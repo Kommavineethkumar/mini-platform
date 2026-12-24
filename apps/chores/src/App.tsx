@@ -18,6 +18,7 @@ import { PutOffDialog } from "./PutOffDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { ShareDialog } from "./ShareDialog";
 import { SharedChores } from "./SharedChores";
+import { waitsFor } from "./shared";
 import { chores, useChores, useWide, type Loaded } from "./useChores";
 import { useShared, type Shared } from "./useShared";
 import { useTeam } from "./useTeamRoom";
@@ -53,7 +54,7 @@ export function App() {
   const [wanted, setWanted] = useState(() => sharedOf(mini.view?.params));
   useEffect(() => mini.on("params", (p) => { const id = choreOf(p); if (id) { setSide("yours"); setAsked(id); } else if (sideOf(p) === "shared") { setSide("shared"); setWanted(sharedOf(p)); } }), []);
   useEffect(() => mini.shared?.onOpen((key) => { setSide("shared"); setWanted(key); }), []);
-  const yourTurn = shared?.list?.filter((c) => c.row.status === "due" && c.turn?.id === shared.me.id && (c.line.length > 1 || c.helps)).length ?? 0;
+  const yourTurn = shared?.list?.filter((c) => waitsFor(c, shared.me.id) && (c.line.length > 1 || c.helps)).length ?? 0;
   // In a personal workspace there is nobody to share with, and nothing here says so.
   const switcher = shared && <Segmented label="Whose chores" value={side} onChange={setSide} items={[
     { value: "yours", label: "Yours" }, { value: "shared", label: <><span class="ch-place">{shared.place}</span>{yourTurn > 0 && <span class="ch-yours"><Badge>{yourTurn}</Badge><span class="sr-only"> waiting for you</span></span>}</> }]} />;
@@ -108,7 +109,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   function ask(what: MenuAsk, row: ChoreRow) {
     hold(row.id); // anything else done to it ends the wait in its old place
     if (what === "done-on" || what === "put-off" || what === "edit" || what === "share") { setDialog({ kind: what, row }); return; }
-    if (what === "ask-hand" || what === "help") return; // only of a shared one
+    if (what === "ask-hand" || what === "help" || what === "note" || what === "on-it" || what === "not-on-it") return; // only of a shared one
     if (what === "pause") { void setPaused(row, row.status !== "paused"); return; }
     void attempt(async () => {
       if (what === "delete") {
@@ -215,12 +216,12 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
       {dialogs}
       {stack}
     </>}>
-      {!list ? (error ? <ErrorNote error={error} /> : <div aria-hidden="true" class="ch-wait"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
+      {!list ? (error ? <EmptyPanel fill kind="error" title="Your chores could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div aria-hidden="true" class="ch-wait"><Skeleton width="40%" height={24} /><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /></div>)
         : <>
           {switcher}
           {error && <ErrorNote error={error} />}
           {rows.length === 0 ? (
-            <EmptyPanel fill level={2} icon="refresh" title="When did I last do that?" body="Add the things you do every so often. Chores remembers when each was done and says when it is due again."
+            <EmptyPanel fill level={2} icon="sync" title="When did I last do that?" body="Add the things you do every so often. Chores remembers when each was done and says when it is due again."
               action={{ label: "Add chore", onClick: () => setDialog({ kind: "add" }), haspopup: "dialog" }} secondary={{ label: "Pick from ideas", onClick: () => setDialog({ kind: "ideas" }), haspopup: "dialog" }}>
               <div class="ch-first"><ChipGroup label="Start with one of these" class="ch-starters">{STARTERS.map((i) => <Chip key={i.name} icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add", idea: i })}>{i.name}</Chip>)}</ChipGroup>
               <p class="muted ch-import">{"Do you have a list already? "}<LinkButton size="inline" onClick={() => setDialog({ kind: "import" })}>Import it</LinkButton></p>

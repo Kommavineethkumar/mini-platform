@@ -47,7 +47,7 @@ export function TidyReview() {
             onInput={(ev) => { const v = (ev.currentTarget as HTMLInputElement).value; editTidy((x) => renameStack(x, st.id, v)); }} />
           <span class="sb-meta num" title={`${keptTabs} of ${st.tabs.length} tabs`}>{keptTabs}</span>
           <button type="button" class="rm-ghost tidy-drop" disabled={busy} title="Drop this group" aria-label={`Drop the group ${name}`}
-            onClick={() => editTidy((x) => toggleStack(x, st.id))}><Icon name="x" size={11} /></button>
+            onClick={() => editTidy((x) => toggleStack(x, st.id))}><Icon name="x" size={12} /></button>
         </div>
         {existingLower.has(name.toLowerCase()) && <div class="tidy-why">Adds to your group {name}</div>}
         <ul class="tidy-tabs">

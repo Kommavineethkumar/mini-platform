@@ -4,14 +4,14 @@
 import { Field, Kbd, Sheet, type PlatformKind } from "@mini/kit";
 import { Fragment } from "preact";
 import { useState } from "preact/hooks";
-import { BLACK_SCREEN, findBindings, shownKeys, spokenKeys, VIEW_NAME, type KeyGroup } from "./keys";
+import { BLACK_SCREEN, CUT_OUT, findBindings, shownKeys, spokenKeys, VIEW_NAME, type KeyGroup } from "./keys";
 
 // The order the groups are shown in. A new group fails the type check until it is placed here.
 const GROUPS: Record<KeyGroup, true> = { Navigate: true, View: true, Find: true, Tools: true };
 
-export function Shortcuts({ onClose, platform, black = false }: { onClose: () => void; platform?: PlatformKind; /** Labs: B blacks the screen while presenting. */ black?: boolean }) {
+export function Shortcuts({ onClose, platform, black = false, cut = false }: { onClose: () => void; platform?: PlatformKind; /** Labs: B blacks the screen while presenting. */ black?: boolean; /** Labs: X cuts out a figure. */ cut?: boolean }) {
   const [q, setQ] = useState("");
-  const found = findBindings(q, platform, black ? [BLACK_SCREEN] : []);
+  const found = findBindings(q, platform, [...(black ? [BLACK_SCREEN] : []), ...(cut ? [CUT_OUT] : [])]);
   const sections = (Object.keys(GROUPS) as KeyGroup[])
     .map((group) => ({ group, rows: found.filter((b) => b.group === group) }))
     .filter((s) => s.rows.length > 0);

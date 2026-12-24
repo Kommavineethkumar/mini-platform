@@ -19,10 +19,12 @@ export interface Hooks { signal: AbortSignal; /** Mini asks the person first. */
 
 const TITLE_WORD: Record<Kind, string> = { task: "New task", event: "New event", card: "New card" };
 
-export function Slip({ kind, id, from, team, end, canAskTimes, root, stage, onSend, onClose }: {
+export function Slip({ kind, id, from, team, end, still, canAskTimes, root, stage, onSend, onClose }: {
   kind: Kind; id: string; from: From; team: boolean;
   /** Where the words were on screen when the pill was pressed. */
   end: NonNullable<ReturnType<SelectionEnd>>;
+  /** It was opened from a list beside the page, and does not move with the page. */
+  still: boolean;
   canAskTimes: boolean;
   root: { current: HTMLElement | null }; stage: { current: HTMLElement | null };
   /** Sends it. "" when it was made (the slip is then gone), else why not. */
@@ -60,7 +62,7 @@ export function Slip({ kind, id, from, team, end, canAskTimes, root, stage, onSe
   const place = () => {
     const el = form.current, b = root.current?.getBoundingClientRect(), s = stage.current;
     if (!el || !b) return;
-    const dx = (s?.scrollLeft ?? 0) - from0.current.x, dy = (s?.scrollTop ?? 0) - from0.current.y, size = { w: el.offsetWidth, h: el.offsetHeight };
+    const dx = still ? 0 : (s?.scrollLeft ?? 0) - from0.current.x, dy = still ? 0 : (s?.scrollTop ?? 0) - from0.current.y, size = { w: el.offsetWidth, h: el.offsetHeight };
     const to = chipPlace({ x: end.x - dx, y: end.y - dy, top: end.top - dy }, b, size), y = Math.max(BAR, Math.min(to.y, b.height - size.h - 8));
     setAt((was) => (was && was.x === to.x && was.y === y ? was : { x: to.x, y }));
   };
@@ -134,7 +136,7 @@ export function Slip({ kind, id, from, team, end, canAskTimes, root, stage, onSe
     <label class="pass-when"><span>{label}</span><input class="inp" name={name} type={type} value={value} readOnly={!!busy} onInput={(e) => set(e.currentTarget.value)} /></label>
   );
   return (
-    <form ref={form} class="pass-slip" data-kind={kind} aria-label={`${TITLE_WORD[kind]} from the words you selected`} aria-describedby={note} data-mini-region="pass-on" data-mini-region-label={TITLE_WORD[kind]} noValidate
+    <form ref={form} class="pass-slip" data-kind={kind} aria-label={`${TITLE_WORD[kind]} from ${still ? "these words" : "the words you selected"}`} aria-describedby={note} data-mini-region="pass-on" data-mini-region-label={TITLE_WORD[kind]} noValidate
       style={{ left: `${at?.x ?? 0}px`, top: `${at?.y ?? 0}px`, visibility: at ? undefined : "hidden" }}
       onKeyDown={keys} onSubmit={(e) => { e.preventDefault(); void send(); }}>
       <div class="pass-row">

@@ -22,7 +22,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- list */
 .bl-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
-.bl-group:where(h2, h3) { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.bl-group:where(h2, h3) { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; }
 .bl-group[data-first] { color: var(--ink); }
 .bl-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* It does not clip, so that a row can be seen on its way in from another card: the rows at its ends take its corners. */
@@ -44,7 +44,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-beside:focus { outline: none; }
 .bl-beside:focus-visible > .bl-beside-card { outline: 2px solid var(--focus-ring); }
 .bl-beside-head { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); }
-.bl-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.bl-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
 .bl-page { display: flex; flex-direction: column; gap: var(--sp-4); }
 .bl-state { font-size: var(--fs-lead); overflow-wrap: anywhere; }
 .bl-top { display: flex; align-items: center; gap: var(--sp-3); }
@@ -57,7 +57,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-facts dt { color: var(--muted); }
 .bl-facts dd { margin: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .bl-serial { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-block: calc(-1 * var(--sp-05)); }
-.bl-code { font-family: var(--mono); font-size: var(--fs-sm); }
+.bl-code { font-family: var(--mono); font-feature-settings: var(--mono-features); font-size: var(--fs-sm); }
 .bl-notes { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .bl-past { display: grid; gap: var(--sp-15); }
 .bl-loan { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-3); }
@@ -94,7 +94,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-deleted > p { padding-inline: var(--sp-3); }
 .bl-ins { display: flex; flex-direction: column; gap: var(--sp-1); }
 .bl-total { padding-bottom: var(--sp-3); }
-.bl-total b { font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.bl-total b { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
 .bl-ins > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .bl-ins > .hint { padding-top: var(--sp-3); }
 .bl-ins-place { display: flex; justify-content: space-between; gap: var(--sp-3); }
@@ -103,6 +103,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-ins-sub { grid-column: 1; font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- the team's things */
+.bl-main > .mini-seg { align-self: start; }
 .bl-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .bl-note:empty { display: none; }
 .bl-note { margin-top: calc(-1 * var(--sp-2)); }
@@ -113,7 +114,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-asks { display: grid; gap: var(--sp-3); }
 .bl-asker { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
 .bl-ask { display: flex; flex-direction: column; flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
-.bl-ask b { font-weight: var(--fw-semibold); }
+.bl-ask b { font-weight: var(--fw-medium); }
 .bl-booked { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .bl-booked > .bl-ask { flex-flow: row wrap; gap: 0 var(--sp-2); }
 .bl-booked > .bl-ask > span { color: var(--muted); }
@@ -121,3 +122,5 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-asks + .hint { padding-top: var(--sp-2); }
 /* Everyone is asked to look for the team's things: how far they are, and on a thing's page the question itself. */
 .bl-look { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); overflow-wrap: anywhere; }
+/* Which things need somebody else to look after them: a long list scrolls in the form. */
+.bl-picks { display: grid; gap: var(--sp-1); }

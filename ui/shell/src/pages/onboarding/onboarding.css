@@ -22,8 +22,8 @@
 .onb-wrap .onb-note > svg { flex: none; margin-top: calc((1lh - 13px) / 2); } /* style-ok: the icon is 13px */
 .onb-wrap .t-head { text-wrap: balance; }
 .onb-wrap .onb-count, .onb-wrap .onb-foot .num, .onb-dots { font-variant-numeric: tabular-nums; }
-.onb-eyebrow { font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.onb-fine { font-size: var(--fs-sm); line-height: 1.45; display: inline-flex; gap: var(--sp-15); align-items: center; }
+.onb-eyebrow { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
+.onb-fine { font-size: var(--fs-sm); line-height: var(--lh); display: inline-flex; gap: var(--sp-15); align-items: center; }
 
 /* Tactile press physics: a small, quick press; release eases back. */
 .onb-press { transition: transform var(--t-release, 150ms) var(--onb-swap-ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
@@ -43,7 +43,7 @@
 .onb-hello { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-25); padding: 44px var(--sp-10) 36px; }
 .onb-hello > * { animation: mini-line-in var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--t-stagger, 40ms) * var(--i, 0) + 80ms); }
 .onb-hello > .t-head { --i: 1; margin: 0; }
-.onb-hello > p { --i: 2; margin: 0; max-width: 64ch; font-size: var(--fs-body); line-height: 1.45; }
+.onb-hello > p { --i: 2; margin: 0; max-width: 64ch; font-size: var(--fs-body); line-height: var(--lh); }
 .onb-hello-acts { --i: 3; display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-25); }
 .onb-hello > .onb-fine { --i: 4; max-width: 46ch; text-align: center; }
 :root[data-motion="reduced"] .onb-hello > * { animation-name: mini-fade; }
@@ -86,7 +86,7 @@
 .onb-mode-card:has(> .onb-mode-hit:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .onb-mode-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .onb-mode-tx b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
-.onb-mode-tx .muted { font-size: var(--fs-sm); line-height: 1.4; }
+.onb-mode-tx .muted { font-size: var(--fs-sm); line-height: var(--lh); }
 .onb-mode-card.on .onb-tile { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
 /* Welcome's paths (flow ONB-02): For me is the lead card, two rows tall beside the two team paths where the card has room,
    one column when it is narrow. The chosen card opens in place below its own row. */
@@ -221,7 +221,7 @@
 .fif-sketch { display: grid; gap: var(--sp-1); min-height: 56px; padding: var(--sp-1); border-radius: var(--onb-r-inner); background: var(--ground); animation: mini-fade var(--dur-enter) var(--ease) both; }
 .fif-pane { display: flex; align-items: flex-end; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-xs); background: var(--raised); box-shadow: var(--pill-shadow); font-size: var(--fs-sm); color: var(--muted); }
 .fif-choices { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-1); }
-.fif-choice { display: flex; gap: var(--sp-2); align-items: flex-start; justify-content: space-between; padding: var(--sp-15) var(--sp-2); border-radius: var(--onb-r-inner); background: var(--ground); font-size: var(--fs-sm); line-height: 1.45; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.fif-choice { display: flex; gap: var(--sp-2); align-items: flex-start; justify-content: space-between; padding: var(--sp-15) var(--sp-2); border-radius: var(--onb-r-inner); background: var(--ground); font-size: var(--fs-sm); line-height: var(--lh); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .fif-choice .btn { flex: none; }
 .fif-choice.off .fif-text { color: var(--muted); }
 .fif-text { text-wrap: wrap; }

@@ -2,12 +2,14 @@
 // AGT-11: the header's "7-day use", Remove (with Undo) on a queued row, opening a run in a pane with the shell's Undo
 // toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
 // AGT-09: a going run's Pause, Take over, Hand back and Stop sit in one row menu with a help sentence each (`RunMenu`).
-import { Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago, textPx } from "@mini/kit";
+import { agoInline } from "./agoInline";
+import { Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
 import type { UsageTip } from "../core/usage-advice";
 import type { Controller, UiState } from "./controller";
+import { runStartedBy } from "./bot";
 import { inShell, openRunInPane } from "./common";
 import { firstControl, useKeepFocus } from "./keyFocus";
 import { runErrorShown, runTitleShown } from "./numbersShown";
@@ -116,7 +118,7 @@ function QueuedRow({ c, q, onRemove }: { c: Controller; q: QueuedTask; onRemove:
     <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={q.title}>{q.title}</div>
-        <div class="s muted">{mine ? `Waits for a free slot. Queued ${ago(q.at)}.` : `Waits for a free slot in another Agent pane: remove it there. Queued ${ago(q.at)}.`}</div>
+        <div class="s muted">{mine ? `Waits for a free slot. Queued ${agoInline(q.at)}.` : `Waits for a free slot in another Agent pane: remove it there. Queued ${agoInline(q.at)}.`}</div>
       </div>
       <Pill kind="neutral" icon="clock">Queued</Pill>
       {removable && (
@@ -216,9 +218,9 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
   // For interrupted runs endedAt can be the last saved heartbeat, not a finish time.
   const timing = r.status === "interrupted"
     ? r.endedAt !== undefined && Number.isFinite(r.endedAt) && r.endedAt > r.startedAt
-      ? `last recorded ${ago(r.endedAt)}` : `started ${ago(r.startedAt)}`
-    : going ? `started ${ago(r.startedAt)}`
-    : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${ago(r.endedAt)}` : ago(r.startedAt);
+      ? `last recorded ${agoInline(r.endedAt)}` : `started ${agoInline(r.startedAt)}`
+    : going ? `started ${agoInline(r.startedAt)}`
+    : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${agoInline(r.endedAt)}` : ago(r.startedAt);
   return (
     <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
@@ -228,7 +230,7 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
             {bot && <LinkButton label={`Open bot ${bot.title}`} disabled={chatStatus === "opening"} onClick={open}>{bot.title}</LinkButton>}
             {r.interactionMode && r.interactionMode !== "act" && <Pill kind="agent">{r.interactionMode === "plan" ? "Plan" : "Review"}</Pill>}
             {r.dryRun && <Pill kind="warn">Dry run</Pill>}
-            {r.triggerSource && <Pill kind="neutral" icon="zap">{r.triggerSource}</Pill>}
+            {r.triggerSource && <Pill kind="neutral" icon="zap">{runStartedBy(r, { convs: c.state.convs })}</Pill>}
           </div>
         )}
         <div class="s muted" style={{ overflowWrap: "anywhere" }}>
@@ -366,7 +368,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
           <h1 class={hosted ? "visually-hidden" : "t-head"} style={{ margin: 0 }}>Tasks</h1>
           {(totalsStatus || totals.length > 0) && (
-            <span class="muted" style={{ fontSize: textPx(12.5) }} title={totalsStatus ? undefined : `Up to ${limit} runs at once.${use > 0 ? " 7-day use: the last seven days' bars against the busiest day." : ""}`}>
+            <span class="muted" style={{ fontSize: "var(--fs-sm)" }} title={totalsStatus ? undefined : `Up to ${limit} runs at once.${use > 0 ? " 7-day use: the last seven days' bars against the busiest day." : ""}`}>
               {totalsStatus ?? totals.join(" · ")}
             </span>
           )}

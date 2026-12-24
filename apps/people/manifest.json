@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.people",
   "name": "People",
-  "version": "0.7.1",
+  "version": "0.9.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -809,6 +809,24 @@
       "handler": "worker"
     },
     {
+      "id": "people.pick.v1",
+      "title": "People to choose from",
+      "description": "Your contacts by name for Mini's own \"Choose from People\" list, which hands an app only the name you press. For the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "people.launcher.names.v1",
       "title": "Names for the launcher",
       "description": "Contacts by their name, for the people Mini's launcher lists: the name, and whether a phone number or an email is kept. For People itself and the person: an agent or another app is refused.",
@@ -1196,6 +1214,7 @@
       "reason": "Show your meetings, notes, tasks and last talk with a person on their page, and when you press for it: add them to Keep in touch, note a talk there or take that back, or bring people in from it",
       "actions": [
         "schedule.events.list.v1",
+        "schedule.with.person.v1",
         "notes.search.v1",
         "notes.get.v1",
         "teamboard.tasks.list.v1",

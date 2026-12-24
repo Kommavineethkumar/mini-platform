@@ -1,6 +1,7 @@
 // The Library store flow's pure steps (LIB-03, LIB-07): the Confirm step's words, what an install added, the Updates
 // list's rows, and what Update all does and says.
 import { describe, expect, it } from "vitest";
+import { noteCatalog, resetActionNamesForTest } from "../../state/actionNames";
 import { addedLines, askedOf, confirmCopy, needsConsent, updateAllNote, updateAllPlan, updateAllSummary, updateRow, versionMove } from "../library/installSteps";
 
 describe("the Confirm step (LIB-03)", () => {
@@ -45,8 +46,20 @@ describe("the Updates list (LIB-07)", () => {
   it("shows the move from the installed version, what it adds, and the notes", () => {
     const r = updateRow(e("Terminal", { permissionsAdded: [{ id: "vault", label: "Vault", change: "new" }, { id: "host.fs", change: "wider" }], whatsNew: "  Tabs.  " }));
     expect(versionMove(r)).toBe("0.9.2 → 1.0.0");
-    expect(r.added).toEqual(["Vault", "host.fs (wider)"]);
+    expect(r.added).toEqual(["Vault", "Files (wider)"]); // an older host sends no label: the tile's name, never the id
     expect(r).toMatchObject({ same: false, review: true, notes: "Tabs." });
+  });
+  it("names whose actions an update uses, not their ids, and leaves the list of them to the review", () => {
+    resetActionNamesForTest();
+    const actions = ["spending.add.v1", "sharedcosts.settle.v1", "*.kept.list.v1"];
+    const bills = e("Bills", {
+      manifest: { capabilities: [{ id: "storage.kv" }, { id: "actions.invoke", actions }] },
+      permissionsAdded: [{ id: "schedule", label: "Run its own actions on a schedule while Mini is open", change: "new" }, { id: "actions.invoke", label: `Can use only these actions of other apps: ${actions.join(", ")}`, change: "new" }],
+    });
+    expect(updateRow(bills).added).toEqual(["Run its own actions on a schedule while Mini is open", "Use some actions of Spending, Sharedcosts and other apps"]);
+    noteCatalog([{ name: "Shared costs", manifest: { name: "Shared costs", actions: [{ id: "sharedcosts.settle.v1", title: "Settle up" }] } }]);
+    expect(updateRow(bills).added[1]).toBe("Use some actions of Spending, Shared costs and other apps");
+    resetActionNamesForTest();
   });
   it("says No new access only when the catalogue says it adds nothing", () => {
     expect(updateRow(e("Focus", { permissionsAdded: [] })).same).toBe(true);

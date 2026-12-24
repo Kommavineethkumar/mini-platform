@@ -15,6 +15,7 @@ import { collapse, diffLines, diffStats, splitLines } from "../diff";
 import { DiffView } from "../DiffView";
 import { useGiveBack } from "../keyboard";
 import { basename } from "../paths";
+import { gitHere } from "../repos/here";
 import "./review.css";
 import { textIn } from "./gitRead";
 import { specOf, whyNot } from "./model";
@@ -57,7 +58,7 @@ export function EarlierVersions({ path, view, unsaved, onUsed, onClose }: { path
   useEffect(() => {
     let here = true;
     setError(null);
-    mini.git.log({ paths: [specOf(path)], limit: limit + 1 }).then((found) => { if (here) { setList(found.slice(0, limit)); setMore(found.length > limit); } },
+    gitHere.log({ paths: [specOf(path)], limit: limit + 1 }).then((found) => { if (here) { setList(found.slice(0, limit)); setMore(found.length > limit); } },
       (e: unknown) => { if (here) setError(whyNot(e).words); });
     return () => { here = false; };
   }, [path, limit, tries]);
@@ -126,7 +127,7 @@ function Version({ path, name, commit, view, unsaved, onUsed, onBack }: { path: 
   return column && createPortal(
     <section ref={root} class="rv" aria-label={`An earlier version of ${name}`} onKeyDown={(e) => { if (!e.defaultPrevented && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onBack(); } }}>
       <div class="rv-bar">
-        <IconButton icon="list" label="Back to the versions" shortcut="Escape" onClick={onBack} />
+        <IconButton icon="left" label="Back to the versions" shortcut="Escape" onClick={onBack} />
         <h2 title={subjectOf(commit)}><Icon name="history" size={14} /><span class="n">{subjectOf(commit)}</span></h2>
         {text !== null && <span class="rv-acts">
           <Button size="sm" kind="ghost" icon="copy" onClick={copy}>Copy</Button>

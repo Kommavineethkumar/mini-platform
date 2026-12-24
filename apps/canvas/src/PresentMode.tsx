@@ -3,8 +3,8 @@
 // thing here that changes the board); its layer takes the pointer so nothing under it can be drawn or dragged. Teammates keep editing; the canvas under the layer keeps painting.
 // Right, Down, Space, Page Down and Enter go on; Left, Up and Page Up go back; Home and End jump; Escape leaves.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, IconButton, RollingTally, SETTLE_SM, useExit, useSettle } from "@mini/kit";
-import type { MiniPhone } from "@mini/sdk";
+import { Button, IconButton, RollingTally, SETTLE_SM, useExit, useKeepAllClear, useSettle } from "@mini/kit";
+import { mini, type MiniPhone } from "@mini/sdk";
 import { keepChoice, readChoice } from "./deviceChoices";
 import type { ShapeId } from "./model";
 import { PresenterNotes } from "./PresenterNotes";
@@ -215,6 +215,8 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
     };
   }, []);
   const app = (): HTMLElement | null => root.current?.closest<HTMLElement>(".canvas-app") ?? null;
+  // A slide show asks for the whole view: a widget the person keeps on screen goes away until it ends (docs/CONTRACT.md § 5).
+  useKeepAllClear(() => mini.ui);
   const fullscreenOffered = typeof document !== "undefined" && document.fullscreenEnabled === true;
   const toggleFull = () => {
     const el = app();

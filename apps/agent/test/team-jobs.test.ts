@@ -104,3 +104,16 @@ it("shows no copy that differs from what was shared", async () => {
   await calm();
   await expect(reads(his, chat)).rejects.toThrow("doesn't match what was shared");
 });
+
+it("leaves nothing of a chat that was read, also when Mini puts words down after the room closed or an earlier visit was cut short", async () => {
+  const his = await deskOf(ben), at = (room: string, key: string) => `collab/v1/t/${ben.scope.key}/${room}/e/${key}`, left = () => ben.kv.keys().filter((k) => k.includes("chat-copy-"));
+  const put = (key: string) => ben.kv.set(key, { d: "words" }, ben.scope.workspaceId);
+  await his.device.forget(copyRoom("late"));
+  await put(at(copyRoom("late"), "p0"));
+  await vi.waitFor(() => expect(left()).toEqual([]), 2000);
+  await put(at(copyRoom("old"), "p0"));
+  await put(at("chats", "x"));
+  await his.device.forgetOld();
+  expect(left()).toEqual([]);
+  expect(ben.kv.keys()).toContain(at("chats", "x"));
+});

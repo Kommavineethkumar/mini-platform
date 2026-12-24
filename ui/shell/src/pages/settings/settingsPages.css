@@ -26,7 +26,7 @@
 @container set-tbl (max-width: 480px) {
   :is(.set-table, .set-list) .tbl, :is(.set-table, .set-list) .tbl tbody { display: block; }
   :is(.set-table, .set-list) .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  :is(.set-table, .set-list) .tbl tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); }
+  :is(.set-table, .set-list) .tbl tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); padding: var(--sp-25) 0; border-top: 1px solid var(--hair-0); }
   :is(.set-table, .set-list) .tbl tbody tr:first-child { border-top: 0; }
   /* biome-ignore lint/complexity/noImportantStyles: the kit's compact table sets each cell's height inline */
   :is(.set-table, .set-list) .tbl tbody tr td { display: block; max-width: 100%; height: auto !important; padding: 0; border: 0; overflow: visible; text-align: start; }
@@ -51,13 +51,13 @@
 
 /* Browser engine: each engine is a part of its card, divided by a hairline, not a card in a card. */
 .eng-list { display: flex; flex-direction: column; padding: var(--sp-1) 0 var(--sp-05); }
-.eng-row { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-35) 0; border-top: 1px solid var(--hair); }
+.eng-row { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-35) 0; border-top: 1px solid var(--hair-0); }
 .eng-row:first-child { border-top: 0; }
 
 /* Accounts: an organisation and its workspaces. The hairlines start where the names start. */
-.acct-org { padding: var(--sp-3) 0 var(--sp-2); border-top: 1px solid var(--hair); }
+.acct-org { padding: var(--sp-3) 0 var(--sp-2); border-top: 1px solid var(--hair-0); }
 .acct-org-head { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-2); }
-.acct-ws { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row); margin-left: 30px; /* style-ok: the organisation mark (22px) and its gap */ padding: var(--sp-15) 0; border-top: 1px solid var(--hair); font-size: var(--fs-body); }
+.acct-ws { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row); margin-left: 30px; /* style-ok: the organisation mark (22px) and its gap */ padding: var(--sp-15) 0; border-top: 1px solid var(--hair-0); font-size: var(--fs-body); }
 
 /* Vault: a label and its value share one line height, so they line up beside an icon button too. */
 .vault-kv > div:first-child { align-items: start; }
@@ -89,7 +89,7 @@
 .set-lead .about-mark { margin: calc(-1 * var(--sp-8)) 0 0; }
 
 /* About: a hairline between packages, as between any two rows. */
-.lic-row { border-top: 1px solid var(--hair); }
+.lic-row { border-top: 1px solid var(--hair-0); }
 /* A package's line opens its licence: the wash reaches a step past the words, which stay on the card's edge. */
 .lic-hit { display: flex; align-items: baseline; gap: var(--sp-25); box-sizing: border-box; width: calc(100% + 2 * var(--sp-2)); margin: 0 calc(-1 * var(--sp-2)); padding: var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
 .lic-hit:hover { background: var(--hover); }
@@ -102,7 +102,7 @@
 .relay-save { position: sticky; bottom: var(--sp-3); z-index: 2; /* style-ok: over the cards it passes, under dialogs */ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-4); border-radius: var(--r-xl); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
 
 /* Channels: a platform that is not set up is one row; its form opens under it. */
-.chan-add { border-top: 1px solid var(--hair); }
+.chan-add { border-top: 1px solid var(--hair-0); }
 .set-group-head + .chan-add { border-top: 0; }
 .set-layout .chan-add details > summary { gap: var(--sp-4); margin: 0 calc(-1 * var(--sp-2)); padding: var(--sp-3) var(--sp-2); color: inherit; font-weight: var(--fw-regular); }
 .set-layout .chan-add details > summary::before { content: none; }
@@ -119,7 +119,7 @@
 .acp-find { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) 0; }
 .acp-count { font-size: var(--fs-sm); }
 .acp-count:empty { display: none; }
-.acp-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair); }
+.acp-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair-0); }
 
 /* Models: what is under "Models and usage" reads as notes under its fold, not as the browser's paragraphs and list. */
 .mdl-use > :is(p, ul) { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }

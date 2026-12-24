@@ -56,10 +56,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .shell.traffic.sb-sliding > .topband { --closed-pad: 80px; }
 /* All the band has free left of the centred pill and never more (--tb-title-w, measured in frame/TopBand.tsx; the fallback is for the first paint). */
 .tb-title { min-width: 0; max-width: var(--tb-title-w, max(120px, calc(50% - 260px))); margin-left: var(--sp-1); }
-.tb-title .a { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.2; white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; }
-.tb-title .b { font-size: var(--fs-body); font-weight: var(--fw-regular); color: var(--muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-title .a { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: var(--lh-tight); white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; }
+.tb-title .b { font-size: var(--fs-body); font-weight: var(--fw-regular); color: var(--muted); line-height: var(--lh-tight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 6; transition: opacity var(--dur-base) var(--ease); }
 .tb-center > * { pointer-events: auto; }
+/* Moved off the middle when an app's buttons stand there (--tb-pill-x, frame/TopBand.tsx): room on one side moves it half as far. */
+.tb-center { padding-left: max(0px, var(--tb-pill-x, 0px) * 2); padding-right: max(0px, var(--tb-pill-x, 0px) * -2); }
 /* An island with nothing to say rests as a quiet pill (never gone: it is the way into Voice) and wakes when the pointer or the keyboard reaches it (frame/TopBand.tsx islandIdle). */
 .tb-center.idle:not(:focus-within):not(:hover) { opacity: .66; }
 /* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */
@@ -112,7 +114,7 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Quiet counts (quiet.css): the number sits beside its icon instead of in a badge over it, so the button grows to hold it.
    A needs-you or on-state dot sits in the corner, where the old dots were. */
 .tb-right .ib:has(> .quiet-n) { width: auto; min-width: var(--icon-hit); gap: var(--sp-05); padding: 0 var(--sp-15); }
-.tb-right .ib > .quiet-n { position: static; min-width: 0; height: auto; padding: 0; border-radius: 0; background: none; font-size: var(--fs-meta); font-weight: var(--fw-medium); line-height: 1; color: var(--muted); }
+.tb-right .ib > .quiet-n { position: static; min-width: 0; height: auto; padding: 0; border-radius: 0; background: none; font-size: var(--fs-meta); font-weight: var(--fw-medium); line-height: var(--lh-flat); color: var(--muted); }
 .tb-right .ib:has(> .quiet-dot) { position: relative; }
 .tb-right .ib > .quiet-dot { position: absolute; right: var(--sp-1); top: var(--sp-1); box-shadow: 0 0 0 1px var(--ground); }
 .conn { font-size: var(--fs-meta); color: var(--warn-ink); background: var(--warn-wash); border-radius: var(--r-pill); padding: 3px var(--sp-2); display: inline-flex; align-items: center; gap: 5px; }
@@ -156,7 +158,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .island-wrap .voice:hover, .island-wrap .voice:focus-visible { color: var(--ink); background: var(--hover); }
 .island-wrap .voice::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
 /* The live microphone chip: one look for the built-in island's (.mic-live) and the shell's own over the island app (.vi-mic, voice/voice.css). */
-.mic-live, .vi-mic { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); box-sizing: border-box; border: 0; color: var(--danger-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 1; white-space: nowrap; cursor: default; -webkit-app-region: no-drag; }
+.mic-live, .vi-mic { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); box-sizing: border-box; border: 0; color: var(--danger-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-flat); white-space: nowrap; cursor: default; -webkit-app-region: no-drag; }
 .mic-live .rec, .vi-mic .rec { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--danger); flex: none; animation: mic-rec 1.4s ease-in-out infinite; }
 .mic-live:focus-visible, .vi-mic:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 :root[data-motion="reduced"] .mic-live .rec, :root[data-motion="reduced"] .vi-mic .rec { animation: none; }
@@ -175,9 +177,9 @@ button { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 640px) { .shell.traffic .island-card { top: calc(var(--traffic-h) + var(--sp-1)); } }
 @media (forced-colors: active) { .island-card { outline: 1px solid CanvasText; } }
 .isl-scrim { position: fixed; inset: 0; z-index: 30; }
-.isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
+.isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
-.isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: calc(12.5px * var(--text-scale)); }
+.isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: var(--fs-sm); }
 /* Two lines: names that start alike, and what each one wants, are told apart before Review is pressed. */
 .isl-need .s { min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* What is asked keeps a readable width: with three or four answers, or in a narrow window, the last ones go under it. */
@@ -315,7 +317,7 @@ button { -webkit-tap-highlight-color: transparent; }
   max-height: min(var(--pal-h), calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--pal-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--c-dlg-r, var(--r-3xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
 @keyframes pal-in { from { opacity: 0; transform: translateX(-50%) translateY(-6px) scale(.98) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 .pal-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-35) var(--sp-4); border-bottom: 1px solid var(--hair); }
-.pal-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), calc(18px * var(--text-scale))); letter-spacing: -.012em; color: var(--ink); outline: none; padding: var(--sp-1) 0; }
+.pal-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), var(--fs-lg)); letter-spacing: var(--track-title); color: var(--ink); outline: none; padding: var(--sp-1) 0; }
 .pal-head input::placeholder { color: var(--faint); }
 .pal-head .scopes { flex: none; }
 .pal-body { display: flex; flex: 1; min-height: 0; }
@@ -327,8 +329,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .pal-item[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 /* One line: the name takes the width its words need, the detail after it what is left, so the name is the last to be cut. */
 .pal-item .tl { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); }
-.pal-item .tl .a { flex: 0 1 auto; min-width: 0; font-size: var(--fs-body); line-height: 1.25; white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; display: block; }
-.pal-item .tl .b { flex: 1 1 0; min-width: 0; font-size: var(--fs-sm); color: var(--muted); letter-spacing: 0; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.pal-item .tl .a { flex: 0 1 auto; min-width: 0; font-size: var(--fs-body); line-height: var(--lh-tight); white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; display: block; }
+.pal-item .tl .b { flex: 1 1 0; min-width: 0; font-size: var(--fs-sm); color: var(--muted); letter-spacing: 0; line-height: var(--lh-tight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 .pal-item .tl .b.code { font-family: var(--mono); font-size: var(--fs-meta); }
 .pal-kind { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
 /* The foot: where the row is from at the start (or a note, in its place), then the hints, what Return does and Actions. It
@@ -384,7 +386,7 @@ button { -webkit-tap-highlight-color: transparent; }
   .sc-grid { grid-template-columns: minmax(45%, 1fr) minmax(0, auto); column-gap: var(--sp-3); }
   .sc-grid .k { flex-wrap: wrap; text-align: right; }
 }
-.mono-box { font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); background: var(--wash); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-25); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; }
+.mono-box { font-family: var(--mono); font-size: var(--fs-sm); background: var(--wash); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-25); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; }
 
 /* Reduced motion: tokens.css shortens durations and stops loops for the setting and the system preference. */
 :root[data-motion="reduced"] .island-card, :root[data-motion="reduced"] .palette { animation-name: mini-fade-c; }
@@ -421,7 +423,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .onb-app[aria-disabled="true"]:not(.on) { opacity: var(--op-disabled); }
 .onb-app .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .onb-app .nm { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); font-size: var(--fs-body); }
-.onb-app .ds { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.onb-app .ds { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .onb-app .ck { width: 18px; height: 18px; flex: none; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.5px var(--hair3); color: var(--on-accent); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 @media (max-resolution: 1.99dppx) { .onb-app .ck { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hair3), var(--ink) 16%); } } /* style-ok: one whole pixel, as the kit check: at 1.5 it was uneven */
 .onb-app.on .ck { background: var(--sys-accent); box-shadow: none; }
@@ -452,13 +454,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .lib-card:not(.sel):has(.lib-open:hover) { box-shadow: 0 0 0 var(--bw-md) var(--hair3), var(--card-shadow); }
 .lib-top { display: flex; align-items: center; gap: var(--sp-25); }
 .lib-name { flex: 1; min-width: 0; }
-.lib-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; font-size: var(--fs-title); font-weight: 650; letter-spacing: var(--track-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-xl); }
 .lib-open:focus-visible { outline: 2px solid transparent; }
 .lib-open:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .lib-card :is(.btn, .upd-btn) { position: relative; z-index: 1; }
 .lib-by { font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lib-sum { font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lib-sum { font-size: var(--fs-sm); line-height: var(--lh); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .lib-tags { display: flex; gap: var(--sp-15); align-items: center; flex-wrap: wrap; }
 
 /* Library: kind chips, screenshots and lightbox (AK5) */
@@ -502,7 +504,7 @@ button { -webkit-tap-highlight-color: transparent; }
 
 /* ---- palette calculator (P3) ---- */
 .pal-item.calc .tl .a { font-size: var(--fs-lead); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
-.pal-calc .num { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: -.01em; color: var(--ink); user-select: text; overflow-wrap: anywhere; }
+.pal-calc .num { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); color: var(--ink); user-select: text; overflow-wrap: anywhere; }
 
 /* ---- settings navigation and search (G4) ---- */
 .set-responsive { flex: 1; min-width: 0; min-height: 0; display: flex; container-type: inline-size; }
@@ -517,7 +519,7 @@ button { -webkit-tap-highlight-color: transparent; }
   .set-layout .set-row { flex-wrap: wrap; gap: var(--sp-2); }
 }
 /* A phone-width Settings drills down (flow SET-37, pages/settings/index.tsx): the section list alone, full height, each row with
-   a chevron; pick one and the section alone, under a "‹ Settings" back button. The list keeps its search. Wider, the back bar
+   a chevron; pick one and the section alone, under a back button (arrow and "Settings"). The list keeps its search. Wider, the back bar
    is not drawn and both show, whatever was last picked. */
 .set-back-bar { display: none; }
 @container (max-width: 440px) {
@@ -540,7 +542,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-layout > nav:has(.set-hits) .set-search { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .set-layout > nav:has(.set-hits) .set-search-f { flex: none; }
 .set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
-.set-layout > nav .sec { letter-spacing: .04em; }
+.set-layout > nav .sec { letter-spacing: .01em; }
 .set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: var(--c-row-r, var(--r-md)); cursor: default; }
 .set-layout > nav .row:hover:not([aria-current]) { background: var(--c-row-hov-c, var(--hover)) !important; }
 /* D-07: the selected section's label is text, and every dark accent is under 4.5:1 on the selected fill, so it uses the ink colour; the icon keeps the accent (non-text, 3:1 is enough). */
@@ -548,7 +550,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-layout > nav .row[aria-current] { color: var(--ink) !important; }
 .set-layout > nav .row:not([aria-current]):active { background: var(--press) !important; }
 .set-layout > nav .row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.set-title { margin: 0; padding: 25px var(--sp-35) var(--sp-3); font-weight: 650; font-size: var(--fs-title); letter-spacing: var(--track-title); }
+.set-title { margin: 0; padding: 25px var(--sp-35) var(--sp-3); font-weight: var(--fw-semibold); font-size: var(--fs-title); letter-spacing: var(--track-title); }
 .set-search { padding: 0 var(--sp-2) var(--sp-2); }
 .set-search-f { position: relative; display: flex; align-items: center; }
 .set-search-f > svg { position: absolute; left: 8px; color: var(--faint); pointer-events: none; }
@@ -849,10 +851,10 @@ body { overscroll-behavior: none; }
 .resume-off:hover { color: var(--ink); background: var(--sel); }
 .resume-off:focus-visible, .first-run-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .first-run { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); text-align: center; padding: var(--sp-6); }
-.first-run h2 { margin: 0; font-size: var(--fs-title, 18px); color: var(--ink); }
+.first-run h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); color: var(--ink); }
 .first-run-hint { margin: var(--sp-2) 0 0; color: var(--muted); }
 .first-run-choices { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); align-items: stretch; min-width: 220px; }
-.first-run-btn { display: flex; align-items: baseline; gap: var(--sp-3); width: 100%; min-height: var(--hit, 36px); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-lg); border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-title, 18px); text-align: left; cursor: default; }
+.first-run-btn { display: flex; align-items: baseline; gap: var(--sp-3); width: 100%; min-height: var(--hit, 36px); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-lg); border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-title); text-align: left; cursor: default; }
 .first-run-btn:hover { background: var(--sel); }
 .first-run-name { flex: 1; }
 /* Offered as things to do: one list with hairlines, an icon and two lines a row, the number to press at its end. */

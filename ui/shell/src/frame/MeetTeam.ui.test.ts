@@ -1,0 +1,178 @@
+// @vitest-environment happy-dom
+// "Meet your team" in the shell against a small stand-in for the Portal: reading who is here, writing one's own words, and the ways in
+// from the command bar and the welcome. state/about.e2e.test.ts does the same with two people on the real Portal.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { aboutId, aboutValue, clockOf, myZone, type Said } from "../state/aboutPeople";
+import { notSaidYet, openTeam, resetAboutForTests, wireAbout } from "../state/aboutStore";
+import { resetNewHereForTests } from "../state/newHereStore";
+import { resetShelfForTests } from "../state/teamShelf";
+import { apps, connection, contexts, eventTaps, layout, paletteOpen, status, toasts } from "../state/store";
+import { ASK_ID, askValue } from "../state/whoToAsk";
+import { resetAskForTests } from "../state/whoToAskStore";
+import { PORTAL_APP } from "../state/inboxLogic";
+import { must } from "../testSupport";
+import { paletteCommands, runCommand } from "./commands";
+import { MeetTeamDialog } from "./MeetTeamDialog";
+import { NewHereCard } from "./NewHereCard";
+
+type Entry = { value: unknown; seq: number; by: string; at: number };
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, seq: 0, down: false, answers: {} as Record<string, unknown> }));
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  const no = () => new m.HostError(502, { code: "upstream_error", message: "no" } as never);
+  const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
+    await Promise.resolve();
+    if (portal.down) throw no();
+    const at = /\/collab\/workspace\/[^/]+\/(\w+)(\/ops)?\?/.exec(path)?.[1];
+    if (!at) return { head: 0, entries: {} };
+    if (!portal.rooms[at]) portal.rooms[at] = {};
+    const room = portal.rooms[at];
+    if (method === "GET") return { head: portal.seq, entries: structuredClone(room) };
+    const applied: object[] = [], rejected: object[] = [];
+    (body?.ops ?? []).forEach((op, i) => {
+      if (op.ifSeq !== undefined && op.ifSeq !== (room[op.id]?.seq ?? 0)) { rejected.push({ i, code: "conflict" }); return; }
+      portal.seq++;
+      if (op.op === "set") room[op.id] = { value: structuredClone(op.value), seq: portal.seq, by: "u_me", at: Date.now() }; else delete room[op.id];
+      applied.push({ i, seq: portal.seq });
+    });
+    return { applied, rejected };
+  };
+  return { ...m, req, api: { ...m.api, portal: async (_a: string, _m: string, path: string) => { await Promise.resolve(); if (portal.down) throw no(); return structuredClone(portal.answers[path.split("?")[0]] ?? {}); } } };
+});
+
+let root: HTMLElement;
+const flush = (ms = 8) => act(async () => { await new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 30; i++) await Promise.resolve(); });
+const dialog = () => must(document.querySelector<HTMLElement>("[role=dialog]"), "dialog");
+const button = (name: string, from: ParentNode = dialog()) => [...from.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
+const click = async (name: string, from?: ParentNode) => { await act(async () => { must(button(name, from), name).click(); }); await flush(); };
+const field = (label: string) => must(dialog().querySelector<HTMLInputElement>(`[aria-label="${label}"]`) ?? [...dialog().querySelectorAll("label")].find((l) => l.textContent === label)?.parentElement?.querySelector<HTMLInputElement>("input, textarea"), label);
+const type = async (label: string, v: string) => { const el = field(label); await act(async () => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); await flush(); };
+const names = () => [...dialog().querySelectorAll(".meet-team-list > li")].map((li) => li.querySelector("strong")?.textContent);
+const row = (id: string) => must(dialog().querySelector<HTMLElement>(`[data-mate="${id}"]`), id);
+const said = (who: string, name: string, s: Said, by = who) => { if (!portal.rooms.about) portal.rooms.about = {}; portal.rooms.about[aboutId(who)] = { value: aboutValue(s, name), seq: ++portal.seq, by, at: Date.now() }; };
+const mine = () => portal.rooms.about?.[aboutId("u_me")]?.value;
+const tree = (role = "member", ws = "acc/ws", name = "Design") => ({
+  active: { account: "acc", org: "org", workspace: ws }, local: [{ id: "local:me", name: "Mine" }],
+  accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: ws, name, role, projects: [] }] }] }],
+}) as never;
+const show = async (card = false) => { await act(async () => { wireAbout(); render(h("div", {}, card && h(NewHereCard, { quiet: false }), h(MeetTeamDialog, {})), root); }); await flush(); };
+const open = async (at = {}) => { await act(async () => { openTeam(at); }); await flush(); };
+const member = (userId: string, name: string) => ({ userId, name, role: "member" });
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  localStorage.clear(); resetAboutForTests(); resetAskForTests(); resetNewHereForTests(); resetShelfForTests();
+  Object.assign(portal, { rooms: {}, seq: 0, down: false });
+  const members = { members: [member("u_me", "Ben"), member("u_asha", "Asha"), member("u_cal", "Cal")] };
+  portal.answers = {
+    "workspaces/ws": { workspace: { id: "ws", createdBy: "u_asha", description: "" } }, "workspaces/ws/members": members, "workspaces/w2/members": members,
+    "orgs/org/members": { members: [{ userId: "u_me", name: "Ben", joinedAt: Date.now() - 864e5 }] },
+  };
+  status.value = "online" as never; connection.value = "online"; toasts.value = []; layout.value = { mode: 1, items: [] } as never; paletteOpen.value = false;
+  apps.value = [{ id: PORTAL_APP, enabled: true, scope: { kind: "local" }, manifest: { id: PORTAL_APP, name: "Portal", views: [{ id: "main", title: "Main", slots: ["pane"] }] } }] as never;
+  contexts.value = tree();
+});
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); resetAboutForTests(); });
+
+describe("reading who is in the team", () => {
+  it("shows what each wrote, their hours in the reader's time, and what the team asks them about", async () => {
+    const far = myZone() === "Asia/Kolkata" ? "Europe/Berlin" : "Asia/Kolkata";
+    said("u_cal", "Cal", { does: "Design", reach: "A message", note: "Mornings are quiet", hours: { from: 540, to: 1020, zone: far } });
+    portal.rooms.starters = { [ASK_ID]: { value: askValue([{ id: "bill", topic: "Billing", who: { id: "u_asha", name: "Asha" } }], "Asha"), seq: 1, by: "u_asha", at: 1 } };
+    await show(); await open();
+    expect(names()).toEqual(["Cal", "Asha"]);
+    expect(row("u_asha").textContent).toContain("Ask about Billing");
+    expect(row("u_cal").textContent).toMatch(/Design.*It is .* for them/);
+    expect(row("u_cal").querySelector("dl")).toBeNull();
+    expect(must(button("More about Cal")).getAttribute("aria-expanded")).toBe("false");
+    await click("More about Cal");
+    expect([...row("u_cal").querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Best way to reach them", "Usual hours", "Good to know"]);
+    expect(row("u_cal").querySelector("dd small")?.textContent).toBe(`Your time. That is ${clockOf(540)} to ${clockOf(1020)} in ${far.split("/")[1]}.`);
+    await click("Write to Cal");
+    expect([document.querySelector("[role=dialog]"), layout.value.items.map((i) => i.params)]).toEqual([null, [expect.objectContaining({ section: "messages", to: "Cal" })]]);
+  });
+  it("leaves out who left and what somebody wrote in another's name, and says when it cannot be read", async () => {
+    said("u_gone", "Dee", { does: "Gone" }); said("u_asha", "Asha", { does: "Not hers" }, "u_cal");
+    await show(); await open();
+    expect([names(), dialog().textContent?.includes("Not hers")]).toEqual([["Asha", "Cal"], false]);
+    await act(async () => { render(null, root); }); resetAboutForTests(); portal.down = true;
+    await show(); await open();
+    expect(dialog().textContent).toContain("Mini could not read your team");
+    portal.down = false; await click("Try again");
+    expect(names()).toEqual(["Asha", "Cal"]);
+  });
+  it("finds somebody by what they do once the list is long, and in the command bar", async () => {
+    (portal.answers["workspaces/ws/members"] as { members: object[] }).members.push(...Array.from({ length: 60 }, (_, i) => member(`u_${i}`, `Person ${String(i).padStart(2, "0")}`)));
+    said("u_59", "Person 59", { does: "Lights and sound" });
+    await show(); await open();
+    expect([names().length, names()[0], dialog().textContent?.includes("And 22 more. Type a name to find them.")]).toEqual([40, "Person 59", true]);
+    await type("Find a teammate", "sound"); expect(names()).toEqual(["Person 59"]);
+    await type("Find a teammate", "zzz"); expect(dialog().textContent).toContain("Nobody here goes by “zzz”.");
+    await click("Close");
+    const r = must(paletteCommands().find((c) => c.name === "starter.mate:u_59"));
+    expect([r.title, r.sub]).toEqual(["About Person 59", "Lights and sound"]);
+    await act(async () => { runCommand(r.name); }); await flush();
+    expect(row("u_59").querySelector("strong")?.textContent).toBe("Person 59");
+  });
+});
+
+describe("saying something about oneself", () => {
+  it("keeps it, can be taken back, and is what the next workspace starts from", async () => {
+    await show(); await open();
+    expect(dialog().textContent).toContain("Your teammates see only your name.");
+    await click("Introduce yourself");
+    expect(button("Save")?.disabled).toBe(true);
+    await type("What you do here", "Invoices"); await type("Your hours begin", "09:00");
+    await click("Save");
+    expect(dialog().querySelector("[role=alert]")?.textContent).toContain("Choose when your hours begin and when they end");
+    await type("Your hours end", "17:30"); await click("Save");
+    expect(mine()).toEqual({ v: 1, name: "Ben", does: "Invoices", hours: { from: 540, to: 1050, zone: myZone() } });
+    expect([dialog().querySelector(".meet-team-me")?.textContent, toasts.value.at(-1)?.text]).toEqual([expect.stringContaining("Invoices"), "Everyone in Design can read this about you"]);
+    await click("Close");
+    contexts.value = tree("member", "acc/w2", "Sales"); portal.rooms = {}; await flush();
+    await open({ write: true });
+    expect([dialog().textContent?.includes("This is what you wrote in Design."), field("What you do here").value, field("Your hours end").value, button("Save")?.disabled]).toEqual([true, "Invoices", "17:30", false]);
+  });
+  it("takes it away and back", async () => {
+    said("u_me", "Ben", { does: "Invoices" });
+    await show(); await open();
+    await click("Change what you say about yourself");
+    expect(button("Save")?.disabled).toBe(true);
+    await click("Take it away");
+    expect([mine(), notSaidYet.value]).toEqual([undefined, true]);
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush();
+    expect([mine(), notSaidYet.value]).toEqual([expect.objectContaining({ does: "Invoices" }), false]);
+  });
+  it("keeps what was typed when it did not go through, and says why", async () => {
+    await show(); await open({ write: true });
+    await type("What you do here", "Invoices");
+    portal.down = true; await click("Save");
+    expect([dialog().querySelector("[role=alert]")?.textContent, field("What you do here").value]).toEqual([expect.stringContaining("cannot reach your team"), "Invoices"]);
+  });
+  it("is not offered to somebody who may only look", async () => {
+    contexts.value = tree("viewer"); await show(); await open();
+    expect([button("Introduce yourself"), notSaidYet.value, paletteCommands().find((c) => c.name === "introduceMe")?.available?.()]).toEqual([undefined, false, false]);
+  });
+  it("shows a change by a teammate while the list is open", async () => {
+    await show(); await open();
+    said("u_asha", "Asha", { does: "Payroll" });
+    await act(async () => { for (const tap of eventTaps) tap({ type: "portal.collab.ops", account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "ws" }, target: { id: "core/about" } } as never); }); await flush();
+    expect(row("u_asha").textContent).toContain("Payroll");
+  });
+});
+
+it("the welcome says what each does, and offers to meet the team and to introduce oneself", async () => {
+  said("u_asha", "Asha", { does: "Payroll" });
+  await show(true); await flush(30);
+  const card = must(root.querySelector<HTMLElement>(".new-here"));
+  expect(card.querySelector(".new-here-people")?.textContent).toContain("Payroll");
+  await click("Meet your team", card);
+  expect(names()).toEqual(["Asha", "Cal"]);
+  await click("Close");
+  await click("Introduce yourself", card);
+  expect(dialog().textContent).toContain("A few words about yourself");
+  await type("What you do here", "New here"); await click("Save");
+  expect([document.querySelector("[role=dialog]"), button("Introduce yourself", card)]).toEqual([null, undefined]);
+});

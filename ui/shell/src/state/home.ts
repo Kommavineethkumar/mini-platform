@@ -8,7 +8,7 @@
 import type { ApprovalRequest } from "@mini/types";
 import { attentionOf, EMPTY_LEDGER, requestRowKeys } from "./attention";
 import type { EmptyRecent } from "./resumeModel";
-import { rowSubtitle, rowWhen, timesOf } from "./rowTime";
+import { leftOffAt, rowSubtitle, rowWhen, timesOf } from "./rowTime";
 import { dayPart, domainOf, isSnoozed, keyOf, timeOf, type SbEntry } from "./sidebarModel";
 
 /** "Good morning". Night counts as evening: nobody is greeted with "Good night" on the way in. */
@@ -132,7 +132,8 @@ export const RECENT_PER_APP = 3;
 const blankTab = (e: SbEntry): boolean => e.kind === "tab" && /^mini:\/\/newtab\b/.test(e.url ?? "");
 
 /**
- * What to go back to: the sidebar's rows, most recent first, leaving out what "Right now" stands for (`skip`), snoozed rows, new tabs and
+ * What to go back to: the sidebar's rows, most recent first (`leftOffAt`: what had a set time counts from its end, and is not here
+ * before it starts), leaving out what "Right now" stands for (`skip`), snoozed rows, new tabs and
  * runs (a run is work, not a place). A busy app keeps `RECENT_PER_APP` places until the others have had theirs. Views closed
  * lately, of apps not in the list already, come after the rows that have a time.
  */
@@ -140,9 +141,10 @@ export function recentRows(
   entries: readonly SbEntry[], closed: readonly EmptyRecent[], skip: ReadonlySet<string>, now: number,
   appName: (appId: string) => string, max = RECENT_MAX,
 ): RecentRow[] {
+  const newest = (a: SbEntry, b: SbEntry) => (leftOffAt(b, now) ?? 0) - (leftOffAt(a, now) ?? 0);
   const rows = entries
-    .filter((e) => e.kind !== "run" && !e.private && !e.redacted && !blankTab(e) && !!e.title.trim() && timeOf(e) !== undefined && !isSnoozed(e, now) && !skip.has(keyOf(e)))
-    .sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
+    .filter((e) => e.kind !== "run" && !e.private && !e.redacted && !blankTab(e) && !!e.title.trim() && leftOffAt(e, now) !== undefined && !isSnoozed(e, now) && !skip.has(keyOf(e)))
+    .sort(newest);
   const count = new Map<string, number>();
   const first: SbEntry[] = [], rest: SbEntry[] = [];
   for (const e of rows) {
@@ -153,8 +155,8 @@ export function recentRows(
   const views = closed.filter((v) => !count.has(v.appId)).slice(0, Math.max(0, max - first.length));
   const picked = [...first.slice(0, max), ...rest.slice(0, Math.max(0, max - first.length - views.length))];
   return [
-    ...picked.sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0)).map((e): RecentRow => ({
-      kind: "entry", key: keyOf(e), title: e.title.trim(), where: (e.kind === "tab" && domainOf(e.url)) || appName(e.appId), ...(e.about?.line?.trim() ? { came: e.about.line.trim() } : {}), at: timeOf(e), entry: e,
+    ...picked.sort(newest).map((e): RecentRow => ({
+      kind: "entry", key: keyOf(e), title: e.title.trim(), where: (e.kind === "tab" && domainOf(e.url)) || appName(e.appId), ...(e.about?.line?.trim() ? { came: e.about.line.trim() } : {}), at: leftOffAt(e, now), entry: e,
     })),
     ...views.map((v): RecentRow => ({ kind: "view", key: `${v.appId}/${v.viewId}`, title: v.name, view: v })),
   ];

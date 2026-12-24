@@ -2,23 +2,24 @@
 .door { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; font-size: var(--fs-body); }
 .door-head { display: grid; grid-template-columns: 112px 1fr; /* style-ok: the door picture's own width */ gap: var(--sp-35); align-items: start; }
 .door-who { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.door-who h3 { margin: 0; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.door-who h3 { margin: 0; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); }
 .door-who p { margin: 0; overflow-wrap: anywhere; }
-.door-eye { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); text-transform: uppercase; letter-spacing: var(--tracking-ui); }
+.door-who p b { font-weight: var(--fw-semibold); }
+.door-eye { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .door-fine { font-size: var(--fs-sm); }
 .door-msg { margin: var(--sp-1) 0 0; padding: var(--sp-15) var(--sp-25); border-left: var(--bw-md) solid var(--hair2); font-size: var(--fs-sm); }
 .door-warn { color: var(--warn-ink); font-size: var(--fs-sm); }
 /* Three columns of equal width and equal weight: "They can't see" is as prominent as the other two. */
 .door-lists { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-25); }
 .door-list { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border: var(--bw) solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); min-width: 0; }
-.door-list h4 { margin: 0; display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.door-list h4 { margin: 0; display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .door-list h4 > span:nth-child(2) { flex: 1; }
-.door-count { font-weight: var(--fw-regular); font-size: var(--fs-sm); }
+.door-count { font-weight: var(--fw-regular); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .door-list ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
 .door-list li { display: flex; flex-direction: column; gap: var(--sp-05); }
 .door-list li b { font-weight: var(--fw-medium); }
 .door-list li .muted { font-size: var(--fs-sm); }
-.door-src { font-size: var(--fs-meta); color: var(--faint); }
+.door-src { font-size: var(--fs-meta); color: var(--muted); }
 .door-unknown { margin: 0; padding-top: var(--sp-15); border-top: var(--bw) dashed var(--hair); font-size: var(--fs-sm); color: var(--muted); }
 .door-unknown b { font-weight: var(--fw-medium); }
 .door-lobby .door-list { gap: var(--sp-2); }

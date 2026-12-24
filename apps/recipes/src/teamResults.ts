@@ -5,6 +5,7 @@
 // Whose it is goes by the portal's word (`entry.by`). What comes back was written by others: it is plain text, checked, cut to
 // size and never pressed or run. Pure: nothing here is stored or sent.
 import type { CollabEntry } from "@mini/types";
+import { isQuestion } from "./question";
 import { type RunRecord, stepName } from "./core";
 import { type Readable, maskSecrets, readable } from "./readable";
 import { seen } from "./recipeFile";
@@ -49,7 +50,7 @@ function stepText(output: unknown): string {
 /** What there is to share of a run, or null when it did not finish or gave nothing to read. */
 export function madeBy(run: RunRecord): Made | null {
   if (run.status !== "ok" && run.status !== "partial") return null;
-  const steps = run.steps.flatMap((s) => { const text = s.status === "ok" ? cleanText(stepText(s.output)) : ""; return text ? [{ name: cleanLine(maskSecrets(stepName(s))), text }] : []; });
+  const steps = run.steps.flatMap((s) => { const text = s.status === "ok" && !isQuestion(s) /* the person’s own answer is nothing it made */ ? cleanText(stepText(s.output)) : ""; return text ? [{ name: cleanLine(maskSecrets(stepName(s))), text }] : []; });
   const text = cleanText(run.text) || steps.pop()?.text;
   return text ? { text, steps } : null;
 }
@@ -58,7 +59,7 @@ export function madeBy(run: RunRecord): Made | null {
 
 /** A text with nothing in it that can't be seen. */
 export const cleanText = (v: unknown): string => (typeof v === "string" ? seen(v).trim() : "");
-export const cleanLine = (v: unknown): string => (typeof v === "string" ? [...seen(v.slice(0, RESULT_TITLE_MOST * 4)).replace(/\s+/g, " ").trim()].slice(0, RESULT_TITLE_MOST).join("") : "");
+export const cleanLine = (v: unknown, most = RESULT_TITLE_MOST): string => (typeof v === "string" ? [...seen(v.slice(0, most * 4)).replace(/\s+/g, " ").trim()].slice(0, most).join("") : "");
 
 /** The line that holds what looks like a password or key, with that hidden; null when there is none. */
 export function secretIn(text: string): string | null {

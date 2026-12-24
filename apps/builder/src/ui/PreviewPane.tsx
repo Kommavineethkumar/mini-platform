@@ -12,6 +12,9 @@ import { POINT_AT, pointAtMessage } from "../core/pointAt";
 import type { Look } from "../core/look";
 import { readViews, type Views } from "../core/screens";
 import type { PreviewAnswer } from "../core/app/reach";
+import type { RealRead, RealReads } from "../core/app/realPreview";
+import { keepFramesHere, LOCKED_SANDBOX } from "../core/app/lockPage";
+import { RealData } from "./RealData";
 import { LOOK_WIDTH, LookPanel } from "./LookPanel";
 import { AllSizes } from "./AllSizes";
 
@@ -53,7 +56,7 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
         {only ? <b class="pv-name">{TAB_LABEL[only]}</b> : tabs.length > 0 ? <Tabs label="Preview" items={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))} value={tab} onChange={setTab} /> : <span class="muted">Turn on a surface to preview it.</span>}
         <span class="grow" />
         {p.reloadMs !== null && <span role="status" class="pv-reload"><Chip tone="ok" size="sm">Reloaded in {p.reloadMs} ms</Chip></span>}
-        <Segmented label="Theme" value={theme} onChange={onTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
+        <Segmented kind="choice" label="Theme" value={theme} onChange={onTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
         <IconButton icon="refresh" label="Reload preview" onClick={p.reload} />
       </div>
 
@@ -72,7 +75,7 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
       {usesNet && (
         <div class="mock">
           <span class="lbl">Pretend endpoints are</span>
-          <Segmented label="Mock endpoint" value={endpointUp ? "up" : "down"} onChange={(v) => setEndpointUp(v === "up")} items={[{ value: "up", label: "Up" }, { value: "down", label: "Down" }]} />
+          <Segmented kind="choice" label="Mock endpoint" value={endpointUp ? "up" : "down"} onChange={(v) => setEndpointUp(v === "up")} items={[{ value: "up", label: "Up" }, { value: "down", label: "Down" }]} />
         </div>
       )}
       {p.errors.length > 0 && (
@@ -137,6 +140,8 @@ export interface AppStageProps {
    * preview with a plain message. Only used when the app's kept permissions include the AI model, which the person allowed.
    */
   answer?: PreviewAnswer;
+  /** Your own data in the preview (Labs `labsRealPreview`): what this app may show, and how it is read. Absent: only samples. */
+  real?: RealReads & { read: RealRead };
   /** Show where it changed (Labs `labsWhereChanged`). Absent: nothing in the frame notes the app's parts or walks through them. */
   where?: StageWhere;
   /** Watch it work (Labs `labsWatchWork`). Absent: nothing in the frame shows where a change is landing. */
@@ -226,7 +231,7 @@ export interface StagePoint {
  * builder-no-code.md, Part 4): Edit puts those ways on the bar in place of what only matters while trying. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer, where, watch, pointAt, beside, views, map, slots }: AppStageProps) {
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer, real, where, watch, pointAt, beside, views, map, slots }: AppStageProps) {
   // Answered only while the app as it stands uses the model (which the person allowed when that was added), not by what its header remembers.
   const answers = answer && draft.app && deriveCaps(draft.app.html, [], []).caps.includes("model") ? answer : undefined;
   const [comparing, setComparing] = useState(false);
@@ -277,6 +282,13 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
     window.addEventListener("keydown", off);
     return () => window.removeEventListener("keydown", off);
   }, [idle]);
+  // Your own data (Labs): from the person's press until the app reads something it did not then, or it is changed by hand or
+  // compared, which tell Builder what is on the page. The stage is one app's, so another app or a restart starts with samples.
+  const [pressed, setPressed] = useState<readonly string[] | null>(null);
+  const own = pressed && real?.ids.every((id) => pressed.includes(id)) && !mode && !styling && !idle && !showCompare ? real : undefined;
+  useEffect(() => { if (pressed && !own) setPressed(null); }, [pressed, own]);
+  const ownRef = useRef(own);
+  ownRef.current = own;
   const pointRef = useRef(point);
   pointRef.current = point;
   const wordsRef = useRef(words);
@@ -300,7 +312,9 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   dataRef.current = data;
   const toured = useRef(where?.tour?.key ?? 0);
   const walking = useRef(0);
-  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || pointAt || views || answers ? {
+  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || pointAt || views || answers || real ? {
+    ...(own ? { real: own } : {}),
+    noted: Boolean(real),
     ...(answers ? { answer: answers } : {}),
     point: Boolean(point),
     words: Boolean(words),
@@ -313,6 +327,8 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
       if (e.type === "views") {
         const got = readViews(e);
         if (!got) return;
+        // With the person's own data on it, a screen may be called by it: only names the page itself has written out go on.
+        if (ownRef.current && !got.names.every((n) => htmlNowRef.current?.includes(n))) return;
         // A reload opens the app at its first screen; the one the person was on is opened again (`loaded`), so it is not forgotten.
         if (!reopening.current) openScreen.current = got.names[got.at] ?? "";
         viewsRef.current?.onViews(got);
@@ -474,7 +490,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
         {inEdit && editTools}
         {(!inEdit || beside?.panel) && beside?.toggle}
         {!inEdit && (
-          <Segmented label="Data" value={data} onChange={onData}
+          <Segmented kind="choice" label="Data" value={data} onChange={onData}
             items={[{ value: "empty", label: "Empty" }, { value: "sample", label: "With sample data" }]} />
         )}
         {compare && before && !inEdit && (
@@ -487,7 +503,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
         {/* The size label and the switch it describes stay on one row; on a narrow pane the label steps aside (styles.css). */}
         <span class="bd-stage-device">
           <span class="bd-stage-size muted small num" aria-live="polite">{showAll ? "Three sizes" : width === "wide" ? "" : STAGE_SIZE[width]}</span>
-          <Segmented<StageWidth | "all"> label="Device size" value={showAll ? "all" : width}
+          <Segmented<StageWidth | "all"> kind="choice" label="Device size" value={showAll ? "all" : width}
             onChange={(v) => {
               if (v === "all") { take(null); setAllSizes(true); return; }
               setAllSizes(false);
@@ -518,13 +534,20 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
       {/* While every size or the map shows, the live app stays loaded behind it, so going back keeps its state. */}
       <div class={`bd-stage-view${width === "wide" ? "" : ` ${width}`}`} hidden={showAll || showMap}>
         {/* Opaque origin, scripts and the app's dialogs only: the app cannot reach Builder or the real Mini. */}
-        <iframe ref={p.frame} title="Your app" sandbox={previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={loaded} />
+        <iframe key={p.real ? "own" : "sample"} ref={p.frame} title="Your app" sandbox={p.real ? LOCKED_SANDBOX : previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={loaded} />
         {showCompare && before && (
           <CompareLayer before={before} theme={theme} kv={data === "sample" ? sample : undefined} sandbox={previewSandbox(draft)}
             onClose={() => setComparing(false)} />
         )}
         {!showCompare && beside?.panel}
       </div>
+      {real && !inEdit && !showAll && !showMap && !showCompare && (
+        <RealData on={own !== undefined} apps={real.apps} onToggle={() => {
+          if (own) { setPressed(null); return; }
+          keepFramesHere(document);
+          setPressed(real.ids);
+        }} />
+      )}
       {inEdit
         ? <EditHint way={styling ? "style" : mode} picked={paths.length > 0} waiting={[...(words?.busy ? ["Edit text"] : []), ...(styles && look?.busy ? ["Style"] : [])]} />
         : on && <p class="bd-point-hint" role="status">Click a part of your app to talk about it. Shift adds another; Esc stops.</p>}
@@ -574,7 +597,7 @@ function StageTools({ data, onData, width, onWidth, sizes, comparing, onCompare,
   );
 }
 const WIDTH_WORD: Record<StageWidth | "all", string> = { wide: "Full width", tablet: "Tablet", phone: "Phone", all: "All sizes" };
-const WIDTH_ICON: Record<StageWidth | "all", string> = { wide: "laptop", tablet: "window", phone: "phone", all: "columns" };
+const WIDTH_ICON: Record<StageWidth | "all", string> = { wide: "laptop", tablet: "tablet", phone: "mobile", all: "columns" };
 
 /** Why a way to edit is not to be had right now. */
 const WAITS = "Wait for the change that is running.";

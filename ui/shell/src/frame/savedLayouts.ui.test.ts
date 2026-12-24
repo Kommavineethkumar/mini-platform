@@ -32,6 +32,10 @@ const $ = <T extends HTMLElement = HTMLElement>(sel: string) => (root.querySelec
 const click = (el: Element | null) => act(() => { (el as HTMLElement).click(); });
 const picker = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Arrange and saved layouts"]');
 const openPicker = () => click($('.tb-layouts [aria-label="Arrange and saved layouts"]'));
+/** A row of the open picker, by what it says. */
+const row = (text: string) => click([...(picker()?.querySelectorAll<HTMLElement>('[role="menuitem"].mi') ?? [])].find((x) => x.textContent?.includes(text)) ?? null);
+/** The arrangements, the editor and layout files wait behind More…. */
+const openAll = () => { openPicker(); row("More…"); };
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
@@ -103,15 +107,24 @@ describe("the band's arrange picker", () => {
     expect($('.tb-layouts[aria-label="Layout"] .ib').getAttribute("aria-label")).toBe("1 pane");
   });
 
+  it("starts with the pane count, saved layouts and saving; the arrangements are one press away", () => {
+    openPicker();
+    expect(picker()!.querySelectorAll(".lp-preset")).toHaveLength(0);
+    expect(picker()!.querySelector("form")).toBeNull();
+    row("More…");
+    expect(picker()!.querySelectorAll(".lp-preset")).toHaveLength(8);
+    expect(picker()!.textContent).toContain("Edit layout");
+  });
+
   it("previews every arrangement and applies one in a click", () => {
     show({ mode: 2, items: [term, notes] });
-    openPicker();
+    openAll();
     const presets = [...picker()!.querySelectorAll<HTMLButtonElement>(".lp-preset")];
-    expect(presets.map((b) => b.querySelector(".lp-cap")!.textContent)).toEqual(["Full", "50/50", "67/33", "33/67", "3 Cols", "25/50/25", "Main + Dock", "Split + Dock"]);
+    expect(presets.map((b) => b.querySelector(".lp-cap")!.textContent)).toEqual(["One", "Halves", "Wide left", "Wide right", "Thirds", "Wide middle", "One + below", "Two + below"]);
     expect(presets.every((b) => b.querySelector("svg.lp-glyph"))).toBe(true);
     // The current arrangement is marked.
-    expect(picker()!.querySelector('.lp-preset[aria-current="true"]')!.getAttribute("aria-label")).toBe("Even split (50 / 50)");
-    click(picker()!.querySelector('[aria-label="Focus left (67 / 33)"]'));
+    expect(picker()!.querySelector('.lp-preset[aria-current="true"]')!.getAttribute("aria-label")).toBe("Two equal halves (50 / 50)");
+    click(picker()!.querySelector('[aria-label="Wide left (67 / 33)"]'));
     expect(columns(layout.value).map((c) => c.size)).toEqual([2, 1]);
     expect(picker()).toBeNull();
   });
@@ -121,23 +134,25 @@ describe("the band's arrange picker", () => {
     openPicker();
     click([...picker()!.querySelectorAll<HTMLElement>(".lp-chip")].find((b) => b.textContent === "Swap panes")!);
     expect(columns(layout.value).map((c) => c.id)).toEqual(["n1", "t1"]);
-    openPicker();
-    click(picker()!.querySelector('[aria-label="Main + bottom dock"]'));
+    openAll();
+    click(picker()!.querySelector('[aria-label="One view and one below"]'));
     expect(layout.value.mode).toBe(1);
     expect(dockOf(layout.value)?.id).toBe("t1");
   });
 
   it("disables arrangements the window is too narrow for", () => {
     act(() => { winW.value = 1150; });
-    openPicker();
+    openAll();
     const triple = [...picker()!.querySelectorAll<HTMLButtonElement>(".lp-preset")].filter((b) => b.disabled).map((b) => b.querySelector(".lp-cap")!.textContent);
-    expect(triple).toEqual(["3 Cols", "25/50/25"]);
+    expect(triple).toEqual(["Thirds", "Wide middle"]);
   });
 
   it("saves the layout on screen with its apps, pinned to the sidebar", () => {
     show({ mode: 2, items: [term, notes] });
     openPicker();
+    row("Save this layout…");
     const input = picker()!.querySelector<HTMLInputElement>('input[aria-label="Layout name"]')!;
+    expect(document.activeElement).toBe(input);
     expect(input.placeholder).toBe("Terminal + Notes");
     const [withApps, pin] = [...picker()!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     expect(withApps!.checked).toBe(true);
@@ -251,7 +266,7 @@ describe("layouts pinned to the sidebar", () => {
     show({ mode: 1, items: [term] });
     act(() => { saveCurrentLayout({ name: "Solo", pinned: true, includeApps: false }); hideSidebarOnCollapse.value = false; winW.value = 1050; });
     const btn = $<HTMLButtonElement>('.sidebar.rail .sb-lays-rail [aria-label="Layout: Solo"]');
-    expect(btn.title).toBe("Solo · Layout · Full");
+    expect(btn.title).toBe("Solo · Layout · One view");
     expect(btn.getAttribute("aria-current")).toBe("true");
   });
 });

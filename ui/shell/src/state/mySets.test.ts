@@ -2,7 +2,7 @@
 // was there, and which set the clock asks for (days, past midnight, two at once, a choice made meanwhile, what comes back after).
 import { describe, expect, it } from "vitest";
 import {
-  crossing, cleanSetName, dueSet, freeSetName, keepSet, keptAs, nameProblem, NO_SETS, parseMySets, putBackSet, removeSet, renameSet, sameShown, setsFull, setWhen, showingSet, switchSet, turnSets,
+  crossing, cleanSetName, dueSet, freeSetName, keepSet, keptAs, nameProblem, NO_SETS, parseMySets, putBackSet, removeSet, renameSet, sameShown, setProject, setsFull, setWhen, showingSet, switchSet, turnSets, turnWidgets,
   undoSwitch, updateSet, whenWords, widgetsOfSet, MY_SETS_MAX, type MySets, type SetWhen, type Shown,
 } from "./mySets";
 import { must } from "../testSupport";
@@ -205,5 +205,102 @@ describe("by itself", () => {
     expect(crossing(s, "home", { days: [0], from: 1320, to: 600 }).map((x) => x.name)).toEqual(["Work"]);
     expect(crossing(s, "home", { days: [0, 6], from: 540, to: 1080 })).toEqual([]);
     expect(crossing(s, "work", WEEKDAYS)).toEqual([]);
+  });
+});
+
+describe("in a project", () => {
+  const WEB = "pj_website1", TRIP = "team:a1/p2";
+  const web = (s = both()) => setProject(s, "home", WEB);
+  const step = (s: MySets, now: Shown, t: number, project: string | null) => {
+    const r = turnWidgets(s, now, t, project);
+    return { r, s: r ? parseMySets(JSON.parse(JSON.stringify(r.state))) : s, now: r?.show ?? now };
+  };
+
+  it("reads the project back, one set to a project, and drops what is no project", () => {
+    const s = setProject(web(), "work", TRIP);
+    expect(parseMySets(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(setProject(s, "work", WEB).sets.map((x) => x.project)).toEqual([WEB, undefined]);
+    expect(setProject(s, "work", "Website plans")).toBe(s);
+    const twice = parseMySets({ place: "gone@pj_website1", placeBack: "work", sets: [{ ...s.sets[0], project: WEB }, { ...s.sets[1], project: WEB }, { id: "c", name: "C", items: WORK.items, project: "my trip" }] });
+    expect(twice.sets.map((x) => x.project)).toEqual([WEB, undefined, undefined]);
+    expect([twice.place, twice.placeBack]).toEqual([undefined, undefined]);
+  });
+
+  it("shows its set on coming in, brings back what was there on leaving, and keeps what was changed inside", () => {
+    const a = step(web(), OWN, at(9, 10), WEB);
+    expect([names(a.now), a.r?.place, a.r?.set?.name]).toEqual([["chores", "habits"], true, "Home"]);
+    expect(turnWidgets(a.s, a.now, at(9, 11), WEB)).toBeNull();
+    const b = step(a.s, shown("chores", "habits", "mail"), at(9, 12), null);
+    expect([names(b.now), b.r?.ended]).toEqual([["cpu", "todos"], true]);
+    expect([b.s.place, b.s.placeBack]).toEqual([undefined, undefined]);
+    expect(names(step(b.s, b.now, at(9, 13), WEB).now)).toEqual(["chores", "habits", "mail"]);
+    // A project without a set changes nothing, and an empty sidebar is empty again.
+    expect(turnWidgets(web(), OWN, at(9, 10), TRIP)).toBeNull();
+    const none = step(web(), shown(), at(9, 10), WEB);
+    expect(names(step(none.s, none.now, at(9, 11), null).now)).toEqual([]);
+  });
+
+  it("holds what the person chooses inside, also after leaving", () => {
+    const a = step(web(), OWN, at(9, 10), WEB);
+    const z = must(switchSet(a.s, a.now, "work"));
+    expect(turnWidgets(z.state, z.show, at(9, 11), WEB)).toBeNull();
+    const out = step(z.state, z.show, at(9, 12), null);
+    expect(out.r?.show).toBeNull();
+    expect(out.s.place).toBeUndefined();
+    // Undo of coming in is such a choice too, and Undo of a choice inside is not.
+    const undone = undoSwitch(web(), a.s, a.s);
+    expect([undone.place, undone.placeBack, undone.on]).toEqual([`home@${WEB}`, undefined, undefined]);
+    const back = undoSwitch(a.s, z.state, z.state);
+    expect(names(step(back, a.now, at(9, 12), null).now)).toEqual(["cpu", "todos"]);
+  });
+
+  it("goes from project to project and back to what was there before both", () => {
+    const s = setProject(web(), "work", TRIP);
+    const a = step(s, OWN, at(9, 10), WEB), b = step(a.s, a.now, at(9, 11), TRIP), c = step(b.s, b.now, at(9, 12), null);
+    expect([a, b, c].map((x) => names(x.now))).toEqual([["chores", "habits"], ["next", "due"], ["cpu", "todos"]]);
+  });
+
+  it("comes before the clock, which waits and is asked on leaving", () => {
+    const timed = web(setWhen(both(), "work", WEEKDAYS, at(9, 8)));
+    // Work came at nine; in the project at ten; out at noon, still Work's time: Work again, and what was there before it at six.
+    const w = step(timed, OWN, at(9, 9), null), p = step(w.s, w.now, at(9, 10), WEB);
+    expect(names(p.now)).toEqual(["chores", "habits"]);
+    const noon = step(p.s, p.now, at(9, 12), null);
+    expect([names(noon.now), noon.r?.ended]).toEqual([["next", "due"], true]);
+    expect(names(step(noon.s, noon.now, at(9, 18), null).now)).toEqual(["cpu", "todos"]);
+    // Its time ends while the person is in the project: nothing moves, and leaving goes back to what was there before both.
+    expect(turnWidgets(p.s, p.now, at(9, 19), WEB)).toBeNull();
+    const late = step(p.s, p.now, at(9, 20), null);
+    expect(names(late.now)).toEqual(["cpu", "todos"]);
+    expect(turnWidgets(late.s, late.now, at(9, 21), null)).toBeNull();
+    // Its time begins meanwhile: leaving is when it comes.
+    const early = step(timed, OWN, at(9, 8, 30), WEB);
+    expect(turnWidgets(early.s, early.now, at(9, 9, 30), WEB)).toBeNull();
+    const out = step(early.s, early.now, at(9, 10), null);
+    expect([names(out.now), out.r?.set?.name, out.r?.ended]).toEqual([["next", "due"], "Work", undefined]);
+    expect(names(step(out.s, out.now, at(9, 18), null).now)).toEqual(["cpu", "todos"]);
+  });
+
+  it("brings back what the person had chosen over the clock before coming in", () => {
+    const timed = setProject(keepSet(setWhen(both(), "work", WEEKDAYS, at(9, 8)), shown("mail"), "Trip", false, "trip"), "trip", TRIP);
+    const w = step(timed, OWN, at(9, 9), null), z = must(switchSet(w.s, w.now, "home"));
+    const p = step(z.state, z.show, at(9, 11), TRIP), out = step(p.s, p.now, at(9, 12), null);
+    expect([names(p.now), names(out.now)]).toEqual([["mail"], ["chores", "habits"]]);
+    expect(turnWidgets(out.s, out.now, at(9, 13), null)).toBeNull();
+  });
+
+  it("does not push out a copy that is kept nowhere else, and says which set waits", () => {
+    const s = web({ ...must(switchSet(both(), OWN, "work")).state });
+    const r = must(turnWidgets(s, shown("next", "new"), at(9, 10), WEB));
+    expect([r.show, r.waits?.name]).toEqual([null, "Home"]);
+    expect(turnWidgets(r.state, shown("next", "new"), at(9, 11), null)?.show).toBeNull();
+  });
+
+  it("leaves the sidebar as it is when the set is removed or given up inside, and changes with the project's set", () => {
+    const a = step(web(), OWN, at(9, 10), WEB);
+    for (const s of [removeSet(a.s, "home"), setProject(a.s, "home", null)]) expect(turnWidgets(s, a.now, at(9, 11), WEB)).toBeNull();
+    const other = step(setProject(a.s, "work", WEB), a.now, at(9, 11), WEB);
+    expect(names(other.now)).toEqual(["next", "due"]);
+    expect(names(step(other.s, other.now, at(9, 12), null).now)).toEqual(["cpu", "todos"]);
   });
 });

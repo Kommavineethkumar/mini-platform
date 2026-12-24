@@ -2,7 +2,7 @@
 
 If your app knows days, a trip, a renewal, a birthday, a due date, Schedule can show them beside the person's events. Your app keeps **owning and storing** its things. Schedule asks, shows a quiet item on the day, and opens it in **your** app when it is pressed. It never keeps, copies or shares them.
 
-Apps that provide today: Trips, Bills, Chores, Keep in touch, Cookbook, Belongings, Shared costs and Portal. The person picks which apps show under **More > Dates from your apps…** in Schedule (in Labs for now). An app they did not pick is never asked.
+Apps that provide today: Trips, Bills, Chores, Keep in touch, Cookbook, Belongings, Shared costs, Portal, Canvas (what stands on a timeline of a board, in Labs) and Reader (the dates a person circles in PDFs, a Labs switch). The person picks which apps show under **More > Dates from your apps…** in Schedule (in Labs for now). An app they did not pick is never asked.
 
 It works like [`kept.items`](kept-items.md): you answer one read-only worker action, so your app does not need to be open. The shapes, limits and helpers are in `@mini/sdk/dates` (also exported from `@mini/sdk`).
 
@@ -54,6 +54,12 @@ At most 300 dates are read from one answer.
 ## What Schedule does
 
 It drops a date it cannot trust (a day that does not exist, an end before its start, an `open` with no view) and never guesses another day for it. It waits 4 seconds for an answer; after that, or when the answer is not one, what was read before stays. An app with many dates on one day shows two in a week or a month, and one line with how many more.
+
+The launcher shows the same dates when the person asks it about a day or a week. It gets them from Schedule, so it asks no app that was not picked, and it opens your first view with the `params` of `open` when that names the view `main`.
+
+A date over several days (`until`) is what Schedule reads as being away: an event on one of those days says so to the person, and its menu lists their events on them. One with a `time` is named when an event falls on the same hour.
+
+The person can also ask for one note in the morning with that day's dates, by `title` alone: a date over several days is named the day before it starts and on its first day. If your app has a morning reminder of its own, leave it off until it is asked for.
 
 ## Ticking a date off
 

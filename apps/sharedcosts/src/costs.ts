@@ -3,6 +3,7 @@
 import { isCurrency } from "./currencies";
 import { isDay } from "./days";
 import { type Cost, find, type Group, ME, NOTE_MAX, oneLine, type Payment, type Person, type Share, type Split, SPLITS, worthOf, WHAT_MAX } from "./group";
+import { type Item, ITEM_MAX, ITEMS_MAX, sharesOf, sumOf } from "./items";
 import { decimalsToShow, MAX_MINOR, plainMoney, readAmount, readRate, toDecimal } from "./money";
 import { comesOn } from "./monthly";
 import { shareOut } from "./split";
@@ -20,6 +21,8 @@ export interface CostFields {
   split?: Split;
   /** For the other ways to split: each person's number of parts, exact amount or percent. */
   shares?: { person: string; value: Typed }[];
+  /** A bill by who had what: each item with what it cost and who had it, everyone without `for`. Takes the place of `for`, `split` and `shares`. */
+  items?: { what?: string; amount?: Typed; for?: string[] }[];
   currency?: string;
   rate?: Typed;
   /** The rate says how much of the cost's currency one unit of the group's currency buys. */
@@ -31,7 +34,7 @@ export interface CostFields {
 export interface PaymentFields { from?: string; to?: string; amount?: Typed; date?: string; note?: string }
 
 /** Which part of the form a sentence belongs to. */
-export type Place = "what" | "amount" | "date" | "paid" | "for" | "rate" | "note" | "to";
+export type Place = "what" | "amount" | "date" | "paid" | "for" | "rate" | "note" | "to" | `item.${number}`;
 export interface Problem { help: string; at: Place }
 class Wrong extends Error { constructor(readonly at: Place, readonly help: string) { super(help); } }
 const wrong = (at: Place, help: string): never => { throw new Wrong(at, help); };
@@ -119,6 +122,31 @@ function sharesFrom(f: CostFields, amount: number, code: string, people: readonl
   return { split, of };
 }
 
+/** Nothing typed in it yet: the form keeps such a row, and it is passed over. */
+const blank = (i: NonNullable<CostFields["items"]>[number] | undefined): boolean => !i?.for?.length && !String(i?.what ?? "").trim() && !String(i?.amount ?? "").trim();
+function itemsFrom(f: CostFields, amount: number, code: string, people: readonly Person[]): Pick<Cost, "split" | "of" | "items"> {
+  if (f.for !== undefined || f.shares !== undefined || (f.split !== undefined && f.split !== "amounts")) wrong("for", "Give items alone, without for, split or shares.");
+  if (!Array.isArray(f.items)) wrong("for", "items is a list of what was on the bill, each with what, amount and for.");
+  const items = (f.items ?? []).flatMap((i, n): Item[] => {
+    if (blank(i)) return [];
+    const at: Place = `item.${n}`, what = oneLine(typeof i.what === "string" ? i.what : "") || `Item ${n + 1}`;
+    if (what.length > ITEM_MAX) wrong(at, `What an item is called can be up to ${ITEM_MAX} characters.`);
+    if (!String(i.amount ?? "").trim()) wrong(at, `Type what ${what} cost.`);
+    if (i.for !== undefined && !Array.isArray(i.for)) wrong(at, "for is a list of names, like [\"Me\", \"Ana\"].");
+    const whose = [...new Set((i.for ?? people.map((p) => p.id)).map((x) => personAt(people, x, at)))];
+    return [{ what, amount: amountOf(i.amount, code, at), for: whose.length ? whose : wrong(at, `Choose who had ${what}.`) }];
+  });
+  if (!items.length) wrong("item.0", "Add what was on the bill, and who had it.");
+  if (items.length > ITEMS_MAX) wrong("for", `A bill can have up to ${ITEMS_MAX} items.`);
+  return { split: "amounts", of: tidy(sharesOf(items, amount), people, "for"), items };
+}
+
+/** What the items typed so far come to, or null while there is one that cannot be read. */
+export function itemsTotal(items: NonNullable<CostFields["items"]>, code: string): number | null {
+  const r = reading(() => items.flatMap((i, n) => (blank(i) ? [] : [{ amount: amountOf(i.amount, code, `item.${n}`) }])));
+  return "ok" in r && r.ok.length && sumOf(r.ok) <= MAX_MINOR ? sumOf(r.ok) : null;
+}
+
 type Kept = Pick<Cost, "id" | "at" | "by" | "spent" | "monthly">;
 type Within = Pick<Group, "people" | "currency">;
 
@@ -141,7 +169,7 @@ export const costFrom = (f: CostFields, group: Within, today: string, { monthly:
   const paid = f.paid ? tidy(f.paid.map((s): Share => [personAt(people, s?.person, "paid"), partOf(s?.amount, code, "paid")]), people, "paid")
     : [[personAt(people, f.paidBy ?? ME, "paid"), amount] as const];
   if (f.paid) mustAddUp(paid, amount, code, "paid", "What was paid adds up");
-  const shared = sharesFrom(f, amount, code, people);
+  const shared = f.items === undefined ? sharesFrom(f, amount, code, people) : itemsFrom(f, amount, code, people);
   const date = day(f.date, today);
   if (!what) wrong("what", "Write what it was for, like dinner.");
   if (what.length > WHAT_MAX) wrong("what", `What it was for can be up to ${WHAT_MAX} characters.`);
@@ -154,7 +182,7 @@ export function fieldsOf(c: Cost, home: string): CostFields {
   return {
     what: c.what, amount: dec(c.amount), date: c.date, note: c.note ?? "", monthly: c.monthly ?? false,
     ...(c.paid.length === 1 && first ? { paidBy: first[0] } : { paid: c.paid.map(([person, n]) => ({ person, amount: dec(n) })) }),
-    ...(c.split === "equally" ? { for: c.of.map(([id]) => id) } : { split: c.split, shares: c.of.map(([person, n]) => ({ person, value: c.split === "percent" ? n / 100 : c.split === "amounts" ? dec(n) : n })) }),
+    ...(c.items ? { items: c.items.map((i) => ({ what: i.what, amount: dec(i.amount), for: [...i.for] })) } : c.split === "equally" ? { for: c.of.map(([id]) => id) } : { split: c.split, shares: c.of.map(([person, n]) => ({ person, value: c.split === "percent" ? n / 100 : c.split === "amounts" ? dec(n) : n })) }),
     currency: c.other?.currency ?? home, ...(c.other ? { rate: c.other.rate, rateOtherWay: !!c.other.flipped } : {}),
   };
 }
@@ -166,6 +194,8 @@ export function changedFields(was: CostFields, now: CostFields): CostFields {
   if (now.paid !== undefined) delete f.paidBy;
   if (now.for !== undefined || now.split === "equally") { delete f.shares; delete f.split; }
   if (now.shares !== undefined) delete f.for;
+  if (now.items !== undefined) { delete f.for; delete f.split; delete f.shares; }
+  if (now.for !== undefined || now.split !== undefined || now.shares !== undefined) delete f.items;
   if (now.currency !== undefined && now.currency !== was.currency) { delete f.rate; delete f.rateOtherWay; }
   return { ...f, ...Object.fromEntries(Object.entries(now).filter(([, v]) => v !== undefined)) };
 }

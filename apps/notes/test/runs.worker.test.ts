@@ -18,6 +18,6 @@ describe("Notes' worker", () => {
     const m = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
     const invoke = m.capabilities.find((c: { id: string }) => c.id === "actions.invoke");
     expect(invoke.actions).toEqual(["*.kept.list.v1", "*.kept.about.v1", "*.kept.item.v1", "reader.cite.details.v1", ...NOTE_ENGINE_ACTIONS, ...BOARD_ACTIONS, PUBLISH, TAKE_DOWN, "files.picture.keep.v1", "files.picture.read.v1", "teamboard.work.tasks.v1"]);
-    expect(invoke.actions).toHaveLength(20);
+    expect(invoke.actions).toHaveLength(21);
   });
 });

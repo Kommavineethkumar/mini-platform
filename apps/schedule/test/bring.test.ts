@@ -124,7 +124,6 @@ const answers: Record<string, unknown> = {
   "notes.list.v1": { notes: [1, 2, 3, 4].map((n) => ({ id: `n${n}`, title: `Note ${n}` })) },
   "browser.tabs.list.v1": { tabs: [{ url: "https://a.example/launch", title: "Launch page", lastActive: 1 }, { url: "https://b.example/", title: "Other", lastActive: 9 }, { url: "https://c.example/launch", title: "Secret launch", private: true }, { url: "http://localhost:3000/", title: "launch local" }, { url: "https://d.example/launch", title: "Agent launch", agent: true }] },
   "browser.bookmarks.list.v1": { bookmarks: [{ url: "https://a.example/launch", title: "Same page" }, { url: "https://e.example/", title: "Our launch" }] },
-  "reader.library.list.v1": { documents: [{ path: "papers/launch.pdf", title: "Launch paper" }] },
   "files.search.v1": { results: [{ path: "docs/launch.md", kind: "file" }, { path: "launch", kind: "dir" }, { path: "papers/launch.pdf", kind: "file" }, { path: ".ssh/launch", kind: "file", blocked: true }] },
   "editor.files.recent.v1": { files: [{ path: "src/a.ts" }] },
   "builder.apps.list.v1": { apps: [{ draftId: "d1", name: "Launch board" }], more: 0 },
@@ -138,7 +137,7 @@ const clientOf = (over: Record<string, () => Promise<unknown>> = {}) => {
 it("finds in every app at once, each thing once, and leaves out private tabs, blocked files and pages that will not open", async () => {
   const client = clientOf(), can = await canAsk(client);
   const got = await find(client, can, "launch", () => {});
-  expect(got.map((f) => f.title)).toEqual(["Launch plan", "Launch page", "Launch paper", "launch.md", "Launch board", "Our launch"]);
+  expect(got.map((f) => f.title)).toEqual(["Launch plan", "Launch page", "launch.md", "launch.pdf", "Launch board", "Our launch"]);
   expect(got.find((f) => f.title === "Launch board")?.what).toEqual({ kind: "view", app: "dev.mini.builder", view: "main", params: { project: "d1" } });
   expect(client.invoke.mock.calls.map(([id]) => id)).not.toContain("notes.list.v1");
 });
@@ -146,7 +145,7 @@ it("finds in every app at once, each thing once, and leaves out private tabs, bl
 it("starts with a few recent things of each, and asks for no bookmarks before anything is typed", async () => {
   const client = clientOf();
   const got = await find(client, await canAsk(client), "  ", () => {});
-  expect(got.map((f) => f.title)).toEqual(["Note 1", "Note 2", "Note 3", "Other", "Launch page", "Launch paper", "a.ts", "Launch board"]);
+  expect(got.map((f) => f.title)).toEqual(["Note 1", "Note 2", "Note 3", "Other", "Launch page", "a.ts", "Launch board"]);
   expect(client.invoke.mock.calls.map(([id]) => id)).not.toContain("browser.bookmarks.list.v1");
 });
 
@@ -155,12 +154,12 @@ it("shows what answered while an app is slow, and goes on without one that refus
   try {
     const client = clientOf({ "notes.search.v1": () => new Promise(() => {}), "files.search.v1": async () => { throw new Error("no"); }, "builder.apps.list.v1": async () => "what" });
     const parts: string[][] = [];
-    const done = find(client, new Set(all.filter((id) => id !== "reader.library.list.v1")), "launch", (f) => parts.push(f.map((x) => x.title)));
+    const done = find(client, new Set(all.filter((id) => id !== "browser.bookmarks.list.v1")), "launch", (f) => parts.push(f.map((x) => x.title)));
     await vi.advanceTimersByTimeAsync(10);
-    expect(parts[parts.length - 1]).toEqual(["Launch page", "Our launch"]);
+    expect(parts[parts.length - 1]).toEqual(["Launch page"]);
     await vi.advanceTimersByTimeAsync(3000);
-    expect((await done).map((f) => f.title)).toEqual(["Launch page", "Our launch"]);
-    expect(client.invoke.mock.calls.map(([id]) => id)).not.toContain("reader.library.list.v1");
+    expect((await done).map((f) => f.title)).toEqual(["Launch page"]);
+    expect(client.invoke.mock.calls.map(([id]) => id)).not.toContain("browser.bookmarks.list.v1");
     expect([...await canAsk({ invoke: client.invoke, actions: async () => { throw new Error("no"); } })]).toEqual([]);
   } finally { vi.useRealTimers(); }
 });

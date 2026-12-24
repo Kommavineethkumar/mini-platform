@@ -16,6 +16,7 @@ import type { ActionInfo, RoutineRow } from "./api";
 import { bringIntoView, focusFell } from "./focus";
 import { isNewRecipe, lastRunLine } from "./fresh";
 import { AppTiles, type CatalogueStatus } from "./parts";
+import { SetUpRow } from "./SetUpWeek";
 
 /** Where "Hide" is kept: Recipes' own storage on this device. */
 export const START_KEY = "start-here";
@@ -53,11 +54,11 @@ const columnsIn = (width: number): number => Math.max(1, Math.floor((width + CAR
 /** The groups on screen, for the menu that goes to one (GroupsMenu.tsx). */
 export interface GalleryHandle { groups: () => { id: string; label: string; count: number }[]; goTo: (id: string) => void }
 
-export function Gallery({ recipes, q, searching, title, actions, routines, routinesOf, installed, catalogue, model = null, compact = false, tz, dry, sharing, handle, onOpen }: {
+export function Gallery({ recipes, q, searching, title, actions, routines, routinesOf, installed, catalogue, model = null, compact = false, tz, dry, sharing, handle, onSetUp, onOpen }: {
   /** All of them, or what the search found. */
   recipes: readonly Recipe[]; q: string; searching: boolean; /** Over what a search found. */ title?: string; actions: readonly ActionInfo[]; routines: readonly RoutineRow[] | null; routinesOf: ReadonlyMap<string, RoutineRow[]>;
   installed: Set<string>; catalogue?: CatalogueStatus; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** One card under the other. */ compact?: boolean; tz: number; /** The recipe a dry run in the bar is about. */ dry: string | null; /** What a card says of its sharing with the team. */ sharing: (r: Recipe) => string;
-  handle?: MutableRef<GalleryHandle | null>; onOpen: (r: Recipe) => void;
+  handle?: MutableRef<GalleryHandle | null>; /** "Set up my week", first under Start here. */ onSetUp?: () => void; onOpen: (r: Recipe) => void;
 }) {
   const start = useStartHere(recipes, actions, routines);
   const [wide, setWide] = useState(2);
@@ -70,7 +71,7 @@ export function Gallery({ recipes, q, searching, title, actions, routines, routi
 
   const shown = sections.flatMap((s) => [...s.recipes, ...(s.away?.recipes ?? [])]);
   // The buttons under a group are cells too: the whole of it stays one Tab stop.
-  const grid = useRovingGrid(shown.length + sections.reduce((n, s) => n + (s.all ? 1 : 0) + (s.away ? 1 : 0), 0));
+  const grid = useRovingGrid(shown.length + sections.reduce((n, s) => n + (s.all ? 1 : 0) + (s.away ? 1 : 0) + (onSetUp && s.id === "start" ? 1 : 0), 0));
   useListMotion(grid.props.ref, shown.map((r) => r.id), { view: searching ? q : "" });
   useLayoutEffect(() => {
     const el = grid.props.ref.current;
@@ -112,6 +113,7 @@ export function Gallery({ recipes, q, searching, title, actions, routines, routi
                 {s.id === "start" && <LinkButton label="Hide Start here" title="Do not suggest recipes here again" onClick={hideStart}>Hide</LinkButton>}
               </div>
             )}
+            {onSetUp && s.id === "start" && <SetUpRow tabIndex={grid.tabIndex(at++)} onOpen={onSetUp} />}
             {s.recipes.length > 0 && <div class="rc-grid">{s.recipes.map((r) => card(r, s))}</div>}
             {(s.all || s.away) && (
               <div class="rc-sec-f">
@@ -153,11 +155,11 @@ function RecipeCard({ r, routines, installed, catalogue, noModel, tz, dry, shari
       {r.description && <div class="desc" title={r.description}>{promiseOf(r)}</div>}
       {/* Only what is worth knowing before opening it: that it runs by itself, what it still needs, or that it uses the Agent. */}
       <div class="meta" id={`recipe-${r.id}-meta`}>
-        {itself && <span class="itself"><Icon name="clock" size={11} />{itself}</span>}
-        {missing.length > 0 ? <span>Needs {missing.join(" and ")}</span> : noModel ? <span><Icon name="agent" size={11} />Needs a model</span> : usesAgent(r) && !itself && <span><Icon name="agent" size={11} />Uses the Agent</span>}
+        {itself && <span class="itself"><Icon name="clock" size={12} />{itself}</span>}
+        {missing.length > 0 ? <span>Needs {missing.join(" and ")}</span> : noModel ? <span><Icon name="agent" size={12} />Needs a model</span> : usesAgent(r) && !itself && <span><Icon name="agent" size={12} />Uses the Agent</span>}
         {lastRun && <span title={new Date(lastRun.at).toLocaleString()}>{lastRun.text}</span>}
-        {sharing && <span class="rt-who"><Icon name="users" size={11} /><span>{sharing}</span></span>}
-        {start && <span class="open" aria-hidden="true">Open<Icon name="right" size={11} /></span>}
+        {sharing && <span class="rt-who"><Icon name="users" size={12} /><span>{sharing}</span></span>}
+        {start && <span class="open" aria-hidden="true">Open<Icon name="right" size={12} /></span>}
       </div>
     </div>
   );

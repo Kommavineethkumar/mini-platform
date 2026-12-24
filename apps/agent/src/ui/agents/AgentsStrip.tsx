@@ -5,7 +5,7 @@ import type { Run } from "../../core/types";
 import type { Controller, UiState } from "../controller";
 import { shownMasked } from "../numbersShown";
 import { AgentFace, AgentFaceStack } from "./AgentFace";
-import { agentGoing, agentStateWord, familyCounts, familyLine, flatFamily, sortFamily, type AgentNode } from "./family";
+import { agentDoes, agentGoing, agentStateWord, familyCounts, familyLine, flatFamily, sortFamily, type AgentNode } from "./family";
 import { planChoice } from "./planChoice";
 import { helperStoryOn, planIn, storyOf } from "./story";
 import { AgentTime, useFamily } from "./view";
@@ -23,7 +23,7 @@ function ChipEnd({ s, node, conversationId }: { s: UiState; node: AgentNode; con
   const own = node.runId ? s.runs[node.runId] : undefined;
   const plan = useMemo(() => (own && node.state === "done" ? planIn(storyOf(own).answer, node.role) : undefined), [own, node.state, node.role]);
   if (plan && !planChoice(s, conversationId, node, plan)) return <span class="ag-strip-state">{plan.steps.length} steps to look at</span>;
-  return node.state === "done" ? <Icon name="check" size={11} /> : <span class="ag-strip-state">{agentStateWord(node)}</span>;
+  return node.state === "done" ? <Icon name="check" size={12} /> : <span class="ag-strip-state">{agentStateWord(node)}</span>;
 }
 
 /**
@@ -54,21 +54,21 @@ export function AgentsStrip({ c, s, run, onOpen }: { c: Controller; s: UiState; 
   return (
     <div class="ag-strip-wrap">
       {/* biome-ignore lint/a11y/useSemanticElements: a named row of presses beside the composer, not a form; a fieldset brings a form's box and disabled semantics */}
-      <div class="ag-strip" role="group" aria-label="Sub-agents of this run" data-going={going.length ? "" : undefined}>
-        <button type="button" class="ag-strip-open" aria-label={`Sub-agents: ${line}. Show all agents`} onClick={() => open()}>
+      <div class="ag-strip" role="group" aria-label="Helpers of this run" data-going={going.length ? "" : undefined}>
+        <button type="button" class="ag-strip-open" aria-label={`Helpers: ${line}. Show all agents`} onClick={() => open()}>
           {stacked && <AgentFaceStack s={s} agents={all} />}
           {counts.waiting > 0 && <span class="ag-attn-dot" data-attn="" aria-hidden="true" />}
           <span class="ag-strip-line num">{line}</span>
-          <Icon name="right" size={10} />
+          <Icon name="right" size={12} />
         </button>
         {chips.length > 0 && (
           <span class="ag-strip-chips">
             {chips.slice(0, most).map((n) => (
               // The label names the piece and its state only: the time beside it ticks, and a label that changed each second would be read out each second.
               // Its title shows the task with a card or routing number masked, as the thread beside it does (round two hundred and forty-two).
-              <button key={n.id} type="button" class="ag-strip-chip" data-state={n.queued ? "queued" : n.state} data-looking={looking === n.id ? "" : undefined} aria-current={looking === n.id ? "true" : undefined} title={shownMasked(n.task)} aria-label={`${n.name}: ${agentStateWord(n).toLowerCase()}. Open it`} onClick={() => open(n.id)}>
+              <button key={n.id} type="button" class="ag-strip-chip" data-state={n.queued ? "queued" : n.state} data-looking={looking === n.id ? "" : undefined} aria-current={looking === n.id ? "true" : undefined} title={shownMasked(n.task)} aria-label={`${shownMasked(agentDoes(n))}: ${agentStateWord(n).toLowerCase()}. Open it`} onClick={() => open(n.id)}>
                 <AgentFace s={s} role={n.role} botId={n.botId} id={n.id} kind={n.kind} state={n.state} queued={n.queued} size="xs" />
-                <span class="ag-strip-name">{n.name}</span>
+                <span class="ag-strip-name">{shownMasked(agentDoes(n))}</span>
                 {/* "Waiting for you" is the summary's words already ("1 waiting for you"): the chip leaves them to it and shows the face, its badge, the name and the time. */}
                 {n.state === "waiting" && (n.queued || !counts.waiting) && <span class="ag-strip-state">{agentStateWord(n)}</span>}
                 {story && !agentGoing(n) ? <ChipEnd s={s} node={n} conversationId={run.conversationId} /> : <AgentTime node={n} class="ag-strip-time" />}

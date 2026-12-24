@@ -1126,6 +1126,24 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/read", "task/read"]);
     assert_eq!(rows(&c.rahul, &taken), ["task/unread"]);
 
+    // Reading the comments on the board reads what was written to them up to the last one in sight. The task, a hand-over
+    // and a question wait for an answer.
+    let seen = give("Read me");
+    let look = |token: &str, up_to: &str| p.post(&format!("/tasks/{seen}/comments/read"), token, json!({"upTo": up_to}));
+    let id_of = |r: serde_json::Value| r["comment"]["id"].as_str().unwrap().to_string();
+    say(&c.rahul, &seen, format!("@{{{bob_id}}} which paper?"));
+    let first = id_of(say(&c.rahul, &seen, format!("@{{{bob_id}}} the logo is in the folder")));
+    say(&c.rahul, &seen, format!("@{{{bob_id}}} and the text too"));
+    p.ok(look(&c.rahul, &first));
+    assert_eq!(rows(&bob, &seen).iter().filter(|r| *r == "task/read").count(), 0, "somebody else reading them changes nothing here");
+    p.ok(look(&bob, &first));
+    assert_eq!(rows(&bob, &seen), ["task_assigned/unread", "task/unread", "task/read", "task/unread", "task/unread"]);
+    p.ok(look(&bob, "tcm_other"));
+    assert_eq!(rows(&bob, &seen).iter().filter(|r| *r == "task/read").count(), 1, "a comment of no task reads nothing");
+    let last = id_of(say(&c.rahul, &seen, "No rush".into()));
+    p.ok(look(&bob, &last));
+    assert_eq!(rows(&bob, &seen), ["task_assigned/unread", "task/read", "task/read", "task/unread", "task/unread"]);
+
     // Asked for the task back: it waits until they say that they still have it, or until the task goes.
     say(&c.rahul, &taken, format!("Can I have this back? @{{{bob_id}}}"));
     say(&bob, &taken, "Next week?".into());
@@ -1196,4 +1214,27 @@ fn what_you_gave_a_teammate_is_listed_until_it_is_done() {
     assert_eq!(given(&c.rahul).len(), 1);
     p.ok(p.patch(&format!("/tasks/{done}"), &bob, json!({"column": "done"})));
     assert!(given(&c.rahul).is_empty());
+}
+
+/// The oldest is what has waited longest: the many that were given and finished since do not push it off the list, and an answer that is full says so.
+#[test]
+fn what_you_gave_long_ago_is_still_listed() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let (_, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[]);
+    p.ok(p.put(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"members": [{"userId": bob_id, "role": "member"}]})));
+    let make = |title: &str, column: &str| {
+        p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul, json!({"title": title, "column": column, "assignee": format!("user:{bob_id}")})));
+    };
+    let given = || p.ok(p.get(&format!("/orgs/{org}/tasks/given"), &c.rahul));
+    make("Long ago", "todo");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    (0..301).for_each(|_| make("Finished", "done"));
+    let now = given();
+    assert_eq!((now["tasks"].as_array().unwrap().len(), now["tasks"][0]["title"].as_str(), now["more"].as_bool()), (1, Some("Long ago"), Some(false)));
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    (0..100).for_each(|_| make("Open", "todo"));
+    let full = given();
+    assert_eq!((full["tasks"].as_array().unwrap().len(), full["more"].as_bool()), (100, Some(true)));
 }
