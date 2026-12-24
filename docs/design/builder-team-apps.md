@@ -19,7 +19,9 @@ It is there where Builder is open in a workspace or project, and nothing about i
 
 1. **Show to the team…** in the app's More menu. The window says what teammates get, takes one optional question ("Is the first
    screen clear?") and has one button, **Show it**. Nothing is sent before that press.
-2. Teammates find the app on Builder's first screen under **Shown in Garden**, with who shows it and what was said about it.
+2. Teammates find the app on Builder's first screen under **Shown in Garden**, with who shows it and what was said about it. Nobody is
+   called for it. **Ask a teammate to try it** in the maker's window opens Mini's own "Hand to a teammate", which tells that
+   person, with a word from the maker.
 3. They try it in Builder's sealed preview, with the comments beside it. **Select a part** lets them press a part of the app, and the
    comment then says which one it is about. Pressing that part's name in a comment lights it up in the app.
 4. The maker sees one line on the working screen, "There is a new comment on this app from your team", and **Read** opens them.

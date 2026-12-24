@@ -38,6 +38,8 @@ export interface TeamDialogProps {
   /** `suggest`: for the app that this one is a copy of, not as an app of its own. `changed`: what is new in this version; `answered`: the comments that are done with it. */
   onShow: (question: string, suggest: boolean, changed: string, answered: string[]) => Promise<void>;
   onTry: (a: TeamApp) => void;
+  /** Hands the app to one teammate, in Mini. Absent where Mini has no way to. */
+  onTell?: () => void;
   onStop: () => Promise<void>;
   /** Puts these in the box, as one change to ask for. */
   onChange: (list: TeamComment[]) => void;
@@ -46,7 +48,7 @@ export interface TeamDialogProps {
   onClose: () => void;
 }
 
-export function TeamDialog({ name, team, number, shown, behind, since = "", app, comments, answers, suggested, origin, waiting = [], canWrite, busy: making, onShow, onTry, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
+export function TeamDialog({ name, team, number, shown, behind, since = "", app, comments, answers, suggested, origin, waiting = [], canWrite, busy: making, onShow, onTry, onTell, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
   // Suggested or shown: chosen before the first time, and kept while the team has it.
   const [suggest, setSuggest] = useState(Boolean(origin));
   const forApp = shown ? Boolean(shown.of) : suggest && Boolean(origin);
@@ -125,6 +127,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
         {problem}
         {newer}
         {shown.used && <p>{maker} used it as version {shown.used.number} of {origin?.app.name ?? "their app"}.</p>}
+        {onTell && !behind && <div class="bd-team-newer"><p class="muted small">Teammates see it when they open Builder. To have someone look now, ask them.</p><Button size="sm" onClick={onTell}>Ask a teammate to try it</Button></div>}
         <TeamSuggested versions={suggested} onTry={onTry} />
         <TeamAnswers answers={answers} version={shown.version} />
         {canWrite && open.length > 1 && <div class="bd-team-newer"><p class="muted small">{open.length} comments are open.</p><Button size="sm" title="Puts them in the box as one change, for you to read first" onClick={() => onChange(open)}>Change all {open.length}</Button></div>}
