@@ -270,10 +270,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .several .sv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .several .sv-fields { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .several .sv-title { flex: 1 1 200px; min-width: 0; }
-.several .sv-date { flex: 0 0 150px; }
+.several .sv-date { flex: 0 0 calc(150px * var(--text-scale, 1)); }
 .several .sv-fields:has(.sv-to) .sv-title { flex-basis: 140px; }
 .several .sv-to { align-self: center; color: var(--muted); }
-.several .sv-time { flex: 0 0 104px; }
+.several .sv-time { flex: 0 0 calc(104px * var(--text-scale, 1)); }
 .several .sv-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .several .sv-line.bad { color: var(--danger-ink); }
 .audience { display: inline-flex; align-items: center; gap: 5px; }

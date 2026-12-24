@@ -461,6 +461,7 @@ const cardTitle = (readonly: boolean) => readonly ? READ_KEYS : CARD_KEYS;
 
 /** The menu row, and what a press on a card's label does. */
 export const onlyLabel = (l: Label): string => `Show only ${LABEL_TEXT[l]} cards`;
+export const onlyBy = (name: string): string => `Show only cards by ${name}`;
 
 /** Whether a menu or a dialog has the keyboard, so card keys leave it alone. */
 const overlayOpen = () => document.querySelector('[role="menu"], [role="dialog"]') !== null;
@@ -979,7 +980,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
   // stay in sight when there are more than ten (menuRows.tsx): the card itself and where it goes, then where it leads, then the rest.
   // A card in a locked lane (Keep the room calm) keeps only what does not change it, and a card selected with others acts on them all.
   const menuRows = (): MenuRow[] => {
-    const one = several === 1, whose = act.going(view), labelNow = one && label ? LABEL_TEXT[label] : undefined;
+    const one = several === 1, whose = act.going(view), by = card.by, labelNow = one && label ? LABEL_TEXT[label] : undefined;
     return rowsOf([
       !one && { key: "picked", rank: 1, row: <div role="menuitem" aria-disabled="true" tabIndex={-1} class="voted-by"><span class="voted-by-ic" aria-hidden="true"><Icon name="check" size={14} /></span>{pickedSaid(several)}</div> },
       // Who voted, for people who cannot hover the vote button; it opens their names with their pictures.
@@ -1005,6 +1006,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
       one && { key: "send", rank: 3, row: <MenuItem icon="send" onClick={pick(() => act.send(view))}>Send to…</MenuItem> },
       one && !!stuck && { key: "sticker", rank: 3, row: <MenuItem icon="star" onClick={pick(() => setStickAt(menu))}>Add a sticker</MenuItem> },
       one && label && { key: "only", rank: 3, row: <MenuItem icon="filter" onClick={pick(() => act.only({ label }))}>{onlyLabel(label)}</MenuItem> },
+      one && by && { key: "only-by", rank: 3, row: <MenuItem icon="filter" onClick={pick(() => act.only({ by: by.id }))}>{onlyBy(by.name)}</MenuItem> },
       one && canDraw && { key: "draw", rank: 3, row: <DrawMenuItem card={view.id} pick={pick} /> },
       one && !!act.connect && !readonly && { key: "connect", rank: 3, row: <MenuItem icon="link" onClick={pick(() => act.connect?.(view))}>{CONNECT_TO}</MenuItem> },
       one && ownAnon && !view.card.by && { key: "sign", rank: 3, row: <MenuItem icon="user" onClick={pick(() => act.sign(view))}>{SIGN}</MenuItem> },
@@ -1127,7 +1129,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
         {card.fromApp
           ? <span class="by from-app"><Icon name={TRAIL_APP_ICON.builder} size={12} /><span class="ell">{appCardSource(card)}</span></span>
           : card.anon ? <CardWriter card={card} mine={ownAnon} />
-          : <span class="by" data-only={card.by ? "by" : undefined} title={card.by ? `Show only cards by ${card.by.name}` : undefined}>{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
+          : <span class="by" data-only={card.by ? "by" : undefined} title={card.by ? onlyBy(card.by.name) : undefined}>{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
         {/* Carry on from last time (lastTime.ts): the day this action was agreed, beside the name of who wrote it then. */}
         {card.last && <span class="from-last" title="Brought in from an earlier session"><Icon name="history" size={12} /><span class="ell">{cardOrigin(card)}</span></span>}
         {/* Where it came from in another app, and the way back there (SourceChip.tsx). */}
