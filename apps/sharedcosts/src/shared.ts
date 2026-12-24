@@ -3,6 +3,7 @@ import { mini } from "@mini/sdk";
 import type { EntryOut, GroupFull, GroupRow } from "./answers";
 import type { Group } from "./group";
 import { digitsOf } from "./money";
+import type { Spending } from "./useSpending";
 import { otherWords, type Say } from "./words";
 import type { Actions, Undo } from "./worker";
 
@@ -27,10 +28,11 @@ export interface Desk {
   today: string;
   say: Say;
   /** Says what was done, with a way back. */
-  tell: (message: string, undo?: Undo) => void;
+  tell: (message: string, undo?: Undo, sub?: string) => void;
   /** Says what went wrong. */
   fail: (e: unknown) => void;
   refresh: () => Promise<void>;
+  spending: Spending;
 }
 
 /** Hands the person a file to save. False when this window cannot. */

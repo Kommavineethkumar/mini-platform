@@ -40,7 +40,7 @@ export function TripsPage({ list, column, onOpen, onAdd, onMore }: { list: TripL
   const rows = (some: readonly TripRow[]) => (
     <ul class="tr-card" onKeyDown={moveRows}>{some.map((t) => <li key={t.id} data-id={t.id} data-flip-key={t.id}><ListRow size="lg" wrap data-col="open" title={t.name} onClick={() => onOpen(t.id)} sub={dots(t.status !== "past" && t.when, t.dates, t.places)} /></li>)}</ul>
   );
-  const more = list.deleted.length > 0 && <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />;
+  const more = (trips.length > 0 || list.deleted.length > 0) && <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />;
   if (!trips.length) return (
     <EmptyPanel fill level={2} icon="map" title="Where to next?" body="Keep the plan, the bookings and the packing list of a trip together in one place."
       action={{ label: "Add trip", onClick: () => onAdd(), haspopup: "dialog" }} actions={more}>

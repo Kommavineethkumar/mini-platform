@@ -1,6 +1,7 @@
 import { Button, EmptyPanel, ErrorNote, Field, ListRow, Skeleton, useAutoChunk, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
+import { AskAgent } from "./AskAgent";
 import { call, words } from "./api";
 import { capital, counted } from "./days";
 import { at, type Card, type DeckRow, findCards, MORE_NEW } from "./decks";
@@ -96,7 +97,7 @@ export function DeckView({ id, stamp, decks, team, tell, refresh, onBack, onRevi
       </Top>
       <SharedNote deck={deck} team={team} />
       {cards.length === 0 ? (
-        <EmptyPanel title="No cards in this deck yet" body="Add the first one, or paste a list." action={{ label: "Add cards", onClick: () => onAdd("one") }} secondary={{ label: "Paste a list", onClick: () => onAdd("list") }} />
+        <EmptyPanel title="No cards in this deck yet" body="Add the first one, or paste a list." action={{ label: "Add cards", onClick: () => onAdd("one") }} secondary={{ label: "Paste a list", onClick: () => onAdd("list") }}><AskAgent deck={deck.name} tell={tell} /></EmptyPanel>
       ) : (
         <>
           <section class="due-now" aria-label="Ready to review">

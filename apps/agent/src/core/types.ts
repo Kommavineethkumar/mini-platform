@@ -2194,4 +2194,9 @@ export interface AgentPlatform {
    * aborts. Headless platforms omit it: nobody is there to look, so `show_ui` is not offered.
    */
   surfaceAction?(surfaceId: string, signal?: AbortSignal): Promise<import("./surface").SurfaceOutcome>;
+  /**
+   * Labs (Projects): the names of the person's projects, or of what is in the one named `project`; null when Mini's window does not
+   * answer. `offered` says whether there is something to look up. Headless platforms omit it.
+   */
+  projectNames?: { offered(): boolean; look(project?: string, signal?: AbortSignal, workspace?: string): Promise<import("@mini/types/projectNames").NamesAnswer | null> };
 }

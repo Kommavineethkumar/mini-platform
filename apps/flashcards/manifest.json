@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -32,6 +32,22 @@
     {
       "id": "storage.kv",
       "reason": "Keep your decks, your cards and when each one comes back"
+    }
+  ],
+  "provides": [
+    {
+      "id": "kept.items",
+      "version": "1.0.0",
+      "features": [
+        "list"
+      ]
+    }
+  ],
+  "intents": [
+    {
+      "intent": "share.text",
+      "title": "Make a flashcard",
+      "view": "main"
     }
   ],
   "settings": [
@@ -127,6 +143,13 @@
               ]
             }
           },
+          "latest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of the deck used last."
+          },
           "ready": {
             "type": "integer",
             "minimum": 0
@@ -143,6 +166,7 @@
         },
         "required": [
           "decks",
+          "latest",
           "ready",
           "next",
           "changesAt"
@@ -295,7 +319,7 @@
     {
       "id": "flashcards.cards.add.v1",
       "title": "Add flashcards",
-      "description": "Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. Use this when the person wants to learn or remember something, also to turn their notes, a word list or a page into cards: put one fact on each card, a short question or term on the front and a short answer on the back. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card. In a deck shared with a workspace the cards change for everyone there.",
+      "description": "Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. Use this when the person wants to learn or remember something, also to turn their notes, a word list or a page into cards: read it first, use only what it says, and put one fact on each card, a short question or term on the front and a short answer on the back. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card. In a deck shared with a workspace the cards change for everyone there.",
       "input": {
         "type": "object",
         "properties": {
@@ -2013,6 +2037,120 @@
         "kind": "text",
         "template": "Allows 10 more new cards from {deck} today"
       },
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.kept.list.v1",
+      "title": "List decks for Notes",
+      "description": "For Notes' shelf: the person's decks as rows that open in Flashcards, the one used last first. Never a card. To work with cards, use “Find flashcards” instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "private": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "badge": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "number"
+                },
+                "open": {
+                  "type": "object",
+                  "properties": {
+                    "view": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "view"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "source",
+                "title",
+                "open"
+              ]
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sources",
+          "items"
+        ]
+      },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {

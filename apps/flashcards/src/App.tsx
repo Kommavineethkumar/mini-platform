@@ -1,4 +1,4 @@
-import { ErrorNote, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
+import { Button, Dialog, ErrorNote, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { AddView, type Draft, EMPTY_DRAFT } from "./AddView";
@@ -11,18 +11,19 @@ import { NewPerDay } from "./dialogs";
 import { useSettled } from "./motion";
 import { ReviewView } from "./ReviewView";
 import { SAMPLE, SAMPLE_NAME } from "./sample";
+import { readSent, type Sent } from "./sent";
 import { SharedDecks } from "./TeamView";
 import { Follow, useTeamDecks } from "./useTeamDecks";
 
-export interface Library { decks: DeckRow[]; ready: number; next: string | null; changesAt: number }
+export interface Library { decks: DeckRow[]; latest: string | null; ready: number; next: string | null; changesAt: number }
 /** Say what was done, with a way back when there is one. */
 export type Tell = (text: string, undo?: () => Promise<unknown>) => void;
 
 type Page =
   | { at: "decks" }
   | { at: "deck"; id: string }
-  /** `deck`: where the cards go; "" makes a new one. `from`: the deck to go back to. */
-  | { at: "add"; deck: string; how: "one" | "list"; from?: string }
+  /** `deck`: where the cards go; "" makes a new one. `from`: the deck to go back to. `turn`: goes up with every text another app hands over. */
+  | { at: "add"; deck: string; how: "one" | "list"; from?: string; turn?: number }
   /** `deck`: only this one. `sitting` tells one review from the next. */
   | { at: "review"; deck?: string; from?: string; sitting: number };
 
@@ -40,6 +41,8 @@ export function App() {
   /** The deck the person was just in, or "" after another screen: the list of decks puts the focus there. Null when the app opens. */
   const [lastDeck, setLastDeck] = useState<string | null>(null);
   const draft = useRef<Draft>(EMPTY_DRAFT);
+  /** Handed over by another app. It waits here for the decks to be read, and for an answer when a card is half written. */
+  const [sent, setSent] = useState<Sent | null>(null);
   const asked = useRef(0);
   const workspace = useRef(mini.context?.workspace);
 
@@ -84,12 +87,15 @@ export function App() {
         // Another workspace has its own decks: nothing of the last one stays on screen.
         workspace.current = c.workspace;
         draft.current = EMPTY_DRAFT;
-        setLibrary(null); setLastDeck(null); setToasts([]); go({ at: "decks" }); void refresh();
+        setLibrary(null); setLastDeck(null); setToasts([]); setSent(null); go({ at: "decks" }); void refresh();
       }),
       mini.on("visibility", (visible) => { if (visible) soon(); }),
       mini.on("settings", (s) => { setLimit(perDay(s)); soon(); }),
-      mini.onViewParams((params) => {
-        if (params.review === true) review(typeof params.deck === "string" ? params.deck : undefined);
+      mini.onViewParams((params, handoff) => {
+        const given = readSent(params);
+        // A pane that was drawn again is told what it was opened with once more: that text has been here already.
+        if (given) { if (!handoff?.resume) setSent(given); }
+        else if (params.review === true) review(typeof params.deck === "string" ? params.deck : undefined);
         else if (typeof params.deck === "string") go({ at: "deck", id: params.deck });
       }),
     ];
@@ -150,8 +156,18 @@ export function App() {
   }
 
   /** Add cards from the list of decks goes to the deck used last, else the first one; "New deck" is a choice of its own. */
-  const usual = () => { const all = library?.decks ?? []; return (all.find((d) => d.id === draft.current.deck) ?? all.find((d) => d.id === lastDeck) ?? all[0])?.id ?? ""; };
+  const usual = () => { const all = library?.decks ?? []; return (all.find((d) => d.id === draft.current.deck) ?? all.find((d) => d.id === lastDeck) ?? all.find((d) => d.id === library?.latest) ?? all[0])?.id ?? ""; };
   const add = (deck: string, how: "one" | "list" = "one", from?: string) => go({ at: "add", deck, how, from });
+
+  /** Something the person typed. A text that was handed over and left as it came is not. */
+  const halfWritten = [draft.current.front, draft.current.back, draft.current.list].some((s) => s.trim() && s !== draft.current.sent);
+  const take = (given: Sent) => {
+    const deck = usual(), list = "list" in given;
+    draft.current = { ...EMPTY_DRAFT, deck, ...(list ? { list: given.list, sent: given.list } : { back: given.back, sent: given.back }) };
+    setSent(null);
+    go({ at: "add", deck, how: list ? "list" : "one", turn: ++ids });
+  };
+  useEffect(() => { if (sent && library && !halfWritten) take(sent); }, [sent, library]);
 
   return (
     <main class="flashcards mini-root">
@@ -161,14 +177,14 @@ export function App() {
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
-          onSample={addSample} limit={limit} onLimit={() => setAskingLimit(true)}>{shared}</DecksView>
+          onSample={addSample} tell={tell} limit={limit} onLimit={() => setAskingLimit(true)}>{shared}</DecksView>
       )}
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
           onReview={() => review(page.id, page.id)} onAdd={(how) => add(page.id, how, page.id)} />
       )}
       {page.at === "add" && (
-        <AddView deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} forAll={forAll} refresh={refresh}
+        <AddView key={page.turn} deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} forAll={forAll} refresh={refresh}
           onHow={(how) => setPage({ ...page, how })} onDeck={(deck) => setPage({ ...page, deck })}
           onBack={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())}
           onListAdded={(r) => {
@@ -186,6 +202,10 @@ export function App() {
         setAskingLimit(false);
         await refresh();
       }} />}
+      {sent && library && halfWritten && (
+        <Dialog title="Use the new text?" sub="The card you were writing is not added yet. The new text takes its place." width={380} onClose={() => setSent(null)}
+          footer={<><Button onClick={() => setSent(null)}>Keep mine</Button><Button kind="primary" onClick={() => take(sent)}>Use the new text</Button></>} />
+      )}
       <ToastStack items={toasts} onDismiss={(id) => setToasts((list) => list.filter((t) => t.id !== id))} pauseOnHover pauseWhenHidden />
     </main>
   );
