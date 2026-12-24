@@ -35,6 +35,8 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .card-h .chart-peak { text-align: end; text-wrap: balance; }
 .card-h p { margin-top: var(--sp-05); font-size: var(--fs-sm); text-wrap: pretty; }
 .note { font-size: var(--fs-sm); text-wrap: pretty; }
+/* A banner here is a title with a line or two under it: its button sits beside the middle of the words, not up in the corner. */
+.sm .mini-banner-actions { align-self: center; }
 /* Technical details: Processes and Health folded into one card, closed at rest. The cards inside drop their own frame. */
 .sm .sm-disc { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); min-width: 0; }
 .sm .sm-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); font-weight: var(--fw-medium); color: var(--ink); border-radius: var(--c-card-r, var(--r-lg)); }

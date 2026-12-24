@@ -30,7 +30,7 @@ export type WorkApp = keyof typeof WORK_APPS;
 /** The apps that send `addWork`, and that ask by name which tasks an item is on. */
 export const ADD_WORK_APPS = ["notes", "canvas", "creative"] as const;
 
-export type WorkBack = { noteId: string } | { go?: string; board?: string } | { session: string; title: string; kind: string } | { url: string; quote?: string };
+export type WorkBack = { noteId: string } | { go?: string; board?: string } | { session: string; title: string; kind: string; /** One card of the session, when the link is about that card. */ card?: string } | { url: string; quote?: string };
 /** What a sender hands over: where it is from, one line to show, and the view params that open it again there. */
 export interface Work { from: WorkApp; title: string; back: WorkBack }
 /** One link as kept in the room, under `workKey(task, work)`. */
@@ -56,6 +56,9 @@ const BOARD = /^[A-Za-z0-9._-]{1,64}$/;
 // The same as Creative's own params (apps/creative/src/model.ts parseParams).
 const SESSION = /^[a-z0-9][a-z0-9._-]{0,60}$/;
 const KINDS = ["meeting", "brainstorm", "build", "review"];
+// The same as a card's own id (apps/creative/src/landing.ts CARD_ID): what the card was made under, or `l:` and a digest for one
+// carried over from last time. Never the id of anything else a session keeps (a vote, an answer).
+const CARD = /^(?:l:)?[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 /** Words to find on a page: as the Browser reads them (`{ url, quote }`). */
 const isQuote = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= SOURCE_LIMITS.quote && !CONTROL.test(v);
 
@@ -75,12 +78,14 @@ export function readBack(from: WorkApp, v: unknown): WorkBack | null {
     if (!only(b, ["url", "quote"]) || typeof b.url !== "string" || sourceUrl(b.url) !== b.url || (b.quote !== undefined && !isQuote(b.quote))) return null;
     return { url: b.url, ...(b.quote !== undefined ? { quote: b.quote } : {}) };
   }
-  return only(b, ["session", "title", "kind"]) && matches(b.session, SESSION) && isTitle(b.title) && typeof b.kind === "string" && KINDS.includes(b.kind)
-    ? { session: b.session, title: b.title, kind: b.kind } : null;
+  if (!only(b, ["session", "title", "kind", "card"]) || (b.card !== undefined && !matches(b.card, CARD))) return null;
+  return matches(b.session, SESSION) && isTitle(b.title) && typeof b.kind === "string" && KINDS.includes(b.kind)
+    ? { session: b.session, title: b.title, kind: b.kind, ...(b.card !== undefined ? { card: b.card } : {}) } : null;
 }
 
-const readWork = (r: Record<string, unknown>): Work | null => {
-  if (!isApp(r.from) || !isTitle(r.title)) return null;
+export const readWork = (v: unknown): Work | null => {
+  const r = rec(v);
+  if (!r || !isApp(r.from) || !isTitle(r.title)) return null;
   const back = readBack(r.from, r.back);
   return back && { from: r.from, title: r.title, back };
 };
@@ -107,14 +112,15 @@ export const readSeen = (v: unknown): string[] => (Array.isArray(v) ? v.filter((
 export const withSeen = (v: unknown, id: string): string[] => [...readSeen(v).filter((x) => x !== id), id].slice(-ADD_WORK_SEEN_MAX);
 
 /**
- * What makes two links the same thing: the note, the session (whatever it is called now), the page (whatever words on it), or
- * the shapes in any order on that board. So one thing is one link on a task, on every device, even when two people add it at once.
+ * What makes two links the same thing: the note, the session (whatever it is called now), one card of it, the page (whatever
+ * words on it), or the shapes in any order on that board. So one thing is one link on a task, on every device, even when two
+ * people add it at once.
  */
 function sameThing(w: Pick<Work, "back">): string {
   const b = w.back;
   if ("url" in b) return sourceKey({ kind: "page", url: b.url });
   if ("noteId" in b) return `notes ${b.noteId}`;
-  if ("session" in b) return `creative ${b.session}`;
+  if ("session" in b) return b.card === undefined ? `creative ${b.session}` : `creative ${b.session} ${b.card}`;
   return `canvas ${b.board ?? ""} ${[...new Set((b.go ?? "").split(","))].sort().join(",")}`;
 }
 export const isSameWork = (a: Pick<Work, "back">, b: Pick<Work, "back">): boolean => sameThing(a) === sameThing(b);

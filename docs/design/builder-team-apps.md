@@ -24,11 +24,16 @@ It is there where Builder is open in a workspace or project, and nothing about i
    person, with a word from the maker.
 3. They try it in Builder's sealed preview, with the comments beside it. **Select a part** lets them press a part of the app, and the
    comment then says which one it is about. Pressing that part's name in a comment lights it up in the app.
+   Each part with an open comment has a numbered mark on it, and the comment has the same number. A press on a mark brings its comment
+   forward. **Mark the comments on the app**, under it, turns the marks off for someone who wants to try it undisturbed. For the maker,
+   **See them on the app** shows the same, and **Change this** goes from there back to their own app with the comment in the box.
 4. The maker sees one line on the working screen, "There is a new comment on this app from your team", and **Read** opens them.
    **Change this** puts the comment in the box to read and send, as any other ask; **Mark as done** ticks it off for everyone.
    When more than one is open, **Change all 3** puts them in the box as one list, to shorten before it is sent.
    **Reply** answers it: the answer stands under the comment, for the maker and for the team. On a teammate's first screen, an app says
    "1 new reply" when someone answered them, and "new version" when the maker showed another one since they last opened it.
+   The window starts with what the team said. What there is to do from there is a step of its own, with a way back: show a newer
+   version, change the question, or stop showing the app.
 5. **Show version 5** gives the team the version on screen, with a word on what is new in it. That starts with what the maker asked
    for since the version that the team has, and is theirs to change or empty before anything is sent. Under it are the open comments,
    with a tick at those that were asked for in their own words. Once the version is shown, the ticked ones read "done in version 5" to
@@ -37,7 +42,7 @@ It is there where Builder is open in a workspace or project, and nothing about i
 6. **Looks good** and **Needs changes** are a teammate's answer to the version they see. Each person has one; pressing it again takes
    it back. The maker sees who said what in the same window and as one line where they publish, "Ben wants changes in this version".
    It never stops them. An answer is for its own version: once the maker shows another, it is said to be about the older one.
-   **Ask which version they prefer** in the maker's window puts an earlier version beside the one on screen, or one that was undone.
+   **Ask which version they prefer**, with the maker's question, puts an earlier version beside the one on screen, or one that was undone.
    Teammates go between the two with the switch in the header, comment on either, and press **I prefer version 3** in place of the two
    answers above. The maker reads "Ben and Chen prefer version 3" there and where they publish, and **Go to version 3** takes the app
    to it, with Undo and Redo as for any version. What was said counts for those two versions only.
@@ -82,6 +87,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 | --- | --- |
 | The rooms, and what is taken from them | `apps/builder/src/core/teamApps.ts` |
 | What is asked for, who wants it and who makes it | `src/core/teamAsks.ts`, `src/ui/TeamAsks.tsx` |
+| The marks on the parts that were commented on | `src/core/teamSpots.ts` |
 | What the answers say, in words | `src/core/teamAnswers.ts` |
 | Two versions to choose from, and who prefers which | `src/core/teamPicks.ts` |
 | Opening them, what is new, the shared item | `src/ui/useTeamApps.ts` |
@@ -115,6 +121,8 @@ to a teammate. Only an app that its maker shows is ever named there.
 - **Show what changed** compares what each version shows when it starts. A change further in, behind a press, is not found, and what the
   person typed doesn't count. The team has no page of an older version, so someone who opens the app after the maker showed a newer one
   has nothing to compare it with.
+- A mark stands on the part at the place where it was when the comment was written, in that version only. In an app that lists things
+  in another order by then, that can be another one of them. A comment on another version has no mark.
 - Showing needs a connection. A comment written offline waits on the device and says so.
 - The team has one version of each app at a time, or two while the maker asks which one they prefer, and one suggested version from
   each copy. Mini before this shows a teammate the first of the two only.

@@ -1,10 +1,12 @@
-// The way back from linked work: which tasks a thing is on (`teamboard.work.tasks.v1`), so the app that has it open can say so.
-// A note, a canvas or a session is asked about by name (`from`), as before; without a name, an app asks about a thing of its own,
-// and which app that is comes from Mini alone. Pure: the worker reads the links and the board, each as the person asking.
+// Linked work through the Board's actions. The way back: which tasks a thing is on (`teamboard.work.tasks.v1`), so the app that has
+// it open can say so. A note, a canvas, a session or one of its cards is asked about by name (`from`); without a name, an app asks
+// about a thing of its own, and which app that is comes from Mini alone. The way in: the item a new task is made from
+// (`teamboard.task.create.v1` `work`), kept as its link in the same step. Pure: the worker reads and writes the links and the
+// board, each as the person asking.
 import { assigneeKind } from "./core";
 import type { BoardData } from "./core";
 import type { Actor } from "@mini/sdk/worker";
-import { NO_LINKS, isAddWorkApp, isSameWork, linksByTask, readBack } from "./linkedWork";
+import { NO_LINKS, WORK_APPS, WORK_PER_BOARD, isAddWorkApp, isSameWork, linkOf, linksByTask, readBack, readWork, stored } from "./linkedWork";
 import type { Work } from "./linkedWork";
 import { allLinks, isPrivate, privateThing } from "./privateWork";
 import type { AnyLink, AnyLinksByTask, PrivateLink, PrivateWork } from "./privateWork";
@@ -36,6 +38,33 @@ export function workAsked(input: unknown, caller: { actor: Actor; task?: unknown
   const read = isAddWorkApp(from) ? readBack(from, back) : null;
   if (!isAddWorkApp(from) || !read) throw refuse('"from" must be notes, canvas or creative, and "back" the view params that open the item there.');
   return { from, back: read };
+}
+
+/**
+ * The item a new task is made from, read as strictly as one that arrives; undefined when none was given. An app may only name an
+ * item of its own.
+ */
+export function workGiven(input: unknown, app?: string): Work | undefined {
+  if (input === undefined) return undefined;
+  const keys = typeof input === "object" && input !== null ? Object.keys(input) : [];
+  const work = keys.length === 3 ? readWork(input) : null;
+  if (!work || !isAddWorkApp(work.from)) throw Object.assign(new Error('"work" must be {from, title, back}: from notes, canvas or creative, a title of one line, and the view params that open the item there.'), { code: "invalid_input" });
+  if (app !== undefined && WORK_APPS[work.from].id !== app) throw Object.assign(new Error('"work" must be an item of the app that asks.'), { code: "forbidden" });
+  return work;
+}
+
+/** The room of links as the worker reaches it: every row as it is stored, and one more entry. */
+export interface LinkStore { rows(): Promise<(readonly [string, unknown])[]>; put(key: string, value: unknown, rows: readonly (readonly [string, unknown])[]): Promise<void> }
+/** Keeps the item on the task that was just made from it. False when it could not be kept: the task is there all the same. */
+export async function keepWork(store: LinkStore, task: string, work: Work, at: number): Promise<boolean> {
+  const link = linkOf(task, work, at);
+  if (!link) return false;
+  try {
+    const rows = await store.rows();
+    if (roomEntries(rows).length >= WORK_PER_BOARD) return false;
+    await store.put(link.key, stored(link), rows);
+    return true;
+  } catch { return false; }
 }
 
 /** The rows of a room as it is stored, without what was removed. */
