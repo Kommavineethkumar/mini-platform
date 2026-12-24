@@ -2,7 +2,7 @@
 // follows from the declaration (records.ts): the model writes nothing for it. The package gains
 //
 //   launcher.commands   "Search customers" (a screen) and "Add a customer" (the form of the add action), per table
-//   launcher.search     the same action, asked by Mini's own search with what the person types
+//   launcher.search     the same action, asked by Mini's own search once the person lets it look in this app
 //   <app>.launcher.records.v1   the action that answers both: rows with a second line, tags, every field in words and what can
 //                       be done with a record. It only reads. What changes a record is the table's own actions.
 //
@@ -116,12 +116,12 @@ export function launcherManifest(ns: string, app: string, tables: readonly Table
       sideEffect: "none",
       handler: "worker",
     },
-    launcher: { commands: both.length <= LAUNCH_LIMITS.commands ? both : [...both.slice(0, LAUNCH_LIMITS.commands - 1), everything], search: action },
+    launcher: { commands: both.length <= LAUNCH_LIMITS.commands ? both : [...both.slice(0, LAUNCH_LIMITS.commands - 1), everything], search: { action, title: name } },
   };
 }
 
 /** The sentence for the person before they add the app (surfaces.ts `surfaceNotes`). */
-export const launcherNote = (tables: readonly TableSpec[]): string[] => (tables.length ? [`Mini's search finds its ${tables.length === 1 ? tables[0]?.many : "records"} by any word in them, and can open, add and change one without opening the app first.`] : []);
+export const launcherNote = (tables: readonly TableSpec[]): string[] => (tables.length ? [`You can look for its ${tables.length === 1 ? tables[0]?.many : "records"} from Mini's search, and open, add or change one there without opening the app first.`] : []);
 
 // ---- the worker --------------------------------------------------------------------------------------
 

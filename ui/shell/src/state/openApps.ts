@@ -143,6 +143,8 @@ export function stepOpenApp(step: 1 | -1): boolean {
 }
 
 const UNDO_MS = 10_000;
+/** How many times the person closed an app from its row, or several at once, this session (state/moments.ts: they know how). */
+export const appsClosedByRow = signal(0);
 /**
  * Close an app from its row: every view of it here, shown or hidden. What the app is still doing in the background goes on (Close
  * and stop, in the pane's menu, ends that). When it was in front the app before it comes back, so closing never leaves a blank
@@ -162,6 +164,7 @@ export function closeOpenApp(appId: string): void {
   // Something in it is not saved: it stays in the list, and the frame's own notice says so (frames.ts).
   if (parked.peek().some((p) => p.item.appId === appId && unsavedViews.peek().has(p.item.id))) { keep(before); return; }
   putRowsAway([appId]);
+  appsClosedByRow.value++;
   const name = row?.name ?? appId;
   const said = `Closed ${name}.`;
   announce(said);
@@ -179,6 +182,33 @@ export function closeOpenApp(appId: string): void {
       keep([...rest.slice(0, at), mine, ...rest.slice(at)]);
     },
   });
+}
+
+/**
+ * Close several apps nobody is looking at, as closing each from its row does, with one Undo for all of them: their rows come back
+ * where they were, and a press opens the app again.
+ */
+export function closeOpenApps(appIds: readonly string[]): number {
+  const before = openList.peek();
+  const gone = openRows.peek().filter((r) => appIds.includes(r.appId) && !r.shown && !r.calls && !r.working).map((r) => r.appId);
+  if (!gone.length) return 0;
+  batch(() => {
+    for (const i of layout.peek().items.filter((x) => counts(x) && gone.includes(x.appId))) closeView(i.id); // a pane kept out of sight
+    for (const id of gone) ended(closeParked(id));
+    keep(withoutOpen(before, gone));
+  });
+  appsClosedByRow.value++;
+  const said = `Closed ${gone.length} ${gone.length === 1 ? "app" : "apps"}.`;
+  announce(said);
+  toast(said, {
+    icon: "history", action: "Undo", undo: true, ttl: UNDO_MS,
+    onAction: () => {
+      // As they were, and any app opened since stays, after them.
+      const now = openList.peek();
+      keep([...before.map((o) => now.find((n) => n.appId === o.appId) ?? o).filter((o) => gone.includes(o.appId) || now.includes(o)), ...now.filter((n) => !before.some((o) => o.appId === n.appId))]);
+    },
+  });
+  return gone.length;
 }
 
 /** Only the ones closed last matter: a row is soon published again, or belongs to a view that is long gone. */

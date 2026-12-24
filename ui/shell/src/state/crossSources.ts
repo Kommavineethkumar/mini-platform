@@ -12,7 +12,7 @@ import { dateWords } from "./dateWords";
 import { titleMatch } from "./rank";
 import { findKindly, hasWords } from "./words";
 
-export type MoreKind = "event" | "document" | "notebook" | "capital" | "session" | "routine" | "record";
+export type MoreKind = "event" | "document" | "notebook" | "capital" | "session" | "routine";
 /** At most this many rows of each of these kinds, so the list stays short. */
 export const MORE_PER_KIND = 3;
 
@@ -57,6 +57,19 @@ function dayWords(at: number, now: number): string {
 }
 /** "Tomorrow at 09:30". */
 export const whenWords = (at: number, now: number): string => `${dayWords(at, now)} at ${clock(at)}`;
+
+const monthDay = dateWords({ day: "numeric", month: "short" });
+const monthDayYear = dateWords({ day: "numeric", month: "short", year: "numeric" });
+/** Further away than this, a day is said with its year. */
+const SAME_YEAR_DAYS = 300;
+/** "Due today", "Due Friday", "Due 9 Jan" for a day as the board writes it ("2026-12-24"); what is no such day is said as it came. */
+export function dueWords(day: string, now: number): string {
+  const m = /^(\d{4})-(\d\d)-(\d\d)(?:T|$)/.exec(day);
+  if (!m) return `Due ${day}`;
+  const at = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime(), days = dayNumber(at) - dayNumber(now);
+  if (days >= -1 && days < 2) return `Due ${dayWords(at, now).toLowerCase()}`;
+  return `Due ${days > 0 && days < 7 ? weekday(at) : (Math.abs(days) < SAME_YEAR_DAYS ? monthDay : monthDayYear)(at)}`;
+}
 
 // ---------------------------------------------------------------- calendar events
 
@@ -221,7 +234,7 @@ export function moreSources({ query: q, now, read, ask, max = MORE_PER_KIND }: S
 
 // ---------------------------------------------------------------- just before it opens
 
-const NOUN: Record<MoreKind, string> = { event: "event", document: "PDF", notebook: "page", capital: "item", session: "terminal session", routine: "routine", record: "record" };
+const NOUN: Record<MoreKind, string> = { event: "event", document: "PDF", notebook: "page", capital: "item", session: "terminal session", routine: "routine" };
 export const moreNoun = (kind: string): string | undefined => (Object.hasOwn(NOUN, kind) ? NOUN[kind as MoreKind] : undefined);
 
 /** Does the app still list this hit where it was found? `ask` calls one of its read-only actions, and throws when it does not answer. */
@@ -238,8 +251,6 @@ export async function stillThere(h: CrossHit, ask: (id: string, input: Record<st
     case "capital": return h.params?.taskId ? listed(await ask(QUEUE_LIST, {}), "tasks") : rows(await ask(BACKLOG_LIST, {}), "backlog").some((b) => b.id === h.ref && b.status === "open");
     case "session": return rows(await ask(SESSIONS_LIST, {}), "sessions").some((s) => s.id === h.ref && s.status === "running");
     case "routine": return listed(await ask(ROUTINES_LIST, {}), "routines");
-    // The app of the person's own looks it up as it opens, and says so itself when it is gone.
-    case "record": return true;
     default: return false;
   }
 }

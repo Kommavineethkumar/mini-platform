@@ -86,14 +86,15 @@ describe("a starter on Start", () => {
     expect(box().value).toBe(HOME_STARTERS.find((s) => s.label === "Recipe box")?.text);
   });
 
-  it("without a model the notice says what works without one", async () => {
-    await act(async () => { start({ model: { access: "none" }, onChooseModel: vi.fn() }); });
-    const notice = root.textContent ?? "";
-    expect(notice).toContain("Builder needs a model to write apps.");
-    expect(notice).toContain("ready-made apps below work without one");
-    expect(button("Choose a model")).toBeTruthy();
+  it("without a model a press makes the app at once, the ones that have no card too", async () => {
+    let props!: StartScreenProps;
+    await act(async () => { props = start({ model: { access: "none" }, onChooseModel: vi.fn() }); });
+    expect(root.textContent).toContain("Start with one that is ready to use");
+    expect(button("Connect a model")).toBeTruthy();
     await press(card(0));
-    expect(button("Use this app")?.disabled).toBe(false);
+    await click("Equipment log");
+    expect(root.querySelector(".bd-ready")).toBeNull();
+    expect(vi.mocked(props.onUseReady as (id: string) => Promise<void>).mock.calls).toEqual([["tracker"], ["equipment"]]);
   });
 });
 
@@ -104,7 +105,7 @@ describe("Use this app", () => {
     smoke: async () => ({ run: { fixture: "Smoke run", passed: true, steps: [] }, problems: [], sample: {} }), ...over,
   });
   const srcdoc = () => root.querySelector('iframe[title="Your app"]')?.getAttribute("srcdoc") ?? "";
-  const open = async (i: number) => { await press(card(i)); await click("Use this app"); await until(() => srcdoc() !== "", "the app"); };
+  const open = async (i: number) => { await until(() => root.querySelector("#bd-start-ready-h") !== null, "Start to know there is no model"); await press(card(i)); await until(() => srcdoc() !== "", "the app"); };
 
   it("opens the finished app as version 1 of a new app, with no model asked, kept with its plan", async () => {
     const model = noModel();
@@ -120,9 +121,8 @@ describe("Use this app", () => {
     expect(draft.app?.turns).toHaveLength(1);
     expect(draft.app?.turns[0]).toMatchObject({ ask: readyAsk("Project tracker"), status: "done" });
     expect(draft.app?.turns[0].plan).toContain("APP: Project tracker");
-    // Nothing on the screen is held back; the box says what asking needs.
-    expect(root.querySelector(".bd-work .mini-banner, .bd-working > .mini-banner")).toBeNull();
-    expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]')?.placeholder).toBe("Choose a model to change the app by asking");
+    // Nothing on the screen is held back; one line says what asking needs.
+    expect(root.textContent).toContain("Connect a model to change this app in words.");
     expect(button("Publish")?.disabled).toBeFalsy();
   });
 
@@ -137,8 +137,8 @@ describe("Use this app", () => {
     await until(() => (root.textContent ?? "").includes("Asking for a change needs an AI model"), "the reason");
     expect(root.textContent).toContain("Add who disagreed");
     expect(model.complete).not.toHaveBeenCalled();
-    await click("Choose a model");
-    expect(openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "models" } });
+    await click("Connect a model");
+    expect(openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings", params: expect.objectContaining({ section: "models" }) }));
     expect(srcdoc()).toContain("<h1>Decision log</h1>");
   });
 

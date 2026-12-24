@@ -12,7 +12,6 @@ const schema = {
     shell: { type: "string", enum: ["zsh", "bash"] },
     level: { type: "number", enum: [1, 2, 3] },
     tags: { type: "array", items: { type: "string" } },
-    parts: { type: "array", items: { type: "object" } },
     when: { type: ["string", "null"] },
     long: { type: "string", maxLength: 1000 },
   },
@@ -24,7 +23,7 @@ describe("schemaToFields", () => {
   const by = Object.fromEntries(f.map((x) => [x.key, x]));
   it("maps types", () => {
     // required fields (text, shell) first, then schema order
-    expect(f.map((x) => `${x.key}:${x.type}`)).toEqual(["text:string", "shell:enum", "count:integer", "ratio:number", "urgent:boolean", "folder:string", "level:enum", "tags:string", "parts:json", "when:string", "long:string"]);
+    expect(f.map((x) => `${x.key}:${x.type}`)).toEqual(["text:string", "shell:enum", "count:integer", "ratio:number", "urgent:boolean", "folder:string", "level:enum", "tags:json", "when:string", "long:string"]);
   });
   it("carries required, labels, constraints", () => {
     expect(by.text).toMatchObject({ required: true, label: "Text", description: "What to write" });
@@ -64,9 +63,9 @@ describe("values and coercion", () => {
     expect(isReady(f, v)).toBe(true);
   });
   it("validates ranges, integers, json, enums", () => {
-    const v = { ...initialValues(f), text: "x", count: "9", ratio: "abc", parts: "{", shell: "fish" };
+    const v = { ...initialValues(f), text: "x", count: "9", ratio: "abc", tags: "{", shell: "fish" };
     const { errors } = coerceInput(f, v);
-    expect(errors).toEqual({ count: "At most 5", ratio: "Enter a number", parts: "Enter valid JSON", shell: "Choose one of the options" });
+    expect(errors).toEqual({ count: "At most 5", ratio: "Enter a number", tags: "Enter valid JSON", shell: "Choose one of the options" });
     expect(coerceInput(f, { ...initialValues(f), text: "x", count: "1.5" }).errors.count).toBe("Enter a whole number");
     expect(coerceInput(f, { ...initialValues(f), text: "x", count: "0" }).errors.count).toBe("At least 1");
   });

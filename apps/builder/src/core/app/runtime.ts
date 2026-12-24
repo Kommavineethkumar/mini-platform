@@ -29,6 +29,7 @@ import { jobBootSource } from "./jobs";
 import { toolBootSource } from "./tools";
 import { linkBootSource, type OpenAnswer } from "./links";
 import type { OpenedAt } from "./openRecord";
+import { type SendAnswer, sendBootSource } from "./sends";
 import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
 import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
 import { type CallHow, SAVE_LIMITS, type SaveError, saveNotice, saveQueue } from "./saving";
@@ -62,6 +63,8 @@ export interface AppHost {
   onOpen?(fn: (at: OpenedAt) => void): void;
   /** Asks Mini to open a web address (links.ts). Absent in the preview and the smoke run, where nothing opens. */
   open?(url: string): Promise<OpenAnswer>;
+  /** Asks Mini to hand a task, a note or an event to another app (sends.ts). Absent in the preview and the smoke run. */
+  send?(intent: string, data: Record<string, unknown>): Promise<SendAnswer>;
 }
 
 /** Posted to the parent when the app's own code fails. `line` is in the model's file, when known. */
@@ -87,11 +90,12 @@ interface BootConfig {
 }
 
 /** The source the generated page runs before the model's script. `panel`: what draws the way into Mini's Records window, in an installed app (recordsPanel.ts). */
-export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links">, html = "", panel = ""): string {
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends">, html = "", panel = ""): string {
   const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
-  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}`;
+  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts) or
+  // `mini.send` (sends.ts).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;

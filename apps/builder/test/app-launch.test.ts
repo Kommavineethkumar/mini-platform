@@ -78,7 +78,7 @@ describe("the commands and the search in the manifest", () => {
       ["search-orders", "Search orders", "screen", "com.acme.shop.launcher.records.v1", { table: "orders" }],
       ["add-orders", "Add an order", "run", "com.acme.shop.orders.add.v1", null],
     ]);
-    expect(launcherSearchOf(m)).toBe("com.acme.shop.launcher.records.v1");
+    expect(launcherSearchOf(m)).toEqual({ action: "com.acme.shop.launcher.records.v1", title: expect.any(String) });
     expect(m.actions.find((a) => a.id === launcherSearchOf(m))).toMatchObject({ sideEffect: "none", handler: "worker" });
     expect(surfaceNotes({ html: page(TABLES) }).join(" ")).toContain("Mini's search finds its records by any word in them");
   });

@@ -11,13 +11,12 @@
 // just before it opens (`checkHit`): one that is gone fails with a clear message instead of opening something else.
 import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
-import { hitsFromOwnApp, OWN_WAIT_MS, type OwnSource } from "./appSources";
-import { goneWords, moreNoun, moreSources, stillThere, type MoreKind } from "./crossSources";
-import type { LauncherDetail } from "@mini/types/launcher";
+import { dueWords, goneWords, moreNoun, moreSources, stillThere, type MoreKind } from "./crossSources";
+import { fileKind } from "./intents";
 import { titleMatch } from "./rank";
 import { findKindly, hasWords } from "./words";
 
-export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot" | MoreKind;
+export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot" | "folder" | MoreKind;
 /** What an app says of a thing beyond its words: what decides which actions fit it (frame/palette/hitActions.ts). Absent: not said. */
 export interface HitFacts {
   /** A note is pinned. */
@@ -47,8 +46,6 @@ export interface CrossHit {
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
   hay?: string;
   facts?: HitFacts;
-  /** What stands beside the row of a record in an app of the person's own (appSources.ts). */
-  detail?: LauncherDetail;
   /** Found but for a slip in what was typed ("budgte"): the words it was found by. Listed only when nothing has the words themselves. */
   close?: string;
   /** A bot that cannot be run now (switched off, paused, or stopped after repeated failures). */
@@ -144,7 +141,7 @@ export function hitsFromRecentFiles(out: unknown, q: string, appId: string, max 
 }
 
 /** `teamboard.tasks.list.v1` → `{ board: { columns: [{ id, name }], doneColumn?, readOnly? }, tasks: [{ id, title, column, columnId, assignee?, due? }] }`. */
-export function hitsFromTasks(out: unknown, _q: string, appId: string, max = PER_KIND): CrossHit[] {
+export function hitsFromTasks(out: unknown, _q: string, appId: string, max = PER_KIND, now = Date.now()): CrossHit[] {
   const board = (out as { board?: { columns?: unknown; doneColumn?: unknown; readOnly?: unknown } | null } | null)?.board;
   const columns = arr(board?.columns).filter((c) => str(c.id) && str(c.name)).map((c) => ({ id: str(c.id), name: str(c.name) }));
   const factsOf = (t: Record<string, unknown>): HitFacts => ({
@@ -153,7 +150,7 @@ export function hitsFromTasks(out: unknown, _q: string, appId: string, max = PER
   });
   return arr((out as { tasks?: unknown })?.tasks).filter((t) => str(t.id)).slice(0, max).map((t) => ({
     id: `task:${appId}:${str(t.id)}`, kind: "task" as const, title: str(t.title) || "Untitled task",
-    sub: [str(t.column), str(t.assignee), str(t.due) && `due ${str(t.due)}`].filter(Boolean).join(" · ") || "Board task", appId, ref: str(t.id), hay: clip(str(t.notes), 4000),
+    sub: [str(t.column), str(t.assignee), str(t.due) && dueWords(str(t.due), now)].filter(Boolean).join(" · ") || "Board task", appId, ref: str(t.id), hay: clip(str(t.notes), 4000),
     ...(columns.length && str(t.columnId) ? { facts: factsOf(t) } : {}),
   }));
 }
@@ -200,8 +197,9 @@ export function hitsFromBots(out: unknown, q: string, appId: string, max = PER_K
   });
 }
 
+export interface HitTarget { appId: string; params: Record<string, unknown>; viewId?: string }
 /** Where selecting a hit goes: the owning app and the view params it reads. Null for kinds the palette opens by URL (bookmarks, history). */
-export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): { appId: string; params: Record<string, unknown> } | null {
+export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): HitTarget | null {
   switch (h.kind) {
     // The Browser view brings an open tab to the front by id (it never opens a new tab for an id it does not have).
     case "tab": return { appId: h.appId, params: { tabId: h.ref } };
@@ -209,7 +207,9 @@ export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): {
     case "chat": case "bot": return { appId: h.appId, params: { conversationId: h.ref } };
     case "note": return { appId: h.appId, params: { noteId: h.ref, ...(h.params ?? {}) } };
     // The Editor opens the file at the line; without it, Files shows it.
-    case "file": return installed(EDITOR_APP) ? { appId: EDITOR_APP, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } } : { appId: h.appId, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } };
+    // A picture, a PDF or anything else that is no text has nothing to show there, so that is always Files.
+    case "folder": return { appId: h.appId, params: { folder: h.ref } };
+    case "file": return installed(EDITOR_APP) && fileKind({ path: h.ref }) === "text" ? { appId: EDITOR_APP, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } } : { appId: h.appId, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } };
     // Teamboard's board reads `task`; `taskId` is the name the action contract uses.
     case "task": return { appId: h.appId, params: { task: h.ref, taskId: h.ref } };
     case "recipe": return { appId: h.appId, params: { recipeId: h.ref } };
@@ -239,15 +239,15 @@ export function dedupe(hits: CrossHit[]): CrossHit[] {
 type Invoke = (r: InvokeRequest) => Promise<InvokeResponse>;
 
 /** What one search found, for which workspace, and which sources could not answer (by app name). */
-export interface CrossResult { workspace: string; hits: CrossHit[]; failed: string[] }
+export interface CrossResult { workspace: string; hits: CrossHit[]; failed: string[]; /** What was found for the words a sentence is about (foundSlips.ts): "budget" of "open budget". */ led?: CrossHit[] }
 
 /**
  * Search every installed source for `q` in `context`'s workspace (the host's active one when it is not given). Resolves
  * with what answered and the names of the sources that did not (never rejects). With `kinds` (the Reel lab's stop), only
  * the sources for those kinds are asked; the others are not called at all. `perKind` raises how many of each kind come back,
- * for a search that is only about one place. `own`: the apps of the person's own that answer a search (appSources.ts); their rows come last.
+ * for a search that is only about one place.
  */
-export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void, perKind = PER_KIND, own: readonly OwnSource[] = []): Promise<CrossResult> {
+export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void, perKind = PER_KIND): Promise<CrossResult> {
   const workspace = context?.workspace ?? "";
   const failed: string[] = [];
   const query = q.trim();
@@ -256,11 +256,11 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
   const find = (re: RegExp) => actions.find((a) => re.test(a.id) && a.sideEffect === "none");
   /** A search action by id, only when it is read-only: the palette never runs something that changes things just because a person typed. */
   const read = (id: string) => { const a = byId.get(id); return a?.sideEffect === "none" ? a : undefined; };
-  const ask = async <T>(a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, appId: string) => T, wait = SEARCH_SOURCE_TIMEOUT_MS): Promise<T | undefined> => {
+  const ask = async <T>(a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, appId: string) => T): Promise<T | undefined> => {
     if (a?.sideEffect !== "none") return undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const deadline = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), wait); });
+      const deadline = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), SEARCH_SOURCE_TIMEOUT_MS); });
       const r = await Promise.race([invoke({ action: a.id, input, ...(context ? { context } : {}) }), deadline]);
       if (r?.status === "ok") return map(r.output, a.appId);
     } catch { /* named below */ }
@@ -288,7 +288,6 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
     read("recipes.find.v1") ? call(want("recipe", read("recipes.find.v1")), { want: query, limit: Math.min(10, perKind) }, hitsFromFoundRecipes) : call(want("recipe", read("recipes.list.v1")), { q: query }, hitsFromRecipes),
     call(want("bot", read("agent.bots.list.v1")), { q: query, limit: Math.max(8, perKind) }, hitsFromBots),
     ...moreSources({ query, now: Date.now(), ...(perKind > PER_KIND ? { max: perKind } : {}), read: (kind, id) => want(kind, read(id)), ask }).map(async (found) => (await found).map(here)),
-    ...own.map(async (s) => ((await ask(want("record", s.action), { query }, (out) => hitsFromOwnApp(out, s), OWN_WAIT_MS)) ?? []).map(here)),
   ];
   // Deliver useful rows while the remaining apps work. Preserve source priority even
   // when results arrive out of order. Later replies must not mutate a prior snapshot.
@@ -322,7 +321,7 @@ export function failureNotice(failed: readonly string[]): string | null {
   return `Couldn't search ${names} just now, so ${failed.length === 1 ? "its" : "their"} results are missing.`;
 }
 
-export type CheckedHit = { ok: true; target: { appId: string; params: Record<string, unknown> } } | { ok: false; message: string; /** Its app answered that it is not there any more. */ gone?: true };
+export type CheckedHit = { ok: true; target: HitTarget } | { ok: false; message: string; /** Its app answered that it is not there any more. */ gone?: true };
 export interface CheckDeps {
   actions: readonly ActionInfo[];
   invoke: Invoke;

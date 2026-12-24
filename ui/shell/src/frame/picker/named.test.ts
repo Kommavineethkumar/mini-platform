@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KIND_TITLE, titleMatch, type PaletteItem, type PaletteKind } from "../../state/rank";
+import { titleMatch, type PaletteItem, type PaletteKind } from "../../state/rank";
 import type { PaletteGroup } from "../palette/bar";
 import { liftNamed } from "./named";
 
@@ -29,10 +29,6 @@ describe("liftNamed", () => {
   it("follows the first row when the words are only inside the title", () => {
     expect(list(liftNamed([g("action", "Run it", "Undo"), g("tab", "Lunch")], "un"))).toEqual(["action: Run it", "tab: Lunch", "action: Undo"]);
   });
-  it("the rest of a kind right under what was lifted of it is one list with one heading", () => {
-    const out = liftNamed([{ ...g("record", "Hana 8", "Hana 38", "Hana 68", "Hana 98"), title: KIND_TITLE.record }, g("web", "Search the web")], "hana");
-    expect(list(out)).toEqual(["record: Hana 8, Hana 38, Hana 68, Hana 98", "web: Search the web"]);
-  });
   it("changes nothing without such a tab, and stands alone when nothing else is found", () => {
     const gs = [g("action", "Launch"), g("tab", "Cafe")];
     expect(liftNamed(gs, "lunch")).toBe(gs);
@@ -53,5 +49,10 @@ describe("liftNamed", () => {
   it("does not list a file beside itself when it is open in the Editor", () => {
     const at = (kind: PaletteKind): PaletteGroup => ({ kind, title: kind, items: [{ id: `${kind}:x`, kind, title: "lunch.md", data: { ref: "docs/lunch.md" } }] });
     expect(list(liftNamed([g("action", "Launch"), at("recent"), at("file")], "lunch"))).toEqual(["recent: lunch.md", "action: Launch", "file: lunch.md"]);
+  });
+  it("moves an app's own things, three of each app, under that app's name", () => {
+    const of = (app: string, ...titles: string[]): PaletteGroup => ({ ...g("thing", ...titles), key: `thing:${app}`, title: app });
+    const out = liftNamed([g("action", "Launch"), of("Books", "Lunch 1", "Lunch 2", "Lunch 3", "Lunch 4"), of("Films", "Lunch", "Emma")], "lunch");
+    expect(out.map((x) => [x.key, x.title, x.items.length])).toEqual([["thing:Films:named", "Films", 1], ["thing:Books:named", "Books", 3], [undefined, "action", 1], ["thing:Books", "Books", 1], ["thing:Films", "Films", 1]]);
   });
 });

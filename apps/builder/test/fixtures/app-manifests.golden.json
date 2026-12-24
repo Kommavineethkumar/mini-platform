@@ -1754,7 +1754,10 @@
           ]
         }
       ],
-      "search": "com.acme.tasks.launcher.records.v1"
+      "search": {
+        "action": "com.acme.tasks.launcher.records.v1",
+        "title": "Tasks"
+      }
     },
     "capabilities": [
       {

@@ -73,7 +73,8 @@ model writes nothing for it, and none of its code runs. The code is `core/app/la
 - **The screen.** One read-only action answers every table: rows by title match, then newest change; a second line (what it belongs to, then the
   first fields); tags for choices and yes/no; every field in words beside it; 40 a page and never over the launcher's limit. A row opens the
   record, edits it in a form, marks each short choice, copies, and deletes (Mini asks first). What changes a record is the table's own action.
-- **Search.** The same action is the package's `launcher.search` (CONTRACT § 2), so typing a customer's name in Mini finds them.
+- **Search.** The same action is the package's `launcher.search` (CONTRACT § 2), so typing a customer's name in Mini finds them once
+  the person has pressed "Look in" the app, or lets it look as they type: Mini shows no app from outside what is typed before that.
 - **Shared records** are read from the copy on this device, and the row says so. Changes go through the `-shared` actions, which ask. The "Add"
   command cannot know that they are shared when the app is packaged: it is refused with where to go instead.
 
