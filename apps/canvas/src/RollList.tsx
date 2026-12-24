@@ -71,7 +71,7 @@ export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: 
             <span class="peer-glyph">{peerShape(r.hue)}</span>{peerInitials(r.name)}
           </span>
         ))}
-        <span class="rollcall-count" aria-hidden="true">{n > faces ? `+${n - faces}` : `${n} here`}</span>
+        {(n > faces || faces > 1) && <span class="rollcall-count" aria-hidden="true">{n > faces ? `+${n - faces}` : `${n} here`}</span>}
       </button>
       {open && (
         <div class="rollcall-list" ref={list}>
