@@ -7,12 +7,16 @@
 // meeting's place in the room is taken first, only if nobody else has it, then the frame is made, then the place names it.
 import type { CollabEntry } from "@mini/sdk";
 import { between } from "./fractional";
+import { fitViewport } from "./fit";
 import { FRAME_NAME_MAX } from "./frameLabel";
 import { DEFAULT_FILL } from "./kinds";
 import { headingOf, noteWords } from "./listNotes";
-import { edgePos, type BoxKind, type BoxShape, type Doc, type DocOp, type ParentId, type ShapeId, type Tree } from "./model";
+import { edgePos, type BoxKind, type BoxShape, type Doc, type DocOp, type Fill, type ParentId, type Rect, type ShapeId, type Tree } from "./model";
 import { quoteStickyHeight } from "./seams";
+import type { Layout } from "./spatial";
+import { clearMiddle } from "./starters";
 import { TEXT_SIZE } from "./textLayout";
+import type { Viewport } from "./tools";
 
 export const MEETINGS_ROOM = "canvas-meetings";
 export const SCHEDULE_APP = "dev.mini.schedule", LIST_EVENTS = "schedule.events.list.v1";
@@ -116,6 +120,8 @@ export interface OpenMeeting {
   make(): Promise<{ frame: ShapeId } | { why: string }>;
   /** Takes a frame off again that turned out to be a second one. */
   unmake(frame: ShapeId): void;
+  /** The event has another name since: `was` is the one Canvas last gave the frame. */
+  renamed?(frame: ShapeId, was: string): void;
   /** This is still the board the person was brought to. */
   current(): boolean;
   now?: () => number;
@@ -146,7 +152,8 @@ export async function openMeeting(o: OpenMeeting): Promise<Opened> {
     if (place && v?.state === "made" && o.has(v.frame as ShapeId)) {
       // The event was moved or renamed since: whoever may write says so for everyone.
       if (o.canEdit && room.status === "live" && !place.pending && (v.start !== ask.start || v.end !== ask.end || v.title !== ask.title)) {
-        void room.update(place.id, { ...v, title: ask.title, start: ask.start, end: ask.end }, { ifSeq: place.seq }).catch(() => { /* the next press does it */ });
+        void room.update(place.id, { ...v, title: ask.title, start: ask.start, end: ask.end }, { ifSeq: place.seq })
+          .then(() => { if (v.title !== ask.title && o.current()) o.renamed?.(v.frame as ShapeId, v.title); }, () => { /* the next press does it */ });
       }
       return { is: "there", frame: v.frame as ShapeId };
     }
@@ -185,27 +192,34 @@ export async function openMeeting(o: OpenMeeting): Promise<Opened> {
 
 // ------------------------------------------------------------------ the frame
 
-const NOTE = 160, GAP = 24, PAD = 40, TOP = 72, BETWEEN = 56, BODY = 496, WIDE = 2 * NOTE + 3 * GAP;
+const NOTE = 160, GAP = 24, PAD = 40, TOP = 72, BETWEEN = 56, HALF = NOTE + 2 * GAP, BODY = 2 * HALF + BETWEEN, WIDE = 2 * NOTE + 3 * GAP;
 export const SECTIONS = ["To talk about", "Notes", "Decisions", "Next steps"] as const;
 
-interface Part { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number }
-/** What to talk about on the left, room for notes in the middle, decisions above next steps on the right. */
+/** `start`: where the first words go, once the frame is there. */
+interface Part { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; start?: true }
+/**
+ * What to talk about on the left, room for notes in the middle, decisions above next steps on the right, each on a tint of its
+ * own with white notes on it. A place with nothing from the event has one empty note, so there is something to type into.
+ */
 function parts(title: string, agenda: readonly string[]): Part[] {
-  const cols = agenda.length > 3 ? 2 : 1, talkW = cols * NOTE + (cols + 1) * GAP, notes: Part[] = [];
+  // Two across, as wide as the other places; three once two would make the frame so tall that its words get small.
+  const cols = agenda.length > 6 ? 3 : 2, talkW = cols * NOTE + (cols + 1) * GAP, notes: Part[] = [];
+  const note = (at: number, more: Partial<Part> = {}): Part => ({ kind: "sticky", x: GAP, y: GAP, w: NOTE, h: NOTE, text: "", in: at, ...more });
   let y = GAP;
   for (let i = 0; i < agenda.length; i += cols) {
     const row = agenda.slice(i, i + cols), tall = row.map((t) => quoteStickyHeight(t, NOTE, NOTE, TEXT_SIZE));
-    row.forEach((text, c) => { notes.push({ kind: "sticky", x: GAP + c * (NOTE + GAP), y, w: NOTE, h: tall[c] ?? NOTE, text, in: 1 }); });
+    row.forEach((text, c) => { notes.push(note(1, { x: GAP + c * (NOTE + GAP), y, h: tall[c] ?? NOTE, text })); });
     y += Math.max(...tall) + GAP;
   }
-  const h = Math.max(BODY, y), half = (h - BETWEEN) / 2, x2 = PAD + talkW + BETWEEN, x3 = x2 + WIDE + BETWEEN;
+  if (!notes.length) notes.push(note(1, { start: true }));
+  const h = Math.max(BODY, y), half = (h - BETWEEN) / 2, x2 = PAD + talkW + PAD, x3 = x2 + WIDE + PAD;
   return [
     { kind: "frame", x: 0, y: 0, w: x3 + WIDE + PAD, h: TOP + h + PAD, text: title },
-    { kind: "frame", x: PAD, y: TOP, w: talkW, h, text: SECTIONS[0], in: 0 },
-    { kind: "frame", x: x2, y: TOP, w: WIDE, h, text: SECTIONS[1], in: 0 },
-    { kind: "frame", x: x3, y: TOP, w: WIDE, h: half, text: SECTIONS[2], in: 0 },
-    { kind: "frame", x: x3, y: TOP + half + BETWEEN, w: WIDE, h: half, text: SECTIONS[3], in: 0 },
-    ...notes,
+    { kind: "frame", x: PAD, y: TOP, w: talkW, h, text: SECTIONS[0], in: 0, fill: "progress" },
+    { kind: "frame", x: x2, y: TOP, w: WIDE, h, text: SECTIONS[1], in: 0, fill: "accent" },
+    { kind: "frame", x: x3, y: TOP, w: WIDE, h: half, text: SECTIONS[2], in: 0, fill: "ok" },
+    { kind: "frame", x: x3, y: TOP + half + BETWEEN, w: WIDE, h: half, text: SECTIONS[3], in: 0, fill: "private" },
+    ...notes, note(2, { w: WIDE - 2 * GAP, ...(agenda.length ? { start: true } : {}) }), note(3), note(4),
   ];
 }
 /** How much room the frame takes, and how many shapes it is. */
@@ -213,8 +227,12 @@ export function meetingSize(agenda: readonly string[]): { w: number; h: number; 
   const all = parts("", agenda), whole = all[0] as Part;
   return { w: whole.w, h: whole.h, shapes: all.length };
 }
+/** Its name and its time are drawn above the frame, a size that does not shrink with the board: this much more is kept clear around it. */
+const HEAD = 40;
+/** Where its middle goes, so that nothing on the board is covered and nothing above is written over. */
+export const meetingMiddle = (at: { x: number; y: number }, { w, h }: { w: number; h: number }, taken: readonly Rect[]): { x: number; y: number } => clearMiddle(at, { w, h: h + 2 * HEAD }, taken);
 /** The create ops for it with its middle at `middle`, in front of what is there: one step of Undo. */
-export function meetingOps(m: Pick<MeetingAsk, "title" | "agenda">, t: { doc: Doc; tree: Tree; middle: { x: number; y: number }; nextId: () => ShapeId }): { ops: DocOp[]; frame: ShapeId } {
+export function meetingOps(m: Pick<MeetingAsk, "title" | "agenda">, t: { doc: Doc; tree: Tree; middle: { x: number; y: number }; nextId: () => ShapeId }): { ops: DocOp[]; frame: ShapeId; start: ShapeId } {
   const all = parts(m.title, m.agenda), ids = all.map(() => t.nextId()), whole = all[0] as Part;
   const last = new Map<ParentId, string>();
   const pos = (parent: ParentId): string => {
@@ -223,12 +241,26 @@ export function meetingOps(m: Pick<MeetingAsk, "title" | "agenda">, t: { doc: Do
     return next;
   };
   const ops = all.map((p, i): DocOp => {
-    const parent: ParentId = p.in === undefined ? "root" : ids[p.in] as ShapeId, { fill, stroke } = DEFAULT_FILL[p.kind];
+    const parent: ParentId = p.in === undefined ? "root" : ids[p.in] as ShapeId, own = DEFAULT_FILL[p.kind], { fill, stroke } = p.kind === "sticky" ? { fill: "neutral" as Fill, stroke: own.stroke } : p.fill ? { fill: p.fill, stroke: "none" as Fill } : own;
     const [x, y] = p.in === undefined ? [t.middle.x - whole.w / 2, t.middle.y - whole.h / 2] : [p.x, p.y];
-    const shape: BoxShape = { kind: p.kind, parent: { id: parent, pos: pos(parent) }, x: Math.round(x), y: Math.round(y), w: p.w, h: Math.round(p.h), rot: 0, fill, stroke, text: p.text };
+    const shape: BoxShape = { kind: p.kind, parent: { id: parent, pos: pos(parent) }, x: Math.round(x), y: Math.round(y), w: p.w, h: Math.round(p.h), rot: 0, fill, stroke, ...(p.text ? { text: p.text } : {}) };
     return { op: "create", id: ids[i] as ShapeId, shape };
   });
-  return { ops, frame: ids[0] as ShapeId };
+  return { ops, frame: ids[0] as ShapeId, start: ids[all.findIndex((p) => p.start)] as ShapeId };
+}
+
+/** Under this zoom the names of the four places run into each other: a narrow window shows the left one, at a size that reads. */
+const READS = 0.5;
+/** The view a meeting's frame opens in, and what to type into there: `start`, while it is in that view. */
+export function meetingView(l: Pick<Layout, "bounds" | "tree" | "doc">, frame: ShapeId, stage: { w: number; h: number; zoomMin: number }, start?: ShapeId): { vp: Viewport | null; type: ShapeId | null } {
+  const b = l.bounds(frame), size = { width: stage.w, height: stage.h, zoomMin: stage.zoomMin, zoomMax: 1 };
+  if (!b || !stage.w || !stage.h) return { vp: null, type: null };
+  const whole = fitViewport(b, { ...size, pad: 64 }), places = (l.tree.children.get(frame) ?? []).filter((id) => l.doc.get(id)?.kind === "frame").flatMap((id) => { const r = l.bounds(id); return r ? [{ id, r }] : []; });
+  const left = places.sort((x, y) => x.r.x - y.r.x || x.r.y - y.r.y)[0];
+  if (whole.zoom >= READS || !left) return { vp: whole, type: start ?? null };
+  // From the frame's own corner, with room above for its name and its time.
+  const over = 56, part = { x: b.x, y: b.y - over, w: left.r.x + left.r.w + (left.r.x - b.x) - b.x, h: left.r.y + left.r.h - b.y + over + 16 };
+  return { vp: fitViewport(part, { ...size, pad: 12 }), type: start && l.doc.get(start)?.parent.id === left.id ? start : null };
 }
 
 // ------------------------------------------------------------------ words

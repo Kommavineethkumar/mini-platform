@@ -158,6 +158,7 @@ import { readSentBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentS
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
 import { useMeetingBoard } from "./MeetingBoard";
+import { meetingView } from "./meetingFrames";
 import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, STUDY_LINKS_KEY, studyRefusal, studySentence, studyWays, type StudyArrival, type StudyWay } from "./studyArrival";
 import { treeToBoard } from "./graphBoard";
 import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, putBackOps, LINE_UP_MAX, type LineUpPlan, type LineUpWay } from "./lineup";
@@ -2810,10 +2811,11 @@ export function App() {
     },
     fits, middle: viewMiddle, nextId,
     commit: async (ops) => { travelled.current = null; const saving = edits.current?.commitConfirmed(ops); arriveLanding.current = !!saving; return (await saving) ?? "not-started"; },
-    show: (frame) => {
-      const b = store.current.bounds(frame), s = stageRef.current, w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
-      setTool("select"); setSelection([frame]);
-      if (b && w && h) easeTo(fitViewport(b, { width: w, height: h, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+    show: (frame, start) => {
+      const s = stageRef.current, see = meetingView(store.current, frame, { w: s?.clientWidth ?? 0, h: s?.clientHeight ?? 0, zoomMin: ZOOM_MIN }, start);
+      setTool("select"); setSelection([see.type ?? frame]);
+      if (see.vp) easeTo(see.vp);
+      if (see.type) dispatch({ type: "edit", id: see.type });
     },
     landed: (text, sub) => { setDeleted(null); setLanded({ text, sub, from: "canvas", icon: "cal", at: Date.now() }); },
   });

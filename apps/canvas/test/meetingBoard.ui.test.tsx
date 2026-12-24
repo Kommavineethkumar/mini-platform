@@ -83,7 +83,10 @@ it("makes the meeting's frame on the first press, brings the next press to the s
   expect(rest).toEqual([]);
   expect(frame?.text).toBe("Weekly planning");
   expect(shapes().filter((s) => s.parent.id === frame?.id).map((s) => s.text)).toEqual([...SECTIONS]);
-  expect(shapes().filter((s) => s.kind === "sticky").map((s) => s.text)).toEqual(["Budget", "Hiring"]);
+  expect(shapes().filter((s) => s.kind === "sticky").map((s) => s.text)).toEqual(["Budget", "Hiring", undefined, undefined, undefined]);
+  // The empty note under Notes is open to type into.
+  const field = asha.el.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+  expect(shapes().find((s) => s.id === shapes().find((x) => x.id === field?.dataset.shape)?.parent.id)?.text).toBe("Notes");
   expect(asha.notice()).toContain("Made a frame for “Weekly planning”");
   expect(asha.notice()).toContain("2 lines from the event are in it as sticky notes.");
   expect(link()).toEqual({ kind: "meeting", key: "e1", title: "Weekly planning", start: day(3), end: day(3) + HOUR, name: "Asha", state: "made", frame: frame?.id });
@@ -106,12 +109,33 @@ it("covers nothing that is on the board, and one Undo takes the frame away and f
   await eventually(() => expect(asha.marks()).toHaveLength(1));
   const f = net.entries.get(frames()[0]?.id ?? "")?.value as { x: number; y: number; w: number; h: number };
   expect(f.x >= 760 || f.x + f.w <= 600 || f.y >= 460 || f.y + f.h <= 300).toBe(true);
-  await click([...asha.el.querySelectorAll<HTMLButtonElement>(".handoff-notice button")].find((b) => b.textContent === "Undo"));
+  const undo = [...asha.el.querySelectorAll<HTMLButtonElement>(".handoff-notice button")].find((b) => b.textContent === "Undo");
+  // A real press takes the keyboard from the note first.
+  await act(async () => { undo?.focus(); });
+  await click(undo);
   await eventually(() => expect(shapes().map((s) => s.text)).toEqual(["Mine"]));
   expect(asha.marks()).toEqual([]);
   await send(params());
   await eventually(() => expect(frames()).toHaveLength(1));
   expect(link()?.frame).toBe(frames()[0]?.id);
+}, 20_000);
+
+it("gives the frame the event's new name in one step of Undo, unless a person named it", async () => {
+  const asha = await person("usr_asha", "Asha"), frameText = () => frames()[0]?.text;
+  await send(params());
+  await eventually(() => expect(frameText()).toBe("Weekly planning"));
+  await act(async () => { (asha.el.querySelector("textarea.text-edit") as HTMLElement | null)?.blur(); });
+  await send(params({ title: "Planning" }));
+  await eventually(() => expect(frameText()).toBe("Planning"));
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, metaKey: false, bubbles: true })); });
+  await eventually(() => expect(frameText()).toBe("Weekly planning"));
+  expect(frames()).toHaveLength(1);
+  // Put back by hand: it stays, now and after the next name.
+  await send(params({ title: "Planning" }));
+  await send(params({ title: "Spring planning" }));
+  await eventually(() => expect(link()?.title).toBe("Spring planning"));
+  await tick(100);
+  expect(frameText()).toBe("Weekly planning");
 }, 20_000);
 
 it("gives each time of a repeating meeting its own frame, with a way to last time's while it is selected", async () => {

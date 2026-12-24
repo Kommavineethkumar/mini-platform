@@ -1,6 +1,6 @@
 // The board's side of "Open its board" on an event in Schedule (meetingFrames.ts), in one hook: it hears the press, opens the frame
 // this meeting has or makes it, and shows on each such frame when the meeting is. The mark opens the event in Schedule, and beside
-// it, while the frame of a repeating meeting is selected, "Last time" leads to the frame of the time before.
+// it, while the frame of a repeating meeting or something in it is selected, "Last time" leads to the frame of the time before.
 //
 // It is there with "Time on the board" (Labs) on, and only on the place's own board: a copy board and a chat's board have no
 // meetings. With it off no room is opened, nothing is asked and what Schedule sent is left alone.
@@ -14,12 +14,12 @@ import { commands, type CommandContext } from "./commands";
 import type { EditConfirmation } from "./edits";
 import { addSeen, HANDOFF_SEEN_KEY, readSeen } from "./handoff";
 import {
-  busySaid, eventParams, framesOf, freshTimes, lastTime, LIST_EVENTS, madeSaid, meetingLab, meetingOps, meetingProblem, MEETINGS_ROOM, meetingSize, NONE_HERE, onlyMine, openMeeting,
+  busySaid, eventParams, framesOf, freshTimes, lastTime, LIST_EVENTS, madeSaid, meetingLab, meetingMiddle, meetingOps, meetingProblem, MEETINGS_ROOM, meetingSize, NONE_HERE, onlyMine, openMeeting,
   readMeetingAsk, SCHEDULE_APP, spanFor, whenSaid, type MeetingAsk, type MeetingFrame, type MeetingRoom, type MeetingValue,
 } from "./meetingFrames";
 import { isBox, removeOps, type Doc, type DocOp, type ShapeId } from "./model";
+import { FRAME_NAME_ZOOM } from "./frameLabel";
 import type { Layout } from "./spatial";
-import { clearMiddle } from "./starters";
 import { around, meets, useSize } from "./TaskMark";
 import type { Viewport } from "./tools";
 import "./madeMark.css";
@@ -113,8 +113,8 @@ export interface MeetingBoardHost {
   fits(more: number): boolean;
   middle(): { x: number; y: number }; nextId(): ShapeId;
   commit(ops: DocOp[]): Promise<EditConfirmation>;
-  /** Selects the frame and brings it into view. */
-  show(frame: ShapeId): void;
+  /** Brings the frame into view, selected; one just made with `start` open to type into. */
+  show(frame: ShapeId, start?: ShapeId): void;
   /** The notice with Undo. */
   landed(text: string, sub: string): void;
 }
@@ -171,6 +171,7 @@ export function useMeetingBoard(host: MeetingBoardHost): ComponentChildren {
     const stop = h.current.blocked();
     if (stop) { h.current.say(`${stop}, then press Open its board again in Schedule.`, false); return; }
     busy.current = true;
+    let start: ShapeId | undefined;
     void openMeeting({
       room: room as MeetingRoom, ask, me: canvas.scope.self?.id ?? "me", name: canvas.scope.self?.name ?? "", canEdit: !h.current.readOnly && !room.readOnly,
       has: (id) => h.current.layout().doc.has(id),
@@ -179,13 +180,17 @@ export function useMeetingBoard(host: MeetingBoardHost): ComponentChildren {
         const { layout, fits, middle, nextId, commit } = h.current, l = layout(), size = meetingSize(ask.agenda);
         if (h.current.blocked() || !fits(size.shapes)) return { why: "No frame was made for this meeting. Press Open its board again in Schedule when the board has room for it." };
         const taken = [...l.doc.keys()].flatMap((id) => { const b = isBox(l.doc.get(id)) ? l.bounds(id) : undefined; return b ? [b] : []; });
-        const { ops, frame } = meetingOps(ask, { doc: l.doc, tree: l.tree, middle: clearMiddle(middle(), size, taken), nextId });
+        const { ops, frame, start: first } = meetingOps(ask, { doc: l.doc, tree: l.tree, middle: meetingMiddle(middle(), size, taken), nextId });
+        start = first;
         return (await commit(ops)) === "confirmed" ? { frame } : { why: "The board did not take the frame for this meeting. Look at the board before you try again." };
       },
       unmake: (frame) => { const { doc, tree } = h.current.layout(); if (doc.has(frame)) void h.current.commit(removeOps(doc, tree, [frame])); },
+      // A name that a person gave the frame stays, and so does the one they put back with Undo.
+      renamed: (frame, was) => { const s = h.current.layout().doc.get(frame); if (isBox(s) && s.text === was && !h.current.blocked()) void h.current.commit([{ op: "update", id: frame, patch: { text: ask.title } }]); },
     }).then((out) => {
       if (here.current.canvas !== canvas || out.is === "gone") return;
-      if (out.is === "there" || out.is === "made") h.current.show(out.frame);
+      if (out.is === "there") h.current.show(out.frame);
+      else if (out.is === "made") h.current.show(out.frame, start);
       if (out.is === "made") h.current.landed(`Made a frame for “${ask.title}”`, madeSaid(ask));
       if (out.is === "made") h.current.announce(`Made a frame for ${ask.title}. ${madeSaid(ask)}`);
       else if (out.is === "there") h.current.announce(`The board for ${ask.title}.`);
@@ -204,7 +209,12 @@ export function useMeetingBoard(host: MeetingBoardHost): ComponentChildren {
     try { mini.ui.openView({ app: SCHEDULE_APP, view: "main", params: { ...eventParams(m) }, ...(!place || samePlace(place, contextNow()) ? {} : { context: { ...place } }) }); }
     catch { h.current.say("Schedule could not be opened. Try again in a moment.", false); }
   };
-  const only = host.selection.length === 1 ? host.selection[0] : undefined, picked = meetings.find((m) => m.frame === only), before = picked && lastTime(meetings, picked);
+  // The meeting in hand: its frame is selected, or something in it is.
+  const inHand = (id: ShapeId | undefined): MeetingFrame | undefined => {
+    for (let at: string | undefined = id, n = 0; at && at !== "root" && n < 50; at = doc.get(at as ShapeId)?.parent.id, n++) { const m = meetings.find((x) => x.frame === at); if (m) return m; }
+    return undefined;
+  };
+  const picked = host.selection.length === 1 ? inHand(host.selection[0]) : undefined, before = picked && lastTime(meetings, picked);
   const act = useRef({ picked, before, open, schedule });
   act.current = { picked, before, open, schedule };
   useEffect(() => {
@@ -221,15 +231,16 @@ export function useMeetingBoard(host: MeetingBoardHost): ComponentChildren {
   return <MeetingMarks meetings={meetings} picked={picked} before={before} layer={layer} place={host.place} stage={host.stage} vp={host.vp} layout={host.layout} open={open} go={(m) => host.show(m.frame)} />;
 }
 
-/** A frame narrower than this on screen has no room for the words above it. */
-const WORDS_WIDTH = 150;
+/** A frame narrower than this on screen has another just above it: words there would cover that one, so the mark is its icon. */
+const WORDS_WIDTH = 320;
 
 function MeetingMarks({ meetings, picked, before, layer, place, stage, vp, layout, open, go }: {
   meetings: readonly MeetingFrame[]; picked: MeetingFrame | undefined; before: MeetingFrame | undefined;
   layout(): Layout; open(m: MeetingFrame): void; go(m: MeetingFrame): void;
 } & Pick<MeetingBoardHost, "layer" | "place" | "stage" | "vp">) {
-  const size = useSize(stage), view = size && around(vp, size), now = Date.now();
-  const shown = meetings.flatMap((m) => { const l = layout(), b = l.hidden.has(m.frame) ? undefined : l.bounds(m.frame); return b && (!view || meets(b, view)) ? [{ m, small: b.w * vp.zoom < WORDS_WIDTH }] : []; });
+  const size = useSize(stage), view = size && around(vp, size), now = Date.now(), far = vp.zoom < FRAME_NAME_ZOOM;
+  // Where the board leaves the frames' names out, a mark would stand on the frame above.
+  const shown = far ? [] : meetings.flatMap((m) => { const l = layout(), b = l.hidden.has(m.frame) ? undefined : l.bounds(m.frame); return b && (!view || meets(b, view)) ? [{ m, small: b.w * vp.zoom < WORDS_WIDTH }] : []; });
   const key = shown.map(({ m, small }) => `${m.frame}${small ? "-" : ""}`).join("|");
   useLayoutEffect(() => { place(); }, [key]);
   if (!shown.length) return null;

@@ -3,10 +3,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabRoom } from "@mini/sdk";
 import {
-  AGENDA_MAX, agendaLines, ASK_LASTS, dayOf, eventParams, framesOf, freshTimes, lastTime, MAKING_MS, meetingLab, meetingLink, meetingOps, meetingProblem, MEETINGS_ROOM, meetingSize,
+  AGENDA_MAX, agendaLines, ASK_LASTS, dayOf, eventParams, framesOf, freshTimes, lastTime, MAKING_MS, meetingLab, meetingLink, meetingOps, meetingProblem, MEETINGS_ROOM, meetingSize, meetingView,
   OFFLINE, onlyMine, openMeeting, readMeetingAsk, SECTIONS, spanFor, whenSaid, madeSaid, type Meeting, type MeetingEntry, type MeetingRoom, type MeetingValue, type OpenMeeting,
 } from "../src/meetingFrames";
 import { buildTree, type BoxShape, type Doc, type ShapeId } from "../src/model";
+import { Layout } from "../src/spatial";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
 const at = (d: number, h: number, m = 0) => new Date(2027, 0, d, h, m).getTime();
@@ -46,19 +47,43 @@ describe("the frame", () => {
   it("is named after the meeting and holds its four places, with a note for each line, none over another", () => {
     for (const n of [0, 1, 3, 4, 8]) {
       const agenda = Array.from({ length: n }, (_, i) => (i % 2 ? "Short" : "A longer point that runs over several lines of a sticky note, as people write them, and then goes on for a bit"));
-      const { ops, frame } = make(agenda), shapes = ops.map((o) => (o.op === "create" ? { id: o.id, ...(o.shape as BoxShape) } : null)).filter((x) => x !== null);
+      const { ops, frame, start } = make(agenda), shapes = ops.map((o) => (o.op === "create" ? { id: o.id, ...(o.shape as BoxShape) } : null)).filter((x) => x !== null);
       expect(shapes).toHaveLength(meetingSize(agenda).shapes);
       expect(shapes[0]).toMatchObject({ id: frame, kind: "frame", text: "Weekly planning", w: meetingSize(agenda).w, h: meetingSize(agenda).h, parent: { id: "root" } });
       const inside = (id: string) => shapes.filter((s) => s.parent.id === id);
       expect(inside(frame).map((s) => s.text)).toEqual([...SECTIONS]);
       const talk = inside(frame)[0];
-      expect(inside(talk?.id ?? "").map((s) => s.text)).toEqual(agenda);
+      expect(inside(talk?.id ?? "").map((s) => s.text)).toEqual(n ? agenda : [undefined]);
+      // The first words go under Notes, or to what to talk about when there is nothing there yet.
+      const first = shapes.find((s) => s.id === start);
+      expect([first?.kind, first?.text, first?.parent.id]).toEqual(["sticky", undefined, inside(frame)[n ? 1 : 0]?.id]);
       for (const s of shapes.slice(1)) {
         const p = shapes.find((x) => x.id === s.parent.id) as (typeof shapes)[number];
         expect(s.x >= 0 && s.y >= 0 && s.x + s.w <= p.w && s.y + s.h <= p.h, `${s.text} in ${p.text}`).toBe(true);
         for (const o of inside(p.id)) if (o.id !== s.id) expect(s.x + s.w <= o.x || o.x + o.w <= s.x || s.y + s.h <= o.y || o.y + o.h <= s.y).toBe(true);
       }
     }
+  });
+});
+
+describe("where the board goes", () => {
+  const make = (agenda: string[]) => { let n = 0; const doc: Doc = new Map(); return meetingOps({ title: "T", agenda }, { doc, tree: buildTree(doc), middle: { x: 0, y: 0 }, nextId: () => `a:${++n}` as ShapeId }); };
+  const view = (agenda: string[], w: number, start = true) => {
+    const m = make(agenda);
+    const l = new Layout(new Map(m.ops.flatMap((o) => (o.op === "create" ? [[o.id, o.shape] as const] : []))));
+    return { ...m, l, see: meetingView(l, m.frame, { w, h: 720, zoomMin: 0.1 }, start ? m.start : undefined) };
+  };
+  it("shows it whole where it reads, with the first note open", () => {
+    const { l, frame, start, see } = view(["One"], 1280), b = l.bounds(frame) as { x: number; w: number };
+    expect(see.type).toBe(start);
+    expect(see.vp && see.vp.x < b.x && see.vp.x + 1280 / see.vp.zoom > b.x + b.w).toBe(true);
+  });
+  it("shows the left place in a narrow window, and types only into what is in view", () => {
+    const some = view(["One"], 420), none = view([], 420);
+    expect(some.see.vp?.zoom).toBeGreaterThan(0.7);
+    expect([some.see.type, none.see.type]).toEqual([null, none.start]);
+    expect(view([], 1280, false).see.type).toBeNull();
+    expect(view([], 0).see).toEqual({ vp: null, type: null });
   });
 });
 

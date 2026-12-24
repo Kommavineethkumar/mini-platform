@@ -34,6 +34,7 @@ const event = async (page, title, date, time, notes) => {
 const at = async (eventId, date, o) => { const p = await schedule({ params: { eventId, day: date }, ...o }); await p.frame.locator('[role="dialog"]').waitFor(); return p; };
 const its = (frame) => frame.getByRole("button", { name: "Open its board" });
 const marks = (frame) => frame.locator(".meeting-mark");
+const field = (frame, name) => frame.getByRole("textbox", { name, exact: true });
 let one, weekly, day1, day2, mark;
 
 try {
@@ -56,7 +57,6 @@ try {
   await check("the press sends the meeting and no more, and Canvas makes its frame", async () => {
     const p = await at(one, day1);
     await its(p.frame).waitFor();
-    await snap(p.page, "event-light");
     const view = await asked(p.page, () => its(p.frame).click());
     assert.deepEqual([view.app, view.view, Object.keys(view.params).sort(), Object.keys(view.params.meeting).sort()], [CANVAS, "main", ["at", "meeting"], ["agenda", "end", "key", "start", "title", "v"]]);
     await p.page.close();
@@ -66,7 +66,12 @@ try {
     assert.match(mark, /3:00.PM$/);
     await c.frame.getByText("Made a frame for “Weekly planning”").waitFor();
     await c.frame.getByText("4 lines from the event are in it as sticky notes.", { exact: true }).waitFor();
+    // The first note under Notes is open to type into.
+    await until("a note to type into", () => field(c.frame, "Text").evaluate((el) => el === document.activeElement && el.value === "" && el.placeholder !== "").catch(() => false));
     await snap(c.page, "frame-light");
+    await c.page.keyboard.type("Offsite in May, two nights");
+    await c.page.keyboard.press("Escape");
+    await field(c.frame, "Text").waitFor({ state: "detached" });
     const back = await asked(c.page, () => marks(c.frame).first().click());
     assert.deepEqual(back, { app: SCHEDULE, view: "main", params: { eventId: one, day: day1 } });
     // The same view opened again with what it was opened with, as a restored window is: nothing more happens.
@@ -85,7 +90,6 @@ try {
   await check("the next press opens the same frame; dark, and narrow", async () => {
     const p = await at(one, day1, { theme: "dark" });
     await its(p.frame).waitFor();
-    await snap(p.page, "event-dark");
     const view = await asked(p.page, () => its(p.frame).click());
     await p.page.close();
     const c = await canvas(view.params, { theme: "dark" });
@@ -99,11 +103,27 @@ try {
     await marks(n.frame).first().waitFor();
     await snap(n.page, "frame-narrow");
     await n.page.close();
-    const e = await at(one, day1, { w: 420, h: 860 });
-    await its(e.frame).waitFor();
-    await its(e.frame).scrollIntoViewIfNeeded();
-    await snap(e.page, "event-narrow");
-    await e.page.close();
+  });
+
+  // That a name a person gave the frame stays is in apps/canvas/test/meetingBoard.ui.test.tsx.
+  await check("renamed in Schedule, the frame takes the new name at the next press", async () => {
+    const p = await at(one, day1);
+    await field(p.frame, "Title").fill("Spring planning");
+    await p.frame.getByRole("button", { name: "Save", exact: true }).click();
+    await p.frame.locator('[role="dialog"]').waitFor({ state: "detached" });
+    await p.frame.locator("button[data-event]").filter({ hasText: "Spring planning" }).first().click();
+    await its(p.frame).waitFor();
+    const view = await asked(p.page, () => its(p.frame).click());
+    await p.page.close();
+    const c = await canvas(view.params);
+    await c.frame.getByRole("button", { name: /^Spring planning, / }).waitFor();
+    await c.page.waitForTimeout(300);
+    // The frame is selected, so Enter opens its name.
+    await c.frame.locator("canvas").first().focus();
+    await c.page.keyboard.press("Enter");
+    await field(c.frame, "Frame name").waitFor();
+    assert.equal(await field(c.frame, "Frame name").inputValue(), "Spring planning");
+    await c.page.close();
   });
 
   await check("a repeating meeting has a frame for each time, and leads to last time's", async () => {
@@ -126,6 +146,7 @@ try {
       else {
         await last.waitFor();
         await snap(c.page, "series-light");
+        await c.page.keyboard.press("Escape");
         await last.click();
         await last.waitFor({ state: "detached" });
         await c.page.waitForTimeout(400);
@@ -134,6 +155,48 @@ try {
         assert.equal(back.params.eventId, weekly);
       }
       await c.page.close();
+    }
+  });
+
+  await check("a long name and eight points; nothing to talk about; and the mark from near and from far", async () => {
+    const start = Date.now() + 86_400_000, view = (key, title, lines) => ({ meeting: { v: 1, key, title, start, end: start + 3_600_000, agenda: lines.join("\n") }, at: Date.now() });
+    const long = "Quarterly planning with design, engineering, support and the whole sales team, first round of two before the break";
+    const c = await canvas(view("long", long, ["Budget for the offsite", "Who leads the hiring round", "Move the release", "Questions from support",
+      "What we learned from the last incident, and what we change because of it in the two weeks before the freeze", "Holiday cover", "New logo", "Anything else"]));
+    await c.frame.getByText("8 lines from the event are in it as sticky notes.", { exact: true }).waitFor();
+    await snap(c.page, "frame-eight-light");
+    await c.page.keyboard.press("Escape");
+    await c.page.mouse.move(640, 440);
+    for (const [name, steps] of [["far", 2], ["farther", 3]]) {
+      await c.page.keyboard.down("Control");
+      for (let i = 0; i < steps; i++) await c.page.mouse.wheel(0, 25);
+      await c.page.keyboard.up("Control");
+      await snap(c.page, `mark-${name}-light`);
+      assert.ok(await marks(c.frame).count() >= 1);
+    }
+    await c.page.keyboard.down("Control");
+    for (let i = 0; i < 8; i++) await c.page.mouse.wheel(0, 100);
+    await c.page.keyboard.up("Control");
+    // So far out that frames have no names, they have no marks either.
+    await until("the marks to go", async () => !(await marks(c.frame).count()));
+    await c.page.close();
+    for (const [name, o] of [["wide", { theme: "dark" }], ["narrow", { w: 420, h: 760 }]]) {
+      const n = await canvas(view(`none-${name}`, "Coffee chat", []), o);
+      await field(n.frame, "Text").waitFor();
+      await snap(n.page, `frame-none-${name}`);
+      await n.page.close();
+    }
+  });
+
+  await check("the event with everything that can be done with it beside its board", async () => {
+    for (const app of ["dev.mini.notes", "dev.mini.recipes"]) await t.host.install(app);
+    for (const [name, o] of [["light", {}], ["dark", { theme: "dark" }], ["narrow", { w: 420, h: 860 }]]) {
+      const p = await at(weekly, day2, o);
+      for (const b of ["Take notes", "Open its board", "Run a recipe on this…"]) await p.frame.getByRole("button", { name: b }).waitFor();
+      await field(p.frame, "Title").fill("Design review, moved");
+      await its(p.frame).scrollIntoViewIfNeeded();
+      await snap(p.page, `event-all-${name}`);
+      await p.page.close();
     }
   });
 
