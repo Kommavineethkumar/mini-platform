@@ -469,7 +469,8 @@
   ],
   "provides": [
     { "id": "coding.lastrun", "version": "1.2.0" },
-    { "id": "coding.checks", "version": "1.0.0" }
+    { "id": "coding.checks", "version": "1.0.0" },
+    { "id": "coding.site", "version": "1.0.0" }
   ],
   "consumes": [
     { "id": "editor.saved", "range": "^1.0.0", "optional": true },

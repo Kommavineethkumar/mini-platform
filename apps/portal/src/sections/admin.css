@@ -29,6 +29,7 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 @container (max-width: 700px) { .adm-list-detail { grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); } }
 .adm-title { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .adm-title-words { flex: 1; min-width: 0; }
+.adm-title-name { margin: 0; font-family: inherit; font-size: var(--pt-fs-title); font-weight: 650; letter-spacing: inherit; text-wrap: inherit; overflow-wrap: anywhere; }
 
 /* Add a person: the fields and the button share one baseline and fill the row. */
 .adm-add { display: flex; gap: var(--sp-2); align-items: flex-end; flex-wrap: wrap; }

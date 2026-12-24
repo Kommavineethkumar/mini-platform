@@ -1,5 +1,6 @@
 // Asks the apps what a question about the days ahead needs (dayGlance.ts), each through its own read-only action, in the
 // workspace in front only. An app that is not here is left out without a word; one that fails or is slow is named.
+import { WORKING_HOURS, readWorkingDays } from "@mini/kit";
 import type { ActionInfo, Context, InvokeRequest, InvokeResponse } from "@mini/types";
 import { SEARCH_SOURCE_TIMEOUT_MS } from "./crossSearch";
 import { EVENTS_LIST, ROUTINES_LIST } from "./crossSources";
@@ -57,6 +58,9 @@ export async function askGlance(g: Glance, actions: readonly ActionInfo[], invok
     reminder: async (a) => readReminders(await ask(a, {}), a.appId, now),
     routine: async (a) => readRoutines(await ask(a, {}), a.appId, "to" in g ? g.to : to, now),
   };
+  // Free time is counted in the hours the person works. No answer is not said: then the common hours count, as without it.
+  const hours = g.ask === "free" ? actions.find((a) => a.id === WORKING_HOURS && a.sideEffect === "none") : undefined;
+  const working = hours && ask(hours, { from: dayKey(from), to: dayKey(to) }).then(readWorkingDays, () => undefined);
   const parts = await Promise.all([...glanceSources(g, actions)].map(async ([kind, a]) => {
     try {
       const known = await read[kind](a);
@@ -68,5 +72,6 @@ export async function askGlance(g: Glance, actions: readonly ActionInfo[], invok
       return null;
     }
   }));
-  return { workspace, known: together(parts.filter((k): k is Known => k !== null)), failed, missing, now };
+  const own = await working;
+  return { workspace, known: { ...together(parts.filter((k): k is Known => k !== null)), ...(own?.size ? { working: own } : {}) }, failed, missing, now };
 }
