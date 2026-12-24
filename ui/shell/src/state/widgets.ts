@@ -12,7 +12,7 @@ import { GLANCE_WIDGETS_MAX } from "./glanceModel";
 import { addMenubarWidget, hasMenubarWidget, menubarPrefs, menubarChoices, menubarWidgetsFull, saveMenubar } from "./menubarPrefs";
 import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, failToast, toast } from "./store";
 import {
-  addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle,
+  addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle, setWidgetInput,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
   TRAY,
 } from "./widgetsModel";
@@ -299,6 +299,23 @@ export function moveInSidebar(id: string, delta: number) {
 /** The per-widget theme control: `patch` is `{mode?, tint?, split?, preset?}` (`tint: null` removes the tint), `null` resets to the default look. */
 export const styleInSidebar = (id: string, patch: Parameters<typeof setSidebarWidgetStyle>[2]) => { const next = setSidebarWidgetStyle(sidebarWidgets.value, id, patch); if (next !== sidebarWidgets.value) save(next); };
 export const resizeInSidebar = (id: string, size: "s" | "m") => save(sidebarWidgets.value.map((x) => (x.id === id ? { ...x, size } : x)));
+
+/** What a placed widget shows (state/widgetOptions.ts). False when another one there shows the same already. */
+export function setSidebarInput(id: string, input: Record<string, unknown> | undefined): boolean {
+  const next = setWidgetInput(sidebarWidgets.value, id, input);
+  if (next && next !== sidebarWidgets.value) save(next);
+  return !!next;
+}
+export function setTopbarInput(id: string, input: Record<string, unknown> | undefined): boolean {
+  const next = setWidgetInput(topbarWidgets.value, id, input);
+  if (next && next !== topbarWidgets.value) saveTopbar(next);
+  return !!next;
+}
+/** One more of a widget that is there, with its own choices. */
+export function addAnotherToSidebar(w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m" }): void {
+  if (sidebarFull.value) throw new Error(`The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.`);
+  addToSidebar(w);
+}
 
 // ---------------------------------------------------------------- the add flow
 

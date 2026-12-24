@@ -31,6 +31,26 @@ fn object(desc: &str) -> Value {
     json!({ "type": "object", "description": desc })
 }
 
+/// `widgets[].options`: what a person may choose about a placed widget (`widget_options.rs` has the rules across fields).
+fn widget_options() -> Value {
+    use crate::widget_options::{CHOICES_MAX, KINDS, OPTIONS_MAX, OPTION_LABEL_MAX};
+    json!({ "type": "array", "maxItems": OPTIONS_MAX, "description": "What a person may choose about the widget where they put it. The answers are the input of its runs.", "items": {
+        "type": "object", "required": ["id", "label", "kind"],
+        "properties": {
+            "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$", "description": "The key in the widget's input." },
+            "label": { "type": "string", "minLength": 1, "maxLength": OPTION_LABEL_MAX },
+            "kind": { "enum": KINDS },
+            "choices": { "type": "array", "minItems": 1, "maxItems": CHOICES_MAX, "description": "A choice: what is always offered, first what the widget shows when nothing is chosen.", "items": {
+                "type": "object", "required": ["value", "label"], "properties": { "value": { "type": "string" }, "label": { "type": "string" }, "hint": { "type": "string" } }
+            } },
+            "from": { "type": "string", "description": "A choice: one of the app's own actions with side effect none that answers more choices." },
+            "default": { "description": "What counts when nothing is chosen. Required for a number." },
+            "min": { "type": "number" },
+            "max": { "type": "number" }
+        }
+    } })
+}
+
 /// The schema as a JSON value.
 pub fn manifest_json_schema() -> Value {
     let kinds: Vec<&str> = AppKind::ALL.iter().map(|k| k.as_str()).collect();
@@ -144,7 +164,8 @@ pub fn manifest_json_schema() -> Value {
                         "action": { "type": "string" }, "app": { "type": "string" }, "input": { "type": "object" },
                         "kv": { "type": "string", "maxLength": 200 }, "url": { "type": "string", "pattern": "^https://" }
                     } },
-                    "needs": { "type": "array", "items": { "type": "string" }, "description": "Capabilities the widget's runs may use: fewer than the app has, never more." }
+                    "needs": { "type": "array", "items": { "type": "string" }, "description": "Capabilities the widget's runs may use: fewer than the app has, never more." },
+                    "options": widget_options()
                 }
             } },
             "intents": { "type": "array", "items": {

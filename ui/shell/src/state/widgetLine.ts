@@ -3,6 +3,7 @@
 import type { WidgetState } from "@mini/types";
 import { appById, openCore } from "./store";
 import { readWidget, resumeWidget, widgetNow } from "./widgets";
+import { goneLine, openChoices, placeOf } from "./widgetOptions";
 import { statusLine, type SidebarWidget, type StatusLine } from "./widgetsModel";
 import { takenAreas, takenLibraryParams, takenWidgetText, widgetTakenBy, type WidgetTaken } from "./widgetsTaken";
 
@@ -15,7 +16,7 @@ export function widgetLine(w: SidebarWidget, st: WidgetState | undefined): Widge
   const taken = widgetTakenBy(w);
   return taken
     ? { taken, line: { tone: "warn", text: takenWidgetText(taken, name ?? "its app", st?.updatedAt, widgetNow.value), action: "allow", actionLabel: "Open in Library" } }
-    : { line: statusLine(st, widgetNow.value, name) };
+    : { line: statusLine(st, widgetNow.value, name) ?? goneLine(w) };
 }
 
 /** Press the line's button. */
@@ -24,5 +25,6 @@ export function fixWidget(w: SidebarWidget, { line, taken }: WidgetLine): void {
   else if (line?.action === "retry") void readWidget(w, true);
   else if (line?.action === "install") openCore("widgets");
   else if (line?.action === "enable") openCore("library", `app/${w.app}`);
+  else if (line?.action === "choose") openChoices(placeOf(w), w.id);
   else if (line?.action === "allow") openCore("library", `app/${w.app}`, takenLibraryParams(w.app, taken ? takenAreas(taken) : undefined)); // round 145: at those areas
 }

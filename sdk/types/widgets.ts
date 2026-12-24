@@ -4,7 +4,7 @@
 // Mirror of crates/mini-contract/src/widgets.rs: same constants, same rules, same messages. Change both together.
 
 import type { WidgetData } from "./index";
-import { widgetOptionProblems, type WidgetOption } from "./widgetOptions";
+import { widgetOptionProblems, type WidgetOption } from "./widgetOptions.ts";
 
 export type WidgetPlacement = "topbar" | "sidebar" | "dashboard" | "menubar";
 export const WIDGET_PLACEMENTS: readonly WidgetPlacement[] = ["topbar", "sidebar", "dashboard", "menubar"];

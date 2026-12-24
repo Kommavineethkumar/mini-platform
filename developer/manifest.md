@@ -391,12 +391,14 @@ The box for a `json` setting and the range beside a number (`2 to 60`) show once
 | `detail?` | `WidgetDetail` | Or a view of the app to open on a click. |
 | `source?` | `WidgetSource` | Where the data comes from when it is not simply `action`: one of your actions, another app's action, a key of your storage, or a URL on a host you declared. Exactly one of `action` and `source` gives the data. |
 | `needs?` | `string[]` | Capabilities the widget's runs may use: fewer than the app has, never more. |
+| `options?` | `WidgetOption[]` | What a person may choose about it where they put it ("Choose what it shows…"): at most 4. The answers are the `input` of its runs. |
 <!-- sdk:end -->
 
 - `action` must be an action of this app with `sideEffect: "none"`.
 - `sizes` are grid cells: `s` is 1x1, `m` 2x1, `l` 2x2, `xl` 4x2.
 - `refreshSec` is at least 30; the Dashboard also refreshes on focus and on demand.
 - `input` is a JSON Schema for per-instance settings; the Dashboard shows a small form for it and passes the values as the action's input.
+- `options` is what a person may choose about the widget where they put it (which note, how many days): see [Let people choose what it shows](widgets.md#let-people-choose-what-it-shows).
 - `placements` (`topbar`, `sidebar`, `dashboard`; default `dashboard`), `preview`, `detail` or `detailAction`, `source` and `needs` are explained in [Widgets: where they go and what they cost](widgets.md).
 
 ## topbar and widget privacy

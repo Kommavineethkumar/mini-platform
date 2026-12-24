@@ -1475,6 +1475,75 @@
             },
             "type": "array"
           },
+          "options": {
+            "description": "What a person may choose about the widget where they put it. The answers are the input of its runs.",
+            "items": {
+              "properties": {
+                "choices": {
+                  "description": "A choice: what is always offered, first what the widget shows when nothing is chosen.",
+                  "items": {
+                    "properties": {
+                      "hint": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "label"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 100,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "default": {
+                  "description": "What counts when nothing is chosen. Required for a number."
+                },
+                "from": {
+                  "description": "A choice: one of the app's own actions with side effect none that answers more choices.",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "The key in the widget's input.",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "choice",
+                    "number",
+                    "switch"
+                  ]
+                },
+                "label": {
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "min": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "kind"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "type": "array"
+          },
           "placements": {
             "description": "Where the widget may be placed. Default: dashboard only.",
             "items": {
