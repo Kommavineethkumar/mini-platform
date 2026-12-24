@@ -287,7 +287,7 @@ function eachKept(histories: readonly ModelMessage[][], from: string, change: (t
       let reply = false;
       let message = false;
       for (let i = 0; i < m.content.length; i++) {
-        const b = m.content[i]!;
+        const b = m.content[i];
         if (!carriesRoom(b, m.role)) continue;
         const t = tagOf(b);
         if (t.room !== from) continue;

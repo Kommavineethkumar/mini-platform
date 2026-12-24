@@ -47,3 +47,21 @@ it("names an app that fails or takes too long, and gives the others", async () =
   await vi.advanceTimersByTimeAsync(WAIT_MS + 1);
   expect(await out).toMatchObject({ dates: [{ title: "Rent" }], silent: ["Chores", "Trips"] });
 });
+
+it("picks one app's dates from outside Schedule, for the person alone", async () => {
+  let kept: unknown = ["dev.mini.bills"];
+  const ask = async (input: unknown, o: { actor?: unknown; on?: boolean } = {}) => worker["schedule.dates.from.v1"](input as never, {
+    context: {}, settings: { labsAppDates: o.on !== false }, actor: o.actor ?? { kind: "user" }, invoke: vi.fn(), log: () => {},
+    cap: async (_c: string, op: string, a: { value?: unknown }) => { if (op === "set") kept = a.value; return { value: kept }; },
+  } as never);
+  expect(await ask({ app: "dev.mini.bills" })).toEqual({ on: true });
+  // Picked, but the switch is off: nothing shows.
+  expect(await ask({ app: "dev.mini.bills" }, { on: false })).toEqual({ on: false });
+  expect(await ask({ app: "dev.mini.trips" })).toEqual({ on: false });
+  expect(await ask({ app: "dev.mini.trips", show: true })).toEqual({ on: true });
+  expect(kept).toEqual(["dev.mini.bills", "dev.mini.trips"]);
+  expect(await ask({ app: "dev.mini.trips", show: false })).toEqual({ on: false });
+  expect(kept).toEqual(["dev.mini.bills"]);
+  await expect(ask({ app: "dev.mini.trips", show: true }, { actor: { kind: "agent", appId: "dev.mini.agent" } })).rejects.toMatchObject({ code: "forbidden" });
+  await expect(ask({ show: true })).rejects.toMatchObject({ code: "invalid_input" });
+});

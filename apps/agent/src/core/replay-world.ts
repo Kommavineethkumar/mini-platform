@@ -202,7 +202,7 @@ export function assignSnapshots(steps: readonly Step[], files: readonly FileSnap
     let i = steps.findIndex((s, j) => same(s, j) && ((f.path && inputOf(s).path === f.path) || (f.id && inputOf(s).id === f.id)));
     if (i < 0) i = steps.findIndex((s, j) => same(s, j) && inputOf(s).path === undefined && inputOf(s).id === undefined);
     if (i >= 0) { claimed.add(i); return i; }
-    for (let j = steps.length - 1; j >= 0; j--) if (steps[j]!.startedAt <= f.at) return j;
+    for (let j = steps.length - 1; j >= 0; j--) if (steps[j].startedAt <= f.at) return j;
     return steps.length ? 0 : -1;
   });
 }
@@ -247,7 +247,7 @@ export function worldSteps(conv: Conversation, runs: Readonly<Record<string, Run
         const undo = stepUndo(s, changed.length, outside);
         out.push({
           id: `${runId}:${s.id}`, runId, stepId: s.id, turn: ti + 1,
-          title: s.title.split(" · ")[0]!.trim() || s.action || "A step",
+          title: s.title.split(" · ")[0].trim() || s.action || "A step",
           status: s.status, files: changed, simulated: !!s.simulated, outside,
           app: s.kind === "agent" ? "local_agent" : appOf(s.action),
           undo,
@@ -283,7 +283,7 @@ export async function worldAt(
       const files = findCheckpointForItem(conv, runId)?.files ?? [];
       const steps = (runs[runId]?.steps ?? []).filter((s) => s.kind !== "model");
       const at = assignSnapshots(steps, files);
-      files.forEach((snap, j) => { if (snap.id || snap.path) entries.push({ snap, turn: ti + 1, run: ri, step: at[j]! < 0 ? Number.MAX_SAFE_INTEGER : at[j]! }); });
+      files.forEach((snap, j) => { if (snap.id || snap.path) entries.push({ snap, turn: ti + 1, run: ri, step: at[j] < 0 ? Number.MAX_SAFE_INTEGER : at[j] }); });
     });
   });
   entries.sort(order);
@@ -292,7 +292,7 @@ export async function worldAt(
   let cutRun = Number.MAX_SAFE_INTEGER;
   let cutStep = Number.MAX_SAFE_INTEGER;
   if (step) {
-    const t = turns[k - 1]!;
+    const t = turns[k - 1];
     cutRun = t.runIds.indexOf(step.runId);
     cutStep = (runs[step.runId]?.steps ?? []).filter((s) => s.kind !== "model").findIndex((s) => s.id === step.stepId);
   }
@@ -308,8 +308,8 @@ export async function worldAt(
 
   const files: WorldFile[] = [];
   for (const g of groups.values()) {
-    const first = g[0]!;
-    const last = g[g.length - 1]!;
+    const first = g[0];
+    const last = g[g.length - 1];
     const label = snapshotLabel(first.snap);
     const done = g.filter(upTo);
     const lastDone = done[done.length - 1];

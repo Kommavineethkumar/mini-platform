@@ -29,5 +29,5 @@ it("asks Mini's Agent once, in one view", () => {
 it("still hands it to another agent app the older way", () => {
   frames = open("com.other.agent", ["b1"]);
   askAgent("What is next?");
-  expect(frames[0]!.posted).toContain("palette.ask");
+  expect(frames[0].posted).toContain("palette.ask");
 });

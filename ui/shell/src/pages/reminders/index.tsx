@@ -222,7 +222,7 @@ function Row({ r, now, later, onEdit, onTake, onPutOff, onSkip }: { r: Reminder;
   const live = counting(r, now), name = timerName(r.text);
   // Daily in the host's words or the reminder's own, with the day it comes next. A yearly one says its day already.
   const said = r.repeat && r.at ? repeatSaid({ ...r, daily: r.daily ?? /^Daily at (\d\S*)/.exec(r.repeat)?.[1] }, r.movedFrom ?? r.at, timeSaid) : null;
-  const when = r.leftMs !== undefined ? `Paused, ${formatRemaining(r.leftMs)} left` : said && r.movedFrom && r.at ? `${said}, next ${nextSaid(r.at, now)}` : said && r.at ? `${said}${r.repeats !== "year" ? `, next ${daySaid(r.at, now).split(",")[0]!.replace(/^T(?=oday|omorrow)/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
+  const when = r.leftMs !== undefined ? `Paused, ${formatRemaining(r.leftMs)} left` : said && r.movedFrom && r.at ? `${said}, next ${nextSaid(r.at, now)}` : said && r.at ? `${said}${r.repeats !== "year" ? `, next ${daySaid(r.at, now).split(",")[0].replace(/^T(?=oday|omorrow)/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
     : r.at === null || r.at <= now ? "Any moment now" : groupOf(r, now) === "Later" ? `${daySaid(r.at, now)}, ${timeSaid(r.at)}` : timeSaid(r.at);
   return <>
     <span class="rem-icon" data-live={live ? "" : undefined}><Icon name={r.repeat ? "refresh" : live ? "clock" : "bell"} size={15} /></span>

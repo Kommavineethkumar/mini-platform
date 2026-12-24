@@ -187,7 +187,7 @@ export function useBoardKeys(host: KeyHost): void {
       // Enter on one selected shape types into it, as a double-click does, with the caret after its words: a line's label, a
       // frame's name, a session board card's fields.
       if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {
-        const id = selRef.current[0]!, s = store.current.doc.get(id);
+        const id = selRef.current[0], s = store.current.doc.get(id);
         if (s && (isKnown(s) || cardOf(s))) { e.preventDefault(); if (isLocked(s)) a.stays?.(); else a.dispatch({ type: "edit", id }); return; }
       }
       const by = e.shiftKey ? 10 : 1;

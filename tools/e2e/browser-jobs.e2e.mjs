@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, setup, snap } from "./lib.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
 const BROWSER = "dev.mini.browser", CHROMIUM = "dev.mini.engine.chromium", AGENT = "dev.mini.agent";
@@ -93,8 +93,7 @@ try {
   // The band's menu keeps its longer half behind "More…".
   const more = async (name, shot) => {
     await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(400);
-    const item = page.getByRole("menuitem", { name }).first();
-    if (!await item.count()) { await page.getByRole("menuitem", { name: /^More…?/ }).last().click(); await page.waitForTimeout(400); }
+    const item = await browserMenuRow(page, name);
     if (shot) await snap(page, shot);
     await item.click({ timeout: 4000 });
   };

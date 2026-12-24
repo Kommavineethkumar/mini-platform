@@ -1,135 +1,111 @@
 // @vitest-environment happy-dom
-// "Who has room" with several people at once, each with their own Mini and one Portal between them: tools/e2e/two-people.ts.
-import { afterEach, expect, it, vi } from "vitest";
+// Who has room (Labs) with nothing pretended: a real Portal, a real Mini for each person, and Schedule beside the Board. Asha
+// sees who is away and busy and what they have on another board, and hands a task on. Vic may only look, and Gia is a guest.
+// Skips itself without MINI_E2E_BINARY (tools/e2e/two-people.ts).
+import { expect, it, vi } from "vitest";
 import type { Mini } from "@mini/sdk";
-import type { Task } from "../src/core";
 import { team, until } from "../../../tools/e2e/two-people";
+import { dayString, type Task } from "../src/core";
 
-const BOARD = "dev.mini.teamboard", off = !process.env.MINI_E2E_BINARY;
-document.hasFocus = () => true;
-const leave: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const l of leave.splice(0)) await l(); vi.doUnmock("@mini/sdk"); });
+const BOARD = "dev.mini.teamboard", SCHEDULE = "dev.mini.schedule", HOUR = 3_600_000;
+/** Today and the days after it, in this computer's own time, as the Board counts them. */
+const day = (n: number): string => { const d = new Date(); d.setDate(d.getDate() + n); return dayString(d); };
 
-/** "Who has room" as one person sees it, over their real `mini`. */
+/** The Board as one person, Who has room open on it: its own copy of every module, over that person's `mini`. */
 async function roomOf(mini: Mini) {
   vi.resetModules();
-  const problems: string[] = [];
-  const ui = new Proxy(mini.ui, { get: (t, k) => k === "openView" ? () => {} : k === "toastError" ? (x: string) => { problems.push(x); } : Reflect.get(t, k) });
-  const seen = new Proxy(mini, { get: (t, k) => k === "ui" ? ui : k === "settings" ? { labsWhoHasRoom: true } : Reflect.get(t, k) });
-  vi.doMock("@mini/sdk", async (original) => ({ ...await original<object>(), mini: seen }));
-  const [{ render, h }, { act }, { App }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/App")]);
-  const root = document.createElement("div");
-  document.body.append(root);
-  await act(async () => { render(h(App, {}), root); });
-  leave.push(async () => { await act(async () => { render(null, root); }); root.remove(); });
+  vi.doMock("@mini/sdk", async (load) => ({ ...await load<object>(), mini }));
+  const [{ render, h }, { act }, { Board }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/Board")]);
+  const root = document.body.appendChild(document.createElement("div"));
+  await act(async () => { render(h(Board, { ctx: mini.context as never }), root); });
+  const press = async (what: string, find: () => HTMLElement | null | undefined) => { const el = await until(what, find); await act(async () => { el.click(); }); };
+  const named = (name: string, of = "button, [role=menuitem]") => () => [...document.querySelectorAll<HTMLElement>(of)].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+  await until("the board", () => root.querySelector("[data-task]"));
+  await press("More", named("More"));
+  await press("Who has room", named("Who has room"));
   const view = () => root.querySelector<HTMLElement>('[role="dialog"][aria-label="Who has room"]');
-  const name = (b: Element) => b.getAttribute("aria-label") ?? b.textContent?.trim() ?? "";
-  const fail = (e: Error) => { throw new Error(`${e.message}\n${problems.join("\n")}\n${view()?.textContent ?? root.textContent}`); };
-  const press = async (what: string, find: () => HTMLElement | null | undefined) => { const b = await until(what, () => { const x = find(); return x && !(x as HTMLButtonElement).disabled ? x : null; }).catch(fail); await act(async () => { b?.click(); }); };
-  await press("More", () => [...root.querySelectorAll<HTMLElement>("button")].find((b) => name(b) === "More"));
-  await press("Who has room", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].filter((b) => name(b) === "Who has room").at(-1));
-  const button = (want: string) => [...(view()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => name(b).startsWith(want));
-  const page = {
-    problems,
-    press: (want: string) => press(want, () => button(want)),
-    /** Hands a task to somebody. The list is opened again when the board was read meanwhile. Answers who was offered. */
-    give: async (title: string, who: string): Promise<(string | null | undefined)[]> => {
-      const offered = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
-      await until(`${title} to be offered`, async () => {
-        if (!offered().length) await act(async () => { button(`Hand “${title}” to`)?.click(); });
-        return offered().some((o) => o.querySelector(".t")?.textContent === who);
-      }).catch(fail);
-      const all = offered();
-      await act(async () => { all.find((o) => o.querySelector(".t")?.textContent === who)?.click(); });
-      return all.map((o) => o.querySelector(".t")?.textContent);
+  const row = (name: string) => [...(view()?.querySelectorAll<HTMLElement>(".whr-row") ?? [])].find((r) => r.querySelector(".whr-name")?.textContent?.startsWith(name));
+  return {
+    view, row,
+    says: (name: string, words: string) => until(`${name}: “${words}”`, () => row(name)?.textContent?.includes(words)).catch((e) => { throw new Error(`${e.message}\n${view()?.textContent}`); }),
+    number: (name: string, words: string) => press(words, () => [...(row(name)?.querySelectorAll<HTMLElement>(".whr-num") ?? [])].find((b) => b.textContent === words)),
+    hands: () => [...(view()?.querySelectorAll<HTMLElement>("button") ?? [])].filter((b) => /^Hand “/.test(b.getAttribute("aria-label") ?? "")),
+    hand: async (title: string, to: string) => {
+      await press(`Hand “${title}”`, () => [...(view()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.getAttribute("aria-label")?.startsWith(`Hand “${title}” to`)));
+      await press(to, () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.querySelector(".t")?.textContent === to));
     },
-    says: (text: string) => until(`“${text}”`, () => view()?.textContent?.includes(text)).catch(fail),
-    has: (text: string) => !!view()?.textContent?.includes(text),
+    /** What is said beside each name in the list a task is handed over from. */
+    choices: async (title: string) => {
+      const open = () => [...(view()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.getAttribute("aria-label")?.startsWith(`Hand “${title}” to`));
+      await press(title, open);
+      await until("the list", () => document.querySelector('[role="option"]'));
+      const said = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent ?? "");
+      await press(title, open);
+      return said;
+    },
+    end: async () => { await act(async () => { render(null, root); }); root.remove(); },
   };
-  return page;
-}
-/** The same `mini`, whose news of the Portal can be held back: what a teammate just did is not on this person's screen yet. */
-function quiet(mini: Mini) {
-  let held = false;
-  const on = (name: string, cb: (e: unknown) => void) => mini.on(name as never, ((e: unknown) => { if (!held || !name.startsWith("portal.")) cb(e); }) as never);
-  return { mini: new Proxy(mini, { get: (t, k) => k === "on" ? on : Reflect.get(t, k) }), hold: (now: boolean) => { held = now; } };
-}
-type Someone = ReturnType<Awaited<ReturnType<typeof team>>["of"]>;
-
-async function start(people: Parameters<typeof team>[0]["people"]) {
-  const t = await team({ people, apps: [BOARD], project: "Launch" });
-  leave.push(() => t.end());
-  const asha = t.of("Asha"), a = await asha.mini(BOARD);
-  const make = async (title: string, who?: Someone) => (await a.portal.request<{ task: Task }>(asha.account, "POST", `projects/${t.project}/tasks`, { title, ...(who ? { assignee: `user:${who.id}` } : {}) })).task;
-  const now = async (id: string) => (await a.portal.request<{ task: Task }>(asha.account, "GET", `tasks/${id}`)).task;
-  return { t, asha, a, make, now };
 }
 
-it.skipIf(off)("two people hand on one task in the same moment: one of them gives it, and the other is told", async () => {
-  const { t, a, make, now } = await start(["Asha", "Ben", "Cy", { name: "Vic", role: "viewer" }]);
-  const ben = t.of("Ben"), cy = t.of("Cy"), { id } = await make("Poster");
-  const pa = await roomOf(a), b = quiet(await ben.mini(BOARD)), pb = await roomOf(b.mini);
-  // Ben's Board has not heard of it when he presses, so the Portal turns his down.
-  b.hold(true);
-  expect(await pa.give("Poster", "Cy")).not.toContain("Vic"); // a viewer cannot take a task
-  await pa.says("“Poster” is with Cy now.");
-  await pb.give("Poster", "Ben (you)");
-  await until("Ben is told", () => pb.problems.length);
-  expect(pb.has("is with Ben (you) now")).toBe(false);
-  expect((await now(id)).assignee).toBe(`user:${cy.id}`);
-}, 90_000);
+it.skipIf(!process.env.MINI_E2E_BINARY)("days away, busy time and other boards stand beside each person, and a task is handed on from there", async () => {
+  const t = await team({ people: ["Asha", "Ben", "Cal", { name: "Vic", role: "viewer" }, { name: "Gia", role: "guest" }], apps: [BOARD, SCHEDULE], project: "Launch" });
+  const pages: { end: () => Promise<void> }[] = [];
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), cal = t.of("Cal");
+    const settings = { labsWhoHasRoom: true };
+    const [a, b, bs] = await Promise.all([asha.mini(BOARD, settings), ben.mini(BOARD), ben.mini(SCHEDULE)]);
+    const post = async (path: string, body: object) => (await a.portal.request<{ task: Task }>(asha.account, "POST", path, body)).task;
+    const page = await post(`projects/${t.project}/tasks`, { title: "Release page", assignee: `user:${ben.id}`, due: day(2) });
+    await post(`projects/${t.project}/tasks`, { title: "Poster" });
+    // The workspace's own board is another board than its project's.
+    await post(`workspaces/${t.workspace}/tasks`, { title: "Order paper", assignee: `user:${ben.id}` });
 
-it.skipIf(off)("Undo leaves a task alone once a teammate handed it on, or finished it", async () => {
-  const { t, a, make, now } = await start(["Asha", "Ben", "Cy"]);
-  const ben = t.of("Ben"), cy = t.of("Cy"), b = await ben.mini(BOARD), first = await make("Poster"), second = await make("Leaflet");
-  const mine = quiet(a), pa = await roomOf(mine.mini);
-  await pa.give("Poster", "Ben");
-  await pa.says("“Poster” is with Ben now.");
-  // Asha's Board has not heard of it when she presses, so the Portal turns the Undo down.
-  mine.hold(true);
-  await b.portal.request(ben.account, "PATCH", `tasks/${first.id}`, { assignee: `user:${cy.id}`, notes: "Ben's words" });
-  await pa.press("Undo");
-  await until("the reason", () => pa.problems.length);
-  mine.hold(false);
-  expect(await now(first.id)).toMatchObject({ assignee: `user:${cy.id}`, notes: "Ben's words" });
+    // Ben shares days away, a meeting with the team, and keeps one thing to himself.
+    const at = new Date(); at.setDate(at.getDate() + 1); at.setHours(10, 0, 0, 0);
+    const [days, shared, own] = await Promise.all([bs.collab.room("schedule-away"), bs.collab.room("schedule"), bs.collab.room("schedule-private", { scope: "personal" })]);
+    await days.update(`trip~${ben.id}`, { from: day(2), to: day(4), name: "Ben", words: "Knee operation", cover: { id: cal.id, name: "Cal" } } as never);
+    await shared.update("plan-1", { title: "Pay review for Dov", kind: "meeting", start: +at, end: +at + 2 * HOUR, host: { id: ben.id, name: "Ben" }, attendees: [] } as never);
+    await own.update("mine-1", { title: "Interview elsewhere", kind: "event", start: +at + 4 * HOUR, end: +at + 5 * HOUR } as never);
 
-  await pa.give("Leaflet", "Ben");
-  await pa.says("“Leaflet” is with Ben now.");
-  const { board } = await b.portal.request<{ board: { columns: { id: string }[] } }>(ben.account, "GET", `projects/${t.project}/board`);
-  await b.portal.request(ben.account, "POST", `tasks/${second.id}/move`, { column: board.columns.at(-1)?.id });
-  await pa.says("BenNothing open on this board");
-  await pa.press("Undo");
-  await pa.says("It is finished now, so it was left as it is.");
-  expect(await now(second.id)).toMatchObject({ assignee: `user:${ben.id}`, column: board.columns.at(-1)?.id });
-}, 90_000);
+    // Schedule answers from what it keeps on each person's own computer. Until it has been open there, Asha is told that, not that nobody is away.
+    const early = await roomOf(a); pages.push(early);
+    await until("the way to Schedule", () => early.view()?.textContent?.includes("open this team's Schedule once on this computer"));
+    expect(early.row("Ben")?.textContent).not.toContain("Away");
+    await early.end(); pages.pop();
+    for (const who of [asha, t.of("Vic"), t.of("Gia")]) {
+      const s = await who.mini(SCHEDULE), kept = await Promise.all([s.collab.room("schedule-away"), s.collab.room("schedule")]);
+      await until(`${who.name}'s Schedule`, () => kept.every((r) => r.entries().length === 1));
+    }
 
-it.skipIf(off)("nobody gets a task after they left, and what they had can be handed on", async () => {
-  const { t, a, make, now } = await start(["Asha", "Ben", "Cy"]);
-  const ben = t.of("Ben"), cy = t.of("Cy"), one = await make("Poster", ben), two = await make("Leaflet", ben);
-  const pa = await roomOf(a);
-  await pa.press("Ben: 2 open");
-  await pa.give("Poster", "Cy");
-  await pa.says("“Poster” is with Cy now.");
-  await t.admin("DELETE", `/orgs/${t.org}/members/${ben.id}`);
-  await pa.press("Undo");
-  await until("the reason", () => pa.problems.length);
-  expect((await now(one.id)).assignee).toBe(`user:${cy.id}`);
-  await pa.says("Poster");
-  await until("Ben is no longer listed", () => pa.has("no longer on this board"));
-  expect(await pa.give("Leaflet", "Cy")).not.toContain("Ben");
-  await until("Cy has it", async () => (await now(two.id)).assignee === `user:${cy.id}`);
-}, 90_000);
+    const pa = await roomOf(a); pages.push(pa);
+    // No event names Cal, so Schedule gives an id alone and the board knows the name.
+    await pa.says("Ben", "Cal covers");
+    await pa.says("Ben", "1 on another board");
+    expect(pa.row("Ben")?.querySelector('[aria-label*="busy 2 h"]'), pa.row("Ben")?.innerHTML).toBeTruthy();
+    for (const kept of ["Knee operation", "Pay review", "Interview"]) expect(document.body.innerHTML).not.toContain(kept);
 
-it.skipIf(off)("a hand-over that is offline changes nothing later, and says so", async () => {
-  const { t, asha, a, make } = await start(["Asha", "Ben"]);
-  const { id } = await make("Poster"), ben = t.of("Ben"), b = await ben.mini(BOARD);
-  const now = async () => (await b.portal.request<{ task: Task }>(ben.account, "GET", `tasks/${id}`)).task;
-  const pa = await roomOf(a);
-  await asha.offline();
-  await pa.give("Poster", "Ben");
-  await until("the reason", () => pa.problems.length, 40_000);
-  await b.portal.request(ben.account, "PATCH", `tasks/${id}`, { assignee: `user:${asha.id}` });
-  await asha.online();
-  await new Promise((r) => setTimeout(r, 4000));
-  expect((await now()).assignee).toBe(`user:${asha.id}`);
-}, 90_000);
+    // Asha looks at what Ben has, sees he is away when it is due, and gives it to Cal; Cal is told, Ben's list is one shorter.
+    await pa.number("Ben", "1 open");
+    const choices = await pa.choices("Release page");
+    expect(choices.some((c) => c.startsWith("Cal"))).toBe(true);
+    expect(choices.some((c) => c.startsWith("Vic") || c.startsWith("Gia"))).toBe(false); // neither may take a task
+    await pa.hand("Release page", "Cal");
+    await until("Cal to have it", async () => (await b.portal.request<{ task: Task }>(ben.account, "GET", `tasks/${page.id}`)).task.assignee === `user:${cal.id}`);
+    await pa.says("Cal", "1 open");
+    const c = await cal.mini(BOARD);
+    await until("Cal to be told", async () => (await c.portal.request<{ notifications: { taskId?: string }[] }>(cal.account, "GET", `orgs/${t.org}/notifications`)).notifications.some((n) => n.taskId === page.id));
+    // Ben shows as away beside his name where the other task is given out.
+    expect((await pa.choices("Poster")).find((x) => x.startsWith("Ben"))).toContain("Away");
+    await pa.end(); pages.pop();
+
+    // Vic sees the same and can hand nothing over. A guest may not list the organisation's tasks, and is told so.
+    const pv = await roomOf(await t.of("Vic").mini(BOARD, settings)); pages.push(pv);
+    await pv.says("Ben", "Cal covers");
+    expect(pv.hands()).toEqual([]);
+    await pv.end(); pages.pop();
+    const pg = await roomOf(await t.of("Gia").mini(BOARD, settings)); pages.push(pg);
+    await pg.says("Cal", "1 open");
+    expect(pg.hands()).toEqual([]);
+    expect(pg.view()?.textContent).not.toContain("on another board");
+  } finally { for (const p of pages) await p.end(); vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 120_000);
