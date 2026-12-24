@@ -37,6 +37,8 @@ import { syncKeepShells } from "./keepShells";
 import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
 import { aroundSelection, outputRequest } from "./sendTo";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
+import { EditorFolderRow } from "./editorFolder";
+import { findSend, findable } from "./findInFiles";
 import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
 import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
@@ -2057,6 +2059,7 @@ export function App() {
       {newMenu && (
         <ProfileMenu x={newMenu.x} y={newMenu.y} profiles={profiles} onClose={() => setNewMenu(null)}
           open={(profile, split) => { setNewMenu(null); void newSession({ profile, split }); }}
+          editorFolder={<EditorFolderRow cwd={folderOf(activeId ?? "")} disabled={noStart} open={(cwd) => { setNewMenu(null); void newSession({ cwd }); }} />}
           manage={() => { setNewMenu(null); setProfilesOpen(true); }} />
       )}
 
@@ -2100,6 +2103,7 @@ export function App() {
           <MenuItem icon="edit" onClick={() => { setTabMenu(null); setRenaming({ key: menuTab.key, value: tabLabel(menuTab) }); }} shortcut="F2">Rename…</MenuItem>
           {folderOf(menuTab.focus) && <>
             <MenuItem icon="plus" disabled={noStart} onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ beside: menuTab.focus }); }} sub={basename(folderOf(menuTab.focus))}>New tab in this folder</MenuItem>
+            <EditorFolderRow cwd={folderOf(menuTab.focus)} disabled={noStart} open={(cwd) => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ cwd }); }} />
             <MenuItem icon="copy" onClick={() => { setTabMenu(null); void copyFolder(menuTab.focus); }}>Copy the folder's path</MenuItem>
             <MenuSep />
           </>}
@@ -2115,14 +2119,18 @@ export function App() {
         </Popover>
       )}
 
-      {menu && (() => { const tellNow = activeId ? same.tell(activeId) : null; return (
+      {menu && (() => {
+        const tellNow = activeId ? same.tell(activeId) : null, toFind = findable(selectionRef.current);
+        const sendOff = (send: { intent: string; data: Record<string, unknown> }) => { setMenu(null); void mini.intents.send(send).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e))); };
+        return (
         <TerminalMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} selected={!!selectionRef.current.trim()}
           agentNote={agentCatalogueChecked === false ? "Couldn’t check the action list" :
             agentCatalogueChecked && agent === false ? "Agent actions aren’t listed here" : undefined} sk={sk}
           copy={doCopy} paste={doPaste} openCall={copyCall && selCall ? openSelectedCall : undefined}
           find={() => { setMenu(null); openFind(); }}
           ask={() => { setMenu(null); askAgent(); }}
-          places={menu.places && { label: menu.places.label, sub: menu.places.sub, open: () => { const { send } = menu.places as SelectedPlaces; setMenu(null); void mini.intents.send(send).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e))); } }}
+          places={menu.places && { label: menu.places.label, sub: menu.places.sub, open: () => sendOff((menu.places as SelectedPlaces).send) }}
+          findFiles={toFind && !menu.places ? () => sendOff(findSend(toFind)) : undefined}
           tell={tellNow ? { words: TELL_WORDS[tellNow.kind], askNew: () => { setMenu(null); last.askNew(); } } : undefined}
           saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
           share={!team.canShare ? undefined : selectionRef.current.trim() ? () => { setMenu(null); team.shareText(selectionRef.current); }
@@ -2180,8 +2188,8 @@ function useLandAfterMore(more: boolean) {
 const PROFILES_AT_REST = 7;
 
 /** New tab from a profile. It mounts on every open, so More… starts folded each time. */
-function ProfileMenu({ x, y, profiles, onClose, open, manage }: {
-  x: number; y: number; profiles: readonly Profile[]; onClose: () => void; open: (profile: string, split?: "row") => void; manage: () => void;
+function ProfileMenu({ x, y, profiles, onClose, open, editorFolder, manage }: {
+  x: number; y: number; profiles: readonly Profile[]; onClose: () => void; open: (profile: string, split?: "row") => void; editorFolder?: ComponentChildren; manage: () => void;
 }) {
   const [more, setMore] = useState(false);
   const mark = useLandAfterMore(more);
@@ -2196,6 +2204,7 @@ function ProfileMenu({ x, y, profiles, onClose, open, manage }: {
         {splittable.map((p) => <MenuItem key={`s-${p.id}`} icon="split" onClick={() => open(p.id, "row")}>Split right: {p.name}</MenuItem>)}
       </>}
       <MenuSep />
+      {editorFolder}
       <MenuItem icon="gear" onClick={manage}>Terminal profiles…</MenuItem>
     </Popover>
   );
@@ -2207,6 +2216,8 @@ function TerminalMenu(p: {
   copy: () => void; paste: () => void; find: () => void; ask: () => void; saveSnippet: () => void; openCall?: () => void;
   /** The selection names lines in files: open them in the Editor. */
   places?: { label: string; sub?: string; open: () => void } | null;
+  /** The selection is a word or a short line: look for it in the workspace's files, in the Editor. */
+  findFiles?: () => void;
   /** Copy what the last finished command printed; offered in Copy's place when nothing is selected. */
   copyOutput?: () => void;
   /** Run that command again; beside it, "Ask the Agent" is about it. */
@@ -2230,6 +2241,8 @@ function TerminalMenu(p: {
   const mark = useLandAfterMore(more);
   const { sk } = p;
   const send = p.send && <MenuItem icon="send" onClick={p.send}>{SEND_TO}</MenuItem>;
+  /** With a row about the files, and one to share or send, saving a snippet waits behind More… */
+  const snippetLater = !!p.places || (!!p.findFiles && (!!p.share || !!p.send));
   return (
     <Popover x={p.x} y={p.y} width={menuWidth()} onClose={p.onClose} label="Terminal menu">
       {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : OS === "win" ? "Ctrl+C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
@@ -2245,9 +2258,10 @@ function TerminalMenu(p: {
       {!p.selected && p.share && <MenuItem icon="share" onClick={p.share}>Share the last command…</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
+      {p.findFiles && <MenuItem icon="filter" onClick={p.findFiles}>Find in files</MenuItem>}
       {p.selected && <>
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
-        {!p.places && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
+        {!snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         {send}
         {p.share && <MenuItem icon="share" onClick={p.share}>Share selection…</MenuItem>}
       </>}
@@ -2255,7 +2269,7 @@ function TerminalMenu(p: {
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
       {!more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <>
         <span ref={mark} hidden />
-        {p.selected && p.places && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
+        {p.selected && snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         <MenuItem icon="x" onClick={p.clear} shortcut={`${MOD}K`}>Clear output</MenuItem>
         <MenuItem icon="history" onClick={p.history} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
         <MenuItem icon="zap" onClick={p.snippets} shortcut={sk("snippets")}>Snippets…</MenuItem>
