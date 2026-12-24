@@ -14,10 +14,21 @@
 //     An object left with one place is not shared any more and is forgotten (its item stays as it is).
 //   - A place left by a delete is held for HOLD_MS, so the person's Undo in that app can bring the same item back into the
 //     object (`restored`). While it is held the object is kept even with one place, which shows nothing linked there.
-//   - Text is at most SURFACE_TEXT_MAX characters; a longer edit is refused, never cut.
-import { SURFACE_TEXT_MAX, isSurfaceApp, isSurfaceId, parseSurfaceParams, surfaceWhere, type SurfaceParams, type SurfacePlaceIn, type SurfaceView } from "@mini/types/oneSurface";
+//   - Text is at most SURFACE_TEXT_MAX characters; a longer edit is refused, never cut. The app says its item grew past that
+//     (`grown`), so the other places can say why they show an older text.
+//   - An edit from a place that had not seen the object's newest text overtakes it: the edit shows, and the text it overtook is
+//     kept (`others`) until the person chooses (`choose`). An object with a choice waiting is kept even with one place left.
+//   - A place follows its workspace (`followWorkspaces`): a renamed one renames its canvas, a deleted one takes its places away.
+import { SURFACE_OTHERS_MAX, SURFACE_TEXT_MAX, boardWhere, isSurfaceApp, isSurfaceId, parseSurfaceParams, surfaceWhere, type SurfaceParams, type SurfacePlaceIn, type SurfaceView } from "@mini/types/oneSurface";
 
-export interface SurfacePlace { app: string; scope: string; item: string; where: string; params: SurfaceParams; rev: number }
+export interface SurfacePlace { app: string; scope: string; item: string; where: string; params: SurfaceParams; rev: number;
+  /** While this place is behind (`rev` under the object's): the text it last showed. */
+  base?: string;
+  /** Its item is longer than an object carries now, so its text is not shared until it is shorter. */
+  long?: true;
+}
+/** A text the object had until a place that had not seen it changed it too, and the app it came from. */
+export interface SurfaceOther { app: string; text: string }
 export interface SurfaceObject {
   id: string;
   text: string;
@@ -27,6 +38,10 @@ export interface SurfaceObject {
   pending?: { app: string; at: number };
   /** Places left because their item was deleted there, and when: that app's Undo may bring the item back. Forgotten after HOLD_MS. */
   gone?: (SurfacePlace & { at: number })[];
+  /** Versions kept for the person to choose from, oldest first. */
+  others?: SurfaceOther[];
+  /** The person chose a version while only one place was left: the object is forgotten once that place shows it. */
+  last?: true;
 }
 export interface SurfaceBook { v: 1; objects: SurfaceObject[] }
 
@@ -48,8 +63,24 @@ const ungone = (o: SurfaceObject, app: string): SurfaceObject => {
   const { gone: _, ...rest } = o;
   return gone?.length ? { ...rest, gone } : rest;
 };
-/** Still shared: two places, or one with a put on its way or a deleted place its app's Undo may bring back. */
-const shared = (o: SurfaceObject): boolean => o.places.length >= 2 || (o.places.length === 1 && (!!o.pending || !!o.gone?.length));
+/** Still shared: two places, or one with a put on its way, a deleted place its app's Undo may bring back, or a choice to finish. */
+const shared = (o: SurfaceObject): boolean => o.places.length >= 2 || (o.places.length === 1 && (!!o.pending || !!o.gone?.length || !!o.others?.length || !!o.last));
+/** `p` showing the object as of `rev`; `base` is what it shows when that is not the newest text. */
+const showing = (p: SurfacePlace, rev: number, base?: string): SurfacePlace => {
+  const { base: _b, long: _l, ...rest } = p;
+  return { ...rest, rev, ...(base === undefined ? {} : { base }) };
+};
+/** `o` put back in the book, or forgotten when nothing is shared (or waiting for the person) any more. */
+const settle = (b: SurfaceBook, o: SurfaceObject): SurfaceBook => {
+  const { last, ...rest } = o;
+  const next = last && o.places.some((p) => p.rev < o.rev) ? o : rest;
+  return shared(next) ? replace(b, next) : withoutObj(b, o.id);
+};
+/** `o` without the versions waiting for a choice, or with `others` in their place. */
+const withOthers = (o: SurfaceObject, others: SurfaceOther[]): SurfaceObject => {
+  const { others: _, ...rest } = o;
+  return others.length ? { ...rest, others } : rest;
+};
 
 /** A new object id: `obj_` and letters and digits. */
 export function newSurfaceId(now: number, rnd: () => number = Math.random): string {
@@ -77,9 +108,10 @@ export function putOn(b: SurfaceBook, from: string, place: SurfacePlaceIn, text:
   if (there) return { ok: false, reason: `It is already on ${there.where}.` };
   if (was?.pending && was.pending.app !== to) return { ok: false, reason: `It is still on its way to ${nameOf(was.pending.app)}. Try again once it is there.` };
   if (was) {
-    const o: SurfaceObject = { ...was, text, rev: was.text === text ? was.rev : was.rev + 1, pending: { app: to, at: now } };
-    o.places = o.places.map((p) => (p.app === from ? { ...p, where: place.where, params: place.params, rev: o.rev } : p));
-    return { ok: true, book: replace(b, o), id: o.id };
+    // The text here may be newer than the object's, or have overtaken an edit made elsewhere: the same rules as any edit.
+    const at = edited(b, from, was.id, text).book;
+    const cur = at.objects.find((x) => x.id === was.id);
+    if (cur) return { ok: true, id: cur.id, book: replace(at, { ...cur, pending: { app: to, at: now }, places: cur.places.map((p) => (p.app === from ? { ...p, where: place.where, params: place.params } : p)) }) };
   }
   const id = newId();
   const o: SurfaceObject = { id, text, rev: 1, places: [{ app: from, ...place, rev: 1 }], pending: { app: to, at: now } };
@@ -90,13 +122,14 @@ export function putOn(b: SurfaceBook, from: string, place: SurfacePlaceIn, text:
 /**
  * `app` made the item for the pending object `id` at `place`, with the text the object had at revision `rev` (when it was
  * offered; its current one by default). It joins the object showing that revision, so an edit made elsewhere while the app was
- * still making the item (or asking the person) reaches it next, and is never taken back by the older text.
+ * still making the item (or asking the person) reaches it next, and is never taken back by the older text. `text` is what it
+ * was offered, so a change the person makes to the new item meanwhile is known from one it has not followed yet.
  */
-export function taken(b: SurfaceBook, id: string, app: string, place: SurfacePlaceIn, rev?: number): SurfaceBook {
+export function taken(b: SurfaceBook, id: string, app: string, place: SurfacePlaceIn, rev?: number, text?: string): SurfaceBook {
   const o = b.objects.find((x) => x.id === id);
   if (!o || o.pending?.app !== app || placeOf(o, app)) return b;
   const at = rev !== undefined && Number.isSafeInteger(rev) && rev >= 0 ? Math.min(rev, o.rev) : o.rev;
-  return replace(b, { ...ungone(o, app), pending: undefined, places: [...o.places, { app, ...place, rev: at }] });
+  return replace(b, { ...ungone(o, app), pending: undefined, places: [...o.places, { app, ...place, rev: at, ...(at < o.rev && text !== undefined ? { base: text } : {}) }] });
 }
 
 /** The pending "Put on …" of `id` did not happen: an object left with one place is forgotten. */
@@ -107,18 +140,38 @@ export function notTaken(b: SurfaceBook, id: string): SurfaceBook {
   return shared(left) ? replace(b, left) : withoutObj(b, id);
 }
 
-export type EditResult = { book: SurfaceBook; changed: boolean };
+export interface EditResult {
+  book: SurfaceBook;
+  changed: boolean;
+  /** The text this edit overtook, kept for the person to choose from: the place had not seen it yet. */
+  kept?: string;
+  /** Nothing was changed there: the place only has not followed the newest text yet and is to be told it again. */
+  behind?: true;
+}
 
-/** `app` changed its item of `id` to `text`: the object takes it and every other place is behind until it follows. */
+/**
+ * `app` changed its item of `id` to `text`: the object takes it and every other place is behind until it follows. When this
+ * place had not seen the object's newest text, both changed at once: that text is kept in `others`, never dropped, unless it has
+ * no words or this one holds it whole.
+ */
 export function edited(b: SurfaceBook, app: string, id: string, text: string): EditResult {
   const o = b.objects.find((x) => x.id === id);
   const p = o ? placeOf(o, app) : undefined;
   if (!o || !p || text.length > SURFACE_TEXT_MAX) return { book: b, changed: false };
   if (o.text === text) {
-    return p.rev === o.rev ? { book: b, changed: false } : { book: replace(b, { ...o, places: o.places.map((x) => (x === p ? { ...x, rev: o.rev } : x)) }), changed: false };
+    return p.rev === o.rev && !p.long ? { book: b, changed: false } : { book: settle(b, { ...o, places: o.places.map((x) => (x === p ? showing(x, o.rev) : x)) }), changed: false };
   }
+  const behind = p.rev < o.rev;
+  if (behind && text === p.base) return { book: b, changed: false, behind: true };
   const rev = o.rev + 1;
-  return { book: replace(b, { ...o, text, rev, places: o.places.map((x) => (x.app === app ? { ...x, rev } : x)) }), changed: true };
+  const words = o.text.trim();
+  const kept = behind && words && !text.includes(words) ? o.text : undefined;
+  const from = o.places.find((x) => x !== p && x.rev === o.rev)?.app ?? o.places.find((x) => x !== p)?.app ?? app;
+  // A version is settled once it shows again, and once the place that wrote it has written on from it.
+  const others = (o.others ?? []).filter((x) => x.text !== text && x.text !== p.base && x.text !== kept);
+  if (kept !== undefined) others.push({ app: from, text: kept });
+  const places = o.places.map((x) => (x === p ? showing(x, rev) : x.rev === o.rev ? { ...x, base: o.text } : x));
+  return { book: settle(b, withOthers({ ...o, text, rev, places }, others.slice(-SURFACE_OTHERS_MAX))), changed: true, ...(kept === undefined ? {} : { kept }) };
 }
 
 /** `app`'s item of `id` now shows the object as of `rev`. */
@@ -126,7 +179,66 @@ export function seen(b: SurfaceBook, app: string, id: string, rev: number): Surf
   const o = b.objects.find((x) => x.id === id);
   const p = o && placeOf(o, app);
   if (!o || !p || rev > o.rev || rev <= p.rev) return b;
-  return replace(b, { ...o, places: o.places.map((x) => (x === p ? { ...x, rev } : x)) });
+  return settle(b, { ...o, places: o.places.map((x) => (x === p ? showing(x, rev) : x)) });
+}
+
+/** `app`'s item of `id` grew past what an object carries, or fits again. */
+export function grown(b: SurfaceBook, app: string, id: string, long: boolean): SurfaceBook {
+  const o = b.objects.find((x) => x.id === id);
+  const p = o && placeOf(o, app);
+  if (!o || !p || !!p.long === long) return b;
+  const { long: _, ...rest } = p;
+  return replace(b, { ...o, places: o.places.map((x) => (x === p ? (long ? { ...rest, long: true as const } : rest) : x)) });
+}
+
+export type ChooseResult = { ok: true; book: SurfaceBook } | { ok: false; reason: string };
+
+/**
+ * The person, in `app`, keeps one version of `id`: the one shown now (`pick` 0) or one of `others` (1 on), which then reaches
+ * every place like any edit. The versions not chosen are removed: the person had them side by side. Refused when the object
+ * moved on since `rev`, the revision they were looking at, so words they never saw are not dropped.
+ */
+export function choose(b: SurfaceBook, app: string, id: string, rev: number, pick: number): ChooseResult {
+  const o = b.objects.find((x) => x.id === id);
+  const other = pick > 0 ? o?.others?.[pick - 1] : undefined;
+  if (!o || !placeOf(o, app) || !o.others?.length || rev !== o.rev || (pick > 0 && !other)) return { ok: false, reason: "It changed again while you were choosing. Look at the versions once more." };
+  const next = withOthers(o, []);
+  if (!other) return { ok: true, book: settle(b, next) };
+  const places = o.places.map((x) => (x.rev === o.rev ? { ...x, base: o.text } : x));
+  return { ok: true, book: settle(b, { ...next, text: other.text, rev: o.rev + 1, places, ...(places.length === 1 ? { last: true as const } : {}) }) };
+}
+
+/** The workspace a place is in, or "" when its scope does not say. A workspace on this device has an id that starts `local:`. */
+function workspaceOf(p: Pick<SurfacePlace, "scope">): string {
+  if (p.scope.startsWith("p:")) return p.scope.slice(2);
+  const board = "personal:board:";
+  if (!p.scope.startsWith(board)) return p.scope;
+  const id = p.scope.slice(board.length);
+  return id === "default" ? "" : `local:${id}`;
+}
+
+/**
+ * Places follow their workspace: `names` are the workspaces there are now. A canvas is called after its workspace, so a rename
+ * renames it; a workspace deleted from this device took its notes and boards with it, so its places leave. A team's workspace
+ * that is not listed is left alone: its account may only be signed out.
+ */
+export function followWorkspaces(b: SurfaceBook, names: ReadonlyMap<string, string>): SurfaceBook {
+  let out = b;
+  const lost = (p: SurfacePlace): boolean => { const ws = workspaceOf(p); return ws.startsWith("local:") && !names.has(ws); };
+  const named = (p: SurfacePlace): SurfacePlace => {
+    const name = p.scope.startsWith("p:") ? names.get(workspaceOf(p)) : undefined;
+    const where = name === undefined ? p.where : surfaceWhere(boardWhere(name));
+    return where === p.where ? p : { ...p, where };
+  };
+  for (const o of b.objects) {
+    const places = o.places.filter((p) => !lost(p)).map(named);
+    const gone = o.gone?.filter((p) => !lost(p));
+    if (places.length === o.places.length && places.every((p, i) => p === o.places[i]) && gone?.length === o.gone?.length) continue;
+    const { gone: _, ...rest } = o;
+    const next: SurfaceObject = { ...rest, places, ...(gone?.length ? { gone } : {}) };
+    out = places.length && shared(next) ? replace(out, next) : withoutObj(out, o.id);
+  }
+  return out;
 }
 
 export interface Left { book: SurfaceBook; left: SurfacePlace[]; forgotten: boolean }
@@ -142,7 +254,7 @@ export function leave(b: SurfaceBook, app: string, id: string, deletedAt?: numbe
   if (!o || !mine) return { book: b, left: [], forgotten: false };
   const left = o.places.filter((p) => p.app !== app);
   const kept = ungone({ ...o, places: left }, app);
-  const next: SurfaceObject = deletedAt !== undefined && Number.isFinite(deletedAt) ? { ...kept, gone: [...(kept.gone ?? []), { ...mine, at: deletedAt }] } : kept;
+  const next: SurfaceObject = deletedAt !== undefined && Number.isFinite(deletedAt) ? { ...kept, gone: [...(kept.gone ?? []), { ...mine, ...(mine.rev === o.rev ? { base: o.text } : {}), at: deletedAt }] } : kept;
   if (!left.length || !shared(next)) return { book: withoutObj(b, id), left, forgotten: true };
   return { book: replace(b, next), left, forgotten: false };
 }
@@ -161,7 +273,7 @@ export function restored(b: SurfaceBook, app: string, id: string, place: Surface
   if (!o || !g || now - g.at > HOLD_MS || now < g.at) return { ok: false, reason: "the link it had has run out" };
   if (placeOf(o, app) || o.pending?.app === app) return { ok: false, reason: "it is there again already" };
   if (objectOfItem(b, app, place.scope, place.item)) return { ok: false, reason: "it is linked to something else now" };
-  const back: SurfacePlace = { app, ...place, rev: Math.min(g.rev, o.rev) };
+  const back: SurfacePlace = { app, ...place, rev: Math.min(g.rev, o.rev), ...(g.rev < o.rev && g.base !== undefined ? { base: g.base } : {}) };
   return { ok: true, book: replace(b, { ...ungone(o, app), places: [...o.places, back] }) };
 }
 
@@ -192,8 +304,9 @@ export function viewsFor(b: SurfaceBook, app: string, nameOf: (app: string) => s
     if (!mine.length) return [];
     return [{
       id: o.id, text: o.text, rev: o.rev,
-      here: mine.map((p) => ({ scope: p.scope, item: p.item, rev: p.rev })),
-      elsewhere: o.places.filter((p) => p.app !== app).map((p) => ({ app: p.app, appName: nameOf(p.app), where: p.where })),
+      here: mine.map((p) => ({ scope: p.scope, item: p.item, rev: p.rev, ...(p.base === undefined ? {} : { base: p.base }), ...(p.long ? { long: true as const } : {}) })),
+      elsewhere: o.places.filter((p) => p.app !== app).map((p) => ({ app: p.app, appName: nameOf(p.app), where: p.where, ...(p.long ? { long: true as const } : {}) })),
+      ...(o.others?.length ? { others: o.others.map((x) => ({ where: placeOf(o, x.app)?.where ?? nameOf(x.app), text: x.text })) } : {}),
       ...(o.pending ? { pending: { app: o.pending.app, appName: nameOf(o.pending.app) } } : {}),
     }];
   });
@@ -204,6 +317,11 @@ export const appsOf = (b: SurfaceBook, id: string): string[] => {
   const o = b.objects.find((x) => x.id === id);
   return o ? [...new Set([...o.places.map((p) => p.app), ...(o.pending ? [o.pending.app] : [])])] : [];
 };
+
+/** What a kept place adds beside where it is: the text it last showed, and that its item is too long now. */
+const extras = (p: Partial<SurfacePlace>): Pick<SurfacePlace, "base" | "long"> => ({
+  ...(typeof p.base === "string" && p.base.length <= SURFACE_TEXT_MAX ? { base: p.base } : {}), ...(p.long === true ? { long: true as const } : {}),
+});
 
 /** The book as kept in storage, checked; anything malformed is left out. */
 export function parseBook(raw: unknown): SurfaceBook {
@@ -219,7 +337,7 @@ export function parseBook(raw: unknown): SurfaceBook {
       const where = surfaceWhere(p?.where), params = parseSurfaceParams(p?.params);
       if (!p || !isSurfaceApp(p.app) || typeof p.scope !== "string" || !p.scope || typeof p.item !== "string" || !p.item || !where || !params || !Number.isSafeInteger(p.rev)) continue;
       if (places.some((q) => q.app === p.app)) continue;
-      places.push({ app: p.app, scope: p.scope, item: p.item, where, params, rev: Math.min(p.rev as number, o.rev as number) });
+      places.push({ app: p.app, scope: p.scope, item: p.item, where, params, rev: Math.min(p.rev as number, o.rev as number), ...extras(p) });
     }
     const pending = o.pending && isSurfaceApp(o.pending.app) && Number.isFinite(o.pending.at) ? { app: o.pending.app, at: o.pending.at } : undefined;
     const gone: (SurfacePlace & { at: number })[] = [];
@@ -227,9 +345,10 @@ export function parseBook(raw: unknown): SurfaceBook {
       const where = surfaceWhere(g?.where), params = parseSurfaceParams(g?.params);
       if (!g || !isSurfaceApp(g.app) || places.some((p) => p.app === g.app) || gone.some((x) => x.app === g.app)) continue;
       if (typeof g.scope !== "string" || !g.scope || typeof g.item !== "string" || !g.item || !where || !params || !Number.isSafeInteger(g.rev) || !Number.isFinite(g.at)) continue;
-      gone.push({ app: g.app, scope: g.scope, item: g.item, where, params, rev: Math.min(g.rev as number, o.rev as number), at: g.at as number });
+      gone.push({ app: g.app, scope: g.scope, item: g.item, where, params, rev: Math.min(g.rev as number, o.rev as number), ...extras(g), at: g.at as number });
     }
-    const obj: SurfaceObject = { id: o.id, text: o.text, rev: o.rev as number, places, ...(pending ? { pending } : {}), ...(gone.length ? { gone } : {}) };
+    const others = (Array.isArray(o.others) ? (o.others as Partial<SurfaceOther>[]) : []).flatMap((x) => (x && isSurfaceApp(x.app) && typeof x.text === "string" && x.text.length <= SURFACE_TEXT_MAX ? [{ app: x.app, text: x.text }] : [])).slice(-SURFACE_OTHERS_MAX);
+    const obj: SurfaceObject = { id: o.id, text: o.text, rev: o.rev as number, places, ...(pending ? { pending } : {}), ...(gone.length ? { gone } : {}), ...(others.length ? { others } : {}), ...(o.last === true ? { last: true as const } : {}) };
     if (!places.length || !shared(obj)) continue;
     seenIds.add(o.id);
     objects.push(obj);

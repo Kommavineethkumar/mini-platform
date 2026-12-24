@@ -106,7 +106,7 @@ export function TimelineView(p: {
           <h3 class="tl-un-h">Unscheduled <span class="num muted">{tl.unscheduled.length}</span></h3>
           <p class="muted tl-un-p">These tasks have no due date yet, so they are not on the calendar.</p>
           <ul class="tl-un-list">
-            {tl.unscheduled.map((t) => {
+            {[...tl.unscheduled].sort((a, b) => Number(a.column === doneColumn) - Number(b.column === doneColumn)).map((t) => {
               const also = alsoOn(t.id);
               return (
                 <li key={t.id}>
@@ -253,7 +253,8 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                   ? <button type="button" class="tl-name tl-name-btn" onClick={() => onOpenMilestone(r.milestone!)}>{r.label}</button>
                   : <span class="tl-name">{r.label}</span>}
                 <span class="tl-sub">
-                  <ProgressMark done={prog.done} total={prog.total} />
+                  {/* a status row holds only unfinished or only finished work, so it says how many instead of a share */}
+                  {group === "status" ? <span class="muted num">{prog.total} {prog.total === 1 ? "task" : "tasks"}</span> : <ProgressMark done={prog.done} total={prog.total} />}
                   {r.milestone && isDay(r.milestone.dueDate) && <span class="muted num">{shortDay(r.milestone.dueDate)}</span>}
                 </span>
               </div>

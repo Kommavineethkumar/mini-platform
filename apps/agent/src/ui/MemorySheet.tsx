@@ -108,9 +108,9 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
   // window has a Room only while the lab is on, so with it off nothing shows.
   const here = typeof c.sheetRoom === "function" ? c.sheetRoom() : undefined;
   const sendBack = it.brought && it.room && here?.id === it.room ? (it.brought.fromName ? `Send it back to ${it.brought.fromName}` : "Send it back") : undefined;
-  // Move scope: this chat, this project, this workspace, or everywhere (it follows the person into each personal workspace).
+  // Move to: this chat, this project, this workspace, or everywhere (it follows the person into each personal workspace).
   const moves: { value: ScopeKind | ""; label: string }[] = [
-    { value: "", label: "Move scope…" },
+    { value: "", label: "Move to…" },
     ...(m.ctx.chatId && it.scope !== "chat" ? [{ value: "chat" as const, label: "This chat" }] : []),
     ...(m.ctx.project && it.scope !== "project" ? [{ value: "project" as const, label: "This project" }] : []),
     ...(it.scope !== "workspace" ? [{ value: "workspace" as const, label: "This workspace" }] : []),
@@ -118,7 +118,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
   ];
   return (
     <li ref={rowRef} class={`mem-item ${it.status}${held ? " held" : ""}${focused ? " focus" : ""}`} aria-current={focused ? "true" : undefined}>
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div class="mem-main">
         {edit === undefined ? (
           <div class="mem-text">{it.text}</div>
         ) : (
@@ -174,7 +174,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
             )}
             {it.type !== "episode" && it.status !== "superseded" && <Button size="sm" kind="ghost" icon="edit" label={`Edit: ${it.text}`} disabled={edit !== undefined}
               onClick={() => { if (!savingEdit.current && currentEdit.current === undefined) changeEdit(it.text); }}>Edit</Button>}
-            {moves.length > 1 && it.type !== "episode" && it.status !== "superseded" && <Select<ScopeKind | ""> ariaLabel={`Move scope: ${it.text}`} value="" options={moves} onChange={(v) => v && void c.moveMemory(it.id, v)} width={124} />}
+            {moves.length > 1 && it.type !== "episode" && it.status !== "superseded" && <Select<ScopeKind | ""> ariaLabel={`Move to: ${it.text}`} value="" options={moves} onChange={(v) => v && void c.moveMemory(it.id, v)} width={124} />}
             {sendBack && <Button size="sm" kind="ghost" label={`${sendBack}: ${it.text}`} onClick={() => void c.sendBackMemory(it.id)}>{sendBack}</Button>}
             <Button size="sm" kind="ghost" icon="trash" label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)}>Forget</Button>
           </>
@@ -593,14 +593,14 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       ) : (
         list(faded, "Faded", { title: "Nothing has faded", sub: "Items nobody uses fade out of the agent's view before they are deleted. They come back when you pin or edit them." })
       )}
-      <div ref={footRef} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", paddingTop: "var(--sp-1)" }}>
-        <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>
+      <div ref={footRef} class="mem-foot">
+        <span class="muted">
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
         <Button size="sm" kind="ghost" icon="popout" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
-        {canImport && <Button size="sm" kind="ghost" disabled={!!m.importing} onClick={() => void c.openMemoryImport()}>Import</Button>}
+        {canImport && <Button size="sm" kind="ghost" icon="upload" disabled={!!m.importing} onClick={() => void c.openMemoryImport()}>Import</Button>}
         <Button size="sm" kind="ghost" icon="download" disabled={exporting || !available} onClick={() => void exportFile("markdown")}>Export</Button>
-        <Button size="sm" kind="ghost" disabled={exporting || !available} onClick={() => void exportFile("json")}>JSON</Button>
+        <Button size="sm" kind="ghost" disabled={exporting || !available} onClick={() => void exportFile("json")} title="A file another tool can read">Export as JSON</Button>
       </div>
     </Sheet>
   );

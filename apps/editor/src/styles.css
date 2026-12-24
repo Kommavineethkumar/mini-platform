@@ -280,8 +280,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .welcome-t { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-medium); color: var(--ink2); }
 .ed .welcome-s { margin: 0 0 var(--sp-2); font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; color: var(--muted); }
 .ed .welcome-a { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
-.ed .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: var(--c-btn-r, 7px); }
-.ed .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
 /* Crisp status bar: 26px, and taller with larger text */
 .ed .status {

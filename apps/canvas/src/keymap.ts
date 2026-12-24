@@ -105,7 +105,11 @@ export function useBoardKeys(host: KeyHost): void {
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       // Layers buttons own their native Space activation; only the drawing stage claims it for pan.
       if (e.key === " ") {
-        if (onStage) { spaceDown.current = true; e.preventDefault(); }
+        if (onStage) {
+          spaceDown.current = true; e.preventDefault();
+          // An open hand while Space is held says the board can be pulled along; the next move of the pointer keeps it.
+          if (canvasRef.current && mode.current.kind === "idle") canvasRef.current.style.cursor = "grab";
+        }
         return;
       }
       if (onCanvas && !mod && !e.altKey && mode.current.kind === "idle" && a.hopKey?.(e)) { if (e.key === "Enter") e.preventDefault(); return; }
@@ -157,7 +161,11 @@ export function useBoardKeys(host: KeyHost): void {
       const found = tools.find((x) => x.key === k);
       if (found && !roomRef.current?.readOnly) a.setTool(found.value);
     };
-    const releasePan = () => { live.current.spaceDown.current = false; };
+    const releasePan = () => {
+      const { spaceDown, canvasRef, mode } = live.current, was = spaceDown.current;
+      spaceDown.current = false;
+      if (was && canvasRef.current && mode.current.kind === "idle") canvasRef.current.style.cursor = "";
+    };
     const onUp = (e: KeyboardEvent) => { if (e.key === " ") releasePan(); };
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onUp);

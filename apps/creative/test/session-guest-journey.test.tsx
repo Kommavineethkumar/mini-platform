@@ -48,7 +48,6 @@ vi.mock("@mini/sdk", async original => {
 });
 
 const by = { id: "me", name: "Rico" };
-const amy = { id: "amy", name: "Amy" };
 const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
 const idle = (): Record<string, unknown> => ({
   state: null, phase: "idle", people: [me], hands: [], bursts: [],

@@ -3,6 +3,7 @@
 // the Arrange menu's (Tidy.tsx) and the key map (keymap.ts, navigation.tsx), so it never names a key that does
 // nothing; keymap tests check each row against the real handlers. Keys are spelled the way the first-run card does
 // (⌘Z on a Mac, Ctrl+Z elsewhere). The kit's Dialog traps focus, closes on Escape or a press outside, and hands focus back.
+import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Dialog, Kbd } from "@mini/kit";
 import { hintText } from "./CommandMenu";
@@ -119,7 +120,7 @@ export function KeyboardHelpSheet({ groups, onClose }: { groups: readonly KeyGro
                 <dd>
                   {r.hold && <span class="canvas-keys-or">Hold</span>}
                   {r.keys.map((k, i) => (
-                    <span key={k}>{i > 0 && <span class="canvas-keys-or">or</span>}<Kbd>{hintText(k)}</Kbd></span>
+                    <Fragment key={k}>{i > 0 && <span class="canvas-keys-or">or</span>}<Kbd>{hintText(k)}</Kbd></Fragment>
                   ))}
                 </dd>
               </div>

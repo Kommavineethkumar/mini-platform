@@ -20,10 +20,10 @@ import { lastVisit, weightOf } from "./gravity";
 import { reopenEntry, journal } from "./journalStore";
 import { labCairn, labDeskHour, labGravity, labJournal, labNextThing, labTape } from "./labs";
 import { columnSlots, type ShellLayout } from "./layout";
-import { SCHEDULE_APP, eventsFromWidget, type MiseEvent, type MiseRoom } from "./mise";
-import { miseState } from "./miseStore";
+import { SCHEDULE_APP, eventsFromWidget, nameableEvents, type MiseEvent, type MiseRoom } from "./mise";
+import { miseState, miseTop, miseTurnedAwayAt, personalWorkspace } from "./miseStore";
 import {
-  NEXT_KEY, deskSig, doneNext, emptyNext, nextThing, notNowNext, parseNext, pruneNext, undoNotNowNext,
+  NEXT_KEY, QUIET_MS, deskSig, doneNext, emptyNext, nextThing, notNowNext, parseNext, pruneNext, undoNotNowNext,
   type DeskVisit, type NextStone, type NextTab, type NextState, type NextThing,
 } from "./nextThing";
 import { currentRoomId, enterRoom, roomsState } from "./roomsStore";
@@ -114,14 +114,19 @@ export const theNextThing = computed<NextThing | null>(() => {
   void appById.value; // the installed apps decide what can open
   const env = bundleEnv();
   const rooms: MiseRoom[] = roomsState.value.rooms.map((r) => ({ id: r.id, name: r.name, layout: r.layout, visits: r.visits }));
+  // A desk turned away on Mise en place's card starts the same short quiet as a "Not now" here.
+  const state = { ...nextState.value, quietUntil: Math.max(nextState.value.quietUntil, miseTurnedAwayAt.value + QUIET_MS) };
   return nextThing({
-    now, events: nextEvents.value, rooms, stones: liveStones(), desks: deskVisits(now), tabs: weightedTabs(now),
-    state: nextState.value, miseNever: miseState.value.never,
+    now, events: nameableEvents(nextEvents.value, personalWorkspace.value), rooms, stones: liveStones(), desks: deskVisits(now), tabs: weightedTabs(now),
+    state, miseNever: miseState.value.never, miseSnoozed: miseState.value.snoozed,
     available: env.available, onScreen: (s) => matchesSaved(l, s, maxCols),
     paneIds: onScreenIds(l), roomId: currentRoomId.value, deskSig: deskSig(columnSlots(l)),
     time: clock, maxCols,
   });
 });
+
+/** The one the start page and the palette show: none while Mise en place has a desk to offer, so there are never two. */
+export const shownNextThing = computed<NextThing | null>(() => (miseTop.value ? null : theNextThing.value));
 
 let pullSeq = 0;
 /** Read Schedule's next events now (nothing when it is not installed, or the lab is off). */
@@ -142,7 +147,8 @@ async function act(t: NextThing): Promise<boolean> {
   const a = t.act;
   switch (a.kind) {
     case "room": {
-      const ok = roomsState.peek().rooms.some((r) => r.id === a.roomId) && enterRoom(a.roomId);
+      if (!roomsState.peek().rooms.some((r) => r.id === a.roomId)) { toast("That room is no longer here.", { icon: "info" }); return false; }
+      const ok = enterRoom(a.roomId);
       if (ok) announce(`${t.title}.`);
       return ok;
     }

@@ -1,5 +1,6 @@
 //! Floating palette, menu bar and island windows, including their clipboard lifecycle.
 use super::*;
+use crate::capabilities::Display;
 
 /// What asked for the menu bar window. The rectangles are the icon's, in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -76,6 +77,12 @@ pub(super) fn menubar_press(shown: bool, kept: bool, focused: bool, left: Option
 /// Whether the window, now at `at`, was dragged off the place Mini put it.
 pub(super) fn torn(placed: Option<(f64, f64)>, at: (f64, f64)) -> bool {
     placed.is_some_and(|(x, y)| (at.0 - x).abs() > TORN || (at.1 - y).abs() > TORN)
+}
+
+/// Whether a drag goes by without saying where the window went. A Wayland compositor moves the window and tells it nothing; the page asks
+/// for a drag on Linux only once the pointer has really moved, so there that ask is the drag.
+pub(super) fn drag_tells_no_place(display: Display) -> bool {
+    display == Display::Wayland
 }
 
 /// The point the menu bar window hangs from and the part of the screen it may use, both logical: under the icon, or in the corner the
@@ -499,6 +506,10 @@ impl Native {
             MenubarPress::Close => self.close_menubar(),
             MenubarPress::Focus => {
                 if let Some(m) = &self.menubar {
+                    // A Wayland window cannot come forward by itself, but one that is shown anew opens on top.
+                    if Current::display() == Display::Wayland {
+                        m.window.set_visible(false);
+                    }
                     m.show_with_keyboard();
                 }
             }
@@ -620,6 +631,9 @@ impl Native {
     pub fn drag_menubar(&mut self) {
         if self.menubar.as_ref().is_some_and(|m| m.shown) {
             self.menubar_state.drag = Drag::Held;
+            if !self.menubar_state.kept && drag_tells_no_place(Current::display()) {
+                self.keep_menubar();
+            }
         }
     }
 

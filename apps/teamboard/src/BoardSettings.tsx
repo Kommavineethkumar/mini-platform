@@ -17,6 +17,10 @@ const SOURCE_WORDS: Record<string, string> = {
   project: "this project's own setup",
 };
 
+/** The dot each column wears on the board: by its place, and green for the last one, where finished work goes. */
+const COLUMN_HUES = ["var(--faint)", "var(--progress)", "var(--private)", "var(--agent)", "var(--warn)"];
+const columnHue = (i: number, count: number) => i === count - 1 ? "var(--ok)" : COLUMN_HUES[i % COLUMN_HUES.length];
+
 export function BoardSettings({ api, data, today, onClose, onSaved }: { api: BoardApi; data: BoardData; today: string; onClose: () => void; onSaved: () => void }) {
   const { board, can } = data;
   const choices = levelChoices(board, can);
@@ -227,6 +231,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
                 const n = tasksIn(c.id);
                 return (
                   <li key={c.id} data-flip-key={c.id}>
+                    <span class="col-dot" aria-hidden="true" style={{ "--hue": columnHue(i, columns.length) } as never} />
                     <input class="inp bs-in" value={c.name} aria-label={`Column ${i + 1} name`} maxLength={40} placeholder="Column name" ref={!c.name ? focusOnMount : undefined}
                       onInput={(e) => setColumn(c.id, e.currentTarget.value)}
                       onCompositionStart={() => {
@@ -237,7 +242,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
                         setColumn(c.id, e.currentTarget.value);
                         setColumnComposition();
                       }} />
-                    {n > 0 && <span class="muted num" title={`${n} tasks on this board`}>{n}</span>}
+                    {n > 0 && <span class="muted num" title={`${n} ${n === 1 ? "task" : "tasks"} on this board`}>{n}</span>}
                     <IconButton icon="more" size={13} label={`More for ${c.name || "column"}`} haspopup="menu" expanded={rowMenu?.kind === "column" && rowMenu.id === c.id}
                       onClick={(e) => openRowMenu(e, "column", c.id)} />
                   </li>
@@ -309,7 +314,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
           <section class="bs-sec">
             <div class="bs-row">
-              <div class="grow"><div class="bs-h">Start from a template</div><div class="muted">Replaces the columns and fields below. Tasks are kept.</div></div>
+              <div class="grow"><div class="bs-h">Start from a template</div><div class="muted">Replaces the columns and fields above. Tasks are kept.</div></div>
               <Button size="sm" icon="layers" onClick={() => setPicking(true)} disabled={dirty || (hasReviewSetting && reviewEnabled)}>Templates…</Button>
             </div>
             {dirty && <div class="hint">Save or cancel your edits to use templates.</div>}

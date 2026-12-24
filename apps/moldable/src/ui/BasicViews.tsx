@@ -1,7 +1,7 @@
 // The five views that need no drawing: text, code, list, table and tree. Composite widgets use one tab stop and arrow keys.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { cellBar, groupName, groupRuns, groupSize } from "../core/molds";
+import { cellBar, compareCells, groupName, groupRuns, groupSize } from "../core/molds";
 import { preview, typeName, type Row, type Tone, type TreeNode, type ViewSpec } from "../core/views";
 import { LIMIT, press, useLimit, useRoving } from "./lists";
 
@@ -73,7 +73,7 @@ export function TableView({ columns, rows, groupBy, groups, bars, onInspect }: S
   const { limit, more } = useLimit();
   const sorted = useMemo(() => {
     if (!sort) return rows;
-    const byCell = [...rows].sort((a, b) => sort.dir * (a.cells[sort.col] ?? "").localeCompare(b.cells[sort.col] ?? "", undefined, { numeric: true }));
+    const byCell = [...rows].sort((a, b) => sort.dir * compareCells(a.cells[sort.col] ?? "", b.cells[sort.col] ?? ""));
     if (groupBy === undefined) return byCell;
     // A grouped table sorts within each group: the groups keep their order.
     const order = new Map<string, number>();

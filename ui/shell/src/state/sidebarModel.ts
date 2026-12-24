@@ -354,6 +354,12 @@ export function splitRecentNodes(nodes: readonly Node[], max = SECTION_FRESH_MAX
   return { fresh: nodes.filter((n) => keep.has(n)), earlier: nodes.filter((n) => !keep.has(n)) };
 }
 
+/** `splitRecentNodes` for a flat list of rows. */
+export function splitRecentEntries(rows: readonly SbEntry[], max = SECTION_FRESH_MAX): { fresh: SbEntry[]; earlier: SbEntry[] } {
+  const { fresh, earlier } = splitRecentNodes(rows.map((entry) => ({ entry, children: [] })), max);
+  return { fresh: fresh.map((n) => n.entry), earlier: earlier.map((n) => n.entry) };
+}
+
 const holdsOpenNode = (n: Node): boolean => holdsOpen(n.entry) || n.children.some(holdsOpenNode);
 /** The newest time in a subtree; undefined when any node of it has none (as strict as `allBeforeCutoff`). */
 const newestNode = (n: Node): number | undefined => {

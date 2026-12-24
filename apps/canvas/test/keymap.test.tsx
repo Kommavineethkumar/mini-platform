@@ -80,9 +80,9 @@ afterEach(() => { act(() => { render(null, el); }); el.remove(); canvas.remove()
 describe("the board's keys", () => {
   it("Space on the canvas holds the pan key until it is let go", () => {
     expect(press({ key: " " })).toBe(true);
-    expect(host.spaceDown.current).toBe(true);
+    expect([host.spaceDown.current, canvas.style.cursor]).toEqual([true, "grab"]);
     press({ key: " " }, canvas, "keyup");
-    expect(host.spaceDown.current).toBe(false);
+    expect([host.spaceDown.current, canvas.style.cursor]).toEqual([false, ""]);
     expect(called()).toEqual([]);
   });
 
