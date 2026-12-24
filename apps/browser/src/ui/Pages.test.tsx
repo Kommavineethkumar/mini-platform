@@ -3210,6 +3210,8 @@ it.each([
     await click("Clear history");
     await click(pick);
     expect(root.textContent).toContain(`Delete 1 page ${phrase}?`);
+    // Mini's own history had nothing in the range, so Undo may follow and the question does not say otherwise.
+    expect(root.textContent).not.toContain("can’t be undone");
     await click("Delete");
     const status = () => [...root.querySelectorAll('[role="status"]')].map(node => node.textContent ?? "").join(" ");
     await vi.waitFor(() => expect(status()).toMatch(/(?:Deleted|Cleared) .+\./));
@@ -3223,6 +3225,25 @@ it.each([
     expect(confirmation).toContain(`Cleared history ${phrase}.`);
     expect(confirmation).not.toMatch(/\b\d+\b/);
   } finally { time.mockRestore(); forget.mockRestore(); request.mockRestore(); S.history.value = []; S.hostHistory.value = []; }
+});
+
+it.each([
+  { pick: "Today", kept: true }, { pick: "Today", kept: false }, { pick: "Everything", kept: false },
+])("the question before clearing $pick says when it can’t be undone (kept by Mini: $kept)", async ({ pick, kept }) => {
+  const row = { url: "https://history-final.fixture.invalid/", title: "A fixture visit", visitedAt: Date.now(), by: "you" as const };
+  store.set("browser.history", [row]);
+  S.history.value = [row];
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>() => ({
+    entries: kept ? [{ id: "hist_final", url: row.url, title: row.title, visitedAt: row.visitedAt, actor: { kind: "person" } }] : [],
+  }) as T);
+  const click = (label: string) => act(async () => { must(btn(label), label).click(); });
+  try {
+    await act(() => render(<P.HistoryPage onOpen={onOpen} />, root));
+    await vi.waitFor(() => expect(S.hostHistoryStatus.value).toBeUndefined());
+    await click("Clear history");
+    await click(pick);
+    expect(root.textContent?.includes("This can’t be undone.")).toBe(kept || pick === "Everything");
+  } finally { request.mockRestore(); S.history.value = []; S.hostHistory.value = []; }
 });
 
 it("cannot restore a deleted History visit from an Undo just dismissed by Clear history", async () => {
