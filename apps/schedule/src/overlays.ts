@@ -12,14 +12,21 @@ export const OVERLAY_ICON: Record<OverlaySource, string> = { board: "kanban", fo
 export const OVERLAY_APP: Record<OverlaySource, string> = { board: "Board", focus: "Focus", capital: "Capital", notes: "Notes" };
 
 export interface OpenTarget { app: string; view: string; params?: Record<string, string> }
+/** One of the four apps read here says its params as words; an app that offers its dates may say more (appDates.ts). */
+type OwnItem = OverlayItem & { open: OpenTarget };
 
 export interface OverlayItem {
   /** Unique across sources. */
   id: string;
-  source: OverlaySource;
+  /** One of the four apps read here, or "app": any app that offers its dates (appDates.ts), which says its name and icon itself. */
+  source: OverlaySource | "app";
+  from?: string;
+  icon?: string;
   title: string;
   /** The local day, `YYYY-MM-DD`. */
   day: string;
+  /** The last day, included, of one that has no time and runs over several. */
+  until?: string;
   /** Both set when the item has a time; neither for one that has only a date. */
   start?: number;
   end?: number;
@@ -29,9 +36,13 @@ export interface OverlayItem {
    */
   dueMinute?: number;
   detail?: string;
-  open: OpenTarget;
+  open: { app: string; view: string; params?: Record<string, unknown> };
 }
 export type Timed = OverlayItem & Span;
+
+/** The app an item comes from, as a person says it, and the icon it is drawn with. */
+export const overlayApp = (i: Pick<OverlayItem, "source" | "from">): string => (i.source === "app" ? i.from ?? "another app" : OVERLAY_APP[i.source]);
+export const overlayIcon = (i: Pick<OverlayItem, "source" | "icon">): string => (i.source === "app" ? i.icon ?? "cal" : OVERLAY_ICON[i.source]);
 
 export const isTimed = (i: OverlayItem): i is Timed => i.start !== undefined && i.end !== undefined;
 
@@ -166,10 +177,10 @@ export function capitalOverlays(out: unknown): OverlayItem[] | null {
  * "To-dos from your notes" (Labs): open checkboxes whose line names a date (`notes.todos.dated.v1`: `{ todos }`), as all-day
  * items on that date. Each opens its note at its line.
  */
-export function notesOverlays(out: unknown): OverlayItem[] | null {
+export function notesOverlays(out: unknown): OwnItem[] | null {
   const list = rec(out)?.todos;
   if (!Array.isArray(list)) return null;
-  return list.flatMap((x): OverlayItem[] => {
+  return list.flatMap((x): OwnItem[] => {
     const t = rec(x);
     const id = t && str(t.id), noteId = t && str(t.noteId), title = t && oneLine(str(t.text)), day = str(t?.due);
     if (!t || !id || !noteId || !title || !/^\d{4}-\d{2}-\d{2}$/.test(day) || dayFromKey(day) === null) return [];
@@ -244,7 +255,7 @@ export async function gatherOverlays(client: OverlayClient, shown: Shown): Promi
 export function overlaysOnDay(items: OverlayItem[], dayStart: number): { allDay: OverlayItem[]; timed: Timed[] } {
   const key = dayKey(dayStart);
   return {
-    allDay: items.filter((i) => !isTimed(i) && i.day === key),
+    allDay: items.filter((i) => !isTimed(i) && (i.until ? i.day <= key && key <= i.until : i.day === key)),
     timed: items.filter(isTimed).filter((i) => spanInDay(i, dayStart) !== null),
   };
 }

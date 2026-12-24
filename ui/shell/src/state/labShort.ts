@@ -383,6 +383,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
+  appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
   // Tests
   testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",
