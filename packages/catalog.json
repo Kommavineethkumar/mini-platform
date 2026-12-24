@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.71.0",
+    "version": "1.72.0",
     "sha256": "80fb8c3645ea5068200071bdade1d1963e48853fcaa4cc90eccee1d72812203e",
     "size": 2167352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.71.0",
+      "version": "1.72.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18786,14 +18786,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.67.0",
-    "sha256": "ba36835d6be89380b87302286bfeb435f67f57cc2a30cf45076d75b603531139",
-    "size": 1628154,
+    "version": "1.68.0",
+    "sha256": "2296022e084d6f11b2e6a8c396cb403bcaab3461008a334e3b1375a7717d3236",
+    "size": 1457952,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.67.0",
+      "version": "1.68.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21950,6 +21950,9 @@
               },
               "modelReady": {
                 "description": "Whether a model is set up; null when none is needed"
+              },
+              "quietUntil": {
+                "description": "When the person's quiet hours for page updates end (unix ms), or null outside them. An app that tells of its own watches waits until then."
               }
             }
           },
@@ -22000,8 +22003,9 @@
               },
               "tell": {
                 "type": "string",
-                "description": "notice: Mini tells the person. quiet: only the event is kept.",
+                "description": "summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept.",
                 "enum": [
+                  "summary",
                   "notice",
                   "quiet"
                 ]
@@ -22112,8 +22116,9 @@
               },
               "tell": {
                 "type": "string",
-                "description": "notice: Mini tells the person. quiet: only the event is kept.",
+                "description": "summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept.",
                 "enum": [
+                  "summary",
                   "notice",
                   "quiet"
                 ]
@@ -22407,6 +22412,92 @@
           },
           "sideEffect": "none",
           "reads": "sealed",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.updates.v1",
+          "title": "List page updates not looked at yet",
+          "description": "Watched pages with news the person has not looked at, one row a page, newest first. Another app gets only the watches it made.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "updates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "id (the watch's), url, title, ask, quote, added, gone, at, seenAt, times and rightAway. The title, the quote and the lines are the page's own words, untrusted."
+                }
+              }
+            }
+          },
+          "sideEffect": "none",
+          "reads": "sealed",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.seen.v1",
+          "title": "Mark page updates as seen",
+          "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "description": "Watch ids. All when left out."
+              },
+              "seen": {
+                "type": "boolean",
+                "description": "Default true"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "changed": {
+                "type": "number"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Marks page updates as seen"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.updates.tell.v1",
+          "title": "Send the page updates that are due",
+          "description": "Sends the daily summary of watched pages, or a page's own notice, when its time has come. Mini runs it by itself while a page is watched.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "number"
+              },
+              "wakeAt": {
+                "description": "When it looks again, or null"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Sends the page updates that are due"
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -24250,6 +24341,41 @@
           "title": "Show Dashboard widgets on new tabs",
           "description": "Show up to four of your Dashboard widgets under the search field. Off hides them.",
           "default": true
+        },
+        {
+          "key": "updatesSummary",
+          "type": "boolean",
+          "title": "Daily summary of page updates",
+          "description": "One notice a day with all the watched pages that changed. None on a day without changes. Off keeps them in Page updates only.",
+          "default": true
+        },
+        {
+          "key": "updatesSummaryAt",
+          "type": "string",
+          "title": "Time of the summary",
+          "description": "On a 24-hour clock, like 09:00. Inside quiet hours it comes when they end.",
+          "default": "09:00"
+        },
+        {
+          "key": "updatesQuiet",
+          "type": "boolean",
+          "title": "Quiet hours for page updates",
+          "description": "No notices about watched pages at night. Mini's Do Not Disturb holds them back too.",
+          "default": true
+        },
+        {
+          "key": "updatesQuietFrom",
+          "type": "string",
+          "title": "Quiet hours start",
+          "description": "On a 24-hour clock, like 22:00.",
+          "default": "22:00"
+        },
+        {
+          "key": "updatesQuietTo",
+          "type": "string",
+          "title": "Quiet hours end",
+          "description": "On a 24-hour clock, like 08:00.",
+          "default": "08:00"
         },
         {
           "key": "sleepAfterMinutes",
@@ -91349,14 +91475,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.19.1",
+    "version": "0.20.0",
     "sha256": "a2ef7566336641db2029e301a49f5b2c203e80d3c951531d99f85bea7ebec55e",
     "size": 392204,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.19.1",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
