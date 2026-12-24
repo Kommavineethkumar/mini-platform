@@ -408,6 +408,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       return issued;
     });
     tokenR.catch((e) => { if (!gone) { setErr(explain(e)); setPhase("error"); timer.finish(false); } });
+    /** Ask the host for something as this app, with a token that is not over; `closed` instead when the frame went meanwhile. */
+    const asApp = async (ask: (token: string) => Promise<unknown>, closed?: () => void): Promise<unknown> => {
+      await tokenR;
+      const token = frameToken.good() ?? (gone ? "" : await frameToken.usable());
+      return gone ? closed?.() : ask(token);
+    };
 
     // Liquid Glass: the app's `glass.panels`, offset by this iframe and clipped to it; nothing while hidden.
     const glass = registerGlassFrame(iframe, () => !live.current.hidden);
@@ -737,9 +743,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // Opened as this app: the host checks its `shell.views` grant and that the item's app is in that workspace, picks the
           // app's first view, and says why not in words. The key is all the item's app is given.
           const context = msg.context ?? otherPaneOf(layout.peek(), it.id)?.other.context;
-          void tokenR.then(() => frameToken.usable()).then((token) => {
-            if (!gone) return api.openViewAs(token, { appId: msg.app, params: { [SHARED_PARAM]: msg.key }, ...(context ? { context } : {}) });
-          }).catch((e) => failToast(e));
+          void asApp((token) => api.openViewAs(token, { appId: msg.app, params: { [SHARED_PARAM]: msg.key }, ...(context ? { context } : {}) })).catch((e) => failToast(e));
           break;
         }
         case "toolbar.state":
@@ -770,9 +774,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (appId === "core" || msg.context || msg.newInstance || other) break;
             if (appId === a.id) { retargetOpenView(a.id, msg.view, params); break; }
             if (!expectQuietOpen(appId, msg.view)) break;
-            void tokenR.then(() => frameToken.usable()).then((token) => {
-              if (!gone) return api.openViewAs(token, { appId, viewId: msg.view, params, ...(msg.slot ? { slot: msg.slot } : {}) });
-            }).catch((e) => failToast(e));
+            void asApp((token) => api.openViewAs(token, { appId, viewId: msg.view, params, ...(msg.slot ? { slot: msg.slot } : {}) })).catch((e) => failToast(e));
             break;
           }
           if (!msg.app || msg.app === a.id) open({ appId: a.id, viewId: msg.view, params, ...routing });
@@ -796,10 +798,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const ask = (besideIn?: Context) => {
               const unasked = [msg.arrive ? expectGlowOpen(appId, msg.view) : undefined, besideIn ? expectBesideOpen(appId, msg.view, besideIn) : undefined];
               const unask = () => { for (const f of unasked) f?.(); };
-              void tokenR.then(() => frameToken.usable()).then((token) => {
-                if (!gone) return api.openViewAs(token, { appId, viewId: msg.view, params, ...routing });
-                unask();
-              }).catch((e) => { unask(); failToast(e); });
+              void asApp((token) => api.openViewAs(token, { appId, viewId: msg.view, params, ...routing }), unask).catch((e) => { unask(); failToast(e); });
             };
             // A window of its own never shows another place, and the main window, which opens it, does not know it was to go beside.
             if (msg.beside && isRuntimeWindow && !isHere(msg.context)) sayNoRoomBeside(() => ask());

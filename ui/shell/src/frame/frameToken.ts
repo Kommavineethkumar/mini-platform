@@ -71,9 +71,15 @@ export class FrameToken {
     if (Date.now() >= this.renewAt) void this.renew().catch(() => {});
   }
 
+  /** The token held, while it is good for a while yet; else null, and `usable` gets a new one. */
+  good(): string | null {
+    return this.held && !this.renewing && Date.now() < this.renewAt ? this.held.token : null;
+  }
+
   /** The token to use now: a new one first when the one held is in its last hour or over. Without one, the one held, and the host says why. */
   async usable(): Promise<string> {
-    if (this.held && !this.renewing && Date.now() < this.renewAt) return this.held.token;
+    const good = this.good();
+    if (good) return good;
     try { return await this.renew(); }
     catch (e) { if (this.held && !this.stopped) return this.held.token; throw e; }
   }

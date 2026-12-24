@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A computer that sleeps stops every timer while the clock on the wall goes on, and an app's token ends by that clock. These tests
 // sleep the same way: the date moves, no timer runs for the time between.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
@@ -138,7 +138,7 @@ describe("an open app after the computer slept", () => {
   const item = { id: "n", appId: "dev.mini.notes", viewId: "main", slot: "pane" as const };
   const app = { id: item.appId, version: "1.0.0", enabled: true, scope: { kind: "user" }, sha256: "aa", installedAt: 5, manifest: { name: "Notes", entry: { ui: "ui/index.html" }, views: [{ id: "main", slots: ["pane"] }], capabilities: [], actions: [] } } as unknown as InstalledApp;
   const context = { workspace: "local:ws_1" };
-  let root: HTMLElement, post: ReturnType<typeof vi.fn>, issue: ReturnType<typeof vi.spyOn>;
+  let root: HTMLElement, post: ReturnType<typeof vi.fn>, issue: MockInstance<typeof api.appToken>;
   beforeEach(() => {
     root = document.createElement("div"); document.body.append(root);
     post = vi.fn();

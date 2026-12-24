@@ -258,10 +258,10 @@ describe("a token that ended while the computer slept", () => {
 
   it("uses the token that came while the call was on its way, without asking", async () => {
     const { mini, shell, calls, asked } = await asleep(NEW, async (c) => {
-      if (auth(c) === `Bearer ${NEW}`) return { json: { ok: 1 } };
+      if (auth(c) === `Bearer ${NEW}`) return new Response(JSON.stringify({ ok: 1 }));
       shell.send({ type: "token", token: NEW });
       await tick();
-      return REFUSED;
+      return new Response(JSON.stringify(REFUSED.json), { status: 401 });
     });
     expect(await mini.request("GET", "/api/v1/status")).toEqual({ ok: 1 });
     expect([calls.length, asked.length]).toEqual([2, 0]);
