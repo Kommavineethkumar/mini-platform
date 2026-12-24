@@ -2840,6 +2840,8 @@ export function App() {
   // "N more notices" opens the rest for this file only; another file starts calm again.
   const noticesOpen = allNoticesFor !== undefined && allNoticesFor === (tab?.path ?? null);
 
+  // Changes covers the results, so they are not there for the keyboard either; the line in the status bar goes to them.
+  const runOver = commits.open ? { ...run, panel: false, setPanel: () => { commits.leave(); run.setPanel(true); } } : run;
   // Reached from the status bar with Changes open too. They stand over it then: what is under it takes no key and no press.
   const asks = <>
     {run.picker && <LazyRunPicker run={run} desk={run.desk} held={viewsHeld} onLibrary={openLibrary} />}
@@ -3027,7 +3029,7 @@ export function App() {
         {commits.open && <LazyChangesView git={git.one ? git : undefined} aside={aside} host={commits.host} memory={commits.memory} unsaved={tabs.filter((t) => t.dirty && t.kind === "text" && !t.draft && !t.unavailable).map((t) => t.path)} taken={folderGone} places={{ index, loadIndex, take: places.take }}
           onOpen={(p, line) => { void openFile(p, { line }).catch(() => {}); }} onSave={(p) => { void save(false, p, true); }} onLibrary={openLibrary} onClose={() => { commits.leave(); view.current?.focus(); gridLink.focus(); }} />}
         {commits.open && asks}
-        {run.on && run.desk && <LazyRunResults run={run} desk={run.desk} />}
+        {run.on && run.desk && <LazyRunResults run={runOver} desk={run.desk} />}
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {commits.on && !folderGone && <BranchCount view={commits} />}
@@ -3038,7 +3040,7 @@ export function App() {
           {comments && <LazyCommentCount desk={comments} />}
           <span class="grow" />
           {git.look.paused !== null && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
-          <RunStatus run={run} held={runErrors.shown} />
+          <RunStatus run={runOver} held={runErrors.shown} />
           {tab && isText && shown !== "log" && (tab.live ? <span class="sb">Not in your files</span> : dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={12} />Saved</span>)}
           {/* Said to a screen reader only; one unseen space tells the second save of a file from the first. */}
           <span class="ed-problem-said" role="status">{savedSaid.n ? `Saved ${savedSaid.name}${savedSaid.n % 2 ? "" : "\u00a0"}` : ""}</span>

@@ -209,6 +209,8 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
   useEffect(() => { if (!wide && reading) body.current?.focus({ preventScroll: true }); }, [reading, wide]);
   useEffect(() => { if (!changes.length) setReading(false); }, [changes.length]);
   useEffect(() => { if (!confirm && root.current && (document.activeElement === document.body || !document.activeElement)) (list.current ?? root.current).focus({ preventScroll: true }); });
+  // Something is listed again (brought back, undone) while the keyboard waits on the view itself, where nothing shows it.
+  useEffect(() => { if (changes.length && document.activeElement === root.current) list.current?.focus({ preventScroll: true }); }, [!changes.length]);
   useEffect(() => onOffer(host, () => setReading(false)), [host]); // the box is in the list's half
   const back = () => { setReading(false); requestAnimationFrame(() => list.current?.focus({ preventScroll: true })); };
 
@@ -357,7 +359,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
               {unseen.length > 0 && <p class="gc-line"><span>{unseen.length === 1 ? `${basename(unseen[0] ?? "")} has edits that are not saved, so they are` : `${filesWord(unseen.length)} have edits that are not saved, so they are`} not in this list.</span> <Button size="sm" onClick={() => { for (const p of unseen) onSave(p); }}>{unseen.length === 1 ? "Save it" : "Save them"}</Button></p>}
               {aside && <SetAsideList aside={aside} busy={!!s.busy} />}
               <div class="gc-foot">
-                <div role="status" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}
+                <div role="status" aria-atomic="false" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}
                   {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span></p>{output || answer.stopped ? <StoppedBox id={`${id}-stop`} output={output ?? ""} stopped={answer.stopped} here={named} changes={s.changes} ticks={ticks} doing={doing} onGo={(k) => { if (named) places.take(named, "the check", k); }} onAdd={(c) => tick(c, true)} /> : answer.trouble && <Told trouble={answer.trouble} />}</div>}</div>
                 <Send host={host} s={s} />
                 <DescribeBranch s={s} quiet={chosen.length > 0} />
