@@ -62,6 +62,128 @@ pub fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", uuid::Uuid::now_v7().simple())
 }
 
+/// Days since 1970-01-01 → `(year, month 1–12, day 1–31)` (Howard Hinnant's algorithm, UTC).
+pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+fn glob_slice<T: Copy + PartialEq>(p: &[T], t: &[T], star_tok: T, q_tok: T) -> bool {
+    let (mut pi, mut ti, mut star, mut mark) = (0usize, 0usize, None::<usize>, 0usize);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == t[ti] || p[pi] == q_tok) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == star_tok {
+            star = Some(pi);
+            mark = ti;
+            pi += 1;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == star_tok {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+/// Simple `*` / `?` glob matching with fast paths for literals, `prefix*`, and ASCII slices.
+pub fn glob_match(pattern: &str, text: &str) -> bool {
+    if pattern == "*" {
+        return true;
+    }
+    if !pattern.as_bytes().iter().any(|&b| b == b'*' || b == b'?') {
+        return pattern == text;
+    }
+    if let Some(prefix) = pattern.strip_suffix('*') {
+        if !prefix.as_bytes().iter().any(|&b| b == b'*' || b == b'?') {
+            return text.starts_with(prefix);
+        }
+    }
+    if pattern.is_ascii() && text.is_ascii() {
+        return glob_slice(pattern.as_bytes(), text.as_bytes(), b'*', b'?');
+    }
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    glob_slice(&p, &t, '*', '?')
+}
+
+/// Key-sorted compact JSON serialization: equal JSON values produce identical strings regardless of key insertion order.
+pub fn canonical_json(v: &Value) -> String {
+    fn write(v: &Value, out: &mut String) {
+        match v {
+            Value::Object(m) => {
+                let mut keys: Vec<&String> = m.keys().collect();
+                keys.sort();
+                out.push('{');
+                for (i, k) in keys.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&serde_json::to_string(k).unwrap_or_default());
+                    out.push(':');
+                    write(&m[*k], out);
+                }
+                out.push('}');
+            }
+            Value::Array(a) => {
+                out.push('[');
+                for (i, x) in a.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write(x, out);
+                }
+                out.push(']');
+            }
+            _ => out.push_str(&serde_json::to_string(v).unwrap_or_default()),
+        }
+    }
+    let mut out = String::new();
+    write(v, &mut out);
+    out
+}
+
+/// Whether an `agent.highRisk` rule's `appliesTo` specifier covers `role`.
+pub fn policy_applies_to(spec: &str, role: Option<&str>) -> bool {
+    let s = spec.trim().to_ascii_lowercase();
+    if s.is_empty() || s == "everyone" || s == "all" || s == "anyone" {
+        return true;
+    }
+    let want = s.strip_suffix('s').unwrap_or(&s);
+    role.is_some_and(|r| r.eq_ignore_ascii_case(want) || r.eq_ignore_ascii_case(&s))
+}
+
+/// Whether an `agent.highRisk` policy rule matches `(role, id, lowercase_canonical_input)`.
+pub fn policy_rule_matches(rule: &Value, role: Option<&str>, id: &str, hay_lower: &str) -> bool {
+    let Some(spec) = rule["action"].as_str() else {
+        return false;
+    };
+    let mut words = spec.split_whitespace();
+    let Some(pat) = words.next() else {
+        return false;
+    };
+    let id_hit = glob_match(pat, id) || (!pat.contains('*') && glob_match(&format!("{pat}.*"), id));
+    id_hit
+        && words.all(|w| {
+            let w = w.to_ascii_lowercase();
+            hay_lower.contains(&w) || id.to_ascii_lowercase().contains(&w)
+        })
+        && policy_applies_to(rule["appliesTo"].as_str().unwrap_or("Everyone"), role)
+}
+
 // ---------------------------------------------------------------- errors
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
