@@ -262,6 +262,57 @@ describe("going on with a teammate's chat", () => {
     expect(team.held(PARTS_ROOM) as { value: unknown }[]).toEqual([] satisfies { value: Part }[]);
   });
 
+  it("lets Ben say what isn't right about an answer, shows everyone, tells Amy, and goes along when Vi reads it", async () => {
+    const amy = await shareWith();
+    await opens();
+    await until(() => button("It's right", pane())?.disabled === false);
+    // Her own chat: she can check it as well, and nothing goes to herself.
+    await press("Not right…", pane());
+    expect(dialog()?.textContent).toContain("Your agent hears of it only if you tell it");
+    expect(button("Add", dialog())?.disabled).toBe(true);
+    await press("Cancel", dialog());
+    await amy.hide();
+
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    const under = (n: number) => pane()?.querySelectorAll(".tc-under")[n];
+    await opens();
+    await until(() => button("It's right", pane())?.disabled === false);
+    button("It's right", under(1))?.focus();
+    await press("It's right", under(1));
+    await until(() => under(1)?.textContent?.includes("You checked this, and it's right"));
+    expect(document.activeElement?.textContent).toBe("Take back");
+    expect(button("Not right…", under(1))).toBeUndefined();
+    await press("Take back", under(1));
+    await until(() => button("It's right", under(1)) && !under(1)?.querySelector(".tc-checks"));
+    expect(document.activeElement).toBe(button("It's right", under(1)));
+    expect(pane()?.textContent).not.toContain("isn't right");
+
+    await press("Not right…", under(0));
+    expect(dialog()?.textContent).toContain("“Yes Tuesday is free");
+    const area = dialog()?.querySelector("textarea");
+    await act(() => { if (!area) throw new Error("no box"); area.value = "Tuesday is a holiday."; area.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Add", dialog());
+    await until(() => !dialog() && under(0)?.textContent?.includes("You say this isn't right"));
+    expect(pane()?.textContent).toContain("You say an answer here isn't right.");
+    await ben.hide();
+
+    await amy.show();
+    await until(() => document.querySelector(".tc-tipline")?.textContent?.includes("Ben suggests: Your answer that begins “Yes Tuesday is free.” isn't right. Tuesday is a holiday."));
+    await amy.hide();
+
+    // Someone who may only look sees it, goes to it, and takes it along; there is nothing to press under an answer.
+    const vi = await agent(team.person("usr_vi", "Vi", "viewer"));
+    await opens();
+    await until(() => pane()?.textContent?.includes("Ben says an answer here isn't right."));
+    expect(button("It's right", pane())).toBeUndefined();
+    expect(button("Take back", pane())).toBeUndefined();
+    await press("Show it", pane());
+    expect((document.activeElement as HTMLElement | null)?.dataset.turn).toBe("1");
+    await press("Continue in my own chat", pane());
+    await until(() => vi.c.state.attachments.length === 1);
+    expect(vi.c.state.attachments[0]?.text).toContain("[Ben says this answer isn't right: Tuesday is a holiday.]");
+  });
+
   it("shows Amy, on the checklist over her message box, which line Ben is on, and puts words for her agent in the box", async () => {
     const amy = await shareWith();
     const mine = () => document.querySelector(".todo .todo-help");

@@ -137,6 +137,16 @@ button.tc-tipline-text:hover { color: var(--ink); }
 .tc-turn > .tc-who { color: var(--muted); font-size: var(--fs-sm); }
 .tc-turn.person > .tc-plain { align-self: flex-start; max-width: 100%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); }
 .tc-answer { display: flex; align-items: center; gap: var(--sp-1); margin-inline-start: calc(-1 * var(--sp-15)); }
+.tc-turn { outline: 0; }
+.tc-under { display: flex; flex-direction: column; gap: var(--sp-1); }
+.tc-answer { flex-wrap: wrap; }
+.tc-check { display: inline-flex; gap: inherit; }
+.tc-checks { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; font-size: var(--fs-sm); list-style: none; }
+.tc-checks > li { display: flex; align-items: flex-start; gap: var(--sp-15); min-width: 0; }
+.tc-checks svg { flex: none; margin-top: var(--sp-05); }
+.tc-checks > .right > svg { color: var(--ok-ink); }
+.tc-checks > .wrong > svg { color: var(--warn-ink); }
+.tc-checks > li > div { min-width: 0; }
 .tc-turn.found.person > .tc-plain { padding: 0; background: none; }
 
 /* Narrow: one side at a time. */
