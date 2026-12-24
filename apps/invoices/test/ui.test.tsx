@@ -64,6 +64,17 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => { render(null, root); }); document.body.replaceChildren(); restore(); vi.restoreAllMocks(); });
 
 describe("the first invoice", () => {
+  it("goes on with Enter from the client to the words and the price, and is not saved empty on the way", async () => {
+    await open();
+    await press("New invoice");
+    await type("Client", "Blue Door"); await key("Enter");
+    expect(at()).toBe("Line 1, description");
+    await type("Line 1, description", "Menu"); await key("Enter");
+    expect(at()).toBe("Line 1, price of one in euros");
+    await type("Line 1, price of one in euros", "90"); await key("Enter");
+    expect(at()).toBe("Line 2, description");
+    expect(told()).not.toContain("Saved");
+  });
   it("is written in one go, with the person's own details asked in place", async () => {
     await open();
     expect(page()).toContain("Write an invoice in a minute");
@@ -192,6 +203,23 @@ describe("the form", () => {
     await act(async () => { shell.ask?.({ invoice: id }); for (const f of shell.heard.get("storage.changed") ?? []) f({ appId: "dev.mini.invoices", workspace: "local:dev" }); });
     await settle(120);
     expect((control("Client") as HTMLInputElement).value).toBe("Half typed");
+  });
+});
+
+describe("a late invoice", () => {
+  it("offers a reminder to paste, which one that is not due yet does not", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied.push(t); } } });
+    await open({ invoice: await sent("Harbour Yoga", "2026-11-20", 1476) });
+    await press("Copy a reminder");
+    expect(copied[0]).toContain("Hello Harbour Yoga,");
+    expect(copied[0]).toContain("€1,476.00");
+    expect(told()).toContain("Copied a reminder");
+  });
+  it("offers none before it is late", async () => {
+    await open({ invoice: await sent("Tern Films", "2026-12-15", 520) });
+    expect(page()).toContain("Mark as paid");
+    expect(page()).not.toContain("Copy a reminder");
   });
 });
 

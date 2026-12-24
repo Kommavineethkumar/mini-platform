@@ -161,7 +161,8 @@ export function hitsFromTasks(out: unknown, _q: string, appId: string, max = PER
     column: str(t.columnId), due: str(t.due) || null, columns,
     ...(str(board?.doneColumn) ? { reviewed: str(board?.doneColumn) } : {}), ...(board?.readOnly === true ? { readOnly: true as const } : {}),
   });
-  return arr((out as { tasks?: unknown })?.tasks).filter((t) => str(t.id)).slice(0, max).map((t) => ({
+  // A card a new board starts with (`starter`) is about the board: nothing the person has written.
+  return arr((out as { tasks?: unknown })?.tasks).filter((t) => str(t.id) && t.starter !== true).slice(0, max).map((t) => ({
     id: `task:${appId}:${str(t.id)}`, kind: "task" as const, title: str(t.title) || "Untitled task",
     sub: [str(t.column), str(t.assignee), str(t.due) && dueWords(str(t.due), now)].filter(Boolean).join(" · ") || "Board task", appId, ref: str(t.id), hay: clip(str(t.notes), 4000),
     ...(columns.length && str(t.columnId) ? { facts: factsOf(t) } : {}),

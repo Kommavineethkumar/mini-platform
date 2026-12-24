@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { computed } from "@preact/signals";
-import { AppIcon, Icon, MenuItem, MenuSep, Popover, Spinner, listStep, useHoverCard } from "@mini/kit";
+import { AppIcon, Icon, MenuItem, MenuSep, Popover, listStep, useHoverCard } from "@mini/kit";
 import { glanceAudience } from "../../state/glanceSafeStore";
 import { TabCardBody, tabCardOf } from "./tabCard";
 import { SiteCardBody, editLiveCard, hasLiveCard } from "./siteCard";

@@ -1,6 +1,7 @@
 // Get a teammate started (docs/design/project-starters.md, "Someone joined"): a first task nobody has, a time to say hello, and a few
 // words. Nothing is chosen for the person, and nothing is written until they press; the button says what it will do. All of it
 // can be taken back from the notice.
+import * as MINI from "@mini/types/appIds";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Radio, Select, Skeleton, TextArea } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
@@ -19,7 +20,7 @@ import { since } from "./KickOffCard";
 import "./firstDay.css";
 
 /** Where a meeting can be held in Mini itself. */
-const MEETS_IN = "dev.mini.creative";
+const MEETS_IN = MINI.creative;
 
 export function FirstDayDialog() {
   const it = helpSheet.value;

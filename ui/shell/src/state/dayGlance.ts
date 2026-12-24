@@ -8,6 +8,7 @@
 // Free time goes by the Schedule's own rule (apps/schedule/src/freeTime.ts and lengths.ts `workDay`): Monday to Friday, 8 AM to
 // 6 PM on the clock, from the quarter hour on, or the person's own hours where they set them there ("My working hours", Labs). An event that Schedule says is not the person's takes none of their time; one it
 // cannot tell takes it, so a busy time is never offered as free.
+import * as MINI from "@mini/types/appIds";
 import { headOf } from "./headOf";
 import type { WorkingDays } from "@mini/kit";
 import { hitsFromTasks, type CrossHit } from "./crossSearch";
@@ -72,7 +73,7 @@ export interface Known {
 }
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
-export const SCHEDULE_APP = "dev.mini.schedule";
+export const SCHEDULE_APP = MINI.schedule;
 export const DUE_DAYS = 7;
 /** How far back a to-do in a note still counts as late: a date in an old note is more often history than a promise. */
 export const TODO_BACK_DAYS = 30;

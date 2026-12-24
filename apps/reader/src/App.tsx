@@ -1472,7 +1472,7 @@ export function App() {
   };
   /** A move to a page by its number, a contents entry, a thumbnail or Home and End. The next or previous one is turning pages. */
   const jumpTo = (n: number) => { if (n !== stepTo(1) && n !== stepTo(-1)) jump.leave(n); go(n); };
-  const cycleMode = () => { const order = ["auto", "light", "dark", "sepia"] as const; change((p) => ({ mode: order[(order.indexOf(p.mode) + 1) % order.length]! })); say(`${prefsRef.current.mode} mode`); };
+  const cycleMode = () => { const order = ["auto", "light", "dark", "sepia"] as const; change((p) => ({ mode: order[(order.indexOf(p.mode) + 1) % order.length] })); say(`${prefsRef.current.mode} mode`); };
 
   const openFromInput = async (file?: File | null) => {
     if (!file) return;

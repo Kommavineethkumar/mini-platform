@@ -26,6 +26,7 @@
 // parseOpenLink is pure (no DOM, no store); openLink hands a good link to the store's openView, which is the same path
 // the launcher and `mini.ui.openView` take (CONTRACT § 5): a view already open is focused and gets `view.params`.
 
+import * as MINI from "@mini/types/appIds";
 import type { Context, ContextsTree } from "@mini/types";
 import { ITEM_LINK_PARAM, ITEM_LINK_PLACE, LINK_APP_ID as APP_ID, LINK_MAX_LENGTH, LINK_UNSEEN as UNSEEN, LINK_VIEW_ID as VIEW_ID, parseLinkKey } from "@mini/types/itemLink";
 import { PERSONAL_ACCOUNT_ID } from "@mini/types/workspace";
@@ -48,7 +49,7 @@ export const LINK_SETTINGS_SECTIONS: readonly string[] = [
   "mcp-servers", "menubar", "models", "notifications", "privacy", "relay", "running", "shortcuts", "tabs", "vault", "voice", "workspaces",
 ];
 
-export const AGENT_LINK_APP = "dev.mini.agent";
+export const AGENT_LINK_APP = MINI.agent;
 const AGENT_LINK = /^ai:\/\/(?:chat(?:\/([A-Za-z0-9_-]{1,64}))?\/?)?(?:\?([^?]*))?$/i;
 /** An `ai://` link in the one spelling the parser below reads, or null when it is not one. */
 function agentLink(text: string): string | null {
@@ -77,20 +78,20 @@ const CANVAS_SHAPE = "[a-z0-9]{1,16}:\\d{1,9}";
  * cards, so it cannot rename a session or put words into one (openLink.creative.test.ts ties the two).
  */
 export const LINK_PARAMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
-  "dev.mini.canvas": {
+  [MINI.canvas]: {
     go: new RegExp(`^${CANVAS_SHAPE}(?:,${CANVAS_SHAPE}){0,23}$`),
     board: /^[A-Za-z0-9._-]{1,64}$/,
     ws: /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,95}$/,
     prj: /^[A-Za-z0-9][A-Za-z0-9_./-]{0,63}$/,
   },
-  "dev.mini.browser": {
+  [MINI.browser]: {
     tab: /^[A-Za-z0-9_-]{1,64}$/,
   },
-  "dev.mini.agent": {
+  [MINI.agent]: {
     conversationId: /^[A-Za-z0-9_-]{1,64}$/,
     ws: /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,95}$/,
   },
-  "dev.mini.creative": {
+  [MINI.creative]: {
     session: /^[a-z0-9][a-z0-9._-]{0,60}$/,
     ws: /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,95}$/,
     prj: /^[A-Za-z0-9][A-Za-z0-9_./-]{0,63}$/,
@@ -103,9 +104,9 @@ export const LINK_PARAMS: Readonly<Record<string, Readonly<Record<string, RegExp
  * in that workspace. An app with no entry here opens in the workspace the reader is in.
  */
 export const LINK_PLACE: Readonly<Record<string, { workspace: string; project?: string }>> = {
-  "dev.mini.agent": { workspace: "ws" },
-  "dev.mini.canvas": { workspace: "ws", project: "prj" },
-  "dev.mini.creative": { workspace: "ws", project: "prj" },
+  [MINI.agent]: { workspace: "ws" },
+  [MINI.canvas]: { workspace: "ws", project: "prj" },
+  [MINI.creative]: { workspace: "ws", project: "prj" },
 };
 
 /** Where a link says it was copied. */

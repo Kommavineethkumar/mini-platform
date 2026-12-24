@@ -7,27 +7,28 @@ import { computed } from "@preact/signals";
 import { scopeFor } from "./collabScope";
 import { shellAppActions } from "./nativeAppMenu";
 import { contexts } from "./store";
+import { bareId, type Me } from "@mini/briefs/answer";
 
 /** The least an action has to say about itself. A launcher command names one by its id alone. */
 type Named = { id: string };
 
-/** Board's tasks are the place's own (crates/mini-portal/src/perm.rs, `WriteTasks`). */
-const TASKS = /^teamboard\.task\.(create|update|comment)\.v/;
+/** Board's tasks are the place's own (crates/mini-portal/src/perm.rs, `WriteTasks`), and a request made with a form is one of them. */
+const TASKS = /^teamboard\.(task\.(create|update|comment)|request\.send|launcher\.forms)\.v/;
 /** A check-in is the project's; one posted outside a project is the person's own. */
 const CHECKIN = /^checkin\.post\.v/;
 /** The status a person tells their team is their workspace's, also while they look at a project (state/teamStatus.ts). */
 const STATUS = /^platform\.team\.status\.(set|clear)\.v/;
 /** A message to a teammate goes through the organisation: a viewer of one place may still write one, and a guest may not. */
 const MESSAGE = /^platform\.team\.(message\.(send|correct|takeback)|cover\.note)\.v/;
-/** What else is written for the team: comments, questions, decisions, the shelf, words, goals, meetings and who has what. */
-const TEAM = /^platform\.team\.(discussion\.(join|reply|decide|undecide|resolve)|question\.(ask|answer|close|reopen)|task\.ask|item\.(handover|done)|shelf\.(keep|remove)|words\.explain|goal\.(add|link)|meeting\.(invite|answer|move|cancel))\.v/;
+/** What else is written for the team: comments, questions, decisions, the shelf, words, goals, polls, look backs, meetings and who has what. */
+const TEAM = /^platform\.team\.(discussion\.(join|reply|decide|undecide|resolve)|question\.(ask|answer|close|reopen)|task\.ask|item\.(handover|done)|shelf\.(keep|remove)|words\.explain|goal\.(add|link)|poll\.(ask|answer)|lookback\.note|meeting\.(invite|answer|move|cancel))\.v/;
 
 const front = computed(() => scopeFor(contexts.value, "team"));
 const workspace = computed(() => { const tree = contexts.value; return tree ? scopeFor({ ...tree, active: { ...tree.active, project: undefined } }, "team") : null; });
-const guest = computed(() => {
-  const tree = contexts.value, at = tree?.active;
-  return !!at?.account && tree?.accounts.find((a) => a.id === at.account)?.orgs.find((o) => o.id === at.org)?.role === "guest";
-});
+/** The person's roles in one organisation, as the host lists them. */
+export const rolesIn = (account: string | undefined, org: string | undefined): Me | undefined =>
+  (account && org ? contexts.value?.accounts.find((a) => a.id === account)?.orgs.find((o) => bareId(o.id) === bareId(org)) : undefined);
+const guest = computed(() => { const at = contexts.value?.active; return rolesIn(at?.account, at?.org)?.role === "guest"; });
 
 /** May the person run this here? True for everything that writes to no team, and while no place is known. Follows the place and the role. */
 export function mayRun({ id }: Named): boolean {

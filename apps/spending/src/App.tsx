@@ -248,7 +248,7 @@ export function App() {
       <ErrorNote error={error} />
       <p class="sr-only" role="status">{only && !searching ? `${only}: ${entriesWord(entries.length)}, ${onlySaid}` : said}</p>
       <Under box={whole}>
-      {searching ? <SearchView desk={desk} version={version} onClose={closeSearch} /> : blank ? (
+      {searching ? <SearchView desk={desk} version={version} shown={data.entries} onClose={closeSearch} /> : blank ? (
         <EmptyPanel level={2} icon="note" title="Write down what you spend" body="Type an amount and what it was for, then press Enter."
           actions={starters(setup.currency.code).map((s) => <Chip key={s} onClick={() => { setText(s); line.current?.focus(); }}>{s}</Chip>)}>
           <div class="first-ways">

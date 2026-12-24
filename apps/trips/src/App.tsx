@@ -4,7 +4,8 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
-import { mineId } from "@mini/sdk/linked";
+import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { asksFirstStep, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
@@ -45,13 +46,15 @@ export function App() {
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
-  const page = useRef<HTMLElement>(null), quiet = useRef(false), toastId = useRef(0), came = useRef<string | null>(null);
+  const page = useRef<HTMLElement>(null), quiet = useRef(false), toastId = useRef(0), /** The message of the last import, while it offers Undo. */ imported = useRef(0), came = useRef<string | null>(null);
 
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
   const say = (t: Omit<StackToast, "id" | "duration">) => { const id = ++toastId.current; setToasts((all) => [...all, { ...t, id, duration: TOAST_MS }]); return id; };
   const fail = useCallback((e: unknown) => { say({ text: typeof e === "string" ? e : explain(e), kind: "warn" }); }, []);
   const again = useRef<() => void>(() => {});
-  const team = useTeam(() => again.current(), (text) => { say({ text, kind: "warn" }); });
+  const team = useTeam(() => again.current(), (text, offer) => {
+    const id: number = say({ text, kind: "warn", ...(offer ? { actions: [{ label: offer.label, run: () => { drop(id); void offer.run().then((done) => say({ text: done }), fail); } }] } : {}) });
+  });
   // A trip that a team no longer shares says so itself.
   const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => !team || team.personal, (was) => { setPlace(null); if (!was?.trip.shared && !quiet.current) fail("That trip is not there any more."); });
   useEffect(() => {
@@ -98,6 +101,7 @@ export function App() {
           if (undo.action === "trips.import.undo.v1" && typeof r?.message === "string") say({ text: r.message });
         } catch (e) { fail(e); }
       } }] } : {}) });
+      if (typeof undo === "object" && undo.action === "trips.import.undo.v1") imported.current = id;
     },
   };
 
@@ -135,6 +139,9 @@ export function App() {
     const row = trip?.trip ?? (isAhead(list?.trips[0]) ? list?.trips[0] : undefined);
     if (list) mini.ui.setTitle(TITLE, row ? `${row.name}: ${row.when}` : undefined);
   }, [list, trip]);
+  // The first trip with days, made since Trips was opened: Mini may offer to show them in Schedule.
+  const dated = (list?.trips ?? []).filter((t) => t.from && isAhead(t)), days = useRef(crossing()).current(mini.context?.workspace, !!list, dated.length > 0) ? dated[0] : undefined;
+  useEffect(() => tellFirstDone(days ? { what: "trip.dates", id: days.id, day: days.from } : null), [days?.id, days?.from]);
   const waiting = !list || (place && !trip);
   // A trip is read in a moment, so what was on screen stays that long; only a slower read shows that it is under way.
   const column = useRef<HTMLDivElement>(null), drawn = useRef<ComponentChildren>(null), at = useRef({ screen: "", tab: "" }), slow = useDelayed(!!waiting);
@@ -179,13 +186,13 @@ export function App() {
         <MenuItem icon="upload" onClick={() => { setMenu(null); setImporting({}); }}>Import a calendar file…</MenuItem>
         {!!list?.deleted.length && <MenuItem icon="trash" onClick={() => { setMenu(null); setDeleted(true); }}>Deleted trips…</MenuItem>}
       </Popover>}
-      {adding && <TripForm onClose={() => setAdding(false)} onSave={async (v) => {
+      {adding && <TripForm today={list?.today ?? ""} onClose={() => setAdding(false)} onSave={async (v) => {
         const r = await trips.call("trips.add.v1", v);
         setAdding(false);
         open(r.trip.id);
         desk.tell(`Added: ${r.trip.name}`, r.undo);
       }} />}
-      {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
+      {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onTakenBack={() => drop(imported.current)} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
       {arrived && list && (into
         ? <PasteBooking key={arrived.n} trip={into} trips={mine} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {
@@ -195,7 +202,7 @@ export function App() {
           await reload();
           desk.tell(`Added to ${to.name}: ${r.booking.title}`, r.undo, r.booking.when);
         }} />
-        : <TripForm key={arrived.n} sub="No trip is coming up. Add the one this text is for, and the text comes next." onClose={() => settled({})} onSave={async (v) => { const { trip: to } = await trips.call("trips.add.v1", v); await reload(); setArrived({ ...arrived, to }); }} />)}
+        : <TripForm key={arrived.n} today={list.today} sub="No trip is coming up. Add the one this text is for, and the text comes next." onClose={() => settled({})} onSave={async (v) => { const { trip: to } = await trips.call("trips.add.v1", v); await reload(); setArrived({ ...arrived, to }); }} />)}
       {deleted && list && <DeletedTrips deleted={list.deleted} onClose={() => setDeleted(false)} onRestore={(id) => attempt(desk, async () => {
         const r = await trips.call("trips.restore.v1", { id });
         setDeleted(false);

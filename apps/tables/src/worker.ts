@@ -31,7 +31,7 @@ export type TablesActions = {
   /** The tables a log can go into, by name, for that same app's own list. */
   "tables.files.v1": { input: Record<string, never> | undefined; output: { files: { path: string; name: string; folder: string }[]; why?: "noFolder" } };
   /** A new CSV file with a page's table in it, which follows the page from then on (docs/design/page-tables.md). `id` is the caller's name for the link. */
-  "tables.page.start.v1": { input: { id: string; url: string; title: string; name: string; when: string; table: PageTableIn; expectedWorkspace?: string }; output: Startup };
+  "tables.page.start.v1": { input: { id: string; url: string; title: string; name: string; when: string; table: PageTableIn; /** Which of its columns, by place; all when left out. */ take?: number[]; expectedWorkspace?: string }; output: Startup };
   /** The page's table as it is now. Without `table`: go on with the one that waits, `anyway` as the person says that it is right. */
   "tables.page.update.v1": { input: { id: string; when?: string; table?: PageTableIn; anyway?: boolean; expectedWorkspace?: string }; output: Updated };
   "tables.page.state.v1": { input: { id: string }; output: { link: PageLink | null } };
@@ -138,7 +138,7 @@ export default defineWorker<TablesActions>({
     forLog(ctx, input?.expectedWorkspace);
     const url = String(input?.url ?? "");
     if (!/^https?:\/\/[^\s]{1,2040}$/i.test(url)) throw Object.assign(new Error('"url" must be the address of the page'), { code: "invalid_input" });
-    return startLink(diskOf(ctx), storeOf(ctx), { id: linkId(input?.id), url, title: String(input?.title ?? ""), name: String(input?.name ?? ""), when: stampOf(input?.when), page: readPage(input?.table) });
+    return startLink(diskOf(ctx), storeOf(ctx), { id: linkId(input?.id), url, title: String(input?.title ?? ""), name: String(input?.name ?? ""), when: stampOf(input?.when), page: readPage(input?.table), ...(Array.isArray(input?.take) ? { take: input.take } : {}) });
   },
 
   async "tables.page.update.v1"(input, ctx) {

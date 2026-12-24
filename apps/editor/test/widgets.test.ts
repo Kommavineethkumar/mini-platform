@@ -15,7 +15,7 @@ const f = (name: string, mtime: number | null = NOW - H): FsListEntry => ({ name
 const d = (name: string): FsListEntry => ({ name, kind: "dir", size: 0, mtime: NOW });
 
 /** A fake workspace: folder path ("" = root) -> entries. */
-const tree = (t: Record<string, FsListEntry[]>) => async (dir: string) => { if (!(dir in t)) throw Object.assign(new Error("folder not found"), { code: "not_found" }); return t[dir]!; };
+const tree = (t: Record<string, FsListEntry[]>) => async (dir: string) => { if (!(dir in t)) throw Object.assign(new Error("folder not found"), { code: "not_found" }); return t[dir]; };
 
 describe("scanChanged", () => {
   it("walks the folders, skips ignored and hidden ones, and keeps each file's time", async () => {

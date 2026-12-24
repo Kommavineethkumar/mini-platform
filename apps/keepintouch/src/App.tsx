@@ -7,7 +7,7 @@ import { onStartWith } from "@mini/sdk/startWith";
 import { Avatar, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Sheet, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { byHello, fold, matches, wordsOf, type Gift, type Note, type Owed, type PersonRow, type Promised, type Talk } from "./core";
+import { byHello, cut, fold, matches, wordsOf, type Gift, type Note, type Owed, type PersonRow, type Promised, type Talk } from "./core";
 import { writeTable } from "./csv";
 import { dateText } from "./days";
 import { DeletedDialog } from "./DeletedDialog";
@@ -38,7 +38,7 @@ const STEP_CHARS = 500_000;
 const NONE: readonly string[] = [];
 
 type Entry = { talk: Talk } | { note: Note } | { gift: Gift } | { promise: Promised | null };
-type Open = { kind: "add" } | { kind: "edit"; person: PersonOut } | { kind: "another-day"; row: PersonRow } | { kind: "said"; row: PersonRow } | { kind: "entry"; row: PersonRow; entry: Entry } | { kind: "plan"; row: PersonRow } | { kind: "import"; brought?: BroughtFile[] } | { kind: "remind" } | { kind: "deleted" };
+type Open = { kind: "add"; name?: string } | { kind: "edit"; person: PersonOut; birthday?: true } | { kind: "another-day"; row: PersonRow } | { kind: "said"; row: PersonRow } | { kind: "entry"; row: PersonRow; entry: Entry } | { kind: "plan"; row: PersonRow } | { kind: "import"; brought?: BroughtFile[] } | { kind: "remind" } | { kind: "deleted" };
 
 const personOf = (params: unknown): string | null => {
   const id = (params as { person?: unknown } | null | undefined)?.person;
@@ -164,13 +164,15 @@ export function App() {
     });
   }
   const done = (o: Owed) => void attempt(() => change(`Done: ${o.text}`, () => keep.call("keepintouch.promise.update.v1", { id: o.id, promise: o.promise, done: "today" })));
+  const readToEdit = async (row: PersonRow, birthday?: true) => setDialog({ kind: "edit", person: (await keep.call("keepintouch.person.get.v1", { id: row.id, contact: true })).person, birthday });
+  const edit = (row: PersonRow, birthday?: true) => void attempt(() => readToEdit(row, birthday));
   function ask(what: MenuAsk, row: PersonRow) {
     if (what === "today") { talked(row); return; }
     if (what === "plan") { setDialog({ kind: "plan", row }); return; }
     hold(row.id); // anything else done about them ends the wait in the old place
     if (what === "another-day") { setDialog({ kind: what, row }); return; }
     void attempt(async () => {
-      if (what === "edit") { setDialog({ kind: "edit", person: (await keep.call("keepintouch.person.get.v1", { id: row.id, contact: true })).person }); return; }
+      if (what === "edit") { await readToEdit(row); return; }
       if (what === "delete") {
         const r = await keep.call("keepintouch.person.delete.v1", { id: row.id });
         if (openId === row.id) setOpenId(null);
@@ -233,10 +235,10 @@ export function App() {
   });
 
   const close = () => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
-  const page = open && <PersonPage key={open.id} row={open} version={version} today={today} onTalked={talked} onAnotherDay={(row) => setDialog({ kind: "another-day", row })} onMenu={setMenu} onChange={change} onEntry={(row, entry) => setDialog({ kind: "entry", row, entry })} onSay={(text, ok) => (ok ? say(text) : failed(new Error(text)))} />;
+  const page = open && <PersonPage key={open.id} row={open} version={version} today={today} onTalked={talked} onAnotherDay={(row) => setDialog({ kind: "another-day", row })} onBirthday={(row) => edit(row, true)} onMenu={setMenu} onChange={change} onEntry={(row, entry) => setDialog({ kind: "entry", row, entry })} onSay={(text, ok) => (ok ? say(text) : failed(new Error(text)))} />;
   const names = useMemo(() => people.map((p) => p.name), [people]);
   const dialogs = dialog && (
-    dialog.kind === "add" || dialog.kind === "edit" ? <PersonForm {...(dialog.kind === "edit" ? { person: dialog.person } : {})} known={circles.map((c) => c.name)} names={names} today={today} onSave={(v) => savePerson(v, dialog.kind === "edit" ? dialog.person : undefined)} onClose={() => setDialog(null)} />
+    dialog.kind === "add" || dialog.kind === "edit" ? <PersonForm {...(dialog.kind === "edit" ? { person: dialog.person, toBirthday: dialog.birthday } : { start: dialog.name })} known={circles.map((c) => c.name)} names={names} today={today} onSave={(v) => savePerson(v, dialog.kind === "edit" ? dialog.person : undefined)} onClose={() => setDialog(null)} />
     : dialog.kind === "another-day" ? <TalkDialog name={dialog.row.name} today={today} onSave={(v) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, ...v }))} onClose={() => setDialog(null)} />
     : dialog.kind === "said" ? <SaidDialog name={dialog.row.name} onSave={(note) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, date: today, note }))} onClose={() => setDialog(null)} />
     : dialog.kind === "entry" ? entryDialog(dialog.row, dialog.entry)
@@ -277,7 +279,7 @@ export function App() {
             <p class="sr-only" role="status">{(searching || here) && found.length > 0 ? `${peopleWord(found.length)} found` : ""}</p>
             {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside */}
             <div ref={lists} class="kt-groups" onKeyDown={moveRows}>
-              {found.length === 0 ? <EmptyPanel size="compact" icon="search" announce title={`Nobody${here ? ` in ${here}` : ""} fits “${query.trim()}”`} action={{ label: "Show everyone", onClick: () => { setQuery(""); setCircle(""); } }} /> : <>
+              {found.length === 0 ? <EmptyPanel size="compact" icon="search" announce title={`Nobody${here ? ` in ${here}` : ""} fits “${query.trim()}”`} action={{ label: "Show everyone", onClick: () => { setQuery(""); setCircle(""); } }} secondary={searching ? { label: `Add “${cut(query.trim(), 30)}”`, icon: "plus", haspopup: "dialog", onClick: () => setDialog({ kind: "add", name: query.trim() }) } : undefined} /> : <>
                 {!searching && coming.length > 0 && <ComingList coming={coming} today={today} openId={on.openId} onOpen={setOpenId} />}
                 {!searching && passed.length > 0 && <PassedList passed={passed} openId={on.openId} onOpen={setOpenId} />}
                 {!searching && promises.length > 0 && <PromiseList promises={promises} openId={on.openId} onOpen={setOpenId} onDone={done} />}

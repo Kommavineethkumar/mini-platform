@@ -42,6 +42,8 @@ export class Team {
     const waiting: Op[] = [];
     const say = (type: string, e: unknown = {}): void => { for (const cb of [...(on.get(type) ?? [])]) cb(e); };
     let unsent: { id: string; op: "set" }[] = [], cache = new Map<string, Entry>(), status = "loading";
+    /** A later change of the same entry takes the place of the one that waits, and is still made on what that one was made on. */
+    const wait = (op: Op): void => { const i = waiting.findIndex((w) => w.id === op.id), was = waiting[i]; if (!was) { waiting.push(op); return; } waiting.splice(i, 1); waiting.push(op.base && was.base ? { ...op, base: was.base } : op); };
     const read = (): void => { if (person.online) cache = new Map(copy([...team.room(name)])); };
     const seen = (): Entry[] => {
       const all = new Map(cache);
@@ -62,13 +64,14 @@ export class Team {
     const room = {
       name, who: person.name, scope: person.scope(),
       get status() { return status; }, get readOnly() { return !person.canWrite; },
+      versions: (id: string) => { const e = cache.get(id); return e ? { all: e.seq } : {}; },
       get: (id: string) => seen().find((e) => e.id === id), entries: seen,
       subscribe: (type: string, cb: (e: unknown) => void) => { const all = on.get(type) ?? new Set(); on.set(type, all.add(cb)); return () => { all.delete(cb); }; },
       async batch(ops: Op[], o?: { onApplied?: (i: number, seq: number) => void }) {
         if (status === "closed") throw problem("collab_closed");
         if (!person.canWrite) throw problem("collab_forbidden");
         await later();
-        if (!person.online) { waiting.push(...copy(ops)); say("change"); return; }
+        if (!person.online) { for (const op of copy(ops)) wait(op); say("change"); return; }
         try { ops.forEach((op, i) => { team.before?.(name, person.name); const seq = take(op); o?.onApplied?.(i, seq); }); } finally { team.tell(name); }
       },
       update: (id: string, value: Value, o?: { base?: Value }) => room.batch([{ op: "set", id, value, ...o }]),

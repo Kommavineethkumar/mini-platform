@@ -649,6 +649,13 @@ describe("a teammate", () => {
     await says("Updated on your Schedule");
     await until("no word of it", () => !text().includes("as it was before"));
     expect(calendar.days).toEqual(days(7));
+    // The trip ends for them, and nothing in it is theirs: its days stay until they say otherwise.
+    await act(async () => { await asha.trips.stop(lisbon); });
+    await says("“Lisbon” is not shared with Mini HQ any more. Its days are still on your Schedule.");
+    expect(calendar.days).toEqual(days(7));
+    await press("Take them off");
+    await says("Taken off your Schedule: Lisbon");
+    expect(calendar.days).toEqual([]);
   });
   it("keeps the dates they are typing when a teammate suggests some first", async () => {
     await run(asha.host, "update", { trip: lisbon, from: "", to: "" });

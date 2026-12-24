@@ -3,7 +3,7 @@ import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, MenuSep, PageHead as KitPageHead, Pill, Popover, Skeleton, Toast, inShell, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { PortalError, plainText, toPortalError } from "./host";
+import { type PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
 import { avatarLook, initialsOf } from "./avatar";
 import { missingRouteToast, premendedOn, usePremended } from "./premended";

@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// The one app whose agent may ask.
-const AGENT_APP: &str = "dev.mini.agent";
+const AGENT_APP: &str = mini_contract::app_ids::AGENT;
 const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(15);
 /// The most lists, and lines in one, a card shows; the rest are counted.
 const MAX_LISTS: usize = 6;

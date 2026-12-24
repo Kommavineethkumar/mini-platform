@@ -27,7 +27,7 @@ describe("each frame's voice", () => {
   });
 
   it("names the card as :where(.flk) under a frame, so a pack's `note` rule (one class more) always wins", () => {
-    const selectors = [...CSS.matchAll(/([^{}]+)\{/g)].map((m) => m[1]!.trim()).filter((s) => s.includes("data-frame="));
+    const selectors = [...CSS.matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter((s) => s.includes("data-frame="));
     for (const s of selectors) {
       for (const one of s.split(/,(?![^(]*\))/)) expect(one, one).not.toMatch(/\]\)?\s+\.flk(?![-\w])(?!::)/);
     }

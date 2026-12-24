@@ -45,7 +45,7 @@ export function fill(text: string, facts: readonly Fact[], worked: ReadonlyMap<s
   const byName = new Map(facts.map((f) => [f.name, f])), written = new Map<string, Written>(), sources: string[] = [];
   // A mark the model wrote itself would name a source there is none of.
   const body = text.replace(/\[\^[^\]\n]*\]:?/g, "").split("\n").map((line) => {
-    const alone = /^\s*\{\{\s*([A-Za-z0-9_-]+)\s*\}\}\s*$/.exec(line), f = alone ? byName.get(alone[1]!) : undefined, w = f && worked.get(f.name);
+    const alone = /^\s*\{\{\s*([A-Za-z0-9_-]+)\s*\}\}\s*$/.exec(line), f = alone ? byName.get(alone[1]) : undefined, w = f && worked.get(f.name);
     if (f && w?.block) return ["", ...w.block.head, ...w.block.rows.map((r) => r.line), "", caption(f, w, tell), ""].join("\n");
     return line.replace(SLOT, (_, name: string) => { const x = worked.get(name); return x ? `${x.text}${mark(name)}` : ""; });
   }).join("\n").replace(/\n{3,}/g, "\n\n").trim();

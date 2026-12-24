@@ -19,7 +19,7 @@ export interface ListingRow { id: string; packageId: string; name: string; versi
 export const LISTING_CHIPS: { value: ListingStatus; label: string }[] = [
   { value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Sent back" }, { value: "withdrawn", label: "Withdrawn" },
 ];
-export const listingStatusLabel = (s: string): string => LISTING_CHIPS.find((c) => c.value === s)?.label ?? (s ? s[0]!.toUpperCase() + s.slice(1) : "Unknown");
+export const listingStatusLabel = (s: string): string => LISTING_CHIPS.find((c) => c.value === s)?.label ?? (s ? s[0].toUpperCase() + s.slice(1) : "Unknown");
 
 export function listingCounts(rows: { status: string }[]): Record<ListingStatus, number> {
   const n = (s: string) => rows.filter((r) => r.status === s).length;

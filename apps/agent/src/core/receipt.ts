@@ -113,7 +113,7 @@ const RHYTHM_WORDS: Record<string, string> = { daily: "1 day", weekly: "1 week",
 export function rhythmOf(v: unknown): { every: number; unit: "day" | "week" | "month" | "year"; text: string } | undefined {
   const t = words(v, 40).toLowerCase(), m = RHYTHM.exec(RHYTHM_WORDS[t] ?? t);
   if (!m) return undefined;
-  const every = m[1] ? Number(m[1]) : 1, unit = m[2]!.toLowerCase() as "month";
+  const every = m[1] ? Number(m[1]) : 1, unit = m[2].toLowerCase() as "month";
   return every > 0 ? { every, unit, text: `${every} ${unit}${every === 1 ? "" : "s"}` } : undefined;
 }
 
@@ -242,8 +242,8 @@ export async function reviewReceipt(raw: unknown, ctx: { today: string; id: stri
   }
   return {
     id: ctx.id, ...(total === undefined ? {} : { key: receiptKey(date, total) }), shop, date, ...(dateDoubt && rows.some((x) => x.app !== "bills") ? { dateDoubt } : {}), ...(number ? { number } : {}), rows,
-    ...(before.length ? { savedBefore: before[before.length - 1]!.at } : {}),
-    currency: Object.fromEntries((Object.keys(RECEIPT_APPS) as ReceiptApp[]).flatMap((a) => (apps[a]?.currency ? [[a, apps[a]!.currency]] : []))),
+    ...(before.length ? { savedBefore: before[before.length - 1].at } : {}),
+    currency: Object.fromEntries((Object.keys(RECEIPT_APPS) as ReceiptApp[]).flatMap((a) => (apps[a]?.currency ? [[a, apps[a].currency]] : []))),
     ...(apps.spending ? { categories: apps.spending.categories } : {}), ...(missing.length ? { missing } : {}),
   };
 }

@@ -36,14 +36,14 @@ describe("agent actions on a real PDF", async () => {
     const { h } = fake(model);
     const r = await h["reader.text.v1"]({});
     expect(r).toMatchObject({ path: "papers/x.pdf", title: "X Paper", pageCount: 1, totalPages: 1, truncated: false });
-    expect(r.pages[0]!.text.indexOf("Left column sentence 8")).toBeLessThan(r.pages[0]!.text.indexOf("Right column sentence 1"));
+    expect(r.pages[0].text.indexOf("Left column sentence 8")).toBeLessThan(r.pages[0].text.indexOf("Right column sentence 1"));
   });
 
   it("reader.search.v1 returns block ids the agent can pass to reader.goto.v1", async () => {
     const { h, calls, ui } = fake(structured);
     const r = await h["reader.search.v1"]({ query: "monospace" });
     expect(r.total).toBeGreaterThan(0);
-    const hit = r.hits[0]!;
+    const hit = r.hits[0];
     expect(hit.blockType).toBe("table");
     const g = await h["reader.goto.v1"]({ blockId: hit.blockId });
     expect(g.page).toBe(1);

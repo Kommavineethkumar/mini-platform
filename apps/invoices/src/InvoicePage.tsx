@@ -22,6 +22,7 @@ export interface PageActs {
   onCancel: (o: InvoiceOut) => void;
   onDelete: (o: InvoiceOut) => void;
   onDetails: () => void;
+  onRemind: (o: InvoiceOut) => void;
 }
 
 /** What is missing before it can go out, the most important first, and where it is filled in. */
@@ -87,6 +88,7 @@ export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: str
       </header>
       <div class="acts">
         {open && <Button kind="primary" haspopup="dialog" onClick={() => on.onPaid(o)}>Mark as paid</Button>}
+        {o.state === "overdue" && <Button icon="copy" onClick={() => on.onRemind(o)}>Copy a reminder</Button>}
         {print}
         {draft && <Button onClick={() => on.onSent(o, true)} disabled={!o.client || !o.lines.length}>Mark as sent</Button>}
         {draft && <Button onClick={() => on.onEdit(o)}>Edit</Button>}

@@ -20,9 +20,9 @@ export function safe(text: unknown, fallback = "(hidden)"): string {
 
 const ENGINE: Record<string, string> = { linux: "WebKitGTK", macos: "WKWebView (WebKit)", windows: "WebView2 (Chromium)" };
 
-const row = (cells: string[], widths: number[]) => cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]!) : c.padStart(widths[i]!))).join("  ").trimEnd();
+const row = (cells: string[], widths: number[]) => cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join("  ").trimEnd();
 function table(head: string[], rows: string[][]): string[] {
-  const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
+  const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
   return [row(head, widths), ...rows.map((r) => row(r, widths))].map((l) => `  ${l}`);
 }
 

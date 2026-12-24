@@ -1,5 +1,5 @@
 // Thin wrapper over mini.fs with workspace-relative paths.
-import { FsEntry, mini } from "@mini/sdk";
+import { type FsEntry, mini } from "@mini/sdk";
 import { isSystemClutter } from "@mini/kit/src/nativePath";
 import { platformKind } from "@mini/kit/src/platform";
 import { FILES_KEEPS, IGNORE_DIRS, join, toHostPath } from "./paths";

@@ -1177,7 +1177,7 @@ it("a cover turned off, deleted or failing here is told as its yes said, and onc
   await press("Say yes…", sheet());
   expect(words(sheet())).toContain("Until the cover ends, the team sees that it is on, that its last run did not go as it should, that it is paused, or that it stopped and when.");
   await press("Say yes and turn it on", sheet());
-  const row = () => (data.routines as (Routine & { history: unknown[] })[])[0]!;
+  const row = () => (data.routines as (Routine & { history: unknown[] })[])[0];
   const now = async (over: object | null) => { data.routines = over ? [{ ...row(), ...over }] : []; await act(() => { data.paint(); }); await settle(); };
   await act(async () => { const c = sam?.covers()[0]; if (c) await sam?.skipsOwn(c); });
   await settle();
