@@ -44,7 +44,7 @@ export async function toNotes(store: Store, a: MarkedArticle): Promise<void> {
   const { text, left } = wordsOf(a.items, HIGHLIGHTS.toNotes), url = sourceUrl(a.url), title = a.title.slice(0, 300);
   const data: { text: string; title: string } & Record<string, unknown> = { text, title, sourceTitle: title, ...(url ? { url } : {}), app: "Articles", kind: "clip" };
   try {
-    const r = await mini.intents.send({ intent: "share.text", data });
+    const r = await mini.intents.send({ intent: "share.text", to: "dev.mini.notes", data });
     if (r.ok) { if (left) store.toast({ text: `${plural(left, "highlight")} did not fit in one note.`, sub: "Copy the rest from here.", duration: 7000 }); return; }
     if (r.status === "none") store.toast({ text: "Notes is not here.", sub: "Add Notes from the Library, then try again.", kind: "warn", icon: "warn", duration: 7000 });
     else if (r.status !== "cancelled") store.failed("Could not hand the highlights to Notes.", r.error ? new Error(r.error.message) : undefined);

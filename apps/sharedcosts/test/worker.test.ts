@@ -390,6 +390,8 @@ describe("outside the app", () => {
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items?.slice(0, 2).map((i) => [i.title, i.subtitle])).toEqual([["Goa", "You get back ₹66.67"], ["Flat", "No costs yet"]]);
     expect([w.glance?.text, w.items?.length, w.footer?.text]).toEqual(["2 to settle", 6, "3 more in Shared costs"]);
+    // Two payments in one group: the large figure counts what the line in the bar counts.
+    expect(`${w.value} ${w.unit}`).toBe("2 to settle");
     const [widget] = manifest.widgets;
     expect(checkWidgetData(widget?.preview)).toBeNull();
     for (const ctx of [{ surface: "topbar" as const }, { presenting: true }, { locked: true }, { surface: "team" as const }]) expect(JSON.stringify(redactWidgetOutput(w, widget?.privacy, ctx)), JSON.stringify(ctx)).not.toMatch(/₹|66|Goa/);

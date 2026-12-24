@@ -1,0 +1,6 @@
+/* The page a form is about (PageRow.tsx). Tokens only. */
+.page-row { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
+.page-row > div { display: flex; flex-direction: column; min-width: 0; }
+.page-row b { font-weight: var(--fw-semibold); }
+.page-row :is(b, .muted) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-row .muted { font-size: var(--fs-sm); }

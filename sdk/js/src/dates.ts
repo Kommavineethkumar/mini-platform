@@ -92,6 +92,20 @@ export function dayNumber(v: unknown): number | null {
   return new Date(at).toISOString().slice(0, 10) === v ? at / DAY : null;
 }
 
+/**
+ * `tzOffsetMinutes` for a daily entry in Mini's schedule: the distance from UTC there will be the next time the clock here says `time`
+ * (`HH:MM`). The host keeps a fixed distance, so with today's an entry rings an hour late on the day the clocks go forward. Set the
+ * entry again after each run and whenever the app opens, and let a run that comes before its time say nothing: right after today's
+ * time on the day before the clocks go back, today's distance stays, since the next one would ring a second time today.
+ */
+export function nextOffsetMinutes(time: string, now = Date.now()): number {
+  const from = new Date(now), hour = Number(time.slice(0, 2)), at = (days: number) => new Date(from.getFullYear(), from.getMonth(), from.getDate() + days, hour, Number(time.slice(3)));
+  const today = at(0), next = today.getTime() > now ? today : at(1);
+  if (next.getTime() - DAY > now) return 0 - from.getTimezoneOffset();
+  // A time the clocks jump over comes later on the clock that day, by the distance from before the jump.
+  return 0 - (next.getHours() === hour ? next : new Date(next.getTime() - 3_600_000)).getTimezoneOffset();
+}
+
 // ---------------------------------------------------------------- the consumer's side
 
 const own = (o: Record<string, unknown>, k: string): unknown => (Object.hasOwn(o, k) ? o[k] : undefined);
