@@ -154,7 +154,8 @@ describe("the schedule", () => {
   });
   it("tries again sooner after a failure, then less and less, and does what the site asks", () => {
     const w = { every: 60 };
-    expect([1, 2, 3, 4, 9].map((n) => nextAfterFail(w, n, "offline", 0) / MINUTE)).toEqual([20, 40, 120, 240, 1440]);
+    expect([1, 2, 3, 4, 9].map((n) => nextAfterFail(w, n, "slow", 0) / MINUTE)).toEqual([20, 40, 120, 240, 1440]);
+    expect([1, 2, 3, 26, 27, 40].map((n) => nextAfterFail(w, n, "offline", 0) / MINUTE)).toEqual([20, 40, 60, 60, 120, 1440]); // no answer at all may be the connection: a day at its own pace
     expect([1, 2, 3].map((n) => nextAfterFail(w, n, "gone", 0) / MINUTE)).toEqual([20, 1440, 1440]); // once more to be sure, then once a day
     expect(nextAfterFail(w, 7, "gone", 0, 0, 1)).toBe(20 * MINUTE); // sure of this one, not of what came before it
     expect([nextAfterFail(w, 9, "no_connection", 0), nextAfterFail(w, 9, "blocked", 0)]).toEqual([15 * MINUTE, HOUR]);

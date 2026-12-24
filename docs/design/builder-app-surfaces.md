@@ -76,6 +76,7 @@ model writes nothing for it, and none of its code runs. The code is `core/app/la
   record, edits it in a form, marks each short choice, copies, and deletes (Mini asks first). What changes a record is the table's own action.
 - **Search.** The same action is the package's `launcher.search` (CONTRACT § 2), so typing a customer's name in Mini finds them once
   the person has pressed "Look in" the app, or lets it look as they type: Mini shows no app from outside what is typed before that.
+- **Adding from one line.** "Ana Ruiz, call Friday, Talking" is read as a record and offered as one row: [builder-quick-add.md](builder-quick-add.md).
 - **Shared records** are read from the copy on this device, and the row says so. Changes go through the `-shared` actions, which ask. The "Add"
   command cannot know that they are shared when the app is packaged: it is refused with where to go instead.
 
@@ -89,6 +90,12 @@ root, so the app's page is not touched. A record that is gone says "That custome
 (`resume`) opens nothing again.
 
 An app installed before this gets all of it the next time it is changed and added again.
+
+## Starting recipes
+
+Recipes can start when a record of an app with tables is added, reaches a stage, or has its day, and offers the tables' actions as steps
+([recipes-made-apps.md](recipes-made-apps.md)). The app does nothing for it and gets no permission: Recipes reads the list action every few
+minutes. The list action says its table in words (`x-record` in its output schema) and gives each record's `createdAt` and `updatedAt`.
 
 ## Files
 

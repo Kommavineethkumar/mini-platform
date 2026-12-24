@@ -150,6 +150,29 @@ it("keeps what was typed when the Board says no, and gives the card back", async
   expect(dialog()?.textContent).toContain("No task was made. Priority is required.");
   expect(dialog()?.querySelector<HTMLInputElement>('input:not([type="date"])')?.value).toBe("Plan the hack week");
   expect([shared.value(cardTaskId("c2")), chip("c2")]).toEqual([undefined, null]);
+  // The card keeps what was sent, so there is nothing to ask about.
+  await leave();
+  expect(dialog()).toBeNull();
+  await menu("c2"); await press(row("Make a task"));
+  expect(dialog()?.querySelector<HTMLInputElement>('input:not([type="date"])')?.value).toBe("Plan the hack week");
+});
+
+const leave = async () => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await flush(30); };
+it("asks before what was typed is lost, and only then", async () => {
+  await open();
+  const ask = async () => { await menu("c1"); await press(row("Make a task")); }, asked = () => document.body.textContent?.includes("Leave without saving?");
+  await ask(); await leave();
+  expect([dialog(), asked()]).toEqual([null, false]);
+  await ask();
+  await fill(dialog()?.querySelector("textarea"), "Ask support for the Safari versions");
+  await leave();
+  expect(asked()).toBe(true);
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent === "Keep editing"));
+  expect(dialog()?.querySelector("textarea")?.value).toBe("Ask support for the Safari versions");
+  await press(button("Create task"));
+  expect(tasks).toHaveLength(1);
+  await leave();
+  expect([dialog(), asked()]).toEqual([null, false]);
 });
 
 it("lets someone who can only look open a task but make none", async () => {

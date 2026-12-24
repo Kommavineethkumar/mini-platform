@@ -8,9 +8,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
-import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle, actionsHere, oneRead } from "@mini/kit";
+import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, openLinksLab, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle, actionsHere, oneRead } from "@mini/kit";
+import { BY_KEY } from "@mini/kit/src/rowStops";
 import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
+import { withWayBack } from "./openTogether";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
 import { WorkHoursDialog } from "./WorkHoursDialog";
@@ -217,6 +219,8 @@ const UNDO = "Undo";
 const BEFORE = beforeStore(mini.kv);
 /** The button of the message about an event that was added on a day out of sight. */
 const SHOW = "Show";
+/** How long a new event may take to be drawn and still be brought into sight. */
+const LANDING_MS = 2000;
 /** The message about a move waits this long, so a nudge with the keys says where the event came to rest, once. */
 const REST_MS = 500;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
@@ -432,6 +436,8 @@ export function App() {
     if (view === "agenda") searchRegion.current?.querySelector("input")?.focus();
   }, [view]);
   const [open, setOpen] = useState<Open | null>(null);
+  // Open links together (Labs): an event's links open the tab group it already has.
+  const linksTogether = openLinksLab.use();
   /** "Get ready" (Labs) was put away for these, until Schedule opens again. */
   const [hiddenReady, setHiddenReady] = useState<ReadonlySet<string>>(new Set());
   /** The import window, or the export's question, is open. */
@@ -893,6 +899,16 @@ export function App() {
   const searchDay = startOfDay(now);
   const elsewhereFound = useMemo(() => (q && view !== "river" ? foundElsewhere(only ? stored.filter((s) => projectHas({ eventId: s.id, private: s.private })) : stored, occurrences, (e) => matches(e, q), searchDay) : []), [stored, occurrences, q, view, searchDay, only, projectHas]);
   const agendaRoot = useRef<HTMLElement>(null);
+  /** An event just made on a day that is on screen. Its hour may be above or below what shows: once it is drawn, the hours move just
+   *  as far as it takes to see it. */
+  const landing = useRef<{ eventId: string; day: string; until: number } | null>(null);
+  useLayoutEffect(() => {
+    const to = landing.current;
+    if (!to) return;
+    const card = [...(page.current?.querySelectorAll<HTMLElement>(`[data-day="${to.day}"] button[data-event]`) ?? [])].find((c) => c.dataset.event === to.eventId);
+    if (card || Date.now() > to.until) landing.current = null;
+    card?.scrollIntoView?.({ block: "nearest" });
+  });
   const goingTo = useRef<Pick<Occurrence, "eventId" | "day"> | null>(null);
   // The Agenda of the week that is going on opens at today, not at what was on Monday; the days before are above it. Once for each
   // time it is opened: an event that changes, or a search, does not move what somebody reads.
@@ -910,9 +926,9 @@ export function App() {
     const to = goingTo.current;
     if (!to) return;
     goingTo.current = null;
-    // Focus also brings the event into sight, whatever its hour.
+    // Focus also brings the event into sight, whatever its hour, and its ring says which one it is.
     const cards = page.current?.querySelectorAll<HTMLElement>(`[data-day="${to.day}"] button[data-event]`);
-    [...(cards ?? [])].find((c) => c.dataset.event === to.eventId)?.focus();
+    [...(cards ?? [])].find((c) => c.dataset.event === to.eventId)?.focus(BY_KEY);
   }, [anchor]);
   // "Dates from your apps" (Labs): what the apps the person picked have on these days (appDates.ts).
   const appDates = useAppDates(labs.appDates && room ? room : null);
@@ -1426,7 +1442,9 @@ export function App() {
   };
   /** From the answer to "am I free then" to that day. The words have done their work, and the keyboard is back in the box. */
   const showAsked = (day: number) => { portfolio.close(); setAnchor(day); setView("day"); clearSearch(); };
-  const goToday = () => { portfolio.close(); setAnchor(startOfDay(now)); };
+  /** Raised by "today": the hours go back to now, also when today is on screen already. */
+  const [toNow, setToNow] = useState(0);
+  const goToday = () => { portfolio.close(); setAnchor(startOfDay(now)); setToNow((n) => n + 1); };
   const viewingRoom = open?.mode === "edit" ? roomFor(open.reviewed.private) : null;
   // The SDK temporarily hides a row while deletion awaits its reply. Keep the reviewed dialog to show any refusal.
   const editing = open?.mode === "edit" && viewingRoom && viewingRoom.capabilities?.canRead !== false
@@ -1897,6 +1915,7 @@ export function App() {
       mini.ui.toast(addedSaid(value, Date.now(), hour12), SHOW);
       return;
     }
+    landing.current = { eventId: request.id, day: dayKey(value.start), until: Date.now() + LANDING_MS };
     setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
   };
 
@@ -2891,7 +2910,12 @@ export function App() {
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Escape; the button in the box does the same */}
         <div ref={searchRegion} class="bar-search" onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); clearSearch(); } }}><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width="100%"
-          trailing={query ? <IconButton icon="x" label="Clear search" size={13} onClick={clearSearch} /> : <Kbd>/</Kbd>} onEnter={() => { const to = elsewhereFound[0]; if (to && shown.length === 0) goToFound(to); }} onInput={(value) => {
+          trailing={query ? <IconButton icon="x" label="Clear search" size={13} onClick={clearSearch} /> : <Kbd>/</Kbd>} onEnter={() => {
+            const to = elsewhereFound[0];
+            // The first match on screen; focus also brings it into sight.
+            if (shown.length > 0) { const ids = new Set(shown.map((o) => o.eventId)); [...(page.current?.querySelectorAll<HTMLElement>("button[data-event]") ?? [])].find((b) => ids.has(b.dataset.event ?? ""))?.focus(BY_KEY); }
+            else if (to) goToFound(to);
+          }} onInput={(value) => {
           setQuery(value);
           if (view === "river" && value.trim()) { focusAgendaSearch.current = true; chooseView("agenda"); }
         }} />{!query && stored.length > 0 && readsEnglish(navigator.language) && <p class="ask-hint">Type “thursday afternoon” to see if you are free.</p>}</div>
@@ -3146,6 +3170,7 @@ export function App() {
           ) : <WeekGrid
             rootRef={viewRoot}
             search={q}
+            toNow={toNow}
             days={days}
             entries={restOpen ? shown.filter((o) => !rest.was.has(o.id)) : shown}
             /* The block Focus is on is drawn as it would go on; its running time beside that would be the same thing twice. */
@@ -3323,7 +3348,7 @@ export function App() {
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           away={awayFor(editing.id, true, editing.value.host)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
-          openLinks={openMeetingLinks}
+          openLinks={withWayBack(openMeetingLinks, { eventId: editing.id, day: open.day }, mini)} linksTogether={linksTogether}
           who={whoFor()} folds={foldsFor(editing, open.day)}
           onlyMeNote={onlyMeNote}
           finder={finderFor(editing.id, open.at, true)}

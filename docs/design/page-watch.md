@@ -83,7 +83,7 @@ Under `mini serve`, which has no window, step 2 is not there and such a page is 
 
 What a check may cost is [`core/backgroundLimits.ts`](../../apps/browser/src/core/backgroundLimits.ts): one page at a time, 30 seconds
 and 10 MB each, 500 MB a day, 15 minutes between checks. The watcher asks `admit` before each and keeps the ledger. Before each
-check it asks the host how the computer is doing (`host.webview/conditions`): it waits while memory is short, the processor is busy, the
+check it asks the host how the computer is doing (`host.webview/conditions`): it waits while memory is short, the processor is busy, the computer has no way out to any site, the
 battery is being saved or background work is paused, and on the battery no page is looked at more than once an hour. Between two opened
 pages it rests 15 seconds, unless the person asked for the check. The numbers, measured: [Pages loaded in the
 background](../performance/background-pages.md).
@@ -109,7 +109,7 @@ time of day follows the clock where the person is.
 * **Private tabs are never watched.** `private: true` or a `tabId` the worker cannot see is refused.
 * **Sites whose pages Mini never keeps** (mail, sign-in, bank, health, and the person's own "Never keep this site") are refused.
 * **Addresses on the person's own network** are refused, by the watcher and again by the host.
-  A page whose own script leads there, or to a site the organisation blocks, is closed at once and nothing of it is read. A redirect to
+  A page's own script cannot lead there either, nor to a site the organisation blocks: the engine does not ask for the address. A redirect to
   either is not followed. A page that ends up at a site Mini never keeps gives nothing of itself either (`never_kept`).
 * **Links that may let somebody in** (a one-time part, a token in the query) are refused: a check would use them up.
 * The page's text stays on the device. It goes to a model only for a `meaning` watch with `allowModel`, at most 24 times a day, at most
@@ -234,12 +234,13 @@ other words beside them.
 | `not_allowed`, `no_model` | The person or a rule took a permission away; no model is set up | yes |
 | `offline`, `no_site`, `slow`, `site_error`, `slow_down` | No answer, no such name, no answer in time, 5xx or a page "down for maintenance", 429 | no |
 | `empty`, `looks_wrong`, `mini_error`, `model_failed` | Nothing on the page, a check that broke in Mini or at the model | no |
-| `no_connection` | Two or more sites were asked in one go and not one answered. It counts against none of the pages; after three such sites the rest are not asked | no |
+| `no_connection` | A check pressed while the computer has no way out (by themselves checks then wait); or two or more sites were asked in one go and not one answered. It counts against none of the pages; after three such sites the rest are not asked | no |
 
 **A failure is never a change.** A failed check remembers nothing of what came, so the page is still compared with the last time it was
 really read, and what happened meanwhile is found at the next good check.
 
-**The next try.** What may pass comes again after 20 minutes, then 40, then further and further apart up to a day. What will not pass is
+**The next try.** What may pass comes again after 20 minutes, then 40, then further and further apart up to a day. A site that gives no
+answer at all is first asked at the watch's own pace for a day, since that may be the connection. What will not pass is
 looked at once more (after 20 minutes, a check for people after an hour), and from then on once a day. `blocked` asks the policy once an hour
 and never the site. Without a connection it is every 15 minutes. `Retry-After` is kept to.
 
@@ -387,10 +388,11 @@ once before it takes this version.
 
 From a review of every way Mini opens or passes on a page by itself:
 
-* **The hidden page makes one request before it is closed** when its own script leads to a site the organisation blocks or to an address on
-  the person's own network. A redirect of the plain request does not: Mini takes those itself, one at a time. Stopping the other needs a
-  guard in the host: `host.webview create {stayOut: {ownNetwork, sites}}`, held to in the built-in engine's navigation handler
-  (`crates/mini-desktop/src/native/pages.rs`) and where the Chromium packs already pause a page's documents (`Fetch.requestPaused`).
+* **What keeps the hidden page from a blocked site and the person's own network** is the engine: `host.webview create {stayOut}` (CONTRACT
+  § 3.1), which only this page asks for. The address is refused before it is asked for, in the page and in a frame of it, and `list` says why
+  (`stayedOut`). It was tried on Linux in the built-in engine and in the Chromium pack; macOS and Windows share that code and were not tried. CEF never opens this
+  page, which is private, and refuses a `create` with `stayOut`. Still open: a public name that resolves to a private address, a page's own
+  pictures and requests (as in any browser), and an agent's list of allowed sites, which is asked only of the address it ends up at.
 * The same review found nothing to change in these: a recipe that a page started may not put the page's words into a command, and a Bot gets
   them marked as somebody else's; a notice's words are kept nowhere; `web.pdf` asks the organisation's rules again at each redirect; saving
   a page's files and page checks ask them of every address they open.

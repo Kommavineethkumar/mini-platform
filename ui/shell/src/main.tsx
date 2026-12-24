@@ -42,7 +42,7 @@ import { installViewport } from "./frame/viewport";
 import { installTooltips } from "./state/tooltipSetup";
 import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { startHostLinks } from "./state/hostLinksBoot";
-import { whenIdle } from "./state/idle";
+import { afterFirstScreen } from "./state/firstScreen";
 import { startLauncherLink } from "./state/launcherLink";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
 import { receiveMenubarFiles } from "./state/pickedFiles";
@@ -198,38 +198,36 @@ function bootShell() {
 
   // Look again (Labs): another window's word that browsing data was deleted reaches this window's Browser frames
   // (state/historyCleared.ts). Its own chunk, once the window is quiet; it acts only while Look again is on.
-  whenIdle(() => { void import("./state/historyCleared").then((m) => { m.startClearedRelay(); }, () => {}); });
+  afterFirstScreen(() => import("./state/historyCleared").then((m) => { m.startClearedRelay(); }, () => {}));
   // What it can touch (Labs): another window's word that an app's access changed reaches this window's views of that app
   // (frame/touchToldWindows.ts). Its own chunk, once the window is quiet; it tells only while the switch is on.
-  whenIdle(() => { void import("./frame/touchToldWindows").then((m) => { m.startToldRelay(); }, () => {}); });
+  afterFirstScreen(() => import("./frame/touchToldWindows").then((m) => { m.startToldRelay(); }, () => {}));
 
   // This window's own code (the frame for a main or runtime window, one small chunk for an auxiliary one) and the host
   // bootstrap both start now, before Preact mounts <App />: the downloads and the HTTP calls overlap the first render.
   preloadWindow();
   if (!isAuxiliaryWindow) {
-    whenIdle(() => {
-      void loadCommands().catch(() => {}); // after the first frame; a failure is reported when a command is asked for
-      // The palette (Mod+K, frame/FrameOverlays.tsx): the same module, so the same chunk, so the first press does not wait on
-      // the network. A press before this has finished waits on the same request; a failure shows when the palette is opened.
-      void import("./frame/Palette").catch(() => {});
-    });
+    afterFirstScreen(() => loadCommands().catch(() => {})); // a failure is reported when a command is asked for
+    // The palette (Mod+K, frame/FrameOverlays.tsx): the same module, so the same chunk, so the first press does not wait on
+    // the network. A press before this has finished waits on the same request; a failure shows when the palette is opened.
+    afterFirstScreen(() => import("./frame/Palette").catch(() => {}));
     // The floating launcher asks this window what waits on the person and what can be taken back.
-    if (!isRuntimeWindow) whenIdle(() => { startLauncherLink(() => import("./frame/palette/linkAnswers")); });
+    if (!isRuntimeWindow) afterFirstScreen(() => { startLauncherLink(() => import("./frame/palette/linkAnswers")); });
     if (isRuntimeWindow) void import("./frame/PopWindow").catch(() => {}); // the runtime window's panes, one hop sooner
     // A tab this window holds, pressed in another window's sidebar.
-    whenIdle(() => { void import("./frame/sidebar/tabFromWindow").then((m) => { m.startTabFromWindow(); }, () => {}); });
+    afterFirstScreen(() => import("./frame/sidebar/tabFromWindow").then((m) => { m.startTabFromWindow(); }, () => {}));
     // Kin (Labs): another window's ask to bring one of this window's tabs to the front (frame/sidebar/kinShowTab.ts). Its own
     // chunk, once the window is quiet; it reads nothing until asked, and acts only while Kin is on here.
-    whenIdle(() => { void import("./frame/sidebar/kinShowTab").then((m) => { m.startShowTab(); }, () => {}); });
+    afterFirstScreen(() => import("./frame/sidebar/kinShowTab").then((m) => { m.startShowTab(); }, () => {}));
     // Unfold (Labs): keeps index.html's opening player in step with the switch, and plays it once when the switch is turned
     // on (state/unfold.ts). Main windows only; a runtime window opens without it.
-    if (!isRuntimeWindow) whenIdle(() => { void import("./state/unfold").then((m) => { m.startUnfold(); }, () => {}); });
+    if (!isRuntimeWindow) afterFirstScreen(() => import("./state/unfold").then((m) => { m.startUnfold(); }, () => {}));
     // Screen pictures on Windows (Labs): the desktop offers them to the menu bar window only while the switch is on
     // (state/screenPictureLab.ts). The desktop's main window only.
-    if (!isRuntimeWindow && isDesktop()) whenIdle(() => { void import("./state/screenPictureLab").then((m) => { m.startScreenPictureLab(); }, () => {}); });
+    if (!isRuntimeWindow && isDesktop()) afterFirstScreen(() => import("./state/screenPictureLab").then((m) => { m.startScreenPictureLab(); }, () => {}));
     // Fledge (Labs): Back to Mini from an app that has its own window lands the view here (host event `fledge.back`,
     // state/fledge.ts). The desktop's main window only; the host sends it only while the lab is on.
-    if (!isRuntimeWindow && isDesktop()) whenIdle(() => { void import("./state/fledge").then((m) => { m.startFledge(); }, () => {}); });
+    if (!isRuntimeWindow && isDesktop()) afterFirstScreen(() => import("./state/fledge").then((m) => { m.startFledge(); }, () => {}));
   }
   void init();
 
