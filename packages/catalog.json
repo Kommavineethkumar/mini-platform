@@ -7633,14 +7633,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.8.0",
-    "sha256": "88e4192e3b6ce992dd914d242befcdc8e995087cc8b23d906de4359ff47b1866",
-    "size": 251919,
+    "version": "0.9.0",
+    "sha256": "d9741b2cf09e089f7729e8d0480cdd22645a0323ef01c965c7ab871ea1f960aa",
+    "size": 272928,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -9927,6 +9927,313 @@
             "kind": "text",
             "template": "Deletes for good all deleted things and photos. This cannot be undone"
           }
+        },
+        {
+          "id": "belongings.import.v1",
+          "title": "Import a list of belongings",
+          "description": "Adds up to 100 things from a file. A thing with the same name, maker, model and serial number as one in the list is not added again. Belongings uses it for its Import window, part by part, so that the whole import can be taken back at once. To add a single thing, use Add a belonging.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "import": {
+                "type": "string",
+                "description": "The import this part belongs to, from the answer to the first part. Leave it out for the first part."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "The file's name, to show the person."
+              },
+              "things": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "What it is, like “Washing machine”",
+                      "maxLength": 200
+                    },
+                    "place": {
+                      "type": "string",
+                      "description": "Where it is kept, like Kitchen or Garage",
+                      "maxLength": 200
+                    },
+                    "maker": {
+                      "type": "string",
+                      "description": "Like Bosch",
+                      "maxLength": 200
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "Like WAN28281GB",
+                      "maxLength": 200
+                    },
+                    "serial": {
+                      "type": "string",
+                      "description": "Serial number",
+                      "maxLength": 200
+                    },
+                    "bought": {
+                      "type": "string",
+                      "description": "The day it was bought: YYYY-MM-DD, “today” or “yesterday”"
+                    },
+                    "from": {
+                      "type": "string",
+                      "description": "The shop it came from",
+                      "maxLength": 200
+                    },
+                    "price": {
+                      "type": "number",
+                      "description": "What it cost, in the app's currency, without a sign",
+                      "minimum": 0
+                    },
+                    "returnDays": {
+                      "type": "integer",
+                      "description": "How many days after buying it can be returned. Needs “bought”",
+                      "minimum": 0,
+                      "maximum": 1000
+                    },
+                    "returnUntil": {
+                      "type": "string",
+                      "description": "Or the last day itself, YYYY-MM-DD"
+                    },
+                    "warrantyMonths": {
+                      "type": "integer",
+                      "description": "How long the warranty is, in months from the day it was bought: 24 for 2 years. Needs “bought”",
+                      "minimum": 0,
+                      "maximum": 600
+                    },
+                    "warrantyUntil": {
+                      "type": "string",
+                      "description": "Or the last day itself, YYYY-MM-DD"
+                    },
+                    "notes": {
+                      "type": "string",
+                      "description": "Anything else worth knowing",
+                      "maxLength": 4000
+                    },
+                    "lent": {
+                      "type": "object",
+                      "description": "Who has it now.",
+                      "properties": {
+                        "to": {
+                          "type": "string"
+                        },
+                        "since": {
+                          "type": "string",
+                          "description": "A date like 2026-11-02."
+                        },
+                        "back": {
+                          "type": "string",
+                          "description": "A date like 2026-11-02."
+                        }
+                      },
+                      "required": [
+                        "to",
+                        "since"
+                      ]
+                    },
+                    "gone": {
+                      "type": "string",
+                      "description": "The day it was sold or gone, like 2026-11-02."
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "things"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "import": {
+                "type": "string"
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "description": "The id each thing got, in the order given, or null for one that is there already."
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "ids"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the things from {name}; Undo takes them back"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "belongings.import.photo.v1",
+          "title": "Import a photo of a belonging",
+          "description": "Adds a photo from a file to a thing the same import added. Belongings uses it for its Import window.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "import": {
+                "type": "string",
+                "description": "The import the thing came with."
+              },
+              "id": {
+                "type": "string",
+                "description": "The thing's id."
+              },
+              "photo": {
+                "type": "string",
+                "description": "A JPEG picture as a data address, under 350 KB",
+                "maxLength": 500000
+              },
+              "thumb": {
+                "type": "string",
+                "description": "The same as a small square, under 8 KB",
+                "maxLength": 8192
+              }
+            },
+            "required": [
+              "import",
+              "id",
+              "photo",
+              "thumb"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "added"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Adds a photo to an imported thing"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "belongings.import.last.v1",
+          "title": "See the last import of belongings",
+          "description": "Tells which file was imported last and how many things it added, or that there is none to take back.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "last": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "integer"
+                  },
+                  "things": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "at",
+                  "things"
+                ]
+              }
+            },
+            "required": [
+              "last"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "belongings.import.undo.v1",
+          "title": "Take back an import of belongings",
+          "description": "Removes the things one import added, with the photos that came along. Things the person changed since then stay.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "import": {
+                "type": "string",
+                "description": "The import's id, from Import a list of belongings or See the last import."
+              }
+            },
+            "required": [
+              "import"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "removed",
+              "message"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Removes the things that import added, except the ones changed since"
+          },
+          "handler": "worker"
         },
         {
           "id": "belongings.currency.set.v1",
@@ -24982,8 +25289,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.11.0",
-    "sha256": "f8afa39ecbbb5ad08a46af61d15c6052f85210aa698298eb4ce5c57b9473fb08",
-    "size": 273353,
+    "sha256": "e89dbf09967581d5d5d762aadc351cfd1bd81264f0987d92f153d0fc88876a77",
+    "size": 298991,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -25031,30 +25338,6 @@
         {
           "id": "shell.views",
           "reason": "Open that note in Notes when you press it, and open Recipes to put your shopping list in a note every week when you press for it"
-        },
-        {
-          "id": "schedule",
-          "reason": "Tell you in the morning what is for dinner tonight"
-        },
-        {
-          "id": "notify",
-          "reason": "Show the morning reminder"
-        }
-      ],
-      "settings": [
-        {
-          "key": "remind",
-          "type": "boolean",
-          "title": "Remind me in the morning",
-          "description": "Says what you planned for tonight, when you cook a shared dinner, and when nobody cooks it yet. Nothing on other days. Only while Mini is open.",
-          "default": false
-        },
-        {
-          "key": "remindAt",
-          "type": "string",
-          "title": "Time of the reminder",
-          "description": "On a 24-hour clock, like 09:00.",
-          "default": "09:00"
         }
       ],
       "provides": [
@@ -26056,6 +26339,311 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "cookbook.dishes.export.v1",
+          "title": "Read whole recipes",
+          "description": "Returns up to 50 dishes with every line as it was written. Cookbook uses it to export them; to read one dish, or for another number of servings, use Read a dish.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "maxItems": 50,
+                "description": "The ids of the dishes."
+              }
+            },
+            "required": [
+              "ids"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "dishes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "serves": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "minutes": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "ingredients": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "serves",
+                    "ingredients",
+                    "steps",
+                    "tags"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "dishes"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "cookbook.import.v1",
+          "title": "Import recipes",
+          "description": "Adds up to 50 dishes from a file. A dish whose name is already in the cookbook is not added again. Cookbook uses it for its Import window, part by part, so that the whole import can be taken back at once. To add a single dish, use Add a dish.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "import": {
+                "type": "string",
+                "description": "The import this part belongs to, from the answer to the first part. Leave it out for the first part."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "The file's name, to show the person."
+              },
+              "dishes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "What it is called.",
+                      "maxLength": 120
+                    },
+                    "serves": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100,
+                      "description": "How many people it is for (4 without it)."
+                    },
+                    "minutes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1,
+                      "description": "Minutes from start to table."
+                    },
+                    "ingredients": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "One ingredient in each, as a person would write it: 200 g paneer, cubed."
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "One step in each."
+                    },
+                    "notes": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The web page it came from, http or https only."
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "A few short words, like quick or soup."
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "dishes"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "import": {
+                "type": "string"
+              },
+              "added": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "alreadyHere": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "undo": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ],
+                "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+              }
+            },
+            "required": [
+              "added",
+              "alreadyHere"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the recipes from {name}; Undo takes them back"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "cookbook.import.last.v1",
+          "title": "See the last import of recipes",
+          "description": "Tells which file was imported last and how many dishes it added, or that there is none to take back.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "last": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "integer"
+                  },
+                  "dishes": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "at",
+                  "dishes"
+                ]
+              }
+            },
+            "required": [
+              "last"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "cookbook.import.undo.v1",
+          "title": "Take back an import of recipes",
+          "description": "Removes the dishes one import added. Dishes the person changed since then stay, and so do dishes planned for today or later.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "import": {
+                "type": "string",
+                "description": "The import's id, from Import recipes or See the last import."
+              }
+            },
+            "required": [
+              "import"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "removed",
+              "message"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Removes the dishes that import added, except the ones planned or changed since"
+          },
           "handler": "worker"
         },
         {
@@ -27696,32 +28284,6 @@
           },
           "sideEffect": "none",
           "handler": "worker"
-        },
-        {
-          "id": "cookbook.remind.v1",
-          "title": "Send the morning reminder",
-          "description": "Scheduled once a day while the person has the morning reminder on: tells them what is for dinner tonight, when they cook a shared dinner, and when nobody cooks it yet, at most once a day. Only Cookbook itself can run it.",
-          "input": {
-            "type": "object",
-            "properties": {}
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "sent": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "sent"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "preview": {
-            "kind": "text",
-            "template": "Tells you what is for dinner tonight"
-          }
         },
         {
           "id": "cookbook.widget.tonight.v1",
@@ -32457,8 +33019,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.11.0",
-    "sha256": "fd455bc8ddb4264cf945925788c0ab202055f8aebd5db0f9477abf7af51ddd85",
-    "size": 237148,
+    "sha256": "9dc08a7a3076610d06f937240f69553eccc0f91b70bbf44e9508d6309f3a5a80",
+    "size": 256978,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -34894,6 +35456,254 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "flashcards.import.v1",
+          "title": "Import flashcards",
+          "description": "Adds up to 200 cards from a file to a deck, and makes the deck when there is none with that name. A card whose front the deck already has is not added again. A deck shared with a team is refused, since its cards go to everyone there. Flashcards uses it for its Import window, part by part, so that the whole import can be taken back at once. To add cards you wrote yourself, use Add flashcards.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "import": {
+                "type": "string",
+                "description": "The import this part belongs to, from the answer to the first part. Leave it out for the first part."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The file's name, to show the person."
+              },
+              "deck": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The deck, by its name or its id. A new name makes a new deck."
+              },
+              "cards": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "front": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "back": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "plan": {
+                      "type": "object",
+                      "properties": {
+                        "k": {
+                          "type": "string",
+                          "enum": [
+                            "new",
+                            "learn",
+                            "review"
+                          ]
+                        },
+                        "step": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "due": {
+                          "type": "number"
+                        },
+                        "ivl": {
+                          "type": "number"
+                        },
+                        "ease": {
+                          "type": "number"
+                        },
+                        "reps": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "lapses": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "k",
+                        "step",
+                        "due",
+                        "ivl",
+                        "ease",
+                        "reps",
+                        "lapses"
+                      ],
+                      "description": "How far the card is learned, from a file Flashcards made. Only the person can bring this."
+                    }
+                  },
+                  "required": [
+                    "front",
+                    "back"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "deck",
+              "cards"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "import": {
+                "type": "string"
+              },
+              "deck": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "created": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "created"
+                ]
+              },
+              "added": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "alreadyHere": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "undo": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "deck",
+              "added",
+              "alreadyHere"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Adds cards from {name} to {deck}; Undo takes them back"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "flashcards.import.last.v1",
+          "title": "See the last import of flashcards",
+          "description": "Tells which file was imported last and how many cards it added, or that there is none to take back.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "last": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "integer"
+                  },
+                  "cards": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "at",
+                  "cards"
+                ]
+              }
+            },
+            "required": [
+              "last"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "flashcards.import.undo.v1",
+          "title": "Take back an import of flashcards",
+          "description": "Takes out the cards one import added. Cards the person changed, practised or moved since then stay, and so do cards in a deck they shared since.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "import": {
+                "type": "string",
+                "description": "The import's id, from Import flashcards or See the last import."
+              }
+            },
+            "required": [
+              "import"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "removed",
+              "message"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Takes out the cards that import added, except the ones changed or shared since"
+          },
           "handler": "worker"
         },
         {
