@@ -4,20 +4,20 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, IconButton, MenuItem, useDelayed, useListMotion } from "@mini/kit";
-import { midSentence, savedWords } from "../core/readLater";
 import { readersWords, teamPageName, type TeamRow } from "../core/teamPages";
 import { useOcclusion } from "../tabActions";
-import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamPages, teamPagesStatus, teamPlace } from "../teamPages";
+import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamPages, teamPagesStatus, teamPlace } from "../teamPages";
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
 import { focusFell } from "./focusFell";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
+import { TeamGroups } from "./TeamGroups";
+import { addedWords } from "./teamWords";
 import "./TeamPages.css";
 
 /** With more rows than this the list has a search. */
 const SEARCH_FROM = 8;
 const cut = (x: TeamRow) => { const n = teamPageName(x); return n.length > 60 ? `${n.slice(0, 59)}…` : n; };
-export const addedWords = (x: TeamRow, now: number): string => `${x.mine ? "You" : x.by.name || "A teammate"}, ${midSentence(savedWords(x.at, now))}`;
 
 export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenBeside }: {
   heading: RefObject<HTMLSpanElement>; viewerId?: string; onOpen(url: string): void; onOpenBackground(url: string): void; onOpenBeside?(url: string): void;
@@ -83,14 +83,17 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
     links[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
   };
   const now = Date.now(), slow = useDelayed(status === "loading");
+  const groups = teamGroups.value.length > 0;
   return (
     <>
+      {!search && <TeamGroups key={place} viewerId={viewerId} heading={heading} />}
+      {groups && !search && all.length > 0 && <h2 class="sec-title tp-sec">Pages</h2>}
       {slow && <p role="status">Loading the team’s list…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t open the team’s reading list.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void openTeamPages(); }}>Try again</Button></div>}
       {(all.length > SEARCH_FROM || search) && <div class="rl-tools"><ListFilterField value={search} onInput={setSearch} label="Search the team’s list" placeholder="Search pages, people and notes" count={words.length ? `${rows.length} found` : undefined} /></div>}
       <div class="rl-said" role="status">{said && <>{said.text}<Button size="sm" kind="ghost" onClick={() => void undo()}>Undo</Button></>}</div>
       {problem && <p role="alert">{problem}</p>}
-      {status === "ready" && !rows.length && (words.length
+      {status === "ready" && !rows.length && !(groups && !words.length) && (words.length
         ? <Empty icon="search" title="No matching pages" sub="Try fewer words." action={<Button size="sm" onClick={() => setSearch("")}>Show all pages</Button>} />
         : <Empty icon="users" title="Nothing for the team to read yet" sub={readOnly ? `Pages that people in ${place} add show here.` : `Open a page and choose “Add to team reading list” in More, then say why it’s worth reading. Everyone in ${place} sees it here.`} />)}
       {menu && menuRow && (
