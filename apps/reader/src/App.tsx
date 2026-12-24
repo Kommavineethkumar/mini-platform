@@ -59,6 +59,8 @@ import { usePaperTag } from "./paper/usePaperTag";
 import { readable, useFill } from "./fill/useFill";
 import { answerSelection, SEND_TO, sendTo } from "@mini/sdk/sendTo";
 import { passageRequest } from "./sendTo";
+import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
+import { toTask } from "./toTask";
 import { useStudy, useStudyLab } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
 import { useAllStudies } from "./study/useAllStudies";
@@ -1496,6 +1498,14 @@ export function App() {
       }
     }
   };
+  // Mini itself says when no app takes it: only a send that broke is said here.
+  const addToTask = () => {
+    const link = currentMenuPage() ? toTask({ title: s.title, path: s.path, page: s.page }) : null;
+    if (!link) return;
+    setPopover("");
+    setNotice("");
+    void Promise.resolve(mini.intents.send(link)).catch(() => { if (s.generation === session.state.generation) setNotice("This PDF could not be handed over. Try again."); });
+  };
   // "Add to project…" (labs: Projects): the workspace PDF shown here, by the id of its row in the sidebar. Mini asks which project.
   const canAddToProject = useCanAddToProject(), projectPath = canAddToProject ? shownPath(s, session.inThisWorkspace()) : "";
   const askProject = () => {
@@ -1882,6 +1892,7 @@ export function App() {
               {s.path && <hr />}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page, web: home.web?.url }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Where you used this PDF</button>}
+              {s.path && <button type="button" role="menuitem" onClick={addToTask}><Icon name={TASK_LINK_ICON} size={14} />{TASK_LINK_LABEL}</button>}
               {home.web && <button type="button" role="menuitem" onClick={openWebPage}><Icon name="globe" size={14} />Open the web page</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => void copyPath()}><Icon name="copy" size={14} />Copy file path</button>}
               <hr />

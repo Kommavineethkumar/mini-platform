@@ -313,6 +313,8 @@ Added 2026-12-24 with Terminal's team runbooks (`apps/terminal/src/runbook.ts`, 
 - **A step that says something else is another step.** It gets a new id when its author changes it, so an old tick never vouches for new words or a new command.
 - **Each person's app clears that person's own marks** that no longer count, with their next tick. Nobody else's are touched.
 - **A command in a list is text.** It goes to the reader's own prompt when they press for it, as one line, and never runs by that. What a terminal prints is not part of a runbook and is not read for it.
+- **It can start from what was done.** "Make a runbook from commands…" lists what this terminal ran, newest first and from memory only. The latest stretch of work starts ticked, without what failed, what only looked around (`ls`, `cd`, `git status`) and earlier runs of the same command. The ticked ones become the steps of a draft in the same dialog, in the order they ran, with the words left to write. Nothing leaves the device before that dialog's Share, and its check for secrets is the only one.
+- **What changed** says "shared a runbook", "changed the runbook", "ticked off the last step" and "started it over", never which step.
 
 ### Suggesting a command
 
