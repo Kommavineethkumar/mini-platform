@@ -82,6 +82,7 @@ Limits and rates are in `LINK_LIMITS` (`sdk/js/src/link.ts`); the broker also ca
 * **The top-bar takeover** (the whole bar, or the full stage) is a capability of the **Island** app, not Voice. Voice is the provider of the *voice activity*; Island decides how to show it. The shell honours `island.mode` from `dev.mini.island` (and, until the migration is done, `dev.mini.voice-island`).
 * **Audio level** flows Voice → shell → Island as a `signal` of one number. See "Level signal" below.
 * **Input** flows the other way as `link.call`: `start`, `press`, `release`, `orb`, `done`, `mute`, `retry`, `end`, `stopSpeaking`, `say`, `keep` (the closing countdown's Keep listening). `start` with `{call: {id, title, kind}}` calls a bot or a chat, and `{call: {}}` the main Agent (feature `calls`; an older Voice starts an ordinary session). Voice stays the only party that touches the microphone and the model.
+* **A text read aloud** in Voice's own view shares the one voice with the session. That view says so with `reading` (`{id, on, at, of}`) and the state carries the id in `reading` ("" when nothing is read; an older Voice never sets it). When a talk begins, `voice.stop.v1` is called or another view reads, the id goes and the view stops; Mini's own words wait up to 300 ms for that. While it reads there is an ordinary activity, `voice.reading` ("Reading aloud", with Stop), which never says what is read. `reading` is one of the calls Voice answers to its own view only (`apps/voice/src/core/ownCalls.ts`).
 
 ### Level signal
 
