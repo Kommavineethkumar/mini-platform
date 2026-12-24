@@ -56,7 +56,7 @@ This page says what you can do in Mini after the changes that reached `main` on 
 - **Goals:** Give a workspace or project up to five goals linked to tasks and milestones, and see on Home how far each one is.
 - **Ask everyone a question:** Start a poll in a workspace or project, and everyone answers with one press on Home. Names show, and it closes by itself.
 - **Look back at finished work:** Everyone says what went well, what did not and what to change, and the next steps go on the board. Names show.
-- **Team rules:** Set what Mini does by itself when a task is finished, moved, added or given to somebody, such as adding the next task or telling a teammate. See what each rule did, take it back, or switch it off.
+- **Team rules:** Set what Mini does by itself when a task is finished or given to somebody, or when a note or page is handed over, looks good or has a decision. It can add a task, tell a teammate, start a note or find a time. See what each rule did, take it back, or switch it off.
 - **Find a time:** Pick a teammate and get the next times when you are both free, with their local time, then invite them in one press.
 - **Share a room:** Send your room to a teammate, or make it the layout for the whole team if you manage the workspace or project.
 - **See your company's logo:** The workspace button and menu show your company's logo or colour.
@@ -216,6 +216,7 @@ In Labs, off until you turn it on:
 - **Commands stay in your workspace folder:** Commands the Agent runs can reach only that folder and not the internet, unless you allow more when it asks. On Windows these limits are not there yet, so it asks you before it runs a command without them.
 - **Find what the team decided:** Ask where something was decided and get the exact comment, or have an agent note a new decision in place of an old one after you say yes.
 - **Team questions through an agent:** Have an agent ask the team a question with answers to pick from, answer one for you, give it more time or close it.
+- **Polls and look backs through an agent:** Ask what the team picked or what people wrote about finished work, or have an agent ask a poll, answer one or add your note after you say yes.
 - **Comments through an agent:** Have an agent reply under a comment beside an item, or correct or take back one of yours, after you see the words.
 - **Team goals and words:** Ask how the team's goals stand, what a team word means or who to ask about something. It can add a goal, link work to one or add a word after you say yes.
 
@@ -546,6 +547,7 @@ In Labs, off until you turn it on:
 - **Save what's on a page:** See every document, picture and recording on a page, tick the ones you want, and save them to one folder in Files.
 - **Ask the Agent to watch a page:** Say "let me know when tickets open", check the card, and later ask what your watched pages found.
 - **Watch a page:** Tell Mini in your own words what to look for on a page, such as a lower price, an item back in stock or a change in one part, and hear about it when it happens. See, pause or stop them all in Watched pages, or watch a page with your team.
+- **Watch a page you're signed in to:** Say yes for a site, and Mini tells you when your order, booking or application changes. It reads only the tab you have open, does nothing there, and keeps none of the page's words.
 - **Let Mini do it:** Type a job in the address bar and choose Let Mini do it, then keep browsing while Mini works in its own tab. You get a short answer with the pages it came from, and it stays on the Answers page.
 - **Read later, alone or with your team:** Save a page for later, or put it on your team's reading list with why it matters and the day it is needed by. You can also point out a passage, send a page to one teammate, share what you took from it or ask the team for a page.
 - **Collections:** Keep pages, pictures and quotes that belong together, like a trip or a kitchen, as cards on one board with your own notes.

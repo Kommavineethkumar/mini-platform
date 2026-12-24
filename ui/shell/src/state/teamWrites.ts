@@ -19,8 +19,8 @@ const CHECKIN = /^checkin\.post\.v/;
 const STATUS = /^platform\.team\.status\.(set|clear)\.v/;
 /** A message to a teammate goes through the organisation: a viewer of one place may still write one, and a guest may not. */
 const MESSAGE = /^platform\.team\.(message\.(send|correct|takeback)|cover\.note)\.v/;
-/** What else is written for the team: comments, questions, decisions, the shelf, words, goals, meetings and who has what. */
-const TEAM = /^platform\.team\.(discussion\.(join|reply|decide|undecide|resolve)|question\.(ask|answer|close|reopen)|task\.ask|item\.(handover|done)|shelf\.(keep|remove)|words\.explain|goal\.(add|link)|meeting\.(invite|answer|move|cancel))\.v/;
+/** What else is written for the team: comments, questions, decisions, the shelf, words, goals, polls, look backs, meetings and who has what. */
+const TEAM = /^platform\.team\.(discussion\.(join|reply|decide|undecide|resolve)|question\.(ask|answer|close|reopen)|task\.ask|item\.(handover|done)|shelf\.(keep|remove)|words\.explain|goal\.(add|link)|poll\.(ask|answer)|lookback\.note|meeting\.(invite|answer|move|cancel))\.v/;
 
 const front = computed(() => scopeFor(contexts.value, "team"));
 const workspace = computed(() => { const tree = contexts.value; return tree ? scopeFor({ ...tree, active: { ...tree.active, project: undefined } }, "team") : null; });

@@ -8,8 +8,10 @@ Where to find them: **Here now** › **More** › **Team rules…**, the command
 
 One thing that starts it, and one to three things to do.
 
-- **It starts when** a task is finished, moved to a column by hand, added, or given to somebody (anybody, or one person).
-- **It can** add a task (for nobody yet, whoever did it, or a person; with a day it is due), write a comment on the task and tell somebody, give it to somebody, move it to a column, or put it on the team shelf.
+- **It starts when** a task is finished, moved to a column by hand, added, or given to somebody (anybody, or one person). Or when something happens to any item a team shares, in any app: it is put on the team shelf, handed to somebody, looks good to somebody, needs changes, something is decided about it, or its discussion is resolved.
+- **It can** add a task (for nobody yet, whoever did it, or a person; with a day it is due), write a comment on it and tell somebody, give or hand it to somebody, move a task to a column, put it on the team shelf, start a note, or put half an hour on the Schedule.
+
+What does not go together is not offered: only a task has a column, and a hand-over does not hand over again.
 
 It has no name to type: the rule in words is its name, with the names columns and people have now. A rule whose column or person is gone says so. Up to 20 in one place.
 
@@ -19,7 +21,7 @@ A rule cannot finish a task. Only a person can say that work is done, and the Po
 
 A rule runs **in the Mini of the person who did what starts it, as them**. The Portal checks each step as it checks a press of theirs, so a rule can never open, change or show what they could not. It acts only in the place the work was done in, so nothing is shown to somebody who could not see it there. There is no account of its own with more rights.
 
-The words of a comment are the team's, not theirs, so it starts with "Team rule:" on the board and in every inbox (`saidBody`). It answers nothing for them: a rule that writes "Looks good." is no review, and what a teammate asked them there stays unread.
+The words of a comment are the team's, not theirs, so it starts with "Team rule:" on the board and in every inbox (`saidBody`). It answers nothing for them: a rule that writes "Looks good." is no review, and what a teammate asked them there stays unread. In the discussion of a note or a page it is the same, and a hand-over says that a team rule passed it on.
 
 What this costs: when that person did it from somewhere Mini is not running, the rule waits until their Mini is open again, up to a day. After that it is left.
 
@@ -27,16 +29,25 @@ What this costs: when that person did it from somewhere Mini is not running, the
 - **Once.** The first Mini to write the run's entry goes on (`ifSeq: 0`; the id is a hash of the rule and the event), so two computers do it once. The same rule leaves the same task alone for ten minutes after it ran, so moving it back and forth does not repeat it.
 - **After the task has come to rest.** The rule looks 2.5 seconds after the last change and goes by where the task is then. One that was moved on is not in the column it passed.
 - **Not for what was done before.** A rule sees to what is done after it was set, changed or switched on.
+- **By the last word.** Somebody who presses "Looks good" and then "Needs changes" said the second. One who takes the answer back said neither. An item that left the shelf again was not put there.
+- **Not about private things.** What is done in Vault, Capital, Spending, Keep in touch and Sysmon starts no rule.
 - **Not in a flood.** 20 runs a minute at most, and it says so.
 
 ## Seeing it, and stopping it
 
 - The person who set it off reads a notice with **Undo** and **Show rules**.
 - **What they did** lists the last 100 runs of a month: the item, each step and whether it went through, who set it off, and when. Everybody in the place can read it. Your own can be taken back there.
-- Undo deletes the task it added unless somebody has touched it, gives the task back to the person or bot that had it, moves it back, and takes it off the shelf if the rule put it there. What was written stays, because it was read.
+- Undo deletes the task, note or event it added unless somebody has touched it, gives the task back to the person or bot that had it, moves it back, and takes it off the shelf if the rule put it there. What was written and who an item was handed to stay, because they were read.
 - Each rule has a switch, for everybody. **Run these rules for what I do** is a person's own switch, and only their own word counts for it.
 - Each rule says who added it, and who changed or switched it last by the Portal's word.
 - Whoever may only look, and guests, read the rules and what they did, and have no controls.
+
+## From one app to another
+
+- A task that came of a note, a page or a file has a link back to it in its notes. One that came of a decision is named after what was decided.
+- A note or an event a rule makes for a task is linked on that task's card, the way one made there by hand is. Nobody is invited: everybody who has the place sees it. The time is on the clock of whoever set it off.
+- A step that needs an app this person has switched off does not go through, and says so.
+- An item whose app keeps its own discussion (a Canvas board) can start a rule, but nothing is written on it from here.
 
 ## Where it is
 
@@ -47,4 +58,4 @@ Two core rooms (`sdk/types/coreRoom.ts`), with the Portal's rules for who may wr
 
 A rule from a newer Mini that says something this one does not know is shown, can be switched off, and does not run here: a rule with a part left out would do something else than the team said.
 
-Code: `sdk/types/teamRules.ts` (what a rule may say, whether it fits, what is kept), `ui/shell/src/state/teamRulesOpen.ts` (in every window, small), `teamRulesRun.ts` (runs them), `teamRulesStore.ts` (reads and keeps them), `ruleDraft.ts` and `frame/RulesDialog.tsx` (the dialog). Tests: `teamRules.test.ts`, `teamRulesRun.test.ts`, `Rules.ui.test.ts`, and `teamRules.e2e.test.ts` with four people on a real Portal.
+Code: `sdk/types/teamRules.ts` (what a rule may say, whether it fits, what is kept), `ui/shell/src/state/teamRulesOpen.ts` (in every window, small: hears the Portal's task events, and `itemMoment` of `sharedItems.ts` for the rest), `teamRulesRun.ts` (runs them), `teamRulesMake.ts` (notes and events), `teamRulesStore.ts` (reads and keeps them), `ruleDraft.ts` and `frame/RulesDialog.tsx` (the dialog). Tests: `teamRules.test.ts`, `teamRulesRun.test.ts`, `Rules.ui.test.ts`, and `teamRules.e2e.test.ts` with four people on a real Portal.

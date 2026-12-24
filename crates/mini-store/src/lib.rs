@@ -735,6 +735,7 @@ pub struct Store {
     workspace_revision: AtomicU64,
     account_revision: AtomicU64,
     kv_core_revision: AtomicU64,
+    kv_org_policy_revision: AtomicU64,
     kv_data_version_revision: AtomicU64,
     kv_app_settings_revision: AtomicU64,
     kv_leash_flagged_revision: AtomicU64,
@@ -743,6 +744,9 @@ pub struct Store {
     /// `history` has its optional `workspace` column (sealed.rs `history_place_column`).
     history_places: AtomicBool,
     kv_cache: kv_cache::KvCache,
+    /// Non-zero `(protection.write_epoch() + 1)` when `count_unsealed()` observed 0 unsealed rows across all 6 columns
+    /// while all four protection domains were actively sealing. Cleared on any external commit or lifecycle transition.
+    pub(crate) all_sealed_clean_epoch: AtomicU64,
 }
 
 impl Store {
@@ -803,6 +807,7 @@ impl Store {
             workspace_revision: AtomicU64::new(0),
             account_revision: AtomicU64::new(0),
             kv_core_revision: AtomicU64::new(0),
+            kv_org_policy_revision: AtomicU64::new(0),
             kv_data_version_revision: AtomicU64::new(0),
             kv_app_settings_revision: AtomicU64::new(0),
             kv_leash_flagged_revision: AtomicU64::new(0),
@@ -810,6 +815,7 @@ impl Store {
             leash_revision: AtomicU64::new(0),
             history_places: AtomicBool::new(false),
             kv_cache: kv_cache::KvCache::default(),
+            all_sealed_clean_epoch: AtomicU64::new(0),
         }
     }
 
@@ -886,34 +892,50 @@ impl Store {
         }
         false
     }
+    /// Verify `PRAGMA data_version` on the already-held writer connection and publish the current WAL `-shm`
+    /// header into [`wal_shm::WalShmProbe`] if unchanged across the `PRAGMA` check. Called both by
+    /// [`Store::kv_cache_fresh`] on misses and right after local commits (after `kv_cache` invalidations) so
+    /// local writes never self-invalidate the lock-free SHM fast path while still catching every external commit.
+    #[inline]
+    fn verify_and_stamp_shm(&self, conn: &Connection) -> bool {
+        let shm_before = self.wal_shm.as_ref().and_then(|p| p.read_hdr());
+        let Ok(version) = conn
+            .prepare_cached("PRAGMA data_version")
+            .and_then(|mut st| st.query_row([], |r| r.get::<_, i64>(0)))
+        else {
+            return false;
+        };
+        if self.kv_cache.observe_external(version) {
+            self.all_sealed_clean_epoch.store(0, Ordering::Release);
+        }
+        if let (Some(probe), Some(before)) = (&self.wal_shm, shm_before) {
+            if probe.read_hdr() == Some(before) {
+                probe.store_verified(&before);
+            }
+        }
+        true
+    }
+    #[inline]
+    pub(crate) fn refresh_shm_after_write(&self, conn: &Connection) {
+        if self.path.is_some() && !self.kv_cache_fresh_nonblocking() {
+            let _ = self.verify_and_stamp_shm(conn);
+        }
+    }
     /// Whether the kv cache may answer (and be filled by) the read that is about to run: true once it has been
     /// checked against commits by other connections. Uses the lock-free WAL `-shm` header probe when unchanged
     /// (~15 ns, even while a writer holds `self.conn` mid-transaction), falling back to `PRAGMA data_version`
     /// whenever the `-shm` header moves.
     #[inline]
-    fn kv_cache_fresh(&self) -> bool {
-        // An in-memory store has one connection, so nobody else can write to it.
-        if self.path.is_none() {
+    pub(crate) fn kv_cache_fresh(&self) -> bool {
+        if self.kv_cache_fresh_nonblocking() {
             return true;
         }
-        let shm_before = self.wal_shm.as_ref().and_then(|p| p.read_hdr());
-        if let (Some(probe), Some(hdr)) = (&self.wal_shm, &shm_before) {
-            if probe.matches_verified(hdr) {
-                return true;
-            }
-        }
-        match self.try_external_data_version() {
-            Some(version) => {
-                self.kv_cache.observe_external(version);
-                if let (Some(probe), Some(before)) = (&self.wal_shm, shm_before) {
-                    if probe.read_hdr() == Some(before) {
-                        probe.store_verified(&before);
-                    }
-                }
-                true
-            }
-            None => false,
-        }
+        let conn = match self.conn.try_lock() {
+            Ok(c) => c,
+            Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return false,
+        };
+        self.verify_and_stamp_shm(&conn)
     }
     pub fn workspace_revision(&self) -> u64 {
         self.workspace_revision.load(Ordering::SeqCst)
@@ -924,6 +946,13 @@ impl Store {
     pub fn kv_core_revision(&self) -> u64 {
         self.kv_core_revision.load(Ordering::SeqCst)
     }
+    /// Targeted revision bumped only by `core:org-cache` and `core:portal_gateway` mutations so unrelated
+    /// `core:*` writes (app settings, sidebar, suggestions, usage) never invalidate org policy / gateway caches.
+    #[inline]
+    pub fn kv_org_policy_revision(&self) -> u64 {
+        self.kv_org_policy_revision.load(Ordering::Acquire)
+    }
+    #[inline]
     pub fn kv_data_version_revision(&self) -> u64 {
         self.kv_data_version_revision.load(Ordering::SeqCst)
     }
@@ -951,6 +980,8 @@ impl Store {
             self.kv_leash_flagged_revision.fetch_add(1, Ordering::SeqCst);
         } else if namespace == "core:mcp" {
             self.kv_mcp_revision.fetch_add(1, Ordering::SeqCst);
+        } else if namespace == "core:org-cache" || namespace == "core:portal_gateway" {
+            self.kv_org_policy_revision.fetch_add(1, Ordering::SeqCst);
         }
         if namespace.starts_with("core:") && (!skip_portalevents || namespace != "core:portalevents") {
             self.kv_core_revision.fetch_add(1, Ordering::SeqCst);
@@ -976,6 +1007,9 @@ impl Store {
         }
         if overlaps("core:mcp") {
             self.kv_mcp_revision.fetch_add(1, Ordering::SeqCst);
+        }
+        if overlaps("core:org-cache") || overlaps("core:portal_gateway") {
+            self.kv_org_policy_revision.fetch_add(1, Ordering::SeqCst);
         }
         if overlaps("core:") {
             self.kv_core_revision.fetch_add(1, Ordering::SeqCst);
@@ -1066,6 +1100,7 @@ impl Store {
                 .prepare_cached("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
                 .map_err(db_err)?;
             st.execute(params![key, val]).map_err(db_err)?;
+            self.refresh_shm_after_write(&conn);
         }
         self.settings_revision.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -1078,6 +1113,7 @@ impl Store {
                 .prepare_cached("DELETE FROM settings WHERE key = ?1")
                 .map_err(db_err)?;
             st.execute([key]).map_err(db_err)?;
+            self.refresh_shm_after_write(&conn);
         }
         self.settings_revision.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -1116,6 +1152,7 @@ impl Store {
                 }
             }
             tx.commit().map_err(db_err)?;
+            self.refresh_shm_after_write(&conn);
         }
         self.settings_revision.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -1394,6 +1431,7 @@ impl Store {
                 .prepare_cached("INSERT INTO active_context (id, json) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET json = excluded.json")
                 .map_err(db_err)?;
             st.execute([json]).map_err(db_err)?;
+            self.refresh_shm_after_write(&conn);
         }
         self.active_revision.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -2800,6 +2838,7 @@ impl Store {
             body
         ])
         .map_err(db_err)?;
+        self.refresh_shm_after_write(&conn);
         Ok(())
     }
 
@@ -3259,6 +3298,7 @@ impl Store {
             // Invalidate before releasing `conn` so no reader can observe the committed `-shm`
             // header and advance `verified_hdr` while the old value is still cached.
             self.kv_cache.invalidate_key(namespace, key);
+            self.refresh_shm_after_write(&conn);
         }
         self.docs_touch(namespace, key, false);
         self.note_kv_mutation(namespace, true);
@@ -3296,6 +3336,7 @@ impl Store {
             self.kv_commit(tx, epoch)?;
             self.kv_cache
                 .invalidate_keys(namespace, entries.iter().map(|(k, _)| k.as_str()));
+            self.refresh_shm_after_write(&conn);
         }
         for (k, _) in entries {
             self.docs_touch(namespace, k, false);
@@ -3327,6 +3368,7 @@ impl Store {
             if count > 0 {
                 self.kv_cache
                     .invalidate_keys(namespace, keys.iter().map(String::as_str));
+                self.refresh_shm_after_write(&conn);
             }
             count
         };
@@ -3426,6 +3468,7 @@ impl Store {
             .map_err(db_err)?;
             self.kv_commit(tx, epoch)?;
             self.kv_cache.invalidate_key(namespace, key);
+            self.refresh_shm_after_write(&conn);
             break;
         }
         self.docs_touch(namespace, key, value_json.is_none());
@@ -3580,6 +3623,7 @@ impl Store {
                         .map(|(k, _)| k.as_str())
                         .chain(delete_keys.iter().map(String::as_str)),
                 );
+                self.refresh_shm_after_write(&conn);
             }
             break;
         }
@@ -3605,6 +3649,7 @@ impl Store {
             let n = st.execute([namespace, key]).map_err(db_err)?;
             if n > 0 {
                 self.kv_cache.invalidate_key(namespace, key);
+                self.refresh_shm_after_write(&conn);
             }
             n
         };
@@ -3688,6 +3733,7 @@ impl Store {
             .map_err(db_err)?;
             if n > 0 {
                 self.kv_cache.invalidate_namespace_prefix(namespace_prefix);
+                self.refresh_shm_after_write(&conn);
             }
             n
         };
@@ -3797,7 +3843,9 @@ impl Store {
                 }
             }
             self.kv_commit(tx, guarded.then_some(epoch))?;
+            self.all_sealed_clean_epoch.store(0, Ordering::Release);
             self.kv_cache.invalidate_namespace_prefix(namespace_prefix);
+            self.refresh_shm_after_write(&conn);
         }
         self.docs_clear_prefix(namespace_prefix);
         self.note_kv_prefix_mutation(namespace_prefix);
@@ -3822,7 +3870,10 @@ impl Store {
     }
 
     pub fn layout_set(&self, workspace: &str, layout: &Value) -> MiniResult<()> {
-        Self::layout_set_on(&self.conn(), workspace, layout)
+        let conn = self.conn();
+        Self::layout_set_on(&conn, workspace, layout)?;
+        self.refresh_shm_after_write(&conn);
+        Ok(())
     }
 
     fn layout_set_on(conn: &Connection, workspace: &str, layout: &Value) -> MiniResult<()> {
@@ -3866,13 +3917,15 @@ impl Store {
         }
         Self::layout_set_on(&tx, workspace, next)?;
         tx.commit().map_err(db_err)?;
+        self.refresh_shm_after_write(&conn);
         Ok(true)
     }
 
     pub fn layout_delete(&self, workspace: &str) -> MiniResult<()> {
-        self.conn()
-            .execute("DELETE FROM layouts WHERE workspace = ?1", [workspace])
+        let conn = self.conn();
+        conn.execute("DELETE FROM layouts WHERE workspace = ?1", [workspace])
             .map_err(db_err)?;
+        self.refresh_shm_after_write(&conn);
         Ok(())
     }
 
@@ -3901,6 +3954,7 @@ impl Store {
             t.expires_at
         ])
         .map_err(db_err)?;
+        self.refresh_shm_after_write(&conn);
         Ok(())
     }
 
@@ -5757,5 +5811,83 @@ mod tests {
                 black_box("/home/user/workspace/project_other/src/file.rs"),
             ));
         }));
+    }
+
+    #[test]
+    fn local_writes_keep_shm_fresh_and_count_unsealed_caches_clean_epoch() {
+        let (dir, s) = store();
+        let db_path = dir.path().join("mini.db");
+        // Prime SHM freshness with an initial read.
+        s.kv_set("core:app-settings", "app.a", &json!({"x": 1})).unwrap();
+        assert_eq!(s.kv_get("core:app-settings", "app.a").unwrap(), Some(json!({"x": 1})));
+        assert!(s.kv_cache_fresh_nonblocking(), "initial read should arm SHM freshness");
+
+        // Local writes must keep SHM freshness stamped (no self-invalidation on every setting/lab/workspace write).
+        let org_rev0 = s.kv_org_policy_revision();
+        s.setting_set("labs.tape", &json!(true)).unwrap();
+        assert!(s.kv_cache_fresh_nonblocking(), "setting_set must not self-invalidate SHM");
+        s.settings_apply_many(&[("labs.paper", Some(&json!(true))), ("labs.tape", None)]).unwrap();
+        assert!(s.kv_cache_fresh_nonblocking(), "settings_apply_many must not self-invalidate SHM");
+        s.kv_set("core:app-settings", "app.a", &json!({"x": 2})).unwrap();
+        assert!(s.kv_cache_fresh_nonblocking(), "kv_set must not self-invalidate SHM");
+        assert_eq!(s.kv_get("core:app-settings", "app.a").unwrap(), Some(json!({"x": 2})));
+        assert!(s.kv_compare_exchange("core:app-settings", "app.a", Some(&json!({"x": 2})), Some(&json!({"x": 3}))).unwrap());
+        assert!(s.kv_cache_fresh_nonblocking(), "kv_compare_exchange must not self-invalidate SHM");
+        assert_eq!(s.kv_get("core:app-settings", "app.a").unwrap(), Some(json!({"x": 3})));
+        assert!(s.kv_delete("core:app-settings", "app.a").unwrap());
+        assert!(s.kv_cache_fresh_nonblocking(), "kv_delete must not self-invalidate SHM");
+        assert_eq!(s.kv_get("core:app-settings", "app.a").unwrap(), None);
+        s.kv_set("core:suggestions", "local:default", &json!([])).unwrap();
+        assert_eq!(s.kv_org_policy_revision(), org_rev0, "unrelated core:* writes must not bump kv_org_policy_revision");
+
+        // Org-policy / gateway namespaces MUST bump kv_org_policy_revision.
+        s.kv_set("core:org-cache", "acct", &json!({"ok": true})).unwrap();
+        assert!(s.kv_org_policy_revision() > org_rev0);
+        let org_rev1 = s.kv_org_policy_revision();
+        s.kv_set("core:portal_gateway", "acct", &json!({"url": "https://x"})).unwrap();
+        assert!(s.kv_org_policy_revision() > org_rev1);
+
+        // An external SQLite connection commit MUST still break SHM freshness and refresh kv_cache.
+        s.kv_set("core:app-settings", "ext", &json!("before")).unwrap();
+        assert_eq!(s.kv_get("core:app-settings", "ext").unwrap(), Some(json!("before")));
+        assert!(s.kv_cache_fresh_nonblocking());
+        let ext = Connection::open(&db_path).unwrap();
+        ext.execute(
+            "INSERT INTO kv (namespace, key, value, updated_at) VALUES (?1, ?2, ?3, 1) ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value",
+            params!["core:app-settings", "ext", "\"after\""],
+        ).unwrap();
+        assert!(!s.kv_cache_fresh_nonblocking(), "external commit must break SHM freshness");
+        assert_eq!(s.kv_get("core:app-settings", "ext").unwrap(), Some(json!("after")));
+
+        // count_unsealed clean-epoch fast path when all 4 sealed stores are ready (fresh store with zero legacy plaintext).
+        let (dir2, s2) = store();
+        let key_dir = dir2.path().join("keys");
+        let os = mini_seal::osstore::KeyFileStore::new(dir2.path().join("kf"));
+        let created = mini_seal::keyring::Keyring::create(
+            &key_dir,
+            &mini_seal::keyring::CreateOptions::new(&protect::STORES),
+            &os,
+        )
+        .unwrap();
+        s2.protection().install(&created.unlocked).unwrap();
+        assert!(s2.protection().all_stores_ready());
+        // Local sealed writes keep count_unsealed == 0 and SHM freshness armed.
+        s2.kv_set("app:dev.test:local", "sealed_k", &json!({"ok": true})).unwrap();
+        let counts = s2.count_unsealed().unwrap();
+        assert_eq!(counts.iter().map(|(_, n)| *n).sum::<i64>(), 0);
+        assert_ne!(s2.all_sealed_clean_epoch.load(Ordering::Acquire), 0);
+        // Immediate repeat call stays on clean-epoch fast path without clearing epoch.
+        let counts_cached = s2.count_unsealed().unwrap();
+        assert_eq!(counts_cached.iter().map(|(_, n)| *n).sum::<i64>(), 0);
+        assert_ne!(s2.all_sealed_clean_epoch.load(Ordering::Acquire), 0);
+        // External unsealed row inserted directly into SQLite breaks SHM freshness and clears clean epoch.
+        let ext2 = Connection::open(dir2.path().join("mini.db")).unwrap();
+        ext2.execute(
+            "INSERT INTO kv (namespace, key, value, updated_at) VALUES ('app:dev.test:local', 'plain', '{\"a\":1}', 1)",
+            [],
+        ).unwrap();
+        let counts2 = s2.count_unsealed().unwrap();
+        assert_eq!(counts2.iter().map(|(_, n)| *n).sum::<i64>(), 1);
+        assert_eq!(s2.all_sealed_clean_epoch.load(Ordering::Acquire), 0);
     }
 }

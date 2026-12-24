@@ -34,13 +34,13 @@ function Plain({ text }: { text: string }) {
   return <>{draw ? itemLinkParts(text).map((p, i) => ("link" in p ? <span key={i}>{draw(p.link)}</span> : p.text)) : text}</>;
 }
 
-/** Words with the people named in them: a person here is a button to a direct message with them, a bot is only a name. */
-export function Words({ text, names, me, onDm, mention = "brief-mention" }: { mention?: string; text: string; names: Names; me: Address; onDm: (a: Address) => void }): ComponentChildren {
+/** Words with the people named in them: a person here is a button to a direct message with them where one can be written (`onDm`), a bot is only a name. */
+export function Words({ text, names, me, onDm, mention = "brief-mention" }: { mention?: string; text: string; names: Names; me: Address; onDm?: (a: Address) => void }): ComponentChildren {
   return segments(text).map((s, i) => {
     if (!("mention" in s)) return <Plain key={i} text={s.text} />;
     const name = addressLabel(s.mention, names).name;
     if (s.mention === me) return <span key={i} class={mention} data-me="">@{name}</span>;
-    const person = addressParts(s.mention)?.kind === "user";
+    const person = onDm && addressParts(s.mention)?.kind === "user";
     return person
       ? <button key={i} type="button" class={mention} onClick={() => onDm(s.mention)} aria-label={`@${name}: message ${name}`}>@{name}</button>
       : <span key={i} class={mention}>@{name}</span>;

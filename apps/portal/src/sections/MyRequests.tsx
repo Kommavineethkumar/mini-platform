@@ -9,6 +9,8 @@ import { toPortalError } from "../host";
 import { bare, fmtDate, plural } from "../util";
 import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, followUpNames, fromAccess, fromDevices, fromListings, myDevices, newestFirst, withdrawWorkspaceAccess, type MyRequest } from "../myRequests";
 import { canOpenSection } from "../perms";
+import { mayStart } from "../answerHere";
+import { meOf } from "./answerParts";
 import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
@@ -308,7 +310,7 @@ function RequestDetail({ r, account, org, accessReady, uncertain, setUncertain, 
 function FollowUp({ r }: { r: MyRequest }) {
   const s = useSession();
   const names = followUpNames(r);
-  if (!names.length || !canOpenSection("messages", s.role, s.isOperator)) return null;
+  if (!names.length || !canOpenSection("messages", s.role, s.isOperator) || !mayStart(meOf(s))) return null;
   return (
     <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
       {names.map((n) => <Button key={n} size="sm" icon="mail" onClick={() => s.go("messages", { to: n })}>Message {n}</Button>)}
