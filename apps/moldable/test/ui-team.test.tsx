@@ -345,7 +345,7 @@ describe("a notebook in a team", () => {
     const field = must(ui.q(`[data-part="${parts[1]}"] textarea`));
     await act(() => field.focus());
     type(field, "half a word");
-    await act(async () => { await kim.removePage(id); });
+    await act(async () => { await kim.removePage(id); await new Promise((r) => setTimeout(r, 1100)); });
     await settle();
     expect(said("main")).toContain("removed “Plan”");
     // No button has the keyboard, so the next key typed presses nothing.

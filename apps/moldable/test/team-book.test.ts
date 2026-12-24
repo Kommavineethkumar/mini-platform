@@ -219,6 +219,38 @@ describe("shared notebook pages", () => {
     expect(kim.takeRescued()).toEqual([]);
   });
 
+  it("keeps a page on the screen, and what is typed in it, when the room misses it for a moment", async () => {
+    const { sam, kim, id, a, b } = await pair();
+    sam.at(id, a);
+    sam.write(id, a, "one, half");
+    net.loadEarly("sam");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sam.page(id)?.snippets.map((s) => s.source)).toEqual(["one, half", "two\nthree\nfour"]);
+    sam.write(id, b, "typed meanwhile");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(words(sam, id)).toEqual(["one, half", "typed meanwhile"]);
+    // What teammates change meanwhile says nothing about the page.
+    kim.insert(id, "text", "by Kim", 2);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sam.gone.size).toBe(0);
+    net.catchUp("sam");
+    await saved();
+    for (const book of [sam, kim]) expect(words(book, id)).toEqual(["one, half", "typed meanwhile", "by Kim"]);
+    expect([sam.gone.size, sam.notes.size, sam.takeRescued().length]).toEqual([0, 0, 0]);
+  });
+
+  it("says a page is gone, without a name, when it stays missing and nobody was heard to remove it", async () => {
+    const { sam, id, a } = await pair();
+    sam.at(id);
+    net.loadEarly("sam");
+    await vi.advanceTimersByTimeAsync(500);
+    sam.write(id, a, "last words");
+    await saved();
+    expect(sam.page(id)).toBeUndefined();
+    expect(sam.gone.get(id)?.who).toBeUndefined();
+    expect(sam.gone.get(id)?.page.snippets.map((s) => s.source)).toEqual(["last words", "two\nthree\nfour"]);
+  });
+
   it("hands back words whose page went while nobody here looked at it", async () => {
     const { sam, kim, id, a } = await pair();
     net.offline("kim");

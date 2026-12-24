@@ -23,7 +23,7 @@ export function teamScope(role: CollabRole, name: string, workspace = "Design"):
 }
 
 interface Stored { value?: unknown; seq: number; by: string; at: number; tomb?: true }
-interface Member { user: string; session?: string; deliver(m: CollabDriverEvent): void; away: { heard: CollabDriverEvent[]; sent: WireOp[][] } | null }
+interface Member { user: string; /** Its next load is one from before anything was written. */ early?: boolean; session?: string; deliver(m: CollabDriverEvent): void; away: { heard: CollabDriverEvent[]; sent: WireOp[][] } | null }
 type Sent = Awaited<ReturnType<CollabDriver["send"]>>;
 
 export function portal() {
@@ -64,6 +64,12 @@ export function portal() {
     plant(id: string, value: unknown) { take({ user: "usr_mallory", session: "x", deliver() {}, away: null }, [{ op: "set", id, value } as WireOp]); },
     refuse(on: boolean) { refusing = on; },
     status(status: "live" | "offline" | "access-removed") { for (const m of members) m.deliver({ k: "status", status }); },
+    /** What the portal answered before the last writes arrives after them; `catchUp` is the room putting that right. */
+    loadEarly(name: string) { for (const m of members) if (m.user === `usr_${name}`) { m.early = true; m.deliver({ k: "resync" } as CollabDriverEvent); } },
+    catchUp(name: string, only = "") {
+      const ops = [...entries].filter(([id, e]) => !e.tomb && id.startsWith(only)).map(([id, { value, seq, by, at }]) => ({ op: "set", id, value: copy(value), seq, by, at }));
+      for (const m of members) if (m.user === `usr_${name}`) m.deliver({ k: "ops", head, session: "", ops, origin: "remote" } as CollabDriverEvent);
+    },
     offline(name: string) { for (const m of members) if (m.user === `usr_${name}`) { m.away = { heard: [], sent: [] }; m.deliver({ k: "status", status: "offline" }); } },
     online(name: string) {
       for (const m of members) if (m.user === `usr_${name}` && m.away) {
@@ -81,6 +87,7 @@ export function portal() {
       return {
         async load() {
           if (refusing) throw new MiniApiError("network_error", "No answer.", 0);
+          if (me.early) { me.early = false; return { doc: { v: 1, room: ctx.room, head: 0, entries: {}, arrangement: {} } as never, head }; }
           return { doc: { v: 1, room: ctx.room, head, entries: copy(Object.fromEntries(entries)), arrangement: copy(Object.fromEntries(arrangement)) } as never, head };
         },
         async send(ops) {

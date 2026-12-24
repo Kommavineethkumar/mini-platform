@@ -8,12 +8,14 @@ import { mergeText, type CollabOp, type CollabRoom, type MiniCollab } from "@min
 import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
 import type { Page, SnippetKind } from "./core/notebook";
 import {
-  ENTRY_MOST, PARTS_MOST, TITLE_MOST, cleanLine, cleanText, entriesOf, entryBytes, entryProblem, newPartId, newTeamId, pageKey, pagesOf, partKey, readKey,
+  ENTRY_MOST, PARTS_MOST, TITLE_MOST, byTitle, cleanLine, cleanText, entriesOf, entryBytes, entryProblem, newPartId, newTeamId, pageKey, pagesOf, partKey, readKey,
   type PartEntry, type TeamEntry, type TeamPage,
 } from "./core/teamPages";
 
 export const PAGES_ROOM = "notebook-pages";
 const SAVE_DELAY = 400;
+/** How long a page that went without word of who removed it stays as it was. */
+const GONE_DELAY = 1000;
 
 type Room = CollabRoom<TeamEntry, string[]>;
 /** `base`: the entry these words were typed on. `busy`: a write of them is on its way. */
@@ -55,6 +57,9 @@ export class TeamBook {
   /** The last words kept apart, by the snippet they were typed in: one clash can be reported twice. */
   private keptWords = new Map<string, string>();
   private removing = new Set<string>();
+  /** Pages missing just now, by id. A room that loads again can miss a page for a moment and then bring it back (it was shared while
+   * the room was being read), so it stays on the screen, and its words wait, until it is sure to be gone. */
+  private missing = new Map<string, { sure: boolean; timer: ReturnType<typeof setTimeout> }>();
   /** Names of people seen here, for a change that arrives after they left. */
   private names = new Map<string, string>();
   private where: string | null = null;
@@ -64,7 +69,7 @@ export class TeamBook {
 
   constructor(private room: Room) {
     this.offs = [
-      room.subscribe("change", (e) => this.took(e.entries, e.removed, e.by)),
+      room.subscribe("change", (e) => this.took(e.entries, e.removed, e.by, e.origin === "local")),
       room.subscribe("arrange", () => this.read()),
       room.subscribe("conflict", (e) => this.clash(e.id, e.mine, e.theirs)),
       room.subscribe("unsent", () => this.takeUnsent()),
@@ -187,6 +192,7 @@ export class TeamBook {
     for (const [key, d] of this.drafts) this.rescue(key, d.text, d.base);
     this.drafts.clear();
     for (const off of this.offs) off();
+    for (const m of this.missing.values()) clearTimeout(m.timer);
     this.listeners.clear();
     this.movers.clear();
     this.room.close();
@@ -212,7 +218,7 @@ export class TeamBook {
   private failed(page: string, e: unknown): void { this.notes.set(page, said(e)); this.tell(); }
 
   private type(key: string, typed: string, from?: string): void {
-    const now = this.room.get(key), d = this.drafts.get(key), shows = d?.text ?? (now && wordsOf(now.value));
+    const now = this.room.get(key), d = this.drafts.get(key), base = now?.value ?? this.shown(key), shows = d?.text ?? (now && wordsOf(now.value));
     let text = typed;
     if (from !== undefined && shows !== undefined && from !== shows) {
       if (typed === from) return;
@@ -224,10 +230,18 @@ export class TeamBook {
       text = joined;
     }
     if (d) { d.text = text; d.problem = undefined; }
-    else if (now) this.drafts.set(key, { text, base: now.value, busy: false });
+    else if (base) this.drafts.set(key, { text, base, busy: false });
     else return;
     this.later(key);
     this.read();
+  }
+
+  /** The entry as the screen has it, while its page is missing. */
+  private shown(key: string): TeamEntry | undefined {
+    const at = readKey(key), p = at && this.missing.has(at.page) ? this.page(at.page) : undefined;
+    if (!at?.part) return p && { v: 1, title: p.title, by: p.by };
+    const s = p?.snippets.find((x) => x.id === at.part);
+    return s && { v: 1, kind: s.kind, source: s.source, made: 0 };
   }
 
   private later(key: string): void {
@@ -249,6 +263,7 @@ export class TeamBook {
     const d = this.drafts.get(key);
     if (!d) return;
     clearTimeout(d.timer);
+    if (this.missing.has(readKey(key)?.page ?? "")) { this.later(key); return; }
     if (d.sending) {
       await d.sending;
       if (this.drafts.get(key) === d && !d.problem) await this.send(key);
@@ -291,7 +306,7 @@ export class TeamBook {
   }
 
   // ---- what comes in
-  private took(entries: CollabEntry<TeamEntry>[], removed: string[], by?: CollabPeer): void {
+  private took(entries: CollabEntry<TeamEntry>[], removed: string[], by: CollabPeer | undefined, own: boolean): void {
     for (const { id } of entries) { const d = this.drafts.get(id); if (d) this.catchUp(id, d); }
     for (const key of removed) {
       const d = this.drafts.get(key), at = readKey(key);
@@ -299,7 +314,7 @@ export class TeamBook {
       this.drop(key);
       this.keepApart(key, d.text, d.base, deletedNote(this.nameOf(by?.id)));
     }
-    this.read(by);
+    this.read(by, own || by ? removed : []);
   }
 
   private clash(key: string, mine: TeamEntry | undefined, theirs: CollabEntry<TeamEntry>): void {
@@ -363,10 +378,13 @@ export class TeamBook {
     return this.names.get(id ?? "") ?? "Someone";
   }
 
-  private read(by?: CollabPeer): void {
+  /** `removed`: entries that someone is known to have removed. */
+  private read(by?: CollabPeer, removed: string[] = []): void {
     const was = this.pages;
     for (const p of this.others) this.names.set(p.id, p.name);
-    this.pages = pagesOf(this.room.entries(), this.room.arrangement()).map((p) => this.withDrafts(p));
+    const there = pagesOf(this.room.entries(), this.room.arrangement());
+    for (const { id } of there) { this.gone.delete(id); clearTimeout(this.missing.get(id)?.timer); this.missing.delete(id); }
+    this.pages = [...there, ...this.held(was, there, removed)].sort(byTitle).map((p) => this.withDrafts(p));
     // Not when access was taken away: those pages are no longer this person's to keep.
     if (this.room.status !== "access-removed" && this.room.status !== "closed") {
       for (const page of was) {
@@ -376,6 +394,21 @@ export class TeamBook {
       }
     } else for (const key of [...this.drafts.keys()]) this.drop(key);
     this.tell();
+  }
+
+  /** The pages missing from `there` that may still come back. */
+  private held(was: TeamPage[], there: TeamPage[], removed: string[]): TeamPage[] {
+    if (this.room.status === "access-removed" || this.room.status === "closed") return [];
+    return was.filter(({ id }) => {
+      if (there.some((p) => p.id === id)) return false;
+      const m = this.missing.get(id);
+      if (removed.includes(pageKey(id)) || m?.sure || this.removing.has(id)) { clearTimeout(m?.timer); this.missing.delete(id); return false; }
+      if (!m) {
+        const wait = { sure: false, timer: setTimeout(() => { wait.sure = true; this.read(); }, GONE_DELAY) };
+        this.missing.set(id, wait);
+      }
+      return true;
+    });
   }
 
   private withDrafts(p: TeamPage): TeamPage {

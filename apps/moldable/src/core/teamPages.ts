@@ -58,6 +58,8 @@ export function inOrder(parts: (Snippet & { made: number })[], arranged: unknown
     .map(({ id, kind, source }) => ({ id, kind, source }));
 }
 
+export const byTitle = (a: TeamPage, b: TeamPage): number => a.title.localeCompare(b.title) || (a.id < b.id ? -1 : 1);
+
 /** The pages in a room's entries. A snippet whose page is gone is left out. */
 export function pagesOf(entries: readonly { id: string; value: TeamEntry; at: number }[], arrangement: Record<string, unknown>): TeamPage[] {
   const pages = new Map<string, TeamPage & { parts: (Snippet & { made: number })[] }>();
@@ -76,7 +78,7 @@ export function pagesOf(entries: readonly { id: string; value: TeamEntry; at: nu
   }
   return [...pages.values()]
     .map(({ parts: own, ...p }) => ({ ...p, snippets: inOrder(own, arrangement[p.id]) }))
-    .sort((a, b) => a.title.localeCompare(b.title) || (a.id < b.id ? -1 : 1));
+    .sort(byTitle);
 }
 
 /** What a copy of `page` puts in the room: new ids, the words and scripts, nothing else. */
