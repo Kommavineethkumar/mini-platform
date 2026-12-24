@@ -140,6 +140,34 @@ describe("Connectors on the canvas", () => {
     expect(lines(await stored())).toEqual([]);
   });
 
+  it("types a line's label where it was double-clicked, keeps it there, and starts in the middle again once it was emptied", async () => {
+    const shared = await room();
+    const line: Connector = { kind: "connector", parent: { id: "root", pos: "Z" }, from: { x: 0, y: 200 }, to: { x: 400, y: 200 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent" };
+    await shared.batch([{ op: "set", id: "me1:9", value: line }]);
+    shared.close();
+    const kept = async () => { const r = await room(), c = r.entries().find((e) => e.id === "me1:9")?.value as Connector; r.close(); return c; };
+    await mount();
+    const field = () => el.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+    const type = async (words: string) => {
+      const f = field();
+      if (!f) throw new Error("nothing to type in");
+      await act(async () => { f.value = words; f.dispatchEvent(new InputEvent("input", { bubbles: true })); });
+      await act(async () => { f.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    };
+    const twice = (x: number) => act(async () => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: x + 40, clientY: 240, bubbles: true })); });
+    await twice(100);
+    await vi.waitFor(() => expect(field()).not.toBeNull());
+    const at = Number.parseFloat(field()?.style.left ?? "") + Number.parseFloat(field()?.style.width ?? "") / 2;
+    expect(at).toBeCloseTo(140, 0);
+    await type("yes");
+    await vi.waitFor(async () => expect(await kept()).toMatchObject({ text: "yes", labelAt: 0.25 }));
+    // Pressed anywhere, the label it has is the one that opens, and it stays put.
+    await twice(100);
+    await vi.waitFor(() => expect(field()?.value).toBe("yes"));
+    await type("");
+    await vi.waitFor(async () => expect(await kept()).not.toHaveProperty("labelAt"));
+  });
+
   it("saves a reattached connector at its actual release and leaves a click or cancel alone", async () => {
     await mount();
     await key("l");

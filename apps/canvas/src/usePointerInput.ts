@@ -5,8 +5,9 @@ import { measure, measureWords } from "./measure";
 import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
 import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
 import { frameNameAt, frameNameOf } from "./frameLabel";
-import { groupCornerAt, groupNow, type GroupStart } from "./groupResize";
+import { groupHandleAt, groupNow, type GroupStart } from "./groupResize";
 import { isLocked } from "./layerFlags";
+import { aimLabel, labelAim, labelSpot } from "./connector";
 import { aimPort } from "./ports";
 import { setFinger, setHover, setShapeUnder } from "./handleHover";
 import type { useMindMap } from "./mindmap";
@@ -31,6 +32,7 @@ import { turnOf } from "./transform";
 import { aimCaret, fontOf, grownFor, heightFor, measureFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
 import { ZOOM_MAX, ZOOM_MIN, type ViewportApi } from "./useViewport";
+import { restAtActual } from "./wheelZoom";
 
 /** A teammate sees my cursor move at most this often. */
 export const CURSOR_THROTTLE_MS = 60;
@@ -121,7 +123,7 @@ export interface PointerHost {
   keepConflictingText?(text: string, reason: "changed" | "removed"): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
-  commitText?(id: ShapeId, patch: { text: string; h?: number }, extend: boolean): void;
+  commitText?(id: ShapeId, patch: { text: string; h?: number; labelAt?: number | undefined }, extend: boolean): void;
   create(kind: BoxKind, rect: Rect): void;
   moveBy(ids: ShapeId[], dx: number, dy: number, final: boolean): void;
   /** A drag with Alt held is over: put a copy this far from the shapes (leaveCopy.ts), none for no distance. */
@@ -170,8 +172,8 @@ export interface PointerApi {
   keepRemovedText(id: ShapeId, text: string): void;
   /** Where a mouse event is on the canvas, in screen pixels from its top-left corner. */
   local(e: MouseEvent): Pt;
-  /** The board point under a mouse event, and the shape a press there would take hold of. */
-  under(e: MouseEvent): { at: Pt; shape: ShapeId | null };
+  /** The board point under a mouse event, the shape a press there would take hold of, and the locked one on top of it, which a press goes through. */
+  under(e: MouseEvent): { at: Pt; shape: ShapeId | null; locked: ShapeId | null };
   /** My cursor in board coordinates, for teammates; `null` when it has left the canvas. */
   sendCursor(cursor: { x: number; y: number } | null): void;
   /** The presentation I am running, or `null` once it ends. */
@@ -447,6 +449,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       setDraft(value); setEditing(id);
     } else if (before.kind === "editingText" && r.mode.kind !== "editingText") {
       textStart.current = null;
+      aimLabel(before.id, undefined);
       setEditing(null);
     }
     for (const e of r.effects) {
@@ -497,13 +500,15 @@ export function usePointerInput(host: PointerHost): PointerApi {
         // A sticky or text box keeps the height it grew to while typed into (textFit.ts), and never gets shorter.
         const tall = () => isBox(s) ? grownFor(id, text) ?? heightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current))) : 0;
         // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
-        const saveText = (patch: { text: string; h?: number }, extend = false) => {
+        const saveText = (patch: { text: string; h?: number; labelAt?: number | undefined }, extend = false) => {
           if (commitText) commitText(id, patch, extend);
           else commit([{ op: "update", id, patch }], extend);
         };
         if (s.kind !== "text") {
           const h = s.kind === "sticky" ? tall() : 0;
-          if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : { text });
+          // A line's label stands where it was asked for; taken off the line, the next one starts in the middle again.
+          const label = !isConnector(s) ? {} : !text.trim() ? (s.labelAt === undefined ? {} : { labelAt: undefined }) : labelAim(id) === undefined ? {} : { labelAt: labelAim(id) };
+          if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : { text, ...label });
         }
         else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
         else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * TEXT_SIZE * 1.3) + 8, tall()) }, fresh.current === id);
@@ -590,11 +595,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const hit = hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom, true);
     return nameAt(at, hit) ?? hit;
   };
-  const under = (e: MouseEvent): { at: Pt; shape: ShapeId | null } => {
+  const under = (e: MouseEvent): { at: Pt; shape: ShapeId | null; locked: ShapeId | null } => {
     // The board may have moved on the page since it was last pressed.
     hostRef.current.canvasRect.current = null;
     const at = toWorld(local(e));
-    return { at, shape: shapeAt(at) };
+    const { store, vpRef } = hostRef.current, hit = hitTest(store.current, at.x, at.y, 3 / vpRef.current.zoom), named = nameAt(at, hit);
+    return { at, shape: shapeAt(at), locked: !named && hit && isLocked(store.current.doc.get(hit)) ? hit : null };
   };
   /** The resize handle of the one selected shape under a canvas point, and how far that shape is turned on the canvas. Handles sit on the shape's own corners and sides. */
   const handleUnder = (at: Pt, slop = GRAB_SLOP): { handle: Handle; rot: number } | null => {
@@ -602,10 +608,10 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const layout = store.current, sel = selRef.current;
     const id = sel.length === 1 ? sel[0] : undefined;
     if (!roomRef.current || roomRef.current.readOnly) return null;
-    // Several shapes: the corners of the dashed box round them all.
+    // Several shapes: the corners and sides of the dashed box round them all.
     if (sel.length > 1) {
-      const group = groupNow(layout, sel), z = vpRef.current.zoom, corner = group ? groupCornerAt(group.box, at, slop / z, z) : null;
-      return corner ? { handle: corner, rot: 0 } : null;
+      const group = groupNow(layout, sel), z = vpRef.current.zoom, handle = group ? groupHandleAt(group.box, at, slop / z, z) : null;
+      return handle ? { handle, rot: 0 } : null;
     }
     if (id === undefined) return null;
     const s = layout.doc.get(id), m = layout.transform(id);
@@ -652,7 +658,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const a = touches.current.get(p.ids[0]), b = touches.current.get(p.ids[1]);
     if (!a || !b) return true;
     const { mid, dist } = between(a, b), v = p.start;
-    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * dist / p.dist));
+    const zoom = restAtActual(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * dist / p.dist)), v.zoom);
     const wx = v.x + p.mid.x / v.zoom, wy = v.y + p.mid.y / v.zoom;
     hostRef.current.setViewport({ zoom, x: wx - mid.x / zoom, y: wy - mid.y / zoom });
     return true;
@@ -915,7 +921,14 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // Text is typed into anything but a frame: a text shape's words, a shape's or a connector's label. A kind this
     // build does not know has no text it can vouch for, so nothing opens on it.
     const s = hit ? layout.doc.get(hit) : undefined;
-    if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); return; }
+    if (hit && isKnown(s) && s.kind !== "frame") {
+      aimCaret(hit, at);
+      // A line with no label yet gets one where it was pressed; a cable between cards places its own words.
+      const line = isConnector(s) && !s.text && !s.cable ? layout.path(hit) : undefined;
+      aimLabel(hit, line && labelSpot(line.points, at));
+      dispatch({ type: "edit", id: hit });
+      return;
+    }
     // On empty ground, a frame's included: a text box with its first line where the press was, open for typing.
     const { toolRef, mode, annotating, laserRef, voteRef, create } = hostRef.current;
     if ((hit && s?.kind !== "frame") || toolRef.current !== "select" || mode.current.kind !== "idle" || annotating.current.picking || laserRef?.current || voteRef?.current) return;

@@ -327,10 +327,10 @@ describe("the draw loop around handles", () => {
     expect(frames.size).toBe(0);
   });
 
-  it("the box round several shapes has a handle on each corner, and shows its size while one is dragged", () => {
+  it("the box round several shapes has a handle on each corner and side, and shows its size while one is dragged", () => {
     host.selRef.current = [A, B];
     paint();
-    expect(sides().filter((w) => w === 8)).toHaveLength(4);
+    expect(sides().filter((w) => w === 8)).toHaveLength(8);
     const group = groupStart(host.store.current, [A, B]);
     if (!group) throw new Error("no box round them");
     const to = { ...group.box, w: 800, h: 200 };

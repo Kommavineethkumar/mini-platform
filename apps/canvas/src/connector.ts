@@ -15,7 +15,7 @@ export interface ConnectorPath {
   /** The line's corners in canvas coordinates, from the `from` end to the `to` end. */
   points: Pt[];
   from: Anchor; to: Anchor;
-  /** Halfway along the line: where the label sits. */
+  /** Where the label sits: halfway along the line, or where it was put (`labelAt`). */
   mid: Pt;
   /** The box around the line, with room for arrowheads and the label. */
   bounds: Rect;
@@ -132,16 +132,38 @@ export const routeBetween = (from: Anchor, to: Anchor, route: Route): Pt[] => (r
 /** A line's points as its segments, in order. */
 const segments = (points: Pt[]): [Pt, Pt][] => points.slice(1).flatMap((q, i) => { const p = points[i]; return p ? [[p, q] as [Pt, Pt]] : []; });
 
-/** The point halfway along a line, by length. */
-export function midpoint(points: Pt[]): Pt {
+/** The point `t` of the way along a line, by length: halfway when it is not said. */
+export function pointAlong(points: Pt[], t = 0.5): Pt {
   const segs = segments(points).map(([p, q]) => ({ p, q, l: Math.hypot(q.x - p.x, q.y - p.y) }));
-  let left = segs.reduce((n, s) => n + s.l, 0) / 2;
+  let left = segs.reduce((n, s) => n + s.l, 0) * t;
   for (const { p, q, l } of segs) {
     if (left <= l && l > 0) return { x: p.x + ((q.x - p.x) * left) / l, y: p.y + ((q.y - p.y) * left) / l };
     left -= l;
   }
-  return points[0] ?? { x: 0, y: 0 };
+  return points[t > 0.5 ? points.length - 1 : 0] ?? { x: 0, y: 0 };
 }
+
+/** A label put this near the middle of its line, in canvas units, goes to the middle, and none comes nearer an end. */
+export const LABEL_MIDDLE = 14, LABEL_END = 24;
+
+/** Where a label put at canvas point `p` stands on its line (`Connector.labelAt`); undefined for the middle, which is not stored. */
+export function labelSpot(points: Pt[], p: Pt): number | undefined {
+  const segs = segments(points).map(([a, b]) => ({ a, b, l: Math.hypot(b.x - a.x, b.y - a.y) })), whole = segs.reduce((n, s) => n + s.l, 0);
+  let gone = 0, best = Infinity, at = whole / 2;
+  for (const { a, b, l } of segs) {
+    const k = l ? Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (l * l))) : 0;
+    const off = Math.hypot(p.x - a.x - (b.x - a.x) * k, p.y - a.y - (b.y - a.y) * k);
+    if (off < best) { best = off; at = gone + k * l; }
+    gone += l;
+  }
+  if (whole <= 2 * LABEL_END || Math.abs(at - whole / 2) <= LABEL_MIDDLE) return undefined;
+  return Math.round((Math.min(whole - LABEL_END, Math.max(LABEL_END, at)) / whole) * 1000) / 1000;
+}
+
+let aimed: { id: ShapeId; at: number } | null = null;
+/** The label about to be typed on line `id` goes there (`labelSpot`), until its typing ends. */
+export const aimLabel = (id: ShapeId, at: number | undefined): void => { aimed = at === undefined ? null : { id, at }; };
+export const labelAim = (id: ShapeId): number | undefined => (aimed?.id === id ? aimed.at : undefined);
 
 /** How far a point is from a line of segments. */
 export function distanceTo(points: Pt[], p: Pt): number {
@@ -174,7 +196,7 @@ export function connectorPath(c: Connector, boxAt: BoxAt, space: Mat = IDENTITY)
   if (points.length < 2 || points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return null;
   const xs = points.map((p) => p.x), ys = points.map((p) => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
   // Index the full label. Its visible tail can be on screen even when every segment of the connector is offscreen.
-  const mid = midpoint(points), label = c.text ? c.text.length * (TEXT_SIZE / 2) : 0, pad = ARROW;
+  const mid = pointAlong(points, c.labelAt), label = c.text ? c.text.length * (TEXT_SIZE / 2) : 0, pad = ARROW;
   const lx0 = Math.min(x0, mid.x - label), lx1 = Math.max(Math.max(...xs), mid.x + label);
   return { points, ...ends, mid, bounds: { x: lx0 - pad, y: y0 - pad, w: lx1 - lx0 + pad * 2, h: Math.max(...ys) - y0 + pad * 2 } };
 }
