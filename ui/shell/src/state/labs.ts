@@ -292,6 +292,7 @@ export type LabId =
   | "togetherbuilder"
   | "appsends"
   | "appopens"
+  | "appsources"
   | "molt"
   | "trailcanvas"
   | "trailcreative"
@@ -4049,6 +4050,15 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, ask for an app that shows your notes, tasks, events or files. Press one, and it opens in Notes, Board, Schedule or Files, beside the app. Nothing opens until you press it. An app that can do this keeps it when you turn this off.",
     where: "Builder: ask for it, like \"press a note to open it\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsOpens" },
+  },
+  // Choose what an app reads (docs/design/builder-app-sources.md): an installed app made in Builder that reads other apps gets the
+  // panel "From your other apps". Off: no new app gets it, and one that has a choice keeps both (apps/builder/src/core/app/sources.ts).
+  {
+    id: "appsources",
+    name: "Choose what an app reads",
+    sentence: "An app you made in Builder that reads your other apps gets a panel at its foot, \"From your other apps\". There you choose what it gets: only pinned notes, one folder, one column of the board, or nothing at all. Its timed jobs keep to the same choice. Your choices stay when you turn this off.",
+    where: "Builder: publish an app that reads your notes, tasks, files or events, then look at the foot of the app",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsSources" },
   },
   // Every size at once (docs/design/builder-sizes.md): Builder's Device size switch gains All, which shows the app at phone,
   // tablet and wide side by side, says under each whether it fits, and offers a fix. Off: no All (apps/builder/src/core/sizes.ts).
