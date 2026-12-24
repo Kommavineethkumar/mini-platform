@@ -1,8 +1,10 @@
 /* Portal layout helpers. Tokens only (developer/ui-guidelines.md): no raw colours or fonts. `main` is an inline-size
    container, so these respond to the pane's width, not the window's. */
 
+/* One edge for every page: Approvals and Messages draw their own lists but start where the other pages do. */
+.portal-page, .adm-queue, .msg-root { --pt-page-y: 22px; --pt-page-x: 26px; }
 .portal-page {
-  padding: 22px 26px var(--sp-10);
+  padding: var(--pt-page-y) var(--pt-page-x) var(--sp-10);
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -475,7 +477,8 @@
 }
 @container (max-width: 520px) {
   .pt-queue-keys { display: none; }
-  .portal-page { padding: var(--sp-4) var(--sp-4) var(--sp-8); gap: var(--sp-35); }
+  .portal-page, .adm-queue, .msg-root { --pt-page-y: var(--sp-4); --pt-page-x: var(--sp-4); }
+  .portal-page { padding-bottom: var(--sp-8); gap: var(--sp-35); }
   .portal-hide-narrow { display: none; }
   .portal-provider { grid-template-columns: minmax(0, 1fr); }
 }
@@ -752,8 +755,8 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .pt-agent-id { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .pt-agent-id[data-outside] { color: var(--warn-ink); }
 .pt-queue-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.pt-queue-list { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-3); margin: 0; list-style: none; }
-.pt-queue-detail { padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
+.pt-queue-list { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-3) calc(var(--pt-page-x) - var(--sp-25)); margin: 0; list-style: none; }
+.pt-queue-detail { padding: var(--pt-page-y) var(--pt-page-x); display: flex; flex-direction: column; gap: var(--sp-4); }
 .pt-queue-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
 .pt-queue-acts { display: flex; gap: var(--sp-2); justify-content: flex-end; align-items: center; }
 .pt-queue-keys { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-3); margin: var(--sp-15) 0 0; font-size: var(--fs-sm); }
@@ -897,7 +900,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .pt-mi-desc { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 
 /* The kit insets a fold by --sp-2 for its row's hover wash. Pulled back out, its chevron and everything in it line up with the page. */
-.portal-page .portal-fold { margin-inline: calc(-1 * var(--sp-2)); }
+.portal-page .portal-fold, .adm-queue-list .portal-fold { margin-inline: calc(-1 * var(--sp-2)); }
 
 /* An app's own picture (PackageIcon.tsx). */
 .pt-appicon { flex: none; display: inline-flex; align-items: center; justify-content: center; object-fit: contain; }
