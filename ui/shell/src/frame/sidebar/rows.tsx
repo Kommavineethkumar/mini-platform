@@ -13,9 +13,10 @@ import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
 import { runRowAction } from "./placeUndo";
 import { canCloseRow, closeRow } from "./closeUndo";
+import { actOnRows, closeRows, pickedWith, sharedActs, snoozeRows } from "./pickedActs";
 import { Spark } from "./Spark";
 import { askAgentAbout, askSource, askWords, canOpenBeside, openRowBeside } from "./tabActions";
-import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairMenuTabs, pairTabs, restoreRowFocus, sbDrag, sbDrop, sbKeyLift, startDrag } from "./dnd";
+import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairMenuTabs, pairTabs, restoreRowFocus, sbDrag, sbDragAll, sbDrop, sbKeyLift, startDrag } from "./dnd";
 import { labPair, labTabCards } from "../../state/labSignals";
 import { tapPairTab } from "../../state/pair";
 import { BROWSER_APP, labKin } from "../../state/labs";
@@ -114,6 +115,8 @@ export interface MenuAt {
   kin?: { run: () => void; shown?: boolean };
   /** TAB-22: the live run the row carries as its live line (not drawn as a row of its own); the menu offers its actions too. */
   run?: SbEntry;
+  /** Several picked tabs: with `snooze`, the time goes to all of them, not to `e` alone. */
+  many?: readonly SbEntry[];
 }
 
 type EntryRowProps = { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** Thread: the row's app is not open or on screen, so it steps back (`data-back`: lower contrast, never hidden). */ back?: boolean; /** Thread: the pane that holds this row, when two or more panes are open. */ pane?: PaneName | null; /** The list this row reorders within (Alt+↑ / Alt+↓, or lifted with Space). */ sibs?: string; /** Kin (lab on, the row has relatives): K pulls its thread, so assistive technology is told the key too. */ kinKey?: boolean };
@@ -164,7 +167,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   useEffect(() => () => { if (sbKeyLift.peek()?.key === key) cancelKeyLift(); }, [key]);
   return (
     <>
-      <div class={`sb-item${live ? " sb-live-row" : ""}${live?.needs ? " needs" : ""}${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}${lifted ? " kb-lifted" : ""}${picked ? " picked" : ""}`} style={{ "--l": level }} data-rest-scope="" data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
+      <div class={`sb-item${live ? " sb-live-row" : ""}${live?.needs ? " needs" : ""}${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDragAll.value.some((x) => keyOf(x) === key) ? " lifting" : ""}${lifted ? " kb-lifted" : ""}${picked ? " picked" : ""}`} style={{ "--l": level }} data-rest-scope="" data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
         data-kind={e.kind} data-drop={drop} draggable={!e.redacted}
         onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
         onDragOver={(ev) => overRow(e, ev, ev.currentTarget as HTMLElement)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnRow(e, ev, ev.currentTarget as HTMLElement)}
@@ -307,13 +310,13 @@ export function onListKey(ev: KeyboardEvent): void {
 }
 
 /** The snooze menu (direction 06), and "Pick a time…" (flow TAB-08), which opens the picker in its place. */
-export function SnoozeMenu({ e, x, y, onClose, onPick }: { e: SbEntry; x: number; y: number; onClose: () => void; onPick?: () => void }) {
+export function SnoozeMenu({ e, many, x, y, onClose, onPick }: { e: SbEntry; many?: readonly SbEntry[]; x: number; y: number; onClose: () => void; onPick?: () => void }) {
   const choices = snoozeChoices(now.value);
   return (
     <Popover x={x} y={y} width={232} onClose={onClose} label="Snooze until">
       <div class="sb-mh">Snooze until</div>
       {choices.map((c) => (
-        <MenuItem key={c.id} icon={c.icon} shortcut={c.hint} onClick={() => { onClose(); void sidebarCommand(e, "snooze", { until: c.until }); }}>{c.label}</MenuItem>
+        <MenuItem key={c.id} icon={c.icon} shortcut={c.hint} onClick={() => { onClose(); void snoozeRows(many ?? [e], c.until); }}>{c.label}</MenuItem>
       ))}
       {onPick && <><MenuSep /><MenuItem icon="cal" onClick={() => { onClose(); onPick(); }}>Pick a time…</MenuItem></>}
     </Popover>
@@ -339,7 +342,39 @@ const repeatsShellRow = (a: { id: string; label: string }, snooze: boolean, clos
  * More… when the menu would run long), then Close and the app's destructive rows last. An app row that repeats Snooze… or Close
  * is not listed twice.
  */
-export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose: () => void; onSnooze: (m: MenuAt) => void; snooze?: boolean }) {
+export function EntryMenu(p: EntryMenuProps) {
+  const rows = pickedWith(p.m.e, sidebarLayoutEntries.value, pickedRows.value);
+  return rows ? <PickedMenu {...p} rows={rows} /> : <OneEntryMenu {...p} />;
+}
+type EntryMenuProps = { m: MenuAt; onClose: () => void; onSnooze: (m: MenuAt) => void; snooze?: boolean };
+
+/** The menu of several picked tabs (pickedActs.ts): each row says how many it acts on, and what only one tab can do is left out. */
+function PickedMenu({ m, rows, onClose, onSnooze }: EntryMenuProps & { rows: readonly SbEntry[] }) {
+  const e = m.e, n = rows.length;
+  const list = sidebarLayoutEntries.value, picked = pickedRows.value;
+  const links = copyLinksLabel(e, list, picked);
+  const { pin, groups } = sharedActs(rows);
+  const [more, showMore] = useMoreFold();
+  const keepPlace = useRevealFocus();
+  const run = (act: () => unknown) => () => { onClose(); void act(); };
+  return (
+    <Popover x={m.x} y={m.y} width={300} onClose={onClose} label={`${n} picked tabs`}>
+      <MenuItem icon="layers" shortcut={stackKeyShown(e, list, picked) ? chordLabel("makeStack") : undefined} onClick={run(() => { makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); })}>{stackMenuLabel(e, list, picked)}</MenuItem>
+      {pin && <MenuItem icon="pin" onClick={run(() => actOnRows(rows, "pin", (t) => `Pinned ${t}.`))}>Pin {n} tabs</MenuItem>}
+      {links && <MenuItem icon="copy" onClick={run(() => copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()))}>{links}</MenuItem>}
+      <MenuSep />
+      <MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true, many: rows }); }}>Snooze {n} tabs…</MenuItem>
+      {groups.length > 0 && <MenuSep />}
+      {!more && folds(5, groups.length)
+        ? <MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem>
+        : groups.map((a) => <MenuItem key={a.id} onClick={run(() => actOnRows(rows, a.id, (t) => `Moved ${t} to ${a.label.replace(/^Move to /, "")}.`))}>{a.label}</MenuItem>)}
+      <MenuSep />
+      <MenuItem icon="x" onClick={run(() => closeRows(rows))}>Close {n} tabs</MenuItem>
+    </Popover>
+  );
+}
+
+function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const e = m.e;
   const acts = e.actions ?? [];
   const kin = m.kin;
