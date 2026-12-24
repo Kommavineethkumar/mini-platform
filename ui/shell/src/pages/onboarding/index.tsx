@@ -464,7 +464,7 @@ function RestoredHere({ restored }: { restored: Restored }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   return (
-    <div class="onb-hello">
+    <div class="onb-hello onb-restored">
       <h1 class="t-head onb-hero-title" ref={heading} tabIndex={-1}>Your backup is here</h1>
       <p class="muted onb-desc onb-lede" role="status">{restored.text} You can undo this in Settings, under Privacy and security.</p>
       {restored.missing.length > 0 && Missing && <div class="onb-desc"><Missing missing={restored.missing} /></div>}

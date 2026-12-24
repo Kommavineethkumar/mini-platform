@@ -92,7 +92,7 @@ export function BringInSheet() {
       broughtBackup.value = r.file ?? null;
       dropRow(r.id);
       closeBringIn(rows.peek().length > 0);
-      openCore("settings", "privacy");
+      openCore("settings", "privacy", { row: "backup-restore" }); // the row is in a folded part, and so is the window it opens
       return;
     }
     if ((!r.file && !r.give) || !p) return;
