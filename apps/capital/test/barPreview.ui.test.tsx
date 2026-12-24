@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The bar knows the pane, a dry run in the Capital pane (CONTRACT § 5): when the shell asks through `mini.bar.onPreview`,
-// Capital outlines the hour, opportunity or task a change would touch, draws a new one as a ghost row, says in a strip what
+// Capital outlines the hour, backlog item or task a change would touch, draws a new one as a ghost row, says in a strip what
 // would happen and whether Undo can take it back, tells the shell one sentence, takes it all away when asked, and calls,
 // writes and switches nothing for it.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -75,9 +75,9 @@ it("draws a new hour as a ghost row in time order on today's timeline", async ()
   expect(root.querySelector(".dry-ghost")).toBeNull();
 });
 
-it("keeps the page shown and says where an opportunity's change shows", async () => {
+it("keeps the page shown and says where a backlog item's change shows", async () => {
   const drawn = await ask("capital.backlog.complete.v1", { id: "b1" });
-  expect(drawn?.label).toBe("Would mark the opportunity completed and take it off the open backlog");
+  expect(drawn?.label).toBe("Would mark the backlog item completed and take it off the open backlog");
   expect(tab("Today")?.getAttribute("aria-current")).toBe("page");
   expect(strip()?.textContent).toContain("It shows on the Backlog page.");
   await act(async () => { tab("Backlog")?.click(); });

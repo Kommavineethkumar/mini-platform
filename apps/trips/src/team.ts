@@ -9,6 +9,7 @@ import {
   type Booking, type Bring, type Contents, type DateIdea, type PackItem, type PlanItem, type Teammate, type Todo, type Trip, type TripTeam,
 } from "./core";
 import { isDay, localDay } from "./days";
+import { freeSeats } from "./seats";
 
 export const LIST_ROOM = "trips";
 export const roomOf = (trip: string): string => `trip.${trip}`;
@@ -44,14 +45,14 @@ const bookingRow = (b: Booking): Obj => ({
   code: ownOf(b, "code") ? "" : (b.code ?? ""), phone: ownOf(b, "phone") ? "" : (b.phone ?? ""), by: b.by ?? null, keeper: b.keeper ?? null,
   // Together in one list: "nobody yet", who will do it, and who did are never put next to each other. A Trips before 0.13 writes the list
   // without who will do it, so a change made there leaves the thing with nobody until someone takes it again.
-  booked: b.open ? ["open", ...(b.taker ? [b.taker] : [])] : b.who ? ["by", b.who] : [], for: b.for ?? [],
+  booked: b.open ? ["open", ...(b.taker ? [b.taker] : [])] : b.who ? ["by", b.who] : [], for: b.for ?? [], seats: b.seats ?? 0,
 });
 const bringRow = (b: Bring): Obj => ({ v: 1, name: b.name, amount: b.amount, by: b.by ?? null, brought: b.who ? [b.who, b.packed] : [] });
 const datesRow = (d: DateIdea): Obj => ({ v: 1, dates: [d.from, d.to], by: d.by ?? null });
 /** Who does it, together with whether it is done, in one list like that of a booking. */
 const todoRow = (t: Todo): Obj => ({ v: 1, text: t.text, day: t.day ?? "", by: t.by ?? null, doing: t.all ? ["all"] : t.who ? ["by", t.who, !!t.done] : [] });
 /** What has an entry of its own. */
-type Part = PlanItem | Booking | Bring | DateIdea | Todo;
+export type Part = PlanItem | Booking | Bring | DateIdea | Todo;
 const rowFor = (id: string, v: Part): Obj => (id.startsWith("p.") ? planRow(v as PlanItem) : id.startsWith("b.") ? bookingRow(v as Booking) : id.startsWith("d.") ? datesRow(v as DateIdea) : id.startsWith("j.") ? todoRow(v as Todo) : bringRow(v as Bring));
 
 function readHead(id: string, v: unknown): Trip | null {
@@ -68,7 +69,7 @@ function readPlan(id: string, v: unknown): PlanItem | null {
 function readBooked(id: string, v: unknown): Booking | null {
   if (!isObj(v)) return null;
   const [from, fromTime, to, toTime] = list(v.at), [how, who] = list(v.booked), code = line(v.code, NAME_MAX), phone = line(v.phone, NAME_MAX);
-  return readContents({ bookings: [{ ...bare(v), id, type: v.type, title: line(v.title, LINE_MAX), from, fromTime, to, toTime, place: line(v.place, LINE_MAX), code, phone, keeper: code ? undefined : mate(v.keeper), open: how === "open", who: how === "by" ? mate(who) : undefined, taker: how === "open" ? mate(who) : undefined, for: list(v.for).slice(0, FOR_MAX).map(mate) }] }).bookings[0] ?? null;
+  return readContents({ bookings: [{ ...bare(v), id, type: v.type, title: line(v.title, LINE_MAX), from, fromTime, to, toTime, place: line(v.place, LINE_MAX), code, phone, keeper: code ? undefined : mate(v.keeper), open: how === "open", who: how === "by" ? mate(who) : undefined, taker: how === "open" ? mate(who) : undefined, for: list(v.for).slice(0, FOR_MAX).map(mate), seats: v.seats }] }).bookings[0] ?? null;
 }
 function readBrought(id: string, v: unknown): Bring | null {
   if (!isObj(v)) return null;
@@ -89,7 +90,8 @@ function readToDo(id: string, v: unknown): Todo | null {
 }
 const READERS: Record<string, (id: string, v: unknown) => Part | null> = { "p.": readPlan, "b.": readBooked, "k.": readBrought, "d.": readDates, "j.": readToDo };
 const inner = (row: string): string | null => { const id = row.slice(2); return isId(id) ? id : null; };
-const readRow = (row: string, v: unknown): Part | null => { const id = inner(row), kind = row.slice(0, 2); return id && Object.hasOwn(READERS, kind) ? (READERS[kind]?.(id, v) ?? null) : null; };
+/** What an entry of the room stands for: a thing on the plan, a booking, something to bring or to do, or suggested dates. */
+export const readRow = (row: string, v: unknown): Part | null => { const id = inner(row), kind = row.slice(0, 2); return id && Object.hasOwn(READERS, kind) ? (READERS[kind]?.(id, v) ?? null) : null; };
 
 export function readListed(id: string, v: unknown): Listed | null {
   const by = isObj(v) ? mate(v.by) : undefined, head = isId(id) ? readHead(id, v) : null;
@@ -192,7 +194,7 @@ export const rowsFor = ({ trip, contents }: Whole): { id: string; value: Obj }[]
  *  goes on their own packing list. What was to be done stays to be done, by them, whoever would have. Suggested dates were for the others to answer, so they go. */
 export function toOwn({ trip, contents }: Whole): Whole {
   const { team, ...head } = trip;
-  const own = <T extends PlanItem | Booking>(x: T): T => { const { by: _by, keeper: _keeper, mine: _mine, who: _who, taker: _taker, for: _for, wants: _wants, out: _out, ...rest } = x as Booking & PlanItem; return rest as unknown as T; };
+  const own = <T extends PlanItem | Booking>(x: T): T => { const { by: _by, keeper: _keeper, mine: _mine, who: _who, taker: _taker, for: _for, seats: _seats, wants: _wants, out: _out, ...rest } = x as Booking & PlanItem; return rest as unknown as T; };
   const todo = ({ by: _by, who: _who, all, did, done, ...t }: Todo): Todo => ({ ...t, ...((all ? did?.some((p) => p.id === team?.self.id) : done) ? { done: true as const } : {}) });
   const pack = (c: Pick<Contents, "packing" | "bring">): PackItem[] => { const kept = keptOf(c.bring, team?.self.id), has = new Set(kept.map((k) => k.id)); return [...c.packing.filter((p) => !has.has(p.id)), ...kept].slice(0, PACKING_MAX); };
   return { trip: head, contents: { ...contents, plan: contents.plan.map(own), bookings: contents.bookings.map(own), packing: pack(contents), bring: [], dates: [], todo: contents.todo.map(todo), removed: contents.removed.map((r) => ({ ...r, plan: r.plan.map(own), bookings: r.bookings.map(own), packing: pack(r), bring: [], dates: [], todo: r.todo.map(todo) })) } };
@@ -227,7 +229,7 @@ const SHOWN: Record<string, readonly string[]> = { t: ["name", "from", "to", "pl
 /** What the form of an entry shows of it, to be compared: the same for the thing as it is kept and as the view got it. */
 export function shownOf(id: string, thing: object): string {
   const x = thing as Obj, kind = id.charAt(0), who = x.who ?? (kind === "b" && !x.open ? x.by : undefined);
-  return JSON.stringify([...(SHOWN[kind] ?? []).map((k) => x[k]), kind === "t" && !x.from && x.when !== "Dates open" ? x.when : null, idOf(who), kind === "b" && x.for ? list(x.for).map(idOf) : null, idOf(x.taker), kind === "j" ? !!(x.all ?? x.everyone) : null]);
+  return JSON.stringify([...(SHOWN[kind] ?? []).map((k) => x[k]), kind === "t" && !x.from && x.when !== "Dates open" ? x.when : null, idOf(who), kind === "b" && x.for ? list(x.for).map(idOf) : null, kind === "b" ? (x.freeSeats ?? freeSeats(x as unknown as Booking) ?? null) : null, idOf(x.taker), kind === "j" ? !!(x.all ?? x.everyone) : null, kind === "j" && !(x.all ?? x.everyone) ? !!x.done : null]);
 }
 /** The thing that an entry stands for. */
 export const thingOf = ({ trip, contents: c }: Whole, id: string): object | undefined => (id === "t" ? trip : [...c.plan, ...c.bookings, ...c.bring, ...c.todo].find((x) => x.id === id.slice(2)));

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { gitHost, refusal } from "./gitHost";
-import { patchUnder } from "../src/repos/patchUnder";
+import { patchUnder } from "@mini/kit/src/gitPatchUnder";
 import { readPatch } from "../src/gitchanges/patch";
 
 type Host = ReturnType<typeof gitHost>;

@@ -62,6 +62,8 @@ export interface Booking {
   who?: Teammate;
   /** Nobody booked it yet. On a shared trip, `taker`: who will do it (toBook.ts). */
   open?: true; taker?: Teammate;
+  /** On a shared trip, for a car with free seats: how many ride in it in all, with those it is for (seats.ts). */
+  seats?: number;
   /** On a shared trip: who it is for. Left out: everyone who goes. */
   for?: Teammate[];
 }
@@ -73,7 +75,9 @@ export interface DateIdea { id: string; from: string; to: string; by?: Teammate;
  *  Without either nobody does it yet. */
 export interface Todo { id: string; text: string; /** Do it by this day. */ day?: string; done?: true; by?: Teammate; who?: Teammate; all?: true; did?: Teammate[] }
 export interface PackItem { id: string; name: string; group: string; amount: number; packed: boolean }
-export interface Removed { key: string; on: string; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; bring: Bring[]; dates: DateIdea[]; todo: Todo[] }
+export interface Removed { key: string; on: string; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; bring: Bring[]; dates: DateIdea[]; todo: Todo[];
+  /** After an edit, which fields of each thing it changed: only those go back. Without it, a thing goes back whole. */
+  changed?: Record<string, string[]> }
 export interface Contents { v: 1; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; bring: Bring[]; dates: DateIdea[]; todo: Todo[]; removed: Removed[] }
 
 /** A sentence for the person; the worker's errors are all of these. */
@@ -127,6 +131,7 @@ const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
     ...some({ code: text(o.code), place: text(o.place), phone: text(o.phone), note: text(o.note) }),
     ...some({ by: readTeammate(o.by), keeper: readTeammate(o.keeper), mine: o.mine === true || o.mine === "code" || o.mine === "phone" ? o.mine : undefined }),
     ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined, taker: o.open === true ? readTeammate(o.taker) : undefined, for: readMates(o.for) }),
+    ...some({ seats: Number.isInteger(o.seats) && (o.seats as number) > 0 && (o.seats as number) <= 100 ? (o.seats as number) : undefined }),
   };
 });
 /** Whether a booking is for `self`: on a shared trip, some are only for others. */
@@ -158,7 +163,7 @@ const readTodo = (v: unknown): Todo[] => each(v, (o, id) => {
 export function readContents(v: unknown): Contents {
   const o = isObj(v) ? v : {};
   const removed = (Array.isArray(o.removed) ? o.removed : []).flatMap((r) =>
-    (isObj(r) && text(r.key) && isDay(r.on) ? [{ key: r.key as string, on: r.on, plan: readItems(r.plan), bookings: readBookings(r.bookings), packing: readPacking(r.packing), bring: readBring(r.bring), dates: readDates(r.dates), todo: readTodo(r.todo) }] : []));
+    (isObj(r) && text(r.key) && isDay(r.on) ? [{ key: r.key as string, on: r.on, plan: readItems(r.plan), bookings: readBookings(r.bookings), packing: readPacking(r.packing), bring: readBring(r.bring), dates: readDates(r.dates), todo: readTodo(r.todo), ...(isObj(r.changed) ? { changed: Object.fromEntries(Object.entries(r.changed).flatMap(([id, f]) => (Array.isArray(f) ? [[id, f.filter((k): k is string => typeof k === "string")]] : []))) } : {}) }] : []));
   return { v: 1, plan: readItems(o.plan), bookings: readBookings(o.bookings), packing: readPacking(o.packing), bring: readBring(o.bring), dates: readDates(o.dates), todo: readTodo(o.todo), removed };
 }
 export const emptyContents = (): Contents => ({ v: 1, plan: [], bookings: [], packing: [], bring: [], dates: [], todo: [], removed: [] });
@@ -286,7 +291,7 @@ export function withPlan(base: PlanItem, f: PlanFields): PlanItem {
 }
 
 /** What a person does not type into a booking. */
-type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open" | "taker" | "for";
+type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open" | "taker" | "for" | "seats";
 export type BookingFields = { [K in Exclude<keyof Booking, NotTyped>]?: unknown };
 export function withBooking(base: Booking, f: BookingFields): Booking {
   const next: Booking = { ...base };
@@ -355,10 +360,35 @@ export function takeOut(c: Contents, ids: readonly string[], key: string, today:
   const left = <T extends { id: string }>(all: T[]) => all.filter((x) => !gone.has(x.id));
   return { contents: { ...kept, plan: left(c.plan), bookings: left(c.bookings), packing: left(c.packing), bring: left(c.bring), dates: left(c.dates), todo: left(c.todo) }, names };
 }
+/** Fields that only mean something together: who does a thing and whether it is done, or a code and whose it is. */
+const TOGETHER = [["who", "all", "done", "did", "packed"], ["open", "taker", "by"], ["code", "phone", "mine", "keeper"]];
+const LISTS = ["plan", "bookings", "packing", "bring", "dates", "todo"] as const;
+/** Notes what an edit changed of the things that `setAside` kept under `key`, so that its undo leaves alone what is changed later. */
+export function noteChanged(c: Contents, key: string): Contents {
+  const changed: Record<string, string[]> = {};
+  const removed = c.removed.map((r) => {
+    if (r.key !== key) return r;
+    for (const list of LISTS) for (const was of r[list] as { id: string }[]) {
+      const now = (c[list] as { id: string }[]).find((x) => x.id === was.id) as Record<string, unknown> | undefined, then = was as unknown as Record<string, unknown>;
+      if (!now) continue;
+      const of = [...new Set([...Object.keys(then), ...Object.keys(now)])].filter((k) => JSON.stringify(then[k]) !== JSON.stringify(now[k]));
+      // A tick by itself is one field. Whose thing it is takes the tick along.
+      changed[was.id] = [...new Set(of.flatMap((k) => (k === "done" || k === "packed" ? [k] : TOGETHER.find((t) => t.includes(k)) ?? [k])))];
+    }
+    return { ...r, changed };
+  });
+  return { ...c, removed };
+}
 export function putBack(c: Contents, key: string): Contents {
   const r = c.removed.find((x) => x.key === key);
   if (!r) throw problem("It can no longer be brought back.", "not_found");
-  const join = <T extends { id: string }>(all: T[], back: T[]) => [...all.filter((a) => !back.some((b) => b.id === a.id)), ...back].sort(byId);
+  const back = <T extends { id: string }>(was: T, now: T | undefined): T => {
+    const fields = r.changed?.[was.id];
+    if (!now || !fields) return was;
+    const kept = Object.entries(now).filter(([k]) => !fields.includes(k)), old = Object.entries(was).filter(([k]) => fields.includes(k));
+    return Object.fromEntries([...kept, ...old]) as unknown as T;
+  };
+  const join = <T extends { id: string }>(all: T[], had: T[]) => [...all.filter((a) => !had.some((b) => b.id === a.id)), ...had.map((b) => back(b, all.find((a) => a.id === b.id)))].sort(byId);
   // A thing is on one packing list: the person's own, or the one for everyone.
   const off = <T extends { id: string }>(all: T[], other: readonly { id: string }[]) => all.filter((a) => !other.some((o) => o.id === a.id));
   return full({ v: 1, plan: join(c.plan, r.plan), bookings: join(c.bookings, r.bookings), packing: join(off(c.packing, r.bring), r.packing), bring: join(off(c.bring, r.packing), r.bring), dates: join(c.dates, r.dates), todo: join(c.todo, r.todo), removed: c.removed.filter((x) => x !== r) });

@@ -5,6 +5,7 @@ import { answerParams, isQuestion, waitingIn } from "./question";
 import { CATEGORIES, appInfo, describeSchedule, describeWhen, formatWhen, lastRan, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
 import { missingApps, searchRecipes } from "./gallery";
 import { onceOver } from "./once";
+import { TURN_ON_ACTION } from "./pauseAll";
 import { type HereFrom, recipesUsing } from "./usesApp";
 
 /** Rows on a screen. With the text limits below, a screen of them stays under Mini's limit whatever they are written in. */
@@ -76,7 +77,11 @@ export function hereScreen(from: HereFrom, appId: string, { all = false, query =
   };
 }
 
-function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId: string) => string | undefined, now: number): LauncherItem {
+type Row = Routine & { history?: RunRecord[]; /** All routines are paused (pauseAll.ts). */ held?: { until?: number } };
+/** While all routines are paused, the first row ends that. */
+const TURN_ON: LauncherItem = { id: "all:on", title: "Turn all routines back on", subtitle: "They are paused now", icon: "play", actions: [{ do: "run", title: "Turn back on", icon: "play", action: TURN_ON_ACTION, input: {}, after: "refresh" }] };
+
+function routineItem(r: Row, titleOf: (recipeId: string) => string | undefined, now: number): LauncherItem {
   const next = r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined;
   const waits = waitingIn(r.history, now);
   const last = lastRan(r.history), failed = last?.status === "error" || last?.status === "partial";
@@ -85,7 +90,7 @@ function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId:
     tags: [
       ...(waits ? [{ text: "Waiting for your answer", tone: "warn" as const }] : []),
       ...(failed ? [{ text: "Last run failed", tone: "danger" as const }] : []),
-      ...(!r.enabled ? [{ text: r.ranOnce !== undefined ? "Ran once" : "Paused" }] : next !== undefined ? [{ text: formatWhen(next, r.tzOffsetMinutes, now, r.schedule.timeZone) }] : []),
+      ...(!r.enabled ? [{ text: r.ranOnce !== undefined ? "Ran once" : "Paused" }] : r.held && next === undefined ? [{ text: "Waits while all are paused" }] : next !== undefined ? [{ text: formatWhen(next, r.tzOffsetMinutes, now, r.schedule.timeZone) }] : []),
     ],
     actions: [
       ...(waits ? [{ do: "open" as const, title: "Answer its question", icon: "hand", view: "main", params: answerParams(waits) }] : []),
@@ -100,9 +105,9 @@ function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId:
   };
 }
 
-export function routinesScreen(routines: readonly (Routine & { history?: RunRecord[] })[], titleOf: (recipeId: string) => string | undefined, now = Date.now()): LauncherAnswer {
+export function routinesScreen(routines: readonly Row[], titleOf: (recipeId: string) => string | undefined, now = Date.now(), paused = false): LauncherAnswer {
   // What runs next leads; paused ones are last.
-  const at = (r: Routine) => (r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] ?? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER);
-  const rows = routines.map((r) => ({ r, at: at(r) })).sort((a, b) => a.at - b.at || a.r.createdAt - b.r.createdAt).slice(0, LAUNCHER_ROWS);
-  return { screen: "list", placeholder: "Search routines", items: rows.map(({ r }) => routineItem(r, titleOf, now)), empty: { title: "No routines yet", text: "Schedule a recipe and it runs on its own." } };
+  const at = (r: Row) => (r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] ?? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER);
+  const rows = routines.map((r) => ({ r, at: at(r) })).sort((a, b) => a.at - b.at || a.r.createdAt - b.r.createdAt).slice(0, paused ? LAUNCHER_ROWS - 1 : LAUNCHER_ROWS);
+  return { screen: "list", placeholder: "Search routines", items: [...(paused && rows.length ? [TURN_ON] : []), ...rows.map(({ r }) => routineItem(r, titleOf, now))], empty: { title: "No routines yet", text: "Schedule a recipe and it runs on its own." } };
 }

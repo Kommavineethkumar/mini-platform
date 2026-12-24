@@ -555,11 +555,19 @@ textarea { resize: vertical; min-height: 64px; }
 .tm-what { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .tm-one .pp-acts { margin-top: var(--sp-1); }
 .tm-words { margin: 0; font-size: var(--fs-body); white-space: pre-line; overflow-wrap: anywhere; }
+.tm-pick { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); }
+.tm-pick .tb-btn { flex: 0 1 auto; max-width: 100%; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.tm-sees { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .tm-reply { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-1); }
 .tm-reply > p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .tm-one :is(.tb-btn, .btn) { min-height: 44px; /* style-ok: a thumb's size */ }
 
 /* "Your status" on the paired phone: one row until it is pressed or something is said. */
+/* What is about the team is one card of rows, so the actions of the app in front stay near. */
+.ms-group { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-xl)); box-shadow: var(--c-card-sh, var(--card-shadow)); min-width: 0; }
+.ms-group:empty { display: none; }
+.ms-group > .deck-sec { background: none; border-radius: 0; box-shadow: none; padding: var(--sp-2) var(--sp-3); }
+.ms-group > .deck-sec + .deck-sec { border-top: 1px solid var(--line); }
 .ms-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .ms-top > .m-h { margin: 0; }
 .ms-words { font-size: var(--fs-body); overflow-wrap: anywhere; }
@@ -567,6 +575,8 @@ textarea { resize: vertical; min-height: 64px; }
 .ms-form > p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .ms-do { display: flex; justify-content: flex-end; gap: var(--sp-15); }
 .mt-here, .mt-line { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.mt-ask { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin-bottom: var(--sp-25); padding-bottom: var(--sp-25); border-bottom: 1px solid var(--line); }
+.mt-ask > p { margin: 0; overflow-wrap: anywhere; }
 .mt-list { list-style: none; margin: 0; padding: 0; }
 .mt-one { display: flex; align-items: center; gap: var(--sp-25); width: 100%; min-height: 44px; /* style-ok: a thumb's size */ padding: var(--sp-15) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .mt-list li + li .mt-one { border-top: 1px solid var(--line); }

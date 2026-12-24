@@ -6,7 +6,9 @@ import { watchGravity } from "./gravitySoon";
 import { watchOthers } from "./useOtherPlaces";
 import { JOIN_ACTION, joinAndSay } from "./joinAction";
 import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, isPerson, runCreate, runUndo, takeBackTyped, withWayBack, type Say } from "./askedEvent";
+import { FREE_ACTION, RESTORE_ACTION, runFree, runRestore } from "./freeForApp";
 import { TypedLine, UNDO, addedWords } from "./typedAsk";
+import { POINT_ADD, POINT_UNDO, runAddPoint, runTakePoint } from "./sharePoint";
 import { TYPE_ACTION } from "./typedLine";
 import { localeHour12, localeWeekStart } from "./locale";
 import { watchReminderJoin } from "./reminderJoin";
@@ -38,7 +40,13 @@ mini.handle(CREATE_ACTION, (input: unknown, ctx) => {
   if (message) return { created: false, message };
   return runCreate(input).then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made) : made));
 });
+// A point for a team event's shared list from Board or Check-ins, and taking it back (sharePoint.ts).
+mini.handle(POINT_ADD, (input: unknown, ctx) => runAddPoint(input, ctx.actor, ctx.task));
+mini.handle(POINT_UNDO, (input: unknown, ctx) => runTakePoint(input, ctx.actor, ctx.task));
 mini.handle(UNDO_ACTION, (input: unknown, ctx) => runUndo(input, ctx.actor, undefined, undefined, ctx.task));
+// Board frees the time of a task that is done, and puts it back (freeForApp.ts).
+mini.handle(FREE_ACTION, (input: unknown, ctx) => runFree(input, ctx.actor, ctx.task));
+mini.handle(RESTORE_ACTION, (input: unknown, ctx) => runRestore(input, ctx.actor, ctx.task));
 // A line typed in the Up next widget (typedAsk.ts), and the Undo of the notice that says what was added.
 const say: Say = (text, undo) => mini.ui.toast(text, undo ? UNDO : undefined);
 mini.handle(TYPE_ACTION, (input: unknown, ctx) => {

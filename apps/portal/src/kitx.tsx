@@ -299,7 +299,7 @@ export function Avatar({ name, size = 24 }: { name: string; size?: number }) {
 }
 
 export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: "var(--lh-tight)" }}>{name}{sub && <span class="muted" style={{ fontSize: "var(--pt-fs-sm)", display: "block" }}>{sub}</span>}</span></span>;
+  return <span class="pt-who"><Avatar name={name} size={size} /><span class="pt-who-words"><span class="pt-who-name" title={name}>{name}</span>{sub && <span class="muted pt-who-sub">{sub}</span>}</span></span>;
 }
 
 const STATUS_PILL_MAP: Record<string, ["ok" | "warn" | "danger" | "progress" | "neutral", string]> = {
@@ -320,10 +320,11 @@ export function RiskPill({ risk }: { risk: string }) {
 const NOTE_TONE = { neutral: ["transparent", "var(--muted)"], info: ["var(--info-wash)", "var(--ink)"], warn: ["var(--warn-wash)", "var(--ink)"], err: ["var(--danger-wash)", "var(--ink)"], ok: ["var(--ok-wash)", "var(--ink)"] } as const;
 
 /** A note. `tone` picks the vision's `.nt` wash: info (accent), warn, err or ok. Neutral has no tint: muted text and its
- *  icon, so only notes that need attention stand out. */
-export function Note({ children, icon = "info", tone = "neutral" }: { children?: ComponentChildren; icon?: string; tone?: keyof typeof NOTE_TONE }) {
+ *  icon, so only notes that need attention stand out; with no box to fill, it starts on the page's own left edge.
+ *  `action` is its one button: beside the words, under them when there is no room. */
+export function Note({ children, icon = "info", tone = "neutral", action }: { children?: ComponentChildren; icon?: string; tone?: keyof typeof NOTE_TONE; action?: ComponentChildren }) {
   const [bg, fg] = NOTE_TONE[tone];
-  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: "var(--pt-fs-sm)" }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
+  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: tone === "neutral" ? "var(--sp-05) 0" : "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: "var(--pt-fs-sm)" }}><Icon name={icon} size={14} /><div class={action ? "pt-note-act" : undefined} style={{ flex: 1, minWidth: 0 }}>{action ? <><div>{children}</div>{action}</> : children}</div></div>;
 }
 
 /** One extra action behind a "More" menu. `danger` marks a destructive row, `check` a row that is on, and `sep` draws a
@@ -436,7 +437,7 @@ export function SearchBox({ value, onInput, placeholder = "Search", page = false
   const field = useRef<HTMLInputElement>(null);
   const slash = usePageSearch(field, page);
   return (
-    <div style={{ position: "relative", flex: 1, minWidth: 160, maxWidth: 320 }}>
+    <div class="portal-searchbox">
       <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--muted)", pointerEvents: "none" }}><Icon name="search" size={16} /></span>
       <input ref={field} class="inp" type="search" aria-label={placeholder} placeholder={placeholder} value={value} onInput={(e) => onInput((e.target as HTMLInputElement).value)} style={{ paddingLeft: 30, paddingRight: slash && value === "" ? 34 : undefined }}
         // Esc empties a search that has words in it, and stays in the field; an empty search lets Esc through (a sheet closes).

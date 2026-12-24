@@ -37,6 +37,9 @@ export function daysInMonth(month: string): number {
   return new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
 }
 
+/** A day's place in the calendar: the next day is one more. */
+export const dayCount = (day: string): number => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, dayNumber(day)) / 86_400_000;
+
 /** `day` moved by whole calendar days. Counted in UTC, where every day has 24 hours. */
 export function addDays(day: string, by: number): string {
   const at = new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, dayNumber(day) + by));

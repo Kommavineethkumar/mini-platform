@@ -7,11 +7,11 @@ import { Controller } from "../src/ui/controller";
 const refusal = (code: string, message: string, reason?: string) => Object.assign(new Error(message), { code, ...(reason ? { detail: { reason } } : {}) });
 
 const MINE: SkillInfo = { id: "profile:triage", name: "triage", description: "Sorts the inbox", source: "profile" };
-const STARTER: SkillInfo = { id: "app:dev.mini.agent:weekly", name: "weekly", description: "Weekly digest", source: "app:dev.mini.agent" };
+const STARTER: SkillInfo = { id: "app:dev.mini.agent:weekly", name: "weekly", description: "Weekly digest", source: "app:dev.mini.agent", bundled: true };
 const COPY: SkillInfo = { id: "profile:recap", name: "recap", description: "My recap", source: "profile" };
-const STARTER_SHADOWED: SkillInfo = { id: "app:dev.mini.agent:recap", name: "recap", description: "Original recap", source: "app:dev.mini.agent", shadowed: true };
+const STARTER_SHADOWED: SkillInfo = { id: "app:dev.mini.agent:recap", name: "recap", description: "Original recap", source: "app:dev.mini.agent", bundled: true, shadowed: true };
 const TEAM: SkillInfo = { id: "team:acme:style", name: "style", description: "House style", source: "team:acme" };
-const OTHER: SkillInfo = { id: "app:dev.mini.notes:summarize", name: "summarize", description: "Summarize a note", source: "app:dev.mini.notes" };
+const OTHER: SkillInfo = { id: "app:dev.mini.notes:summarize", name: "summarize", description: "Summarize a note", source: "app:dev.mini.notes", bundled: true };
 const ALL = [MINE, STARTER, COPY, STARTER_SHADOWED, TEAM, OTHER];
 
 interface Options {

@@ -206,9 +206,10 @@ export function ChooseTemplateCard({ api, board, can, onDone }: { api: BoardApi;
           <div class="tpl-card-title">Choose a template for your boards</div>
           <div class="muted">Pick the columns and fields your team works with. You can change everything later in the board settings.</div>
         </div>
-        <span class="grow" />
-        <Button kind="ghost" size="sm" disabled={pending === scope} onClick={() => void keep()}>Keep the simple default</Button>
-        <Button size="sm" icon={open ? "up" : "down"} onClick={() => setOpen(!open)}>{open ? "Hide templates" : "Browse templates"}</Button>
+        <span class="tpl-card-acts">
+          <Button kind="ghost" size="sm" disabled={pending === scope} onClick={() => void keep()}>Keep the simple default</Button>
+          <Button size="sm" icon={open ? "up" : "down"} onClick={() => setOpen(!open)}>{open ? "Hide templates" : "Browse templates"}</Button>
+        </span>
       </div>
       {open && <TemplatePicker api={api} board={board} can={can} onApplied={onDone} compact />}
     </section>

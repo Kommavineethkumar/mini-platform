@@ -53,6 +53,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one shopping list, two people in the sh
     await ben.press("I’m back");
     await until("nobody goes", () => ![asha, ben, vic].some((p) => p.root.textContent?.includes("shopping today")));
 
+    // Ben says so: the milk is Ben's to get. Asha sees it, and Vic is offered nothing.
+    await ben.press("What Milk is for, and changes"); await ben.press("I’ll get it");
+    await ben.says("You get it"); await asha.says("Ben gets it"); await vic.says("Ben gets it");
+    await vic.press("What Milk is for, and changes");
+    expect(vic.control("I’ll get it instead")).toBeUndefined();
+
     // Each ticks something else in the same moment: both count, and each sees who got what.
     await Promise.all([asha.press("Onion"), ben.press("Milk")]);
     await vic.says("Asha got it");
@@ -62,8 +68,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one shopping list, two people in the sh
 
     await asha.press("Clear ticked");
     await vic.says("Nothing is on it yet.");
+    expect(vic.control("Buy something again")).toBeUndefined();
+
+    // What was bought is offered again: Ben puts the milk back, and it is no longer offered to Asha.
+    await ben.press("Buy something again");
+    const row = (name: string) => until(name, () => [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] li input')].find((i) => i.closest("li")?.textContent?.startsWith(name)));
+    await row("Onion"); (await row("Milk")).click();
+    (await until("the way to add it", () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Add 1 thing"))).click();
+    await asha.says("Milk"); await vic.says("Milk");
     const room = await vic.mini.collab.room("shopping", { presenceMs: 0 });
-    expect(room.entries()).toEqual([]);
+    expect(room.entries().map((e) => e.id.split(":")[0]).sort()).toEqual(["b", "b", "l"]);
     room.close();
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }

@@ -128,7 +128,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release checklist is one list for eve
 
     // Both add a line in the same moment: both lines are there for all three.
     const add = async (p: Page, title: string) => {
-      const field = await until("the field", () => p.root.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]'));
+      const field = await until("the field", () => p.root.querySelector<HTMLInputElement>('input[placeholder="Checked on a phone"]'));
       await act(async () => { field.value = title; field.dispatchEvent(new Event("input", { bubbles: true })); });
       return until("Add", () => { const x = p.button("Add to the checklist"); return x && !x.disabled ? x : undefined; });
     };

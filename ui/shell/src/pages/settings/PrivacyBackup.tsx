@@ -5,6 +5,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented } from "@mini/kit";
 import { api, type AutoBackupStatus, type RestoreUndoInfo } from "../../api/client";
 import { contexts, eventTaps, switchContext } from "../../state/store";
+import { broughtBackup, takeBackup } from "../../state/broughtBackup";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
@@ -29,10 +30,14 @@ type SecretKind = "passphrase" | "recovery";
 export function BackupSection() {
   const st = useLoad(() => api.dpBackupStatus(), []);
   const [open, setOpen] = useState<"make" | "restore" | "undo" | undefined>();
+  const [given, setGiven] = useState<File | undefined>();
   const [done, setDone] = useState<{ text: string; workspaces: { id: string; name: string }[] } | undefined>();
   const start = (what: "make" | "restore" | "undo") => { setDone(undefined); setOpen(what); };
-  const finish = (text: string, workspaces: { id: string; name: string }[] = []) => { setOpen(undefined); setDone({ text, workspaces }); void st.reload(); };
+  const finish = (text: string, workspaces: { id: string; name: string }[] = []) => { setOpen(undefined); setGiven(undefined); setDone({ text, workspaces }); void st.reload(); };
   const undo = st.data?.undo;
+  // A backup from "Bring something in" opens here.
+  const waiting = broughtBackup.value;
+  useEffect(() => { const file = waiting && takeBackup(); if (file) { setGiven(file); start("restore"); } }, [waiting]);
   return (
     <SettingGroup id="backup" title="Backup and restore" sub="One encrypted file you can keep anywhere and bring back on this or another computer.">
       <Setting id="backup-make" title="Make a backup" what={BACKUP_HOLDS} sub={st.data && lastBackupLine(st.data.lastAt, Date.now())}
@@ -53,7 +58,7 @@ export function BackupSection() {
         </div>
       )}
       {open === "make" && <MakeBackup onClose={() => setOpen(undefined)} onDone={finish} />}
-      {open === "restore" && <RestoreDialog onClose={() => setOpen(undefined)} onDone={finish} />}
+      {open === "restore" && <RestoreDialog given={given} onClose={() => { setOpen(undefined); setGiven(undefined); }} onDone={finish} />}
       {open === "undo" && undo && <UndoRestore undo={undo} onClose={() => { setOpen(undefined); void st.reload(); }} onDone={finish} />}
     </SettingGroup>
   );

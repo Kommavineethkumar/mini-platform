@@ -21,6 +21,7 @@ vi.mock("../frame/bridge", () => ({
 vi.mock("./store", () => ({
   appById: { get value() { return host.apps; } },
   focused: { value: null },
+  focusedId: { value: null },
   hiddenFrames: { value: [] },
   layout: { get value() { return { items: host.frames.map((f) => ({ id: f.itemId, viewId: "main", slot: "pane" })) }; } },
   openView: host.openView,
