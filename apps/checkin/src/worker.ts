@@ -6,6 +6,7 @@ import { bare, type Context, type Health, personal, readiness, type Signoff, typ
 import { dropReminder, readReminder, type RemindInput, setReminder, SHOW } from "./dayReminder";
 import { reminderWords } from "./dayStatus";
 import { openBlockers, type RoomEntry, type RoomValue, ROOM as WAY_ROOM, wayProblem } from "./openBlockers";
+import { deleteCheckin, listCheckins, type ListIn, type ListOut, restoreCheckin, type Undo, updateOwn, type UpdateIn } from "./ownActions";
 import { written } from "./round";
 import { board, guardedInvoke, makeDraft, milestones, post, signs, updates, type Client } from "./service";
 import { approveRun, listCheckIds, listChecks, loadCheck, loadRuns, previewCheck, removeCheck, runCheck, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
@@ -93,6 +94,10 @@ type Actions = {
   "checkin.days.remind.v1": { input: RemindInput; output: { shown: boolean } };
   "checkin.draft.v1": { input: Record<string, never>; output: SinceDraft };
   "checkin.post.v1": { input: { done?: string; next?: string; blockers?: string; health: Health }; output: { update: unknown } };
+  "checkin.list.v1": { input: ListIn | undefined; output: ListOut };
+  "checkin.update.v1": { input: UpdateIn; output: { checkin: Update; undo?: Undo } };
+  "checkin.delete.v1": { input: { id: string; expectedMark?: string }; output: { deleted: true; id: string; undo: Undo } };
+  "checkin.restore.v1": { input: { id: string }; output: { checkin: Update; undo: Undo } };
   "checkin.widget.latest.v1": { input: Record<string, never>; output: CheckinWidget };
 };
 /**
@@ -145,6 +150,10 @@ export default defineWorker<Actions>({
   async "checkin.days.remind.v1"(input, ctx) { return remind(ctx, input, Date.now()); },
   async "checkin.draft.v1"(_input, ctx) { return makeDraft(clientFor(ctx), ctx.context as Context); },
   async "checkin.post.v1"(input, ctx) { return { update: await post(clientFor(ctx), ctx.context as Context, { done: input.done ?? "", next: input.next ?? "", blockers: input.blockers ?? "", health: input.health }) }; },
+  async "checkin.list.v1"(input, ctx) { return listCheckins(clientFor(ctx), ctx.context as Context, input); },
+  async "checkin.update.v1"(input, ctx) { return updateOwn(clientFor(ctx), ctx.context as Context, input); },
+  async "checkin.delete.v1"(input, ctx) { return deleteCheckin(clientFor(ctx), ctx.context as Context, input); },
+  async "checkin.restore.v1"(input, ctx) { return restoreCheckin(clientFor(ctx), ctx.context as Context, input); },
   async "checkin.widget.latest.v1"(_input, ctx) {
     // Asked for directly: `guardedInvoke` first reads every action installed, which alone takes most of a widget run's 50 ms.
     const c = ctx.context as Context, client: Client = { ...clientFor(ctx), invoke: <T>(action: string, input: unknown) => ctx.invoke<T>(action, input) }, shared = !personal(c) && !!c.project;
