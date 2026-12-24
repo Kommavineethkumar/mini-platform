@@ -13,7 +13,7 @@ import { glance, sendGlanceAct } from "../../state/glancePresenter";
 import { formatChord, osOf } from "../../state/shortcutsModel";
 import type { Attachment } from "./attach";
 import { AskBox } from "./AskBox";
-import { ControlPanel } from "./ControlPanel";
+import { Apps, ControlPanel } from "./ControlPanel";
 import { Conversation, lastAsked } from "./Conversation";
 import { glanceIsQuiet, NeedsYou, PickUp, QuickActions, rowIcon, StatusRow, WorkingNow } from "./GlanceSections";
 import type { MiniMood } from "./MiniFace";
@@ -355,6 +355,7 @@ export function MenuBarPopover() {
           <ControlPanel model={model} paused={paused ? pauseLeft(snap.pausedUntil, Date.now()) : ""} modes={modes} onWrite={write} />
           <NeedsYou model={model} />
           <WorkingNow model={model} />
+          {model.apps && <Apps apps={model.apps} />}
         </Body>
       ) : (
         <>

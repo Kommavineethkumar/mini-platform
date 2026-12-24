@@ -16,6 +16,8 @@ export const GLANCE_ACTIVITY_ACTIONS_MAX = 3;
 export const GLANCE_STATUS_MAX = 4;
 export const GLANCE_ACTIONS_MAX = 6;
 export const GLANCE_WIDGETS_MAX = 4;
+/** The person's pinned apps in the control panel: two rows of five, the last place being All apps. */
+export const GLANCE_APPS_MAX = 9;
 export const GLANCE_TEXT_MAX = 120;
 /** Runs and sessions at work, and the chats to go back to, that the menu bar lists. */
 export const GLANCE_WORK_MAX = 4;
@@ -86,6 +88,7 @@ export interface GlanceWidget {
    */
   areas?: string[];
 }
+export interface GlanceApp { appId: string; name: string }
 export interface GlanceAction { appId: string; id: string; label: string; icon?: string }
 /** A run at work (an Agent run, from the row its app publishes to the sidebar). `line` is the step it is on. */
 export interface GlanceWork { key: string; appId: string; appName: string; title: string; line: string; waiting?: true; canStop?: true }
@@ -120,6 +123,8 @@ export interface GlanceModel {
   ask?: GlanceAskTo[];
   /** The bots that can be talked to from the box. */
   bots?: GlanceBot[];
+  /** The apps pinned to the sidebar, in the person's order, to open from the control panel. Absent while locked. */
+  apps?: GlanceApp[];
   /** Voice can be started. */
   voice?: true;
   /** The conversation held in the menu bar, and what the box last made (a note, an app draft). Never while presenting or locked. */
@@ -153,6 +158,7 @@ export interface GlanceInput {
   recent?: readonly GlanceRecent[];
   ask?: readonly GlanceAskTo[];
   voice?: boolean;
+  apps?: readonly GlanceApp[];
   bots?: readonly GlanceBot[];
   chat?: GlanceChat | null;
   made?: GlanceMade | null;
@@ -168,7 +174,7 @@ export interface GlanceInput {
  * `{ request }` opens that request's full card in Mini (the review dialog). `{ library }` opens that app's own page in the Library,
  * and only from a widget row that offers it (`GlanceWidget.library`).
  */
-export type GlanceTarget = "mini" | "requests" | "customize" | { appId: string } | { request: string } | { library: string; areas?: string[] }
+export type GlanceTarget = "mini" | "requests" | "customize" | "apps" | { appId: string } | { request: string } | { library: string; areas?: string[] }
   | "chat" | "made" | { work: string } | { recent: string };
 export type GlanceAct =
   | { kind: "decide"; id: string; decision: "allow" | "deny" }
@@ -340,6 +346,7 @@ export function buildGlance(input: GlanceInput): GlanceModel {
     ...(recent.length ? { recent } : {}),
     ...(open && input.ask?.length ? { ask: [...input.ask] } : {}),
     ...(open && input.ask?.includes("agent") && input.bots?.length ? { bots: [...input.bots] } : {}),
+    ...(input.apps?.length ? { apps: input.apps.slice(0, GLANCE_APPS_MAX).map((a) => ({ appId: a.appId, name: cut(a.name, 40) })) } : {}),
     ...(input.voice ? { voice: true as const } : {}),
     ...(chat ? { chat } : {}),
     ...(input.switches ? { switches: dropUndefined({ dnd: input.switches.dnd, presenting: input.switches.presenting, dndEnds: opt(input.switches.dndEnds, 40) }) } : {}),
@@ -417,7 +424,7 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     case "action": return id(raw.appId) && id(raw.id) ? { kind: "action", appId: raw.appId, id: raw.id } : null;
     case "open": {
       const t = raw.target;
-      if (t === "mini" || t === "requests" || t === "customize" || t === "chat" || t === "made") return { kind: "open", target: t };
+      if (t === "mini" || t === "requests" || t === "customize" || t === "apps" || t === "chat" || t === "made") return { kind: "open", target: t };
       if (isRec(t) && id(t.request)) return { kind: "open", target: { request: t.request } };
       if (isRec(t) && id(t.work)) return { kind: "open", target: { work: t.work } };
       if (isRec(t) && id(t.recent)) return { kind: "open", target: { recent: t.recent } };
