@@ -16,12 +16,13 @@ import { focusWidget } from "./widget";
 import { AWAY_LAB, labOn } from "./labs";
 import { packPauses, parsePauses, pauseOf, PAUSES_KEY, withPause } from "./pauses";
 import { showBlock } from "./blockActivity";
+import { BREAK_KEY, breakNow, endBreak, startBreak } from "./takeBreak";
 import { tellTimes, timeToStart, togetherAnswered, togetherDue } from "./togetherStart";
 import { minutesLeft } from "./focusTogether";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.task.time.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1" | "focus.together.times.v1" | "focus.together.due.v1" | "focus.together.start.v1", Action>;
+type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.task.time.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1" | "focus.together.times.v1" | "focus.together.due.v1" | "focus.together.start.v1" | "focus.break.start.v1" | "focus.break.end.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; /** The board that task is on: the one in front when the block was started. */ linkedPlace?: TaskPlace; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string; /** Started by a recipe or an agent: its end starts no routine. */ unattended?: true };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
@@ -147,8 +148,8 @@ async function status(c: WorkerCtx, completeExpired = true) {
  }
  const ms = session && (session.status === "active" || session.status === "paused") ? remaining(session) : 0;
  const active = !!session && (session.status === "active" || session.status === "paused") && ms > 0;
- const last=digestRows[0];
- return {status: active ? session!.status : "idle", session, remainingSeconds:Math.ceil(ms/1000), progress:session ? Math.min(1,Math.max(0,1-ms/(session.durationMin*60000))) : 0, todayCount:count ?? 0, ...(last?{lastDigest:last}:{})};
+ const last=digestRows[0], pause=active ? null : breakNow(await get(c,BREAK_KEY).catch(()=>undefined),Date.now());
+ return {break:pause, status: active ? session!.status : "idle", session, remainingSeconds:Math.ceil(ms/1000), progress:session ? Math.min(1,Math.max(0,1-ms/(session.durationMin*60000))) : 0, todayCount:count ?? 0, ...(last?{lastDigest:last}:{})};
 }
 /** What pulled you away (Labs): a pause is noted wherever it was made, for the question Focus asks. Best effort; it never fails a pause. */
 async function notePause(c: WorkerCtx, s: Session) {
@@ -240,6 +241,7 @@ async function rename(i: Input, c: WorkerCtx) {
  return { session: next, undo: undoRename(next, s.title, c.context.workspace) };
 }
 async function alarm(i: Input, c: WorkerCtx) {
+ if (i.breakUntil !== undefined) return {fired:(await endBreak(c,i.breakUntil)).ended,completed:false};
  const s=await get<Session>(c,"focus.session");
  // A resumed block keeps its start identity but gets a new deadline. Only its current alarm should act.
  const mine = !!s && s.status === "active" && (i.startedAt === undefined || i.startedAt === s.startedAt)
@@ -338,7 +340,7 @@ function linkedTask(i: Input, c: WorkerCtx): Pick<Session, "linkedTaskId" | "lin
   return linkedTaskId ? { linkedTaskId, ...(linkedPlace ? { linkedPlace } : {}) } : {};
 }
 
-async function begin(i: Input, c: WorkerCtx) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<BLOCK_MIN || minutes>BLOCK_MAX) throw new Error(`Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}`); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...linkedTask(i,c), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active",...(unattended(c)?{unattended:true as const}:{})}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await keepOrigin(c,i,session); await arm(c,session); await showBlock(c,{state:"running",endsAt:now+minutes*60000,durationMin:minutes,fresh:true}); await togetherAnswered(c,storeOf(c),now); return {session, undo: undoStart(session, c.context.workspace)}; }
+async function begin(i: Input, c: WorkerCtx) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<BLOCK_MIN || minutes>BLOCK_MAX) throw new Error(`Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}`); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...linkedTask(i,c), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active",...(unattended(c)?{unattended:true as const}:{})}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await keepOrigin(c,i,session); if(current.break) await endBreak(c,undefined,true).catch(()=>{}); await arm(c,session); await showBlock(c,{state:"running",endsAt:now+minutes*60000,durationMin:minutes,fresh:true}); await togetherAnswered(c,storeOf(c),now); return {session, undo: undoStart(session, c.context.workspace)}; }
 /** The times to focus together, kept for the workspace in front (togetherStart.ts). */
 const storeOf = (c: WorkerCtx) => ({ get: (key: string) => get<unknown>(c, key), set: (key: string, value: unknown) => set(c, key, value, {}) });
 async function due(c: WorkerCtx) {
@@ -417,4 +419,6 @@ export default defineWorker<Actions>({
  async "focus.launcher.timer.v1"(_i,c) { const [s,presets]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY)]); const person=c.actor.kind === "user" && !c.task; return focusScreen({status:s.status === "active" || s.status === "paused" ? s.status : "idle",title:person ? s.session?.title ?? "" : "",minutesLeft:Math.ceil(s.remainingSeconds/60),plannedMinutes:s.session?.durationMin ?? 0,todayCount:s.todayCount},validPresets(presets) ? presets : defaults); },
  async "focus.sites.now.v1"(i,c) { return sitesNow(i,c); },
  async "focus.sites.keep.v1"(i,c) { return sitesKeep(i,c); },
+ async "focus.break.start.v1"(i,c) { guard(i,c); if((await status(c)).status !== "idle") throw Object.assign(new Error("A focus block is on. Finish it before you take a break."),{code:"conflict"}); return startBreak(c,i.minutes === undefined ? 5 : i.minutes); },
+ async "focus.break.end.v1"(i,c) { guard(i,c); return endBreak(c); },
 });

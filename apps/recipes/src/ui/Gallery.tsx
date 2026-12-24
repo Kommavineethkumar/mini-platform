@@ -153,11 +153,11 @@ function RecipeCard({ r, routines, installed, catalogue, noModel, tz, dry, shari
       {r.description && <div class="desc" title={r.description}>{promiseOf(r)}</div>}
       {/* Only what is worth knowing before opening it: that it runs by itself, what it still needs, or that it uses the Agent. */}
       <div class="meta" id={`recipe-${r.id}-meta`}>
-        {itself && <span class="itself"><Icon name="clock" size={11} />{itself}</span>}
-        {missing.length > 0 ? <span>Needs {missing.join(" and ")}</span> : noModel ? <span><Icon name="agent" size={11} />Needs a model</span> : usesAgent(r) && !itself && <span><Icon name="agent" size={11} />Uses the Agent</span>}
+        {itself && <span class="itself"><Icon name="clock" size={12} />{itself}</span>}
+        {missing.length > 0 ? <span>Needs {missing.join(" and ")}</span> : noModel ? <span><Icon name="agent" size={12} />Needs a model</span> : usesAgent(r) && !itself && <span><Icon name="agent" size={12} />Uses the Agent</span>}
         {lastRun && <span title={new Date(lastRun.at).toLocaleString()}>{lastRun.text}</span>}
-        {sharing && <span class="rt-who"><Icon name="users" size={11} /><span>{sharing}</span></span>}
-        {start && <span class="open" aria-hidden="true">Open<Icon name="right" size={11} /></span>}
+        {sharing && <span class="rt-who"><Icon name="users" size={12} /><span>{sharing}</span></span>}
+        {start && <span class="open" aria-hidden="true">Open<Icon name="right" size={12} /></span>}
       </div>
     </div>
   );

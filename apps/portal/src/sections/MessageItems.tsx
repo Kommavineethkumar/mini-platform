@@ -175,7 +175,7 @@ export function DraftItems({ items, onRemove }: { items: readonly PickedItem[]; 
     <ul class="msg-draft-items" aria-label="In this message">
       {items.map((i) => <li key={`${i.kind}:${i.id}`} class="msg-chip">
         <Icon name={ITEM_ICON[i.kind]} size={12} /><span class="msg-draft-name">{i.label}</span>
-        <button type="button" class="msg-chip-x" aria-label={`Take out ${i.label}`} onClick={() => onRemove(i)}><Icon name="x" size={12} /></button>
+        <button type="button" class="msg-chip-x" aria-label={`Take out ${i.label}`} title={`Take out ${i.label}`} onClick={() => onRemove(i)}><Icon name="x" size={12} /></button>
       </li>)}
     </ul>
   );

@@ -76,7 +76,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       {!fixed && <MenuItem icon="edit" onClick={pick(edit)}>Edit trip…</MenuItem>}
       <MenuItem icon="copy" onClick={pick(() => setOpen("copy"))}>Copy the plan…</MenuItem>
       <MenuItem icon="layers" onClick={pick(() => setOpen("duplicate"))}>Duplicate trip…</MenuItem>
-      {!shared && sharing?.canWrite && <MenuItem icon="cloud" onClick={pick(() => setOpen("share"))}>{`Share with ${sharing.place}…`}</MenuItem>}
+      {!shared && sharing?.canWrite && <MenuItem icon="share" onClick={pick(() => setOpen("share"))}>{`Share with ${sharing.place}…`}</MenuItem>}
       {shared?.iGo && !fixed && <MenuItem icon="x" onClick={pick(() => void leave())}>I’m not going</MenuItem>}
       {/* On the packing list the menu is about packing, and these two are about the plan and the bookings. */}
       {tab !== "packing" && !shared && <MenuItem icon="upload" onClick={pick(onImport)}>Import a calendar file…</MenuItem>}

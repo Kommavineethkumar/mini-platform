@@ -1,12 +1,13 @@
 // Share an app a person made (docs/design/builder-share.md). One window, whatever the app's state: who gets it, what they get, and
 // what is shared now. The app and its records are different things, and the window says which one goes. Builder asks for it with the
 // package; the shell shows it, so an app cannot share itself: nothing leaves before the person's press here.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Avatar, Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, Radio, Select } from "@mini/kit";
 import { explain } from "../../api/client";
 import { tellBuilderSent } from "../../state/builderHook";
 import { appById, openView } from "../../state/store";
+import { focusIsLost, useKeepPlaceInDialog } from "../common/keepPlace";
 import { Loading } from "../common/ui";
 import { audience, canChoosePeople, fileName, fingerprint, keepsRecords, names, peopleIn, readShare, shareApp, sharePlaces, stopSharing, takeBack, type Member, type SharedPackage, type SharePlace, type ShareState } from "./shareModel";
 import "./share.css";
@@ -65,6 +66,16 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
     } catch (e) { if (live.current) setError(explain(e)); }
   };
   useEffect(() => { void load(); }, []);
+  // "Take it back" and "Try again" go with their own press, and every button is off while the Portal answers.
+  useKeepPlaceInDialog(".sha-dialog");
+  // Try again left the keyboard on Cancel, the one button there was: what it brought starts at the top.
+  const again = useRef(false);
+  useLayoutEffect(() => {
+    if (!read || !again.current) return;
+    again.current = false;
+    const box = document.querySelector(".sha-dialog:not([data-exit])");
+    if (focusIsLost() || document.activeElement?.closest(".sha-dialog .df")) box?.querySelector<HTMLElement>(".db button:not([disabled]), .db select, .db input:checked, .db input")?.focus();
+  }, [read]);
 
   const run = async (act: () => Promise<void>) => {
     if (busy) return;
@@ -79,9 +90,9 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
 
   if (!read) {
     return (
-      <Dialog title={title} width={500} onClose={onClose} footer={<>
+      <Dialog class="sha-dialog" title={title} width={500} onClose={onClose} footer={<>
         <Button onClick={onClose}>Cancel</Button>
-        {error && <Button kind="primary" onClick={() => void load()}>Try again</Button>}
+        {error && <Button kind="primary" onClick={() => { again.current = true; void load(); }}>Try again</Button>}
       </>}>
         {error ? <ErrorNote error={error} /> : <Loading rows={3} />}
       </Dialog>
@@ -93,7 +104,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
 
   if (stopping) {
     return (
-      <Dialog title={`Stop sharing ${pkg.name}?`} width={460} onClose={onClose} footer={<>
+      <Dialog class="sha-dialog" title={`Stop sharing ${pkg.name}?`} width={460} onClose={onClose} footer={<>
         <Button onClick={() => show({ kind: "form" })} disabled={busy}>Back</Button>
         <Button kind="danger" disabled={busy} onClick={() => void run(async () => {
           const others = await stopSharing(pkg.appId, place, state);
@@ -141,7 +152,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   const toggle = (id: string, on: boolean) => setPicked((all) => { const next = new Set(all); if (on) next.add(id); else next.delete(id); return next; });
 
   return (
-    <Dialog title={title} width={500} onClose={onClose} footer={<>
+    <Dialog class="sha-dialog" title={title} width={500} onClose={onClose} footer={<>
       <span class="sha-outside"><Button kind="ghost" onClick={() => show({ kind: "file" })} disabled={busy}>Someone outside?</Button></span>
       {out ? <Button onClick={() => show({ kind: "stop" })} disabled={busy}>Stop sharing</Button> : <Button onClick={onClose} disabled={busy}>Cancel</Button>}
       {people.length > 0 && (nothingNew && !records ? <Button kind="primary" onClick={onClose}>Done</Button>

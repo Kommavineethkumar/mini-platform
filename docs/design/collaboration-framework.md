@@ -107,6 +107,8 @@ Added 2026-12-24. The faces in the top bar open "Here now": each teammate in thi
 - What comes in is checked field by field. An app that is not in this workspace reads "Online". Following opens items only through `openShared`, waits until the person has not typed or pressed for 3 s, and ends when they go elsewhere by hand.
 - On the phone: a phone paired with this Mini lists "Your team" on its Controls: who is here with what they say or show, and, once it is opened, everybody else in the place. A press on a name writes them a direct message, sent by the computer with the person's own rights, once. Nothing is there while Mini is locked, and a phone that may only read sends nothing. `ui/shell/src/state/phoneMates.ts`, `apps/remote/src/mates.ts`.
 
+- **Being followed is said.** A window that follows someone names them in its heartbeat (`with: <user id>`), also with "Show teammates what I have open" off: following is something the person did, and they are told so before the press. The one followed sees "Following you" in the list and one quiet entry in the island, "Ben is following you". "Go on alone" there puts the followers in `alone` for 60 s; their windows stop following and say why, and nothing keeps them from following again after that. The entry waits while Mini is locked, Presenting is on or the screen is shared, and it never reaches a paired phone or the menu bar. `ui/shell/src/state/withYou.ts`, rules in `withYouLogic.ts`.
+
 ### On the item itself
 
 Added 2026-12-24. When a teammate has the very item open that a pane shows, their face is in that pane's header, beside the comment count: up to three faces, then "+2" (one face in a narrow header). It reads "Priya and Leo have this open". A press opens a small list: each person, what they say of themselves, "Mention" and "Follow". `ui/shell/src/state/itemPeople.ts`, `frame/ItemPeople.tsx`.
@@ -253,7 +255,8 @@ A task in "Waiting on you" says its date first in its last line, and what is due
 The other side of "Waiting on you" is at the end of the inbox, folded: "Waiting on others · 5, 1 past its date" (`frame/InboxGiven.tsx`, `state/inboxGiven.ts`, words in `state/inboxGivenLogic.ts`). It lists the open tasks the reader gave a teammate (`GET /orgs/{o}/tasks/given`), with where each stands: not answered, taken, or who wrote last. The ones past their date come first, then the ones that have waited longest.
 
 - **Ask** opens the same box as Reply with "How is this going?" in it, to send as it is or write over. It is a comment on the task that mentions whoever has it now. After asking, the row offers it again a day later, and never while the teammate says that the task is finished or ready for a look.
-- **It only answers when it is looked at.** The list is read while the inbox is open. It never rings, is not counted on the bell, and is left out with an older Portal.
+- **Questions you asked** follow the tasks while they are open (`GET /orgs/{o}/conversations/questions`, `state/inboxAsked.ts`): the question, "Blue: 2, Green: 1" so far, and who was asked by name and has not answered. A press opens the discussion. **Close** is there once somebody has answered: it ends the question as it does in the discussion, says what came of it, and can be undone. The Portal only finds the messages and the picks; what counts is read by the same code as everywhere (`sdk/types/itemQuestion.ts`).
+- **It only answers when it is looked at.** The list is read while the inbox is open, and again when somebody picks an answer. It never rings, is not counted on the bell, and is left out with an older Portal.
 
 ### One catch-up on coming back
 

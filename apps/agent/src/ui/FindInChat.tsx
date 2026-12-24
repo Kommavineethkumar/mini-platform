@@ -163,7 +163,7 @@ export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement
   const line = hitLine(query, at, hits.length);
   return (
     <div ref={bar} class="ag-find" role="search" aria-label="Find in this chat" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); e.stopPropagation(); close(); } }}>
-      <Icon name="search" size={13} />
+      <Icon name="search" size={14} />
       <input ref={input} class="ag-find-input" type="search" aria-label="Find in this chat" placeholder={findPlaceholder(total)} value={query}
         onInput={(e) => setQuery(e.currentTarget.value)}
         onKeyDown={(e) => {
@@ -188,9 +188,9 @@ export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement
         ))}
       </span>
       {line && <span class={`ag-find-count${hits.length ? "" : " none"}`} role="status">{line}</span>}
-      <IconButton icon="up" size={13} label="Previous match" disabled={hits.length < 2} onClick={() => step(-1)} />
-      <IconButton icon="down" size={13} label="Next match" disabled={hits.length < 2} onClick={() => step(1)} />
-      <IconButton icon="x" size={13} label="Close find" onClick={close} />
+      <IconButton icon="up" size={14} label="Previous match" disabled={hits.length < 2} onClick={() => step(-1)} />
+      <IconButton icon="down" size={14} label="Next match" disabled={hits.length < 2} onClick={() => step(1)} />
+      <IconButton icon="x" size={14} label="Close find" onClick={close} />
     </div>
   );
 }

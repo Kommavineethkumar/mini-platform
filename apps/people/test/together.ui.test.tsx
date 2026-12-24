@@ -147,3 +147,22 @@ it("never shows a private event's stand-in, and says why it is not here", async 
   expect(rows()).toEqual([]);
   expect(root.querySelector(".tog-note")?.textContent).toBe("One private event came without a title or names, so it could not be matched.");
 });
+
+it("is one stop for Tab, also after Show earlier, with the arrows, Home and End between the rows", async () => {
+  const boxes = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+  state.answers[SEARCH] = notes(12);
+  await mount();
+  await press("Show earlier");
+  const all = () => [...root.querySelectorAll<HTMLElement>(".tog-row")], key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  expect(all()).toHaveLength(12);
+  expect(document.activeElement).toBe(all()[5]);
+  expect(all().filter((b) => b.tabIndex === 0)).toEqual([all()[5]]);
+  await key("ArrowDown");
+  expect(document.activeElement).toBe(all()[6]);
+  await key("Home");
+  expect(document.activeElement).toBe(all()[0]);
+  await key("End");
+  expect(document.activeElement).toBe(all()[11]);
+  expect(all().filter((b) => b.tabIndex === 0)).toEqual([all()[11]]);
+  boxes.mockRestore();
+});
