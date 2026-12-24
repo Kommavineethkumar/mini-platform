@@ -9,7 +9,7 @@ const posted = vi.fn(), names: string[] = [];
 const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 const button = () => root.querySelector<HTMLButtonElement>(`[aria-label="${CHOOSE_CONTACT}"]`);
 const draw = () => act(() => render(<PickContact onPick={(n) => names.push(n)} />, root));
-const lastId = () => (posted.mock.calls.at(-1)?.[0] as { id: string }).id;
+const lastId = () => String(posted.mock.lastCall?.[0]?.id);
 
 beforeEach(() => {
   const fns = new Set<typeof say>();

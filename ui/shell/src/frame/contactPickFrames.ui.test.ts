@@ -35,7 +35,7 @@ let root: HTMLElement;
 
 beforeEach(() => {
   h.frames = [SCHEDULE, COSTS, NOTES]; h.pressed = true; h.sent = [];
-  h.invoke.mockReset().mockImplementation(async ({ input }: { input: { query: string } }) => ({ output: { any: true, people: ALL.filter((p) => p.name.toLowerCase().includes(input.query.toLowerCase())) } }));
+  h.invoke.mockReset().mockImplementation(async ({ input }: { input: { query: string } }) => ({ status: "ok", output: { any: true, people: ALL.filter((p) => p.name.toLowerCase().includes(input.query.toLowerCase())) } }));
   root = document.body.appendChild(document.createElement("div"));
   wireContactPickFrames(); withPeople(true);
   act(() => render(el(ContactPickMount, {}), root));
@@ -83,7 +83,7 @@ it("is worked with the keyboard, and never takes a row that was found for other 
   h.invoke.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
   await type("ash"); key("Enter");
   expect(h.sent).toEqual([]);
-  answer({ output: { any: true, people: [ALL[0]] } }); await settle(); key("Enter");
+  answer({ status: "ok", output: { any: true, people: [ALL[0]] } }); await settle(); key("Enter");
   expect(h.sent.map((s) => s.args)).toEqual([{ id: "c1", name: "Asha Rao" }]);
 });
 
@@ -97,7 +97,7 @@ it("tells the app nothing when it is closed, and hands nothing to a frame that i
 });
 
 it("says when no one is there, when no one is found, and when contacts cannot be read", async () => {
-  h.invoke.mockResolvedValueOnce({ output: { any: false, people: [] } }); await ask(SCHEDULE, "c2");
+  h.invoke.mockResolvedValueOnce({ status: "ok", output: { any: false, people: [] } }); await ask(SCHEDULE, "c2");
   expect(document.body.textContent).toContain("There is no one in People yet.");
   await ask(SCHEDULE, "c3"); await type("zz");
   expect(document.body.textContent).toContain("No one found.");

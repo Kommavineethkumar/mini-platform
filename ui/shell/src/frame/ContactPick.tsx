@@ -7,6 +7,7 @@ import { appById, openView } from "../state/store";
 import { contactPick, type ContactPickAt, handOver, PEOPLE, PICK_WIDTH } from "./contactPickFrames";
 import "./contactPick.css";
 
+const UNREAD = "Your contacts could not be read.";
 interface Row { id: string; name: string; under?: string }
 interface Found { query: string; any: boolean; people: Row[] }
 
@@ -30,8 +31,8 @@ function ContactPick({ at }: { at: ContactPickAt }) {
   useEffect(() => {
     let live = true;
     api.invoke({ action: "people.pick.v1", input: { query } }).then(
-      (r) => { if (live) { setFound(readFound(query, r.output)); setError(null); setSel(0); } },
-      (e) => { if (live) { setFound(null); setError(e instanceof Error && e.message ? e.message : "Your contacts could not be read."); } },
+      (r) => { if (!live) return; if (r.status === "ok") { setFound(readFound(query, r.output)); setError(null); setSel(0); } else { setFound(null); setError(UNREAD); } },
+      (e) => { if (live) { setFound(null); setError(e instanceof Error && e.message ? e.message : UNREAD); } },
     );
     return () => { live = false; };
   }, [query]);
@@ -57,7 +58,6 @@ function ContactPick({ at }: { at: ContactPickAt }) {
             <input type="text" role="combobox" aria-expanded="true" aria-controls={list} aria-activedescendant={people[at0] ? `${list}-${at0}` : undefined} aria-label="Find someone in People" placeholder="Find someone" autocomplete="off" spellcheck={false}
               value={query} maxLength={200} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onKey} />
           </div>
-          {/* biome-ignore lint/a11y/useFocusableInteractive: the combobox pattern: the field keeps the focus and names the row */}
           <div ref={rows} id={list} role="listbox" aria-label="People" class="cp-rows" data-wait={!found && !error ? "" : undefined} aria-busy={!found && !error}>
             {people.map((p, i) => (
               // biome-ignore lint/a11y/useKeyWithClickEvents: every key is handled on the field, which keeps the focus
