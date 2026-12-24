@@ -20,7 +20,8 @@ import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUn
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
 import { boardReport, type BoardReport } from "./report";
-import { keepWork, madeAsked, roomEntries, tasksOfWork, workAsked, workGiven, type LinkStore, type WorkTasks } from "./workTasks";
+import { keepWork, madeAsked, privateLinks, roomEntries, sharedLinks, tasksOfWork, workAsked, workGiven, type LinkStore, type WorkTasks } from "./workTasks";
+import { changePrivate, privateKey, readPrivate } from "./privateWork";
 import type { LauncherAnswer } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
 import type { BoardApi, PortalClient } from "./portal";
@@ -41,7 +42,7 @@ export type Actions = {
   };
   "teamboard.task.get.v1": { input: { id: string }; output: OneTask };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
-  "teamboard.work.tasks.v1": { input: { from: string; back: Record<string, unknown>; tasks?: string[] }; output: WorkTasks };
+  "teamboard.work.tasks.v1": { input: { from?: string; back: Record<string, unknown>; tasks?: string[] }; output: WorkTasks };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
     input: Record<string, never>;
@@ -423,12 +424,13 @@ export default defineWorker<Actions>({
     return boardReport(data, input, Date.now(), !isPersonal(ctx) && (!who || direct === "bots" || direct === "mybots"));
   },
 
-  /** The tasks a note, a canvas or a session is linked to (workTasks.ts). Only reads, as the person: their board, their room. */
+  /** The tasks an item is linked to (workTasks.ts). Only reads, as the person: their board, its room, or their own links on this device. */
   async "teamboard.work.tasks.v1"(input, ctx) {
-    const work = workAsked(input);
+    const work = workAsked(input, ctx);
+    const links = "app" in work ? privateLinks(readPrivate(await workerStore(ctx).get(privateKey(ctx.context as Ctx)))) : sharedLinks(roomEntries(await workRoom(ctx)));
     // On a personal board also the tasks made of it through "Send to…", which this device remembers beside them (origins.ts).
     const sent = isPersonal(ctx) ? sentBy(await workerStore(ctx).get(ORIGINS).catch(() => null), work) : [];
-    return tasksOfWork(work, roomEntries(await workRoom(ctx)), async () => (await (await readOnly(ctx, undefined))?.board()) ?? null, [...sent, ...madeAsked(input)]);
+    return tasksOfWork(work, links, async () => (await (await readOnly(ctx, undefined))?.board()) ?? null, [...sent, ...madeAsked(input)]);
   },
 
   async "teamboard.portfolio.schedule.v1"(input, ctx) {
@@ -543,6 +545,8 @@ export default defineWorker<Actions>({
     // shared boards keep their deletes in the Team board view, where the portal records them in the audit log
     if (!isPersonal(ctx)) throw Object.assign(new Error("Only tasks on your personal board can be deleted this way. Delete team board tasks from the Board view."), { code: "forbidden" });
     await need(ctx).deleteTask(id);
+    // What only this person had linked to it goes too. Left behind it is never shown, and tidied up later.
+    await changePrivate(workerStore(ctx), privateKey(ctx.context as Ctx), (links) => (links.some((l) => l.task === id) ? links.filter((l) => l.task !== id) : links)).catch(() => {});
     ctx.log("deleted personal task", id);
     return { deleted: true };
   },

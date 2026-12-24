@@ -226,7 +226,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.13.0",
+    "version": "1.14.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -527,7 +527,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.17.0",
+    "version": "1.18.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

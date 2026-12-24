@@ -34,6 +34,8 @@ export interface Arrival {
   due: { day: string; words: string } | null;
   /** The text's list lines, when it has two or more. */
   list: string | null;
+  /** The web page that was sent, when it was one. */
+  page?: string;
   /** The list is what was sent, not a part of it: to-dos with boxes, or nothing but points under a heading. */
   listFirst: boolean;
 }
@@ -107,7 +109,7 @@ function readPage(d: Record<string, unknown>, data: Record<string, unknown>): Ar
   // The title is the task's own: "From Browser" says the rest.
   return {
     key: digest(JSON.stringify([d.from, at.url, data.title, excerpt])), from: originOf(d.from, "", data.back),
-    title: titled(name), notes: [at.url, excerpt].filter(Boolean).join("\n\n"), cut: false, due: null, list: null, listFirst: false,
+    title: titled(name), notes: [at.url, excerpt].filter(Boolean).join("\n\n"), cut: false, due: null, list: null, listFirst: false, page: at.url,
   };
 }
 

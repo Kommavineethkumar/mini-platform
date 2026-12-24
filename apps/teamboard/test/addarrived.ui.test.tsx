@@ -132,6 +132,8 @@ it("says who can read a team's board, and stores no link to a private note there
   await mount(TEAM); await arrive({ ...NOTE, text: "Send the slides, due Fri" });
   expect([field("Title").value, field("Due date").value]).toEqual(["Send the slides", "2026-03-13"]);
   expect(form()?.textContent).toContain("Everyone on Team · Launch can read this task.");
+  // The note may be this person's alone, so it is not offered as a link the team would see.
+  expect(byText("Add to a task", form() ?? document)).toBeUndefined();
   await act(async () => { const s = field<HTMLSelectElement>("Column"); s.value = "doing"; s.dispatchEvent(new Event("change", { bubbles: true })); });
   await press(byText("Add task", form() ?? document));
   expect(sent).toEqual([expect.objectContaining({ title: "Send the slides", column: "doing", due: "2026-03-13" })]);
@@ -236,6 +238,19 @@ it("shows a page before it becomes a task, under its site's name when it has no 
   await arrive({ url: "file:///etc/hosts", title: "Hosts" }, "dev.mini.browser", "share.url");
   expect(form()).toBeNull();
   expect(h.toast).toHaveBeenLastCalledWith("That is not a web page, so there is nothing to add as a task.");
+});
+
+it("puts what was sent on a task that is there instead, as a link, and leaves the words behind", async () => {
+  await mount(); await arrive({ url: "https://www.example.org/venues?utm_source=x", title: "Venues", excerpt: "Long words" }, "dev.mini.browser", "share.url");
+  // Nothing is there yet to put it on.
+  expect(byText("Add to a task", form() ?? document)).toBeUndefined();
+  await press(byText("Add task", form() ?? document));
+  await arrive({ url: "https://www.example.org/venues?utm_source=x", title: "Venues", excerpt: "Long words" }, "dev.mini.browser", "share.url");
+  await press(byText("Add to a task", form() ?? document));
+  await vi.waitFor(async () => { await settle(); expect(document.querySelector('[role="dialog"][aria-label="Add to a task"]')?.textContent).toContain("Venues"); });
+  expect(form()).toBeNull();
+  await press(byText("Cancel"));
+  expect(mine()).toHaveLength(1);
 });
 
 it("says nothing of an app when the words are the person's own, sent from the launcher", async () => {
