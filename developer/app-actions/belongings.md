@@ -13,6 +13,7 @@ Remembers what you own: where it is, its serial number and warranty, and who bor
 | [List all belongings](#list-all-belongings) | Everything the Belongings view shows at once: all things, how many are lent or under warranty, and the places. | Reads |
 | [List deleted belongings](#list-deleted-belongings) | Lists the things and photos deleted in the last 30 days, which can still be brought back. | Reads |
 | [See the last import of belongings](#see-the-last-import-of-belongings) | Tells which file was imported last and how many things it added, or that there is none to take back. | Reads |
+| [Name belongings for a link](#name-belongings-for-a-link) | For links between items of different apps: what the person's things with these keys are called and where they are kept, or which things a few words find. | Reads |
 | [See what the team shares](#see-what-the-team-shares) | Lists the things the team in front shares, like a projector, a camera or test phones: who has each one and until when, whether one does not work, where it is kept, who looks after it, who booked it for which days and who asked for it. | Reads |
 | [Add a belonging](#add-a-belonging) | Writes down something the person owns. | Changes |
 | [Change a belonging](#change-a-belonging) | Changes what is written down about one thing, like where it is kept or its serial number. | Changes |
@@ -307,6 +308,37 @@ It takes nothing.
 | `last.name` | string |  |
 | `last.at` | integer |  |
 | `last.things` | integer | At least 0. |
+
+## Name belongings for a link
+
+`belongings.linked.items.v1`
+
+For links between items of different apps: what the person's things with these keys are called and where they are kept, or which things a few words find. Never a price or a serial number, and never what a team shares. Only Mini's own linking asks this. To find out more, use belongings.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("belongings.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## See what the team shares
 

@@ -67,6 +67,7 @@ Lets your agents use what Mini itself can do: read a web address, run a program,
 | [Clear your status for your team](#clear-your-status-for-your-team) | Takes away what the person said of how things are with them, in the workspace they are in and in their other workspaces of the organization. | Sends |
 | [Keep a note for whoever is away](#keep-a-note-for-whoever-is-away) | Adds to what the person keeps for a teammate whose work they look after, for when that teammate is back: what came up, what was decided, what still waits. | Sends |
 | [Add a goal](#add-a-goal) | Adds a goal for everyone in the workspace or project, when the person asks for one or says yes to one you suggested. | Sends |
+| [Link work to a goal](#link-work-to-a-goal) | Links more tasks or milestones to a goal that is here, when the person says that they are part of it, so that how far it is counts them. | Sends |
 | [Invite to a meeting](#invite-to-a-meeting) | Puts a meeting on the Schedule of the workspace or project the person is in, with the person as host and up to eight teammates on it, who find it there. | Sends |
 | [Answer an invitation](#answer-an-invitation) | Says for the person whether they come to a meeting of platform.team.meetings.v1: Coming, Maybe or Cannot come, with a short note for everybody on it if they want one. | Sends |
 | [Move a meeting](#move-a-meeting) | Gives a meeting the person hosts another time or length, on the Schedule everybody in the place sees. | Sends |
@@ -1554,6 +1555,7 @@ const out = await ctx.invoke("platform.reminder.set.v1", { text: "Call the plumb
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `id` | string |  |
 | `text` | string |  |
 | `when` | string |  |
@@ -1649,6 +1651,7 @@ const out = await ctx.invoke("platform.reminder.remove.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `removed` | boolean |  |
 
 ## Link items together
@@ -2524,7 +2527,7 @@ const out = await ctx.invoke("platform.team.cover.note.v1", { to: "…", text: "
 
 `platform.team.goal.add.v1`
 
-Adds a goal for everyone in the workspace or project, when the person asks for one or says yes to one you suggested. How far it is comes from the work linked to it, so link the tasks or milestones that get the team there, by their titles; the person can link more in Mini, under Goals. Five goals are the most at one time. The person is asked first and sees the goal, its day and the work. That a goal is reached is for a person to say, in Mini. Read platform.team.goals.v1 first.
+Adds a goal for everyone in the workspace or project, when the person asks for one or says yes to one you suggested. How far it is comes from the work linked to it, so link the tasks or milestones that get the team there, by their titles; platform.team.goal.link.v1 links more later. Five goals are the most at one time. The person is asked first and sees the goal, its day and the work. That a goal is reached is for a person to say, in Mini. Read platform.team.goals.v1 first.
 
 **Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
 
@@ -2545,6 +2548,35 @@ const out = await ctx.invoke("platform.team.goal.add.v1", { title: "Call the plu
 | Field | Type | What it is |
 | --- | --- | --- |
 | `added` | boolean |  |
+| `goal` | string |  |
+| `done` | integer |  |
+| `total` | integer |  |
+
+## Link work to a goal
+
+`platform.team.goal.link.v1`
+
+Links more tasks or milestones to a goal that is here, when the person says that they are part of it, so that how far it is counts them. It only adds: taking work off a goal, giving it other words or saying it is reached is for a person, in Mini under Goals. The person is asked first and sees the goal and the work. Read platform.team.goals.v1 first.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
+
+```js
+const out = await ctx.invoke("platform.team.goal.link.v1", { goal: "…", title: "Call the plumber", work: [ "…" ] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `goal` (needed) | string | The goal's id, as platform.team.goals.v1 gives it. At most 80 characters. |
+| `title` (needed) | string | The goal's title as it stands, so the person sees which goal it is. At most 120 characters. |
+| `work` (needed) | list of strings | Titles of tasks and milestones on this workspace's or project's board, exactly as they stand there. A milestone brings every task in it. At most 8. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `linked` | integer | How many pieces of work are new on this goal. |
 | `goal` | string |  |
 | `done` | integer |  |
 | `total` | integer |  |
