@@ -78,6 +78,8 @@ export const VOICE_ACTIVITY_ID = "voice.session";
 /** The entry in the island while a text is read aloud: it goes on while the person is in another app, so it needs a Stop there. */
 export const READING_ACTIVITY_ID = "voice.reading";
 const HISTORY_MAX = 5;
+/** Voice's own view can go further back, until Mini closes, for a person who has not turned keeping off. */
+const HISTORY_KEEP = 50;
 /** The view that reads says so with every sentence. This long without a word: it is gone. */
 export const READING_LOST_MS = 3 * 60_000;
 /** How long Mini's own words wait for a reading to fall silent. */
@@ -178,8 +180,10 @@ export class SessionProvider {
     const reply = s.phase === "answering" ? s.reply : "";
     const sent = this.d.ctl.sentTo;
     if (row) { if (sent && sent.at === row.at) row.chat = sent.chat; row.agent = s.agent; if (reply && row.text === s.heard) row.reply = reply; return; }
-    this.history = [{ id: turn || id, text: s.heard, at, agent: s.agent, reply }, ...this.history].slice(0, HISTORY_MAX);
+    this.history = [{ id: turn || id, text: s.heard, at, agent: s.agent, reply }, ...this.history].slice(0, this.most());
   }
+
+  private most() { return this.d.settings().keepRecent ? HISTORY_KEEP : HISTORY_MAX; }
 
   private publish(force: boolean) {
     const st = snapshot(this.d.ctl, this.history, this.d.settings(), this.d.shortcut(), this.reading?.id ?? "");
@@ -325,6 +329,7 @@ export class SessionProvider {
         const chat = this.history.find((h) => h.id === id)?.chat;
         return chat && this.d.ctl.askMore ? this.d.ctl.askMore(chat, "view") : { sent: false };
       }
+      case "earlier": return { rows: this.history.slice(HISTORY_MAX, this.most()).map(({ chat: _chat, ...h }) => ({ ...h, text: h.text.slice(0, 200), reply: h.reply.slice(0, 300) })) };
       case "forget": return typeof at === "number" && Number.isFinite(at) ? this.forget(at) : { ok: false };
       case "putBack": return this.putBack();
     }
@@ -347,7 +352,7 @@ export class SessionProvider {
     await this.d.kept?.putBack(was.at, was.entry);
     this.removed = null;
     this.dropped.delete(was.at);
-    if (was.row) this.history = [...this.history, was.row].sort((a, b) => b.at - a.at).slice(0, HISTORY_MAX);
+    if (was.row) this.history = [...this.history, was.row].sort((a, b) => b.at - a.at).slice(0, this.most());
     this.publish(true);
     return { ok: true };
   }

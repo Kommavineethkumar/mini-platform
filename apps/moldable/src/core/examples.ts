@@ -65,7 +65,8 @@ export class Examples {
     }
     let state: ExampleState;
     try {
-      const value = await def.fn(...deps);
+      // Called on its own: `def.fn()` would hand the script this list's own entry as its `this`.
+      const { fn } = def, value = await fn(...deps);
       values.set(name, value);
       state = { status: "pass", ms: now() - t0, value };
     } catch (e) {

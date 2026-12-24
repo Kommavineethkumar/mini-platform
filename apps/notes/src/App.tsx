@@ -26,7 +26,9 @@ import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
 import { useDuplicate } from "./labs/useDuplicate";
 import { useGravity } from "./labs/useGravity";
 import { useKin } from "./labs/useKin";
+import { doneOnce, onceOnly } from "./dealtWith";
 import { useSourceLinks } from "./sources/useSourceLinks";
+import { useLiveWindowLab, useLiveWindows } from "./liveWindows";
 import { usePlace } from "./labs/usePlace";
 import { useSurface } from "./labs/useSurface";
 import { useBaton, useBatonState } from "./labs/useBaton";
@@ -652,11 +654,13 @@ export function App() {
 
   // ---- boot + external changes
   useEffect(() => {
+    // What the pane was opened with may be handed over again after a restart: a new note, a question or a title to type is not repeated.
+    const opened = (params: unknown) => { if (doneOnce(params)) void onceOnly(params, true).then(applyParams); else applyParams(params); };
     if (collabApi()) {
-      void connect().then(() => { void loadTrash(); applyParams(mini.view.params); });
+      void connect().then(() => { void loadTrash(); opened(mini.view.params); });
     } else {
       void load(); void loadTrash();
-      applyParams(mini.view.params);
+      opened(mini.view.params);
     }
     const offCtx = mini.on("context", (context) => {
       const key = readingContextKey();
@@ -703,7 +707,7 @@ export function App() {
     // A later hand-off (a Dashboard widget, the sidebar) to the open view: `command view.params {noteId}`.
     // The "Undo" on the toast shown after a delete comes back the same way, as `command toast.action`.
     const offParams = mini.on("command", ({ name, args }) => {
-      if (name === "view.params") applyParams(args);
+      if (name === "view.params") { applyParams(args); void onceOnly(args, false); }
       else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !pageDropRef.current.undo() && !listAgainRef.current.undo()) void acts.current.undoDelete();
     });
     // Notes' rows in Mini's sidebar: clicking one opens it here (ui/useSideRows.ts); its menu pins, unpins or renames it.
@@ -1369,6 +1373,10 @@ export function App() {
     }
     mdActs.current.toggleTask(line, checked);
   }, [announce, previewActor, previewContext, previewDraft, previewScope, previewVisit, room, sel]);
+  // Live windows (labs): Creative sessions linked on a line of their own, followed while the preview shows them.
+  const liveWindowOn = useLiveWindowLab();
+  const liveWindows = useLiveWindows(deferredDraft, liveWindowOn && mode !== "write");
+
   // Stain (labs): the values the Agent wrote into Notes from web pages, as the shell said (stainMarks.ts). Marks only show.
   const [stainMarks, setStainMarks] = useState(stainLab.marks);
   useEffect(() => stainLab.subscribe(setStainMarks), []);
@@ -1570,7 +1578,7 @@ export function App() {
           backlinks={backlinks} openNote={openNote} refresh={() => void load()} failCard={failCard} announce={announce} save={save} saveErr={saveErr} checkSavedNote={save === "error" && store.current === api && uncheckedSave.current ? checkSavedNote : undefined} wordsCount={wordsCount}
           found={ask.mark && sel.kind === "note" && sel.id === ask.mark.id ? ask.mark : openedFrom && sel.kind === "note" && sel.id === openedFrom.id && query.trim() === openedFrom.query ? openedFrom : undefined} onFoundOver={() => { foundOver(); ask.unmark(); }}
           jump={jump} onJumped={onJumped} reads={reads}
-          rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} />
+          rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} liveWindows={liveWindowOn ? liveWindows : undefined} />
       )}
 
       </main>

@@ -47,11 +47,21 @@ export function itemsIn(room: unknown): ReadonlyMap<string, SharedItem> {
   return out;
 }
 
-export interface AppHere { name: string; on: boolean }
+export interface AppHere { name: string; on: boolean; /** The view it opens with, where the list says so. */ view?: string }
+/** The view an app opens with, from its manifest: "main", or its first when none is called that. */
+function viewOf(manifest: unknown): string | undefined {
+  const views = isObj(manifest) && Array.isArray(manifest.views) ? manifest.views : [];
+  const ids = views.flatMap((v) => (isObj(v) && typeof v.id === "string" && /^[\w.-]{1,64}$/.test(v.id) ? [v.id] : []));
+  return ids.includes("main") ? "main" : ids[0];
+}
 /** The apps of a workspace by id, or null for an answer that is no list. */
 export function appsIn(raw: unknown): ReadonlyMap<string, AppHere> | null {
   if (!Array.isArray(raw)) return null;
-  return new Map(raw.flatMap((a): [string, AppHere][] => (isObj(a) && typeof a.id === "string" ? [[a.id, { name: typeof a.name === "string" ? a.name.trim().slice(0, 80) : "", on: a.enabled !== false }]] : [])));
+  return new Map(raw.flatMap((a): [string, AppHere][] => {
+    if (!isObj(a) || typeof a.id !== "string") return [];
+    const view = viewOf(a.manifest);
+    return [[a.id, { name: typeof a.name === "string" ? a.name.trim().slice(0, 80) : "", on: a.enabled !== false, ...(view ? { view } : {}) }]];
+  }));
 }
 
 /** An item's title when it is a name for people, or null when it reads as one of Mini's own channel titles. */

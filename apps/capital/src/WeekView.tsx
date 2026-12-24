@@ -1,12 +1,13 @@
-// This week's hours by day. An hour opens in place, goes to another day from its menu or by dragging it there, and any day still
+// A week's hours by day, and the way to earlier and later weeks. An hour opens in place, goes to another day from its menu or by dragging it there, and any day still
 // to come has a button that plans an hour on it. TodayView holds the hours, the plan form and every change.
-import { Icon } from "@mini/kit";
+import { Button, Icon, IconButton } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Row } from "./core";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { clockWord, dayInWords, dayWord } from "./planTimes";
-import { type WeekDay, weekWords } from "./weekPlan";
+import { isTyping } from "./shortcuts";
+import { type WeekDay, weekName, weekRange, weekWords } from "./weekPlan";
 import "./week.css";
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -25,6 +26,30 @@ function HourFacts({ hour, onClose }: { hour: Row; onClose: () => void }) {
     <button type="button" onClick={onClose}>Close</button></div>;
 }
 
+/** The week shown, in words, between the way to the one before and the one after. The arrow keys do the same. */
+export function WeekNav({ days, today, ahead, turn, onBack }: { days: WeekDay[]; today: string; ahead: number; /** So many weeks on, or back. */ turn: (weeks: number) => void; onBack: () => void }) {
+  const step = useRef(turn), bar = useRef<HTMLDivElement>(null);
+  step.current = turn;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight") || isTyping(e.target)) return;
+      // These use the arrows themselves.
+      if (e.target instanceof Element && e.target.closest("[role=radiogroup], [role=menu], dialog, .sections")) return;
+      e.preventDefault();
+      step.current(e.key === "ArrowLeft" ? -1 : 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  // "This week" goes once it is pressed, so the keyboard stays on the arrows.
+  const back = () => { onBack(); requestAnimationFrame(() => bar.current?.querySelector<HTMLElement>("button")?.focus()); };
+  return <div class="week-nav" ref={bar}>
+    <IconButton icon="left" label="Earlier week" onClick={() => turn(-1)}/><IconButton icon="right" label="Later week" onClick={() => turn(1)}/>
+    <h2>{weekName(ahead)}<span class="week-range">{weekRange(days, today)}</span></h2>
+    {ahead !== 0 && <Button size="sm" onClick={back}>This week</Button>}
+  </div>;
+}
+
 export function WeekView({ days, today, open, onOpen, edit, items, canMove, onMove, onPlan }: {
   days: WeekDay[]; today: string;
   /** The hour that is open, and how one is opened or, with "", closed. */
@@ -39,7 +64,7 @@ export function WeekView({ days, today, open, onOpen, edit, items, canMove, onMo
   const [dragged, setDragged] = useState<Row | null>(null), [over, setOver] = useState("");
   const lands = (date: string) => dragged !== null && canMove(dragged, date);
   const drop = (date: string) => { if (dragged && lands(date)) onMove(dragged, date); setDragged(null); setOver(""); };
-  return <><p class="quiet week-sum">{weekWords(days)}</p>
+  return <><p class="quiet week-sum">{weekWords(days, today)}</p>
     <div class="week">{days.map(({ date, hours }) => {
       const shown = hours.find(h => h.id === open);
       return [

@@ -209,3 +209,22 @@ it("the other switch flipped while the list is open: one list stays, or none", a
   await soon(() => expect(lists()).toBe(0));
   await chord(); await list(); expect(lists()).toBe(1);
 });
+
+it("More keeps to ten rows with the coding switches on; the rows with a key of their own wait behind More… and are all there", async () => {
+  change();
+  await mount({ labsGitChanges: true, labsCommit: true, labsRunErrors: true, labsRun: true, labsNames: true, labsParts: true, labsLines: true, labsTwoFiles: true });
+  const inTree = () => root.querySelector('.trow[title="a.txt"]');
+  await soon(() => expect(inTree()).not.toBeNull());
+  await press(inTree());
+  await soon(() => { expect(root.querySelector(".cm-content")).not.toBeNull(); expect(root.querySelector(".ed-branch")?.textContent).toBe("main, 3 changed"); });
+  await press(named("More"));
+  const menu = () => [...document.querySelectorAll('[role="menuitem"]')].map((r) => r.querySelector(".t")?.textContent ?? "");
+  await soon(() => expect(menu()).toContain("Earlier versions"));
+  expect(menu().length).toBeLessThanOrEqual(10);
+  // What has no other way in by keyboard stays in sight.
+  for (const kept of ["Find in files", "Earlier versions", "Sort and tidy lines"]) expect(menu()).toContain(kept);
+  const before = menu();
+  await press(named("More…"));
+  expect(menu().length).toBeGreaterThan(before.length);
+  for (const waited of ["Go to line", "Find a name", "New file", "Keyboard shortcuts", "Rename file"]) expect(menu()).toContain(waited);
+});
