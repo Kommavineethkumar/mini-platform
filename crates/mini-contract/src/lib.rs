@@ -661,7 +661,7 @@ pub struct CapabilityRequest {
 #[serde(rename_all = "camelCase")]
 pub struct SettingDef {
     pub key: String,
-    /// string | number | boolean | enum | secret
+    /// string | number | boolean | enum | secret | json
     #[serde(rename = "type")]
     pub kind: String,
     pub title: String,
@@ -671,6 +671,52 @@ pub struct SettingDef {
     pub options: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<Value>,
+    /// The lowest value of a `number`, itself allowed. Other types ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// The highest value of a `number`, itself allowed. Other types ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The largest value of a `json` setting, as JSON text (the same as an organisation's `json` setting on the portal).
+pub const SETTING_JSON_MAX_BYTES: usize = 64 * 1024;
+
+impl SettingDef {
+    /// Whether `v` may be saved for this setting; the refusal is a sentence for the person. `null` (which unsets a setting) is
+    /// the caller's to handle.
+    pub fn check_value(&self, v: &Value) -> MiniResult<()> {
+        let ok = match self.kind.as_str() {
+            "string" | "secret" => v.is_string(),
+            "number" => v.is_number(),
+            "boolean" => v.is_boolean(),
+            "enum" => v.as_str().is_some_and(|s| self.options.iter().any(|o| o == s)),
+            _ => true,
+        };
+        if !ok {
+            return Err(MiniError::invalid(format!("{} has the wrong type (expected {}).", self.title, self.kind)));
+        }
+        if self.kind == "number" {
+            let n = v.as_f64().unwrap_or(f64::NAN);
+            let outside = self.min.is_some_and(|m| n < m) || self.max.is_some_and(|m| n > m);
+            if let (true, Some(range)) = (outside, self.range_words()) {
+                return Err(MiniError::invalid(format!("{} must be {range}.", self.title)));
+            }
+        }
+        if self.kind == "json" && serde_json::to_vec(v).map_or(true, |b| b.len() > SETTING_JSON_MAX_BYTES) {
+            return Err(MiniError::invalid(format!("{} is too large: {} KB at most.", self.title, SETTING_JSON_MAX_BYTES / 1024)));
+        }
+        Ok(())
+    }
+
+    fn range_words(&self) -> Option<String> {
+        match (self.min, self.max) {
+            (Some(a), Some(b)) => Some(format!("from {a} to {b}")),
+            (Some(a), None) => Some(format!("{a} or more")),
+            (None, Some(b)) => Some(format!("{b} or less")),
+            (None, None) => None,
+        }
+    }
 }
 
 /// Every capability id the host knows. Unknown ids in a manifest are an install error.
@@ -819,6 +865,7 @@ impl Manifest {
                 return Err(MiniError::invalid("host.desktop can be declared only once"));
             }
         }
+        self.validate_settings()?;
         self.validate_widgets()?;
         self.validate_intents()?;
         self.validate_skills()?;
@@ -833,6 +880,21 @@ impl Manifest {
         self.validate_widget_privacy()?;
         self.validate_sidebar_privacy()?;
         self.validate_relevance()?;
+        Ok(())
+    }
+
+    /// CONTRACT § 2 "Settings": what a number's range and a `json` setting's default promise has to hold. Everything a manifest
+    /// could say before those two existed is still accepted as it was.
+    fn validate_settings(&self) -> MiniResult<()> {
+        for s in &self.settings {
+            if s.kind == "number" && matches!((s.min, s.max), (Some(a), Some(b)) if a > b) {
+                return Err(MiniError::invalid(format!("setting {}: min is above max", s.key)));
+            }
+            let limited = s.kind == "json" || (s.kind == "number" && (s.min.is_some() || s.max.is_some()));
+            if let Some(d) = s.default.as_ref().filter(|d| limited && !d.is_null()) {
+                s.check_value(d).map_err(|e| MiniError::invalid(format!("setting {}: its default is refused: {}", s.key, e.message)))?;
+            }
+        }
         Ok(())
     }
 
@@ -1159,6 +1221,13 @@ impl Actor {
             Actor::Agent { run_id, .. } => format!("Agent ({run_id})"),
             Actor::External { name, .. } => name.clone(),
             Actor::System => "Mini".into(),
+        }
+    }
+    /// The name a person reads in a question ("Agent wants to create a note"): no run id, which the request carries itself.
+    pub fn name(&self) -> String {
+        match self {
+            Actor::Agent { .. } => "Agent".into(),
+            _ => self.label(),
         }
     }
 }
@@ -1796,6 +1865,73 @@ mod tests {
             "capabilities": [{"id": "storage.kv", "reason": "Keep notes"}, {"id": "net.fetch", "hosts": ["a.example.com"]}]
         }))
         .unwrap()
+    }
+
+    fn with_settings(settings: Value) -> Result<Manifest, String> {
+        let mut raw = serde_json::to_value(sample()).unwrap();
+        raw["settings"] = settings;
+        let m: Manifest = serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        m.validate().map(|_| m).map_err(|e| e.message)
+    }
+
+    #[test]
+    fn a_manifest_may_declare_json_settings_and_number_ranges() {
+        let settings = serde_json::json!([
+            {"key": "templates", "type": "json", "title": "Templates", "default": {"weekly": true}},
+            {"key": "autosave", "type": "number", "title": "Autosave seconds", "default": 10, "min": 2, "max": 60.5},
+            {"key": "sort", "type": "enum", "title": "Sort by", "options": ["recent"], "default": "recent"}
+        ]);
+        let m = with_settings(settings).unwrap();
+        // The bounds reach the shell, and a setting without them says nothing about them.
+        let out = serde_json::to_value(&m.settings).unwrap();
+        assert_eq!((out[1]["min"].as_f64(), out[1]["max"].as_f64()), (Some(2.0), Some(60.5)));
+        assert!(out[2].get("min").is_none() && out[2].get("max").is_none(), "{out}");
+        assert_eq!(serde_json::from_value::<Vec<SettingDef>>(out).unwrap(), m.settings);
+    }
+
+    #[test]
+    fn a_range_and_a_json_default_must_hold_and_older_manifests_are_read_as_before() {
+        let number = |extra: Value| {
+            let mut s = serde_json::json!({"key": "n", "type": "number", "title": "Count"});
+            s.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            with_settings(serde_json::json!([s]))
+        };
+        assert_eq!(number(serde_json::json!({"min": 9, "max": 2})).unwrap_err(), "setting n: min is above max");
+        assert_eq!(number(serde_json::json!({"min": 2, "default": 1})).unwrap_err(), "setting n: its default is refused: Count must be 2 or more.");
+        assert_eq!(number(serde_json::json!({"max": 2, "default": "1"})).unwrap_err(), "setting n: its default is refused: Count has the wrong type (expected number).");
+        assert!(number(serde_json::json!({"min": "2"})).is_err(), "a bound is a number");
+        number(serde_json::json!({"min": 2, "max": 2, "default": 2})).unwrap();
+        let big = with_settings(serde_json::json!([{"key": "j", "type": "json", "title": "Rules", "default": "x".repeat(SETTING_JSON_MAX_BYTES)}]));
+        assert_eq!(big.unwrap_err(), "setting j: its default is refused: Rules is too large: 64 KB at most.");
+        // What the host never checked it still does not refuse: a default of another type, a type it does not know, bounds elsewhere.
+        with_settings(serde_json::json!([
+            {"key": "a", "type": "number", "title": "A", "default": "ten"},
+            {"key": "b", "type": "colour", "title": "B", "default": 3},
+            {"key": "c", "type": "string", "title": "C", "min": 9, "max": 2}
+        ])).unwrap();
+    }
+
+    #[test]
+    fn a_setting_refuses_a_value_outside_its_range_or_too_large_in_a_sentence() {
+        let def = |v: Value| serde_json::from_value::<SettingDef>(v).unwrap();
+        let why = |d: &SettingDef, v: Value| d.check_value(&v).err().map(|e| e.message);
+        let autosave = def(serde_json::json!({"key": "a", "type": "number", "title": "Autosave seconds", "min": 2, "max": 60}));
+        for ok in [serde_json::json!(2), serde_json::json!(60.0), serde_json::json!(2.5)] {
+            assert_eq!(why(&autosave, ok), None);
+        }
+        for out in [serde_json::json!(1.99), serde_json::json!(61), serde_json::json!(-1e300)] {
+            assert_eq!(why(&autosave, out).as_deref(), Some("Autosave seconds must be from 2 to 60."));
+        }
+        assert_eq!(why(&autosave, serde_json::json!("10")).as_deref(), Some("Autosave seconds has the wrong type (expected number)."));
+        assert_eq!(why(&SettingDef { min: None, ..autosave.clone() }, serde_json::json!(61)).as_deref(), Some("Autosave seconds must be 60 or less."));
+        assert_eq!(why(&SettingDef { max: None, ..autosave }, serde_json::json!(0.5)).as_deref(), Some("Autosave seconds must be 2 or more."));
+        let templates = def(serde_json::json!({"key": "t", "type": "json", "title": "Templates"}));
+        for ok in [serde_json::json!({"weekly": [1, "x"]}), serde_json::json!("text"), serde_json::json!(false)] {
+            assert_eq!(why(&templates, ok), None);
+        }
+        // The limit counts the JSON text: a string is its characters and two quotes.
+        assert_eq!(why(&templates, serde_json::json!("x".repeat(SETTING_JSON_MAX_BYTES - 2))), None);
+        assert_eq!(why(&templates, serde_json::json!("x".repeat(SETTING_JSON_MAX_BYTES - 1))).as_deref(), Some("Templates is too large: 64 KB at most."));
     }
 
     #[test]

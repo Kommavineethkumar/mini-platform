@@ -3,20 +3,23 @@
 // A person says how a saved view should change ("put the due date first and make overdue rows red", "sort bars highest first",
 // "open two levels"). This file turns the sentence into small, separate changes (hunks) with a fixed set of local rules: no
 // model, no network. Each change is data, never code: on a table it moves, hides or renames a column, sorts, groups, filters
-// or limits rows, orders the groups, draws a number column as small bars in its cells, or marks rows with a tone and a word;
+// or limits rows, orders the groups, draws a number column as small bars in its cells, writes its numbers another way, or marks
+// rows with a tone and a word;
 // on a list or a bar chart it sorts, filters, limits or marks the items;
 // on a tree it opens levels, hides nodes or marks them. A change is only proposed here; the UI shows it before and after, and
 // it is kept only when the person accepts it. Accepted changes live on the tool (`Tool.changes`) and are applied, in order, to
 // the spec the view builds, so each one can be undone on its own. Pure TypeScript with no DOM or host imports, like the rest
 // of `core`.
+import { REPLACED_MAX, acceptChange, orderWords, replacedBy, type Replaced } from "./moldReplace";
 import type { GroupOrder, Row, Tone, TreeNode, ViewSpec } from "./views";
 
 export type { Tone };
+export { acceptChange, nextChangeId, orderWords, replacedBy, undoChange } from "./moldReplace";
 
 /** A test on one cell, read as text. Dates are read from ISO text (`2026-12-08`, or anything `Date.parse` reads). */
 export type CellTest =
   | { is: "eq" | "ne" | "contains"; value: string }
-  | { is: "gt" | "lt"; value: number }
+  | { is: "gt" | "lt" | "gte" | "lte"; value: number }
   | { is: "past" }
   | { is: "older"; days: number };
 
@@ -34,21 +37,29 @@ export type Mold =
   | { op: "groupOrder"; by: GroupOrder["by"]; dir: GroupOrder["dir"] }
   /** Draw a number column as a small bar in each cell, beside the number. */
   | { op: "bars"; column: string }
+  /** Write a number column another way: a currency sign, a number of decimals, commas in large numbers. What is not said stays. */
+  | { op: "format"; column: string; symbol?: Currency; places?: number; commas?: true }
   | { op: "filter"; column: string; test: CellTest; keep: boolean }
   | { op: "mark"; column: string; test: CellTest; tone: Tone; note: string }
   | { op: "limit"; n: number }
   | { op: "expand"; depth: number };
 
+/** The currency signs a number column can be written with. */
+export type Currency = "$" | "€" | "£" | "¥";
+
 /** The part of the view a change touches, as the proposal names it. Items are a list's items, a chart's bars, a tree's nodes. */
 export type Part = "Layout" | "Rows" | "Items" | "Style";
 
-/** One change: what it does in plain words, the part it touches, and the change itself. */
-export interface Change { id: string; says: string; part: Part; mold: Mold }
+/** One change: what it does in plain words, the part it touches, the change itself, and accepted ones it took the place of. */
+export interface Change { id: string; says: string; part: Part; mold: Mold; replaced?: Replaced[] }
 
 /** A piece of the request no rule turned into a change, and why, in plain words. */
 export interface NotUnderstood { text: string; why: string }
 
-export interface Proposal { hunks: Change[]; notUnderstood: NotUnderstood[]; reason?: string }
+/** A piece of the request that fits several columns: the change it would be for each, for the person to pick one. `same`: the view looks like that already. */
+export interface Question { text: string; options: { label: string; change: Change; same?: true }[] }
+
+export interface Proposal { hunks: Change[]; notUnderstood: NotUnderstood[]; questions?: Question[]; reason?: string }
 
 /** The kinds of view that can be changed by talking. */
 export type MoldKind = "table" | "list" | "bars" | "tree";
@@ -84,7 +95,7 @@ const daysBefore = (today: Date, n: number): string => localDay(new Date(today.g
 
 /** A cell's number, when the cell is a number (currency signs and thousands commas allowed). */
 export function numberOf(cell: string): number | undefined {
-  const s = cell.trim().replace(/^[$€£¥]/, "").replace(/,/g, "");
+  const s = cell.trim().replace(/^(-?)[$€£¥]/, "$1").replace(/,/g, "");
   if (!/^-?\d+(\.\d+)?$/.test(s)) return undefined;
   return Number(s);
 }
@@ -97,12 +108,15 @@ export function passes(test: CellTest, cell: string | undefined, today: Date): b
     case "contains": return lower(cell).includes(lower(test.value));
     case "gt": { const n = numberOf(cell); return n !== undefined && n > test.value; }
     case "lt": { const n = numberOf(cell); return n !== undefined && n < test.value; }
+    case "gte": { const n = numberOf(cell); return n !== undefined && n >= test.value; }
+    case "lte": { const n = numberOf(cell); return n !== undefined && n <= test.value; }
     case "past": { const d = dayOf(cell); return d !== undefined && d < localDay(today); }
     case "older": { const d = dayOf(cell); return d !== undefined && d < daysBefore(today, test.days); }
   }
 }
 
-function compareCells(a: string, b: string): number {
+/** Two cells in order: dates as dates, numbers as numbers (however they are written), then text. */
+export function compareCells(a: string, b: string): number {
   const da = dayOf(a), db = dayOf(b);
   if (da && db) return da < db ? -1 : da > db ? 1 : 0;
   const na = numberOf(a), nb = numberOf(b);
@@ -174,6 +188,18 @@ export const groupSize = (t: Table, key: string, shown: number): number => t.gro
 /** The words of a group header: its value, or "(empty)". */
 export const groupName = (key: string): string => (key === "" ? "(empty)" : key);
 
+/** A number cell written another way; a cell that is not a number stays as it is. Read back by `numberOf` as the same number. */
+export function formatCell(cell: string, f: Pick<Extract<Mold, { op: "format" }>, "symbol" | "places" | "commas">): string {
+  const n = numberOf(cell);
+  if (n === undefined) return cell;
+  const symbol = f.symbol ?? /^-?([$€£¥])/.exec(cell.trim())?.[1] ?? "";
+  const places = f.places ?? (f.symbol ? (f.symbol === "¥" ? 0 : 2) : /\.(\d+)$/.exec(cell.trim())?.[1].length ?? 0);
+  const [whole, part] = Math.abs(n).toFixed(places).split(".");
+  const commas = f.commas || !!f.symbol || cell.includes(",");
+  const digits = `${commas ? whole.replace(/\B(?=(\d{3})+$)/g, ",") : whole}${part ? `.${part}` : ""}`;
+  return `${n < 0 && /[1-9]/.test(digits) ? "-" : ""}${symbol}${digits}`;
+}
+
 // --- applying changes ------------------------------------------------------------------------------------------------------
 const columnIndex = (t: Table, name: string): number => t.columns.findIndex((c) => lower(c) === lower(name));
 
@@ -203,6 +229,8 @@ function applyOne(t: Table, m: Mold, today: Date): Table {
     }
     case "bars":
       return t.bars?.some((b) => lower(b.column) === lower(t.columns[i])) ? t : { ...t, bars: [...(t.bars ?? []), { column: t.columns[i], max: 0 }] };
+    case "format":
+      return { ...t, rows: t.rows.map((r) => cellsWith(r, r.cells.map((cell, k) => (k === i ? formatCell(cell, m) : cell)))) };
     case "sort": {
       const dir = m.dir === "desc" ? -1 : 1;
       // Stable: rows that compare equal keep their order.
@@ -228,7 +256,7 @@ const applyToTable = (t: Table, m: Mold, today: Date): Table => barMax(regroup(a
 
 /** What each kind of view can take. Anything else stored on a tool is skipped for that kind of view. */
 const ALLOWED: Record<MoldKind, readonly Mold["op"][]> = {
-  table: ["move", "hide", "rename", "sort", "group", "groupOrder", "bars", "filter", "mark", "limit"],
+  table: ["move", "hide", "rename", "sort", "group", "groupOrder", "bars", "format", "filter", "mark", "limit"],
   list: ["sort", "filter", "mark", "limit"],
   bars: ["sort", "filter", "mark", "limit"],
   tree: ["expand", "filter", "mark"],
@@ -244,6 +272,7 @@ function blocked(kind: MoldKind, m: Mold): string | undefined {
     case "move": case "hide": case "rename": return `${KIND_NAMES[kind]} has no columns to ${m.op}`;
     case "group": case "groupOrder": return "only a table groups its rows under headers";
     case "bars": return kind === "bars" ? "it is a bar chart already" : "only a table draws bars in its cells";
+    case "format": return "only a table writes its numbers another way";
     case "expand": return "only a tree opens to a depth";
     case "sort": return "a tree keeps its own order";
     case "limit": return "a tree is not cut to its first few nodes; hide nodes by a rule instead";
@@ -324,13 +353,14 @@ export function applyChanges(spec: ViewSpec, changes: readonly Change[] | undefi
 const isStr = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 200;
 const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const TONES: readonly Tone[] = ["danger", "warn", "ok"];
+const CURRENCIES: readonly Currency[] = ["$", "€", "£", "¥"];
 const PARTS: readonly Part[] = ["Layout", "Rows", "Items", "Style"];
 
 function cleanTest(x: unknown): CellTest | undefined {
   const t = x as { is?: unknown; value?: unknown; days?: unknown } | null;
   if (!t || typeof t !== "object") return undefined;
   if ((t.is === "eq" || t.is === "ne" || t.is === "contains") && typeof t.value === "string" && t.value.length <= 200) return { is: t.is, value: t.value };
-  if ((t.is === "gt" || t.is === "lt") && isNum(t.value)) return { is: t.is, value: t.value };
+  if ((t.is === "gt" || t.is === "lt" || t.is === "gte" || t.is === "lte") && isNum(t.value)) return { is: t.is, value: t.value };
   if (t.is === "past") return { is: "past" };
   if (t.is === "older" && isNum(t.days) && t.days >= 0) return { is: "older", days: t.days };
   return undefined;
@@ -357,6 +387,12 @@ function cleanMold(x: unknown): Mold | undefined {
       return o && (o.by === "name" || o.by === "size") && (o.dir === "asc" || o.dir === "desc") ? { op: "group", column, order: { by: o.by, dir: o.dir } } : undefined;
     }
     case "bars": return { op: "bars", column };
+    case "format": {
+      const symbol = CURRENCIES.find((c) => c === m.symbol);
+      const places = isNum(m.places) && m.places >= 0 && m.places <= 6 ? Math.floor(m.places) : undefined;
+      if ((m.symbol !== undefined && !symbol) || (m.places !== undefined && places === undefined) || (!symbol && places === undefined && m.commas !== true)) return undefined;
+      return { op: "format", column, ...(symbol ? { symbol } : {}), ...(places === undefined ? {} : { places }), ...(m.commas === true ? { commas: true as const } : {}) };
+    }
     case "filter": { const test = cleanTest(m.test); return test && typeof m.keep === "boolean" ? { op: "filter", column, test, keep: m.keep } : undefined; }
     case "mark": {
       const test = cleanTest(m.test);
@@ -366,15 +402,21 @@ function cleanMold(x: unknown): Mold | undefined {
   }
 }
 
+function cleanChange(c: unknown, deep: number): Change | undefined {
+  const v = c as { id?: unknown; says?: unknown; part?: unknown; mold?: unknown; replaced?: unknown } | null;
+  const mold = cleanMold(v?.mold);
+  if (!v || !isStr(v.id) || !isStr(v.says) || !PARTS.includes(v.part as Part) || !mold) return undefined;
+  const replaced = deep > 0 && Array.isArray(v.replaced) ? v.replaced.slice(0, 100).flatMap((r: { at?: unknown; change?: unknown } | null) => {
+    const change = cleanChange(r?.change, deep - 1);
+    return change && isNum(r?.at) && r.at >= 0 ? [{ at: Math.floor(r.at), change }] : [];
+  }) : [];
+  return { id: v.id, says: v.says, part: v.part as Part, mold, ...(replaced.length ? { replaced } : {}) };
+}
+
 /** Changes as stored, checked: anything that is not one of the known shapes is dropped. Changes are data and never run. */
 export function cleanChanges(x: unknown): Change[] | undefined {
   if (!Array.isArray(x)) return undefined;
-  const out: Change[] = [];
-  for (const c of x.slice(0, 100)) {
-    const v = c as { id?: unknown; says?: unknown; part?: unknown; mold?: unknown } | null;
-    const mold = cleanMold(v?.mold);
-    if (v && isStr(v.id) && isStr(v.says) && PARTS.includes(v.part as Part) && mold) out.push({ id: v.id, says: v.says, part: v.part as Part, mold });
-  }
+  const out = x.slice(0, 100).flatMap((c) => cleanChange(c, REPLACED_MAX) ?? []);
   return out.length ? out : undefined;
 }
 
@@ -423,13 +465,28 @@ const phraseIn = (hay: string[], needle: string[]): boolean => {
 
 const STOP = new Set(["the", "a", "an", "of", "and", "or", "to", "in", "on", "by", "is", "it", "row", "rows", "column", "columns", "first", "last"]);
 
-/** The column a piece of text names: a whole column name first (the longest wins), else one word of exactly one column. */
-function findColumn(text: string, columns: string[]): string | undefined {
+/**
+ * The columns a piece of text may name, the best fits only: whole column names first (the longest wins), else those that share
+ * the most of their words with it. More than one is for the person to pick from (`choose`).
+ */
+function findColumns(text: string, columns: string[]): string[] {
   const w = words(text);
-  const whole = columns.filter((c) => phraseIn(w, words(c))).sort((a, b) => words(b).length - words(a).length);
-  if (whole.length) return whole[0];
-  const some = columns.filter((c) => words(c).some((cw) => cw.length >= 3 && !STOP.has(cw) && w.includes(cw)));
-  return some.length === 1 ? some[0] : undefined;
+  const best = (score: (c: string) => number): string[] => {
+    const top = Math.max(0, ...columns.map(score));
+    return top ? columns.filter((c) => score(c) === top) : [];
+  };
+  const whole = best((c) => (phraseIn(w, words(c)) ? words(c).length : 0));
+  return whole.length ? whole : best((c) => words(c).filter((cw) => cw.length >= 3 && !STOP.has(cw) && w.includes(cw)).length);
+}
+
+/** The one of several columns this reading goes with: the one picked for it, else the first, noting that there was a choice. */
+function choose(ctx: Ctx, columns: string[]): string | undefined {
+  if (columns.length > 1) {
+    const picked = columns.find((c) => ctx.picks?.includes(c));
+    if (picked) return picked;
+    ctx.unsure ??= columns;
+  }
+  return columns[0];
 }
 
 /** The column a text names among fixed ones (a list's, a chart's, a tree's), by their words; the earliest named wins. */
@@ -468,6 +525,9 @@ interface Ctx {
   subject(column: string): string;
   /** Why a named column was not found. */
   noColumn: string;
+  /** While reading one piece: the columns picked for it, and the first choice it came to that no pick settles. */
+  picks?: string[];
+  unsure?: string[];
   /** An earlier piece of the same request groups the rows, so an order for the groups goes with it. */
   grouping?: boolean;
 }
@@ -479,8 +539,10 @@ const BAR_ALIASES = { label: ["label", "labels", "name", "names"], value: ["valu
 function contextOf(spec: ViewSpec): Ctx | undefined {
   const numericOf = (t: Table, order: string[]): string | undefined => order.find((c) => t.columns.includes(c) && isNumberColumn(t, c));
   switch (spec.kind) {
-    case "table":
-      return { kind: "table", t: spec, one: "row", many: "rows", find: (x) => findColumn(x, spec.columns), subject: quote, noColumn: "no column in this view is called that" };
+    case "table": {
+      const ctx: Ctx = { kind: "table", t: spec, one: "row", many: "rows", find: (x) => choose(ctx, findColumns(x, spec.columns)), subject: quote, noColumn: "no column in this view is called that" };
+      return ctx;
+    }
     case "list": {
       const t = listGrid(spec);
       return {
@@ -513,34 +575,42 @@ function dateColumn(ctx: Ctx, text: string): string | undefined {
   const named = ctx.find(text);
   if (named && isDateColumn(t, named)) return named;
   const dates = t.columns.filter((c) => isDateColumn(t, c));
-  const due = dates.find((c) => words(c).some((w) => w === "due" || w === "deadline"));
-  return due ?? (dates.length === 1 ? dates[0] : undefined);
+  const due = dates.filter((c) => words(c).some((w) => w === "due" || w === "deadline"));
+  return choose(ctx, due.length ? due : dates);
 }
 
-/** A cell value the text names, in one column: "hide shipped orders" names `shipped` in Status. Longest value wins. */
-function findValue(t: Table, text: string): { column: string; value: string } | undefined {
-  const w = words(text);
-  let best: { column: string; value: string } | undefined;
+/**
+ * A cell value the text names: "hide shipped orders" names `shipped` in Status. Longest value wins; a value in several columns
+ * is the one the text names too (`near`), else a choice.
+ */
+function findValue(ctx: Ctx, text: string, near?: string): { column: string; value: string } | undefined {
+  const t = ctx.t, w = words(text);
+  let best: { columns: string[]; value: string } | undefined;
   for (const column of t.columns) {
     if (isNumberColumn(t, column) || isDateColumn(t, column)) continue;
     for (const cell of new Set(columnCells(t, column))) {
       const cw = words(cell);
       if (!cw.length || cell.length < 2 || cell.length > 40 || !phraseIn(w, cw)) continue;
-      if (!best || cell.length > best.value.length) best = { column, value: cell };
+      if (!best || cell.length > best.value.length) best = { columns: [column], value: cell };
+      else if (lower(cell) === lower(best.value) && !best.columns.includes(column)) best.columns.push(column);
     }
   }
-  return best;
+  if (!best) return undefined;
+  const column = near && best.columns.includes(near) ? near : choose(ctx, best.columns);
+  return column ? { column, value: best.value } : undefined;
 }
 
 /** What a test says, in words. `subject` names the column (by default the column's name in quotes). */
 export function describeTest(column: string, test: CellTest, subject: string = quote(column)): string {
   const c = subject;
   switch (test.is) {
-    case "eq": return `${c} is ${test.value}`;
-    case "ne": return `${c} is not ${test.value}`;
+    case "eq": return `${c} is ${test.value || "empty"}`;
+    case "ne": return `${c} is not ${test.value || "empty"}`;
     case "contains": return `${c} contains ${test.value}`;
     case "gt": return `${c} is over ${test.value}`;
     case "lt": return `${c} is under ${test.value}`;
+    case "gte": return `${c} is at least ${test.value}`;
+    case "lte": return `${c} is at most ${test.value}`;
     case "past": return `${c} is before today`;
     case "older": return `${c} is more than ${test.days} days ago`;
   }
@@ -557,8 +627,24 @@ function tailOf(text: string, length: number): string {
   return raw;
 }
 
-const COMPARE = /\b(over|above|more than|greater than|bigger than|under|below|less than|smaller than)\s+\$?(-?\d+(?:\.\d+)?)\b/;
-const isMore = (word: string): boolean => /over|above|more|greater|bigger/.test(word);
+const AMOUNT = "[$€£¥]?(-?\\d[\\d,]*(?:\\.\\d+)?)";
+const COMPARE = new RegExp(`(?:\\b(no more than|no less than|at least|at most|up to|over|above|more than|greater than|bigger than|under|below|less than|smaller than)\\s+|(>=|<=|>|<)\\s*)${AMOUNT}(?![\\w%])`);
+const OR_MORE = new RegExp(`${AMOUNT}\\s+or\\s+(more|over|above|less|fewer|under|below)\\b`);
+const COMPARE_WORDS = { gt: "Over", lt: "Under", gte: "At least", lte: "At most" } as const;
+
+/** "over 100", ">= 1,000", "at most 5", "100 or more": the test it is, its words, and where it starts. */
+function readCompare(c: string): { test: Extract<CellTest, { value: number }>; note: string; index: number } | undefined {
+  const or = OR_MORE.exec(c), m = or ?? COMPARE.exec(c);
+  if (!m) return undefined;
+  const raw = or ? or[1] : m[3], value = Number(raw.replace(/,/g, ""));
+  const w = or ? "" : m[1] ?? m[2];
+  const is = or ? (/more|over|above/.test(or[2]) ? "gte" : "lte")
+    : /^(?:no less than|at least|>=)$/.test(w) ? "gte" : /^(?:no more than|at most|up to|<=)$/.test(w) ? "lte" : /over|above|more|greater|bigger|>/.test(w) ? "gt" : "lt";
+  return { test: { is, value }, note: `${COMPARE_WORDS[is]} ${value}`, index: m.index };
+}
+
+/** "rows without an owner", "tasks with no due date": what comes after names the column that is empty. */
+const LACKS = /\s(?:without|with no|missing|that have no)\s+(?:(?:an?|any|the)\s+)?(.+)$/;
 
 /** What rows a piece of text picks out, or a reason it could not tell. */
 function findCondition(ctx: Ctx, text: string): Condition | string {
@@ -571,17 +657,20 @@ function findCondition(ctx: Ctx, text: string): Condition | string {
     const column = ctx.find(is[1]);
     if (!column) return ctx.noColumn;
     const raw = tailOf(text, is[3].length);
-    const op = is[2] === "contains" ? "contains" : is[2] === "is not" || is[2] === "isn't" ? "ne" : "eq";
-    const cmp = COMPARE.exec(lower(raw));
-    if (op === "eq" && cmp && cmp.index === 0) {
-      if (!isNumberColumn(t, column)) return `${ctx.subject(column)} does not hold numbers`;
-      const n = Number(cmp[2]);
-      return { column, test: { is: isMore(cmp[1]) ? "gt" : "lt", value: n }, note: `${isMore(cmp[1]) ? "Over" : "Under"} ${n}` };
+    if (/^(?:empty|blank|nothing|missing)$/i.test(raw) && is[2] !== "contains") {
+      return { column, test: { is: is[2] === "is not" || is[2] === "isn't" ? "ne" : "eq", value: "" }, note: is[2] === "is not" || is[2] === "isn't" ? `Has ${column}` : `No ${column}` };
     }
+    const op = is[2] === "contains" ? "contains" : is[2] === "is not" || is[2] === "isn't" ? "ne" : "eq";
+    const cmp = readCompare(lower(raw));
+    if (op === "eq" && cmp && cmp.index === 0) return isNumberColumn(t, column) ? { column, test: cmp.test, note: cmp.note } : `${ctx.subject(column)} does not hold numbers`;
     const num = numberOf(raw);
     if (op === "eq" && num !== undefined && isNumberColumn(t, column)) return { column, test: { is: "eq", value: raw }, note: `${cap1(column)} ${raw}` };
     return { column, test: { is: op, value: raw }, note: op === "ne" ? `Not ${raw}` : cap1(raw) };
   }
+  // "rows without an owner"
+  const lacks = LACKS.exec(c);
+  const empty = lacks && ctx.find(lacks[1]);
+  if (empty) return { column: empty, test: { is: "eq", value: "" }, note: `No ${empty}` };
   // "named node_modules", "called Maya", "containing error", "that contain test", "matching draft"
   const named = /\b(named|called|labell?ed|containing|that contains?|which contains?|matching|that match(?:es)?)\s+(.+)$/.exec(c);
   if (named) {
@@ -603,7 +692,7 @@ function findCondition(ctx: Ctx, text: string): Condition | string {
     return `no ${ctx.kind === "table" ? "column in this view" : ctx.one} holds dates or ages`;
   }
   // a value in the view: "shipped", "Ada"
-  const value = findValue(t, text);
+  const value = findValue(ctx, text, col);
   if (value) return { column: value.column, test: { is: "eq", value: value.value }, note: cap1(value.value) };
   // "overdue", "past due", "late"
   if (/\b(overdue|past due|late|in the past|before today|expired)\b/.test(c)) {
@@ -611,13 +700,12 @@ function findCondition(ctx: Ctx, text: string): Condition | string {
     return dc ? { column: dc, test: { is: "past" }, note: "Overdue" } : `no ${ctx.kind === "table" ? "column in this view" : ctx.one} holds dates`;
   }
   // "total over 100", "amount under 50", "bars over 100"
-  const cmp = COMPARE.exec(c);
+  const cmp = readCompare(c);
   if (cmp) {
-    const n = Number(cmp[2]);
-    const gt = isMore(cmp[1]);
-    const nc = col ? (isNumberColumn(t, col) ? col : undefined) : ctx.numeric;
-    if (!nc) return col ? `${ctx.subject(col)} does not hold numbers` : ctx.kind === "table" ? "it does not say which column to compare" : `no ${ctx.one} here holds a number`;
-    return { column: nc, test: { is: gt ? "gt" : "lt", value: n }, note: `${gt ? "Over" : "Under"} ${n}` };
+    const numbers = ctx.kind === "table" ? t.columns.filter((x) => isNumberColumn(t, x)) : [];
+    const nc = col ? (isNumberColumn(t, col) ? col : undefined) : ctx.numeric ?? choose(ctx, numbers);
+    if (!nc) return col ? `${ctx.subject(col)} does not hold numbers` : `no ${ctx.kind === "table" ? "column in this view" : ctx.one} holds ${ctx.kind === "table" ? "numbers" : "a number"}`;
+    return { column: nc, test: cmp.test, note: cmp.note };
   }
   return `it does not say which ${ctx.many}`;
 }
@@ -627,16 +715,16 @@ const toneOf = (c: string): Tone => TONE_WORDS.find(([re]) => re.test(c))?.[1] ?
 const TONE_NAMES: Record<Tone, string> = { danger: "red", warn: "orange", ok: "green" };
 export const toneName = (t: Tone): string => TONE_NAMES[t];
 
-/** Splits a request into pieces at commas, semicolons, full stops, "and", "then", "also" and "plus". */
+/** Splits a request into pieces at commas (not those inside a number), semicolons, full stops, "and", "then", "also" and "plus". */
 export function clauses(request: string): string[] {
   const parts = request
-    .split(/\s*(?:[,;]|\.(?=\s|$)|\band then\b|\bthen\b|\band\b|\balso\b|\bplus\b)\s*/i)
+    .split(/\s*(?:,(?!\d{3}\b)|;|\.(?=\s|$)|\band then\b|\bthen\b|\band\b|\balso\b|\bplus\b)\s*/i)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
-  // "sort by total, highest first": a direction on its own belongs to the piece before it.
+  // "sort by total, highest first": a direction on its own belongs to the sort (or the groups) before it.
   const out: string[] = [];
   for (const p of parts) {
-    if (out.length && /^(?:(?:highest|lowest|largest|smallest|biggest|newest|oldest|latest|earliest)\s+first|(?:asc|desc)(?:ending)?|a to z|z to a|high to low|low to high)$/i.test(p)) out[out.length - 1] += `, ${p}`;
+    if (out.length && /\b(?:sort|order|rank|arrange|groups?)\b/i.test(out[out.length - 1]) && /^(?:(?:highest|lowest|largest|smallest|biggest|newest|oldest|latest|earliest)\s+first|(?:asc|desc)(?:ending)?|a to z|z to a|high to low|low to high)$/i.test(p)) out[out.length - 1] += `, ${p}`;
     else out.push(p);
   }
   return out;
@@ -648,9 +736,48 @@ type Rule = (clause: string, ctx: Ctx) => Found | string | undefined;
 const FIRST = /\b(first|at the (?:start|front|beginning)|on the left|leftmost|to the (?:left|front))\b/;
 const LAST = /\b(last|at the end|on the right|rightmost|to the (?:right|end))\b/;
 const DESC = /\b(desc|descending|highest|largest|biggest|newest|latest|most recent|reverse|z to a|high to low|big to small)\b/;
+/** "newest first", "the highest total first": an order, not a column to put first. */
+const MOST_FIRST = /\b(highest|lowest|largest|smallest|biggest|newest|oldest|latest|earliest|most recent)\b.*\bfirst\b/;
+/** "order" is a verb here ("order by total"), or a thing the rows are ("hide the order column"). */
+const SORTS = /\b(?:sort(?:ed)?|rank|arrange|reorder|alphabeti[sz]e|alphabetical(?:ly)?)\b|^(?:please\s+)?order\b|\border(?:ed)?\s+by\b|\bin order of\b/i;
+const HIDES = /\b(hide|remove|drop|without|exclude|filter out|skip|leave out|take out|get rid of|delete|don'?t show|do not show)\b/;
+const COUNT = "\\d+|one|two|three|four|five|six|seven|eight|nine|ten";
+const FIRST_N = new RegExp(`\\b(?:first|top)\\s+(${COUNT})\\b`);
+const ONLY_N = new RegExp(`\\blimit\\b.*?\\bto\\s+(${COUNT})\\b|\\b(?:only|just|show|keep)\\s+(?:(?:only|just|me)\\s+)*(${COUNT})\\s+(?:rows?|items?|bars?|entries|records)$`);
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 const countOf = (w: string): number | undefined => (/^\d+$/.test(w) ? Number(w) : NUMBER_WORDS.indexOf(w) >= 0 ? NUMBER_WORDS.indexOf(w) : undefined);
 const levels = (n: number): string => (n === 1 ? "1 level" : `${n} levels`);
+
+/** The new way to write numbers a piece asks for: "in dollars", "with two decimals", "with commas"; or what it leaves unsaid. */
+function readFormat(l: string): Pick<Extract<Mold, { op: "format" }>, "symbol" | "places" | "commas"> | string | undefined {
+  const money = /\b(?:as|in|to|with)\s+(?:us\s+)?(dollars?|usd|euros?|eur|pounds?|gbp|yen|jpy|currency|money)\b/.exec(l)?.[1];
+  const decimals = /\b(no|zero|one|two|three|\d)\s+decimals?\b/.exec(l)?.[1];
+  const whole = /\b(?:whole numbers?|round(?:ed)?)\b/.test(l), commas = /\b(?:thousands? separators?|commas)\b/.test(l);
+  if (money && /^(?:currency|money)$/.test(money)) return "it does not say which currency: dollars, euros, pounds or yen";
+  const symbol: Currency | undefined = !money ? undefined : /^(?:dollar|usd)/.test(money) ? "$" : /^eur/.test(money) ? "€" : /^(?:pound|gbp)/.test(money) ? "£" : "¥";
+  const places = decimals ? (decimals === "no" ? 0 : countOf(decimals)) : whole ? 0 : undefined;
+  if (!symbol && places === undefined && !commas) return undefined;
+  if (places !== undefined && places > 6) return "a number is shown with 6 decimals at most";
+  return { ...(symbol ? { symbol } : {}), ...(places === undefined ? {} : { places }), ...(commas ? { commas: true as const } : {}) };
+}
+/** What a new way to write a column's numbers says: `Show "total" in dollars, with 2 decimals`. */
+function formatSays(column: string, f: Pick<Extract<Mold, { op: "format" }>, "symbol" | "places" | "commas">): string {
+  const how = [f.symbol ? `in ${CURRENCY_NAMES[f.symbol]}` : "", f.places === undefined ? "" : f.places === 0 ? "in whole numbers" : `with ${f.places} ${f.places === 1 ? "decimal" : "decimals"}`, f.commas ? "with commas in large numbers" : ""].filter(Boolean);
+  return `Show ${quote(column)} ${how.join(", ")}`;
+}
+const CURRENCY_NAMES: Record<Currency, string> = { $: "dollars", "€": "euros", "£": "pounds", "¥": "yen" };
+
+/** The column and the new name of "call the total column Amount": the longest start that is a column's whole name, then the rest. */
+function readCall(c: string, columns: string[]): { column: string; as: string } | undefined {
+  const m = /^(?:call|name)\s+(?:the\s+)?(.+)$/i.exec(c.trim());
+  const w = m?.[1].split(/\s+/) ?? [];
+  for (let n = w.length - 1; n > 0; n--) {
+    const name = words(w.slice(0, n).join(" ")).join(" ");
+    const column = columns.find((x) => words(x).join(" ") === name);
+    if (column) return { column, as: w.slice(n).join(" ").replace(/^column\s+/i, "") };
+  }
+  return undefined;
+}
 
 const RULES: Rule[] = [
   // "open two levels", "expand to depth 3", "expand everything", "collapse all"
@@ -675,19 +802,21 @@ const RULES: Rule[] = [
   },
   // "show only the first 5", "top 10 rows"
   (c, ctx) => {
-    const m = /\b(?:first|top)\s+(\d+)\b/.exec(lower(c));
-    if (!m || !/\b(only|just|show|keep|limit|top)\b/.test(lower(c))) return undefined;
-    const n = Number(m[1]);
-    return { says: `Show only the first ${n} ${n === 1 ? ctx.one : ctx.many}`, part: "Rows", mold: { op: "limit", n } };
+    const l = lower(c);
+    const m = /\b(only|just|show|keep|limit|top)\b/.test(l) ? FIRST_N.exec(l) ?? ONLY_N.exec(l) : null;
+    const n = m && countOf(m[1] ?? m[2]);
+    if (n === null || n === undefined) return undefined;
+    return { says: `Show only the first ${n === 1 ? ctx.one : `${n} ${ctx.many}`}`, part: "Rows", mold: { op: "limit", n } };
   },
-  // "rename total to Amount"
+  // "rename total to Amount", "call total Amount", "change the name of total to Amount"
   (c, ctx) => {
-    const m = /\brename\s+(?:the\s+)?(.+?)\s+(?:column\s+)?(?:to|as)\s+(.+)$/i.exec(c.trim());
-    if (!m) return undefined;
+    const m = /\b(?:rename|relabel|change the (?:name|title|header) of)\s+(?:the\s+)?(.+?)\s+(?:column\s+)?(?:to|as)\s+(.+)$/i.exec(c.trim());
+    const call = m ? undefined : readCall(c, ctx.t.columns);
+    if (!m && !call) return undefined;
     if (ctx.kind !== "table") return `${KIND_NAMES[ctx.kind]} has no columns to rename`;
-    const column = ctx.find(m[1]);
+    const column = m ? ctx.find(m[1]) : call?.column;
     if (!column) return ctx.noColumn;
-    const as = m[2].trim().replace(/^["']|["']$/g, "").replace(/\s+column$/i, "");
+    const as = (m ? m[2] : call?.as ?? "").trim().replace(/^["']|["']$/g, "").replace(/\s+column$/i, "");
     if (!as) return "it does not say the new name";
     return { says: `Rename ${quote(column)} to ${quote(as)}`, part: "Layout", mold: { op: "rename", column, as } };
   },
@@ -695,7 +824,10 @@ const RULES: Rule[] = [
   (c, ctx) => {
     const l = lower(c);
     if (!/\b(put|move|show|place|bring|start with|end with)\b/.test(l) || !(FIRST.test(l) || LAST.test(l) || /\b(start|end) with\b/.test(l))) return undefined;
-    if (/\b(?:first|top)\s+\d+\b/.test(l)) return undefined;
+    if (FIRST_N.test(l)) return undefined;
+    // "show the highest total first" sorts; "put latest first" moves a column called that
+    const most = MOST_FIRST.exec(l)?.[1];
+    if (most && !words(ctx.find(c) ?? "").includes(most)) return undefined;
     if (ctx.kind !== "table") return `${KIND_NAMES[ctx.kind]} has no columns to move`;
     const column = ctx.find(c);
     if (!column) return ctx.noColumn;
@@ -714,6 +846,17 @@ const RULES: Rule[] = [
     if (!column) return numbers.length ? "it does not say which column to draw as bars" : "no column in this view holds numbers";
     if (!isNumberColumn(t, column)) return `${quote(column)} does not hold numbers`;
     return { says: `Draw ${quote(column)} as a small bar in each cell, beside the number`, part: "Style", mold: { op: "bars", column } };
+  },
+  // "show total in dollars", "total with two decimals", "round the amounts", "price with commas"
+  (c, ctx) => {
+    const f = readFormat(lower(c));
+    if (f === undefined || typeof f === "string") return f;
+    if (ctx.kind !== "table") return "only a table writes its numbers another way";
+    const t = ctx.t, numbers = t.columns.filter((x) => isNumberColumn(t, x));
+    const column = ctx.find(c) ?? choose(ctx, numbers);
+    if (!column) return "no column in this view holds numbers";
+    if (!isNumberColumn(t, column)) return `${quote(column)} does not hold numbers`;
+    return { says: formatSays(column, f), part: "Style", mold: { op: "format", column, ...f } };
   },
   // "groups by size", "largest groups first", "groups A to Z", "order the groups Z to A"
   (c, ctx) => {
@@ -736,18 +879,27 @@ const RULES: Rule[] = [
     if (ctx.kind !== "table") return "only a table groups its rows under headers";
     const column = ctx.find(c);
     if (!column) return ctx.noColumn;
-    return { says: `Group rows by ${quote(column)}, under a header with a count for each`, part: "Rows", mold: { op: "group", column } };
+    const says = `Group rows by ${quote(column)}, under a header with a count for each`;
+    // "group by owner, largest first" orders the groups
+    const size = /\b(largest|biggest|smallest|fewest)\b.*\bfirst\b/.exec(l)?.[1];
+    const order: GroupOrder | undefined = size ? { by: "size", dir: /smallest|fewest/.test(size) ? "asc" : "desc" } : /\bz to a\b/.test(l) ? { by: "name", dir: "desc" } : undefined;
+    return { says: order ? `${says}, the groups ${orderWords(order)}` : says, part: "Rows", mold: { op: "group", column, ...(order ? { order } : {}) } };
   },
   // "sort by total", "order by due date, newest first", "sort bars highest first", "sort A to Z"
   (c, ctx) => {
     const l = lower(c);
-    if (!/\b(sort|order|rank)\b/.test(l)) return undefined;
+    const most = MOST_FIRST.exec(l)?.[1];
+    if (!SORTS.test(l) && !most) return undefined;
     if (ctx.kind === "tree") return "a tree keeps its own order";
     const byName = /\b(a to z|z to a|alphabetical(?:ly)?|alphabet)\b/.test(l);
-    const column = ctx.find(c) ?? (ctx.kind === "bars" && !byName ? "value" : ctx.fallback);
-    if (!column) return ctx.noColumn;
-    const dir = DESC.test(l) ? "desc" : "asc";
     const t = ctx.t;
+    // "newest first" with no column named means a date; "highest first" a number
+    const meant = !most || ctx.kind !== "table" ? undefined
+      : /newest|oldest|latest|earliest|recent/.test(most) ? dateColumn(ctx, "") : choose(ctx, t.columns.filter((x) => isNumberColumn(t, x)));
+    // the words that ask for an order are not a column's name, even with a column called "order"
+    const column = ctx.find(c.replace(/\bin (?:(?:alphabetical|reverse) )?order\b/i, " ").replace(SORTS, " ")) ?? (ctx.kind === "bars" && !byName ? "value" : ctx.fallback ?? meant);
+    if (!column) return most || /^\W*(?:in )?(?:sort(?:ed)? )?(?:a to z|z to a|alphabetical(?:ly)?)(?: order)?\W*$/.test(l) ? "it does not say which column to sort by" : ctx.noColumn;
+    const dir = DESC.test(l) ? "desc" : "asc";
     const kind = isDateColumn(t, column) ? (dir === "asc" ? "oldest first" : "newest first")
       : isNumberColumn(t, column) ? (dir === "asc" ? "lowest first" : "highest first")
       : dir === "asc" ? "A to Z" : "Z to A";
@@ -771,28 +923,27 @@ const RULES: Rule[] = [
   // "hide the status column", "hide shipped orders", "remove rows where total is 0", "hide nodes named node_modules"
   (c, ctx) => {
     const l = lower(c);
-    if (!/\b(hide|remove|drop|without|exclude|filter out|skip|leave out)\b/.test(l)) return undefined;
+    // "only rows without an owner" names what is empty; it does not hide
+    if (!HIDES.test(l.replace(LACKS, ""))) return undefined;
     const column = ctx.find(c);
-    const aboutRows = /\b(rows?|orders?|items?|bars?|nodes?|entries|records|where|when|if|whose|over|under|older|overdue|late|named|called|containing|contains?|matching)\b/.test(l);
-    if (column && (/\bcolumns?\b/.test(l) || !aboutRows) && !findValue(ctx.t, c)) return { says: `Hide the ${quote(column)} column`, part: "Layout", mold: { op: "hide", column } };
+    const named = words(column ?? ""), rest = words(l).filter((w) => !named.includes(w)).join(" ");
+    const aboutRows = /\b(rows?|orders?|items?|bars?|nodes?|entries|records|where|when|if|whose|without|over|under|older|overdue|late|named|called|containing|contains?|matching)\b/.test(rest);
+    if (column && (/\bcolumns?\b/.test(l) || !aboutRows) && !findValue(ctx, c)) return { says: `Hide the ${quote(column)} column`, part: "Layout", mold: { op: "hide", column } };
     const cond = findCondition(ctx, c);
     if (typeof cond === "string") return column ? undefined : cond;
     const under = ctx.kind === "tree" ? ", with everything under them" : "";
     return { says: `Hide ${ctx.many} where ${describeTest(cond.column, cond.test, ctx.subject(cond.column))}${under}`, part: "Rows", mold: { op: "filter", column: cond.column, test: cond.test, keep: false } };
   },
-  // "show only open orders", "only rows where owner is Maya", "only bars over 10"
+  // "show only open orders", "just the open ones", "filter by Maya", "show rows where owner is Maya", "only bars over 10"
   (c, ctx) => {
     const l = lower(c);
-    if (!/\bonly\b/.test(l)) return undefined;
+    const some = /^(?:show|keep|list)\b/.test(l) && /\b(?:where|when|whose|without|with no|named|called|containing|matching|overdue|late|older than|over|above|more than|under|below|less than|at least|at most)\b/.test(l);
+    if (!some && !/\b(?:only|just)\b|^filter\b/.test(l)) return undefined;
     const cond = findCondition(ctx, c);
     if (typeof cond === "string") return cond;
     return { says: `Show only ${ctx.many} where ${describeTest(cond.column, cond.test, ctx.subject(cond.column))}`, part: "Rows", mold: { op: "filter", column: cond.column, test: cond.test, keep: true } };
   },
 ];
-
-/** How groups are ordered, in words: "by size, largest first", "A to Z". */
-export const orderWords = (o: GroupOrder): string =>
-  o.by === "size" ? `by size, ${o.dir === "asc" ? "smallest" : "largest"} first` : o.dir === "asc" ? "A to Z" : "Z to A";
 
 /** A view as a string that changes only when what it shows changes (live values left out; a tree read to a bound). */
 function fingerprint(spec: ViewSpec): string {
@@ -805,7 +956,7 @@ const OTHER_KINDS: Record<string, string> = { text: "text", code: "code", graph:
 /** What can be asked of each kind of view, in words, for the line under pieces that were not understood. */
 export function understands(kind: ViewSpec["kind"]): string {
   switch (kind) {
-    case "table": return 'put or move a column first or last, rename or hide a column, sort by a column, group rows by a column under headers with a count, order the groups ("groups by size", "groups A to Z"), hide rows or show only rows (by a value, "overdue", "older than 7 days", "over 100"), mark rows red, orange or green, draw a number column as small bars in its cells ("show total as bars"), and show only the first few rows.';
+    case "table": return 'put or move a column first or last, rename or hide a column, sort by a column, group rows by a column under headers with a count, order the groups ("groups by size", "groups A to Z"), hide rows or show only rows (by a value, "overdue", "older than 7 days", "over 100"), mark rows red, orange or green, draw a number column as small bars in its cells ("show total as bars"), write its numbers another way ("total in dollars", "with two decimals"), and show only the first few rows.';
     case "list": return 'sort the items (A to Z, or by their detail), hide items or show only items (by a value, "named …", "containing …", "over 100"), mark items red, orange or green, and show only the first few.';
     case "bars": return 'sort the bars (highest first, or A to Z), hide bars or show only bars (by a label, "over 100", "under 5"), colour bars red, orange or green with a word, and show only the first few.';
     case "tree": return 'open the tree a number of levels deep ("open two levels", "expand everything", "collapse all"), hide nodes ("named …", "containing …") with everything under them, and mark nodes red, orange or green.';
@@ -813,64 +964,121 @@ export function understands(kind: ViewSpec["kind"]): string {
   }
 }
 
+/** What is accepted on the tool already: the changes, and the view as it is built, before any of them. */
+export interface Given { changes?: readonly Change[]; plain?: ViewSpec }
+
+/** Asked to take something back: the Undo beside each accepted change does that. */
+const TAKES_BACK = /^(?:undo|revert|reset|ungroup|unsort|unhide|stop (?:sorting|grouping|hiding|marking))\b/;
+/** At most this many columns are offered for one piece; more than that, and it has to say more of the name. */
+const MAX_OPTIONS = 8;
+
+/** One piece read by the rules: a change, or why not. `picks` settles what it left open; `unsure` is what is still open. */
+function readClause(clause: string, ctx: Ctx, picks: string[]): { found?: Found; why?: string; unsure?: string[] } {
+  ctx.picks = picks;
+  ctx.unsure = undefined;
+  let why: string | undefined;
+  for (const rule of RULES) {
+    const r = rule(clause, ctx);
+    if (r === undefined) continue;
+    const no = typeof r === "string" ? r : blocked(ctx.kind, r.mold);
+    if (no !== undefined) { why ??= no; continue; }
+    const f = r as Found;
+    return { found: ctx.kind !== "table" && f.part === "Rows" ? { ...f, part: "Items" } : f, unsure: ctx.unsure };
+  }
+  return { why, unsure: ctx.unsure };
+}
+
+/** Every change a piece can mean, one per column it could name; one when the choice makes no difference. */
+function readings(clause: string, ctx: Ctx, picks: string[] = []): { found: { column: string; found: Found }[]; why?: string } {
+  const first = readClause(clause, ctx, picks);
+  if (!first.unsure || picks.length >= 3) return { found: first.found ? [{ column: picks[0] ?? "", found: first.found }] : [], why: first.why };
+  const seen = new Set<string>();
+  const found = first.unsure.flatMap((column) => readings(clause, ctx, [...picks, column]).found.map((f) => ({ ...f, column: picks[0] ?? column })))
+    .filter((f) => { const key = JSON.stringify(f.found.mold); if (seen.has(key)) return false; seen.add(key); return true; });
+  return { found, why: first.why };
+}
+
 /**
  * Turns a request into changes to a view, one per piece of the request it understood, and says plainly which pieces it did
- * not. `spec` is the view as it looks now (with the changes already accepted), so names and values are the ones shown. A
- * change that would not alter what is shown is left out and said so. Nothing is applied here.
+ * not. `spec` is the view as it looks now (with the changes already accepted), so names and values are the ones shown. A piece
+ * that fits several columns comes back as a question. A change that would not alter what is shown is left out and said so; one
+ * that takes the place of an accepted change (`given`) is weighed without that change, and can name what it hides. Nothing is
+ * applied here.
  */
-export function propose(request: string, spec: ViewSpec, today: Date = new Date()): Proposal {
+export function propose(request: string, spec: ViewSpec, today: Date = new Date(), given: Given = {}): Proposal {
   if (!request.trim()) return { hunks: [], notUnderstood: [] };
   const ctx = contextOf(spec);
   if (!ctx) return { hunks: [], notUnderstood: [], reason: `Changes by talking work on table, list, bar chart and tree views; this view is ${OTHER_KINDS[spec.kind] ?? spec.kind}.` };
   const hunks: Change[] = [];
   const notUnderstood: NotUnderstood[] = [];
+  const questions: Question[] = [];
   const seen = new Set<string>();
   const now = fingerprint(spec);
+  const { changes = [], plain } = given;
+  // The view with every row accepted changes leave out, to find a value only a filter that would be replaced hides.
+  const cuts = changes.some((c) => c.mold.op === "filter" || c.mold.op === "limit");
+  const wide = plain && cuts ? contextOf(applyChanges(plain, changes.filter((c) => c.mold.op !== "filter" && c.mold.op !== "limit"), today)) : undefined;
+  const same = (f: Found): boolean => {
+    const next: Change = { id: "", ...f };
+    return fingerprint(plain && replacedBy(changes, f.mold).length ? applyChanges(plain, acceptChange(changes, next).changes, today) : applyChanges(spec, [next], today)) === now;
+  };
   for (const clause of clauses(request)) {
-    let found: Found | undefined;
-    let why: string | undefined;
-    for (const rule of RULES) {
-      const r = rule(clause, ctx);
-      if (r === undefined) continue;
-      if (typeof r === "string") { why ??= r; continue; }
-      const no = blocked(ctx.kind, r.mold);
-      if (no) { why ??= no; continue; }
-      found = ctx.kind !== "table" && r.part === "Rows" ? { ...r, part: "Items" } : r;
-      break;
+    if (TAKES_BACK.test(lower(clause))) {
+      notUnderstood.push({ text: clause, why: changes.length ? "to take a change back, press Undo beside it under Changes made by talking" : "there is no accepted change to take back" });
+      continue;
     }
-    if (!found) { notUnderstood.push({ text: clause, why: why ?? "none of the changes I know fits it" }); continue; }
-    if (found.mold.op === "group") ctx.grouping = true;
+    let { found, why } = readings(clause, ctx);
+    if (!found.length && wide) {
+      const all = readings(clause, wide).found;
+      found = all.filter((f) => replacedBy(changes, f.found.mold).length > 0);
+      if (all.length && !found.length) why = `the ${ctx.many} it names are left out already by a change you accepted`;
+    }
+    if (!found.length) {
+      const hidden = changes.flatMap((c) => (c.mold.op === "hide" ? [c.mold.column] : [])).find((c) => phraseIn(words(clause), words(c)));
+      if (hidden) why = `${quote(hidden)} is hidden by a change you accepted; undo that change to bring it back`;
+      notUnderstood.push({ text: clause, why: why ?? "none of the changes I know fits it" });
+      continue;
+    }
+    const about = hunks[hunks.length - 1];
+    if (found.length > 1 && about?.mold.op === "format" && found.every((f) => f.found.mold.op === "format") && !ctx.find(clause)) found = found.slice(0, 1);
+    if (found.length > 1) {
+      const options = found.map((f) => ({ label: f.column, change: { id: "", ...f.found }, ...(same(f.found) ? { same: true as const } : {}) }));
+      if (options.length > MAX_OPTIONS) { notUnderstood.push({ text: clause, why: "it fits many columns; say more of the column's name" }); continue; }
+      if (new Set(options.map((o) => o.label)).size < options.length) for (const o of options) o.label = o.change.says;
+      if (options.some((o) => !o.same)) { questions.push({ text: clause, options }); continue; }
+    }
+    const f = found[0].found, m = f.mold;
+    // "price with two decimals and commas": a second part that names no column is about the one just written another way.
+    if (m.op === "format" && about?.mold.op === "format" && !ctx.find(clause)) {
+      const mold = { ...about.mold, ...m, column: about.mold.column };
+      hunks[hunks.length - 1] = { ...about, says: formatSays(mold.column, mold), mold };
+      continue;
+    }
+    if (m.op === "group") ctx.grouping = true;
     // "Group by owner, largest groups first": the order goes with the group it orders, as one change.
-    const m = found.mold;
     const g = m.op === "groupOrder" ? hunks.findIndex((h) => h.mold.op === "group") : -1;
     if (m.op === "groupOrder" && g >= 0) {
       const h = hunks[g];
       if (h.mold.op === "group") hunks[g] = { ...h, says: `${h.says}, the groups ${orderWords(m)}`, mold: { ...h.mold, order: { by: m.by, dir: m.dir } } };
       continue;
     }
-    const key = JSON.stringify(found.mold);
+    const key = JSON.stringify(m);
     if (seen.has(key)) continue;
     seen.add(key);
-    if (fingerprint(applyChanges(spec, [{ id: "", ...found }], today)) === now) {
+    if (same(f)) {
       notUnderstood.push({ text: clause, why: "the view already looks like that" });
       continue;
     }
-    hunks.push({ id: `h${hunks.length + 1}`, ...found });
+    hunks.push({ id: `h${hunks.length + 1}`, ...f });
   }
-  return { hunks, notUnderstood };
-}
-
-/** The next free id for an accepted change on a tool (`c1`, `c2`, ...). */
-export function nextChangeId(changes: readonly Change[] | undefined): string {
-  const used = new Set((changes ?? []).map((c) => c.id));
-  for (let n = 1; ; n++) if (!used.has(`c${n}`)) return `c${n}`;
+  return { hunks, notUnderstood, ...(questions.length ? { questions } : {}) };
 }
 
 const shortLabel = (s: string | undefined): s is string => !!s && s.trim().length >= 2 && s.length <= 20 && !/["',;.]/.test(s) && !/\b(and|then|also|plus)\b/i.test(s);
 
 /** Suggestions for the request box, built from the view's own columns, items or nodes, so each one can be understood. */
 export function suggestions(spec: ViewSpec, today: Date = new Date()): string[] {
-  const understood = (s: string): boolean => { const p = propose(s, spec, today); return p.hunks.length > 0 && p.notUnderstood.length === 0; };
+  const understood = (s: string): boolean => { const p = propose(s, spec, today); return p.hunks.length > 0 && p.notUnderstood.length === 0 && !p.questions; };
   switch (spec.kind) {
     case "table": {
       if (spec.columns.length < 2) return [];
@@ -879,7 +1087,7 @@ export function suggestions(spec: ViewSpec, today: Date = new Date()): string[] 
       const out: string[] = [];
       const last = t.columns[t.columns.length - 1];
       out.push(`Put ${last} first`);
-      if (ctx && dateColumn(ctx, "")) out.push("Make overdue rows red");
+      if (ctx && dateColumn(ctx, "") && !ctx.unsure) out.push("Make overdue rows red");
       const nc = t.columns.find((c) => isNumberColumn(t, c));
       if (nc) out.push(`Sort by ${nc}, highest first`);
       const text = t.columns.find((c) => !isNumberColumn(t, c) && !isDateColumn(t, c) && new Set(columnCells(t, c)).size < t.rows.length);
@@ -951,6 +1159,10 @@ function gridPreview(spec: Table, m: Mold, ctx: Pick<Ctx, "one" | "many" | "subj
     case "bars": {
       const max = after.bars?.find((b) => lower(b.column) === lower(m.column))?.max ?? 0;
       return plain(`${quote(m.column)} gets a small bar beside each number, scaled to the largest (${max}); the numbers stay as they are.`);
+    }
+    case "format": {
+      const i = columnIndex(spec, m.column), at = spec.rows.findIndex((r, k) => r.cells[i] !== after.rows[k]?.cells[i]);
+      return plain(at < 0 ? "Nothing changes." : `${spec.rows[at].cells[i]} is shown as ${after.rows[at].cells[i]}; the data stays the same.`);
     }
     case "groupOrder": {
       const groups = after.groups ?? [];
@@ -1026,4 +1238,29 @@ export function hunkPreview(spec: ViewSpec, change: Change, today: Date = new Da
     case "tree": return treePreview(spec, change.mold, today);
     default: return undefined;
   }
+}
+
+/** The first rows of a view as it stands. */
+function stillOf(spec: ViewSpec): Still | undefined {
+  switch (spec.kind) {
+    case "table": return pick(spec, spec.rows, spec.groupBy !== undefined ? SHOWN_GROUPED : SHOWN);
+    case "list": return { ...spec, rows: spec.rows.slice(0, SHOWN) };
+    case "bars": return { ...spec, items: spec.items.slice(0, SHOWN) };
+    default: return undefined;
+  }
+}
+
+/**
+ * `hunkPreview` for a tool that has accepted changes. A filter or a limit that takes the place of an accepted one can bring rows
+ * back, so its after is the view with the old one gone; every other change simply goes on top of the view as it is.
+ */
+export function changePreview(spec: ViewSpec, change: Change, given: Given = {}, today: Date = new Date()): HunkPreview | undefined {
+  const pv = hunkPreview(spec, change, today);
+  const op = change.mold.op;
+  if (!pv || !given.plain || (op !== "filter" && op !== "limit") || !replacedBy(given.changes, change.mold).length) return pv;
+  const next = applyChanges(given.plain, acceptChange(given.changes, change).changes, today);
+  const before = stillOf(spec), after = stillOf(next), ctx = contextOf(spec), then = contextOf(next);
+  if (!before || !after || !ctx || !then) return pv;
+  const n = (x: number) => count(x, ctx.one, ctx.many);
+  return { before, after, summary: `${n(ctx.t.rows.length)} become ${n(then.t.rows.length)}.` };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { ApprovalRequest } from "@mini/types";
-import { answerInPlace, buildLimits, chain, limitsText, DASHBOARD_APP, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, filterRequests, pendingCountLabel, requestAgent, requestApp, requestChips, requestStatus, routeDecision, rowLead, rowTitle, routeRequestId, siteOf, statusPill, toggleFacet, waiting } from "../requests/logic";
+import { answerInPlace, buildLimits, chain, limitsText, DASHBOARD_APP, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, splitDetailRows, filterRequests, pendingCountLabel, requestAgent, requestApp, requestChips, requestStatus, routeDecision, rowLead, rowTitle, routeRequestId, siteOf, statusPill, toggleFacet, waiting } from "../requests/logic";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: "req_1", kind: "action", actor: { kind: "agent", runId: "run_42", appId: "dev.mini.agent" }, summary: "Type a comment", detail: {}, risk: "medium", status: "pending", limits: {},
@@ -219,4 +219,12 @@ describe("answering from the Dashboard (NTF-05)", () => {
     expect(src).toMatch(/answerInPlace\(a\.id, msg\.view/);
     expect(src).toMatch(/if \(inPlace\) reviewRequestId\.value = inPlace;/);
   });
+});
+
+it("keeps Mini's own ids and its card behind Technical details, and drops nothing", () => {
+  const { rows } = detailView({ actionTitle: "Open a page", appName: "Browser", card: { v: 1 }, invocation: "inv_1", input: { url: "http://harbour.test/", runId: "run_1", kinFrom: "conv_1" } });
+  const { plain, technical } = splitDetailRows(rows);
+  expect(plain.map(([k]) => k)).toEqual(["Action", "App", "Input · Address"]);
+  expect(technical.map(([k]) => k)).toEqual(["Card", "Invocation", "Input · Run Id", "Input · Kin From"]);
+  expect(plain.length + technical.length).toBe(rows.length);
 });

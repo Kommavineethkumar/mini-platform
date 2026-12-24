@@ -806,9 +806,10 @@ export function App() {
   };
   const startNew = () => beginNew(true);
   const startFrom = async (text: string) => {
-    if (!await startNew()) return;
+    if (!await startNew()) return false;
     onInput(text);
     setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(text.length, text.length); } }, 0);
+    return true;
   };
   const pendingStarters = useRef(new Set<{ source: NotesStore; ws?: string; kind: NoteKind }>());
   /** "New recipe" / "New notebook" (runs/starters.ts): a new note of that kind holding a starter, saved at once and opened. */

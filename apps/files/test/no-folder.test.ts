@@ -36,15 +36,17 @@ describe("noFolderView", () => {
     expect(v).toMatchObject({ kind: "gone", title: "This workspace's folder is missing", canChoose: true });
     expect(v.body).toMatch(/moved, renamed or removed/);
   });
-  it("a team workspace offers no button and says who can set a folder", () => {
+  it("a team workspace offers Choose folder, for this computer", () => {
     for (const v of [
       noFolderView({ workspace: "acct/ws", reason: { unboundWorkspace: "acct/ws" }, hadFolder: true }),
       noFolderView({ workspace: "acct/ws", reason: {}, hadFolder: false }),
     ]) {
       expect(v.kind).toBe("team");
-      expect(v.canChoose).toBe(false);
-      expect(v.body).toMatch(/only you can give one to a workspace of your own, in Settings › Workspaces/);
+      expect(v.canChoose).toBe(true);
+      expect(v.body).toMatch(/doesn't have a folder on this computer yet/);
     }
+    // It has one, but the folder is gone from the disk: the host names no unbound workspace then.
+    expect(noFolderView({ workspace: "acct/ws", reason: {}, hadFolder: true })).toMatchObject({ kind: "gone", canChoose: true });
   });
   it("each case reads differently, each in one sentence", () => {
     const bodies = [false, true].map((hadFolder) => noFolderView({ workspace: "local:ws_1", reason: {}, hadFolder }).body)

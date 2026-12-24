@@ -82,12 +82,12 @@ describe("the editor inside the preview", () => {
   // Each editor listens on the test window, so each is turned off again: one left on would swallow every later click.
   const offs: (() => void)[] = [];
   afterEach(() => { for (const off of offs.splice(0)) off(); });
-  function boot() {
+  function boot(getComputedStyle = window.getComputedStyle.bind(window)) {
     document.body.innerHTML = '<h1>Habits</h1><button id="go"><span>Go</span> now</button><p id="p">Keep going</p>';
     const posted: Record<string, unknown>[] = [];
     const parent = { postMessage: (m: { payload: string }) => posted.push(JSON.parse(m.payload)) };
     const win = {
-      document, parent, getComputedStyle: window.getComputedStyle.bind(window), addEventListener: window.addEventListener.bind(window),
+      document, parent, getComputedStyle, addEventListener: window.addEventListener.bind(window),
     } as unknown as Window;
     bootWords(win, { channel: "c1", max: MAX_WORDS });
     const cmd = (type: string, body: object) =>
@@ -107,6 +107,17 @@ describe("the editor inside the preview", () => {
     expect(box()?.value).toBe("Habits");
     expect(h1.style.visibility).toBe("hidden");
     expect(posted).toEqual([]);
+  });
+
+  it("keeps a heading's size and weight while its words are typed over, also where the browser has no short form of its font", () => {
+    // WebKit answers "" for the shorthand when a part of it has no short form.
+    const { cmd } = boot((el) => new Proxy(window.getComputedStyle(el), { get: (cs, k) => (k === "font" ? "" : Reflect.get(cs, k)) }));
+    const h1 = document.querySelector("h1") as HTMLElement;
+    h1.style.cssText = "font-size:28px;font-weight:700;font-variant-numeric:tabular-nums";
+    cmd("words", { on: true });
+    h1.click();
+    expect(box()?.style.fontSize).toBe("28px");
+    expect(box()?.style.fontWeight).toBe("700");
   });
 
   it("keeps the new words on Enter and reports them", () => {

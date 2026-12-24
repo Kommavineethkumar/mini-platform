@@ -16,6 +16,7 @@ import {
   aboutWords, cleanNotes, clock, deckNotes, deckWords, NOTES_MAX, NOTES_SHOWN_KEY, notesFrame, notesOf, notesScript, paceOf,
   sayingSeconds, setNotesOps, speakerNotesLab, wordCount,
 } from "../src/speakerNotes";
+import { leave } from "./leave";
 
 const id = (s: string) => s as ShapeId;
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
@@ -143,7 +144,7 @@ describe("Speaker notes: the panel", () => {
     expect(field().getAttribute("aria-label")).toBe("Speaker notes for Why now");
     type(words(130));
     expect(el.textContent).toContain("About 1 minute to say");
-    act(() => { field().dispatchEvent(new FocusEvent("blur")); });
+    act(() => { leave(field()); });
     expect(onSave).toHaveBeenCalledWith(F1, words(130));
   });
 
