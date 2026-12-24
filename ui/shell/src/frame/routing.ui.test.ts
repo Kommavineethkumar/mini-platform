@@ -325,6 +325,7 @@ it("closes the frame's own view on closeView, and hands ifOpen params only to a 
   }
 });
 
+// The first test here loads the whole frame, about 4 s alone.
 it("consumes held Reopen on the Shell toolbar without dispatching more than two deliberate presses", async () => {
   const previousToolbars = toolbarStates.value, previousMode = layoutMode.value, previousApps = apps.value;
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
@@ -377,4 +378,4 @@ it("consumes held Reopen on the Shell toolbar without dispatching more than two 
     act(() => { render(null, root); toolbarStates.value = previousToolbars; layoutMode.value = previousMode; apps.value = previousApps; });
     vi.unstubAllGlobals();
   }
-});
+}, 60_000);

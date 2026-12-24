@@ -10,6 +10,7 @@ import { KIND_ICON, KIND_LABEL, MINUTE, addDays, daysBetween, eventProblem, expa
 import { JOIN_ACTION, pickJoinable } from "./joinAction";
 import { islandsWords, nextIslands } from "./river";
 import { PLACEHOLDER, TYPE_ACTION } from "./typedLine";
+import { isWholeDays } from "./wholeDays";
 
 export const APP_ID = "dev.mini.schedule";
 /** Entries read per room: more than this and the rest are not looked at, so one refresh stays cheap. */
@@ -27,12 +28,29 @@ export interface ScheduleWidget {
   /** How long until the next one starts, or until the one that is on ends; `subtitle` has the unit ("min to go"). */
   value?: number;
   subtitle?: string;
+  /** What `value` counts down to, while that is in minutes: Mini then keeps the figure right by itself. */
+  endsAt?: number;
   items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string; params?: { eventId: string; day: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
   empty?: { text: string };
   actions?: { id: string; label: string; icon: string; input: { id: string } }[];
   add: { id: string; label: string; field: string; placeholder: string };
   glance: { text: string; icon: string };
+  /** What the person chose it to show ("Only me"). */
+  chosen?: { text: string };
+}
+
+/** What a person chose Up next to show: whose events, and whether whole days (a trip, a day off) are among them. */
+export interface NextChosen { calendar?: string; wholeDays?: boolean }
+const CALENDARS = [{ value: "mine", label: "Only me" }, { value: "shared", label: "Shared with the team" }];
+/** A team's workspace has two schedules, the shared one and Only me. A personal one is all this person's, so there is nothing to choose. */
+export const calendarChoices = (c: WidgetContext) => (isPersonalContext(c) ? [] : CALENDARS);
+const wholeDay = ({ value: e }: Stored): boolean => startOfDay(e.start) === e.start && startOfDay(e.end) === e.end;
+/** The events of what was chosen. Another workspace may have no second schedule: then the choice waits, and everything shows. */
+export function chosenEvents(events: Stored[], input: NextChosen | undefined, c: WidgetContext): { events: Stored[]; chosen?: { text: string } } {
+  const cal = calendarChoices(c).find((x) => x.value === input?.calendar);
+  const out = events.filter((e) => (!cal || e.private === (cal.value === "mine")) && (input?.wholeDays !== false || !wholeDay(e)));
+  return cal ? { events: out, chosen: { text: cal.label } } : { events: out };
 }
 
 /** A personal workspace (or none): its schedule is only this person's. */
@@ -77,6 +95,13 @@ export function repliesRoom(keys: string[], rooms: Room[]): string | null {
 export function busyRoom(keys: string[], rooms: Room[]): string | null {
   const shared = rooms.find((r) => !r.private);
   const prefix = shared && `${shared.prefix}-busy`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
+/** The team room beside it that holds what to talk about and who takes turns (talk.ts, turns.ts), when this device has a copy of it. */
+export function talkRoom(keys: string[], rooms: Room[]): string | null {
+  const shared = rooms.find((r) => !r.private);
+  const prefix = shared && `${shared.prefix}-talk`;
   return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
 }
 
@@ -149,12 +174,13 @@ const JUST_STARTED = 15 * MINUTE;
  * The figure over the list: how long until the next one starts ("25" "min to go"). What began a moment ago, or has nothing
  * after it, says how long it still goes on ("20" "min left").
  */
-function countdown(rows: Occurrence[], now: number): Pick<ScheduleWidget, "value" | "subtitle"> {
+function countdown(rows: Occurrence[], now: number): Pick<ScheduleWidget, "value" | "subtitle" | "endsAt"> {
   const front = rows.find((o) => o.value.start >= now - JUST_STARTED) ?? rows[rows.length - 1];
   if (!front) return {};
   const on = front.value.start <= now;
-  const { value, unit } = longIn(now, on ? front.value.end : front.value.start);
-  return { value, subtitle: `${unit} ${on ? "left" : "to go"}` };
+  const at = on ? front.value.end : front.value.start;
+  const { value, unit } = longIn(now, at);
+  return { value, subtitle: `${unit} ${on ? "left" : "to go"}`, ...(unit === "min" ? { endsAt: at } : {}) };
 }
 
 /** What lies between a row and the ones above it on the same day: "45 min gap", "Right after", "Overlaps". */
@@ -176,10 +202,10 @@ const openEvent = (o: Occurrence) => ({ app: APP_ID, view: "main", params: { eve
  * carries no title either.
  */
 export function nextWidget(events: Stored[], now = Date.now()): ScheduleWidget {
-  const occurrences = expandEvents(events, { start: now, end: addDays(startOfDay(now), LOOKAHEAD_DAYS) });
+  // Whole days have a card of their own (daysUntil.ts); here one would stand at midnight and read "Live now" all day.
+  const occurrences = expandEvents(events, { start: now, end: addDays(startOfDay(now), LOOKAHEAD_DAYS) }).filter((o) => !isWholeDays(o.value));
   const next = upNext(occurrences, now, MAX_ROWS);
   if (!next.length) return { kind: "empty", title: "Up next", updatedAt: now, empty: { text: "Nothing coming up." }, add: ADD, glance: glanceOf(undefined, now) };
-  const open = { app: APP_ID, view: "main" };
   return {
     kind: "timeline", title: "Up next", updatedAt: now, ...countdown(next, now),
     items: next.map((o, i) => {
@@ -201,7 +227,7 @@ export function islandsWidget(events: Stored[], now = Date.now()): ScheduleWidge
   const today = startOfDay(now);
   const ahead = nextIslands(expandEvents(events, { start: today, end: addDays(today, 1) }), now);
   const words = islandsWords(ahead, false);
-  const title = "Next two islands";
+  const title = "Next two events";
   const open = { app: APP_ID, view: "main" };
   const first = ahead.islands[0];
   if (!first) return { kind: "empty", title, updatedAt: now, empty: { text: words.now }, add: ADD, glance: glanceOf(undefined, now) };

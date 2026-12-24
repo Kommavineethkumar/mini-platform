@@ -114,7 +114,7 @@ describe("Bot Studio: blueprints", () => {
     const cards = () => [...sheet.querySelectorAll<HTMLElement>('[role="radiogroup"] [role="radio"]')];
     const card = (id: string) => sheet.querySelector<HTMLElement>(`[role="radio"][data-template="${id}"]`)!;
     expect(cards().map((b) => b.querySelector("b")?.textContent)).toEqual(templateChoices().map((t) => t.title));
-    expect(cards().slice(0, 5).map((b) => b.querySelector("b")?.textContent)).toEqual(["Blank", "Morning briefing", "Board triage", "Workspace health check", "Research digest"]);
+    expect(cards().slice(0, 5).map((b) => b.querySelector("b")?.textContent)).toEqual(["Blank", "Morning briefing", "Research digest", "Board triage", "Standup and check-in prep"]);
     expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Blank");
     await act(() => { card("morning").click(); });
     await step("Identity");
@@ -130,9 +130,9 @@ describe("Bot Studio: blueprints", () => {
     // arrow keys move through the templates like a radio group
     await step("Start");
     await act(() => { card("morning").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
-    expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Board triage");
+    expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Research digest");
     await step("Behaviour");
-    expect(field("Role").value).toBe("Team Board triager");
+    expect(field("Role").value).toBe("Research analyst");
     await step("Start");
     await act(() => { card("morning").click(); });
     // a model just for this bot
@@ -161,7 +161,7 @@ describe("Bot Studio: blueprints", () => {
     // the template's first responsibility is suggested (not created behind the person's back)
     expect((await appears(".bot-duties")).textContent).toContain("Weekdays at 08:30");
     await act(() => { btn("Not now")!.click(); });
-    expect(root.querySelector(".bot-duties")!.textContent).not.toContain("Weekdays at 08:30");
+    expect(root.querySelector(".bot-duties")).toBeNull();
   });
 
   it("a name is required and Escape closes the sheet", async () => {
@@ -380,15 +380,15 @@ describe("Responsibilities and quiet checks", () => {
     expect(views).toContainEqual(expect.objectContaining({ app: "dev.mini.recipes", params: expect.objectContaining({ tab: "routines", conversationId: id, bot: true }) }));
   });
 
-  it("without Recipes the strip stays calm and still offers to add one", async () => {
+  it("without Recipes and with nothing set, the chat shows no strip; the bot's sheet still offers a schedule", async () => {
     const { c } = await setup({ invoke: (action) => { if (action.startsWith("recipes.")) throw Object.assign(new Error("No such action"), { code: "not_found" }); return { status: "ok", output: {} }; } });
     await act(async () => { await c.createBot("Scout"); });
     await show(c);
     await settle(10);
-    const strip = root.querySelector<HTMLElement>(".bot-duties")!;
-    expect(strip.textContent).toContain("Install Recipes to give Scout a schedule.");
-    expect(btn("Add responsibility")).toBeTruthy();
-    expect(root.querySelector('.bot-duties [role="alert"]')).toBeNull();
+    expect(root.querySelector(".bot-duties")).toBeNull();
+    await act(async () => { await c.loadBotLooks(); });
+    await act(() => { root.querySelector<HTMLButtonElement>(".look-btn")!.click(); });
+    expect(btn("Add a schedule")).toBeTruthy();
   });
 
   it("quiet checks read as one calm line above the composer, and nothing when there were none", async () => {
@@ -667,22 +667,62 @@ describe("Long chats", () => {
   };
   const shown = () => root.querySelectorAll(".note-line").length;
 
-  it("mounts every item of a chat of 40 or fewer", async () => {
-    await open(40);
-    expect(shown()).toBe(40);
-    expect(btn("Show earlier messages (10)")).toBeUndefined();
+  it("mounts every item of a chat of 24 or fewer", async () => {
+    await open(24);
+    expect(shown()).toBe(24);
+    expect(btn("Show earlier messages (8)")).toBeUndefined();
   });
 
-  it("mounts the latest 30 of a longer chat, and the earlier ones on request", async () => {
-    await open(75);
-    expect(shown()).toBe(30);
-    expect(root.querySelector('[data-item="n45"]')).not.toBeNull();
-    expect(root.querySelector('[data-item="n44"]')).toBeNull();
-    await act(() => btn("Show earlier messages (45)")?.click());
-    expect(shown()).toBe(60);
-    await act(() => btn("Show earlier messages (15)")?.click());
-    expect(shown()).toBe(75);
+  it("mounts the latest 16 of a longer chat, and the earlier ones on request", async () => {
+    await open(27);
+    expect(shown()).toBe(16);
+    expect(root.querySelector('[data-item="n11"]')).not.toBeNull();
+    expect(root.querySelector('[data-item="n10"]')).toBeNull();
+    await act(() => btn("Show earlier messages (11)")?.click());
+    expect(shown()).toBe(22);
+    await act(() => btn("Show earlier messages (5)")?.click());
+    expect(shown()).toBe(27);
     expect([...root.querySelectorAll("button")].some((b) => b.textContent?.includes("Show earlier"))).toBe(false);
+  });
+
+  it("starts at the latest turns, at the end, when the person comes back to it", async () => {
+    const c = await open(75);
+    await act(() => { c.set({ conv: { ...c.state.conv, id: "long" } as Conv }); });
+    await act(() => btn("Show earlier messages (59)")?.click());
+    expect(shown()).toBe(22);
+    const long = c.state.conv as Conv;
+    const scroller = root.querySelector<HTMLElement>(".ag-scroll");
+    if (!scroller) throw new Error("no thread");
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 5000 });
+    // Read back a little here, then another chat: it opens at its own end.
+    scroller.scrollTop = 100;
+    scroller.dispatchEvent(new Event("scroll"));
+    await act(() => { c.set({ conv: { ...long, id: "other", items: notes(3) } as Conv }); });
+    expect(scroller.scrollTop).toBe(5000);
+    await act(() => { c.set({ conv: long }); });
+    expect(shown()).toBe(16);
+  });
+
+  it("finds words in the turns that are not mounted, and mounts them on the way there", async () => {
+    await open(75);
+    const { openFindInChat } = await import("../src/ui/FindInChat");
+    await act(() => { openFindInChat(); });
+    const box = root.querySelector<HTMLInputElement>('input[aria-label="Find in this chat"]');
+    if (!box) throw new Error("no find box");
+    expect(box.placeholder).toBe("Find in 75 messages");
+    const type = (v: string) => act(() => { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    // Note 7 and Note 70 to 74: the ones on screen come first, and Previous goes back to the earlier one.
+    await type("note 7");
+    expect(root.querySelector(".ag-find-count")?.textContent).toBe("2 of 6");
+    expect(shown()).toBe(16);
+    await act(() => byLabel<HTMLButtonElement>("Previous match")?.click());
+    expect(root.querySelector(".ag-find-count")?.textContent).toBe("1 of 6");
+    expect(root.querySelector('[data-item="n7"]')?.getAttribute("data-find-hit")).toBe("current");
+    // The part around it alone, with the way to the rest above and below.
+    expect(shown()).toBe(22);
+    expect(btn("Show earlier messages (7)")).toBeDefined();
+    await act(() => btn("Show the 46 messages in between")?.click());
+    expect(shown()).toBe(28);
   });
 
   it("mounts back to an earlier item a timeline jump asks for", async () => {
@@ -703,7 +743,7 @@ describe("Long chats", () => {
   it("jumps from a turn-rail dash to a message the window had dropped", async () => {
     const { c } = await setup();
     await act(async () => { await c.newChat(); });
-    // Each turn is a message and two notes, so the 30-item window holds only the last 10 turns while the rail reaches back 25.
+    // Each turn is a message and two notes, so the 16-item window holds only the last 5 turns while the rail reaches back 25.
     const items = Array.from({ length: 60 }, (_, i) => [
       { kind: "user" as const, id: `u${i}`, text: `Question ${i}`, at: i },
       { kind: "note" as const, id: `a${i}`, text: `Answer ${i}`, at: i },

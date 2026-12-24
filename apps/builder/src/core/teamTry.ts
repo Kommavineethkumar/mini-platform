@@ -9,7 +9,7 @@ import type { CollabPeer, CollabRoom, MiniCollab } from "@mini/sdk";
 import type { CollabEntry } from "@mini/types";
 import { snapshotSha } from "./app/history";
 import type { TableSpec } from "./app/records";
-import { isRecord, line } from "./teamText";
+import { isRecord, line, readPart, type TeamPart } from "./teamText";
 
 /** Enough to try an app with, and small beside what a room holds. */
 export const TRY_LIMITS = { records: 300, bytes: 8 * 1024, writes: 40, everyMs: 10_000 };
@@ -18,12 +18,20 @@ export type TryValue = Record<string, unknown>;
 /** A record as the app's page keeps it (app/records.ts `AppRecord`). */
 export type TryRecord = TryValue & { id: string };
 export interface TryChange { table: string; id: string; record: TryRecord | null }
+/** A part that someone else has selected, for as long as they have. `hue`: theirs in every room. */
+export interface TeamPoint extends TeamPart { by: string; hue: number }
 export interface TeamTry {
   canWrite(): boolean;
+  /** Mini has no connection: what is added waits here. */
+  offline(): boolean;
   /** How many records there are. */
   count(): number;
   /** Who else is trying it now, by name. */
   others(): string[];
+  /** Says which part of version `version` this person has selected, to those who are trying it now. It is never kept. */
+  point(part: TeamPart | undefined, version: string): void;
+  /** What the others have selected in that version, one part each. */
+  points(version: string): TeamPoint[];
   me: { id: string; name: string };
   /** Everything there is, for a page that starts. */
   all(): TryChange[];
@@ -63,7 +71,8 @@ export async function dropTry(collab: Collab, key: string, wait: (room: Room) =>
 const clear = async (room: Room): Promise<void> => { const all = room.entries(); if (all.length) await room.batch(all.map((e) => ({ op: "del" as const, id: e.id }))); };
 
 const said = (e: unknown): Error => {
-  const code = String((e as { code?: unknown } | null)?.code ?? "");
+  const { collabCode, code: base } = (e ?? {}) as { collabCode?: unknown; code?: unknown }, code = String(collabCode ?? base ?? "");
+  if (code === "collab_conflict") return new Error("A teammate changed this at the same moment, so theirs was kept.");
   if (code === "collab_forbidden") return new Error("You can look at what your team adds, but not change it.");
   if (code === "collab_too_large") return new Error(FULL);
   return new Error("Your team didn't get this change. Check your connection and try again.");
@@ -94,18 +103,35 @@ export async function openTeamTry(collab: Collab, key: string, wait: (room: Room
   const off = [...(["change", "replaced"] as const).map((t) => room.subscribe(t, () => say(news()))), ...(["presence", "access", "status"] as const).map((t) => room.subscribe(t, () => say([])))];
   let writes: number[] = [];
   const mayWrite = () => {
-    if (!room.capabilities.canWrite) throw said({ code: "collab_forbidden" });
+    if (!room.capabilities.canWrite) throw said({ collabCode: "collab_forbidden" });
     const now = Date.now();
     writes = writes.filter((t) => now - t < TRY_LIMITS.everyMs);
     if (writes.length >= TRY_LIMITS.writes) throw new Error("The app changes its records too often to be tried together. Your team didn't get this change.");
     writes.push(now);
   };
-  const others = (peers: readonly CollabPeer[]) => [...new Map(peers.filter((p) => p.id !== me.id).map((p) => [p.id, line(p.name, 60) || "A teammate"])).values()].sort((a, b) => a.localeCompare(b));
+  const peers = (): readonly CollabPeer[] => room.freshPresence?.() ?? room.presence?.() ?? [];
+  let saidPoint = "null";
+  const others = (list: readonly CollabPeer[]) => [...new Map(list.filter((p) => p.id !== me.id).map((p) => [p.id, line(p.name, 60) || "A teammate"])).values()].sort((a, b) => a.localeCompare(b));
   return {
     me,
     canWrite: () => room.capabilities.canWrite,
+    offline: () => room.status === "offline",
     count: () => room.entries().length,
-    others: () => others(room.freshPresence?.() ?? room.presence?.() ?? []),
+    others: () => others(peers()),
+    point(part, version) {
+      const next = part ? { at: { label: part.label, path: part.path, version } } : null;
+      if (JSON.stringify(next) === saidPoint) return;
+      saidPoint = JSON.stringify(next);
+      room.setPresence?.({ live: next });
+    },
+    points(version) {
+      const out = new Map<string, TeamPoint>();
+      for (const p of peers()) {
+        const at = p.id !== me.id && isRecord(p.live?.at) && p.live.at.version === version ? readPart(p.live.at) : undefined;
+        if (at) out.set(p.id, { ...at, by: line(p.name, 60) || "A teammate", hue: p.hue });
+      }
+      return [...out.values()].sort((a, b) => a.by.localeCompare(b.by));
+    },
     all() { given.clear(); return news(); },
     now(table, id) {
       const at = `try~${table}~${id}`, e = room.get(at);

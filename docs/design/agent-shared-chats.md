@@ -14,6 +14,9 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   terminal. **Discuss** opens Mini's own discussion of it, and Mini shows who else is reading.
 - **Continue in my own chat** starts a new chat of the reader's own with the shared one attached. Their agent reads it with their own model,
   mode and permissions. Nothing is sent until they write, and nothing goes back to the sharer.
+- **Continued by**: when someone shares the chat they went on with, the dialog has **Continues “…”** with its own tick. With it, the first chat
+  shows who continued it, and the second what it continues, each a press away. The one who shared the first gets **Add to my chat** there,
+  which puts the second one in the message box of the chat it all began in. Nothing is sent until they write.
 - **Where it stands**: a chat with something left on its checklist can send that along, with its own tick in the dialog. A reader sees what
   is done, in progress, to do and blocked, and why, above the messages.
 - **Suggest a message…** lets a teammate write what the agent could be asked next. The sharer sees it over the message box of the chat it is
@@ -21,6 +24,13 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   nothing is sent until they send it. The teammate can take it back while it waits, and sees when it was used.
 - **Show when your agent is working** is a switch on a chat the person shared. It is off until they turn it on. Teammates then see
   Working, or Waiting for the sharer, on the list, how many are working now, and that the agent finished more work after this copy was made.
+- **Ask \<workspace\>…** is on the card of a question the agent asked. The dialog shows the question, which can be edited, and its choices.
+  **Ask** puts that at the top of Shared chats, where anyone who can write answers it. The answers appear on the same card with **Use**,
+  which fills the card in. The person sends it. **Ask one person…** is Mini's own hand over, for the question alone.
+- **Team guidelines**, in the **More** menu, is one text about how the team works. Anyone who can write here can write or change it. A person
+  reads it and turns on **Use in my chats**; from their next message their own agent follows it in their chats here.
+- **An agent can look in shared chats** when its person asks what a teammate found, or before long work a teammate may have done already. The
+  step reads "Looked for “invoice” in shared chats", and the answer can link to the chat it came from, which opens it under Shared chats.
 - The sharer gets **Open my chat**, **Update…** (with how many newer messages there are), **Hand over…** (Mini's own, which asks one
   teammate to take it on) and **Stop sharing…**. An owner or admin, or a
   manager in a project, can also stop one that someone else shared. Stopping asks first.
@@ -52,10 +62,32 @@ That an agent is working says nothing of the chat's words, its steps or its tool
 it again every 4 minutes, and teammates stop believing it after 10 minutes without a word, so an app that was closed never looks busy.
 It is said while the Agent is open on the device that shared the chat; a chat shared from another device can't be switched there.
 
+That a chat continues another one is said only by the person who shared the later one, in the dialog that shares it, and can be unticked
+there or at the next update. The entry holds the two shared chats' ids and no words. It is known from the chat's first message, which
+carried the shared one, so a shared chat attached later says nothing.
+
+A question to the team holds only what its dialog shows. The chat, its name, the step and the request stay on the device. A teammate's
+answer is words on the asker's card: it answers nothing and approves nothing, and no run reads it unless the asker sends it. The button is
+not there for a sign-in or a check in a tab, for a request to allow an action, or in a chat that can't be shared. A question or an answer that
+looks like it holds a key or password is refused. The question closes when its owner answers or cancels it on the card. If the agent gave
+up waiting first, a new answer is shown over the message box, to use as a message.
+
 **Team prompts** are words that anyone in the workspace can use: from the **More** menu, or by typing `/` in the message box. Using one puts its
 words in the box, after what is typed there. It is never sent by itself, not even when its whole name is typed and Enter is pressed, because a
 teammate wrote it and the person who sends it should have read it. A prompt that looks like it holds a key or password is refused. Only the person who
 shared one can change it; they, or someone who runs the workspace, can remove it.
+
+**Team guidelines** reach an agent only through its own person. **Use in my chats** is off until they turn it on, and what is followed is the
+text they read, kept on their device: when a teammate changes it, a line over the message box says so, the dialog shows what was added and
+removed, and the agent goes by the old text until they press **Use the new ones**. The text goes beside the project's own instruction files,
+under the same rule: it does not change permissions or safety rules. It is listed under **Context** in the chat's details and in the review
+of what a message sends, where it can be left out of one message. A bot, a mail and a task never follow it, since they work for others too. A sub-agent has what
+its parent has. A project has its own and doesn't take the workspace's. A text that looks like it holds a key or password is refused.
+
+**An agent that looks in shared chats** reads what its person can read on the Shared chats page, and changes nothing there. What it reads is
+marked untrusted, like a web page, with the check for hidden orders that a page gets: words in a teammate's chat can't make it act. Only a chat the
+person started has the tool, in the workspace or project that is on screen; a bot, a mail, a task and a sub-agent don't have it. The step kept in the person's chat has the names of
+the chats it found and who shared them, and none of their messages. Nobody is told who looked. A chat that is no longer shared can't be found.
 
 ## Data
 
@@ -65,7 +97,10 @@ shared one can change it; they, or someone who runs the workspace, can remove it
 | `chat-copy-<copy>` | one version's messages as JSON, in pieces: `p0000…`, each `{ d: <up to 30,000 base64 characters> }` |
 | `chat-tips` | `t<token>`: `id, chat, by, at, text`; `a<token>` once the sharer used it: `id, by, at, used` |
 | `chat-now` | the shared chat's id: `id, by, at, is` (`working`, `waiting` or `finished`) |
+| `chat-next` | the later shared chat's id: `id, after, by, at` |
+| `chat-asks` | `q<token>`: `id, by, at, text, choices?, many?, closed?`; `r<token>`, one per person and question: `id, ask, by, at, picks?, text?` |
 | `chat-prompts` | one per prompt: `id, by, at, name, text` |
+| `chat-guide` | `guidelines`: `by, at, text`, changed only at the revision its writer had on screen |
 
 A version is `{ v: 1, turns: [{ w: "p" | "a", t, at? }], stands?: [{ s: "done" | "now" | "left" | "stuck", t, why? }] }`. A field a version of
 Mini doesn't know is left out, so an older one shows the messages without the checklist.
@@ -78,15 +113,16 @@ Mini doesn't know is left out, so an older one shows the messages without the ch
 - **Opening:** size, piece count and SHA-256 must match, or the chat is not shown. The device's own cache of it is removed afterwards.
 
 The device keeps, per workspace or project: which versions were seen, which of the person's own chats is behind each share with the
-messages that went and those left out, and which rooms still need clearing. The chat's id on the device is never sent.
+messages that went and those left out, and which rooms still need clearing. The guidelines a person turned on are kept beside it, as they read them. The chat's id on the device is never sent.
 
 The rooms open with the page or the dialog, and with a chat this device shared, to show what is suggested for it. The room
 of what is being worked on also opens while a chat the person chose to show is working. Any other chat opens no
-room. The prompts' room opens with their page and when `/` is typed in a team workspace. Suggestions go when their chat is no longer shared, and 14 days after they were used.
+room. The prompts' room opens with their page and when `/` is typed in a team workspace. The room of the guidelines opens with their dialog, and while someone who turned them on has the Agent open. An agent that looks in shared chats opens the list and the copies it reads, and closes them. The room of questions opens with Shared chats and with a chat that asked one. An open question goes after 7 days, a closed one after a day.
+What a chat continues goes when either of the two is no longer shared. Suggestions go when their chat is no longer shared, and 14 days after they were used.
 
 ## Limits
 
-512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion. 100 prompts, 6,000 characters each. An own chat
+512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion. 100 prompts, 6,000 characters each. 3,000 characters of guidelines. 10 open questions a person, 1,500 characters and 12 choices each, 2,000 characters an answer. One look by an agent lists 10 chats, reads through the 24 that changed last, takes 12 seconds at most and reads 24,000 characters of one chat. An own chat
 takes what an attachment may hold (40,000 characters): the checklist first, then the newest messages, and the chip says it was cut.
 
 ## Known gaps
@@ -95,4 +131,9 @@ takes what an attachment may hold (40,000 characters): the checklist first, then
 - The hash shows damage, not who wrote it. A row whose `by` is not the account that wrote it is left out of the list.
 - Another device of the same person does not know which chat is behind a share, so it can stop sharing
   but not update, and shows suggestions on the shared chat's page only.
+- The agent waits 30 minutes for an answer, whoever was asked. Asking the team doesn't make it wait longer.
+- A chat that was continued before this was there can't say what it continues.
+- An agent looks for the words themselves, not for what they mean, and only while the Agent is open.
+- Guidelines are turned on for one device at a time. An older version of them isn't kept once a teammate has changed them.
+- Another device of the same person shows the question under Shared chats, but not on the card.
 - If the sharer's device never opens Shared chats again after a half-finished share, those pieces stay in the workspace, unlisted.

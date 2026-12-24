@@ -12,18 +12,33 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-tab { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }
 .rc-head { display: flex; align-items: center; gap: var(--sp-25); }
 .rc-head .grow { flex: 1; }
-.rc-bar { display: flex; align-items: center; min-width: 0; }
+.rc-bar { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* The line with the search stays while the cards go under it, and what takes focus stops below it. */
+.rc-stay { position: sticky; top: 0; z-index: 2; /* style-ok: above the cards, below the bar's dry run and sheets */ margin: calc(-1 * var(--sp-2)) calc(-1 * var(--sp-1)); padding: var(--sp-2) var(--sp-1); background: var(--ground); }
+.rc-gal :is(.rc-card, .rc-foldb, .rc-sec), .rc-sec { scroll-margin-top: 60px; /* style-ok: the height of that line */ }
 
 /* The gallery (ui/Gallery.tsx): a heading and small cards for each chore. */
-.rc-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--sp-5) var(--sp-2); min-width: 0; }
+.rc-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-5) var(--sp-2); min-width: 0; }
 .rc.compact .rc-gal { grid-template-columns: minmax(0, 1fr); }
 /* A chore with one recipe takes one place, so two of them share a line. */
 .rc-sec:not([data-one]) { grid-column: 1 / -1; }
 .rc-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .rc-sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-05); }
 .rc-sec-h h2 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh); color: var(--ink2); }
-.rc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--sp-2); }
+/* ui/Gallery.tsx counts the columns by the same two measures (CARD_MIN, CARD_GAP). */
+.rc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-2); }
 .rc.compact .rc-grid { grid-template-columns: minmax(0, 1fr); }
+/* Under a group: what is not in sight, in words. */
+.rc-sec-f { display: flex; flex-wrap: wrap; gap: 0 var(--sp-1); margin: 0 0 calc(-1 * var(--sp-15)) calc(-1 * var(--sp-15)); }
+/* A chore with nothing that works here yet is one line, where there is room. */
+.rc:not(.compact) .rc-sec[data-none] { flex-flow: row wrap; align-items: center; gap: 0 var(--sp-3); }
+.rc:not(.compact) .rc-sec[data-none] > .rc-sec-f { margin: 0; }
+.rc.compact .rc-sec[data-none] { gap: 0; }
+.rc-sec[data-none] > .rc-grid { flex: 1 1 100%; margin-top: var(--sp-1); }
+.rc-foldb { min-height: max(28px, var(--hit-sm)); display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); text-align: left; cursor: pointer; }
+.rc-foldb > svg { flex: none; color: var(--muted); }
+.rc-foldb:hover { background: var(--hover); }
+.rc-foldb:focus-visible { outline: 2px solid var(--focus-ring); }
 .rc:not(.compact) .rc-sec.start .rc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .rc-card {
@@ -38,19 +53,20 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   background: var(--raised);
   border: 0;
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   color: var(--ink);
   font: inherit;
   transition: background var(--t-swap, 0ms), box-shadow var(--t-swap, 0ms);
 }
 /* One card under the other: each is as tall as its words, with no empty half. */
 .rc.compact .rc-grid > .rc-card { min-height: 0; }
-.rc-card:hover { background: var(--raised2); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
+.rc-card:hover { background: var(--raised2); box-shadow: var(--c-card-sh, var(--card-lift)); }
 .rc-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rc-card .top { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .rc-card .title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); letter-spacing: -.01em; color: var(--ink); overflow-wrap: anywhere; }
 .rc-card .desc { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rc-sec.start .desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: normal; }
+.rc:not(.compact) .rc-card .desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+.rc .rc-sec.start .desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: normal; }
 .rc-card .meta { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); align-items: center; font-size: var(--fs-meta); color: var(--muted); margin-top: auto; font-variant-numeric: tabular-nums; }
 .rc-card .meta:empty { display: none; }
 .rc-card .meta span { display: inline-flex; align-items: center; gap: var(--sp-1); }
@@ -72,6 +88,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   color: var(--ink2, var(--ink));
   flex: none;
 }
+.rc-tile-n { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .rc-tile.agent { color: var(--agent-ink); background: var(--agent-wash); box-shadow: none; }
 .rc-tile.missing { color: var(--faint); background: transparent; box-shadow: none; outline: 1px dashed var(--faint); outline-offset: -1px; } /* an app that is not installed: an empty dashed tile, not a paler one */
 
@@ -87,7 +104,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 }
 
 .rc-list { display: flex; flex-direction: column; gap: var(--sp-2); }
-.rc-list > .card, .rc-list > * { border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); border: 0; background: var(--c-card-c, var(--raised)); }
+.rc-list > .card, .rc-list > * { border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); border: 0; background: var(--c-card-c, var(--raised)); }
 .rc-row { display: flex; align-items: center; gap: var(--sp-3); padding: 11px var(--sp-35); }
 .rc-row .main { flex: 1; min-width: 0; }
 .rc-row .t { display: block; font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -166,10 +183,12 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   padding: var(--sp-2) var(--sp-25);
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   font-size: var(--fs-body);
 }
-.rc-app .grow { flex: 1; font-weight: var(--fw-medium); }
+.rc-app .grow { flex: 1; min-width: 0; font-weight: var(--fw-medium); }
+.rc-app .say { flex: 1; min-width: 0; color: var(--ink2); font-size: var(--fs-sm); }
+.rc-app .btn { flex: none; }
 
 .rc-group {
   border-radius: var(--c-group-r, var(--r-lg));
@@ -267,7 +286,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   min-height: 40px;
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--raised);
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   font-size: calc(12.5px * var(--text-scale));
   transition: background var(--t-swap, 0ms);
 }
@@ -344,12 +363,20 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-evt-cap { font-size: var(--fs-sm); color: var(--muted); font-weight: var(--fw-medium); }
 .rc-evt-opt { display: flex; justify-content: space-between; gap: var(--sp-2); align-items: baseline; text-align: left; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .rc-evt-opt:hover { background: var(--hover); }
-.rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1.5px var(--ink2); font-weight: var(--fw-medium); } /* style-ok: the chosen row's edge */
+.rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 var(--bw-md) var(--ink2); font-weight: var(--fw-medium); } /* style-ok: the chosen row's edge */
 .rc-evt-opt code { overflow-wrap: anywhere; }
 .rc-evt-foot { display: flex; gap: var(--sp-2); }
 .rc-ev-in { display: flex; flex-direction: column; gap: var(--sp-15); }
 .rc-ev-in + .rc-ev-in { margin-top: var(--sp-2); }
 .rc-evt > legend { padding: 0; }
+/* What runs after a recipe, in its sheet (ui/After.tsx). */
+.rc-then { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.rc-then-row { width: calc(100% + 2 * var(--sp-2)); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); margin: 0 calc(-1 * var(--sp-2)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.rc-then-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rc-then-row b { font-weight: var(--fw-medium); }
+.rc-then-row > svg { flex: none; color: var(--muted); }
+.rc-then-row:hover { background: var(--hover); }
+.rc-then-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* The bar knows the pane: a dry run drawn while the command bar is open over Recipes (BarDryRun.tsx). Only drawn, never pressed. */
 .rc-card.dry-mark, .rc-row.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-1); border-radius: var(--r-lg); }
@@ -392,7 +419,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* The recipe search: a pill with the magnifier on the left and a "/" keycap (or Clear) on the right. */
 .rc-search .inp { border-radius: var(--r-pill); padding-right: calc(var(--sp-6) + var(--sp-15)); }
-.rc.compact .rc-search { width: 100%; }
+.rc.compact .rc-search { flex: 1; min-width: 0; }
 
 /* "New" on a recipe added in the last week: a small rounded badge in the accent wash. */
 .rc-new .mini-badge { border-radius: var(--r-pill); font-weight: var(--fw-medium); }
@@ -432,8 +459,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* "Run a recipe on this" (ui/PickRecipe.tsx): one row a recipe. */
 .pk { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
-.pk-row { width: 100%; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); color: var(--ink); font: inherit; text-align: left; cursor: default; }
-.pk-row:hover { background: var(--raised2); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair2)); }
+.pk-row { width: 100%; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; text-align: left; cursor: default; }
+.pk-row:hover { background: var(--raised2); box-shadow: var(--c-card-sh, var(--card-lift)); }
 .pk-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .pk-row > svg { flex: none; color: var(--muted); }
 .pk-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
@@ -486,7 +513,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .wk-switch { display: flex; }
 .wk { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; container: rc-week / inline-size; }
 .wk-days { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-2); }
-.wk-day { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); }
+.wk-day { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .wk-day.today { box-shadow: 0 0 0 var(--bw-md) var(--hair2); }
 .wk-date { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); font-variant-numeric: tabular-nums; }
 .wk-day.today .wk-date { color: var(--ink); }
@@ -544,6 +571,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rf-does { color: var(--ink2); }
 .rf-away { color: var(--warn-ink); }
 .rf-note { display: flex; gap: var(--sp-15); align-items: baseline; margin-top: var(--sp-1); color: var(--warn-ink); }
+.rf-note > span:not(.rt-say) { min-width: 0; }
 .rf-note.quiet { margin: 0; align-items: center; color: var(--muted); }
 .pr-step[data-does] .pr-head > :first-child { color: var(--muted); }
 .pr-step:is([data-does="external"], [data-does="destructive"], [data-does="unknown"], [data-does="missing"]) :is(.pr-head > :first-child, .rf-does) { color: var(--warn-ink); }
@@ -606,6 +634,82 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
 .rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair); }
 
+/* More choices in a routine's schedule (ui/CalendarFields.tsx) */
+.rc-cal-more { margin-top: var(--sp-2); }
+.rc-next ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* Why a run started, under its line in the history. */
+.rc-why { display: block; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+
+/* Labs: a file, an event on Schedule or a download that starts a routine (ui/When.tsx). */
+.wh-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-15); }
+.wh-kind { border-radius: var(--r-md); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+.wh-kind > .mini-radio { padding: var(--sp-2) var(--sp-25); border-radius: inherit; }
+.wh-kind:hover { background: var(--hover); }
+.wh-kind[data-on] { background: var(--sel); box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
+.wh-kind-l { display: inline-flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-medium); }
+.wh-place { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.wh-folders { display: flex; flex-direction: column; gap: var(--sp-05); max-height: 220px; /* style-ok: about seven folders, then it scrolls */ overflow: auto; outline: none; }
+.wh-folder { flex: none; align-items: center; justify-content: flex-start; min-height: var(--row); }
+.wh-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wh-folder:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.wh-offer { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.rc-side .item .wh-side { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The routine as one sentence: a tile, a line, a tile. On a narrow pane the line runs down instead. */
+.wh-pair { display: flex; align-items: stretch; }
+.wh-tile { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); }
+.wh-ic { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-md); background: var(--fill2); color: var(--ink2); }
+.wh-ic.do { background: var(--ink-fill); color: var(--on-ink); }
+.wh-says { min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.wh-cap { display: block; color: var(--muted); font-size: var(--fs-meta); }
+.wh-what { font-weight: var(--fw-medium); color: var(--ink); }
+.wh-line { flex: none; align-self: center; width: var(--sp-5); height: var(--bw-md); background: var(--hair2); }
+@media (max-width: 420px) {
+  .wh-kinds { grid-template-columns: 1fr; }
+  .wh-pair { flex-direction: column; }
+  .wh-tile { flex: none; }
+  .wh-line { align-self: flex-start; width: var(--bw-md); height: var(--sp-3); margin-left: calc(var(--sp-25) + 14px); /* style-ok: under the middle of the tile's icon */ }
+}
+@keyframes wh-in { from { opacity: 0; transform: translateY(var(--sp-1)); } }
+@keyframes wh-draw { from { opacity: 0; transform: scale(0); } }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .wh-tile { animation: wh-in var(--dur-base) var(--ease) backwards; }
+  :root:not([data-motion="reduced"]) .wh-line { transform-origin: 0 0; animation: wh-draw var(--dur-base) var(--ease) calc(var(--dur-base) / 2) backwards; }
+  :root:not([data-motion="reduced"]) .wh-line + .wh-tile { animation-delay: var(--dur-base); }
+}
+@media (forced-colors: active) {
+  .wh-kind, .wh-tile { border: 1px solid CanvasText; box-shadow: none; }
+  .wh-kind[data-on] { outline: 2px solid Highlight; }
+  .wh-line { background: CanvasText; }
+}
+
+/* Labs: ready-made routines to begin from (ui/RoutineOffers.tsx). */
+.st-note { display: flex; flex-direction: column; gap: var(--sp-1); }
+.st-note p { margin: 0; }
+.rc-list > .st-fold { box-shadow: none; background: none; }
+.wh-new { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+/* "Try it" (ui/WhenTry.tsx): what would have started it, seven days in a row, and one start seen through. */
+.wt { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; outline: none; }
+.wt-wait { display: flex; flex-direction: column; gap: var(--sp-25); }
+.wt-days { margin: 0; padding: var(--sp-25) var(--sp-2); list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-1); border-radius: var(--c-group-r, var(--r-lg)); background: var(--wash); font-variant-numeric: tabular-nums; }
+.wt-col { display: flex; flex-direction: column; align-items: center; min-width: 0; font-size: var(--fs-sm); }
+.wt-marks { display: flex; flex-direction: column-reverse; gap: 3px; /* style-ok: marks this small need less than a step between them */ height: 29px; /* style-ok: four marks and the gaps between */ }
+.wt-marks > i { width: var(--sp-4); height: 5px; /* style-ok: a mark, not a control */ border-radius: var(--r-xs); background: var(--ink2); }
+.wt-n { margin-top: var(--sp-1); font-weight: var(--fw-semibold); }
+.wt-day { color: var(--muted); font-size: var(--fs-meta); }
+.wt-col[data-none] .wt-n { color: var(--muted); font-weight: var(--fw-regular); }
+.wt-list { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.wt-list > .rc-sub { padding-bottom: var(--sp-05); }
+.wt-at { color: var(--muted); font-variant-numeric: tabular-nums; }
+.wt-warn { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.wt-warn-i { flex: none; display: inline-flex; margin-top: var(--sp-05); }
+.wh-again { display: flex; flex-direction: column; border-top: 1px solid var(--hair); padding-bottom: var(--sp-2); }
+.wh-again:first-child { border-top: 0; }
+.rc-again { align-self: flex-start; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+@media (forced-colors: active) { .wt-days, .wt-warn { border: 1px solid CanvasText; } .wt-marks > i { background: CanvasText; } }
+
 /* The recipes a team shares (ui/Team.tsx). */
 .rt-lead { flex: 1; min-width: min(100%, 240px); /* style-ok: the search drops below before the words get narrower */ margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* A teammate's name can be long: it is cut short on the card, and whole in the sheet, where it wraps. */
@@ -617,7 +721,42 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rt-goes { padding-top: var(--sp-3); border-top: var(--bw) solid var(--hair); }
 .rt-goes-t { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 
+/* In a recipe's sheet: a need with a second line, and what a run leaves behind. */
+.rc-before .grow > .rc-sub { display: block; }
+.rc-leaves { margin-top: var(--sp-25); font-size: var(--fs-sm); color: var(--ink2); }
 /* What a run made, shared with the team (ui/Results.tsx). */
 .rs-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .rs-text { font-size: var(--fs-body); line-height: var(--lh-loose); color: var(--ink); }
 .rs-start { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* No recipe holds every word: what comes close, then the ways on. */
+.rc-none { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.rc-none-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.rc-none-acts > .rc-sub { flex: 1 1 100%; overflow-wrap: anywhere; }
+
+/* A run's own line: its state, what came of it and when. */
+.rc-result-h { display: flex; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.rc-result-h > .sum { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rc-result-h > .rc-sub { flex: none; }
+/* In a narrow window the words have a line to themselves, under the state and the time. */
+@media (max-width: 480px) { .rc-result-h { flex-wrap: wrap; } .rc-result-h > .rc-sub { margin-left: auto; } .rc-result-h > .sum { order: 1; flex-basis: 100%; } }
+/* What ran by itself since the person last looked, on top of Routines (ui/Away.tsx). */
+.rc-away { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); background: var(--c-card-c, var(--raised)); }
+.wk-switch + .rc-away { margin-bottom: var(--sp-3); }
+.rc-away > .btn { align-self: flex-start; }
+.aw-head { display: flex; align-items: center; gap: var(--sp-2); }
+.aw-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.aw-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.aw-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) var(--sp-15) var(--sp-2) 0; font-size: var(--fs-sm); }
+.aw-row + .aw-row { border-top: 1px solid var(--hair); }
+.aw-icon { flex: none; display: inline-flex; margin-top: var(--sp-05); color: var(--ok-ink); }
+.aw-row.look .aw-icon { color: var(--danger-ink); }
+.aw-what { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.aw-what b { font-weight: var(--fw-semibold); }
+.aw-words { color: var(--ink2); }
+.aw-row.look .aw-words { color: var(--danger-ink); }
+.aw-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* On their own line they start where the words do. */
+.rc.compact .aw-acts:not(:empty) { flex-basis: 100%; margin-inline-start: calc(var(--sp-35) + var(--sp-2)); }
+.rc.compact .aw-acts > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-25)); }
+.aw-did { flex-basis: 100%; margin: 0 0 0 calc(var(--sp-35) + var(--sp-2)); }
+@media (forced-colors: active) { .rc-away { border: 1px solid CanvasText; } }

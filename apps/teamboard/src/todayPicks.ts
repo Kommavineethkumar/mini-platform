@@ -5,7 +5,10 @@
 // The picks are the person's own: they stay in `storage.kv` on this device, per board and per day, and never go on the board.
 import { assignedUserId, bare, boardDoneColumn, daysUntil, isBotTask } from "./core";
 import type { BoardData, Column, Ctx, Task } from "./core";
+import { readPicked, standing, todoTask } from "./noteTodos";
+import type { NotesSaid, PickedTodo } from "./noteTodos";
 import { addDays, dayLabel, isDay, weekStart } from "./plan";
+import type { KvStore } from "./personal";
 import { readPlanned } from "./taskTime";
 import type { PlannedSlot, Slot } from "./taskTime";
 import { waitingColumns } from "./waiting";
@@ -13,14 +16,15 @@ import { waitingColumns } from "./waiting";
 /** How long a task may be planned for, in minutes. */
 export const LENGTHS = [15, 30, 45, 60, 90, 120] as const;
 export const DEFAULT_LENGTH = 30;
-/** A day longer ago than this is dropped. */
+/** A day longer ago than this is dropped, and one further ahead (what the person carried over to a later day). */
 export const KEEP_DAYS = 7;
 /** More than this in one day is not a plan. */
 export const MAX_PICKS = 30;
 /** The working day, in minutes after midnight: the hours Schedule's own Labs count by. */
 export const DAY_STARTS = 8 * 60, DAY_ENDS = 18 * 60;
 
-export interface Planned { id: string; minutes: number }
+/** `todo`: not a task of the board but a to-do in a note (noteTodos.ts). A Board from before it keeps the id and shows nothing for it. */
+export interface Planned { id: string; minutes: number; todo?: PickedTodo }
 /** `settled`: what was left of this day was already offered on a later one, and answered. */
 export interface DayPicks { picks: Planned[]; settled?: true }
 export interface Kept { v: 1; days: Record<string, DayPicks> }
@@ -35,14 +39,16 @@ const record = (v: unknown): Record<string, unknown> | null => (v && typeof v ==
 export function parseKept(raw: unknown, today: string): Kept {
   const days: Kept["days"] = {}, stored = record(record(raw)?.v === 1 ? record(raw)?.days : null);
   for (const [day, value] of Object.entries(stored ?? {})) {
-    // one day ahead stays: the clock of someone who travels west goes back a day
-    if (!isDay(day) || day < addDays(today, -KEEP_DAYS) || day > addDays(today, 1)) continue;
+    // a day more ahead stays: the clock of someone who travels west goes back a day
+    if (!isDay(day) || day < addDays(today, -KEEP_DAYS) || day > addDays(today, KEEP_DAYS + 1)) continue;
     const entry = record(value), seen = new Set<string>(), picks: Planned[] = [];
     for (const p of Array.isArray(entry?.picks) ? entry.picks : []) {
-      const id = record(p)?.id;
+      const id = record(p)?.id, kept = record(p)?.todo;
       if (typeof id !== "string" || !id || id.length > 200 || seen.has(id) || picks.length >= MAX_PICKS) continue;
+      const todo = kept === undefined ? null : readPicked(kept, id);
+      if (kept !== undefined && !todo) continue;
       seen.add(id);
-      picks.push({ id, minutes: lengthOf(record(p)?.minutes) });
+      picks.push({ id, minutes: lengthOf(record(p)?.minutes), ...(todo ? { todo } : {}) });
     }
     if (picks.length || entry?.settled === true) days[day] = { picks, ...(entry?.settled === true ? { settled: true as const } : {}) };
   }
@@ -64,7 +70,15 @@ export function dropPicks(k: Kept, day: string, ids: readonly string[]): Kept {
   return withPicks(k, day, picksOn(k, day).filter((p) => !ids.includes(p.id)));
 }
 export function setLength(k: Kept, day: string, id: string, minutes: number): Kept {
-  return withPicks(k, day, picksOn(k, day).map((p) => (p.id === id ? { id, minutes: lengthOf(minutes) } : p)));
+  return withPicks(k, day, picksOn(k, day).map((p) => (p.id === id ? { ...p, minutes: lengthOf(minutes) } : p)));
+}
+/** A picked to-do was ticked in its note from here, or opened again. */
+export function markTodo(k: Kept, day: string, id: string, done: boolean): Kept {
+  return withPicks(k, day, picksOn(k, day).map((p) => {
+    if (p.id !== id || !p.todo) return p;
+    const { done: _was, ...todo } = p.todo;
+    return { ...p, todo: done ? { ...todo, done: true as const } : todo };
+  }));
 }
 /** Moves one before another, or to the end (`before` null). By the tasks' ids, since the list may hold some not on the board any more. */
 export function placePick(k: Kept, day: string, id: string, before: string | null): Kept {
@@ -78,16 +92,64 @@ export function settleDay(k: Kept, day: string, settled: boolean): Kept {
   return { v: 1, days: { ...k.days, [day]: settled ? { ...rest, settled: true } : rest } };
 }
 
-/** What was picked on the last planned day before this one, is still open and was not offered yet. */
+/** What was picked on the last planned day before this one, is still open, was not offered yet and is not in the plan of this day or a later one. */
 export function leftOver(k: Kept, today: string, open: (id: string) => boolean): { day: string; picks: Planned[] } | null {
   const day = Object.keys(k.days).filter((d) => d < today && picksOn(k, d).length > 0).sort().at(-1);
   if (!day || k.days[day]?.settled) return null;
-  const now = new Set(picksOn(k, today).map((p) => p.id));
+  const now = new Set(Object.keys(k.days).filter((d) => d >= today).flatMap((d) => picksOn(k, d).map((p) => p.id)));
   const picks = picksOn(k, day).filter((p) => !now.has(p.id) && open(p.id));
   return picks.length ? { day, picks } : null;
 }
 /** "Not finished yesterday", or the day it was when the last plan is older. */
 export const leftOverWords = (day: string, today: string): string => `Not finished ${day === addDays(today, -1) ? "yesterday" : `on ${dayLabel(day, { weekday: "long" })}`}`;
+
+/** One change over what is stored now. A write of another window in between is kept: the change is made again on top of it. */
+export async function writeKept(store: KvStore, key: string, today: string, edit: (k: Kept) => Kept): Promise<Kept> {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const raw = await store.get(key), next = edit(parseKept(raw, today));
+    if (JSON.stringify(raw ?? null) === JSON.stringify(next)) return next;
+    if (store.compareExchange) {
+      try { if (await store.compareExchange(key, raw ?? undefined, next)) return next; continue; }
+      catch (e) { if ((e as { code?: unknown })?.code !== "unsupported") throw e; }
+    }
+    await store.set(key, next);
+    return next;
+  }
+  throw new Error("The picks kept changing in another window.");
+}
+
+// ---------------------------------------------------------------- carried over from the Dashboard
+
+/** Ids asked for in one call are at most this many. */
+const CARRY_MOST = 100;
+const refuse = (code: string, message: string) => Object.assign(new Error(message), { code });
+
+/**
+ * Who may put a task in the plan of a day (`teamboard.today.pick.v1`): the person, and the Dashboard's evening card, which asks
+ * only when they press its button. Never an agent, a run, a recipe or another app: this plan is what the person means to do.
+ */
+export function mayPick(actor: { kind: string; appId?: string }, task: string | undefined): void {
+  if (!task && (actor.kind === "user" || (actor.kind === "app" && actor.appId === "dev.mini.dashboard"))) return;
+  throw refuse("forbidden", "Only you can change your plan for a day.");
+}
+export interface Carry { day: string; add: string[]; remove: string[] }
+/** What was asked, checked: a day from today to a week ahead, and tasks by id. */
+export function readCarry(input: unknown, today: string): Carry {
+  const i = record(input) ?? {}, day = typeof i.day === "string" ? i.day : "";
+  if (!isDay(day) || day < today || day > addDays(today, KEEP_DAYS)) throw refuse("invalid_input", `"day" must be a day from today to ${KEEP_DAYS} days ahead, YYYY-MM-DD.`);
+  const ids = (v: unknown, name: string): string[] => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v) || v.length > CARRY_MOST || v.some((x) => typeof x !== "string" || !/^tsk_[a-z0-9]+$/i.test(x))) throw refuse("invalid_input", `"${name}" must be up to ${CARRY_MOST} task ids from teamboard.tasks.list.v1.`);
+    return [...new Set(v as string[])];
+  };
+  return { day, add: ids(i.add, "add"), remove: ids(i.remove, "remove") };
+}
+/** The change, with how long each was last planned for. What is in the day's plan already stays where it is. */
+export function carry(k: Kept, c: Carry): Kept {
+  const last = new Map(Object.keys(k.days).sort().flatMap((d) => picksOn(k, d).map((p) => [p.id, p.minutes] as const)));
+  const without = c.remove.length ? dropPicks(k, c.day, c.remove) : k;
+  return addPicks(without, c.day, c.add.map((id) => ({ id, minutes: last.get(id) ?? DEFAULT_LENGTH })));
+}
 
 // ---------------------------------------------------------------- choosing
 
@@ -144,12 +206,26 @@ export function movedWords(to: string | null, today: string): string {
 
 // ---------------------------------------------------------------- what is picked
 
-export interface TodayTask { task: Task; minutes: number; done: boolean }
-/** The picked tasks that are on the board, in the person's order. */
-export function todayTasks(picks: readonly Planned[], tasks: readonly Task[], doneColumn: string | undefined): TodayTask[] {
+/** `todo`: it is a to-do in a note, and `task` only holds its words and date. */
+export interface TodayTask { task: Task; minutes: number; done: boolean; todo?: PickedTodo }
+/**
+ * The picked tasks that are on the board, in the person's order, and between them the picked to-dos as `notes` says they stand.
+ * Without `notes` (no answer from it, or somebody who can do nothing with a to-do) the to-dos are left out.
+ */
+export function todayTasks(picks: readonly Planned[], tasks: readonly Task[], doneColumn: string | undefined, notes: NotesSaid | null = null): TodayTask[] {
   const by = new Map(tasks.map((t) => [t.id, t]));
-  return picks.flatMap((p) => { const task = by.get(p.id); return task ? [{ task, minutes: p.minutes, done: task.column === doneColumn }] : []; });
+  return picks.flatMap((p): TodayTask[] => {
+    if (p.todo) {
+      const now = notes && standing({ id: p.id, todo: p.todo }, notes);
+      return !now || now === "gone" ? [] : [{ task: todoTask(p.id, p.todo), minutes: p.minutes, done: now === "done", todo: notes?.open.get(p.id) ?? p.todo }];
+    }
+    const task = by.get(p.id);
+    return task ? [{ task, minutes: p.minutes, done: task.column === doneColumn }] : [];
+  });
 }
+/** The picked to-dos whose line is not open in its note any more, and was not seen to be ticked. */
+export const goneTodos = (picks: readonly Planned[], notes: NotesSaid | null): (Planned & { todo: PickedTodo })[] =>
+  picks.flatMap((p) => (p.todo && notes && standing({ id: p.id, todo: p.todo }, notes) === "gone" ? [{ ...p, todo: p.todo }] : []));
 
 /** The line above the board. Null when nothing is picked. */
 export function boardLine(list: readonly TodayTask[]): { text: string; next: string | null } | null {
@@ -159,7 +235,10 @@ export function boardLine(list: readonly TodayTask[]): { text: string; next: str
 }
 
 export interface ListedToday { id: string; title: string; minutes: number; column: string; columnId: string; due: string | null; done: boolean }
-/** `teamboard.today.list.v1`: what is kept joined with the board. A task that has left the board is left out. */
+/**
+ * `teamboard.today.list.v1`: what is kept joined with the board. A task that has left the board is left out. So are to-dos from
+ * notes: who reads this (Focus, Check-ins, Capital) takes each id for a task of the board, to open it, link to it or mark it done.
+ */
 export function listToday(raw: unknown, today: string, data: BoardData): ListedToday[] {
   return todayTasks(picksOn(parseKept(raw, today), today), data.tasks, boardDoneColumn(data.board)).map(({ task: t, minutes, done }) => ({
     id: t.id, title: t.title, minutes, column: data.board.columns.find((c) => c.id === t.column)?.name ?? t.column, columnId: t.column, due: t.due, done,

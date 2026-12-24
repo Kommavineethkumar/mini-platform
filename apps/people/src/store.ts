@@ -30,7 +30,7 @@ export const read = async (ctx: WorkerCtx, key: string): Promise<unknown> => (aw
 
 /**
  * Everything People keeps the person typed, imported or pressed for themselves, in the window in front of them: no agent can
- * reach these writes (`callerOf`) and nothing is taken from a workspace's own data. That is what `aboutMe` says to the host
+ * reach these writes (`callerOf`; a lookup only reads) and nothing is taken from a workspace's own data. That is what `aboutMe` says to the host
  * (personscope.rs, D19): without it a contact could not be saved while an organisation's workspace is open.
  */
 export const write = (ctx: WorkerCtx, key: string, value: unknown): Promise<unknown> => ctx.cap(STORE, "set", { key, value, aboutMe: true });

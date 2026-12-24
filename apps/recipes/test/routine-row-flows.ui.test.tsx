@@ -191,7 +191,7 @@ describe("AGT-65: a failed routine's row", () => {
 describe("AGT-67: the event trigger picker", () => {
   it("groups the known events by app, in words, and the search narrows by words, name or app", () => {
     const all = eventGroups(KNOWN_EVENTS);
-    expect(all.map((g) => g.app)).toEqual(["Board", "Browser", "Focus", "Schedule"]);
+    expect(all.map((g) => g.app)).toEqual(["Board", "Browser", "Focus", "Mini", "Schedule"]);
     expect(all.find((g) => g.app === "Board")?.items.map((i) => i.event)).toEqual(["teamboard.task.assigned", "teamboard.task.done", "teamboard.task.moved"]);
     expect(eventGroups(KNOWN_EVENTS, "moves").flatMap((g) => g.items.map((i) => i.event))).toEqual(["teamboard.task.moved"]);
     expect(eventGroups(KNOWN_EVENTS, "portal")).toEqual([]); // no app sends one, so none is offered

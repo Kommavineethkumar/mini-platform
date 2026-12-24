@@ -289,3 +289,21 @@ it("there is no button after a command that worked, or one stopped with Ctrl+C",
   await feed(start("npm test"));
   expect(by("button", "What went wrong?")).toBeUndefined();
 });
+
+it("Try again after an answer that failed keeps the keyboard in the field, so Escape still cancels", async () => {
+  f.models = [TEXT]; f.stored = { ...YES };
+  await boot(LAB);
+  await openSay();
+  await askFor("how big is this folder");
+  await act(async () => { last().fail(new Error("busy")); });
+  await pause(20);
+  const again = button("Try again");
+  if (!again) throw new Error("no Try again");
+  await act(async () => { again.focus(); });
+  await press(again);
+  expect(f.asked).toHaveLength(2);
+  expect(document.activeElement).toBe(field());
+  await key(document.activeElement, "Escape");
+  expect(last().signal.aborted).toBe(true);
+  expect(say()).not.toBeNull();
+});

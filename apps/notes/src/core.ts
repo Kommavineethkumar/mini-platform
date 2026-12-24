@@ -77,10 +77,12 @@ export const KEY_PREFIX = "note:";
 export const MAX_TEXT = 200_000;
 /** How many notes `notes.list.v1` answers unless it is asked for more: a list this long may not be the whole library. */
 export const LISTED = 200;
+/** The most it answers at once, however many are asked for. */
+export const LISTED_MOST = 2000;
 
 export type NotesActions = {
   "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint } };
-  "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
+  "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number; total?: boolean } | undefined; output: { notes: NoteView[]; total?: number } };
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.get.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView } };
   "notes.todos.dated.v1": { input: { from: string; to: string; today?: string }; output: { todos: DatedTodo[]; more: boolean } };
@@ -88,7 +90,9 @@ export type NotesActions = {
   "notes.meeting.start.v1": { input: import("./meeting/model").MeetingStartInput; output: import("./meeting/model").MeetingStartOutput };
   "notes.meeting.add.v1": { input: import("./meeting/bring").MeetingAddInput; output: import("./meeting/bring").MeetingAddOutput };
   "notes.meeting.undo.v1": { input: import("./meeting/bring").MeetingUndoInput; output: import("./meeting/bring").MeetingUndoOutput };
+  "notes.board.source.v1": { input: import("./board/origin").OriginInput; output: import("./board/origin").OriginOutput };
   "notes.todos.ticked.v1": { input: { since: number }; output: { todos: TickedTodo[]; more: boolean } };
+  "notes.todos.about.v1": { input: import("./todos/about").AboutInput; output: { todos: import("./todos/about").AboutTodo[] } };
   "notes.todos.open.v1": { input: import("./todos/list").OpenTodosInput | undefined; output: import("./todos/list").OpenTodosAnswer };
   "notes.copy.v1": { input: import("./copyNote").CopyInput; output: { id: string; note: NoteView; undo?: UndoHint } };
   "notes.unchanged.v1": { input: import("./unchanged").UnchangedInput | undefined; output: import("./unchanged").UnchangedAnswer };
@@ -99,9 +103,11 @@ export type NotesActions = {
   "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
-  "notes.widget.todos.v1": { input: { limit?: number } | undefined; output: import("./todos/widget").TodosWidget };
+  "notes.widget.todos.v1": { input: { limit?: number; note?: string } | undefined; output: import("./todos/widget").TodosWidget };
+  "notes.widget.todoNotes.v1": { input: { note?: string } | undefined; output: { choices: { value: string; label: string; hint: string }[] } };
+  "notes.todo.reword.v1": { input: import("./todos/move").TodoWords & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.todo.set.v1": { input: import("./todos/widget").TodoTick & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
-  "notes.todo.add.v1": { input: { text: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.todo.add.v1": { input: { text: string; id?: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
@@ -157,6 +163,7 @@ export interface PinnedWidget {
   empty?: { text: string };
   /** How many there are in all, with the word for them as the subtitle. */
   value?: number; subtitle?: string;
+  glance?: { text: string; icon: string };
   add?: { id: string; label: string; field: string; placeholder: string; done: string };
 }
 
@@ -174,7 +181,7 @@ export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?:
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: "pin", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
   });
   const rest = Math.max(total ?? 0, pinned.length) - items.length;
-  return { kind: "list", title: "Pinned notes", updatedAt: now, value: items.length + rest, subtitle: "pinned", items, footer: { text: rest > 0 ? `${rest} more pinned` : "All notes", open: { app: APP_ID, view: "main" } } };
+  return { kind: "list", title: "Pinned notes", updatedAt: now, value: items.length + rest, subtitle: "pinned", glance: { text: `${items.length + rest} pinned`, icon: "pin" }, items, footer: { text: rest > 0 ? `${rest} more pinned` : "All notes", open: { app: APP_ID, view: "main" } } };
 }
 
 /**
@@ -191,7 +198,7 @@ export function recentWidget(notes: Note[], limit = 5, now = Date.now(), total?:
   });
   const all = Math.max(total ?? 0, recent.length);
   // The count says how many there are, so no footer: its line would take a note's place on a medium card.
-  return { kind: "list", title: "Recent notes", updatedAt: now, value: all, subtitle: all === 1 ? "note" : "notes", items, add };
+  return { kind: "list", title: "Recent notes", updatedAt: now, value: all, subtitle: all === 1 ? "note" : "notes", glance: { text: `${all} ${all === 1 ? "note" : "notes"}`, icon: "note" }, items, add };
 }
 
 function isWs(c: number): boolean {
@@ -260,8 +267,11 @@ export function titleOf(text: string): string {
   const at = titleSpan(text);
   if (!at) return "Untitled";
   const line = text.slice(at.start, at.end);
-  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+  return line.length > 80 ? `${line.slice(0, wholeAt(line, 79))}…` : line;
 }
+
+/** `at`, or one less where that is in the middle of an emoji: half of one is no text, and the host refuses the whole answer it is in. */
+const wholeAt = (text: string, at: number): number => (/[\uD800-\uDBFF]/.test(text[at - 1] ?? "") && /[\uDC00-\uDFFF]/.test(text[at] ?? "") ? at - 1 : at);
 
 /** Unchecked task-list items outside fenced code blocks, in document order. */
 export function extractActionItems(markdown: string): string[] {
@@ -351,7 +361,7 @@ export function previewOf(text: string, max = 110): string {
     at = stop + 1;
   }
   if (!preview) return picturesSay(text, max);
-  return preview.length > max ? `${preview.slice(0, max - 1)}…` : preview;
+  return preview.length > max ? `${preview.slice(0, wholeAt(preview, max - 1))}…` : preview;
 }
 
 /** "2 pictures", for a note that holds nothing but its title and pictures. Empty when it holds none. */
@@ -477,12 +487,12 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
   const low = flat.toLowerCase();
   let at = -1;
   for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
-  if (at < 0) return flat.slice(0, radius * 2);
+  if (at < 0) return flat.slice(0, wholeAt(flat, radius * 2));
   // From the start of a word, when one starts close enough.
   const lead = Math.max(0, at - SNIPPET_LEAD);
   const space = lead > 0 ? flat.indexOf(" ", lead - 1) : -1;
-  const from = space >= 0 && space < at ? space + 1 : lead;
-  const to = Math.min(flat.length, from + radius * 2);
+  const from = space >= 0 && space < at ? space + 1 : wholeAt(flat, lead);
+  const to = wholeAt(flat, Math.min(flat.length, from + radius * 2));
   return `${from > 0 ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
 }
 
@@ -908,11 +918,24 @@ export function toggleTaskLine(markdown: string, line: number, checked?: boolean
 }
 
 const stripCodeSpans = (line: string) => line.replace(/(`+)[\s\S]*?\1/g, " ");
+const filler = (length: number): string => (length > 0 ? `${" ".repeat(length - 1)}x` : "");
+/**
+ * `line` with the parts the preview draws as code, a `[[link]]` or an address (inline.ts) filled in, so that no "#" in them reads
+ * as a tag. Every other letter keeps its place. The words of a `[label](address)` stay: a tag in there is drawn as one.
+ */
+export function uncovered(line: string): string {
+  if (!/[`[]|:\/\//.test(line)) return line;
+  return line.replace(COVERED, (whole: string, _code: unknown, _title: unknown, _shown: unknown, label: string | undefined) => {
+    if (label === undefined) return filler(whole.length);
+    const at = whole.indexOf("[") + 1;
+    return whole.slice(0, at) + uncovered(label) + filler(whole.length - at - label.length);
+  });
+}
 /** A tag starts a word: `#plan`, `#work/q3`. Not `# Heading` (a space follows), not `a#b`, `&#39;` or a URL's `#fragment`. */
 export const TAG_BODY = "[A-Za-z][\\w/-]*";
 const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "g");
 
-/** The `#tags` of a note, lower-cased, each once, in the order they first appear. Code blocks and code spans are skipped. */
+/** The `#tags` of a note, lower-cased, each once, in the order they first appear. Code, `[[links]]` and addresses are skipped, as in the preview. */
 export function extractTags(markdown: string): string[] {
   const firstHash = markdown.indexOf("#");
   if (firstHash < 0) return [];
@@ -921,7 +944,6 @@ export function extractTags(markdown: string): string[] {
     return [];
   }
   const hasFences = markdown.indexOf("```") >= 0 || markdown.indexOf("~~~") >= 0;
-  const hasBackticks = markdown.indexOf("`") >= 0;
   const seen = new Set<string>();
   let fence: string | null = null;
   let start = 0;
@@ -941,7 +963,7 @@ export function extractTags(markdown: string): string[] {
       if (marker) { fence = marker[1]!; continue; }
     }
     if (line.indexOf("#") < 0) continue;
-    const clean = hasBackticks && line.indexOf("`") >= 0 ? stripCodeSpans(line) : line;
+    const clean = uncovered(line);
     TAG.lastIndex = 0;
     for (let m = TAG.exec(clean); m; m = TAG.exec(clean)) {
       const tag = m[2]!.replace(/[/-]+$/, "").toLowerCase();
@@ -967,6 +989,7 @@ export const hasTag = (n: Pick<Note, "text">, tag: string): boolean => extractTa
 /** `[[Note Title]]` or `[[Note Title|shown text]]`. */
 export const WIKI_LINK = "\\[\\[([^\\[\\]|\\n]+?)(?:\\|([^\\[\\]\\n]+?))?\\]\\]";
 const WIKI_LINK_RE = new RegExp(WIKI_LINK, "g");
+const COVERED = new RegExp(`(\`+)[\\s\\S]*?\\1|${WIKI_LINK}|!?\\[([^\\]\\n]*)\\]\\([^)\\s]+\\)|https?:\\/\\/[^\\s<>\\]]+`, "g");
 
 /** The titles a note links to with `[[…]]`, trimmed, each once (case-insensitively), in order. Code is skipped. */
 export function extractWikiLinks(markdown: string): string[] {

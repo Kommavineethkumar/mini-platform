@@ -17,14 +17,14 @@ export const CHROME_COMMANDS: Record<string, () => void> = {
   ...Object.fromEntries(SETTLE_CHOICES.map((a) => [paceName(a), pace(a)])),
 };
 
-const WORDS = ["band", "top bar", "chrome", "hide the top bar", "steps aside", "seam", "compact", "distraction free", "labs"];
+const WORDS = ["band", "band steps aside", "top bar", "chrome", "hide the top bar", "steps aside", "seam", "compact", "distraction free", "labs"];
 
 export const CHROME_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
-  { name: CHROME_BACK, title: "Show the top bar", sub: "Bring the band back from its seam (also F6, the grip, or the pointer at the top edge)", keywords: [...WORDS, "show", "back", "bring back"], icon: "window", available: () => labChromeOnDemand.value && bandSettled.value },
+  { name: CHROME_BACK, title: "Show the top bar", sub: "Bring the top bar back (also F6, the grip, or the pointer at the top edge)", keywords: [...WORDS, "show", "back", "bring back"], icon: "window", available: () => labChromeOnDemand.value && bandSettled.value },
   ...SETTLE_CHOICES.map((a) => ({
     name: paceName(a),
-    title: a === 0 ? "Band stays in this pane" : `Band steps aside in this pane: ${settleLabel(a).toLowerCase()}`,
-    sub: a === 0 ? "Never step aside while this pane has focus" : "Of typing or reading here; the window's buttons stay in a corner tab",
+    title: a === 0 ? "Keep the top bar in this pane" : `Hide the top bar in this pane: ${settleLabel(a).toLowerCase()}`,
+    sub: a === 0 ? "Never hide it while this pane has focus" : "Of typing or reading here; the window's buttons stay in a corner tab",
     keywords: [...WORDS, "this pane", "pace", a === 0 ? "never" : settleLabel(a).toLowerCase()],
     icon: "window",
     available: () => labChromeOnDemand.value && !!focused.value && afterFor(chromePrefs.value, focused.value.id) !== a,

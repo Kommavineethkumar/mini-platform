@@ -70,7 +70,7 @@ describe("projectWidget", () => {
     expect(w.items[1].subtitle).toBeUndefined();
     expect(w.items[3].icon).toBe("code"); // json is code
     expect(w.glance.text).toBe("2 changed today");
-    expect(w.footer.text).toBe("4 files");
+    expect(w.footer.text).toBe("Open the Editor");
   });
   it("one file, nothing today, truncated, many files, hostile names", () => {
     expect(rec(projectWidget({ name: "p", now: NOW, files: [{ path: "a", mtime: NOW - H }] }))).toMatchObject({ value: 1, subtitle: "changed today" });

@@ -22,7 +22,10 @@ export interface EditorHost extends Buffers {
   /** A tab for a text that is no file here, in front. False when it cannot be made. */
   addTab(path: string, name: string, text: string): Promise<boolean>;
   show(path: string): void;
-  closeTab(path: string): void;
+  /** `ask`: this person's last words in it reached nobody, so it is asked before they go. */
+  closeTab(path: string, ask: boolean): void;
+  /** The text in this tab is over as a shared one: from now on it is a draft of one's own. */
+  keepTab(path: string): void;
   saveCopy(path: string): void;
 }
 
@@ -30,6 +33,8 @@ export interface EditorHost extends Buffers {
 export interface Bar {
   id: string; path: string; name: string; mine: boolean; owner: string; people: Person[];
   /** Over for this person: the text stays until they close it. */ ended: boolean;
+  /** What they typed last reached nobody, and can no longer: it is only here. */ lost: boolean;
+  /** Words that no longer have a place in the text are kept aside. */ aside: boolean;
   state: "live" | "offline" | "away" | "looking" | "ended" | "shut" | "aside" | "refused" | "long" | "slow";
 }
 export interface Snap {
@@ -98,9 +103,16 @@ export class Desk {
   }
   subscribe = (fn: () => void): (() => void) => { this.subs.add(fn); return () => { this.subs.delete(fn); }; };
 
+  /** The shared spaces are left with a teammate's text still open: it stays, as a draft of one's own, with what was typed. */
+  private keepTexts(): void {
+    const names: string[] = [];
+    for (const s of this.sessions.values()) if (!s.info.mine) { s.close(); this.host.keepTab(s.path); names.push(s.info.name); }
+    if (names.length) mini.ui.toast(names.length === 1 ? `${names[0]} is no longer shared with you here. Its text stays open as a draft of your own.` : "Your teammates' texts are no longer shared with you here. They stay open as drafts of your own.");
+  }
   /** The switch went off: one's own files stop for everyone, and what the team has of them goes before the shared spaces are left. */
   async quit(): Promise<void> {
     this.subs.clear();
+    this.keepTexts();
     for (const s of [...this.sessions.values()]) if (s.info.mine) this.stopFile(s.info.id);
     for (const end = Date.now() + QUIT_MS; this.clearing.size && Date.now() < end;) await wait(200);
     this.stop();
@@ -127,10 +139,12 @@ export class Desk {
     this.ui = { dialog: null, busy: false, error: null };
   }
   private async enter(): Promise<void> {
-    const gen = ++this.gen, c = api();
-    this.leave();
+    const gen = ++this.gen, c = api(), was = this.scope;
     this.scope = null;
     try { this.scope = c?.scope() ?? null; } catch { /* not ready: onScope says when */ }
+    // Another workspace brings tabs of its own. In the same one the text would stay, with nothing to say what became of it.
+    if (was && was.workspaceId === this.host.workspace() && (!this.scope || this.scope.workspaceId === was.workspaceId)) this.keepTexts();
+    this.leave();
     this.changed();
     const scope = this.scope;
     if (!c || !scope || scope.kind === "personal") { this.wantedNow(); return; }
@@ -198,7 +212,7 @@ export class Desk {
   private barOf(s: Session): Bar {
     const e = s.engine;
     const state: Bar["state"] = s.ended ? (s.shut && !e.ended ? "shut" : "ended") : s.aside ? "aside" : s.offline ? "offline" : s.away ? "away" : s.readOnly ? "looking" : e.problem === "refused" ? "refused" : e.problem === "long" ? "long" : e.stalled && s.holding ? "slow" : "live";
-    return { id: s.info.id, path: s.path, name: s.info.mine ? basename(s.path) : s.info.name, mine: s.info.mine, owner: s.info.owner.name, people: s.people, ended: s.ended, state };
+    return { id: s.info.id, path: s.path, name: s.info.mine ? basename(s.path) : s.info.name, mine: s.info.mine, owner: s.info.owner.name, people: s.people, ended: s.ended, lost: !s.info.mine && s.ended && (s.holding || !!s.aside), aside: !!s.aside, state };
   }
 
   // ---------------------------------------------------------------- starting
@@ -290,7 +304,8 @@ export class Desk {
       for (let i = 0; !found && i < 20 && gen === this.gen; i++) { await wait(150); found = textNow(port); }
       if (gen !== this.gen) { room.close(); return; }
       if (!found) throw new Error("no text");
-      const path = TAB + id;
+      // A text joined before may still be open as a draft of one's own: it is not written over.
+      const path = this.host.state(TAB + id) ? `${TAB}${id}:${newId(4)}` : TAB + id;
       if (!await this.host.addTab(path, live.name, found.base.toString())) throw new Error("no tab");
       if (gen !== this.gen) { room.close(); return; }
       const s = new Session({ id, path, name: live.name, mine: false, owner: live.by }, room, this.host, found, () => this.hosted(id, live.by.id), () => this.changed(), (typed) => this.tooLong(id, typed));
@@ -322,16 +337,21 @@ export class Desk {
   }
 
   /** Close a joined text, with its tab. */
-  leaveText(id: string): void { const s = this.sessions.get(id); if (s && !s.info.mine) this.host.closeTab(s.path); }
+  leaveText(id: string): void { const s = this.sessions.get(id); if (s && !s.info.mine) this.host.closeTab(s.path, this.losing(s.path)); }
+  /** Whether closing this tab would throw away words of this person's that nobody else has. */
+  losing(path: string): boolean { const s = [...this.sessions.values()].find((x) => x.path === path); return !!s && !s.info.mine && (!!s.aside || (s.holding && (s.ended || s.offline || s.readOnly || s.engine.stalled || !!s.engine.problem))); }
   /** The Editor closed the tab of `path`. */
   tabClosed(path: string): void {
     const s = [...this.sessions.values()].find((x) => x.path === path);
     if (!s) return;
     if (s.info.mine) { mini.ui.toast(`${basename(path)} is closed, so editing it together has stopped`); this.stopFile(s.info.id); return; }
+    // The person was asked about words that could not go out, and closed it all the same.
+    if (this.losing(path)) s.close(); else s.leave(() => mini.ui.toast(`The last of what you typed in ${s.info.name} did not reach your teammates`));
     this.sessions.delete(s.info.id);
-    s.close();
     this.changed();
   }
+  /** Teammates can type in this file now, so closing it would end that. */
+  shares(path: string): boolean { return [...this.sessions.values()].some((s) => s.path === path); }
   /** Files moved within the folder: `to` gives the new path, or null for one that stays. */
   renamed(to: (path: string) => string | null): void {
     let any = false;
@@ -352,6 +372,10 @@ export class Desk {
   stopFile(id: string): void {
     const s = this.sessions.get(id);
     if (!s?.info.mine) return;
+    // What the team has can be cleared only by someone who may change it.
+    if (!this.online || this.lobby?.readOnly) mini.ui.toast(this.lobby?.readOnly
+      ? `You stopped here, but may no longer change what the team shares: its copy of ${basename(s.path)} goes only when you can`
+      : `You stopped here. The team's copy of ${basename(s.path)} goes when you are back online`);
     s.close();
     this.sessions.delete(id);
     this.end(id);

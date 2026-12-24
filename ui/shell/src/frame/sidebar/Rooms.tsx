@@ -386,14 +386,25 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         {/* Kin (labs.kin): the loose tray's offer lines, the palette's sets in the tray's order, folded or not, as the tray's. */}
         <KinLooseOffers loose={hall.loose} threads={kinLooseTargets()} home=".rm-hall-head button" />
         {hallOpen && hall.loose.map((e) => rowOf(e, "rooms:hall"))}
-        {hallOpen && hall.piles.map((p) => (
-          <div key={p.id} class="rm-pile">
-            <span class="dot" style={{ background: p.color }} aria-hidden="true" />
-            <span class="t">{p.title}</span>
-            <span class="sb-meta num">{p.entries.length}</span>
-            <button type="button" class="rm-ghost" onClick={() => roomFromStack(p.id, p.title)} aria-label={`Make a room from ${p.title}`}>Make a room</button>
-          </div>
-        ))}
+        {hallOpen && hall.piles.map((p) => {
+          // Folded, a group is one line. Opened, its tabs are rows like any other: with the groups shut away they could not be reached from here.
+          const id = `open:${HALL_KEY}:${p.id}`;
+          const open = folded.value.has(id);
+          return (
+            <Fragment key={p.id}>
+              <div class="rm-pile">
+                <button type="button" class="rm-pile-n" aria-expanded={open} aria-label={`${p.title}, ${p.entries.length} ${p.entries.length === 1 ? "item" : "items"}`} onClick={() => toggleFold(id)}>
+                  <Icon name="right" size={9} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+                  <span class="dot" style={{ background: p.color }} aria-hidden="true" />
+                  <span class="t">{p.title}</span>
+                  <span class="sb-meta num">{p.entries.length}</span>
+                </button>
+                <button type="button" class="rm-ghost" onClick={() => roomFromStack(p.id, p.title)} aria-label={`Make a room from ${p.title}`}>Make a room</button>
+              </div>
+              {open && p.entries.map((e) => rowOf(e, `rooms:${p.id}`))}
+            </Fragment>
+          );
+        })}
       </section>
       <Later onMenu={menuFor} />
       </>)}

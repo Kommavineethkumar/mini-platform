@@ -3,6 +3,7 @@
 // functions of the two: what a row draws and what it says. The toggles are an argument to the view, never part of the facts, and
 // no transient UI state (drag, fold, hover) lives here. Pure: no signals, no DOM. The preference itself is in state/sidebar.ts.
 import { domainOf, keyOf, pinnedRow, type SbEntry } from "./sidebarModel";
+import { rowSubtitle } from "./rowTime";
 import type { PaneName } from "./threadModel";
 
 const BROWSER = "dev.mini.browser";
@@ -17,7 +18,7 @@ export interface RowFacts {
   appId: string;
   kind: SbEntry["kind"];
   title: string;
-  /** A tab's site (`domainOf(url)`), else the subtitle; "" when neither, and always "" for a redacted row. */
+  /** A tab's site (`domainOf(url)`), else the subtitle, after when it takes place (`rowSubtitle`); "" when neither, and always "" for a redacted row. */
   detail: string;
   /** The engine that draws a Browser tab, when it is not the one new tabs open in (`SbEntry.badge`); else null. */
   engine: string | null;
@@ -98,8 +99,11 @@ export function usesTwoEngines(rows: readonly SbEntry[]): boolean {
 /** The tooltip's line on a tab's engine ("Opened in Chromium"), there whenever it is not the usual one, dot or no dot; else "". */
 export const engineLine = (e: SbEntry): string => { const engine = engineOf(e); return engine ? `Opened in ${engine}` : ""; };
 
-/** The facts of one entry. `asking`, `children` and `enginesMixed` come from the caller: they need askPulse, the row's node and the whole list. */
-export function rowFacts(e: SbEntry, ctx: { asking?: string | null; children?: number; enginesMixed?: boolean } = {}): RowFacts {
+/**
+ * The facts of one entry. `asking`, `children` and `enginesMixed` come from the caller: they need askPulse, the row's node and the
+ * whole list. So does `clock` (the sidebar's `now`), read only for a row with a `time`; without it the detail leaves the time out.
+ */
+export function rowFacts(e: SbEntry, ctx: { asking?: string | null; children?: number; enginesMixed?: boolean; clock?: { readonly value: number } } = {}): RowFacts {
   const s = e.state ?? {};
   const badge = s.badge;
   return {
@@ -107,7 +111,7 @@ export function rowFacts(e: SbEntry, ctx: { asking?: string | null; children?: n
     appId: e.appId,
     kind: e.kind,
     title: e.title,
-    detail: e.redacted ? "" : ((e.kind === "tab" ? domainOf(e.url) : e.subtitle) ?? ""),
+    detail: e.redacted ? "" : ((e.kind === "tab" ? domainOf(e.url) : ctx.clock ? rowSubtitle(e, ctx.clock) : e.subtitle) ?? ""),
     engine: engineOf(e),
     enginesMixed: !!ctx.enginesMixed,
     agent: !!s.agent,

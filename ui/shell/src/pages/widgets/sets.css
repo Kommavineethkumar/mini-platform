@@ -4,6 +4,7 @@
 .wg-all-h { margin-bottom: var(--sp-25); }
 .wsets-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--sp-4); }
 .wset { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-3xl)); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.wset-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-2); }
 .wset-head h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .wset-head p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .wset-stage { border-radius: var(--r-2xl); padding: var(--sp-3); display: grid; grid-template-columns: repeat(2, auto); justify-content: center; align-content: center; gap: var(--sp-25); flex: 1; background: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%), radial-gradient(120% 100% at 100% 100%, color-mix(in srgb, var(--agent) 14%, transparent), transparent 60%), var(--wash); box-shadow: inset 0 0 0 .5px var(--hair); }

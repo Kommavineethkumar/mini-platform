@@ -82,7 +82,7 @@ export interface Kind {
 const LAB = {
   xray: { key: "labsXray", id: "xray", name: "X-ray" },
   downloads: { key: "labsDownloads", id: "downloads", name: "Downloads land" },
-  lookagain: { key: "labsLookAgain", id: "lookagain", name: "Look again" },
+  lookagain: { key: "labsLookAgain", id: "lookagain", name: "What changed on a page" },
   gathered: { key: "labsGathered", id: "gathered", name: "Gathered highlights" },
   rewrite: { key: "labsRewrite", id: "rewrite", name: "The web, rewritten for you" },
 } as const satisfies Record<string, LabRef>;
@@ -125,14 +125,14 @@ export const KINDS: readonly Kind[] = [
     id: "reader", label: "Reader view",
     does: "shows an article without the clutter around it",
     words: ["reader view", "reader mode", "reading mode", "mercury reader", "just read", "readability", "distraction-free", "distraction free", "clutter-free", "declutter"],
-    offers: [{ via: "builtin", name: "Reader", how: "Reader mode is built in: press the Reader button on an article, and Reader settings sets the font, size and theme.", target: { kind: "reader" } }],
+    offers: [{ via: "builtin", name: "Reader", how: "Reader mode is built in: press the Reader button on an article, and Reader appearance sets the font, size and theme.", target: { kind: "reader" } }],
   },
   {
     id: "dark", label: "Dark mode",
     does: "paints web pages in dark colours",
     words: ["dark mode", "dark reader", "dark theme", "night mode", "night eye", "midnight lizard", "turn off the lights"],
     offers: [
-      { via: "builtin", name: "Reader", how: "Reader settings has a dark theme for articles. Mini does not repaint every site in dark colours.", target: { kind: "reader" } },
+      { via: "builtin", name: "Reader", how: "Reader appearance has a dark theme for articles. Mini does not repaint every site in dark colours.", target: { kind: "reader" } },
       { via: "builtin", name: "Appearance", how: "Settings › Appearance makes Mini itself dark.", target: { kind: "appearance" } },
     ],
   },
@@ -168,7 +168,7 @@ export const KINDS: readonly Kind[] = [
     does: "tells you when a web page changes",
     words: ["page monitor", "website monitor", "change detection", "page changes", "website changes", "distill", "visualping", "monitor changes", "watch a page"],
     offers: [
-      { via: "lab", name: "Look again", how: "Look again keeps the text of pages you visit on this device and shows what changed since you last looked.", target: { kind: "lab", lab: LAB.lookagain } },
+      { via: "lab", name: "What changed", how: "Mini keeps the text of pages you visit on this device and shows what changed since you last looked.", target: { kind: "lab", lab: LAB.lookagain } },
       { via: "recipe", name: "Watch a web page", how: "A recipe that compares a page's text on a schedule while the Browser is open.", target: { kind: "recipe", id: "watch-page" } },
     ],
   },

@@ -626,10 +626,12 @@ describe("words and pages from any app, into Creative", () => {
     const { sessions, session } = await mount();
     await send(note());
     expect(sheet()?.textContent).toContain("From Notes: Launch plan");
-    expect(sheet()?.querySelector<HTMLInputElement>("input")?.value).toBe("Launch plan");
+    expect(sheet()?.querySelector<HTMLInputElement>('input[type="text"]')?.value).toBe("Launch plan");
     expect(sheet()?.textContent).toContain("All 3 cards will be added.");
     expect(sessions.update).not.toHaveBeenCalled();
-    await act(async () => { button("Open in Notes", sheet())?.click(); });
+    fx.apps = [...(fx.apps as unknown[]), { id: "dev.mini.notes", enabled: true }, { id: "dev.mini.browser", enabled: true }];
+    await act(async () => { button("Open", sheet())?.click(); });
+    await flush();
     expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } });
     await act(async () => { button("Start session", sheet())?.click(); });
     await flush();
@@ -637,18 +639,28 @@ describe("words and pages from any app, into Creative", () => {
     expect(root.querySelector("header.bar")?.textContent).toContain("From Notes: Launch plan");
     expect(root.querySelector(".creative-notice")?.textContent).toContain("3 cards from Notes added to Ideas.");
     fx.openView.mockClear();
-    await act(async () => { button("Open in Notes", root.querySelector("header.bar"))?.click(); });
+    // Each card keeps the way back.
+    await act(async () => { root.querySelector<HTMLButtonElement>(".card-source")?.click(); });
     await flush();
     expect(fx.openView).toHaveBeenCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } });
   });
 
-  it("offers a page with its address, which opens as any link does", async () => {
+  it("offers a page as one card, whose source is its address", async () => {
     await mount();
     await send(page);
     expect(sheet()?.textContent).toContain("From Browser: A post");
-    expect([...(sheet()?.querySelectorAll(".offer-list li") ?? [])].map((l) => l.textContent)).toEqual(["A post\nhttps://example.com/post", "What it says."]);
-    await act(async () => { button("Open example.com", sheet())?.click(); });
-    expect(fx.send).toHaveBeenCalledWith({ intent: "open.url", data: { url: "https://example.com/post" } });
+    expect([...(sheet()?.querySelectorAll(".offer-list li") ?? [])].map((l) => l.textContent)).toEqual(["A post\n\nWhat it says."]);
+    fx.apps = [{ id: "dev.mini.browser", enabled: true }];
+    await act(async () => { button("Open", sheet())?.click(); });
+    await flush();
+    expect(fx.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.browser", params: { url: "https://example.com/post" } }));
+  });
+
+  it("names an app Mini does not know as the installed apps have it", async () => {
+    await mount();
+    fx.apps = [{ id: "com.acme.crm", name: "Acme CRM", enabled: true }];
+    await send(note({}, "com.acme.crm"));
+    expect(sheet()?.textContent).toContain("From Acme CRM: Launch plan");
   });
 
   it("offers one send once when a restored view brings it back, and again on a fresh press", async () => {
@@ -668,8 +680,66 @@ describe("words and pages from any app, into Creative", () => {
     expect(sheet()).toBeNull();
     expect(root.textContent).toContain("Creative takes web pages only, so what Notes sent was not offered.");
     await send(note({ text: Array.from({ length: 42 }, (_, i) => `- Item ${i}`).join("\n") }));
-    expect(sheet()?.textContent).toContain("All 30 cards will be added. 12 more did not fit.");
+    expect(sheet()?.textContent).toContain("All 40 cards will be added. 2 more did not fit.");
     expect(sessions.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("words and pages, while a session is open", () => {
+  const note = { intent: "share.text", from: "dev.mini.notes", data: { title: "Launch plan", text: "- Pick a date\n- Book the room\n- Ask Rico about lunch" } };
+  const sheet = () => document.body.querySelector<HTMLElement>(".creative-offer");
+  const button = (name: string, within: ParentNode | null = sheet()) => [...(within?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent?.trim() === name);
+  const press = async (el: HTMLElement | undefined) => { expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
+  const send = async (p: unknown) => { await act(async () => { await fx.params?.(p, {}); }); await flush(); };
+  const mount = async (readOnly = false) => {
+    const sessions = fakeRoom([{ id: "s-offsite", value: { title: "Offsite ideas", kind: "brainstorm", by, at: 1 } }]), session = board();
+    sessions.readOnly = readOnly;
+    fx.rooms.set("sessions", sessions); fx.rooms.set("*", session);
+    await act(async () => { render(<App />, root); });
+    await flush();
+    await send({ session: "s-offsite", title: "Offsite ideas", kind: "brainstorm" });
+    expect(root.querySelector("main.session")).not.toBeNull();
+    sessions.update.mockClear();
+    return { sessions, session };
+  };
+  const added = (room: ReturnType<typeof fakeRoom>) => room.update.mock.calls.map((c) => c[1] as { text: string; lane: string }).map((v) => [v.lane, v.text]);
+
+  it("go into it as cards, in the lane the person picks, with the session still behind the sheet", async () => {
+    const { sessions, session } = await mount();
+    await send(note);
+    expect(sheet()?.textContent).toContain("Open now");
+    expect(root.querySelector("main.session")).not.toBeNull();
+    expect(sheet()?.querySelector('input[type="text"]')).toBeNull();
+    await press([...(sheet()?.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"], button') ?? [])].find((b) => b.textContent?.trim() === "Decided"));
+    await act(async () => { sheet()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]?.click(); });
+    expect(session.update).not.toHaveBeenCalled();
+    await press(button("Add 2 cards"));
+    expect(sheet()).toBeNull();
+    expect(added(session)).toEqual([["decided", "Pick a date"], ["decided", "Ask Rico about lunch"]]);
+    expect(root.textContent).toContain("2 cards from Notes added to Decided");
+    expect(button("Undo", root)).toBeTruthy();
+    expect(sessions.update).not.toHaveBeenCalled();
+    // The same send again is a fresh press, and adds once more only when asked to.
+    await send(note);
+    await press(button("Cancel"));
+    expect(added(session)).toHaveLength(2);
+  });
+
+  it("start a session of their own instead, when the person says so", async () => {
+    const { sessions, session } = await mount();
+    await send(note);
+    await press([...(sheet()?.querySelectorAll<HTMLElement>(".add-row") ?? [])].find((b) => b.textContent?.includes("New session"))?.querySelector<HTMLElement>("input") ?? undefined);
+    expect(sheet()?.querySelector<HTMLInputElement>('input:not([type="radio"], [type="checkbox"])')?.value).toBe("Launch plan");
+    await press(button("Start session"));
+    expect(sessions.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ title: "Launch plan" }));
+    expect(added(session).map(([lane]) => lane)).toEqual(["ideas", "ideas", "ideas"]);
+  });
+
+  it("offer no lane where the person can only look", async () => {
+    await mount(true);
+    await send(note);
+    expect(sheet()?.textContent).toContain("You can only view the sessions here");
+    expect(sheet()?.querySelector(".foot button.primary, button.primary")?.hasAttribute("disabled") ?? true).toBe(true);
   });
 });
 

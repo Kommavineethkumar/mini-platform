@@ -69,4 +69,23 @@ describe("platform.team.people", () => {
     const r = await run(fakePortal({ here: hearing(), refuse: { "workspaces/w1/members": { status: 403, code: "forbidden", message: "No." } } }));
     expect([r.people.map((p: Out) => p.name), r.gaps]).toEqual([["Asha", "Ben"], [expect.stringContaining("Only the project's own members")]]);
   });
+
+  it("gives what people say of themselves, also of those who are away, and only their own words", async () => {
+    const day = "2026-12-28", monday = new Date(2026, 11, 28).getTime();
+    const r = await run(fakePortal({ here: hearing(open("u_ben", board())), status: [
+      ["u_ben", { v: 1, text: "Heads down", at: 1, until: NOW + 3_600_000 }], ["u_vic", { v: 1, text: "Back on\nMonday", at: 1, until: monday, day, via: "Claude" }],
+      ["u_asha", { v: 1, text: "Out", at: 1 }], ["u_sam", { v: 1, text: "In a meeting", at: 1, until: NOW - 1 }],
+    ] }));
+    expect([named(r, "Ben").status, named(r, "Vic").status, named(r, "Vic").here]).toEqual([{ text: "Heads down", until: "2026-12-24T13:00:00.000Z" }, { text: "Back on Monday", until: day, via: "Claude" }, false]);
+    expect([named(r, "Asha").status, named(r, "Sam").status, r.gaps]).toEqual([{ text: "Out" }, undefined, []]);
+    // Written by someone else: nobody says something for somebody else.
+    const p = fakePortal({ here: hearing() });
+    p.rooms.status.set("status:u_ben", { value: { v: 1, text: "Gone for good", at: 1 }, seq: 9, by: "u_vic", at: 1 });
+    expect(named(await run(p), "Ben")).not.toHaveProperty("status");
+  });
+
+  it("answers without the statuses when they cannot be read, and says so", async () => {
+    const r = await run(fakePortal({ here: hearing(), refuse: { "core/status": { status: 503, code: "upstream_error", message: "No." } } }));
+    expect([r.total, r.gaps]).toEqual([5, ["What people say of themselves could not be read just now."]]);
+  });
 });

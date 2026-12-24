@@ -1,7 +1,8 @@
 // Widgets that act in place, on the real host with the real packages: every widget of every app is read as the shell reads it, and
 // each button, tick box, box and undo it offers names an action its app declares. Then the everyday ones are pressed as the person:
 // a task added, ticked and put back; a note and a to-do written; a focus block started, paused, given more time and finished; an
-// hour planned and closed; a check-in posted. No browser is needed. KEEP=1 leaves the host up (its address is printed) to look at.
+// hour planned and closed; a check-in posted; a task, a to-do, a chore and a habit put off from their rows and brought back; a person
+// added and starred; an idea put on a brainstorm; a table taken off the list. No browser is needed. KEEP=1 leaves the host up (its address is printed) to look at.
 // Run: node tools/e2e/widgets-in-place.e2e.mjs --binary target/debug/mini
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -46,7 +47,7 @@ try {
     await check(`${m.name}: ${w.title}`, async () => {
       const own = new Set(m.actions.map((a) => a.id));
       for (const d of [await read(m.id, w.id), w.preview]) {
-        for (const a of [d.add, d.empty?.action, ...(d.actions ?? []), ...(d.items ?? []).map((i) => i.action)].filter(Boolean)) {
+        for (const a of [d.add, d.empty?.action, ...(d.actions ?? []), ...(d.items ?? []).flatMap((i) => [i.action, ...(i.more ?? [])])].filter(Boolean)) {
           assert.ok(own.has(a.id), `${a.id} is not one of the app's actions`);
           if (a.undo) assert.ok(own.has(a.undo.id), `${a.undo.id} is not one of the app's actions`);
         }
@@ -111,6 +112,26 @@ try {
     if (row.action.undo) await press(row.action.undo);
     assert.ok(titled(await today(), "Stretch")?.action);
   });
+  await check("Not now: a row's other things to do, each pressed and taken back", async () => {
+    const entry = (row, label) => { const a = row?.more?.find((x) => x.label === label); assert.ok(a, `no "${label}" among ${JSON.stringify(row?.more?.map((x) => x.label))}`); return a; };
+    /** Press it, look at what the row says then, and undo it: with the button's own undo, else with the one the action answered. */
+    const thereAndBack = async (app, widget, title, label, then) => {
+      const row = async () => titled(await read(app, widget), title), was = await row();
+      const a = entry(was, label), out = await press(a);
+      then(await row());
+      await press(a.undo ?? { id: out.undo.action, input: out.undo.input });
+      const now = await row();
+      assert.deepEqual([now.title, now.subtitle, now.badge], [was.title, was.subtitle, was.badge]);
+    };
+    await thereAndBack("dev.mini.teamboard", "my-open", "Send the invoice", "Due tomorrow", (r) => assert.match(r.subtitle, /^Due tomorrow/));
+    await thereAndBack("dev.mini.teamboard", "my-open", "Send the invoice", "Start", (r) => assert.equal(r.subtitle, "Doing"));
+    const day = (n) => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    await type(await read("dev.mini.notes", "todos"), `Pay the plumber ${day(-3)}`);
+    await thereAndBack("dev.mini.notes", "todos", "Pay the plumber", "Move to tomorrow", (r) => assert.match(r.subtitle, /^Due tomorrow/));
+    await press({ id: "chores.add.v1", input: { name: "Water the plants", rhythm: "1 week", lastDone: day(-9) } });
+    await thereAndBack("dev.mini.chores", "due", "Water the plants", "Put off a day", (r) => assert.match(r.subtitle, /^Put off to/));
+    await thereAndBack("dev.mini.habits", "today", "Stretch", "Skip today", (r) => assert.equal(r.badge, "Skipped"));
+  });
   await check("Cookbook: write a shopping line, tick it off, put it back", async () => {
     const list = () => read("dev.mini.cookbook", "shopping");
     await type(await list(), "Tomatoes");
@@ -124,6 +145,43 @@ try {
     const month = () => read("dev.mini.spending", "month");
     await type(await month(), "12.50 lunch");
     assert.notEqual((await month()).kind, "empty");
+  });
+  /** Undo as the shell does it: with what the action answered. */
+  const back = (out) => press({ id: out.undo.action, input: out.undo.input });
+  await check("People: add someone by name, star them, and take both back", async () => {
+    const yours = () => read("dev.mini.people", "yours");
+    const added = await type(await yours(), "Asha Rao");
+    const row = titled(await yours(), "Asha Rao");
+    assert.deepEqual([row?.subtitle, row?.private, row?.action?.label], ["Added today", true, "Star"]);
+    await press(row.action);
+    const now = await yours();
+    assert.deepEqual([now.unit, titled(now, "Asha Rao").more?.[0]?.label], ["starred", "Take the star off"]);
+    await press(row.action.undo);
+    assert.equal(titled(await yours(), "Asha Rao").action?.label, "Star");
+    await back(await type(await yours(), "Someone else"));
+    assert.equal(titled(await yours(), "Someone else"), undefined);
+    assert.equal(added.undo.action, "people.undo.v1");
+  });
+  await check("People: the time for someone starred who is elsewhere", async () => {
+    await press({ id: "people.save.v1", input: { contact: { name: "Mira", emails: [], phones: [], links: [], addresses: [], tags: [], dates: [], starred: true, zone: "Pacific/Auckland" } } });
+    assert.match(titled(await read("dev.mini.people", "yours"), "Mira").subtitle, /^(\d\d:\d\d( \w+)? there|Same time as you), (good to call|it is (night|early|evening))$/);
+  });
+  await check("Creative: an idea starts a brainstorm, the next goes to it, Undo takes them off", async () => {
+    const sessions = () => read("dev.mini.creative", "sessions");
+    const first = await type(await sessions(), "Take the night train");
+    assert.equal((await sessions()).items?.[0]?.subtitle, "1 card");
+    const second = await type(await sessions(), "Bring the bikes");
+    assert.deepEqual([second.session, (await sessions()).items?.[0]?.subtitle], [first.session, "2 cards"]);
+    await back(second); await back(first);
+    assert.equal((await sessions()).kind, "empty");
+  });
+  await check("Tables: take a file off the list and put it back", async () => {
+    const recent = () => read("dev.mini.tables", "recent");
+    await press({ id: "tables.remember.v1", input: { file: { path: "Wedding/Guest list.csv", at: Date.now() } } });
+    const row = titled(await recent(), "Guest list.csv"), out = await press(row.more[0]);
+    assert.equal((await recent()).kind, "empty");
+    await back(out);
+    assert.equal(titled(await recent(), "Guest list.csv")?.subtitle, "Wedding");
   });
   if (process.env.KEEP) { console.log(`up ${host.url}`); await new Promise(() => {}); }
 } finally { if (!process.env.KEEP) await host.close(); }

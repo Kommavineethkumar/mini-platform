@@ -128,7 +128,7 @@ try {
   // ---- the shell, signed in to the Portal as the organisation's owner, with the Portal app installed
   await page.goto(host.url);
   await page.getByRole("button", { name: "Quick start" }).click();
-  await page.getByRole("button", { name: "Open Dashboard" }).click({ timeout: 90000 });
+  await page.getByRole("button", { name: "Just look around" }).click({ timeout: 90000 });
   const acct = await call("POST", "/api/v1/accounts", { portalUrl: portal.url, email: portal.email, password: portal.password, name: "Alice" });
   const wsId = `${acct.id}/${portal.ws}`;
   await until("the account to be online with its team", async () => {

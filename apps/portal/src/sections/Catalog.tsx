@@ -1,8 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
+import { Button, Dialog, Field, FilePicker, LinkButton, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead } from "../kitx";
+import { Async, EmptyState, ErrorState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead, QuietSelect } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
 import { Fold } from "../fold";
@@ -18,12 +18,14 @@ import type { Listing, Template, TemplateItem } from "../types";
 import { TableRows } from "../moves";
 
 type Tab = "listings" | "review" | "templates" | "rollouts";
-/** The status chips over "All apps", in the words the status pills use. */
+/** The statuses over "All apps", in the words the status pills use. */
 export const LISTING_STATUSES = [
   { value: "", label: "All" }, { value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Sent back" },
   { value: "blocked", label: "Blocked" }, { value: "withdrawn", label: "Withdrawn" },
 ] as const;
 type StatusFilter = (typeof LISTING_STATUSES)[number]["value"];
+/** A status as the sentence over the list says it. */
+const statusWords = (v: StatusFilter): string => ({ "": "With any status", pending: "Waiting for review", approved: "Approved", rejected: "Sent back", blocked: "Blocked", withdrawn: "Withdrawn" })[v];
 
 export function Catalog() {
   const s = useSession();
@@ -102,19 +104,27 @@ function ListingTable({ rows, onOpen, bundle }: { rows: Listing[]; onOpen: (l: L
 function Listings({ changes, onOpen }: { changes: number; onOpen: (l: Listing) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
-  const [status, setStatus] = useState<StatusFilter>("");
+  // A figure on Overview opens the apps it counted.
+  const [status, setStatus] = useState<StatusFilter>(() => LISTING_STATUSES.find((x) => x.value === s.nav.params.status)?.value ?? "");
   const [q, setQ] = useState("");
   const bundle = useResource(() => api.catalogBundle(), [org]);
   const last = s.isOperator ? importSummary(bundle.data?.lastImport ?? null) : null;
   const imported = Object.keys(bundle.data?.origins ?? {}).length;
-  // One read answers every chip, so switching between them waits for nothing.
+  // One read answers every choice, so switching between them waits for nothing.
   const read = useResource(async () => ({ org, rows: await api.orgListings(org) }), [org, changes]);
   const res = { ...read, data: read.data?.org === org ? read.data.rows : undefined, set: (rows: Listing[]) => read.set({ org, rows }) };
   const nameOf = s.nameOf;
   const found = useMemo(() => matchListings(res.data ?? [], q, nameOf), [res.data, q, nameOf]);
-  const count = (value: StatusFilter) => value ? found.filter((l) => l.status === value).length : found.length;
-  const chips = LISTING_STATUSES.map((c) => ({ ...c, n: count(c.value) })).filter((c) => !c.value || c.n > 0 || c.value === status);
-  const rows = status ? found.filter((l) => l.status === status) : found;
+  const [place, setPlace] = useState("");
+  const placeOf = (l: Listing) => `${l.scopeKind} ${l.scopeKind === "org" ? "" : bare(l.scopeId)}`;
+  const places = [{ value: "", label: "Anyone" }, ...[...new Map((res.data ?? []).map((l) => [placeOf(l), scopeLabel(s, l.scopeKind, l.scopeId)]))].map(([value, label]) => ({ value, label: label === "Organisation" ? `Everyone in ${s.org.name}` : label.replace(/^(Workspace|Project) · /, "") })).sort((a, b) => a.label.localeCompare(b.label))];
+  const here = place ? found.filter((l) => placeOf(l) === place) : found;
+  const narrowed = status !== "" || place !== "";
+  const count = (value: StatusFilter) => value ? here.filter((l) => l.status === value).length : here.length;
+  const statuses = LISTING_STATUSES.map((c) => ({ ...c, n: count(c.value) })).filter((c) => !c.value || c.n > 0 || c.value === status);
+  // The other choice never takes this one off the page.
+  const pickStatus = status !== "" || new Set((res.data ?? []).map((l) => l.status)).size > 1;
+  const rows = status ? here.filter((l) => l.status === status) : here;
   const all = res.data?.length ?? 0;
   return (
     <>
@@ -122,15 +132,18 @@ function Listings({ changes, onOpen }: { changes: number; onOpen: (l: Listing) =
       {!last && imported > 0 && <Note>{plural(imported, "app version")} in this catalog came from a signed bundle.</Note>}
       <search class="portal-toolbar">
         <SearchBox value={q} onInput={setQ} placeholder="Find an app or requester" page />
-        {/* One status is no choice: every row already says it. */}
-        {(chips.length > 2 || status !== "") && <ChipGroup label="Status">
-          {chips.map((c) => <Chip key={c.value} pressed={status === c.value} count={c.n} onClick={() => setStatus(c.value)}>{c.label}</Chip>)}
-        </ChipGroup>}
       </search>
+      {/* One status, or one place, is no choice: every row already says it. */}
+      {(pickStatus || places.length > 2 || narrowed) && <div class="portal-sentence-line"><fieldset class="portal-sentence" aria-label="Which apps">
+        {pickStatus && <QuietSelect<StatusFilter> label="Status" value={status} set={status !== ""} words={(_, v) => `${statusWords(v)}${places.length > 2 || place ? "," : ""}`}
+          options={statuses.map((c) => ({ value: c.value, label: `${c.label} (${c.n})` }))} onChange={setStatus} />}
+        {(places.length > 2 || place !== "") && <QuietSelect label="For" value={place} set={place !== ""} words={(name, v) => (v ? `for ${name || "a place that is gone"}` : "for anyone")} options={places} onChange={setPlace} />}
+        {narrowed && <LinkButton tone="muted" onClick={() => { setStatus(""); setPlace(""); }}>Clear</LinkButton>}
+      </fieldset></div>}
       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title="No listings yet" sub="Publish an app, or approve what members request, and it shows up here." />}>
         {() => rows.length === 0
-          ? <EmptyState icon="search" title="No listings match" sub={q.trim() ? "Try an app name, a version or who asked for it." : "No listing has this status any more."}
-              action={<Button onClick={() => { setQ(""); setStatus(""); }}>Show all apps</Button>} />
+          ? <EmptyState icon="search" title="No listings match" sub={q.trim() ? "Try an app name, a version or who asked for it." : "No app fits both choices above."}
+              action={<Button onClick={() => { setQ(""); setStatus(""); setPlace(""); }}>Show all apps</Button>} />
           : <>
             {q.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.length}</span> of {plural(all, "listing")}</p>}
             <ListingTable rows={rows} onOpen={onOpen} bundle={bundle.data} />

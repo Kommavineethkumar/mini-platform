@@ -7,7 +7,7 @@ import { PHOTOS_MAX } from "./thing";
 import type { Shown } from "./useThings";
 
 /** Chooses pictures, or takes one that is pasted while this is on screen. `have` is how many the thing has already. */
-export function PictureAdder({ have, busy, onFiles }: { have: number; busy: boolean; onFiles: (files: File[]) => void }) {
+export function PictureAdder({ have, one, busy, onFiles }: { have: number; /** Only one is wanted. */ one?: boolean; busy: boolean; onFiles: (files: File[]) => void }) {
   const take = useRef(onFiles);
   take.current = onFiles;
   const place = useRef<HTMLDivElement>(null);
@@ -26,7 +26,7 @@ export function PictureAdder({ have, busy, onFiles }: { have: number; busy: bool
   return (
     <div ref={place}>
       {have >= PHOTOS_MAX ? <p class="hint">{`${PHOTOS_MAX} photos, the most a thing can have.`}</p>
-        : <FilePicker accept={ACCEPT} multiple disabled={busy} buttonLabel="Add photos" emptyText={busy ? "Adding…" : "or paste a picture"} onFiles={(files) => { if (files.length) onFiles(files); }} />}
+        : <FilePicker accept={ACCEPT} multiple={!one} disabled={busy} buttonLabel={one ? "Add a picture" : "Add photos"} emptyText={busy ? "Adding…" : "or paste a picture"} onFiles={(files) => { if (files.length) onFiles(files); }} />}
     </div>
   );
 }
@@ -45,13 +45,15 @@ export function PhotoDialog({ name, photos, start, onFirst, onRemove, onSaved, o
   name: string; photos: readonly Shown[]; start: number; onFirst: (photo: string) => void; onRemove: (photo: string) => void; onSaved: (words: string) => void; onClose: () => void;
 }) {
   const [shown, setShown] = useState(photos[start]?.id);
+  /** What a press changed, for a screen reader: the focus stays on the button. */
+  const [said, setSaid] = useState("");
   /** How wide the picture is drawn when zoomed in; 0 when all of it fits. */
   const [large, setLarge] = useState(0);
   const box = useRef<HTMLElement>(null);
   const index = Math.max(0, photos.findIndex((p) => p.id === shown)), photo = photos[index];
   useSettle(box, photo?.id, SETTLE_SM);
   if (!photo) return null;
-  const go = (by: 1 | -1) => { setShown(photos[(index + by + photos.length) % photos.length]?.id); setLarge(0); };
+  const go = (by: 1 | -1) => { const to = (index + by + photos.length) % photos.length; setShown(photos[to]?.id); setLarge(0); setSaid(`Photo ${to + 1} of ${photos.length}`); };
   const keys = (e: KeyboardEvent) => {
     // Zoomed in, the arrows move over the picture.
     if (large || photos.length < 2 || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
@@ -71,14 +73,15 @@ export function PhotoDialog({ name, photos, start, onFirst, onRemove, onSaved, o
     <Dialog title={name} sub={photos.length > 1 ? words : undefined} width={820} onClose={onClose}
       footer={<>
         <Button kind="ghost" class="bl-foot-start" onClick={() => onRemove(photo.id)}>Remove photo</Button>
-        {index > 0 && <Button onClick={() => onFirst(photo.id)}>Show in the list</Button>}
+        {index > 0 && <Button onClick={() => { onFirst(photo.id); setSaid("This photo shows in the list now"); }}>Show in the list</Button>}
         <Button onClick={() => onSaved(saveFile(`${name}${photos.length > 1 ? ` ${index + 1}` : ""}.jpg`.replace(/[\\/:*?"<>|]/g, "-"), jpegOf(photo.url), "image/jpeg"))}>Save to a file</Button>
-        <Button pressed={!!large} onClick={zoom}>{large ? "Zoom out" : "Zoom in"}</Button>
+        <Button onClick={zoom}>{large ? "Zoom out" : "Zoom in"}</Button>
       </>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys do what the two buttons do */}
       <div class="bl-view" onKeyDown={keys}>
+        <span class="sr-only" role="status">{said}</span>
         {photos.length > 1 && <IconButton icon="left" label="Photo before" onClick={() => go(-1)} />}
-        <section ref={box} class="bl-large" data-large={large ? "" : undefined} tabIndex={large ? 0 : undefined} aria-label={words}><img key={photo.id} class="bl-large-img" style={large ? { width: large } : undefined} src={photo.url} alt={`${words}: ${name}`} /></section>
+        <section ref={box} class="bl-large" data-large={large ? "" : undefined} tabIndex={large ? 0 : undefined} aria-label={words}><img key={photo.id} class="bl-large-img" style={large ? { width: large } : undefined} src={photo.url} alt={name} /></section>
         {photos.length > 1 && <IconButton icon="right" label="Next photo" onClick={() => go(1)} />}
       </div>
     </Dialog>

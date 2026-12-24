@@ -2,19 +2,26 @@
 // where a block goes are in fitTasks.ts, what became of one in taskBlocks.ts, the writes and their undo in fitWrites.ts.
 //
 // A proposal is only ever on this screen. "Add" writes them all as Only me events, in the room the River's planned blocks go to:
-// nobody is told, no event that is there is touched, and the Board is only read.
+// nobody is told, no event that is there is touched, and the Board and Notes are only read. A to-do is ticked in its note only when
+// the person presses for it in the block's dialog (NoteTodos.tsx).
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { GAP, LENGTHS_KEY, deadlineOf, fitRange, fitTasks, lengthOf, nextOpen, overWhat, parseLengths, readFitAsk, withLength, type AskedFit, type AskedTask, type FitTask, type Short, type Slot } from "./fitTasks";
-import { boardTaskOf } from "./about";
+import { GAP, LENGTHS_KEY, deadlineOf, fitRange, lengthOf, nextOpen, overWhat, parseLengths, readFitAsk, withLength, type AskedFit, type AskedTask, type FitTask, type Short, type Slot } from "./fitTasks";
+import { todosOf } from "./about";
 import { write, type BlockRoom, type Change, type Written } from "./fitWrites";
 import { spacedTimes, takesTimeOf } from "./freeTime";
 import { MINUTE, dayKey, daysBetween, expandEvents, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
-import { blocksOf, fitBlock, freeable, setAside, slippedBlocks, sortTasks, whenSaid, withoutTime, type BoardTask, type TaskBlock } from "./taskBlocks";
+import { QUICK, endWith, fitTogether } from "./quickThings";
+import { SLIPPED_DAYS, blocksOf, fitBlock, freeable, keeping, leftOf, refOf, setAside, slippedBlocks, sortTasks, titleOf, whenSaid, withoutTime, type PlanTask, type TaskBlock } from "./taskBlocks";
+import { askedOf, type Replies } from "./RepliesView";
+import { isOut } from "./replies";
 import { useBoardTasks, type BoardState } from "./useBoardTasks";
+import { useNoteTodos } from "./useNoteTodos";
 
-/** A proposed block. `byHand`: the person chose this time, so finding others leaves it where it is. */
-export interface Proposal extends Slot { key: string; title: string; byHand?: true }
+/** A proposed block. `of`: the task it is for, or the quick to-dos that share it. `byHand`: the person chose this time, so finding others leaves it where it is. */
+export interface Proposal extends Slot { key: string; title: string; of: PlanTask[]; byHand?: true }
+/** Whether a proposal is for a task. */
+export const isFor = (p: Proposal, taskId: string): boolean => p.of.some((t) => t.id === taskId);
 /** How many other times one proposal offers. */
 const OTHER_TIMES = 6;
 /** How many days are looked through for them. */
@@ -23,8 +30,18 @@ const OTHER_DAYS = 28;
 const GHOST = "fit:";
 export const isGhost = (id: string): boolean => id.startsWith(GHOST);
 
-const propose = (slots: Slot[], titles: Map<string, string>, byHand = false): Proposal[] =>
-  slots.map((s) => ({ ...s, key: `${s.taskId}#${s.part}`, title: titles.get(s.taskId) ?? "", ...(byHand ? { byHand: true as const } : {}) }));
+const keyOf = (of: PlanTask[], part: number): string => `${of[0]?.id ?? ""}#${part}`;
+const propose = (slots: Slot[], tasks: ReadonlyMap<string, PlanTask>, together: ReadonlyMap<string, string[]> = new Map(), byHand = false): Proposal[] =>
+  slots.map((s) => {
+    const of = (together.get(s.taskId) ?? [s.taskId]).flatMap((id) => tasks.get(id) ?? []);
+    return { ...s, of, key: keyOf(of, s.part), title: titleOf(of), ...(byHand ? { byHand: true as const } : {}) };
+  });
+/** The proposals without some tasks. A shared one keeps its start and the to-dos that stay. */
+const without = (list: Proposal[], gone: (taskId: string) => boolean): Proposal[] => list.flatMap((p) => {
+  const of = p.of.filter((t) => !gone(t.id));
+  if (of.length === p.of.length) return [p];
+  return of.length === 0 ? [] : [{ ...p, of, taskId: of[0]?.id ?? "", key: keyOf(of, p.part), title: titleOf(of), end: endWith(p, p.of.length, of.length) }];
+});
 const blocksWord = (n: number) => `${n} ${n === 1 ? "block" : "blocks"}`;
 
 export interface FitArgs {
@@ -38,7 +55,11 @@ export interface FitArgs {
   othersSeeBusy: boolean;
   stored: Stored[];
   allMine: boolean;
+  /** What takes their time in other workspaces, as it is now (Labs, otherPlaces.ts): no task is put there. */
+  alsoTaken?: () => readonly Span[];
   me: Person;
+  /** Who said what about an event (replies.ts): one this person is not coming to does not take their time. */
+  turnout: Replies["turnout"];
   now: number;
   hour12: boolean;
   /** The week shown, whether as Week or as one day of it, and the days that are drawn. */
@@ -60,15 +81,21 @@ export interface Fit {
   reveal: (key: string) => void;
   revealed: { key: string } | null;
   board: BoardState;
+  notes: BoardState;
   retry: () => void;
   focusHere: boolean;
-  tasks: BoardTask[];
+  /** What is known of the Board's tasks and of the to-dos in Notes, finished ones too. */
+  tasks: PlanTask[];
+  /** Ticks a to-do in its note, or opens it again, and answers what went wrong. Null when Notes cannot be asked to. */
+  tickOff: ((taskId: string, done: boolean) => Promise<string | null>) | null;
   /** Asked for by another app: only its tasks are listed, on its day. */
   asked: { day: number | null } | null;
   showAll: () => void;
-  first: BoardTask[];
-  others: BoardTask[];
+  first: PlanTask[];
+  others: PlanTask[];
   slipped: TaskBlock[];
+  /** What is still to do of a block that passed. */
+  left: (block: TaskBlock) => PlanTask[];
   freeable: TaskBlock[];
   /** Tasks due in the week shown with no time ahead. */
   noTime: number;
@@ -82,7 +109,7 @@ export interface Fit {
   find: () => void;
   clear: () => void;
   useNear: (taskId: string) => void;
-  leaveOut: (taskId: string) => void;
+  leaveOut: (key: string) => void;
   /** Moves one to start at an instant, keeping its length. */
   move: (key: string, start: number) => void;
   otherTimes: (key: string) => Span[];
@@ -144,42 +171,47 @@ export function useFitTasks(a: FitArgs): Fit {
 
   const today = startOfDay(now);
   const blocks = useMemo(() => (place === null ? [] : blocksOf(stored, a.allMine, today)), [stored, a.allMine, place, today]);
-  const slipped = useMemo(() => slippedBlocks(blocks, board.tasks, now), [blocks, board.tasks, now]);
-  const free = useMemo(() => freeable(blocks, board.tasks, now), [blocks, board.tasks, now]);
-  const known = useMemo(() => new Map(board.tasks.map((t) => [t.id, t])), [board.tasks]);
+  // Notes is read only while its answer is of use: the panel lists its to-dos, or a block for one is here and not long over.
+  const forNotes = useMemo(() => blocks.some((b) => todosOf(b.value).length > 0 && daysBetween(b.value.end, today) <= SLIPPED_DAYS), [blocks, today]);
+  const notes = useNoteTodos(place !== null && (forNotes || (open && !asked)) ? place : null, forNotes);
+  const tasks = useMemo<PlanTask[]>(() => [...board.tasks, ...notes.todos], [board.tasks, notes.todos]);
+  const slipped = useMemo(() => slippedBlocks(blocks, tasks, now), [blocks, tasks, now]);
+  const free = useMemo(() => freeable(blocks, tasks, now), [blocks, tasks, now]);
+  const known = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  const left = (b: TaskBlock): PlanTask[] => leftOf(b, blocks, tasks, now).flatMap((t) => known.get(t.key) ?? []);
   const only = asked?.day ?? null;
 
   const { first, others } = useMemo(() => {
     if (!asked) {
       // A task whose block slipped is at the top of the panel, with what can be done about it: once is enough.
-      const above = new Set(slipped.map((b) => b.taskId));
-      return sortTasks(board.tasks.filter((t) => !above.has(t.id)), a.week, now);
+      const above = new Set(slipped.flatMap((b) => left(b).map((t) => t.id)));
+      return sortTasks(tasks.filter((t) => !above.has(t.id)), a.week, now);
     }
     // What the other app said stands in for a task the Board did not answer about; what the Board says of a task it knows wins.
-    const said = (t: AskedTask): BoardTask => known.get(t.id) ?? { id: t.id, title: t.title, column: "", done: false, mine: true };
+    const said = (t: AskedTask): PlanTask => known.get(t.id) ?? { id: t.id, title: t.title, done: false, mine: true };
     return { first: asked.tasks.map(said).filter((t) => !t.done), others: [] };
-  }, [asked, board.tasks, known, slipped, a.week.start, a.week.end, now]);
+  }, [asked, tasks, known, slipped, a.week.start, a.week.end, now]);
   const listed = useMemo(() => new Map([...first, ...others].map((t) => [t.id, t])), [first, others]);
-  const titles = useMemo(() => new Map([...listed].map(([id, t]) => [id, t.title])), [listed]);
 
   const aside = (taskId: string): Span[] => setAside(blocks, taskId, now).map((b) => b.value);
-  const byDefault = (t: BoardTask): boolean => {
+  const byDefault = (t: PlanTask): boolean => {
     const spans = aside(t.id);
     return only !== null ? !spans.some((s) => dayKey(s.start) === dayKey(only)) : spans.length === 0;
   };
   const ticked = (taskId: string): boolean => chosen.get(taskId) ?? first.some((t) => t.id === taskId && byDefault(t));
-  const length = (taskId: string): number => lengths[taskId] ?? lengthOf(asked?.tasks.find((t) => t.id === taskId)?.minutes);
+  const length = (taskId: string): number => lengths[taskId] ?? (listed.get(taskId)?.note ? QUICK : lengthOf(asked?.tasks.find((t) => t.id === taskId)?.minutes));
 
   /** What takes the person's time in the days a block could go to, as it is now. */
   const taken = (): Occurrence[] => expandEvents(stored, fitRange(Date.now(), Math.max(a.week.start, only ?? 0)))
-    .filter((o) => a.allMine || takesTimeOf(o, me, me));
+    .filter((o) => a.allMine || (takesTimeOf(o, me, me) && !isOut(a.turnout(askedOf(o)))));
   /** Finds times for these tasks, around `kept`, which stay where they are. */
-  const place4 = (list: BoardTask[], kept: Proposal[], minutes: (id: string) => number = length): { proposals: Proposal[]; shorts: Map<string, Short> } => {
+  const place4 = (list: PlanTask[], kept: Proposal[], minutes: (id: string) => number = length): { proposals: Proposal[]; shorts: Map<string, Short> } => {
     const at = Date.now();
     const asks = list.map((t): FitTask => ({ id: t.id, minutes: minutes(t.id), due: t.due, dueMinute: t.dueMinute }));
     const there = [...blocks.map((b): Span => b.value), ...kept];
-    const f = fitTasks({ tasks: asks, busy: taken().map((o) => o.value), blocks: there, now: at, from: a.week.start, ...(only !== null && only >= startOfDay(at) ? { only } : {}) });
-    return { proposals: [...kept, ...propose(f.placed, titles)].sort((x, y) => x.start - y.start), shorts: new Map(f.short.map((s) => [s.taskId, s])) };
+    const quick = new Set(list.filter((t) => t.note && minutes(t.id) === QUICK).map((t) => t.id));
+    const f = fitTogether({ tasks: asks, quick, busy: [...taken().map((o) => o.value), ...(a.alsoTaken?.() ?? [])], blocks: there, now: at, from: a.week.start, ...(only !== null && only >= startOfDay(at) ? { only } : {}) });
+    return { proposals: [...kept, ...propose(f.placed, listed, f.together)].sort((x, y) => x.start - y.start), shorts: new Map(f.short.map((s) => [s.taskId, s])) };
   };
   const found = proposals.length > 0 || shorts.size > 0;
 
@@ -192,7 +224,7 @@ export function useFitTasks(a: FitArgs): Fit {
     const next = place4(list, []);
     setProposals(next.proposals);
     setShorts(next.shorts);
-    const placedTasks = new Set(next.proposals.map((p) => p.taskId)).size;
+    const placedTasks = new Set(next.proposals.flatMap((p) => p.of.map((t) => t.id))).size;
     setNote([placedTasks > 0 ? `Found time for ${placedTasks} ${placedTasks === 1 ? "task" : "tasks"}.` : "", next.shorts.size > 0 ? `${next.shorts.size} ${next.shorts.size === 1 ? "does" : "do"} not fit.` : ""].filter(Boolean).join(" ") || null);
     show(next.proposals);
   };
@@ -203,13 +235,13 @@ export function useFitTasks(a: FitArgs): Fit {
   };
   const clear = () => { setProposals([]); setShorts(new Map()); setNote(null); };
 
-  const without = (taskId: string) => {
-    setProposals((was) => was.filter((p) => p.taskId !== taskId));
+  const takeOut = (taskId: string) => {
+    setProposals((was) => without(was, (id) => id === taskId));
     setShorts((was) => { const next = new Map(was); next.delete(taskId); return next; });
   };
   /** Once times are found, a task that is ticked, or gets another length, finds its own around the rest. */
-  const again = (t: BoardTask, minutes?: number) => {
-    const kept = proposals.filter((p) => p.taskId !== t.id);
+  const again = (t: PlanTask, minutes?: number) => {
+    const kept = without(proposals, (id) => id === t.id);
     const next = place4([t], kept, minutes === undefined ? length : () => minutes);
     setProposals(next.proposals);
     setShorts((was) => { const m = new Map(was); m.delete(t.id); for (const [k, v] of next.shorts) m.set(k, v); return m; });
@@ -218,7 +250,7 @@ export function useFitTasks(a: FitArgs): Fit {
     setNote(null);
     setChosen((was) => new Map(was).set(taskId, value));
     const t = listed.get(taskId);
-    if (!value) without(taskId);
+    if (!value) takeOut(taskId);
     else if (found && t) again(t);
   };
   const setLength = (taskId: string, minutes: number) => {
@@ -240,8 +272,8 @@ export function useFitTasks(a: FitArgs): Fit {
   const useNear = (taskId: string) => {
     const s = shorts.get(taskId);
     if (!s?.near.length) return;
-    without(taskId);
-    setProposals((was) => [...was, ...propose(s.near, titles, true)].sort((x, y) => x.start - y.start));
+    takeOut(taskId);
+    setProposals((was) => [...was, ...propose(s.near, listed, undefined, true)].sort((x, y) => x.start - y.start));
     show(s.near);
   };
   const otherTimes = (key: string): Span[] => {
@@ -260,7 +292,7 @@ export function useFitTasks(a: FitArgs): Fit {
       const over = overWhat(p, events) ?? overWhat(p, proposals.filter((x) => x !== p));
       return over ? [[p.key, over.title] as const] : [];
     }));
-  }, [proposals, stored, a.week.start]);
+  }, [proposals, stored, a.turnout, a.week.start]);
 
   /** One write at a time. What came of it is said, with an Undo for all of it. */
   const run = async (changes: Change[], said: (n: number) => string, after?: (done: Written[]) => void) => {
@@ -290,7 +322,7 @@ export function useFitTasks(a: FitArgs): Fit {
     if (proposals.some((p) => p.start < at)) { setNote("A proposed time has passed. Choose another time for it, then add."); return; }
     const ids = new Map<string, string>();
     const changes = proposals.flatMap((p): Change[] => {
-      const value = fitBlock({ taskId: p.taskId, title: p.title, me, at: p });
+      const value = fitBlock({ of: p.of.map(refOf), me, at: p });
       if (!value) return [];
       const id = crypto.randomUUID();
       ids.set(id, p.key);
@@ -300,14 +332,16 @@ export function useFitTasks(a: FitArgs): Fit {
       const gone = new Set(done.map((w) => ids.get(w.id)));
       setProposals((was) => was.filter((p) => !gone.has(p.key)));
       // Their boxes go back to what the time set aside says of them.
-      setChosen((was) => { const m = new Map(was); for (const w of done) { const id = w.after && boardTaskOf(w.after); if (id) m.delete(id); } return m; });
+      setChosen((was) => { const m = new Map(was); for (const p of proposals) if (gone.has(p.key)) for (const t of p.of) m.delete(t.id); return m; });
     });
   };
   const moveOn = (list: TaskBlock[]) => {
     const at = Date.now();
     const kept = proposals.map((p): Span => p);
-    const to = nextOpen({ lengths: list.map((b) => b.value.end - b.value.start), busy: taken().map((o) => o.value), blocks: [...blocks.filter((b) => !list.includes(b)).map((b) => b.value), ...kept], now: at });
-    const changes = list.flatMap((b, i): Change[] => { const s = to[i]; return s ? changeOf(b, { ...b.value, start: s.start, end: s.end }) : []; });
+    // Of a shared block only what is still to do goes on.
+    const values = list.map((b) => keeping(b, leftOf(b, blocks, tasks, at)));
+    const to = nextOpen({ lengths: values.map((v) => v.end - v.start), busy: [...taken().map((o) => o.value), ...(a.alsoTaken?.() ?? [])], blocks: [...blocks.filter((b) => !list.includes(b)).map((b) => b.value), ...kept], now: at });
+    const changes = list.flatMap((b, i): Change[] => { const s = to[i]; return s ? changeOf(b, { ...(values[i] ?? b.value), start: s.start, end: s.end }) : []; });
     if (changes.length === 0) { setNote("No open time was found in the coming weeks."); return; }
     void run(changes, (n) => {
       const one = n === 1 ? changes[0]?.after : null;
@@ -344,30 +378,46 @@ export function useFitTasks(a: FitArgs): Fit {
   const [findSoon, setFindSoon] = useState(false);
   useEffect(() => { if (findSoon && asked) { setFindSoon(false); find(); } }, [findSoon, asked]);
 
-  // A task finished on the Board while its time was only proposed needs none any more.
+  // A task finished on the Board, or a to-do ticked or taken out of its note, while its time was only proposed needs none any more.
   useEffect(() => {
-    const over = proposals.filter((p) => known.get(p.taskId)?.done);
-    if (over.length) setProposals((was) => was.filter((p) => !over.includes(p)));
-  }, [known, proposals]);
+    const over = (t: PlanTask) => { const k = known.get(t.id); return k ? k.done : !!t.note && notes.state === "ok" && notes.all; };
+    if (proposals.some((p) => p.of.some(over))) { const ids = new Set(proposals.flatMap((p) => p.of.filter(over).map((t) => t.id))); setProposals((was) => without(was, (id) => ids.has(id))); setNote(null); }
+  }, [known, notes.state, notes.all, proposals]);
+  // Nor does one that got its time a moment ago in another window: adding it here too would put it there twice.
+  const times = useRef(new Map<string, number>());
+  useEffect(() => {
+    const count = new Map<string, number>();
+    for (const b of blocks) if (b.value.end > now) for (const t of b.of) count.set(t.key, (count.get(t.key) ?? 0) + 1);
+    const more = (id: string) => (count.get(id) ?? 0) > (times.current.get(id) ?? 0);
+    if (!busyNow.current) {
+      if (proposals.some((p) => p.of.some((t) => more(t.id)))) { setProposals((was) => without(was, more)); setNote(null); }
+      if ([...chosen.keys()].some(more)) setChosen((was) => new Map([...was].filter(([id]) => !more(id))));
+    }
+    times.current = count;
+  }, [blocks]);
 
   const ghosts = useMemo(() => proposals.flatMap((p): Occurrence[] => {
-    const value = fitBlock({ taskId: p.taskId, title: p.title, me, at: p });
+    const value = fitBlock({ of: p.of.map(refOf), me, at: p });
     return value ? [{ id: `${GHOST}${p.key}`, eventId: `${GHOST}${p.key}`, value, day: dayKey(p.start), repeating: false, private: true, readOnly: false }] : [];
   }), [proposals, me.id, me.name]);
 
   return {
-    open, setOpen: (next) => { setOpen(next); setRevealed(null); if (!next) setNote(null); }, reveal: (k) => { setOpen(true); setRevealed({ key: k }); }, revealed, board: board.state, retry: board.retry, focusHere: board.focus, tasks: board.tasks,
+    open, setOpen: (next) => { setOpen(next); setRevealed(null); if (!next) setNote(null); }, reveal: (k) => { setOpen(true); setRevealed({ key: k }); }, revealed, board: board.state, notes: notes.state, retry: () => { board.retry(); notes.retry(); }, focusHere: board.focus, tasks,
+    tickOff: notes.canTick ? notes.tick : null,
     asked: asked ? { day: asked.day } : null, showAll: () => { setAsked(null); clear(); setChosen(new Map()); },
-    first, others, slipped: asked ? [] : slipped, freeable: asked ? [] : free,
+    first, others, left, slipped: asked ? [] : slipped, freeable: asked ? [] : free,
     noTime: a.week.end > now ? withoutTime(board.tasks, blocks, a.week, now).length : 0,
-    aside, ticked, tick, length, setLength, proposals, shorts: shorts as Map<string, Short>, find, clear, useNear, leaveOut: (id) => tick(id, false), move, otherTimes,
+    aside, ticked, tick, length, setLength, proposals, shorts: shorts as Map<string, Short>, find, clear, useNear, leaveOut: (key) => { for (const t of proposals.find((p) => p.key === key)?.of ?? []) tick(t.id, false); }, move, otherTimes,
     clash: (key) => clashes.get(key) ?? null, add, moveOn, drop, free: freeAll, note, writing, ghosts, only,
   };
 }
 
 /** The proposal a dashed block in the grid stands for. */
 export const ghostKey = (id: string): string => id.slice(GHOST.length);
-/** Whether a time is after the task's date: offered, and said. */
-export const isLate = (s: Span, t: Pick<BoardTask, "due" | "dueMinute"> | undefined): boolean => { const by = t ? deadlineOf(t) : null; return by !== null && s.end > by; };
+/** Whether a time is after the task's date, or after the first date still to come of those that share it: offered, and said. */
+export const isLate = (s: Span, of: Pick<PlanTask, "due" | "dueMinute">[], now: number): boolean => {
+  const all = of.flatMap((t) => deadlineOf(t) ?? []), ahead = all.filter((by) => by > now);
+  return s.end > Math.min(...(ahead.length ? ahead : all));
+};
 /** Whether the week shown is the one today is in. */
 export const isThisWeek = (week: Span, now: number): boolean => daysBetween(week.start, now) >= 0 && now < week.end;

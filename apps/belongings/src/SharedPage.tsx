@@ -1,6 +1,7 @@
 // One shared thing: who has it, what can be done about that now, who asks for it, and who had it before.
 import { Button, IconButton, MenuItem, MenuSep, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
+import { checkText, lookText, lostText, seenText } from "./check";
 import { dateText, fullDate } from "./days";
 import { askWhom, type AskRow, booked, type Booking, faultText, type Had, has, looksAfter, mayBook, mayHand, mayTake, mayUnbook, type Row, spanText, stateText } from "./equipment";
 import type { Equipment } from "./useEquipment";
@@ -14,10 +15,10 @@ export interface SharedPageProps {
   onTake: (row: Row) => void; onBack: (row: Row) => void; onDay: (row: Row) => void; onAsk: (row: Row) => void; onUnask: (row: Row) => void;
   onBook: (row: Row) => void; onUnbook: (row: Row, b: Booking) => void;
   onHand: (row: Row, to: AskRow) => void; onNotNow: (row: Row, to: AskRow) => void; onEdit: (row: Row) => void; onStop: (row: Row) => void;
-  onBroken: (row: Row) => void; onWorks: (row: Row) => void;
+  onBroken: (row: Row) => void; onWorks: (row: Row) => void; onLooked: (row: Row, there: boolean) => void;
 }
 
-export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, onAsk, onUnask, onBook, onUnbook, onHand, onNotNow, onEdit, onStop, onBroken, onWorks }: SharedPageProps) {
+export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, onAsk, onUnask, onBook, onUnbook, onHand, onNotNow, onEdit, onStop, onBroken, onWorks, onLooked }: SharedPageProps) {
   const { me, can, team } = shared, { item } = row, holder = item.holder, iHave = has(item, me);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -25,8 +26,9 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
   const pick = (what: (row: Row) => void) => () => { setMenu(null); what(row); };
   const keeper = looksAfter(item, me), fixes = !!item.fault && (keeper || item.fault.id === me.id), asked = row.mine && !row.mine.no;
   const others = row.asks.filter((a) => a.id !== me.id), decides = mayHand(item, me);
+  const lost = lostText(row, me, today);
   const facts = [
-    ["Kept in", item.place], ["Looked after by", item.owner.id === me.id ? "You" : item.owner.name],
+    ["Kept in", item.place], ["Last seen", seenText(row, me, today)], ["Looked after by", item.owner.id === me.id ? "You" : item.owner.name],
     ["To take it", item.ask ? (item.owner.id === me.id ? "People ask you first" : `Ask ${item.owner.name} first`) : "Anyone takes it when it is free"],
   ].filter(([, v]) => v);
   const whom = askWhom(item), past = item.had ?? [], hadKey = (h: Had) => `${h.id} ${h.since} ${h.until}`;
@@ -34,11 +36,18 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
   useListMotion(page, [...others.map((a) => a.key), ...days.map(dayKey), ...past.map(hadKey)]);
   return (
     <div ref={page} class="bl-page">
-      <p class="bl-state" data-first>{stateText(item, me, today)}</p>
-      {item.fault && <p class="bl-state">{faultText(item, me, today)}</p>}
+      <div class="bl-top" data-first>{row.picture && <span class="bl-picked"><img src={row.picture} alt={item.name} /></span>}
+        <div><p class="bl-state" data-first>{(!holder && lost) || stateText(item, me, today)}</p>
+          {item.fault && <p class="bl-state">{faultText(item, me, today)}</p>}</div></div>
+      {can && row.look && shared.check && <section class="bl-look">
+        <p>{`${checkText(shared.check, me, today)} ${lookText(item)}`}</p>
+        <div class="bl-acts"><Button size="sm" onClick={() => onLooked(row, true)}>{iHave ? "I still have it" : holder ? `${holder.name} has it` : "It is there"}</Button>
+          {!holder && <Button size="sm" onClick={() => onLooked(row, false)}>I can't find it</Button>}</div>
+      </section>}
       {row.mine?.no ? <p class="bl-state">{`${row.mine.no} said not now. You can ask again.`}</p>
         : asked && !mayTake(item, me, today) && <p class="bl-state">{`You asked for it. ${whom.id === me.id ? "" : `${whom.name} sees that here.`}`}</p>}
       {can && <div class="bl-acts">
+        {lost && !holder && <Button icon="check" onClick={() => onLooked(row, true)}>I found it</Button>}
         {fixes && <Button icon="check" onClick={() => onWorks(row)}>It works again</Button>}
         {iHave ? <><Button {...(fixes ? {} : { icon: "check" as const })} onClick={() => onBack(row)}>It's back</Button><Button haspopup="dialog" onClick={() => onDay(row)}>{holder?.back ? "Change the day" : "Say when it's back"}</Button></>
           : mayTake(item, me, today) ? <Button onClick={() => onTake(row)}>Take it</Button>
@@ -48,7 +57,8 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       </div>}
       {others.length > 0 && <section>
         <h3 class="bl-group">Asked for by</h3>
-        <ul class="bl-asks">{others.map((a) => <li key={a.key} data-flip-key={a.key} class="bl-asker">
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        <ul role="list" class="bl-asks">{others.map((a) => <li key={a.key} data-flip-key={a.key} class="bl-asker">
           <span class="bl-ask"><b>{a.name}</b>{a.note && <span>{a.note}</span>}</span>
           {can && decides && <span class="bl-acts"><Button size="sm" label={`Hand it to ${a.name}`} onClick={() => onHand(row, a)}>Hand it over</Button><Button size="sm" kind="ghost" label={`Not now, ${a.name}`} onClick={() => onNotNow(row, a)}>Not now</Button></span>}
         </li>)}</ul>
@@ -56,7 +66,8 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       </section>}
       {(books || days.length > 0) && <section>
         <h3 class="bl-group">Booked days</h3>
-        {days.length > 0 ? <ul class="bl-past">{days.map((b) => <li key={dayKey(b)} data-flip-key={dayKey(b)} class="bl-booked">
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        {days.length > 0 ? <ul role="list" class="bl-past">{days.map((b) => <li key={dayKey(b)} data-flip-key={dayKey(b)} class="bl-booked">
           <span class="bl-ask"><b>{spanText(b, today)}</b><span>{b.id === me.id ? "You" : b.name}</span></span>
           {can && mayUnbook(item, b, me) && <IconButton icon="x" label={b.id === me.id ? `I don't need it ${spanText(b, today)}` : `Take away ${b.name}, ${spanText(b, today)}`} onClick={() => onUnbook(row, b)} />}
         </li>)}</ul> : <p class="muted">Nobody has booked it.</p>}
@@ -66,13 +77,15 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       {item.about && <section><h3 class="bl-group">Good to know</h3><p class="bl-notes">{item.about}</p></section>}
       {past.length > 0 && <section>
         <h3 class="bl-group">Had it before</h3>
-        <ul class="bl-past">{past.map((h, i) => <li key={i} data-flip-key={hadKey(h)} class="bl-loan"><span>{h.id === me.id ? "You" : h.name}</span><span class="muted">{h.since === h.until ? fullDate(h.since) : `${dateText(h.since, h.until)} to ${fullDate(h.until)}`}</span></li>)}</ul>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        <ul role="list" class="bl-past">{past.map((h, i) => <li key={i} data-flip-key={hadKey(h)} class="bl-loan"><span>{h.id === me.id ? "You" : h.name}</span><span class="muted">{h.since === h.until ? fullDate(h.since) : `${dateText(h.since, h.until)} to ${fullDate(h.until)}`}</span></li>)}</ul>
       </section>}
       <p class="hint">{`Everyone in ${team} sees this page.`}</p>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${item.name}`} onClose={() => setMenu(null)}>
         {keeper && holder && !iHave && <><MenuItem icon="check" onClick={pick(onBack)}>{`${holder.name} brought it back`}</MenuItem><MenuSep /></>}
         {onOwn && <MenuItem icon="box" onClick={() => { setMenu(null); onOwn(); }}>Open it in My things</MenuItem>}
         {item.fault ? !fixes && <MenuItem icon="check" onClick={pick(onWorks)}>It works again</MenuItem> : <MenuItem icon="warn" onClick={pick(onBroken)}>Say it does not work…</MenuItem>}
+        {!holder && !lost && !row.look && <MenuItem icon="search" onClick={pick((r) => onLooked(r, false))}>I can't find it</MenuItem>}
         {keeper && <><MenuItem icon="edit" onClick={pick(onEdit)}>{`Change what ${team} sees…`}</MenuItem><MenuItem icon="x" danger onClick={pick(onStop)}>Stop sharing</MenuItem></>}
       </Popover>}
     </div>

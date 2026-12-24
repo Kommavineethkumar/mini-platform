@@ -11,14 +11,38 @@ export interface Cost { usd: number; unpriced: boolean }
  * no family matches gets the fallback rate: a cost limit is always enforceable and no model is ever free.
  */
 export const DEFAULT_PRICES: PriceTable = {};
-/** [family needle, input, output] USD per 1M tokens, most specific first. Keep in step with pricing.rs `TABLE`. */
+/**
+ * [family needle, input, output] USD per 1M tokens, most specific first. Keep in step with pricing.rs `TABLE`. Read on 2026-12-24
+ * from platform.claude.com/docs/en/about-claude/pricing and developers.openai.com/api/docs/pricing.
+ */
 export const FAMILY_PRICES: readonly (readonly [string, number, number])[] = [
-  ["opus", 15, 75], ["sonnet", 3, 15], ["haiku", 1, 5],
+  ["3-opus", 15, 75], ["opus-4-0", 15, 75], ["opus-4-1", 15, 75], ["opus-4-2", 15, 75], ["opus-5-5", 4, 20], ["opus-5-6", 4, 20], ["opus", 5, 25],
+  ["sonnet-5", 2, 10], ["sonnet", 3, 15], ["haiku-5-5", 0.1, 0.5], ["haiku", 1, 5],
+  ["fable-5-2", 8, 40], ["mythos-5-2", 8, 40], ["fable", 10, 50], ["mythos", 10, 50],
   ["gpt-4o-mini", 0.15, 0.6], ["gpt-4.1-nano", 0.1, 0.4], ["gpt-4.1-mini", 0.4, 1.6], ["gpt-4.1", 2, 8], ["gpt-4o", 2.5, 10],
+  ["gpt-6-astra", 10, 50], ["astra", 8, 40], ["gpt-6.1-terra", 1, 5], ["gpt-6-luna", 0.1, 0.5], ["gpt-6", 2, 10],
+  ["gpt-5.6-terra", 2, 12], ["gpt-5.6-luna", 0.2, 1.2], ["gpt-5.6", 5, 30], ["gpt-5.5-pro", 30, 180], ["gpt-5.5", 5, 30],
+  ["gpt-5.4-pro", 30, 180], ["gpt-5.4-mini", 0.75, 4.5], ["gpt-5.4-nano", 0.2, 1.25], ["gpt-5.4", 2.5, 15], ["gpt-5.2-pro", 21, 168], ["gpt-5.2", 1.75, 14],
   ["gpt-5-nano", 0.05, 0.4], ["gpt-5-mini", 0.25, 2], ["gpt-5", 1.25, 10],
   ["o4-mini", 1.1, 4.4], ["o3-mini", 1.1, 4.4], ["o3", 2, 8], ["o1", 15, 60],
   ["llama", 0.2, 0.6], ["mistral", 0.4, 1.2], ["gemini", 1.25, 5],
 ];
+/** [needle, tokens, input, output]: over this many prompt tokens a request costs this many times the rate. As pricing.rs `LONG_PROMPT`. */
+export const LONG_PROMPT: readonly (readonly [string, number, number, number])[] = [
+  ["haiku-5-5", 100_000, 5, 5], ["gpt-5.4-mini", Infinity, 1, 1], ["gpt-5.4-nano", Infinity, 1, 1],
+  ["gpt-5.4", 272_000, 2, 1.5], ["gpt-5.5", 272_000, 2, 1.5], ["gpt-5.6", 272_000, 2, 1.5], ["gpt-6", 272_000, 2, 1.5],
+];
+/** What a cache read costs as a share of the input rate, where it is not the usual one. As pricing.rs `CACHE_READ`. */
+export const CACHE_READ: readonly (readonly [string, number])[] = [
+  ["opus-5-5", 1 / 20], ["opus-5-6", 1 / 20], ["sonnet-5-5", 1 / 20], ["sonnet-5-6", 1 / 20],
+  ["fable-5-1", 1 / 40], ["fable-5-2", 1 / 40], ["mythos-5-1", 1 / 40], ["mythos-5-2", 1 / 40],
+  ["gpt-4.1", 1 / 4], ["gpt-6.", 1 / 20], ["gpt-6", 1 / 10], ["gpt-5.2-pro", 1], ["gpt-5.4-pro", 1], ["gpt-5.5-pro", 1], ["gpt-5", 1 / 10],
+];
+/** The id as the tables spell it: lowercase, and `claude-opus-4.5` (as some gateways write it) read as `claude-opus-4-5`. */
+function normal(model: string | undefined): string {
+  const m = (model ?? "").toLowerCase();
+  return m.includes("claude") ? m.replaceAll(".", "-") : m;
+}
 /** Sonnet-class, like the gateway's FALLBACK. */
 export const FALLBACK_PRICE: readonly [number, number] = [3, 15];
 const isShortFamily = (needle: string) => needle.length <= 2 || needle.startsWith("o3-") || needle.startsWith("o4-");
@@ -31,22 +55,25 @@ function matchesFamily(m: string, needle: string): boolean {
   }
   return false;
 }
-/** A family estimate for a model with no configured price; cache reads at 1/10 (Claude) or 1/2 of the input rate. */
-export function estimatedPrice(model: string | undefined): ModelPrice {
-  const m = (model ?? "").toLowerCase();
+/** A family estimate for a model with no configured price; a cache read is 1/10 (Claude) or 1/2 of the input rate unless `CACHE_READ` says otherwise. */
+export function estimatedPrice(model: string | undefined, inputTokens = 0): ModelPrice {
+  const m = normal(model);
   const [input, output] = FAMILY_PRICES.find(([needle]) => matchesFamily(m, needle))?.slice(1) as [number, number] | undefined ?? FALLBACK_PRICE;
-  return { input, output, cachedInput: m.includes("claude") ? input / 10 : input / 2 };
+  const long = LONG_PROMPT.find(([needle]) => m.includes(needle));
+  const [i, o] = long && inputTokens > long[1] ? [long[2], long[3]] : [1, 1];
+  const share = CACHE_READ.find(([needle]) => m.includes(needle))?.[1] ?? (m.includes("claude") ? 1 / 10 : 1 / 2);
+  return { input: input * i, output: output * o, cachedInput: input * i * share };
 }
 /** The family rate `[input, output]` (USD per 1M tokens) of a model, or `undefined` when no family matches. Never the fallback: an unknown price is never "cheap". */
 export function familyPriceOf(model: string | undefined): readonly [number, number] | undefined {
-  const m = (model ?? "").toLowerCase();
+  const m = normal(model);
   const row = FAMILY_PRICES.find(([needle]) => matchesFamily(m, needle));
   return row ? [row[1], row[2]] : undefined;
 }
 /** Mini knows what this model costs: from a price you configured, or from its family. */
 export const priceKnown = (model: string | undefined, table: PriceTable = DEFAULT_PRICES): boolean => !!model && (Object.hasOwn(table, model) || familyPriceOf(model) !== undefined);
-function priceOf(model: string | undefined, table: PriceTable): { price: ModelPrice; estimated: boolean } {
-  return model && Object.hasOwn(table, model) ? { price: table[model], estimated: false } : { price: estimatedPrice(model), estimated: true };
+function priceOf(model: string | undefined, table: PriceTable, inputTokens = 0): { price: ModelPrice; estimated: boolean } {
+  return model && Object.hasOwn(table, model) ? { price: table[model], estimated: false } : { price: estimatedPrice(model, inputTokens), estimated: true };
 }
 export function prices(raw?: unknown): PriceTable {
   const table = { ...DEFAULT_PRICES };
@@ -62,7 +89,7 @@ export function prices(raw?: unknown): PriceTable {
   return table;
 }
 export function usageCost(model: string | undefined, usage: Usage, table = DEFAULT_PRICES): Cost {
-  const { price: p, estimated } = priceOf(model, table);
+  const { price: p, estimated } = priceOf(model, table, usage.inputTokens);
   const cached = Math.min(usage.inputTokens, Math.max(0, usage.cachedInputTokens ?? 0));
   // Anthropic bills cache writes at 125% of the input rate.
   const written = (model ?? "").toLowerCase().includes("claude") ? Math.min(usage.inputTokens - cached, Math.max(0, usage.cacheWriteInputTokens ?? 0)) : 0;
@@ -71,24 +98,109 @@ export function usageCost(model: string | undefined, usage: Usage, table = DEFAU
 export function addCost(a?: Cost, b?: Cost): Cost { return { usd: (a?.usd ?? 0) + (b?.usd ?? 0), unpriced: !!(a?.unpriced || b?.unpriced) }; }
 export class CostLimit extends Error { constructor(public reason: "cost_budget" | "max_cost", public detail?: string) { super(detail ?? reason); } }
 export interface CostLedger { spent: number; reserved: number; limit: number; reason: "cost_budget" | "max_cost" }
+/**
+ * How a run's money limit is raised: `shortBy` is what the next call is short of, the answer what the person adds (0: stop).
+ * Kept beside the ledger and not on it, so that every helper sharing the ledger waits for the same answer and a saved
+ * run never holds it.
+ */
+type Raise = (shortBy: number) => Promise<number>;
+interface Raiser {
+  raise: Raise;
+  asking?: Promise<boolean>;
+  refused?: boolean;
+  goalLeft: number;
+  /** Calls under way, whose money is held until they end, and who waits for one to end. */
+  under: number;
+  waiting: (() => void)[];
+}
+const raisers = new WeakMap<CostLedger, Raiser>();
+/** Let the person raise the limit of this run. Only its own cost budget: a goal's limit stops the run as before. */
+export function onCostLimit(opts: RunOptions, raise: Raise, goal?: Goal): void {
+  const ledger = opts.costLedger;
+  if (ledger && (opts.costBudgetUsd ?? 0) > 0) raisers.set(ledger, { raise, goalLeft: goalUsdLeft(goal), under: 0, waiting: [] });
+}
+/** The run is over: what follows it (the day's tidy of memory) must not bring up a question. */
+export function offCostLimit(opts: RunOptions): void {
+  if (opts.costLedger) raisers.delete(opts.costLedger);
+}
+const goalUsdLeft = (goal: Goal | undefined) => goal?.status === "active" && goal.limits.maxCostUsd !== undefined ? Math.max(0, goal.limits.maxCostUsd - (goal.usage.usd ?? 0)) : Infinity;
+/** What `costPlatform` hands out: `room` waits until the next call fits, asking the person when it does not, and
+ * rejects with `CostLimit` when they say stop. Called before a stream's own clock starts. */
+export type PricedPlatform = AgentPlatform & { room(request: CompleteRequest): Promise<void> };
+/** A call that has less than this left for its answer is not worth making while somebody can be asked for more. */
+const LEAST_ANSWER_TOKENS = 1024;
+/** The most one image can take on Claude (platform.claude.com/docs/en/build-with-claude/vision, read 2026-12-24). */
+const CLAUDE_IMAGE_TOKENS = 4_784;
+const IMAGE_MARK = "[mini-image ";
+/** A request as text, in the order it grows. On Claude an image is a mark: its data is far longer than the tokens it takes. */
+function requestText(req: CompleteRequest, claude: boolean): string {
+  return JSON.stringify([req.system, req.tools, req.messages, req.tail], claude ? function (this: unknown, key, value) {
+    return key === "data" && typeof value === "string" && (this as { type?: string }).type === "image" ? `${IMAGE_MARK}${value.length} ${value.slice(0, 64)}]` : value;
+  } : undefined);
+}
+/** Never fewer than the tokens in `text`: a tokenizer that works on bytes makes at most one a byte. */
+const mostTokens = (text: string) => utf8Bytes(text) + (text.split(IMAGE_MARK).length - 1) * CLAUDE_IMAGE_TOKENS;
+function sameStart(a: string, b: string): number {
+  const end = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < end && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  return i;
+}
 export function validateCostOptions(opts: RunOptions): void {
   if (opts.costBudgetUsd !== undefined && (!Number.isFinite(opts.costBudgetUsd) || opts.costBudgetUsd < 0)) throw new Error("Cost budget must be a non-negative finite number");
   opts.modelPrices = prices(opts.modelPrices);
 }
-export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?: Goal): AgentPlatform {
+export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?: Goal): PricedPlatform {
   if (opts.costBudgetUsd !== undefined && (!Number.isFinite(opts.costBudgetUsd) || opts.costBudgetUsd < 0)) throw new Error("Cost budget must be a non-negative finite number");
   // On a board the person sees and limits what a task costs, so a run on the host's own choice of model is priced by its name.
   const table = prices(opts.modelPrices), named = (model: string | undefined) => model ?? opts.liveBoard?.model;
-  const goalLeft = goal?.status === "active" && goal.limits.maxCostUsd !== undefined ? Math.max(0, goal.limits.maxCostUsd - (goal.usage.usd ?? 0)) : Infinity;
-  const runLimit = opts.costBudgetUsd ?? Infinity;
-  // A resumed run keeps what it already spent: its own budget shrinks by that (the goal's usage already includes it).
+  const goalLeft = goalUsdLeft(goal);
   const prior = run.cost;
+  // A resumed run keeps what it already spent: its own budget shrinks by that (the goal's usage already includes it). It
+  // also keeps the limit the person raised it to.
+  const budget = opts.costBudgetUsd === undefined ? undefined : Math.max(opts.costBudgetUsd, prior ? run.costBudgetUsd ?? 0 : 0);
+  const runLimit = budget ?? Infinity;
   const runLeft = runLimit - (prior?.usd ?? 0);
   const ledger = opts.costLedger ?? { spent: 0, reserved: 0, limit: Math.min(runLeft, goalLeft), reason: goalLeft <= runLeft ? "max_cost" : "cost_budget" };
   opts.costLedger = ledger;
   run.cost = prior ?? { usd: 0, unpriced: false };
-  run.costBudgetUsd = opts.costBudgetUsd;
-  const wrapped = Object.create(p) as AgentPlatform;
+  run.costBudgetUsd = budget;
+  const wrapped = Object.create(p) as PricedPlatform;
+  /** The last request each model answered, with the tokens it said that was. What is the same in the next one is not counted again. */
+  const counted = new Map<string, { text: string; tokens: number }>();
+  /**
+   * The most a call can cost before its answer. An upper bound, not an estimate: the tokens the provider reported for the part
+   * that is the same as last time, a token for each byte of the rest, and a fixed allowance for what it adds. Priced as if all
+   * of it were a cache write on Claude (the most it can cost); what the call really used settles it.
+   */
+  const measure = (req: CompleteRequest) => {
+    const model = named(req.model), claude = (model ?? "").toLowerCase().includes("claude"), text = requestText(req, claude), last = counted.get(model ?? "");
+    const whole = mostTokens(text);
+    const input = (last ? Math.min(whole, last.tokens + mostTokens(text.slice(sameStart(text, last.text)))) : whole) + PROMPT_OVERHEAD_TOKENS;
+    const { price } = priceOf(model, table, input);
+    const inputUsd = input * Math.max(price.input, price.cachedInput) * (claude ? 1.25 : 1) / 1e6;
+    return { model, text, price, inputUsd, least: inputUsd + Math.min(req.maxTokens ?? 4096, LEAST_ANSWER_TOKENS) * price.output / 1e6 };
+  };
+  const shortBy = (least: number) => least - (ledger.limit - ledger.spent - ledger.reserved);
+  /** Somebody can be asked, and it is the run's own limit that is in the way. */
+  const askable = () => ledger.reason === "cost_budget" ? raisers.get(ledger) : undefined;
+  wrapped.room = async (request) => {
+    if (!askable()) return;
+    const { least } = measure(request);
+    for (let r = askable(); r && shortBy(least) > 0; r = askable()) {
+      const asker = r;
+      if (asker.refused) throw new CostLimit(ledger.reason);
+      // Helpers that go at once hold more than they use: when one ending would make room, wait for that and ask nothing.
+      if (asker.under > 0 && ledger.limit - ledger.spent >= least) { await new Promise<void>((go) => asker.waiting.push(go)); continue; }
+      asker.asking ??= asker.raise(shortBy(least)).catch(() => 0).then((more) => {
+        if (!(more > 0)) { asker.refused = true; return false; }
+        ledger.limit += more;
+        if (ledger.limit >= asker.goalLeft) { ledger.limit = asker.goalLeft; ledger.reason = "max_cost"; }
+        return true;
+      }).finally(() => { asker.asking = undefined; });
+      await asker.asking;
+    }
+  };
   // The metering generator below cannot be closed while it is parked on the provider's next chunk (`return()` queues behind
   // that step), so the iterator handed out settles the ledger and closes the provider's iterator itself, at once and without
   // waiting for either. It also answers at once: a hung provider cannot hold the caller.
@@ -130,20 +242,21 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
   }
   async function* meter(request: CompleteRequest, signal: AbortSignal | undefined, link: UpstreamLink): AsyncGenerator<ModelChunk> {
     const req: CompleteRequest = { ...request };
-    const model = named(req.model), { price } = priceOf(model, table);
-    // An upper bound, not an estimate: byte-level tokenizers never produce more tokens than UTF-8 bytes, plus a fixed
-    // allowance for provider-added prompt overhead. Reserved at the more expensive input rate; actual usage settles it.
-    const input = utf8Bytes(JSON.stringify({ system: req.system, messages: req.messages, tail: req.tail, tools: req.tools })) + PROMPT_OVERHEAD_TOKENS;
+    const { model, text, price, inputUsd, least } = measure(req);
+    if (askable() && shortBy(least) > 0) {
+      await wrapped.room(request);
+      if (link.closed) return;
+    }
     const left = ledger.limit - ledger.spent - ledger.reserved;
     if (left <= 0) throw new CostLimit(ledger.reason);
-    // Reserved as if every input token were a cache write on Claude (the most it can cost).
-    const inputUsd = input * Math.max(price.input, price.cachedInput) * ((model ?? "").toLowerCase().includes("claude") ? 1.25 : 1) / 1e6;
     if (inputUsd > left) throw new CostLimit(ledger.reason);
     const max = price.output ? Math.floor((left - inputUsd) * 1e6 / price.output) : Infinity;
     req.maxTokens = Math.min(req.maxTokens ?? 4096, max);
     if (req.maxTokens < 1) throw new CostLimit(ledger.reason);
     const reserved = inputUsd + req.maxTokens * price.output / 1e6;
     ledger.reserved += reserved;
+    const asker = raisers.get(ledger);
+    if (asker) asker.under++;
     const asm = new TurnAssembler();
     let finished = false;
     let settled = false;
@@ -155,11 +268,13 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
       if (settled) return;
       settled = true;
       const reported = asm.usage.inputTokens + asm.usage.outputTokens > 0;
+      if (asm.usage.inputTokens > 0) counted.set(model ?? "", { text, tokens: asm.usage.inputTokens });
       const deliberate = link.reason === "stopped" || (link.reason === undefined && signal?.aborted === true);
       const cost = reported || finished || deliberate ? usageCost(model, asm.usage, table) : { usd: reserved, unpriced: priceOf(model, table).estimated };
       ledger.reserved -= reserved;
       ledger.spent += cost.usd;
       run.cost = addCost(run.cost, cost);
+      if (asker) { asker.under--; for (const go of asker.waiting.splice(0)) go(); }
     };
     link.settle = settle;
     try {

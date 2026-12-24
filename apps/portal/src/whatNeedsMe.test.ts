@@ -55,6 +55,14 @@ describe("whatNeedsMe", () => {
     expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], approvals: 0 }).items).toEqual([]);
   });
 
+  it("names who wrote in direct messages, and counts the rest of what is unread once", () => {
+    const unread = (id: string, n: number) => ({ id, mine: [{ address: `user:${ME}` as const, readSeq: 0, unread: n }] });
+    const talk = { id: "dm", with: "user:u2" as const, count: 3, head: 3, at: 4, name: "Priya", line: "Hello" };
+    const r = whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], talks: [talk], conversations: [unread("dm", 3), unread("team", 2)] });
+    expect(r.items.map((x) => (x.type === "unread" ? x.unread : x.type === "talk" ? x.talk.count : null))).toEqual(expect.arrayContaining([3, { count: 2, conversations: 1, conversation: "team" }]));
+    expect(r.items).toHaveLength(2);
+  });
+
   it("lists a hand-over once: its note joins the assignment, and is marked read with it", () => {
     const body = "Handed over to @{u1}.\nWhere it stands: Half done";
     const both = [
@@ -132,7 +140,7 @@ describe("whatNeedsMe", () => {
       note("m2", { kind: "message", conversationId: "c1", messageId: "x2", readAt: 3 }),
     ] });
     expect(needFilters(r.items)).toEqual(["all", "mention", "task"]);
-    expect(needCounts(r.items)).toEqual({ all: 3, mention: 1, handoff: 0, review: 0, work: 0, task: 1 });
+    expect(needCounts(r.items)).toEqual({ all: 3, mention: 1, handoff: 0, review: 0, work: 0, talk: 0, task: 1 });
     expect(applyNeedFilter(r.items, "mention").map((x) => x.key)).toEqual(["n:m1", "n:m2"]);
     expect(applyNeedFilter(r.items, "task").map((x) => x.key)).toEqual(["t:late"]);
     expect(applyNeedFilter(r.items, "all")).toHaveLength(4);

@@ -6,12 +6,13 @@
 // opens "Open" and "Remove from top bar". A chip that is not fresh says so in words (its name and tooltip), and an error also
 // trades its icon for the warning glyph, so dimming never carries the state alone.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, MenuItem, Popover } from "@mini/kit";
+import { countedDown, Icon, MenuItem, Popover, ticksOf, useTicks } from "@mini/kit";
 import { openCore } from "../state/store";
 import { lockedNow } from "../state/audience";
 import { audienceFilter } from "../state/widgetAudience";
 import { appById, openWidgetTarget, removeFromTopbar, topbarWidgets, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../state/widgets";
 import { instanceKey, topbarChip, type SidebarWidget } from "../state/widgetsModel";
+import { canChoose, openChoices } from "../state/widgetOptions";
 import { takenChipNote, widgetTakenBy } from "../state/widgetsTaken";
 import "./intents.css";
 import "./topbarActions.css";
@@ -38,16 +39,20 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
   const [menu, setMenu] = useState<{ x: number; y: number; w: SidebarWidget; title: string } | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [peek, setPeek] = useState<{ x: number; y: number; id: string } | null>(null);
+  const now = Date.now();
+  const ends: number[] = [];
   const chips = locked || !visible ? [] : list.flatMap((w) => {
     const app = appById.value.get(w.app);
     const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
     const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
     if (!app || !def || !st || st.status === "off" || !st.data) return [];
-    const chip = topbarChip(audienceFilter(st.data, def.privacy, "topbar"), def.title);
+    ends.push(...ticksOf(st.data));
+    const chip = topbarChip(audienceFilter(countedDown(st.data, now), def.privacy, "topbar"), def.title);
     // Round one hundred and nine: stopped because an area it needs was taken back; the chip keeps what it last showed.
     const taken = widgetTakenBy(w);
     return chip ? [{ w, def, chip, state: taken ? "taken" : st.status, note: taken ? takenChipNote(taken) : "" }] : [];
   });
+  useTicks(ends);
   const peeked = peek && chips.find(({ w }) => w.id === peek.id)?.w;
   // A chip that goes (Mini locked, the bar covered, the widget taken off) takes its card and menu with it: neither comes back by itself.
   const gone = !chips.length || !!(peek && !peeked);
@@ -90,6 +95,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label={`${menu.title} options`} onClose={() => setMenu(null)}>
           <MenuItem icon="link" onClick={() => { const m = menu; setMenu(null); openWidgetTarget({ app: m.w.app }); }}>Open {appById.value.get(menu.w.app)?.manifest.name ?? "app"}</MenuItem>
+          {canChoose(menu.w) && <MenuItem icon="sliders" onClick={() => { const m = menu; setMenu(null); openChoices("topbar", m.w.id); }}>Choose what it shows…</MenuItem>}
           <MenuItem icon="layers" onClick={() => { setMenu(null); openCore("widgets"); }}>Widget gallery</MenuItem>
           <MenuItem icon="trash" onClick={() => { const m = menu; setMenu(null); removeFromTopbar(m.w.id); }}>Remove from top bar</MenuItem>
         </Popover>

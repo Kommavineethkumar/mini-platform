@@ -305,20 +305,20 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(p.onClose);
   close.current = p.onClose;
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // Under the pill, kept inside the window. Placed from the first draw: a panel still hidden while it waits for its place cannot
+  // take focus, so the keyboard stayed on the pill and nothing was read out.
+  const under = () => {
+    const r = anchor.current?.getBoundingClientRect();
+    const w = Math.min(POP_WIDTH, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(r?.left ?? 8, window.innerWidth - w - 8));
+    return { left, top: Math.max((r?.bottom ?? 0) + 6, minTopBelowTraffic(left, w)) };
+  };
+  const [pos, setPos] = useState(under);
   const titleId = useId();
   useOverlayHold("dialog");
   useFocusScope(ref, { onEscape: () => close.current(), trap: true });
-  // Under the pill, kept inside the window.
   useLayoutEffect(() => {
-    const place = () => {
-      const r = anchor.current?.getBoundingClientRect();
-      if (!r) return;
-      const w = Math.min(POP_WIDTH, window.innerWidth - 16);
-      const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
-      setPos({ left, top: Math.max(r.bottom + 6, minTopBelowTraffic(left, w)) });
-    };
-    place();
+    const place = () => setPos(under());
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, []);
@@ -336,7 +336,7 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
   const readOnly = state === "readonly";
   const ask = p.askWhom ?? (scope.kind === "project" ? "Ask a project manager for edit access." : "Ask a workspace admin for edit access.");
   return (
-    <div ref={ref} id={p.id} class="collab-pop" role="dialog" aria-labelledby={titleId} tabIndex={-1} style={pos ? { left: pos.left, top: pos.top } : { left: 8, top: 8, visibility: "hidden" }}>
+    <div ref={ref} id={p.id} class="collab-pop" role="dialog" aria-labelledby={titleId} tabIndex={-1} style={{ left: pos.left, top: pos.top }}>
       <div class="collab-pop-title" id={titleId}>{scopeWords(scope)}</div>
       {state === "personal"
         ? <p>Only you can see and change this workspace.</p>

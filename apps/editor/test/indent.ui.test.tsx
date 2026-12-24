@@ -171,6 +171,7 @@ it("More lists the Editor's keys", async () => {
   await mount({ "a.py": PY });
   await open("a.py");
   await press(root.querySelector('[aria-label="More"]'));
+  await press(row("More…"));
   await press(row("Keyboard shortcuts"));
   await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Select the next one like it"), slow);
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Ctrl+D");

@@ -320,4 +320,17 @@ describe("keeping an answer", () => {
     expect(host.text(`${name}.csv`)?.replace(/^\ufeff/, "")).toBe("Category,Cost added up\r\nHome,$104.00\r\nTravel,$44.00\r\nFood,$16.50\r\n");
     expect(host.toasts.at(-1)).toEqual({ text: "Saved as trip, Cost added up for each Category 2.csv", action: "Open it" });
   });
+
+  it("puts it in a note as words and a small table that name the file and the day, and asks no file of the note", async () => {
+    await open();
+    await press(BY_CATEGORY);
+    await press("More for this answer"); await press("Put in a note");
+    expect(host.sent).toHaveLength(1);
+    const { intent, data } = host.sent[0] ?? { intent: "", data: {} };
+    expect([intent, data.title]).toEqual(["create.note", "trip: Cost added up for each Category"]);
+    expect(String(data.text).replace(/\d{1,2} \w+ \d{4}/, "24 Dec 2026")).toBe("Cost added up for each Category: **$164.50** in all, from all 8 rows. 1 row has no Cost, so it is not counted in this. Worked out on 24 Dec 2026 from trip.csv.\n\n| Category | Cost added up |\n| --- | ---: |\n| Home | $104.00 |\n| Travel | $44.00 |\n| Food | $16.50 |\n| All together | $164.50 |");
+    // Mini says itself how it went.
+    expect(host.toasts).toEqual([]);
+    expect(host.names()).toEqual(["trip.csv"]);
+  });
 });

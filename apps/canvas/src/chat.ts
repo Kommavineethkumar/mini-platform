@@ -7,13 +7,31 @@ import type { Address, CollabScope, Conversation } from "@mini/types";
 
 export { mentionQuery, mentionToken, rowKey, segments, upsert, type Segment };
 
-export const channelTitle = (room: string): string => `canvas:${room}`;
+const CHAT_TITLE = "canvas:";
+export const channelTitle = (room: string): string => `${CHAT_TITLE}${room}`;
 
 /**
  * Do view params ask for the chat to be open? The shell's inbox opens a mention in the canvas chat with `{ chat: true }`
  * (as `init.view.params`, or as the args of a `view.params` command when the canvas is already open).
  */
 export const wantsChat = (p: unknown): boolean => typeof p === "object" && p !== null && (p as { chat?: unknown }).chat === true;
+
+/** The message such a mention is, when the inbox names it: a question about a comment opens that comment (useAsks.ts). */
+export const mentionIn = (p: unknown): string | null => {
+  const id = wantsChat(p) ? (p as { message?: unknown }).message : null;
+  return typeof id === "string" && id ? id : null;
+};
+
+/** The conversation such a mention was made in. */
+export const conversationIn = (p: unknown): string | null => {
+  const id = wantsChat(p) ? (p as { conversation?: unknown }).conversation : null;
+  return typeof id === "string" && id ? id : null;
+};
+/** The board whose chat a conversation is, by its room; null when it is not one of a board here. */
+export function chatRoomOf(c: Pick<Conversation, "title" | "scope">, scope: Pick<CollabScope, "kind" | "workspaceId" | "projectId">): string | null {
+  const where = channelScope(scope), room = typeof c.title === "string" && c.title.startsWith(CHAT_TITLE) ? c.title.slice(CHAT_TITLE.length) : "";
+  return where && c.scope?.kind === where.kind && c.scope.id === where.id && room ? room : null;
+}
 
 /** The portal's own id: team ids reach an app qualified (`<account>/<ws>`, `<org>:<ws>`). */
 const bareId = (id: string): string => id.slice(Math.max(id.lastIndexOf(":"), id.lastIndexOf("/")) + 1);

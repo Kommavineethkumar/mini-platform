@@ -174,7 +174,7 @@ describe("what is asked", () => {
   it("draws a widget without amounts or names in its glance, and says so when there is nothing", async () => {
     const w = await run("bills.widget.upcoming.v1", {});
     expect(checkWidgetData(w)).toBeNull();
-    expect(w).toMatchObject({ kind: "list", glance: { text: "3 bills this week" }, items: [{ title: "Rent", subtitle: "Was due 20 Dec · ₹25,000", action: { id: "bills.paid.v1" } }, { title: "Tea" }, { title: "Music" }, { title: "Car insurance" }] });
+    expect(w).toMatchObject({ kind: "list", unit: "bills", footer: { text: expect.stringMatching(/still to come in December$/) }, glance: { text: "1 to pay" }, items: [{ title: "Rent", subtitle: "Overdue 4 days · ₹25,000", action: { id: "bills.paid.v1" } }, { title: "Tea" }, { title: "Music" }, { title: "Car insurance" }] });
     expect(checkWidgetData(manifest.widgets[0]?.preview)).toBeNull();
     const empty = await createTestHost({ manifest }).run(worker, "bills.widget.upcoming.v1", {});
     expect(checkWidgetData(empty)).toBeNull();
