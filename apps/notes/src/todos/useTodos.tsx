@@ -33,7 +33,7 @@ export interface Todos {
 
 export function useTodos(
   { selRef, draftRef, taRef, previewRef, workspace, store, readOnlyRef, pending }: NotesRefs,
-  { sel, notes, blocked, compact, readOnly, roomRef, upsert, setDraft, openNote, leaveNote }: {
+  { sel, notes, blocked, compact, readOnly, roomRef, upsert, setDraft, openNote, leaveNote, onOpen }: {
     sel: Sel; notes: NoteView[] | null; compact: boolean; readOnly: boolean;
     /** Trash or another app's source is in view. */
     blocked: boolean;
@@ -42,6 +42,8 @@ export function useTodos(
     openNote: (id: string, byId?: boolean) => Promise<boolean>;
     /** Save and close the open note; false when it could not be saved and stays open. */
     leaveNote: () => Promise<boolean>;
+    /** The page opens: another one in the editor's place goes. */
+    onOpen?: () => void;
   },
 ): Todos {
   const on = useLabSwitch(TODOS_LAB);
@@ -132,7 +134,7 @@ export function useTodos(
   const toggle = async () => {
     if (shown) { setOpen(null); return; }
     if (selRef.current.kind !== "none" && !await leaveNote()) return;
-    setQuery(""); setOpen({});
+    setQuery(""); onOpen?.(); setOpen({});
   };
   if (!on) return { shown: false, row: null, page: null, tick, close: () => {} };
   const where = roomRef.current ? `room:${roomRef.current.scope.key}:${roomRef.current.name}` : `ws:${workspace.current}`;

@@ -1559,6 +1559,26 @@
             "required": true
           }
         ]
+      },
+      {
+        "id": "ask",
+        "title": "Ask your notes",
+        "subtitle": "Labs: opens Notes with your question ready to ask",
+        "icon": "chat",
+        "keywords": [
+          "question",
+          "answer"
+        ],
+        "mode": "open",
+        "view": "main",
+        "arguments": [
+          {
+            "name": "ask",
+            "title": "Question",
+            "required": true
+          }
+        ],
+        "default": false
       }
     ]
   },
@@ -1592,6 +1612,10 @@
     {
       "id": "shell.views",
       "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it"
+    },
+    {
+      "id": "model",
+      "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Models, only when you press Ask)"
     },
     {
       "id": "storage.kv",
@@ -1704,6 +1728,13 @@
       "type": "boolean",
       "title": "Labs: Tables that are easy to fill in",
       "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAsk",
+      "type": "boolean",
+      "title": "Labs: Ask your notes",
+      "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

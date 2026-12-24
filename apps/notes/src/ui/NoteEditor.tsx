@@ -89,7 +89,7 @@ export interface NoteEditorProps {
   backlinks: { id: string; title: string }[]; openNote: (id: string) => Promise<boolean>;
   failCard: NoteSaveFailureCard | null; announce: Announce; save: SaveState; saveErr: string | null; checkSavedNote?: () => void; wordsCount: number;
   /** The note was opened from a search: its words, and a count of the presses on a result. */
-  found?: { query: string; times: number }; onFoundOver: () => void;
+  found?: { query: string; times: number; /** From an answer (labs): that one line is marked instead. */ line?: { raw: string; shown: string; from: number } }; onFoundOver: () => void;
   /** Replay (Agent labs): a take-back drawn over the open note (rewindLook.ts), and how to put it away. */
   rewindLook?: RewindLook; onHideRewind: () => void;
   /** Stain (labs): the Agent's values from web pages in this note, as a line above the text and as marks in the preview. */
@@ -254,7 +254,7 @@ export function NoteEditor({
             )}
             {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c, conflict)} error={conflictErr} readOnly={readOnly} />}
             {stainHere && !conflict && !(baton.batonShown && baton.batonReview) && <p class="stain-here" title="The Agent wrote these here from web pages. Switch to Preview to see each one.">{stainHere}</p>}
-            {found && writable && <FoundMarks key={found.times} query={found.query} draft={draft} mode={mode} off={!!find && find.open > 0} onOver={onFoundOver} taRef={taRef} previewRef={previewRef} />}
+            {found && writable && <FoundMarks key={found.times} query={found.query} line={found.line} draft={draft} mode={mode} off={!!find && find.open > 0} onOver={onFoundOver} taRef={taRef} previewRef={previewRef} />}
             {find && find.open > 0 && <FindBar find={find} taRef={taRef} previewRef={previewRef} mode={mode} draft={draft} text={previewDraft} fixed={locked || readOnly || !!conflict} composition={composition} />}
             <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
               {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onClick={openLinkInWrite}

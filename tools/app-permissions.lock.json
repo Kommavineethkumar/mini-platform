@@ -282,6 +282,7 @@
           "files.picture.read.v1"
         ]
       },
+      "model": {},
       "shell.sidebar": {
         "create": "New note",
         "privacy": "private"
