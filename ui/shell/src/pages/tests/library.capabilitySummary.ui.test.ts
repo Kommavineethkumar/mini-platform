@@ -68,7 +68,7 @@ describe("the detail sheet", () => {
 
 describe("where the app comes from", () => {
   it("is said in words on the detail sheet, for a bundled and a portal listing", async () => {
-    for (const [source, text] of [["local", "Mini's built-in catalog"], ["portal:acct_1", "your organisation's portal"]] as const) {
+    for (const [source, text] of [["local", "Mini's built-in catalogue"], ["portal:acct_1", "your organisation's portal"]] as const) {
       act(() => render(h(AppDetail, { entry: entry({ source }), tree: undefined, onClose() {}, onGet() {}, onUpdate() {}, onSettings() {} }), root));
       await tick();
       expect(document.body.textContent).toContain(`From${text}`);
@@ -86,7 +86,7 @@ describe("the settings page", () => {
     await act(async () => { render(h(AppSettings, { appId: app.id, tree: undefined, onBack() {}, openApp() {}, toast() {}, onGone() {} }), root); });
     await vi.waitFor(() => expect(q('[data-testid="capability-summary"]')).not.toBeNull());
     expect(q('[data-testid="capability-summary"]')?.textContent).toBe("Asks to use its own storage, notifications. It does not ask for network access, a terminal or programs.");
-    expect(document.body.textContent).toContain("Comes from" + "Mini's built-in catalog");
+    expect(document.body.textContent).toContain("Comes from" + "Mini's built-in catalogue");
   });
 });
 
