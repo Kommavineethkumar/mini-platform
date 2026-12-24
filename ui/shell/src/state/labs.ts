@@ -2227,7 +2227,7 @@ export const LABS: readonly Lab[] = [
     id: "filldetails",
     name: "Fill in your details",
     sentence: "Keep your name, address, phone and email once, as one set or a few, like Home and Work. When a form asks for them, see exactly what goes where, untick what you don't want to give, and fill it in with one press. Undo puts back what was there. They stay on this device, sealed: no Agent or other app can read them there. Card numbers, birth dates, ID numbers and passwords are never kept or filled.",
-    where: "Browser: \"Fill in your details\" beside the address while a form asks for them; the Browser menu, \"Your details…\"",
+    where: "Browser, beside the address while a form asks for them; Browser menu: \"Fill in your details…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDetails" },
   },
   {
