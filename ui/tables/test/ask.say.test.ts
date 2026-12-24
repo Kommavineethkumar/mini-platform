@@ -78,6 +78,13 @@ describe("starters", () => {
     const long = sheetOf(["Shop", date("Day"), money("Amount")], Array.from({ length: 30 }, (_, i) => [["Bakery", "Market", "Cafe"][i % 3] ?? "", `2026-0${1 + (i % 4)}-1${i % 9}`, `$${3 + i}.00`]));
     expect(list(long)).toEqual(["Add up Amount for each Shop, highest first", "Add up Amount for each month of Day, earliest first", "Show the 5 rows with the highest Amount", "Count the rows for each Shop, most first"]);
   });
+  it("asks about the shops of a short list first, and about its days after", () => {
+    const short = sheetOf([date("Date"), "Shop", "What", money("Amount")], [["2026-12-01", "Hearth & Home", "Kettle", "$49.00"], ["2026-12-03", "Corner Market", "Groceries", "$38.20"], ["2026-12-07", "Harbour Books", "Tide atlas", "$24.50"],
+      ["2026-12-12", "Corner Market", "Groceries", "$41.75"], ["2026-12-18", "City Rail", "Ticket", "$16.40"], ["2026-12-21", "Corner Market", "Groceries", "$35.10"]]);
+    expect(list(short).slice(0, 2)).toEqual(["Add up Amount for each Shop, highest first", "Add up Amount for each day of Date, earliest first"]);
+    // Names met once are no groups, however short the list is.
+    expect(list(sheetOf(["Name", money("Amount")], [["Ann", "$1.00"], ["Bo", "$2.00"], ["Cy", "$3.00"], ["Ann", "$4.00"]])).some((q) => q.includes("for each"))).toBe(false);
+  });
   it("has none for a table with nothing in it", () => {
     expect(starters(sheetOf([], []))).toEqual([]);
     expect(starters(sheetOf(["A", number("B")], []))).toEqual([]);
