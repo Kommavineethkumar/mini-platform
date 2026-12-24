@@ -137,7 +137,7 @@ function Balances({ desk, group: g, onExplain }: { desk: Desk; group: GroupFull;
           </li>
         ))}
       </ul>
-      {g.costs > 0 && <p class="all muted"><Figures text={`${say(minorOf(g.total, g.currency))} spent in all. Your share is ${say(mine)}.`} /></p>}
+      {g.costs > 0 && <p class="all muted"><Figures text={`${say(minorOf(g.total, g.currency))} spent in all.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
     </section>
   );
 }

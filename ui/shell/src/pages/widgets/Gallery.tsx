@@ -131,7 +131,7 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
         </span>
       </div>
       <div class="wg-foot">
-        {pre.kind !== "none" && <div class="wg-note"><Icon name="info" size={12} /> {pre.label}. Adding it does that first.</div>}
+        {pre.kind !== "none" && <div class="wg-note"><Icon name="info" size={12} /> {pre.label}</div>}
         {offered.map((t) => { const id = whyId(t); return id && <div key={t.target} id={id} class="wg-note">{t.why}</div>; })}
         <div class="wg-actions">
           {offered.map((t) => (

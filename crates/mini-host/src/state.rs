@@ -540,6 +540,8 @@ pub struct HostState {
     pub widgets: crate::widgetrt::Hub,
     /// Services and background tasks: triggers, runs, budgets (bgwork.rs).
     pub bgwork: crate::bgwork::Hub,
+    /// The folders whose new files start a schedule (schedule/watching.rs).
+    pub watching: crate::schedule::Watching,
     /// Proactive top-bar activities: rate limits and what is live (proactive.rs, AK18).
     pub proactive: crate::proactive::Hub,
     /// The live entries that are up, for a shell that starts or comes back (live_entries.rs).

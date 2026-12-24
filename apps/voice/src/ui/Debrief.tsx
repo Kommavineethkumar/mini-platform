@@ -1,7 +1,7 @@
 // The debrief view: Record (explicit, with a visible "Recording" banner) or paste → editable draft, which goes to any app with "Send to…"
 // or, for a person with a team, there: exact preview → share. The draft lives in a DebriefSession, which holds it in memory only.
 // In a team workspace the draft can go to the workspace itself, and what the team shared there is listed under the card (Handoffs.tsx).
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Checkbox, Disclosure, Field, Pill, SettingRow, Spinner, TextArea, Toggle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { AccessChange } from "@mini/types/accessChange";
@@ -116,7 +116,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   const [back] = v?.returned ?? [];
   useEffect(() => { if (back && !open && s.takeBack(back)) v?.returned.shift(); }, [back, st.phase, open]);
   // Another workspace, or its handoffs opened again: what was open here is not there.
-  useEffect(() => { setOpen(null); setLeft(null); }, [v?.team]);
+  useLayoutEffect(() => { setOpen(null); setLeft(null); }, [v?.team]);
   const [read, setRead] = useState<readonly string[]>([]);
   useLook(v, listed && shown && !open && since !== null);
   useLook(said, listed && shown && !open);
@@ -148,12 +148,12 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   );
 
   if (said && message) {
-    return <div class="vbody debrief"><MessagePage key={message.key} v={said} message={message.message} overDraft={drafting} onBack={(what = "") => { setLeft({ key: message.key, said: what }); setOpen(null); }} /></div>;
+    return <div class="vbody debrief"><MessagePage key={message.key} at={message.key} v={said} message={message.message} overDraft={drafting} onBack={(what = "") => { setLeft({ key: message.key, said: what }); setOpen(null); }} /></div>;
   }
   if (v && page) {
     return (
       <div class="vbody debrief">
-        <HandoffPage key={page.key} v={v} handoff={page.handoff} point={page.point} overDraft={drafting} onBack={(said = "") => { setLeft({ key: page.key, point: page.point, said }); setOpen(null); }} />
+        <HandoffPage key={page.key} at={page.key} v={v} handoff={page.handoff} point={page.point} overDraft={drafting} onBack={(said = "") => { setLeft({ key: page.key, point: page.point, said }); setOpen(null); }} />
       </div>
     );
   }
