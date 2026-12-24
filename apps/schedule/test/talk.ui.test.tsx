@@ -174,6 +174,8 @@ it("lets you change and remove your own point only; focus goes to the point that
   await openEvent();
   await click(need(rows()[1]?.querySelector<HTMLElement>('button[aria-haspopup="menu"]'), "More"), "More");
   expect([...document.querySelectorAll('[role="menuitem"] .t')].map((m) => m.textContent)).toEqual(["Move up", "Move down"]);
+  // With the keys that do the same from the row, as this computer writes them.
+  expect([...document.querySelectorAll('[role="menuitem"] .mi-k')].map((m) => m.textContent)).toEqual(["Alt+↑", "Alt+↓"]);
   await keyDown("Escape");
   expect(dialog()).toBeTruthy();
 

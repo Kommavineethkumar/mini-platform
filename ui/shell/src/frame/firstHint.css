@@ -19,3 +19,11 @@
 :root[data-motion="reduced"] .first-hint[data-placed] { animation-name: first-hint-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .first-hint[data-placed] { animation-name: first-hint-fade; } }
 @keyframes first-hint-fade { from { opacity: 0; } to { opacity: 1; } }
+/* A moment (state/moments.ts): the same chip with one button. In the sidebar it is a small card above the footer, as wide as
+   the sidebar's rows, with the button on a line of its own; in the top bar it is one line. */
+.first-hint.moment { box-sizing: border-box; max-width: min(560px, calc(100vw - var(--sp-4))); }
+.first-hint.moment .first-hint-keys { white-space: nowrap; }
+.first-hint.moment[data-in="sidebar"] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--sp-2); padding: var(--sp-25); }
+.first-hint.moment[data-in="sidebar"] > svg { margin-top: var(--sp-05); }
+.first-hint.moment[data-in="sidebar"] .btn { grid-column: 2; justify-self: start; max-width: 100%; }
+.first-hint.moment[data-in="sidebar"] .first-hint-close { grid-column: 3; grid-row: 1; margin: calc(-1 * var(--sp-1)); }

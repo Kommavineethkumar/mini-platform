@@ -187,6 +187,7 @@ describe("what agents see", () => {
 
 describe("explain", () => {
   it("keeps the portal's words and words the rest", () => {
+    expect(explain({ code: "network_error", message: "Could not reach the Mini host at http://127.0.0.1:1. Load failed" })).toBe("Mini did not answer. Wait a moment and try again.");
     expect(explain({ code: "forbidden", message: "Only the creator can do that." })).toBe("Only the creator can do that.");
     expect(explain({ code: "forbidden", message: "forbidden" })).toMatch(/view this board but not change it/);
     expect(explain({ code: "capability_not_granted", message: "x" })).toMatch(/not allowed to reach/);
