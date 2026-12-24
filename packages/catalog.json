@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.24.0",
+    "version": "1.25.0",
     "sha256": "61aaf5c7d588b40934e77535496bf6df22bda316171b2068b1df52ecb6ef625a",
     "size": 2171082,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.24.0",
+      "version": "1.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -2741,6 +2741,145 @@
             "kind": "text",
             "template": "Sends {text} to the run {task}, which takes it at its next step as if you had typed it"
           },
+          "handler": "worker"
+        },
+        {
+          "id": "agent.run.tune.v1",
+          "title": "Set how the agent's run remembers and gets help",
+          "description": "Labs (Live board). Sets one thing about a running task on a chat's own board: the percent of its memory at which it compacts, compacting now, the lines that the last compaction kept, how many helpers work at once, a helper put on a card (it only looks things up and reports), or a helper sent away. The run takes it at its next step. Only the person and Canvas may ask.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Run id."
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[A-Za-z0-9._:-]+$",
+                "description": "Makes a retried call count once."
+              },
+              "compactAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 30,
+                "maximum": 90,
+                "description": "Percent of the model's window. null: Mini's own. It stays with the chat."
+              },
+              "compact": {
+                "type": "boolean"
+              },
+              "keep": {
+                "type": "object",
+                "description": "Changes to the kept lines, by their place.",
+                "properties": {
+                  "of": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "drop": {
+                    "type": "array",
+                    "maxItems": 200,
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "change": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "line": {
+                          "type": "integer"
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 2000
+                        }
+                      },
+                      "required": [
+                        "line",
+                        "text"
+                      ]
+                    }
+                  },
+                  "add": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "required": [
+                  "of"
+                ]
+              },
+              "atOnce": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4,
+                "description": "Helpers at work at the same time. It stays with the chat."
+              },
+              "helper": {
+                "type": "object",
+                "properties": {
+                  "card": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "card",
+                  "title"
+                ]
+              },
+              "away": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "A helper's id."
+              }
+            },
+            "required": [
+              "task"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "taken": {
+                "type": "boolean"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "taken"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -10161,14 +10300,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "sha256": "d3b1e625e9db3b7802a8ed5279a83f1a761a8fbd228f87114787f726e3b7be67",
     "size": 644389,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10335,6 +10474,115 @@
                         ]
                       },
                       "taken": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        }
+                      },
+                      "memory": {
+                        "type": "object",
+                        "properties": {
+                          "full": {
+                            "type": "number"
+                          },
+                          "mark": {
+                            "type": "number"
+                          },
+                          "usual": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "full",
+                          "mark"
+                        ]
+                      },
+                      "kept": {
+                        "type": "object",
+                        "properties": {
+                          "of": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "lines": {
+                            "type": "array",
+                            "maxItems": 40,
+                            "items": {
+                              "type": "string",
+                              "maxLength": 300
+                            }
+                          }
+                        },
+                        "required": [
+                          "of",
+                          "lines"
+                        ]
+                      },
+                      "atOnce": {
+                        "type": "number"
+                      },
+                      "helpers": {
+                        "type": "array",
+                        "maxItems": 12,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "maxLength": 200
+                            },
+                            "card": {
+                              "type": "string",
+                              "maxLength": 100
+                            },
+                            "title": {
+                              "type": "string",
+                              "maxLength": 200
+                            },
+                            "own": {
+                              "type": "boolean"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "waiting",
+                                "working",
+                                "done",
+                                "failed",
+                                "stopped"
+                              ]
+                            },
+                            "line": {
+                              "type": "string",
+                              "maxLength": 300
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "title",
+                            "state"
+                          ]
+                        }
+                      },
+                      "heard": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        }
+                      },
+                      "late": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        }
+                      },
+                      "failed": {
                         "type": "array",
                         "maxItems": 20,
                         "items": {

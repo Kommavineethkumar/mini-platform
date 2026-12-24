@@ -14,7 +14,7 @@ import { loadFileAgents, fileAgentsBlock } from "./file-agents";
 import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mailReplyAllowed, mailSendPolicy, noteMailRefused, noteMailReply, parseMailSend } from "./mail";
 import { prepareToolCall, virtualActionId } from "./gate";
 import { boundedHook, StopHookRetries } from "./hooks";
-import { AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, estimateTokens, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
+import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, editKept, estimateTokens, keptLines, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
 import { anySignal } from "./control";
 import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./reviewed-edit";
@@ -24,6 +24,7 @@ import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelo
 import { LiveBoard } from "./liveboard/board";
 import { isRiskyClass } from "./liveboard/edits";
 import { onSide } from "./liveboard/view";
+import { helperEnd, helperRun, helperTask, shownLines, takeTune, type PutHelper } from "./liveboard/tune";
 import { BoardBlocks, drawsInWords, planItems, shownWords } from "./liveboard/words";
 import { BOARD_DRAW_TOOL, BOARD_EXPLAIN_TOOL, BOARD_RESPOND_TOOL, toolNameWords } from "./virtual-names";
 import { runWasPrivate } from "./run-card";
@@ -267,6 +268,8 @@ const MAX_WAIT_ROUNDS = 1000;
 const MAX_STEP_WAITS = 8;
 const MAX_THINKING_CHARS = 20_000;
 const MAX_AUTO_COMPACTIONS = 3;
+/** At the person's own mark a run compacts this often at most (each time after it has really grown); then Mini's own mark holds. */
+const MAX_MARK_COMPACTIONS = 20;
 const MAX_TODO_CALLS = 30;
 /** Failed calls to one tool, with no success, after which the rest of its calls in the same parallel batch are held back. */
 const MAX_BATCH_FAILURES = 3;
@@ -2466,6 +2469,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const childPolls = new Map<string, string>();
 
   /** Run a sub-agent under a linked guard, group its run under a step of this one, and return its fenced report. */
+  /** The person's own limit for everyone who helps this run, set on its board: fan-outs, single sub-agents and the board's helpers (Live board, Labs). Without it nothing waits here. */
+  const together = new Slots(() => (tunes ? conv?.tune?.atOnce : undefined) ?? Infinity);
   const runSubAgent = async (tu: ToolUse, spec: SubAgentSpec, bind?: (id: string) => void, lifetime?: ChildLifetime): Promise<ContentBlock> => {
     const step: Step = {
       id: newId("step"),
@@ -2483,8 +2488,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
-    textSeg = undefined;
-    thinkSeg = undefined;
+    // A helper from the board starts when a place is free, in the middle of a sentence of the agent's too: that goes on where it was.
+    if (!spec.beside) {
+      textSeg = undefined;
+      thinkSeg = undefined;
+    }
     await saveRun();
     island("working", `${run.title} · ${spec.virtual === "handoff" ? `handed to ${spec.botTitle ?? "a bot"}` : "sub-agent"}`);
     const fail = async (content: string, status: RunStatus): Promise<ContentBlock> => {
@@ -2646,7 +2654,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (isSub && !inp.botId && !hasOwnToolWork(run.steps)) {
       return err("Not delegated: you have not tried anything yourself yet. Use your own tools on this task first; hand on a part only once you know what part needs it.");
     }
-    const start =(bind?: (id: string) => void, lifetime?: ChildLifetime) => withBudget(tu, requestedBudget, (tokenBudget) => runSubAgent(tu, {
+    const start =(bind?: (id: string) => void, lifetime?: ChildLifetime) => together.run(() => withBudget(tu, requestedBudget, (tokenBudget) => runSubAgent(tu, {
       isolation: inp.isolation,
       base: inp.base,
       virtual: "delegate",
@@ -2679,7 +2687,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       tag: "subagent_report",
       intro: "The sub-agent's report.",
       failure: "The sub-agent failed",
-    }, bind, lifetime));
+    }, bind, lifetime)));
     if (inp.mode === "async") {
       try { return { type: "tool_result", toolUseId: tu.id, content: JSON.stringify({ id: childJobs.start(start) }) }; }
       catch (e) { return err(errMessage(e)); }
@@ -2826,6 +2834,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           onProgress: (r) => {
             child.lastAction = childProgressLine(r);
             child.tokens = r.tokens;
+            void hearLimit();
             step.summary = `${children.filter((x) => x.endedAt).length} of ${children.length} done · ${child.id}: ${child.lastAction}`.slice(0, 120);
             saveRunThrottled();
           },
@@ -2851,16 +2860,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // (Labs: Crew) caps every child of the call, both groups counted together; without it nothing changes.
     const parallelIdx = prepared.map((c, i) => (c.serial ? -1 : i)).filter((i) => i >= 0);
     const serialIdx = prepared.map((c, i) => (c.serial ? i : -1)).filter((i) => i >= 0);
-    const limit = fanoutLimit(opts.fanoutConcurrency);
-    const slots = new Slots(limit ?? Infinity);
+    const slots = new Slots(fanoutLimit(opts.fanoutConcurrency) ?? Infinity);
     let cursor = 0;
-    const workers = Array.from({ length: Math.min(limit ?? MAX_FANOUT_CONCURRENCY, parallelIdx.length) }, async () => {
+    const workers = Array.from({ length: Math.min(MAX_FANOUT_CONCURRENCY, parallelIdx.length) }, async () => {
       while (cursor < parallelIdx.length) {
         const i = parallelIdx[cursor++];
-        await slots.run(() => runOne(prepared[i], i));
+        await slots.run(() => together.run(() => runOne(prepared[i], i)));
       }
     });
-    await Promise.all([...workers, ...serialIdx.map((i) => serial.run(() => slots.run(() => runOne(prepared[i], i))))]);
+    await Promise.all([...workers, ...serialIdx.map((i) => serial.run(() => slots.run(() => together.run(() => runOne(prepared[i], i)))))]);
     budgetPool.settle();
     const ok = reports.filter((r) => r.status === "done").length;
     step.endedAt = now();
@@ -3623,7 +3631,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // ---- context and budget checks, before each model call
   const tokensUsed = () => run.tokens.inputTokens + run.tokens.outputTokens;
   const stopHookRetries = new StopHookRetries();
-  const compactNow = async (focus?: string, reason: "threshold" | "overflow" = "threshold"): Promise<boolean> => {
+  const compactNow = async (focus?: string, reason: "threshold" | "overflow" | "manual" = "threshold", within = false): Promise<boolean> => {
     const mStep: Step = { id: newId("step"), kind: "model", action: "compact", title: "Summarize earlier messages", status: "running", startedAt: now() };
     run.steps.push(mStep);
     await saveRun();
@@ -3632,8 +3640,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const files = [...new Set([...(run.files ?? []).map((f) => f.path ?? f.title ?? f.id ?? ""), ...recorder.list.map((f) => f.path ?? f.title ?? f.id ?? "")].filter(Boolean))];
       // The summary is written by the model the run uses now (after an escalation or a fallback, not the one it began with).
       await eventHook("PreCompact", { reason, conversationId: conv!.id });
-      const r = await compactConversation(pricedPlatform, conv!, { provider: activeProvider, model: activeModel, window: opts.contextWindow, overhead, focus, auto: true, reason, hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
+      const r = await compactConversation(pricedPlatform, conv!, { provider: activeProvider, model: activeModel, window: opts.contextWindow, overhead, focus, auto: true, reason, ...(within ? { within, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(tunes && conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
       changed = !!r;
+      if (r) noteKept();
       mStep.status = "ok";
       mStep.summary = r ? (r.summarized ? `${r.replaced} messages summarized` : `${r.shrunk} old results shortened`) : "Nothing to summarize";
       if (r) {
@@ -3677,6 +3686,143 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     appendText(`\n\nStopped: this run used ${used.toLocaleString("en-US")} tokens, which is over its budget of ${limit.toLocaleString("en-US")}. Ask me to continue if you want me to keep going.`);
     return false;
   };
+
+  // ---- what the person set on the board about the run itself (Live board, Labs; core/liveboard/tune.ts)
+  const tunes = !!opts.liveBoard && !isSub && !ephemeral;
+  const tune = () => (run.tune ??= { heard: [] });
+  /** What the summary in front of the chat keeps, for the board to show. New lines have a new id: a change names the lines it was made to. */
+  const noteKept = () => {
+    if (!tunes) return;
+    const lines = keptLines(conv!.history);
+    const shown = lines?.length ? shownLines(lines) : undefined;
+    // The same lines keep their id, so that a change on its way still finds them.
+    if (shown) { if (JSON.stringify(shown) !== JSON.stringify(run.tune?.kept?.lines)) tune().kept = { of: newId("kept"), lines: shown }; }
+    else if (run.tune) delete run.tune.kept;
+  };
+  const canHelp = () => tunes && !!p.asyncChildren && !drawsInWords(activeProvider) && (opts.childDepth ?? 0) < 2;
+  const atOnce = () => conv?.tune?.atOnce ?? fanoutLimit(opts.fanoutConcurrency) ?? MAX_FANOUT_CONCURRENCY;
+  const setAtOnce = (n: number) => { conv!.tune = { ...conv!.tune, atOnce: n }; together.pump(); };
+  const putHelpers = () => run.tune?.helpers ?? [];
+  const helperStep = (h: PutHelper) => run.steps.find((s) => s.toolUseId === h.id);
+  /** The helpers from the board that are at work. */
+  const helping = new Set<string>();
+  const waitingHelpers = () => putHelpers().filter((h) => !h.off && !h.begun);
+  // After a restart nobody is at work any more, and an ask that was half done is not known to have happened.
+  for (const h of putHelpers()) if (h.begun && !h.ended) h.off ??= "I was interrupted. Put me on the card again.";
+  if (run.tune?.doing) { run.tune.failed = [...(run.tune.failed ?? []), ...run.tune.doing]; delete run.tune.doing; }
+  /** Start the helpers that wait, as many as may work at once. Each reads and reports; its report joins the chat as any child's does. */
+  const startHelpers = () => {
+    for (const h of waitingHelpers()) {
+      if (signal?.aborted || finishing || helping.size >= atOnce()) return;
+      const c = childSettings({ mode: "read" }, undefined);
+      if (!canHelp() || !offered.some((a) => a.appId !== AGENT_APP_ID && a.sideEffect === "none")) { h.off = "I have nothing here that a helper could look things up with."; continue; }
+      const tu: ToolUse = { id: h.id, name: DELEGATE_TOOL, input: {} }, title = h.title.replace(/[<>"\s]+/g, " ").trim();
+      helping.add(h.id);
+      h.begun = true;
+      try {
+        childJobs.start(async (bind, lifetime) => {
+          try {
+            const out = await together.run(async () => h.away ? { type: "tool_result" as const, toolUseId: tu.id, content: "The person sent this helper away before it started." } : withBudget(tu, undefined, (tokenBudget) => runSubAgent(tu, {
+              virtual: "delegate", action: "agent.delegate.v1", title: `Helper · ${h.title}`.slice(0, 80), text: helperTask(run, h),
+              stepInput: { task: h.text ?? `Look into "${h.title}"`, mode: c.mode, maxSteps: c.maxSteps, ...(tokenBudget ? { tokenBudget } : {}) },
+              mode: c.mode, maxSteps: c.maxSteps, model: c.model, thinking: c.thinking, research: false, tokenBudget, allowed: allowedActions,
+              tag: "subagent_report", intro: `The report of a helper that the person put on a card of the board, titled "${title}".`, failure: "The helper failed", beside: true,
+            }, bind, lifetime)));
+            if (!helperStep(h)) h.off = "There is no budget left for a helper.";
+            return out;
+          } finally {
+            helping.delete(h.id);
+            const did = helperStep(h);
+            if (did) h.ended = helperEnd(run, did);
+            // The slot it held is given back a moment after this returns.
+            setTimeout(startHelpers, 0);
+          }
+        });
+      } catch (e) {
+        helping.delete(h.id);
+        delete h.begun;
+        // Four at once is what a run can hold, the agent's own among them: this one waits its turn.
+        if (/^At most/.test(errMessage(e))) return;
+        h.off = errMessage(e);
+      }
+    }
+  };
+  /** While its helpers work the run is between turns for a long time: how many go at once is heard meanwhile. */
+  let limitHeardAt = 0;
+  const hearLimit = async () => {
+    if (!tunes || now() - limitHeardAt < 1000) return;
+    limitHeardAt = now();
+    for (const a of await takeTune(p.store, run, (x) => x.atOnce !== undefined)) { setAtOnce(a.atOnce!); tune().atOnce = atOnce(); }
+  };
+  /** Where the run stands, for the ring around the agent's face: before each call to the model, and after a compaction. */
+  const measure = () => {
+    if (!tunes) return;
+    if (opts.contextWindow) {
+      tune().full = Math.min(100, Math.round((contextUsed(estimateTokens(conv!.history) + overhead, lastUsage) / opts.contextWindow) * 100));
+      if (conv!.tune?.compactAt === undefined) delete tune().mark; else tune().mark = conv!.tune.compactAt;
+    }
+    if (canHelp()) tune().atOnce = atOnce(); else if (run.tune) delete run.tune.atOnce;
+  };
+  /**
+   * What was in use after the last compaction the person had a hand in, as the model's provider counts it, so read after the next call and
+   * not guessed. It stays with the chat: a mark below what is always in use must not compact at every message.
+   */
+  let markCompactions = 0, settleAfter: number | undefined;
+  const modelCalls = () => run.steps.filter((s) => s.kind === "model" && s.action !== "compact").length;
+  const setFloor = (floor: number | undefined) => { const { floor: _was, ...rest } = conv!.tune ?? {}; conv!.tune = floor === undefined ? rest : { ...rest, floor }; };
+  const applyTune = async () => {
+    if (!tunes) return;
+    const late: string[] = [], asks = await takeTune(p.store, run);
+    for (const a of asks) {
+      if (a.compactAt !== undefined) {
+        const { compactAt: _was, ...rest } = conv!.tune ?? {};
+        conv!.tune = a.compactAt === null ? rest : { ...rest, compactAt: a.compactAt };
+        setFloor(undefined);
+      } else if (a.atOnce !== undefined) setAtOnce(a.atOnce);
+      else if (a.helper) tune().helpers = [...putHelpers(), { id: a.id, ...a.helper }].slice(-20);
+      else if (a.away) {
+        const child = helperRun(run, a.away), h = putHelpers().find((x) => x.id === a.away);
+        if (h) h.away = true;
+        if (child) await p.store.set(K.stop(child), now());
+        else if (h && !h.begun) tune().helpers = putHelpers().filter((x) => x !== h);
+      } else if (a.keep) {
+        const own = a.keep.of === run.tune?.kept?.of ? editKept(conv!.history, a.keep, conv!.tune?.own) : undefined;
+        if (own) { conv!.tune = { ...conv!.tune, own }; noteKept(); } else late.push(a.id);
+      } else if (a.compact) {
+        if (!opts.contextWindow || !compactable(conv!.history, undefined, true)) { late.push(a.id); continue; }
+        // The board hears of it once it is done: until then it is under way.
+        tune().doing = [a.id];
+        const done = await compactNow(undefined, "manual", true), failed = run.steps.filter((s) => s.action === "compact").at(-1)?.status === "error";
+        delete tune().doing;
+        if (done) lastUsage = undefined; else if (failed) tune().failed = [...(run.tune?.failed ?? []), a.id].slice(-40); else late.push(a.id);
+        settleAfter = modelCalls();
+      }
+    }
+    if (late.length) tune().late = [...(run.tune?.late ?? []), ...late].slice(-40);
+    startHelpers();
+    if (!asks.length) return;
+    measure();
+    await saveRun();
+    await saveConv();
+    await execution?.boundary();
+  };
+  /** After each reply, the last one of the run too: a short chat may never get to a second. */
+  const settleFloor = () => {
+    if (settleAfter === undefined || modelCalls() <= settleAfter) return;
+    settleAfter = undefined;
+    setFloor(contextUsed(estimateTokens(conv!.history) + overhead, lastUsage));
+  };
+  /** Whether it is time to compact: at the person's mark, inside a long turn too, or at Mini's own. */
+  const compactDue = (): boolean => {
+    const mark = tunes && markCompactions < MAX_MARK_COMPACTIONS ? conv!.tune?.compactAt : undefined, used = contextUsed(estimateTokens(conv!.history) + overhead, lastUsage);
+    if (mark === undefined) return compactions < MAX_AUTO_COMPACTIONS && opts.autoCompact !== false && compactable(conv!.history) && shouldCompact(used, opts.contextWindow, AUTO_COMPACT_AT);
+    if (settleAfter !== undefined) return false;
+    // Smaller than it was, by the provider's own count: something else made room since.
+    if (lastUsage && used < (conv!.tune?.floor ?? 0)) setFloor(used);
+    const floor = conv!.tune?.floor;
+    return compactable(conv!.history, undefined, true) && shouldCompact(used, opts.contextWindow, mark / 100) && (floor === undefined || used - floor >= opts.contextWindow! * 0.1);
+  };
+  noteKept();
 
   // ---- retries and fallback for a failed model call
   let onFallback = false;
@@ -3793,6 +3939,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         for (const tool of run.resume?.pendingTools ?? []) if (tool.idempotencyKey) invokeKeys.set(tool.toolUseId, tool.idempotencyKey);
       } else {
       await applySteers();
+      await applyTune();
       await applyBoard();
       const bgNotices = await pollBg(p, run).catch(() => []);
       if (bgNotices.length) { conv.history.push({ role: "user", content: tagMessage(bgNotices.join("\n"), runRoom) }); await saveRun(); }
@@ -3819,11 +3966,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       } else {
         shrinkThresholdActive = false;
       }
-      if (compactions < MAX_AUTO_COMPACTIONS && opts.autoCompact !== false && compactable(conv.history) && shouldCompact(contextUsed(estimateTokens(conv.history) + overhead, lastUsage), opts.contextWindow)) {
-        compactions++;
+      if (compactDue()) {
+        const mine = tunes && conv.tune?.compactAt !== undefined && markCompactions < MAX_MARK_COMPACTIONS;
+        if (mine) markCompactions++; else compactions++;
         lastUsage = undefined;
-        await compactNow();
+        await compactNow(undefined, "threshold", mine);
+        if (mine) settleAfter = modelCalls();
       }
+      measure();
       const previous = run.steps.at(-1);
       const mStep: Step = { id: newId("step"), kind: "model", action: activeModel ?? "model", title: "Model", status: "running", startedAt: now() };
       mStep.cause = nextCause;
@@ -4056,6 +4206,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         conv.context = contextUse(turn.usage.inputTokens + turn.usage.outputTokens, { window: opts.contextWindow, at: now(), parts: { ...breakdownParts(), history: conv.history } });
         applyContextExtras();
       }
+      settleFloor();
 
       // Reasoning blocks lead the message, unchanged, so the provider accepts them with the tool results that follow.
       // A steered reply keeps only the words already shown: its half-made tool calls are dropped.
@@ -4179,7 +4330,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const stopResult = isSub ? undefined : await eventHook("Stop", { run, conversationId: conv.id });
         const continueReason = stopHookRetries.accept(stopResult);
         if (continueReason) { appendUser(conv.history, continueReason); continue; }
-        if (childJobs.list().some((j) => j.state === "running" || !j.delivered)) {
+        // A helper asked for at the last moment, or one that waits its turn, still works before the run ends.
+        await applyTune();
+        if (waitingHelpers().length || childJobs.list().some((j) => j.state === "running" || !j.delivered)) {
           await settleChildren(false);
           await deliverChildNotices();
           if (signal?.aborted) return await finish("stopped", "stopped");

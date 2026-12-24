@@ -321,7 +321,7 @@ export function useFilm(host: FilmHost): FilmView {
           <img src={drawing.src} alt={drawing.words} />
         </div>
       )}
-      <BoardDock saying={saying} {...(host.run ? { mood: host.run.mood, tools: host.run.tools } : {})} opensOnPick {...(mine && !memory?.met ? { met: () => remember((m) => ({ ...m, met: true })) } : {})} about={about && { title: about.title, clear: host.unpick }} offer={offer} onTyping={setTyping} onSize={setDock}
+      <BoardDock saying={saying} {...(host.run ? { mood: host.run.mood, tools: host.run.tools, memory: host.run.memory, tray: host.run.tray, onFold: host.run.folded } : {})} opensOnPick {...(mine && !memory?.met ? { met: () => remember((m) => ({ ...m, met: true })) } : {})} about={about && { title: about.title, clear: host.unpick }} offer={offer} onTyping={setTyping} onSize={setDock}
         placeholder={about ? "Ask about it, or say what to change" : "Ask, or say what to change"}
         {...(mine ? { send } : { closed: "This board is shared. Change a card, and the agent takes it from there." })}
         hide={() => { if (mine) remember((m) => ({ ...m, hidden: true })); else setSharedOpen(false); setPlaying(false); setFollow(false); setReading(false); }}
