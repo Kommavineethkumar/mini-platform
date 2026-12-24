@@ -57,6 +57,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "mod+alt+up", label: "Previous chat", group: "Chats" },
   { keys: "mod+alt+down", label: "Next chat", group: "Chats" },
   { keys: "f2", label: "Rename the selected chat in the list (or double-click it)", group: "Chats" },
+  { keys: "delete", label: "Delete the selected chat in the list, after asking", group: "Chats" },
   { keys: "mod+shift+o", label: "New chat", group: "Chats" },
   { keys: "mod+shift+x", label: "New chat with its own branch and folder", group: "Chats" },
   { keys: "mod+shift+d", label: "Show the changed files", group: "Workspace" },

@@ -92,7 +92,7 @@ export const JOBS: Job[] = [
   },
   {
     // Schedule answers a time that has passed with `created: false` and no error. The player reads only that the call went well.
-    id: "an app that says no without an error", live: false, open: "An app can answer that it did nothing without an error (Schedule: `created: false`). Mini counts that as done, so nobody hears of it.",
+    id: "an app that says no without an error", live: false,
     says: ["Put \"Call the bank\" on my calendar today at 8 AM, write 200 for the bus in my spending and add a note called Bank with \"ask about the card\"."],
     did: FLAT,
     play: [function* (m) {
