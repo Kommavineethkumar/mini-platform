@@ -1,7 +1,7 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, Pill, Toggle } from "@mini/kit";
 import { api, type Channel, type ChannelAccount } from "../../api/client";
-import { useAction, useNow } from "../common/hooks";
+import { useAction, useNow, useRowMotion } from "../common/hooks";
 import { Code, ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
 import { useChannels } from "./useChannels";
@@ -81,6 +81,10 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
   useEffect(() => {
     if (pair && (!channel.hasToken || pending.some((a) => !pair.seen.includes(a.id)))) setPair(undefined);
   }, [pair, channel]);
+
+  // An account connected moves from the ones that wait to the ones that are in; one disconnected leaves.
+  const box = useRef<HTMLDivElement>(null);
+  useRowMotion(box, [...pending, ...connected].map((a) => a.id));
 
   const disabled = act.busy || blocked;
   const run = (fn: () => Promise<unknown>) => act.run(async () => { try { await fn(); } finally { await reload(); } });
@@ -163,7 +167,7 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
   const state = STATES[channel.state];
   const left = pair ? pair.until - Math.max(now, Date.now()) : 0;
   const minutes = Math.ceil(left / 60_000);
-  return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>
+  return <SettingGroup boxRef={box} id={`channel-${channel.id}`} title={channel.name}>
     {notice}
     <Setting id={`channel-${channel.id}-on`} title={channel.bot ? at(channel.bot.handle) : `${channel.name} bot`}
       sub={!usable ? "It can be turned off or removed, not turned on." : channel.enabled ? "Messages from connected accounts reach Mini’s agent." : "Off: the bot does not answer anyone."}
@@ -197,7 +201,7 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
       <div class="hint">Expires in {minutes} {minutes === 1 ? "minute" : "minutes"}.</div>
     </div>}
     {pending.map((account) => (
-      <Setting key={account.id} title={<>{who(account)} <Pill kind="warn">Waiting for you</Pill></>}
+      <Setting key={account.id} flipKey={account.id} title={<>{who(account)} <Pill kind="warn">Waiting for you</Pill></>}
         sub={<>{identity(channel, account)} · Sent your code {when(account.since)}<br />Connect it only if this account is yours: its {channel.accountLabel} must match the one your bot sent you in the chat.</>}
         control={<div style={side}>
           {usable && <Button kind="primary" disabled={disabled} onClick={() => void run(() => api.connectChannelAccount(channel.id, account.id))}>Connect</Button>}
@@ -205,7 +209,7 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
         </div>} />
     ))}
     {connected.map((account) => (
-      <Setting key={account.id} title={<>{who(account)} <Pill kind="ok">Connected</Pill></>}
+      <Setting key={account.id} flipKey={account.id} title={<>{who(account)} <Pill kind="ok">Connected</Pill></>}
         sub={<>{identity(channel, account)} · Connected {when(account.since)}</>}
         control={<Button disabled={disabled} onClick={() => void run(() => api.disconnectChannelAccount(channel.id, account.id))}>Disconnect</Button>} />
     ))}

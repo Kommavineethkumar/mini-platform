@@ -583,10 +583,15 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
   const line = useRef<HTMLDivElement>(null);
   const doc = useMemo(() => buildAppDoc(before.html, { theme, ...(kv ? { kv } : {}) }), [before.html, theme, kv]);
   useEffect(() => {
+    // Escape, or Compare pressed again, gives the keyboard back to the button that opened it.
+    const opener = document.activeElement;
     line.current?.focus({ preventScroll: true });
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("keydown", esc);
+      if (box.current?.contains(document.activeElement) && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
   }, []);
   const at = (clientX: number) => {
     const r = box.current?.getBoundingClientRect();

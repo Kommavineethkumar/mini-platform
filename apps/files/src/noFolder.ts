@@ -46,18 +46,18 @@ export function noFolderReason(error: unknown): NoFolderReason | null {
 
 /** A team workspace has the folder the person gave it on this computer (D104), or none. */
 export const isTeamWorkspace = (workspace: string | undefined, reason: NoFolderReason) =>
-  !!reason.unboundWorkspace || (!!workspace && !isPersonalWorkspaceId(workspace));
+  ((id) => !!id && !isPersonalWorkspaceId(id))(reason.unboundWorkspace ?? workspace);
 
 /** What the empty state says. `hadFolder`: Files listed this workspace's folder before, so it was moved or removed since. */
 export function noFolderView(input: { workspace?: string; reason: NoFolderReason; hadFolder: boolean }): NoFolderView {
-  // The host names a team workspace that has no folder at all, so one that is only missing reads as gone, below.
+  // The host names a workspace that has no folder at all, so one that is only missing reads as gone, below.
   if (isTeamWorkspace(input.workspace, input.reason) && (input.reason.unboundWorkspace || !input.hadFolder)) return {
     kind: "team",
     title: "No folder in this workspace",
     body: "This team workspace doesn't have a folder on this computer yet, so Files has nothing to show.",
     canChoose: true,
   };
-  if (input.hadFolder) return {
+  if (input.hadFolder && !input.reason.unboundWorkspace) return {
     kind: "gone",
     title: "This workspace's folder is missing",
     body: "The folder this workspace used was moved, renamed or removed, so Files can't find it.",

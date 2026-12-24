@@ -1777,6 +1777,11 @@ pub trait HostEnv: Send + Sync {
     fn profile_dir(&self) -> PathBuf;
     /// Folder bound to a workspace (local workspaces can have one), used for `${workspace}` roots.
     fn workspace_folder(&self, context: &Context) -> Option<PathBuf>;
+    /// True only when the host read this personal workspace's record and it names no folder. An unknown workspace,
+    /// a failed read, or a folder that is set but gone from the disk is false: none of those prove there is no folder.
+    fn personal_workspace_unbound(&self, _context: &Context) -> bool {
+        false
+    }
     fn emit(&self, event: Event);
     fn log_activity(&self, event: ActivityEvent);
 

@@ -10,6 +10,7 @@
 // just before it opens (`checkHit`): one that is gone fails with a clear message instead of opening something else.
 import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
+import { titleMatch } from "./rank";
 
 export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot";
 export interface CrossHit {
@@ -49,11 +50,15 @@ export function matches(q: string, ...fields: unknown[]): boolean {
   return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
+/** At most `PER_KIND` of `list`, those whose title says it best first; otherwise in the app's own order. */
+const best = <T>(list: T[], q: string, title: (x: T) => string): T[] =>
+  list.map((x) => ({ x, n: titleMatch(q, title(x)) })).sort((a, b) => b.n - a.n).slice(0, PER_KIND).map((r) => r.x);
+
 const hostOf = (url: string) => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } };
 
 /** The Browser never lists private tabs; a row marked private is dropped anyway, so one can never reach the palette. */
 export function hitsFromTabs(out: unknown, q: string, appId: string): CrossHit[] {
-  return arr((out as { tabs?: unknown })?.tabs).filter((t) => t.private !== true && matches(q, t.title, t.url)).slice(0, PER_KIND)
+  return best(arr((out as { tabs?: unknown })?.tabs).filter((t) => t.private !== true && matches(q, t.title, t.url)), q, (t) => str(t.title))
     .map((t) => ({ id: `tab:${appId}:${str(t.id)}`, kind: "tab" as const, title: str(t.title) || str(t.url), sub: [hostOf(str(t.url)), str(t.group)].filter(Boolean).join(" · "), url: str(t.url), appId, ref: str(t.id) }));
 }
 
@@ -69,16 +74,18 @@ export function hitsFromHistory(out: unknown, q: string, appId: string): CrossHi
 
 export function hitsFromConversations(out: unknown, q: string, appId: string): CrossHit[] {
   const list = arr((out as { conversations?: unknown; results?: unknown })?.conversations ?? (out as { results?: unknown })?.results);
-  return list.filter((c) => matches(q, c.title, c.summary, c.preview)).slice(0, PER_KIND)
+  return best(list.filter((c) => matches(q, c.title, c.summary, c.preview)), q, (c) => str(c.title))
     .map((c) => ({ id: `chat:${appId}:${str(c.id)}`, kind: "chat" as const, title: str(c.title) || "Untitled chat", sub: str(c.preview) || str(c.summary) || "Agent conversation", appId, ref: str(c.id) }));
 }
 
 const clip = (s: string, n = 120) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const firstLine = (s: string) => s.split("\n").find((l) => l.trim())?.trim() ?? "";
 
+const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
 /** `notes.search.v1` → `{ notes: [{ id, title?, text?, snippet?, updatedAt? }] }`. The app already searched; nothing is filtered again. */
-export function hitsFromNotes(out: unknown, _q: string, appId: string): CrossHit[] {
-  return arr((out as { notes?: unknown })?.notes).filter((n) => str(n.id)).slice(0, PER_KIND).map((n) => {
+export function hitsFromNotes(out: unknown, q: string, appId: string): CrossHit[] {
+  return best(arr((out as { notes?: unknown })?.notes).filter((n) => str(n.id)), q, (n) => str(n.title) || firstLine(str(n.text))).map((n) => {
     const title = clip(str(n.title) || firstLine(str(n.text)), 80) || "Untitled note";
     const snippet = clip(str(n.snippet) || str(n.text));
     return { id: `note:${appId}:${str(n.id)}`, kind: "note" as const, title, sub: snippet && snippet !== title ? snippet : "Note", appId, ref: str(n.id), hay: clip(str(n.text), 4000) };
@@ -86,9 +93,9 @@ export function hitsFromNotes(out: unknown, _q: string, appId: string): CrossHit
 }
 
 /** `files.search.v1` → `{ results: [{ path, kind, size, snippet?, match, line? }] }` (`matches` is read too). */
-export function hitsFromFiles(out: unknown, _q: string, appId: string): CrossHit[] {
+export function hitsFromFiles(out: unknown, q: string, appId: string): CrossHit[] {
   const o = out as { results?: unknown; matches?: unknown } | null;
-  return arr(o?.results ?? o?.matches).filter((f) => str(f.path) && (f.kind === undefined || f.kind === "file")).slice(0, PER_KIND).map((f) => {
+  return best(arr(o?.results ?? o?.matches).filter((f) => str(f.path) && (f.kind === undefined || f.kind === "file")), q, (f) => nameOf(str(f.path))).map((f) => {
     const path = str(f.path);
     const cut = path.lastIndexOf("/");
     const line = typeof f.line === "number" && Number.isInteger(f.line) && f.line > 0 ? f.line : undefined;
@@ -99,7 +106,7 @@ export function hitsFromFiles(out: unknown, _q: string, appId: string): CrossHit
 
 /** `editor.files.recent.v1` → `{ files: [{ path, active?, line? }] }`: the files open in the Editor, matched on the path. */
 export function hitsFromRecentFiles(out: unknown, q: string, appId: string): CrossHit[] {
-  return arr((out as { files?: unknown })?.files).filter((f) => str(f.path) && matches(q, f.path)).slice(0, PER_KIND).map((f) => {
+  return best(arr((out as { files?: unknown })?.files).filter((f) => str(f.path) && matches(q, f.path)), q, (f) => nameOf(str(f.path))).map((f) => {
     const path = str(f.path);
     const cut = path.lastIndexOf("/");
     const line = f.active === true && typeof f.line === "number" && Number.isInteger(f.line) && f.line > 0 ? f.line : undefined;

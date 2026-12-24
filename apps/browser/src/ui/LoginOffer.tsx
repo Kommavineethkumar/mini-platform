@@ -98,7 +98,7 @@ function LoginOfferReview({ offer, x, y, onClose }: LoginOfferProps) {
       {logins?.length === 0 && !msg && <div class="muted login-offer-note">No saved login for {offer.host}.</div>}
       {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} disabled={filling} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
       {msg && <div class="login-offer-note login-offer-error" role="alert">{msg}</div>}
-      {retryList && <Button size="sm" onClick={() => void readLogins()}>Retry saved logins</Button>}
+      {retryList && <div class="login-offer-retry"><Button size="sm" onClick={() => void readLogins()}>Retry saved logins</Button></div>}
       <div class="login-offer-acts">
         <span class="muted">The page gets the login. The Browser and the model never see it.</span>
         <Button size="sm" kind="ghost" onClick={notNow}>Not now</Button>

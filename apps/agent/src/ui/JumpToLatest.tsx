@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
+import { messageBox } from "./keyFocus";
 import { typingIn } from "./FindInChat";
 
 /** How far above the bottom (in px) the thread must be before the button shows. */
@@ -67,7 +68,11 @@ export function JumpToLatest({ target, watch, count }: { target: () => HTMLEleme
   }, [target]);
   if (!show) return null;
   return (
-    <button type="button" class="ag-jump-latest" onClick={jump} aria-label={fresh ? "Jump to latest message: new messages below" : "Jump to latest message"} title="Jump to latest (End)">
+    <button type="button" class="ag-jump-latest" onClick={(e) => {
+      // The button goes once it is pressed: the keyboard goes on to the message box, as in the side panel.
+      const held = document.activeElement === e.currentTarget;
+      if (jump() && held) messageBox()?.focus({ preventScroll: true });
+    }} aria-label={fresh ? "Jump to latest message: new messages below" : "Jump to latest message"} title="Jump to latest (End)">
       <Icon name="down" size={14} />
       <span>Jump to latest</span>
       {fresh && <span class="ag-new-badge">New</span>}

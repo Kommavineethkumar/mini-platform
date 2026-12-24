@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { ErrorSteps } from "../src/ui/Main";
-import { micSteps } from "../src/core/errors";
+import { explainSend, explainTranscribe, micSteps, said } from "../src/core/errors";
 
 it("lists the steps in order, and nothing without them", async () => {
   const root = document.createElement("div"); document.body.append(root);
@@ -17,4 +17,12 @@ it("lists the steps in order, and nothing without them", async () => {
   await act(() => render(<ErrorSteps steps={[]} />, root));
   expect(root.querySelector("ol")).toBeNull();
   await act(() => render(null, root)); root.remove();
+});
+
+it("says a call that never reached Mini, and a provider with no key, without an address or an id", () => {
+  const lost = Object.assign(new Error("Could not reach the host at http://127.0.0.1:7414/api/v1"), { code: "network_error" });
+  expect(said(lost)).toBe("Mini did not answer. Try again in a moment.");
+  expect(explainSend(lost).message).toBe("Could not hand that to the Agent: Mini did not answer. Try again in a moment.");
+  expect(said(new Error("The rate is out of range."))).toBe("The rate is out of range.");
+  expect(explainTranscribe({ code: "invalid_input", message: "provider `stub` has no API key; add one in Settings → Models" }).message).toBe("The speech provider has no API key yet. Add one in Settings › Models.");
 });

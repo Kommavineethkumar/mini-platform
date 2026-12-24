@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, KV, Pill, Segmented, Select, TextArea, ago, textPx } from "@mini/kit";
 import { api, type VaultItemMeta } from "../../api/client";
 import { vaultLocked, vaultTick } from "../../state";
-import { useAction, useLoad, useWatch } from "../common/hooks";
+import { useAction, useLoad, useRowMotion, useSettlePicked, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
@@ -69,6 +69,10 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
     (list.current?.querySelector<HTMLElement>('button.row[tabindex="0"]') ?? findBox.current?.querySelector("input"))?.focus();
   }, [items.data]);
   const changed = () => { void items.reload(); props.onChanged(); };
+  // An item added or deleted moves its row; another kind settles the list as a whole; the detail settles when a press changed it.
+  useRowMotion(list, items.data ? shown.map((i) => i.id) : undefined, { view: `${kind}|${q}` });
+  const detail = useRef<HTMLDivElement>(null);
+  useSettlePicked(detail, current?.id);
 
   return (
     <SettingGroup id="vault-items" title="Your items" sub="Hidden until you ask to see them.">
@@ -88,8 +92,8 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
             sub={!q ? "Add one and Mini keeps it encrypted on this computer." : other ? `${other.count} ${other.count === 1 ? "match" : "matches"} in ${other.plural.toLowerCase()}.` : "Try another search."}
             action={!q ? <Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button> : other ? <Button onClick={() => { setKind(other.kind); setSel(undefined); }}>Show {other.plural.toLowerCase()}</Button> : <Button kind="ghost" onClick={() => setQ("")}>Clear search</Button>} />
           // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys between the items' own buttons
-          : <div ref={list} style={{ display: "contents" }} onKeyDown={(e) => stepRows(e)}>{shown.map((i) => (
-            <button type="button" class="row" tabIndex={i.id === stopId ? 0 : -1} onClick={() => setSel(i.id)} aria-current={current?.id === i.id ? "true" : undefined}
+          : <div ref={list} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }} onKeyDown={(e) => stepRows(e)}>{shown.map((i) => (
+            <button type="button" class="row" key={i.id} data-flip-key={i.id} tabIndex={i.id === stopId ? 0 : -1} onClick={() => setSel(i.id)} aria-current={current?.id === i.id ? "true" : undefined}
               style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", border: 0, textAlign: "left", background: current?.id === i.id ? "var(--sel)" : "transparent", borderRadius: "var(--r-lg)", gap: "var(--sp-25)" }}>
               <Avatar name={i.title} size={30} />
               <span style={{ flex: 1, minWidth: 0 }}>
@@ -99,7 +103,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
             </button>
           ))}</div>}
       </div>
-      <div style={{ flex: "3 1 320px", minWidth: 0 }}>
+      <div ref={detail} style={{ flex: "3 1 320px", minWidth: 0 }}>
         {current ? <Detail key={current.id} item={current} onEdit={() => setForm({ id: current.id, init: { kind: current.kind === "portal_token" ? "api_key" : current.kind, title: current.title, site: current.site ?? "", username: current.username ?? "", provider: current.provider ?? "", secret: "" } })} onDelete={() => { delAct.setError(undefined); setDel(current); }} />
           : <div style={{ padding: 28 }}><Empty icon="key" title="Nothing selected" sub="Pick an item to see its details." /></div>}
       </div>

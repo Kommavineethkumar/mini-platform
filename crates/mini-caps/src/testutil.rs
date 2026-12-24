@@ -11,6 +11,8 @@ pub type CapRecord = (Actor, String, Context, String, String, Value);
 pub struct FakeEnv {
     pub profile: PathBuf,
     pub workspace: Mutex<Option<PathBuf>>,
+    /// What the host answers for a personal workspace whose record names no folder.
+    pub personal_unbound: Mutex<bool>,
     pub events: Mutex<Vec<Event>>,
     pub kv: Mutex<HashMap<String, BTreeMap<String, Value>>>,
     pub secrets: Mutex<HashMap<(String, String), String>>,
@@ -23,6 +25,7 @@ impl FakeEnv {
         Arc::new(FakeEnv {
             profile,
             workspace: Mutex::new(workspace),
+            personal_unbound: Mutex::new(false),
             events: Mutex::default(),
             kv: Mutex::default(),
             secrets: Mutex::default(),
@@ -37,6 +40,7 @@ impl FakeEnv {
         Arc::new(FakeEnv {
             profile: tmp.path().to_path_buf(),
             workspace: Mutex::new(None),
+            personal_unbound: Mutex::new(false),
             events: Mutex::default(),
             kv: Mutex::default(),
             secrets: Mutex::default(),
@@ -82,6 +86,9 @@ impl HostEnv for FakeEnv {
     }
     fn workspace_folder(&self, _context: &Context) -> Option<PathBuf> {
         self.workspace.lock().unwrap().clone()
+    }
+    fn personal_workspace_unbound(&self, _context: &Context) -> bool {
+        *self.personal_unbound.lock().unwrap()
     }
     fn emit(&self, event: Event) {
         self.events.lock().unwrap().push(event);

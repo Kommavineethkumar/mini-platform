@@ -270,7 +270,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                     <button key={it.task.id} type="button" data-task={it.task.id} data-flip-key={it.task.id}
                       class={`tl-pill${it.done ? " done" : ""}${it.overdue ? " overdue" : ""}${selected === it.task.id ? " sel" : ""}${blockedByServer(it.task) ? " blocked" : ""}${onReschedule ? " can-move" : ""}${dragged?.moved ? " dragging" : ""}`}
                       style={{ left: `calc(${it.offset + (dragged?.days ?? 0)} * var(--day))`, top: `calc(${it.lane} * var(--lane))` }}
-                      title={dragged?.days && it.task.due ? `${shortDay(it.task.due)} → ${shortDay(addDays(it.task.due, dragged.days))}` : `${it.task.title}${due ? `. ${due.label}` : ""}${also ? `. ${also}` : ""}`}
+                      title={dragged?.moved ? undefined : `${it.task.title}${due ? `. ${due.label}` : ""}${also ? `. ${also}` : ""}`}
                       aria-label={said} aria-keyshortcuts={onReschedule ? "Alt+ArrowLeft Alt+ArrowRight" : undefined} onKeyDown={(e) => onKey(e, it.task)}
                       onPointerDown={(e) => down(e, it.task)} onPointerMove={(e) => move(e, it.task)} onPointerUp={(e) => finish(e, it.task, true)} onPointerCancel={(e) => finish(e, it.task, false)}
                       onLostPointerCapture={(e) => finish(e, it.task, false)}

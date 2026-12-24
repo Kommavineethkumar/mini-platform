@@ -21,6 +21,7 @@ import type { Controller, GoalModelReview, InspectorTab, UiState } from "./contr
 import { BotFace } from "./BotFace";
 import { botHealth, botStanding } from "./bot";
 import { ChangesPane } from "./ChangesPane";
+import { messageBox } from "./keyFocus";
 import { DiffView } from "./DiffView";
 import { TimelinePane } from "./TimelinePane";
 import { PlanCard } from "./PlanReviewCards";
@@ -876,6 +877,25 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   // Another section picked: its content settles into the body (the body stays, so its scroll and the tabs do not move).
   const body = useRef<HTMLDivElement>(null);
   useSettle(body, s.inspectorTab, SETTLE_SM);
+  // Over the thread (`sheet`) it takes the keyboard when the keyboard opened it. Closed from inside, the keyboard goes back
+  // to where it was, or to the header's Details button.
+  const panel = useRef<HTMLElement>(null);
+  const cameFrom = useRef<HTMLElement | null>(null);
+  const shown = !!s.inspectorOpen;
+  useEffect(() => {
+    const el = panel.current;
+    const from = document.activeElement;
+    if (!shown || !el) return;
+    if (from instanceof HTMLElement && from !== document.body && !el.contains(from)) {
+      cameFrom.current = from;
+      if (sheet && document.hasFocus()) el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    }
+    return () => {
+      if (!el.contains(document.activeElement)) return;
+      const back = cameFrom.current;
+      (back?.isConnected ? back : document.querySelector<HTMLElement>('.ag-topbar [aria-label="Details"]') ?? messageBox())?.focus({ preventScroll: true });
+    };
+  }, [shown, sheet]);
   if (!s.inspectorOpen) return null;
   const conv = s.conv;
   const runId = inspectorRunId(s);
@@ -923,7 +943,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   return (
     <NumbersMasked.Provider value={true}>
       {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={close} />}
-      <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } }}>
+      <aside ref={panel} class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } }}>
         <div class="ag-insp-head" data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
           <InspectorTabs tabs={shownTabs} tab={tab} onChange={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
           <InspectorMore items={moreSections} attention={open > 0 && tab !== "issues" ? issuesTabLabel(open) : undefined} onPick={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
