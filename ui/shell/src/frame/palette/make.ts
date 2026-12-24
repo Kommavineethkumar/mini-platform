@@ -1,6 +1,7 @@
 // "New…": typing "new" lists what can be made here, in one place and in plain words, and "new note Groceries" makes it at once.
 // Each row is what an installed app or Mini itself already offers. Pure: what was typed and what is here, in; rows, out.
 // makeRun.ts makes the thing in the window that has the workspace; Palette.tsx shows the forms.
+import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import type { QuickAdd } from "../../state/quickAdd";
 import { titleMatch, type PaletteItem } from "../../state/rank";
@@ -62,7 +63,7 @@ interface Maker {
   twins: readonly string[];
 }
 
-const clip = (s: string, max = 48): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+const clip = (s: string, max = 48): string => (s.length > max ? `${headOf(s, max - 1).trimEnd()}…` : s);
 const make = (id: string, title: string, sub: string, icon: string, data: MakeRow): PaletteItem => ({ id: `${PREFIX}${id}`, kind: "view", title, sub, icon, data: { make: data } });
 const inApp = (name: string): string => `In ${name}`;
 const has = (here: MakeHere, id: string): boolean => here.actions.some((a) => a.id === id);

@@ -9,7 +9,7 @@ import { type DishRow, findDishes } from "./dish";
 import { useScrolledOn } from "./motion";
 import { Dots, More, type MoreItem, Words } from "./parts";
 import type { Side } from "./PlanDialog";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { counted } from "./sentences";
 import { SideSwitch } from "./SideSwitch";
 import type { TeamRow } from "./teamDishes";

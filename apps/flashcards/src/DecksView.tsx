@@ -9,7 +9,7 @@ import { ExampleLine, isExample, TryCard } from "./FirstDeck";
 import { dayWords } from "./KnowBy";
 import { useChanged } from "./motion";
 import { Dots, More, Words } from "./parts";
-import { moveRows, useRowStops } from "./rowStops";
+import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { WaitingLine } from "./SuggestView";
 import type { Waiting } from "./suggest";
 import { laterRound } from "./RoundPlans";

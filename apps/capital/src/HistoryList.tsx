@@ -64,8 +64,8 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport }: { h
         {!query && <span class="ch-hist-key" aria-hidden="true"><span class="kbd">/</span></span>}
       </div>
       {counts.length > 1 && <ChipGroup label="Filter by category">
-        <Chip size="sm" pressed={!active} count={hours.length} onClick={() => setCategory(null)}>All</Chip>
-        {counts.map((c) => <Chip key={c.category} size="sm" pressed={active === c.category} count={c.count} onClick={() => setCategory(active === c.category ? null : c.category)}>{categoryName(c.category)}</Chip>)}
+        <Chip pressed={!active} count={hours.length} onClick={() => setCategory(null)}>All</Chip>
+        {counts.map((c) => <Chip key={c.category} pressed={active === c.category} count={c.count} onClick={() => setCategory(active === c.category ? null : c.category)}>{categoryName(c.category)}</Chip>)}
       </ChipGroup>}
     </div>
     {(query.trim() || active) && <div class="ch-hist-found">
