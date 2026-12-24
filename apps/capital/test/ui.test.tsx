@@ -77,7 +77,7 @@ it("sends one exact Capital-to-Focus start and does not mistake an approval for 
     await act(() => { start.click(); start.click(); });
     expect(mocks.send).toHaveBeenCalledTimes(1);
     expect(mocks.send).toHaveBeenCalledWith({ intent: "focus.start", data: {
-      title: "Draft", minutes: 60, linkedHourId: "hour-fixture", category: "Writing", expectedWorkspace: "local:one",
+      title: "Draft", minutes: 60, linkedHourId: "hour-fixture", category: "Writing", expectedWorkspace: "local:one", back: { view: "main", params: { closeHourId: "hour-fixture" } },
     } });
     expect(start.disabled).toBe(true);
     await act(async () => { finish({ ok: false, status: "pending", handler: "dev.mini.focus" }); });

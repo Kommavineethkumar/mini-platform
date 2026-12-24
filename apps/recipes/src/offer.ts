@@ -3,7 +3,7 @@
 // is checked field by field here and anything else is dropped; nothing is saved and nothing runs until the person presses Save or
 // Run there. Pure.
 import { type Recipe, type RoutineCreateInput, type ScheduleForm, allowed, hasSchedule, resolveInputs, scheduleDays, scheduleFromArgs, validateSchedule } from "./core";
-import { FINISHED, fillFor, knownEvent, startsItself, suggestedFill } from "./events";
+import { fillFor, isAppEvent, knownEvent, startsItself, suggestedFill } from "./events";
 import type { AfterRef } from "./chainWords";
 import { promiseOf } from "./gallery";
 import { scheduleWords, startWords } from "./routineWords";
@@ -43,7 +43,7 @@ function scheduleOf(v: unknown): ScheduleForm | undefined {
 export function readRoutineStart(raw: unknown): RoutineStart | undefined {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
   const o = rec(raw), label = line(o.label, LABEL_MAX), schedule = scheduleOf(o.schedule);
-  const event = typeof o.event === "string" && o.event !== FINISHED && knownEvent(o.event) ? o.event : undefined;
+  const event = typeof o.event === "string" && isAppEvent(o.event) ? o.event : undefined;
   const fill = Object.fromEntries(Object.entries(rec(o.eventInputs)).filter((e): e is [string, string] => typeof e[1] === "string"));
   return { ...(label ? { label } : {}), ...(schedule ? { schedule } : {}), ...(event ? { event, eventInputs: fill } : {}), ...(o.onlyOne === true ? { onlyOne: true } : {}) };
 }
@@ -77,7 +77,7 @@ export interface OfferOutput {
 export function offerRecipe(recipe: Recipe, input: OfferInput): OfferOutput {
   const leftOut: string[] = [];
   const event = typeof input.triggerOnEvent === "string" ? input.triggerOnEvent.trim() : "";
-  if (event && (event === FINISHED || !knownEvent(event))) throw new Error(`There is no event “${line(event, 60)}”. recipes.find.v1 lists the ones a recipe can start on.`);
+  if (event && !isAppEvent(event)) throw new Error(`There is no event “${line(event, 60)}”. recipes.find.v1 lists the ones a recipe can start on.`);
   const itself = startsItself(event, (a) => allowed(recipe.actions, a));
   if (itself) throw new Error(itself);
   const args = input as unknown as Record<string, unknown>;
