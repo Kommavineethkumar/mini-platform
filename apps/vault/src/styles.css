@@ -319,7 +319,9 @@ h1, h2, h3, p { margin: 0; }
   color: var(--ink2);
 }
 .masked-lock { color: var(--faint); display: inline-flex; }
-.fields dd.copyable { justify-content: space-between; }
+/* A row with a button in it stays as tall as the others, and the ring is drawn inside, where the field does not clip it. */
+.fields dd.copyable { justify-content: space-between; margin-block: calc(-1 * var(--sp-1)); }
+.fields dd.copyable button:focus-visible { outline-offset: -2px; }
 .fields dd .field-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .detail-close {
