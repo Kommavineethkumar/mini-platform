@@ -193,7 +193,9 @@ function Passages({ row, list, name, words, readOnly, onRemove, onRemoveReply }:
     if (focusFell()) box.current?.querySelector<HTMLElement>(".tq-lnk")?.focus({ preventScroll: true });
   }, [list, all, replies]);
   // While the list is searched every passage may be the one that was found.
-  const shown = all || words.length || list.length <= PASSAGES_SHOWN + 1 ? list : list.slice(0, PASSAGES_SHOWN);
+  // A passage with a new reply for the person is why the page reads as new, so it is always there.
+  const told = new Set(newReplies(row.id).map((r) => r.passage.id));
+  const shown = all || words.length || list.length <= PASSAGES_SHOWN + 1 ? list : list.filter((p, i) => i < PASSAGES_SHOWN || told.has(p.id));
   return (
     <ul ref={box} class="tq-list" aria-label={`Passages in ${name}`}>
       {shown.map((p) => (

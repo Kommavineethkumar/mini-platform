@@ -72,6 +72,7 @@
 /* What was said back on a passage: on a line of its own under it, set in from the rule that marks the words. */
 .ty-list { list-style-type: ""; margin: 0; padding: var(--sp-05) 0 var(--sp-1) var(--sp-4); flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); outline: none; }
 .ty-list li { display: flex; align-items: center; gap: var(--sp-1); }
+.ty-list li > button:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
 /* What people took from a page: their own words, so no rule at the side as a quote has, and a small heading that says what they are. */
 .tk-box { padding: 0 var(--sp-2) var(--sp-2) calc(16px + var(--sp-25) + var(--sp-2)); display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); font-size: var(--fs-sm); } /* style-ok: lines up with the page's name, past its 16px icon */
 .tk-head { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }

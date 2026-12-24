@@ -594,6 +594,10 @@ describe("a reply to a passage", () => {
     await list();
     expect(root.querySelector(".tp-row .lnk")?.textContent).toMatch(/^New: Mine/);
     expect(says()).toEqual(["Ben: Yes, I rang them"]);
+    // However many passages are on the page, the one that was replied to stands on the list.
+    await act(async () => { for (const n of [1, 2, 3, 4]) write("u_asha", `q:mine:more${n}`, passage(people.asha, { quote: `Words ${n}`, say: undefined, at: n })); await wait(); });
+    expect([...root.querySelectorAll(".tq-words")].map((x) => x.textContent)).toEqual(["Words 1", "Words 2", words]);
+    expect(button("Show 2 more")).toBeTruthy();
     const before = entries.size;
     await open("m3", { url: "https://mine.example/" });
     await press("Hide this note");
