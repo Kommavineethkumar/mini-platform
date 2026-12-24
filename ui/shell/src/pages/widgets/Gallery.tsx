@@ -62,7 +62,7 @@ export function PreviewCard({ w, size, width = 244, look = "glass" }: { w: Galle
   return (
     <div class="wg-pv" data-look={look} style={{ width: `${W * k}px`, height: `${H * k}px` }}>
       <div class="wg-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>
-        <WidgetCard size={size} title={w.previewTitle ?? w.title} icon={<AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={16} />}
+        <WidgetCard size={size} title={w.previewTitle ?? w.title} icon={<AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} packId={w.appId} name={w.appName} size={16} />}
           preset={widgetPreset("glass")} data={w.preview ? sampleNow(w.preview as WgData) : null} body={w.preview ? undefined : <span class="none">No preview.</span>} />
       </div>
     </div>
@@ -106,7 +106,7 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
       onDragStart={(e) => { draggingWidget.current = w; e.dataTransfer?.setData(WIDGET_DRAG_TYPE, w.key); e.dataTransfer?.setData("text/plain", w.title); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
       onDragEnd={() => { draggingWidget.current = null; }}>
       <div class="wg-head">
-        <AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={30} />
+        <AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} packId={w.appId} name={w.appName} size={30} />
         <div style={{ minWidth: 0, flex: 1 }}><Heading class="tt">{w.title}</Heading><div class="st">{w.appName}</div></div>
         {inSidebar && <Pill icon="check">In your sidebar</Pill>}
         {w.availability !== "installed" && <Pill kind={w.availability === "disabled" ? "warn" : "neutral"}>{w.availability === "disabled" ? "Off" : "Not installed"}</Pill>}

@@ -1,12 +1,11 @@
 // Up next: the texts read after the one that is open. In the reader it is one line ("Next: …") that opens into the list; on the start
 // screen the list stands open with a way to begin. Order is changed by the handle of a row: dragged, or with the up and down keys on it.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ago, Button, IconButton, LinkButton, TextArea, useListMotion } from "@mini/kit";
+import { ago, Button, Icon, IconButton, LinkButton, TextArea, useListMotion } from "@mini/kit";
 import { appLabel, readPasted } from "../core/readAloud";
 import { KEPT_DAYS, type NextUp } from "../core/readKept";
 import type { Reader } from "./useReader";
 
-/** Six dots, the usual sign for "take hold here". */
 const minutes = (n: number) => `${n} min`;
 
 export function UpNext({ reader, start = false, adding = false, onAdding }: { reader: Reader; /** The start screen can begin with the first of them. */ start?: boolean; adding?: boolean; onAdding?: (on: boolean) => void }) {
