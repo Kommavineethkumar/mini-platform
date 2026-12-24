@@ -16,6 +16,8 @@ import type { CompleteRequest, Conversation, KvStore, ModelChunk, ModelInfo } fr
 /** The most each call may use. The short question is small on purpose: it is asked for every change. */
 export const LOOK_TOKENS = { askIn: 4_000, askOut: 200, runIn: 60_000, runOut: 4_000, runSteps: 14 } as const;
 const ASK_MS = 45_000;
+/** `Run.triggerSource` of the closer look, by which the views tell it from a turn somebody asked for. */
+export const LOOK_SOURCE = "look";
 
 /** Why a look ended as it did, kept for the bot's own screen. */
 export type LookOutcome =
@@ -61,6 +63,8 @@ export interface LookDeps {
   complete: (req: CompleteRequest, signal?: AbortSignal) => AsyncIterable<ModelChunk>;
   /** The closer look: a run of the bot that only reads the apps it was given, and stops at `usd` (absent: a free model) and `tokens`. */
   run: (o: { prompt: string; payload: Record<string, unknown>; model: BackgroundModel; looks: BotLooks; usd?: number; tokens: number; bring: (input: unknown, runId: string) => Promise<Added> }) => Promise<LookRun>;
+  /** Whether they may be told something now (Do Not Disturb is off). What waits is told by the first look after it. */
+  mayTell: () => Promise<boolean>;
   /** Updates that came due: they come to the person now, together. */
   tell: (due: readonly BotUpdate[]) => Promise<void>;
   newId: (prefix: string) => string;
@@ -122,6 +126,7 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
 
   // what waited for the hours to open, for tomorrow or for "later" comes first; it needs no look
   const tellDue = async () => {
+    if (!(await d.mayTell())) return;
     const due = await takeDueUpdates(d.kv, bot.id, d.now()).catch(() => []);
     if (due.length) await d.tell(due).catch(() => undefined);
   };

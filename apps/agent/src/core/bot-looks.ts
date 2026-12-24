@@ -271,7 +271,7 @@ export function lookPrompt(l: BotLooks, o: { left?: number } = {}): string {
     "You are looking around by yourself. The person did not write to you just now.",
     "The data below says what made you look. Read what you need to be sure of it. You can only read; you cannot send, change, buy or delete anything, and nobody can answer a question now.",
     `When there is something they would act on, call bring_update, once for each matter and at most ${max === 1 ? "once" : "twice"}. Lead with what it means for them, not with what you did.${l.level === "prepare" ? " Get the next step ready for them and put it in `ready`: the message they could send, the list, the comparison, whole and ready to use." : " Do not write drafts for them: they asked only to be told."}`,
-    "When there is nothing they would act on after all, call finish_quiet_check. Do not tell them that you looked.",
+    "End with finish_quiet_check, also when there was nothing they would act on after all. Do not tell them that you looked.",
     ...(l.told?.length ? [`What they told you about this:\n${l.told.map((t) => `- ${t.text}`).join("\n")}`] : []),
   ].join("\n\n");
 }
