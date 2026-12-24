@@ -14,6 +14,9 @@ import {
   EDIT_INSTRUCTION,
   editMessages,
   FILE_LIMIT_KB,
+  ROOMY_WINDOW,
+  sizeText,
+  sourceLimit,
   isSmallMemory,
   MAX_POLISH_FINDINGS,
   maxTokens,
@@ -177,9 +180,21 @@ describe("how large a file may be", () => {
     for (const prompt of [briefSystemPrompt(), systemPrompt()]) expect(prompt.split("90 KB")).toHaveLength(2);
     // Code runs at about 3.3 characters a token (measured on finished apps), so the whole reply budget is just over the number.
     expect(FILE_LIMIT_KB * KB).toBeLessThanOrEqual(maxTokens("") * 3.3);
-    const sizeError = (kb: number) => checkApp(`<!doctype html><html><body><script>${sized(kb * KB)}</script></body></html>`, HEADER).some((p) => p.code === "html.size" && p.severity === "error");
+    const sizeError = (kb: number) => checkApp(`<!doctype html><html><body><script>${sized(kb * KB)}</script></body></html>`, HEADER, [], sourceLimit(undefined)).some((p) => p.code === "html.size" && p.severity === "error");
     expect(sizeError(FILE_LIMIT_KB)).toBe(false);
     expect(sizeError(FILE_LIMIT_KB + 10)).toBe(true);
+  });
+
+  it("depends on what the model takes in at once, and a change to a large app is told what is left", () => {
+    expect([undefined, 65_536, ROOMY_WINDOW - 1, ROOMY_WINDOW, 200_000].map((w) => sourceLimit(w) / KB)).toEqual([96, 96, 96, 160, 160]);
+    expect(sizeText(sized(40 * KB), 96 * KB)).toBe("");
+    expect(sizeText(sized(80 * KB), 160 * KB)).toBe("SIZE: the file is 80 KB and may be up to 160 KB, so 80 KB are left.");
+    expect(sizeText(sized(92 * KB), 96 * KB)).toContain("so 4 KB are left. That is little: also shorten code");
+    const history = { header: { name: "Tally", description: "Count.", icon: "check", permissions: [] }, turns: [{ ask: "A tally" }] };
+    expect(editMessages(history, sized(92 * KB), "Add a chart", undefined, { limit: 160 * KB }).at(-1)?.content).toContain("so 68 KB are left.");
+    const tooLarge = repairMessages([], "", { kind: "problems", problems: [{ code: "html.size", message: "The app is too large (108 KB). Keep it under 96 KB." }] }).at(-1)?.content;
+    expect(tooLarge).toContain("Take nothing away that the person can see or do");
+    expect(tooLarge).not.toContain("Keep everything else unchanged");
   });
 
   it("goes on with a cut-off reply only inside the budget of a turn that carries the file", () => {

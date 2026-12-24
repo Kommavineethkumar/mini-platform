@@ -1,7 +1,7 @@
 /* Command menu, presenting and links (navigation.tsx). Kept apart from styles.css so features can land side by side. */
 
 /* Command menu: a field over a list, inside the kit's dialog. */
-.canvas-app .canvas-cmd-input { box-sizing: border-box; width: 100%; padding: var(--sp-15) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-field-r, var(--r-md)); background: var(--ground); color: var(--ink); font: inherit; }
+.canvas-app .canvas-cmd-input { box-sizing: border-box; width: 100%; padding: var(--sp-15) var(--sp-2); border: 1px solid transparent; box-shadow: var(--c-field-sh, var(--field-ring)); border-radius: var(--c-field-r, var(--r-md)); background: var(--ground); color: var(--ink); font: inherit; }
 .canvas-app .canvas-cmd-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .canvas-cmd-list { margin: var(--sp-15) 0 0; max-height: min(50vh, 360px); overflow-y: auto; }
 .canvas-app .canvas-cmd-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); cursor: default; }
@@ -20,7 +20,7 @@
 .canvas-app .canvas-present { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; outline: none; } /* style-ok: above the stage's layers (3), below the toast (10) */
 .canvas-app .canvas-present-stage { position: absolute; inset: 0; margin: 0; padding: 0; border: 0; background: none; cursor: default; }
 .canvas-app .canvas-present-empty { position: relative; margin: auto; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--pop); color: var(--muted); }
-.canvas-app .canvas-present-bar { position: relative; display: flex; align-items: center; gap: var(--sp-1); max-width: calc(100% - var(--sp-6)); margin-bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); padding: var(--sp-1) var(--sp-15); border: 1px solid var(--hair); border-radius: min(var(--c-pop-r, var(--r-md)), 12px); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); } /* style-ok: popover radius clamp (12px) so a short panel never becomes a stadium */
+.canvas-app .canvas-present-bar { position: relative; display: flex; align-items: center; gap: var(--sp-1); max-width: calc(100% - var(--sp-6)); margin-bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); padding: calc(var(--sp-1) + 1px) calc(var(--sp-15) + 1px); border: 0; border-radius: min(var(--c-pop-r, var(--r-md)), 12px); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); } /* style-ok: popover radius clamp (12px) so a short panel never becomes a stadium */
 /* The quiet slide counter in the top corner: it fades in on a mouse move or key press and out after a rest. Never in the
    way (no pointer), and printed pictures leave it out. */
 .canvas-app .canvas-present-counter { position: absolute; top: var(--sp-3); right: var(--sp-3); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--c-pop-c, var(--pop)); color: var(--muted); font-size: var(--fs-meta); pointer-events: none; opacity: 0; transition: opacity var(--dur-slow) var(--ease); }
@@ -28,7 +28,7 @@
 @media print { .canvas-app .canvas-present-counter { display: none; } }
 .canvas-app .canvas-present-count { min-width: 5ch; text-align: center; color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .canvas-present-title { min-width: 0; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--sp-1); }
-.canvas-app .canvas-present-deck { position: relative; box-sizing: border-box; width: min(280px, calc(100% - 24px)); max-height: 40%; overflow-y: auto; margin: 0 0 var(--sp-1); padding: var(--sp-1); list-style: none; border: 1px solid var(--hair); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+.canvas-app .canvas-present-deck { position: relative; box-sizing: border-box; width: min(280px, calc(100% - 24px)); max-height: 40%; overflow-y: auto; margin: 0 0 var(--sp-1); padding: calc(var(--sp-1) + 1px); list-style: none; border: 0; border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
 .canvas-app .canvas-present-deck li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); }
 .canvas-app .canvas-present-deck li[data-current] { background: var(--c-row-sel-c, var(--sel)); }
 .canvas-app .canvas-present-deck label { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); }
@@ -36,14 +36,13 @@
 .canvas-app .canvas-present-skipped { color: var(--muted); font-size: var(--fs-meta); }
 /* Who is presenting, with Follow: a corner of the board, so it covers no tool and waits on nothing. */
 .canvas-app .canvas-follow { position: absolute; left: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 4; display: flex; flex-direction: column; gap: var(--sp-1); max-width: calc(100% - var(--sp-6)); margin: 0; padding: 0; list-style: none; } /* style-ok: above the stage's layers (3), below the presentation (5) */
-.canvas-app .canvas-follow li { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1) var(--sp-05) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--pop); color: var(--ink); } /* a floating presenter toast (role=status), like the other overlays of the canvas: literal, not a chip */
+.canvas-app .canvas-follow li { display: flex; align-items: center; gap: var(--sp-1); padding: calc(var(--sp-05) + 1px) calc(var(--sp-1) + 1px) calc(var(--sp-05) + 1px) calc(var(--sp-3) + 1px); border: 0; border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); } /* a floating presenter toast (role=status), like the other overlays of the canvas: literal, not a chip */
 .canvas-app .canvas-follow-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Under a look the hairline edge is a few percent dark and this presenter toast has no shadow, so it left no edge on a white board; it takes the overlay shadow the presenting bar and deck already use. */
-@media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) .canvas-app .canvas-follow li { box-shadow: var(--pop-shadow); }
-}
 /* Forced colours drop the washes that say which command the arrows are on and which slide is showing; both take the system's highlight. */
 @media (forced-colors: active) {
   .canvas-app .canvas-cmd-row[aria-selected="true"], .canvas-app .canvas-present-deck li[data-current] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+/* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
+@media (forced-colors: active) { .canvas-app .canvas-present-bar, .canvas-app .canvas-present-deck, .canvas-app .canvas-follow li { border: 1px solid CanvasText; } }

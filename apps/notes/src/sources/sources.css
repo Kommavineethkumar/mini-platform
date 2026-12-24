@@ -1,6 +1,6 @@
 /* A quote's way back to where it came from (sources/): the button by it in the write view, the chip on its source line in the
    preview, and the panel of every source of the note. */
-.source-bar { position: fixed; z-index: 5; /* style-ok: over the note's text, under the kit's menus and dialogs, as the table bar */ display: flex; padding: 1px; /* style-ok: so it fits in one empty line */ border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); animation: mini-fade var(--dur-fast) var(--ease); }
+.source-bar { position: fixed; z-index: 5; /* style-ok: over the note's text, under the kit's menus and dialogs, as the table bar */ display: flex; padding: 1px; /* style-ok: so it fits in one empty line */ border: 1px solid transparent; border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); animation: mini-fade var(--dur-fast) var(--ease); }
 .source-bar .btn { max-width: 320px; padding-inline: var(--sp-2); overflow: hidden; text-overflow: ellipsis; }
 
 .notes .md .md-source, .notes .md .md-quote-open { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; min-height: 0; border: 0; font: inherit; font-size: .86em; /* style-ok: a share of the note text it stands in, as a tag beside it */ line-height: 1.6; color: var(--ink2); background: var(--fill2); border-radius: var(--r-pill); text-decoration: none; vertical-align: baseline; cursor: pointer; }
@@ -21,3 +21,6 @@
 .sources-quote:hover { background: var(--hover); color: var(--ink); }
 .sources-quote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .sources-said { flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
+/* With more contrast asked for, a floating surface keeps a drawn edge round its shadow. */
+:root[data-contrast="more"] .source-bar { border-color: var(--hair3); }
+@media (prefers-contrast: more) { .source-bar { border-color: var(--hair3); } }
