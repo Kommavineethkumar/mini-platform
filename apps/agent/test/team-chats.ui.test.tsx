@@ -710,6 +710,38 @@ describe("shared chats", () => {
     expect(says()).toBe("");
   });
 
+  it("catches Ben up on everything new at once, in a new chat of his own that he sends himself", async () => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    const more = async (id: string, title: string, words: string) => {
+      await amy.c.store.saveConversation(chatOf([said(`u-${id}`, words)], { id, title }));
+      await amy.c.load();
+      await act(async () => { await amy.c.open(id); });
+      await amyShares(amy);
+    };
+    // Amy's own are never news to her.
+    await pickMore("Shared chats");
+    await until(() => names().length === 1);
+    expect(document.querySelector(".tc-catch")).toBeNull();
+    await more("c2", "Venue", "The hall is booked for Tuesday");
+    await amy.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"), chatOf([said("u9", "My own chat")], { id: "b1", title: "Mine" }));
+    await pickMore("Shared chats");
+    await until(() => button("Catch up on 2 new chats"));
+    const before = JSON.stringify(team.everything());
+    await press("Catch up on 2 new chats");
+    await until(() => !document.querySelector(".tc-page") && document.querySelector("#ag-input"));
+    expect(ben.c.state.conv).toBeUndefined();
+    expect(ben.c.state.attachments).toMatchObject([{ kind: "chat", label: "Venue", untrusted: true }, { kind: "chat", label: "Launch plan", untrusted: true }]);
+    expect(ben.c.state.attachments[0]?.text).toContain("The hall is booked for Tuesday");
+    expect(document.querySelector("#ag-input")?.textContent || document.querySelector<HTMLTextAreaElement>("#ag-input")?.value).toMatch(/^Catch me up on these chats my team shared/);
+    expect(JSON.stringify(team.everything())).toBe(before);
+    expect((await ben.c.store.getConversation("b1"))?.items).toHaveLength(1);
+    // They have been read, so there is nothing to catch up on.
+    await pickMore("Shared chats");
+    await until(() => names().length === 2);
+    expect(document.querySelector(".tc-catch")).toBeNull();
+  });
+
   it("offers Amy an update with only the new messages marked, and Ben sees the new words", async () => {
     const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
     const longer = chatOf([...PLAN.items, said("u3", "And the price?")], { updatedAt: AT + 5 });

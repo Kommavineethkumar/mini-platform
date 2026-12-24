@@ -213,6 +213,10 @@ body {
 .duration:hover:not(:disabled) { color: var(--ink); }
 /* "More durations" sits in the row as one more segment. */
 .durations .mini-ib { height: max(26px, var(--hit-sm)); width: max(26px, var(--hit-sm)); }
+.duration-w { font-family: var(--sans); }
+/* "Other", while its length is typed: a field in the chip's place, as wide as the word. */
+.duration-in { width: 7ch; min-height: max(26px, var(--hit-sm)); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: center; outline: none; appearance: textfield; }
+.duration-in::-webkit-inner-spin-button, .duration-in::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .duration[aria-pressed="true"] {
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);

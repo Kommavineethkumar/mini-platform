@@ -16,6 +16,7 @@ import { buildBriefing, type AppSource, type BriefingInput, type SectionState } 
 import { audience, redact, showsAll } from "./Redacted";
 import { Capture, Composer, Lately } from "./Capture";
 import { Countdown } from "./Countdown";
+import { NextLine } from "./NextLine";
 import { PinTile } from "./PinTiles";
 import { Resume } from "./Resume";
 import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
@@ -100,10 +101,13 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const fresh = !!flags && !flags.dismissed && !agentTried({ flags, runs: store.pulse.value?.runs ?? null, activity: store.pulse.value?.activity ?? null });
   return (
     <div class="greet">
-      <div class="g-top">
-        <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
-        <span class="g-date num">{c.date} · {c.time}</span>
-        {!preview && inst.input?.back !== false && <Resume />}
+      <div class="g-head">
+        <div class="g-top">
+          <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
+          <span class="g-date num">{c.date}<span class="g-time"> · {c.time}</span></span>
+          {!preview && inst.input?.back !== false && <Resume />}
+        </div>
+        {!preview && <NextLine id={inst.id} />}
       </div>
       <Composer inst={inst} preview={preview} first="ask" label="Ask the Agent, or write something down" placeholder="Ask the Agent, or write something down…"
         idle={(ask, busy) => (
