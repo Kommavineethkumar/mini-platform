@@ -3,15 +3,9 @@
 import { computed, signal } from "@preact/signals";
 import type { CollabScope } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
-<<<<<<< HEAD
-import { cleanAnswer, myPicks, readyQuestion, withMine } from "@mini/types/itemQuestion";
-import { POLLS_MAX, lateWith, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Counted, type Poll, type Polls } from "@mini/types/teamPolls";
-import { askedNews, askedNow, askedRoom, nameIn, pressedOn, withName, writeAsked, type AskedRoom } from "./askedRoom";
-=======
 import { cleanAnswer, myPicks, readyQuestion, winnerOf, withMine } from "@mini/types/itemQuestion";
 import { POLLS_MAX, canReopen, lateWith, madeKey, madeValue, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Counted, type Poll, type Polls } from "@mini/types/teamPolls";
-import { askedNews, askedRoom, closesWithPlace, entriesNow, justAsked, nameIn, withName, writeAsked, type AskedRoom } from "./askedRoom";
->>>>>>> origin/main
+import { askedNews, askedRoom, closesWithPlace, entriesNow, justAsked, nameIn, pressedOn, withName, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
@@ -91,11 +85,7 @@ const MOVED = "This poll was changed in another window. Look at it again, then t
 const GONE = "This poll is not here any more.";
 const OVER = "This poll is closed, so it takes no more answers.";
 async function fresh(scope: CollabScope): Promise<ReadonlyMap<string, CoreEntry>> {
-<<<<<<< HEAD
-  const entries = await askedNow(scope);
-=======
   const entries = await entriesNow(scope);
->>>>>>> origin/main
   if (!entries) throw new NotKept(AWAY);
   return entries;
 }
@@ -142,7 +132,7 @@ export function answerPoll(scope: CollabScope, poll: Poll, to: readonly number[]
         was = want;
         if (wanted.get(poll.key) !== want) continue;
         // Whether it got in before a closing shows only afterwards.
-        const now = await askedNow(scope).catch(() => null), then = now && mineIn(now.values());
+        const now = await entriesNow(scope), then = now && mineIn(now.values());
         if (wanted.get(poll.key) !== want) continue;
         return then?.c && !then.c.tally.open && String(then.picks) !== String(to) ? OVER : null;
       }

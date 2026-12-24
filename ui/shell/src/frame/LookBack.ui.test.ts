@@ -156,16 +156,15 @@ describe("writing", () => {
     await enter(); await open({ at: "a", write: true });
     await type("textarea", "On time");
     await heard(looks("a", "u_asha", { closed: Date.now() }));
-    expect([title(), dialog()?.querySelector("textarea")?.value, dialog()?.textContent?.includes("Copy what you want to keep.")]).toEqual(["What went well?", "On time", true]);
+    expect([title(), dialog()?.querySelector("textarea")?.value, dialog()?.textContent?.includes("only you have it")]).toEqual(["What went well?", "On time", true]);
     await heard(looks("a"));
-    expect(dialog()?.textContent).not.toContain("Copy what you want to keep.");
+    expect(dialog()?.textContent).not.toContain("only you have it");
     const key = lookKey("a", "u_asha"); delete portal.room[key];
     await heard({ op: "del", id: key, seq: ++portal.seq });
     expect([title(), dialog()?.querySelector("textarea")?.value]).toEqual(["What went well?", "On time"]);
-    await click(button("Next")); await click(button("Next")); await click(button("Share with everyone"));
-    expect(dialog()?.querySelector("[role=alert], .mini-error")?.textContent ?? dialog()?.textContent).toContain("This look back is not here any more.");
+    expect([dialog()?.textContent?.includes("only you have it"), !!button("Copy")]).toEqual([true, true]);
     // Put back, the same words go in.
-    await heard(looks("a")); await click(button("Share with everyone"));
+    await heard(looks("a")); await click(button("Next")); await click(button("Next")); await click(button("Share with everyone"));
     expect([title(), notes("well")]).toEqual(["Launch a", ["On time"]]);
     // With nothing typed there is nothing to keep up.
     await click(button("Write more")); await heard(looks("a", "u_asha", { closed: Date.now() }));

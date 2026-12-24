@@ -61,7 +61,7 @@ describe("when it ends", () => {
 describe("tasks made of it", () => {
   const made = (poll: string, by: string, id: string, title: string, at = T) => entry(madeKey(poll, by, id), by, madeValue({ task: `t-${id}`, title }), at);
   it("stand with their poll, the first one first, and count only in the name of whoever wrote them", () => {
-    const all = [asked("a"), asked("b", "u_leo"), made("a", "u_leo", "2", "Second", T + 2), made("a", "u_ana", "1", "First", T + 1), { ...made("a", "u_ana", "3", "Forged"), by: "u_leo" }, made("gone", "u_ana", "4", "Left"), made("a", "u_ana", "5", " ")];
+    const all = [asked("a"), asked("b", "u_leo"), made("a", "u_leo", "2", "Second", T + 2), made("a", "u_ana", "1", "First", T + 1), { ...made("a", "u_ana", "3", "Forged"), by: "u_leo" }, made("gone", "u_ana", "4", "Left", T + HOUR - OPEN_MS), made("a", "u_ana", "5", " ")];
     const { open } = pollsOf(all, T + HOUR);
     expect(Object.fromEntries(open.map((c) => [c.poll.id, c.made?.map((m) => [m.task, m.title])]))).toEqual({ a: [["t-1", "First"], ["t-2", "Second"]], b: undefined });
     expect(tidyPolls(all, T + HOUR).map((o) => o.id)).toEqual(["made:gone:u_ana:4"]);

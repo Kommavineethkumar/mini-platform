@@ -7,11 +7,7 @@ import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
 import { ABOUT_MAX, LOOKS_MAX, NOTES_MAX, NOTE_MAX, PARTS, lastTime, lineTooLong, linesOf, lookKey, lookValue, looksOf, nextKey, nextValue, noteKey, noteValue, parseLook, tidyLooks, tooKey, tooRefs, tooValue, type LookBack, type Looked, type Next, type Note, type Part } from "@mini/types/lookBacks";
 import { goalLine, workOf, type Task } from "@mini/types/teamGoals";
 import { api } from "../api/client";
-<<<<<<< HEAD
-import { askedNews, askedNow, askedRoom, nameIn, pressedOn, withName, writeAsked, type AskedRoom } from "./askedRoom";
-=======
-import { askedNews, askedRoom, closesWithPlace, entriesNow, justAsked, nameIn, withName, writeAsked, type AskedRoom } from "./askedRoom";
->>>>>>> origin/main
+import { askedNews, askedRoom, closesWithPlace, entriesNow, justAsked, nameIn, pressedOn, withName, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
@@ -94,11 +90,7 @@ const OVER = "This look back is closed, so nothing can be added.";
 export const LONG = `One line can have ${NOTE_MAX} characters at most. Split the long one.`;
 const FULL = `${LOOKS_MAX} look backs are the most at one time. One has to close first.`;
 async function fresh(scope: CollabScope): Promise<ReadonlyMap<string, CoreEntry>> {
-<<<<<<< HEAD
-  const entries = await askedNow(scope);
-=======
   const entries = await entriesNow(scope);
->>>>>>> origin/main
   if (!entries) throw new NotKept(AWAY);
   return entries;
 }
@@ -128,20 +120,15 @@ export async function startLook(scope: CollabScope, about: string, name: string,
   return id;
 }
 
-<<<<<<< HEAD
 /** Share what was written, all of it at once. It throws when nobody can read it there, so that the words stay with who wrote them. */
 export async function shareNotes(scope: CollabScope, id: string, d: Draft, name: string): Promise<void> {
   await sendNotes(scope, id, d, name);
   // Taken out in that very moment. When it is put back, sharing the same words once more makes none twice.
-  const now = await askedNow(scope).catch(() => null);
+  const now = await entriesNow(scope);
   if (now && !oneOf(now, id)) throw new NotKept(GONE);
 }
 const sendNotes = (scope: CollabScope, id: string, d: Draft, name: string): Promise<void> => keep(scope, async () => {
-=======
-/** Share what was written, all of it at once. */
-export const shareNotes = (scope: CollabScope, id: string, d: Draft, name: string): Promise<void> => keep(scope, async () => {
   if (PARTS.some((p) => lineTooLong(d.text[p]))) throw new NotKept(LONG);
->>>>>>> origin/main
   const { l } = await openOne(scope, id), me = scope.self?.id ?? "", t = Date.now(), lines = PARTS.flatMap((part) => linesOf(d.text[part]).map((text, i) => ({ part, text, key: noteKey(id, me, `${d.id}${part}${String(i).padStart(2, "0")}`) })));
   // The same words sent again, after an answer that was lost, are the same notes.
   const more = lines.filter((x) => !l.notes.some((n) => n.key === x.key)).length, have = l.notes.filter((n) => n.by === me).length;
