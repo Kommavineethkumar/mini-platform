@@ -233,6 +233,7 @@ export type LabId =
   | "fanout"
   | "fanoutcreative"
   | "togetherbuilder"
+  | "appsends"
   | "molt"
   | "trailcanvas"
   | "trailcreative"
@@ -298,6 +299,7 @@ export type LabId =
   | "relatednotes"
   | "followup"
   | "notetables"
+  | "tableask"
   | "notepictures"
   | "comparefiles"
   | "foldernote"
@@ -352,7 +354,7 @@ export type LabId =
   | "cleanpapers"
   | "widgetglance"
   | "repeatweek"
-  | "weekwent"
+  | "appdates" | "weekwent"
   | "picknotes"
   | "tidytags"
   | "noteparts"
@@ -368,6 +370,8 @@ export type LabId =
   | "repeatrun"
   | "printnote"
   | "teamnote"
+  | "notecomments"
+  | "notereads"
   | "foldercheckpoint";
 
 export type LabSwitch =
@@ -1883,6 +1887,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRepeatWeek" },
   },
   {
+    id: "appdates",
+    name: "Dates from your apps",
+    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick. Press one to open it in its app. Only you see them.",
+    where: "Schedule, More menu: Dates from your apps…",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsAppDates" },
+  },
+  {
     id: "weekwent",
     name: "Where the week went",
     sentence: "Where the week went says how many hours of the week shown were in events you host or are on, how that compares with the week before, the longest open stretch, and what took the most time.",
@@ -1960,6 +1971,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsNoteTables" },
   },
   {
+    id: "tableask",
+    name: "Ask a table in a note",
+    sentence: "In Preview, press a table's heading to sort it, read what its number columns add up to, and ask it something in plain words. The answer opens under the table, and one press keeps it in the note. Looking never changes the note, and no model is called.",
+    where: "Open note: Preview, under a table",
+    switch: { kind: "app", app: NOTES_APP, key: "labsTableAsk" },
+  },
+  {
     id: "asknotes",
     name: "Ask your notes",
     sentence: "Ask a question in the search box and get an answer made only from your notes, each sentence beside the line it came from. When they don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask.",
@@ -2021,6 +2039,20 @@ export const LABS: readonly Lab[] = [
     sentence: "Adds Today to a team's notes: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type, and arrows walk between the days.",
     where: "Notes in a team workspace or project, top of the list: \"Today\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsTeamToday" },
+  },
+  {
+    id: "notecomments",
+    name: "Comments on the text",
+    sentence: "Choose words in a team's shared note and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they reply, name each other with @, and resolve. A teammate you name is told in their inbox. A comment stays with its words as the text changes, and is kept when they are removed.",
+    where: "Open note of a team: choose words and press \"Comment\", or More, \"Comments on the text\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsNoteComments" },
+  },
+  {
+    id: "notereads",
+    name: "Ask people to read this",
+    sentence: "Ask teammates to read a team's shared note, by a day if you like. They get one message in their inbox, a small mark in the Notes list and one quiet line over the note, where they press \"I've read it\". Everyone on the note sees who has read it. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded.",
+    where: "Open note of a team: More, \"Ask people to read this…\"; then \"3 of 5 have read it\" under the note",
+    switch: { kind: "app", app: NOTES_APP, key: "labsNoteReads" },
   },
   {
     id: "filepreviews",
@@ -2398,12 +2430,12 @@ export const LABS: readonly Lab[] = [
   // Portal hub: Apps that grow (portal.html "Apps that grow"; CRITIQUE row 2/2/4). Library › Installed shows each app as a tile
   // whose size follows how often it is opened and how long it has your focus on this device, fading after two unused weeks and
   // wilting after six, each with a sentence saying why (state/grow.ts, growStore.ts, pages/library/Garden.tsx). A wilted app offers
-  // "Remove it?", which only opens its own Uninstall and confirmation. Nothing is removed, disabled or hidden on its own, and usage
+  // "Uninstall it?", which only opens its own Uninstall and confirmation. Nothing is removed, disabled or hidden on its own, and usage
   // stays on this device (the hub's org-wide admin view is not built).
   {
     id: "grow",
     name: "Apps sized by use",
-    sentence: "Tiles grow with how often and how long you use an app, and fade when you stop. After six weeks one may ask \"Remove it?\", but only you can remove it. What Mini notes about your use stays on this device and is never sent.",
+    sentence: "Tiles grow with how often and how long you use an app, and fade when you stop. After six weeks one may ask \"Uninstall it?\", but only you can uninstall it. What Mini notes about your use stays on this device and is never sent.",
     where: "Library › Installed (Garden), and the sidebar's app buttons",
     switch: { kind: "core", key: "labs.grow" },
     place: "library",
@@ -3154,6 +3186,16 @@ export const LABS: readonly Lab[] = [
     where: "Builder: beside Send in the chat",
     switch: { kind: "app", app: BUILDER_APP, key: "labsAskAbout" },
     comesWith: "nocode",
+  },
+  // Apps that add to your other apps (docs/design/builder-app-sends.md): Builder's model is told about `mini.send`, with which an app
+  // hands a task, a note or an event to another app through this shell's own chooser. Off: a new app cannot have it, and one that
+  // has it already keeps it (apps/builder/src/core/app/sends.ts).
+  {
+    id: "appsends",
+    name: "Apps that add to your other apps",
+    sentence: "In Builder, ask for an app whose buttons add a task to Board or save a note in Notes. Each time you press one, Mini shows what is sent and which app takes it, and nothing is added until you confirm. An event opens in Schedule, filled in, for you to save. An app that has such a button keeps it when you turn this off.",
+    where: "Builder: ask for it, like \"a button that adds this to my tasks\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsSends" },
   },
   // Every size at once (docs/design/builder-sizes.md): Builder's Device size switch gains All, which shows the app at phone,
   // tablet and wide side by side, says under each whether it fits, and offers a fix. Off: no All (apps/builder/src/core/sizes.ts).

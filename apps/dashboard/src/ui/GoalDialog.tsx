@@ -4,11 +4,16 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field } from "@mini/kit";
 import { parseAmount, typedAs } from "../core/amounts";
 import { DAYS_MAX, dayProblem, dayShown, daysLeft, leftWords, mayBe } from "../core/dates";
-import { TITLE_MAX, UNIT_MAX, ofWords, whoDid, type GoalFields } from "../core/goals";
+import { TITLE_MAX, UNIT_MAX, ofWords, whoDid, type Goal, type GoalFields } from "../core/goals";
 import { plain } from "../core/teamToday";
 import { teamGoals, type GoalDraft } from "../goalsState";
 import { modal, useStore } from "./ctx";
 import { useSameTeam } from "./teamSheet";
+
+const formOf = (g: Goal): GoalDraft => ({ title: g.title, target: g.target === null ? "" : typedAs(g.target), unit: g.unit, at: "", day: g.day ?? "" });
+/** What was typed, on the goal as it is now: a field the person left alone takes what somebody else made of it. */
+const onto = (typed: GoalDraft, was: GoalDraft, now: GoalDraft): GoalDraft =>
+  Object.fromEntries((Object.keys(typed) as (keyof GoalDraft)[]).map((k) => [k, typed[k] === was[k] ? now[k] : typed[k]])) as unknown as GoalDraft;
 
 type Bad = "title" | "target" | "unit" | "at" | "day";
 
@@ -19,8 +24,7 @@ export function GoalDialog({ id }: { /** The goal to change (its key). */ id?: s
   const now = store.minute.value;
   // The goal as it was when this opened: what is saved is decided against it.
   const [was, setWas] = useState(() => (id ? team.find(id) : undefined));
-  const [form, setForm] = useState<GoalDraft>(() => (was ? { title: was.title, target: was.target === null ? "" : typedAs(was.target), unit: was.unit, at: "", day: was.day ?? "" }
-    : (id ? null : team.draft.peek()) ?? { title: "", target: "", unit: "", at: "", day: "" }));
+  const [form, setForm] = useState<GoalDraft>(() => (was ? formOf(was) : (id ? null : team.draft.peek()) ?? { title: "", target: "", unit: "", at: "", day: "" }));
   const [problem, setProblem] = useState<{ what: Bad | null; why: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null), saved = useRef(false), opened = useRef(!id || !!was);
@@ -60,7 +64,7 @@ export function GoalDialog({ id }: { /** The goal to change (its key). */ id?: s
     setBusy(true); setProblem(null);
     const why = await (was ? team.edit(was, v) : team.put(v));
     setBusy(false);
-    if (why) { setProblem({ what: null, why }); if (was) setWas(team.find(was.key) ?? was); return; }
+    if (why) { setProblem({ what: null, why }); if (was) { const cur = team.find(was.key) ?? was; setWas(cur); setForm(onto(form, formOf(was), formOf(cur))); } return; }
     saved.current = true;
     close(false);
   };
