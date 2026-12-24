@@ -66,6 +66,27 @@ describe("platform.team.items", () => {
     expect([one.items.length, one.total]).toEqual([1, 4]);
     expect(p.sent, "looking changes nothing").toEqual([]);
   });
+  it("lists what one teammate has to do with, what is with them first", async () => {
+    const asha = { id: "u_asha", name: "Asha" }, ben = { id: "u_ben", name: "Ben" }, vic = { id: "u_vic", name: "Vic" };
+    const p = fakePortal({
+      shelf: [onShelf("kept"), onShelf("vics", { by: vic })],
+      items: [
+        talk("said"), talk("other", { last: vic }), talk("gave", { last: vic, with: { to: vic, by: ben, at: T } }), talk("got", { last: vic, lastAt: T - 5, with: { to: ben, by: asha, at: T, via: "Claude" } }),
+        talk("closed", { last: vic, with: { to: ben, by: vic, at: T - 9 }, resolved: { by: vic, at: T } }),
+      ],
+    });
+    const ask = (input: unknown) => run("platform.team.items.v1", input, p);
+    const r = await ask({ person: "Ben" });
+    expect([r.person, r.total, r.items.map((i: Out) => i.key)]).toEqual(["Ben", 4, ["got", "gave", "kept", "said"]]);
+    expect(r.items[0].discussion.with).toMatchObject({ to: "Ben", from: "You", via: "Claude", me: false });
+    expect((await ask({ person: "ben@acme.test", show: "shelf" })).items.map((i: Out) => i.key)).toEqual(["kept"]);
+    expect(await ask({ person: "me" })).toMatchObject({ person: "You", items: [{ key: "got" }] });
+    expect(await ask({})).not.toHaveProperty("person");
+    for (const show of ["with_me", "on_screen"]) expect(await failed(ask({ person: "Ben", show }))).toMatchObject({ code: "invalid_input", message: expect.stringMatching(/about the person you work for/) });
+    expect((await failed(ask({ person: "Sam" }))).message).toMatch(/Ask again with an email address/);
+    expect(p.sent, "looking changes nothing").toEqual([]);
+  });
+
   it("gives each item a link that opens it in this very place, with the view the team knows and never its name", async () => {
     const key = "Plan (v2) & more/ü.md", p = fakePortal({ items: [talk(key, { view: "main", conversation: "c_1" })], shelf: [onShelf("a")] });
     const at = (r: Out, k: string) => parseItemLink(r.items.find((i: Out) => i.key === k).link);

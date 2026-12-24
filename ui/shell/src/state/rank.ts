@@ -138,13 +138,14 @@ function runsOver(token: string, words: readonly string[]): boolean {
 
 /**
  * A short abbreviation of a title: the first letters of words in a row ("nn", "gtw"), or a few consonants of it in order ("tms"
- * for "Terminal session"). Letters with a vowel among them make a word, so they count only when every one starts a word in a row.
+ * for "Terminal session"). Letters with a vowel among them make a word, so they count only when every one starts a word in a row,
+ * and "a" is no such word: "sam" is a name, not "See a month's spending".
  */
 function initials(q: string, words: readonly string[]): number {
   if (q.length < 2 || q.length > 8 || !words.some((w) => w[0] === q[0])) return 0;
   for (let from = 0; from + q.length <= words.length; from++) {
     let i = 0;
-    while (i < q.length && words[from + i][0] === q[i]) i++;
+    while (i < q.length && words[from + i][0] === q[i] && words[from + i] !== "a") i++;
     if (i === q.length) return from ? INITIALS_LATER : INITIALS;
   }
   if (q.length < 3 || !/^[a-z][^aeiou\W\d_]+$/.test(q)) return 0;
@@ -474,6 +475,7 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
  * so does a command (shell or system) whose title words the query names in any order ("toggle theme"). An app ranks like
  * a page: typing its name opens it ("Vault" opens Vault, not the "Vault status widget" action).
  * Last comes the row an ordinary word stands for ("web" opens the Browser, state/otherWords.ts).
+ * An app's action leads only when its whole title is typed ("open trash" runs Open Trash, not "Open a file in the editor: trash").
  * Otherwise the groups are returned unchanged.
  */
 export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups: G[], query: string): G[] {
@@ -498,6 +500,8 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     const page = i.id.startsWith("page:");
     // an app named in full ("Vault", "Notes") opens the app, not an action that mentions it
     const app = i.kind === "app" && i.id.startsWith("app:");
+    // an app's list ("Search notes") before an action of the same name, which would ask for its words in a form
+    if (i.kind === "launch" || (i.kind === "action" && i.id.startsWith("action:"))) return normalizedOf(i).titleClean === q ? (i.kind === "launch" ? 2.6 : 2.5) : 0;
     if (!page && !app && !command(i)) return 0;
     const n = normalizedOf(i);
     const t = n.titleClean;
@@ -533,6 +537,12 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
   const g = groups[gi];
   const lead = { ...g, items: [hit, ...g.items.filter((i) => i !== hit)] };
   return [lead, ...groups.filter((_, j) => j !== gi)];
+}
+
+/** Whether `query` is the whole title of `item`. */
+export function namedInFull(item: PaletteItem | undefined, query: string): boolean {
+  const q = norm(query).trim().replace(/\s+/g, " ");
+  return !!item && !!q && normalizedOf(item).titleClean === q;
 }
 
 /** Group a ranked list into labelled sections while keeping the global order stable inside each group. */

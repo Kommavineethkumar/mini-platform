@@ -17,7 +17,7 @@ import { activeChordHints, rowWantsKey, shortcutOs } from "../state/shortcuts";
 import { DEFAULT_KEYS, GO_TO_OPEN, formatChord, platformKeys } from "../state/shortcutsModel";
 import { api } from "../api/client";
 import { frameById, framesOf } from "./bridge";
-import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
+import { SCOPE_KINDS, groupByKind, namedInFull, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
 import { humanize, initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, layout, maxPanes, navigate, openCore, openView, paletteOpen, palettePress, paletteRow, paletteSeed,  resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
@@ -127,7 +127,7 @@ import { ExampleDetail, TryHint } from "./palette/SheetBits";
 import { openViews } from "./palette/openNowLive";
 import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { LayersContext, keyIs, type Layers } from "./picker/keys";
-import { kindWord } from "./picker/kind";
+import { kindWord, needsNoHeading } from "./picker/kind";
 import { launcher } from "./picker/launch";
 import { overList, useShownList } from "./picker/shown";
 import { hitMenu } from "./palette/hitMenu";
@@ -140,7 +140,7 @@ import { appSearches, splitThings, useAppThings } from "./picker/appThings";
 import { thingMenu } from "./picker/thingMenu";
 import { ThingDetail, thingMark } from "./picker/ThingParts";
 import { typedOf, typedRows } from "./picker/typedRows";
-import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
+import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, doubled, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import { LongText } from "./palette/LongText";
 import { Peek, scrollPeek, usePeekMemory } from "./palette/Peek";
 import { GlanceDetail } from "./palette/GlanceDetail";
@@ -874,8 +874,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Settings that change right here, each with its present value (palette/settingRows.ts).
   const settingRows = useSettingRows({ query: q, standalone, locked, seq: session.seq });
   const every = useMemo(() => [...uncovered(built, settingRows.items, [...custom.pins, ...Object.keys(custom.aliases), ...palettePins.value, paletteRow.value]), ...settingRows.items], [built, settingRows.items, custom, palettePins.value, paletteRow.value]);
-  const all = useMemo(() => shownRows(every, custom), [every, custom]);
-  const usage = useMemo(() => withScreenUse(usageCounts(usageInfo.value), all), [usageInfo.value, all]);
+  const [all, twice] = useMemo(() => {
+    const rows = shownRows(every, custom);
+    // In the Actions tab every action is listed as itself.
+    const same = scope !== "all" ? new Map<string, string>() : doubled(rows, [...custom.pins, ...Object.keys(custom.aliases), ...palettePins.value, ...(paletteRow.value ? [paletteRow.value] : [])]);
+    return [same.size ? rows.filter((r) => !same.has(r.id)) : rows, same] as const;
+  }, [every, custom, scope, palettePins.value, paletteRow.value]);
+  const usage = useMemo(() => withScreenUse(usageCounts(usageInfo.value), all, twice), [usageInfo.value, all, twice]);
   const leftOut = phone ? leftOutLine(phoneLeftOut()) : "";
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
   const systemItems = useMemo(() => (isDesktop() || standalone ? uncovered(buildSystemItems(!locked), settingRows.items) : []), [standalone, locked, settingRows.items]);
@@ -1109,8 +1114,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if ("again" in ranked && ranked.again?.length) gs = placePickUp(gs, ranked.again);
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = offers.length ? [{ kind: "view", key: PLACES_GROUP_KEY, title: "Look in one place", items: offerRows(offers) }] : [];
-    // Plain words for the pane's verbs lead: what was typed names one of the pane's own verbs and what it acts on.
-    if ("words" in ranked && ranked.words?.length) lead.push({ kind: "action", key: WORDS_GROUP_KEY, title: `In ${paneApp}, with your words`, items: ranked.words });
+    // Plain words for the pane's verbs lead: what was typed names one of the pane's own verbs and what it acts on. When it is
+    // some row's whole title ("open trash" in the Editor is Files' Open Trash), that row leads and these follow it.
+    if ("words" in ranked && ranked.words?.length) {
+      const words: PaletteGroup = { kind: "action", key: WORDS_GROUP_KEY, title: `In ${paneApp}, with your words`, items: ranked.words };
+      if (namedInFull(gs[0]?.items[0], q)) gs = [gs[0]!, words, ...gs.slice(1)];
+      else lead.push(words);
+    }
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
     const suggestedFirst = "suggested" in ranked ? ranked.suggested?.[0] : undefined;
     if (suggestedFirst && "suggested" in ranked && ranked.suggested) lead.push({ kind: suggestedFirst.kind, key: SUGGESTED_GROUP_KEY, title: "Suggested", items: ranked.suggested });
@@ -2596,7 +2606,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   ? <div class="pal-sec pal-sec-app" aria-hidden="true"><AppIcon src={api.iconUrl(g.appId)} size={13} fallback="layers" /><span>{g.title}</span><span class="pal-sec-count">{g.count}</span></div>
                   : g.key === RECALL_SCOPE_GROUP_KEY
                   ? <div class="pal-sec pal-sec-app" aria-hidden="true"><Icon name="history" size={13} /><span>{g.title}</span><span class="pal-sec-count">{g.items.length}</span></div>
-                  : <div class="pal-sec" aria-hidden="true">{g.title}</div>}
+                  : <div class="pal-sec" aria-hidden="true" hidden={needsNoHeading(g, !!q.trim())}>{g.title}</div>}
                 {g.items.map((it) => {
                   const flatIdx = runningIdx++;
                   const selected = it.id === cur?.id;

@@ -230,6 +230,20 @@ describe("the widget", () => {
     await undo(back && { action: back.id, input: back.input as Record<string, unknown> });
     expect(await data()).toEqual(w);
   });
+  it("puts a hello off for a week or a month, and takes that back; a date cannot be put off", async () => {
+    await add("Ravi", { birthday: "1987-12-25" });
+    await add("Ann", { every: "week", lastTalked: "2026-11-01" });
+    const w = await data();
+    expect(w.items?.[0]?.more).toBeUndefined();
+    expect(w.items?.[1]?.more?.map((a) => a.label)).toEqual(["Not now, for a week", "Not now, for a month"]);
+    for (const a of w.items?.[1]?.more ?? []) {
+      const out = await host.run(worker, a.id, a.input) as { undo?: Parameters<typeof undo>[0] };
+      expect((await data()).items).toHaveLength(1);
+      await undo(out.undo);
+      expect(await data()).toEqual(w);
+      expect(a.done).not.toContain("Ann");
+    }
+  });
   it("does not take back a talk with a line written to it, and nothing noted is nothing to do", async () => {
     const p = await add("Ann", { every: "week" });
     expect(await run("keepintouch.talked.v1", { id: p.id, talked: false })).toMatchObject({ already: false, person: { talkedToday: false } });
