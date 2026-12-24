@@ -26,7 +26,7 @@ vi.mock("@mini/sdk", async (orig) => {
   const ctx = { actor: { kind: "user" }, get context() { return host.context; }, settings: {}, log() {}, invoke: async () => { throw new Error("no"); }, cap } as unknown as WorkerCtx;
   return { ...(await orig<typeof import("@mini/sdk")>()), mini: {
     get context() { return host.context; }, get settings() { return host.settings; }, cap,
-    on: (name: string, fn: (arg?: unknown) => void) => { (host.on[name] ??= []).push(fn); return () => { host.on[name] = (host.on[name] ?? []).filter(f => f !== fn); }; },
+    on: (name: string, fn: (arg?: unknown) => void) => { host.on[name] = [...(host.on[name] ?? []), fn]; return () => { host.on[name] = (host.on[name] ?? []).filter(f => f !== fn); }; },
     ui: { setTitle() {} }, intents: { send: async () => ({ ok: true }) }, activeInterval: () => () => {},
     call: async (name: string, input: Record<string, unknown> = {}) => {
       host.asked.push({ name, input });
