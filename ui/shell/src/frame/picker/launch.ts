@@ -56,7 +56,7 @@ export function launcher(d: LaunchDeps) {
   /** The same, with the action's own form first when something it needs is missing. */
   const runOrFill = (a: ActionInfo, title: string, icon: string | undefined, input: Record<string, unknown> | undefined) => {
     const fields = schemaToFields(a.input), values = formOf(fields, input);
-    if (lacks(fields, values)) push({ kind: "form", title, icon, appId: a.appId, note: a.description, fields, values, submit: title, done: (given) => runAction(a, { ...unasked(input, fields), ...given }) });
+    if (lacks(fields, values)) push({ kind: "form", title, icon, appId: a.appId, note: a.description, fields, values, submit: title, done: (given) => { runAction(a, { ...unasked(input, fields), ...given }); } });
     else runAction(a, input ?? {});
   };
 
@@ -80,7 +80,7 @@ export function launcher(d: LaunchDeps) {
       const ready = coerceInput(fields, values);
       if (!Object.keys(ready.errors).length) { go(ready.input); return; }
     }
-    push({ kind: "form", title: c.title, icon: c.icon, appId, note: c.subtitle, fields, values, submit: c.title, done: go });
+    push({ kind: "form", title: c.title, icon: c.icon, appId, note: c.subtitle, fields, values, submit: c.title, done: (given) => { go(given); } });
   };
 
   /** A command of the person's own. One made for them says what it does and asks, the first time (CONTRACT § 3.17). */

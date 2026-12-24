@@ -132,7 +132,7 @@ export async function refreshSuggestions(): Promise<void> {
     }
     const cands: Candidate[] = [
       ...relevanceCandidates(infos.values(), data, placed, Date.now()),
-      ...(usage && usage.enabled ? usageCandidates(usage.apps, infos, placed) : []),
+      ...(usage?.enabled ? usageCandidates(usage.apps, infos, placed) : []),
     ];
     // An app to build, after the widgets: it is the larger ask, so it takes what is left of the day's six.
     const toBuild = usage?.enabled ? appToBuild(usage.apps, infos, BUILDER_APP) : null;

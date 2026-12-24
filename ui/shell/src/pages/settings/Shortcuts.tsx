@@ -395,7 +395,7 @@ export function Shortcuts(props: PageProps) {
       <Gestures catalog={catalog} toast={(text) => props.toast(text)} />
 
       <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Press Record, then the keys you want.">
-        <div class="sc-find" data-setting="find-action" ref={findBox}
+        <div role="search" class="sc-find" data-setting="find-action" ref={findBox}
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;
             if (looking) { e.preventDefault(); e.stopPropagation(); stopLooking(); }

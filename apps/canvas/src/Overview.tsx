@@ -339,7 +339,7 @@ export function useOverview(host: OverviewHost): OverviewApi {
 export function BoardOverview({ ov }: { ov: OverviewApi }): JSX.Element {
   return (
     <div ref={ov.mounted} class="canvas-overview" aria-hidden="true" title={OVERVIEW_TITLE}>
-      <canvas ref={ov.canvasRef} aria-hidden="true" style={{ width: ov.size.w, height: ov.size.h }} {...ov.handlers} />
+      <canvas ref={ov.canvasRef} style={{ width: ov.size.w, height: ov.size.h }} {...ov.handlers} />
     </div>
   );
 }

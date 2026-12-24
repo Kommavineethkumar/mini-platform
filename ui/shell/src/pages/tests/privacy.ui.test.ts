@@ -10,7 +10,7 @@ import { focusSetting } from "../settings/SettingsUi";
 import { must } from "../../testSupport";
 
 const KEY = "7QX3-9MBD-04KF-ZT8N-C2WH-VJ5R-A61E-YP0G-HDS7-3KMX-N94B-QTW2-8FZC-6RA1";
-const doc: RecoveryDoc = { key: KEY, fingerprint: "8F2A-61C0", clipboard: KEY, sheet: "MINI RECOVERY KEY\n" + KEY, fileName: "mini-recovery-key-8f2a-61c0.txt", mime: "text/plain" };
+const doc: RecoveryDoc = { key: KEY, fingerprint: "8F2A-61C0", clipboard: KEY, sheet: `MINI RECOVERY KEY\n${KEY}`, fileName: "mini-recovery-key-8f2a-61c0.txt", mime: "text/plain" };
 const ready = (o: Partial<DataProtectionStatus> = {}): DataProtectionStatus => ({
   state: "ready", unlockedBy: "os", protection: "Standard", keystore: { backend: "secret-service", level: "Standard", available: true },
   recovery: { acknowledged: false, fingerprint: "8F2A-61C0" }, recoveryPending: true, hasPassphrase: false, hasOsSlot: true,

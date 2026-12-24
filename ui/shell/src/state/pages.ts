@@ -67,7 +67,8 @@ export function getPages(): PageDef[] {
     const lab = normalise("layout-lab", { component: LazyLayoutLab, title: "Layout & Runtime Lab", icon: "columns", palette: false /* the launcher has it as "Try moving panes and windows" */ });
     if (lab) out.push(lab);
   }
-  return (cache = out);
+  cache = out;
+  return cache;
 }
 
 /** The page for a route's first segment, plus the sub-route. */

@@ -1289,7 +1289,7 @@ it.each(["known merge", "only teammate", "unseen teammate", "unexpected merge"] 
     const combined = "Publish the agenda\nKeep the meeting short\nSign off the checklist";
     const peerEdit = { ...first, notes: peerDraft, updatedAt: 11 };
     const returned = { ...peerEdit, updatedAt: 12,
-      notes: receipt === "only teammate" ? peerDraft : receipt === "unexpected merge" ? combined + "\nAnother change" : combined };
+      notes: receipt === "only teammate" ? peerDraft : receipt === "unexpected merge" ? `${combined}\nAnother change` : combined };
     await fx.show(first);
     const field = fx.notes();
     await act(() => editTaskText(field, myDraft));

@@ -321,7 +321,7 @@ export function IslandHost() {
       };
       shell.shortcutResult = (r) => {
         const x = r as { name?: string; ok?: boolean; reason?: string; accelerator?: string } | null;
-        if (!x || x.name !== "voice") return saved.shortcutResult?.(r) ?? false;
+        if (x?.name !== "voice") return saved.shortcutResult?.(r) ?? false;
         if (x.ok) { lastGood = shortcut.value; markRegistered(); return true; }
         const failed = shortcut.value;
         // A desktop without system-wide shortcuts (GNOME before 48, many Wayland desktops) refuses the usual key at every start. Nobody
@@ -382,7 +382,7 @@ export function IslandHost() {
       )}
       {card && <div class="vi-scrim" data-testid="island-scrim" aria-hidden="true" onClick={() => { const c = frameById(ISLAND_ITEM_ID); if (c?.ready) post(c, { type: "command", name: "island.collapse", args: {} }); }} />}
       {app && (
-        <div ref={wrapRef} class="vi-host" data-box="none" data-mode={takeover.value} role="region" aria-label={app.id === ISLAND_ID ? "Island" : "Voice"} aria-hidden={tailed || (takeover.value === "rest" && !(presenter.value === "app" && dock.value.w > 0 && app.id === ISLAND_ID)) ? "true" : undefined}
+        <section ref={wrapRef} class="vi-host" data-box="none" data-mode={takeover.value} aria-label={app.id === ISLAND_ID ? "Island" : "Voice"} aria-hidden={tailed || (takeover.value === "rest" && !(presenter.value === "app" && dock.value.w > 0 && app.id === ISLAND_ID)) ? "true" : undefined}
           {...(tailed ? { inert: true } : {})}>
           <AppFrame item={{ id: ISLAND_ITEM_ID, appId: app.id, viewId: "bar", slot: "pane" }} app={app} slotOverride="topbar-island" />
           {micHere && (
@@ -390,7 +390,7 @@ export function IslandHost() {
               <span class="rec" aria-hidden="true" />Mic in use
             </button>
           )}
-        </div>
+        </section>
       )}
     </>
   );

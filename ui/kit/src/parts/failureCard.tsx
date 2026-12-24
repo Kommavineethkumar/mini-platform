@@ -223,9 +223,9 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
         </div>
       )}
       {hasDetails && open && (
-        <div class="mini-fail-details" id={detailsId} role="region" aria-label={L.details}>
+        <section class="mini-fail-details" id={detailsId} aria-label={L.details}>
           {typeof details === "string" ? <pre class="mono">{details}</pre> : details}
-        </div>
+        </section>
       )}
     </div>
   );

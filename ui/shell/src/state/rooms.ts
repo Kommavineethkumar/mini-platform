@@ -670,7 +670,10 @@ function keepKin(tabs: Partial<Record<PaneKey, PaneTabs>>, before: Room): void {
   const merge = (r: EntryRef): EntryRef => {
     const was = old.get(refKey(r));
     // The links the row publishes now lead; the remembered ones follow, at most 3 in all.
-    return was ? was.reduce((ref, k) => (ref.from?.some((x) => same(x, k)) ? ref : { ...ref, from: [...(ref.from ?? []), k].slice(0, 3) }), r) : r;
+    if (!was) return r;
+    const from = [...(r.from ?? [])];
+    for (const k of was) if (from.length < 3 && !from.some((x) => same(x, k))) from.push(k);
+    return from.length === (r.from?.length ?? 0) ? r : { ...r, from };
   };
   for (const [k, t] of Object.entries(tabs) as [PaneKey, PaneTabs][]) tabs[k] = { active: t.active ? merge(t.active) : null, recent: t.recent.map(merge) };
 }

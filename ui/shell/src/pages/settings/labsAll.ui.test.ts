@@ -28,7 +28,7 @@ const checked = () => all().getAttribute("aria-checked") === "true";
 const press = async (el: HTMLElement) => { act(() => el.click()); await settle(); };
 const button = (words: RegExp) => [...card().querySelectorAll("button")].find((b) => words.test(b.textContent ?? ""));
 const lab = (id: LabId) => must(labById(id), id);
-const valueOf = (id: LabId) => { const s = lab(id).switch; return s.kind === "core" ? core[s.key] : perApp[s.app]?.[s.key]; };
+const stored = (id: LabId) => { const s = lab(id).switch; return s.kind === "core" ? core[s.key] : perApp[s.app]?.[s.key]; };
 const HERE = [NOTES_APP, BUILDER_APP, BROWSER_APP];
 const here = LABS.filter((l) => l.switch.kind === "core" || HERE.includes(l.switch.app));
 const mine = here.filter((l) => !labAsks(l.id));
@@ -58,7 +58,7 @@ describe("turning everything on", () => {
     await mount();
     expect(checked()).toBe(false);
     await press(all());
-    for (const l of here) expect([l.id, valueOf(l.id) === true || l.defaultOn === true || l.comesWith === "nocode"]).toEqual([l.id, !labAsks(l.id)]);
+    for (const l of here) expect([l.id, stored(l.id) === true || l.defaultOn === true || l.comesWith === "nocode"]).toEqual([l.id, !labAsks(l.id)]);
     expect(checked()).toBe(true);
     expect(card().textContent).toContain(`${mine.length} of ${mine.length} on.`);
     expect(api.saveSettings).toHaveBeenCalledTimes(HERE.length);
@@ -99,7 +99,7 @@ describe("turning it off again", () => {
     expect(checked()).toBe(false);
     for (const l of mine) {
       const want = l.id === "pair" || l.id === "todos" ? true : l.id === "kin" ? false : labCameOn(l);
-      expect([l.id, valueOf(l.id) ?? labCameOn(l)]).toEqual([l.id, want]);
+      expect([l.id, stored(l.id) ?? labCameOn(l)]).toEqual([l.id, want]);
     }
     expect(core["labs.all"]).toBeUndefined();
     expect(lastToast()[0]).toBe("Your switches are back as they were.");
@@ -140,7 +140,7 @@ describe("turning it off again", () => {
     expect(checked()).toBe(true);
     expect(card().textContent).toContain("leaves only what Mini came with");
     await press(all());
-    for (const l of mine) expect([l.id, valueOf(l.id)]).toEqual([l.id, labCameOn(l)]);
+    for (const l of mine) expect([l.id, stored(l.id)]).toEqual([l.id, labCameOn(l)]);
   });
 });
 
@@ -171,8 +171,8 @@ describe("how it reads in between", () => {
     await mount();
     await press(all());
     for (let i = 0; i < 6; i++) await settle(); // Notes is saved one lab at a time
-    expect(valueOf("todaynote")).toBe(true);
-    expect(valueOf("todos")).toBeUndefined();
+    expect(stored("todaynote")).toBe(true);
+    expect(stored("todos")).toBeUndefined();
     expect((core["labs.all"] as { turned: string[] }).turned).not.toContain("todos");
     const list = must(card().querySelector<HTMLDetailsElement>('details[data-more="labs-asks"]'), "the list");
     expect(list.open).toBe(true);

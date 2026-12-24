@@ -95,7 +95,7 @@ export function loginView(info: BackgroundInfo): ToggleView {
   if (b) return { on: false, disabled: true, locked: b.locked, sub: b.text };
   const l = info.login;
   if (l && !l.supported) return { on: info.startAtLogin, disabled: !info.startAtLogin, locked: false, sub: l.note ?? "Mini could not find a way to start at login on this computer." };
-  let sub = info.startAtLogin ? "On. Mini starts when you sign in" + (info.keepRunning ? ", without a window." : ", with its window.") : "Off. Mini starts only when you open it.";
+  let sub = info.startAtLogin ? `On. Mini starts when you sign in${info.keepRunning ? ", without a window." : ", with its window."}` : "Off. Mini starts only when you open it.";
   if (info.startAtLogin && l?.status === "needs-approval") sub = l.note ?? "Allow Mini in System Settings > General > Login Items & Extensions.";
   return { on: info.startAtLogin, disabled: false, locked: false, sub };
 }

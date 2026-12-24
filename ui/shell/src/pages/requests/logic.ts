@@ -206,7 +206,7 @@ export interface ChainNode { icon: string; label: string; sub?: string; /** The 
 export function chain(r: ApprovalRequest, apps: AppNames, appNameOf?: (id: string) => string | undefined, titleOf?: (r: ApprovalRequest) => string | undefined): ChainNode[] {
   const nodes: ChainNode[] = [{ icon: "user", label: "You", sub: actorSub({ kind: "user" } as Actor) }];
   const a: Actor = r.actor;
-  if (a.kind !== "user") nodes.push({ icon: actorIcon(a), label: actorLabel(a, apps), sub: actorSub(a, apps) });
+  if (a.kind !== "user") nodes.push({ icon: actorIcon(a), label: actorLabel(a, apps), sub: actorSub(a) });
   const d = (r.detail ?? {}) as Record<string, any>;
   if (r.kind === "credential") {
     // Round two hundred and thirty-three: the vault item's name is shown with a card or routing number in it masked
