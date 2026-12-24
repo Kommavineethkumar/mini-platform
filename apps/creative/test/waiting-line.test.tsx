@@ -56,7 +56,9 @@ it("says what waits, lands on that question with the keyboard on it, and says no
   expect(card?.querySelector(".catch-pulse")).not.toBeNull();
   expect(document.activeElement).toBe(card);
   await press(root.querySelector<HTMLElement>('button[aria-label="All sessions"]'));
-  expect(line("s1")).toBeUndefined();
+  // Nothing waits any more: the row says quietly what is there.
+  expect(line("s1")).toBe("2 questions");
+  expect(row("s1")?.querySelector(".session-waiting.quiet")).not.toBeNull();
   // Only the session that was opened is read again; the other was read a moment ago.
   expect(fx.opened.slice(2)).toEqual(["s.s1"]);
 });
