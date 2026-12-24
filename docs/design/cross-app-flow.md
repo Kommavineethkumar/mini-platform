@@ -494,6 +494,7 @@ text before Post. An app that is not installed is not listed; one that does not 
 | Notes to Check-ins: `notes.todos.dated.v1` | words, date and note title of open to-dos dated today or before | the check-in form under Today, unpicked | later dates, to-dos without a date, Trash | `apps/checkin/test/your-day.test.ts` |
 | Focus to Check-ins: `focus.digest.list.v1` | title and minutes, blocks of one title added up | the check-in form under Done, unpicked | categories, links and summaries; blocks finished before the last check-in | `apps/checkin/test/your-day.test.ts` |
 | Check-ins to Board: `teamboard.task.create.v1` (`apps/checkin/src/BlockerLines.tsx`, on the person's press) | the blocker's line as `title`, the lines written under it as `notes` | the board of the same workspace or project; which one and who sees it is said beside the button | nothing else of the check-in, no assignee; once per line (kept task id under a fingerprint of the words, a task with that title, and the host's retry key); Undo on a personal board only while the task is unchanged | `apps/checkin/test/blocker-lines.ui.test.tsx`, `blocker-tasks.test.ts` |
+
 ## Linked work on a Board task
 
 **Add to a task…** (Board's icon, `kanban`) is the same menu entry in Notes, Canvas and Creative. It opens Board with the thing
@@ -520,6 +521,19 @@ its value is ignored. A task holds 20 links and a room 2,000 entries, and both l
 the board see and open links but cannot add or remove them. The links of a deleted task are never shown; they go with the task
 when it is deleted here, and otherwise when someone who can write opens the board a day or more later and the portal confirms
 that the task is gone. A task moved to another project's board leaves its links behind.
+
+## Voice: read aloud, and what you said goes on
+
+Voice takes `share.text` and `share.url` ("Read aloud", its main view) and sends `share.text` with Mini's chooser (`choose: true`).
+
+| Exit or arrival (file) | Entry point | What crosses | Left out | Tests |
+|---|---|---|---|---|
+| in: `apps/voice/src/core/readAloud.ts` `readArrival`, `ui/useReader.ts` | "Send to…" in any app, then Read aloud | `text`, `title`, `back` (`share.text`); `url`, `title`, `excerpt`, `back` (`share.url`, http(s) only), each cut to size; the sender is the host's `from`, never the data | every other field; nothing is spoken until the person presses Play | `apps/voice/test/readAloud.test.ts`, `reader.ui.test.tsx` |
+| in, to a speech provider: `core/reading.ts` through `platform/host.ts` `tts` | Play, only when the person picked a provider under Speak with (or this device has no voice of its own and one is set up) | one sentence at a time, and the next one ahead, to `model/speak`; the reader says "Read by <name>. The text is sent there to be spoken." | the title of the sending app, the address, the rest of the text until it is reached | `reader.ui.test.tsx`, `servertts.test.ts` |
+| kept on this device: `core/readKept.ts` (`voice.read.list`, `voice.read.text.<id>`) | Play | title, sending app, place, `back`, and the text while it is unfinished; at most 5, gone at the end of the text, on Remove, and after 3 days (also by the host's sweep, manifest `retention`). Mini hands a pane the params it was opened with each time it starts, so `voice.over` names the last 20 texts finished or closed, by pane and hash without words, and those do not come back | a text nobody pressed Play on; a finished one | `readKept.test.ts` |
+| out: `ui/Main.tsx` `sendWords`, `core/liveBits.ts` `wordsToSend` | a Recent row's More, "Send to…"; "Your words were not sent", Send to… | `{ title, text }`: what was said, and "Mini answered: …" when it did. No `back`: a request has no place of its own to open again | the bot's id, the session, any recording | `live-bits.test.tsx` |
+| out: `ui/Messages.tsx` `sendMessage` | a voice message's More, "Send to…" | `{ title, text, back: { view: "main", params: { message } } }`; Voice shows that message again while it is kept | the bot's id, whether it was heard | `live-bits.test.tsx`, `reader.ui.test.tsx` |
+| out: `ui/Debrief.tsx` `send`, `core/debrief.ts` `debriefMarkdown` | a debrief draft, "Send to…" | `{ title, text, back: { view: "main", params: { debrief } } }`; Voice opens Debrief, and says so when that draft is gone. The text is markdown: Summary, Open questions, Tasks as `- [ ]` lines, and the checked transcript lines only when switched on. Decided by `leaving`, the same function the project preview uses | the recording, unticked lines, removed excerpts and every line that came from one; held back while something that looks like a secret is in it | `debrief.test.ts`, `debrief-ui.test.tsx` |
 
 ## What the script drives, and what stood in
 

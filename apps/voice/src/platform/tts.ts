@@ -9,12 +9,20 @@ export interface SpeakOptions {
   lang?: string;
   /** A provider id to speak through `model/speak` instead of the browser's voice (servertts.ts). */
   provider?: string;
+  /** Called once when sound starts, for a caller that has to know that the voice works (reading aloud). */
+  onStart?: () => void;
+  /** The caller deals with a failing provider itself: no other voice takes over, and nothing is shown to the person from here. */
+  onError?: (message: string) => void;
+  /** How long to wait before the end is taken as reached, when the engine never says so. Left out: a guess from the length. */
+  maxMs?: number;
 }
 export type DoneReason = "end" | "cancel" | "error";
 
 export interface Tts {
   speak(text: string, o: SpeakOptions, done: (reason: DoneReason) => void): void;
   cancel(): void;
+  /** Get the sound for words that come next, so there is no gap before them. Only a provider's voice has anything to get. */
+  prepare?(text: string, o: SpeakOptions): void;
   voices(): VoiceInfo[];
   /** Voices load late in some browsers; called when the list changes. Returns the unsubscribe. */
   onVoices(cb: () => void): () => void;
@@ -48,12 +56,14 @@ export function createTts(win: Window = window): Tts | null {
         const u = new Utterance(parts[i]!);
         if (voice) { u.voice = voice; u.lang = voice.lang; } else if (o.lang) u.lang = o.lang;
         u.rate = o.rate;
+        if (i === 0 && o.onStart) u.onstart = () => { if (mine === token) o.onStart?.(); };
         u.onend = () => next(i + 1);
-        u.onerror = (e) => { if (mine === token && e.error !== "canceled" && e.error !== "interrupted") end("error"); };
+        // Our own cancel has moved the token on, so a cancel heard here came from elsewhere: another view, or the system.
+        u.onerror = (e) => { if (mine === token) end(e.error === "canceled" || e.error === "interrupted" ? "cancel" : "error"); };
         synth.speak(u);
       };
       // Some engines (headless browsers, no voices installed) never report the end: do not stay "speaking" forever.
-      timer = window.setTimeout(() => { if (mine === token) { synth.cancel(); end("end"); } }, estimateSpeechMs(text, o.rate));
+      timer = window.setTimeout(() => { if (mine === token) { synth.cancel(); end("end"); } }, o.maxMs ?? estimateSpeechMs(text, o.rate));
       next(0);
       try { synth.resume(); } catch { /* ignore */ }
     },
