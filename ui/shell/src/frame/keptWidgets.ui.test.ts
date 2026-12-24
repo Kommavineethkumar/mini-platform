@@ -10,10 +10,10 @@ import { api } from "../api/client";
 import { presenting } from "../state/audience";
 import { setKeepClear } from "../state/keepClear";
 import type { KeptWidget } from "../state/keptModel";
-import { isKept, keepToggle } from "../state/keptWidgets";
+import { isKept, keepable, keepToggle } from "../state/keptWidgets";
 import { labKeepWidget } from "../state/labSignals";
 import { protection } from "../state/lock";
-import { apps, toasts } from "../state/store";
+import { apps, layout, toasts } from "../state/store";
 import { choiceAsk, choose, placeOf } from "../state/widgetOptions";
 import { keptWidgets, sidebarLoaded, sidebarWidgets, topbarWidgets, widgetStates } from "../state/widgets";
 import { instanceKey } from "../state/widgetsModel";
@@ -24,7 +24,7 @@ import { KeptWidgetsMount } from "./KeptWidgets";
 const app = (id: string, name: string, title: string): InstalledApp => ({
   id, version: "1.0.0", enabled: true, required: false, scope: { kind: "user" }, source: "test", sha256: "", installedAt: 0, dir: "",
   manifest: { schema: "mini.app/v1", id, name, version: "1.0.0", entry: { worker: "w.js" }, views: [{ id: "main", title: name, slots: ["full-page"] }], capabilities: [],
-    widgets: [{ id: "w", title, action: "x.read", options: [{ id: "list", label: "List", kind: "choice", choices: [{ value: "a", label: "A" }, { value: "b", label: "B" }] }] }],
+    widgets: [{ id: "w", title, action: "x.read", placements: ["sidebar"], options: [{ id: "list", label: "List", kind: "choice", choices: [{ value: "a", label: "A" }, { value: "b", label: "B" }] }] }],
     actions: [{ id: "x.read", title: "x", sideEffect: "none", handler: "worker" }, { id: "x.done", title: "x", sideEffect: "local", handler: "worker" }] },
 }) as unknown as InstalledApp;
 const COOK = app("dev.test.cook", "Cookbook", "Shopping list");
@@ -287,6 +287,52 @@ describe("what matters more", () => {
       expect(card().hasAttribute("data-behind")).toBe(true);
       expect(card().hasAttribute("inert")).toBe(true);
     } finally { delete shell.__MINI__; delete shell.ipc; }
+  });
+
+  it("comes back whole with Undo: its place, its size and what it shows", async () => {
+    await keep(COOK, { list: "b" });
+    key(grip(), "keydown", "ArrowLeft", { shiftKey: true }); key(grip(), "keyup", "ArrowLeft");
+    await settle();
+    const [before] = keptWidgets.value;
+    press(must(card().querySelector('[title="Take it off the screen"]')));
+    await settle();
+    expect(keptWidgets.value).toEqual([]);
+    const said = must(toasts.value.at(-1));
+    expect([said.text, said.action]).toEqual([expect.stringMatching(/^Shopping list.* is off the screen\.$/), "Undo"]);
+    act(() => said.onAction?.());
+    await settle();
+    expect(keptWidgets.value).toEqual([before]);
+  });
+
+  it("keeps what is typed in its box while it is a pill, and forgets it with the card", async () => {
+    const box = state(COOK, { kind: "list", items: [{ title: "Leeks" }], add: { id: "x.done", label: "Add an item", field: "text" } });
+    vi.mocked(api.widgetRead).mockResolvedValue(box);
+    widgetStates.value = { [instanceKey(COOK.id, "w")]: box };
+    await keep(COOK);
+    const input = () => must(card().querySelector("input"));
+    act(() => { input().value = "two leeks"; input().dispatchEvent(new Event("input", { bubbles: true })); });
+    press(label("Fold Shopping list"));
+    await settle();
+    press(grip());
+    await settle();
+    expect(input().value).toBe("two leeks");
+    press(label("Close Shopping list"));
+    await settle();
+    await keep(COOK);
+    expect(input().value).toBe("");
+  });
+
+  it("offers the widgets of the app in front, in its view's menu and in the command bar, in the sidebar or not", async () => {
+    expect(keepable(COOK.id).map((x) => x.title)).toEqual(["Shopping list"]);
+    layout.value = { ...layout.peek(), items: [{ id: "v1", appId: COOK.id, viewId: "main", slot: "pane", order: 0 } as never] };
+    try {
+      expect(keptPaletteCommands().map((c) => c.title)).toEqual(["Keep Shopping list on screen"]);
+      act(() => { expect(runKeptCommand("keepwidget.keep:front:w")).toBe(true); });
+      await settle();
+      expect(card().dataset.widget).toBe(`${COOK.id}/w`);
+      act(() => { labKeepWidget.value = false; });
+      expect(keepable(COOK.id)).toEqual([]);
+    } finally { layout.value = { ...layout.peek(), items: [] }; }
   });
 
   it("is offered in the command bar, and with the lab off is nowhere and waits in the setting", async () => {

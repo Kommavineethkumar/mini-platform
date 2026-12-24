@@ -74,7 +74,8 @@ function days(v: unknown): WidgetDays | undefined {
   const text = str(v.text, 120), from = str(v.from, 10), today = fin(v.today);
   const marks = Array.isArray(v.marks) && v.marks.length <= 14 && v.marks.every((m) => (DAY_MARKS as readonly unknown[]).includes(m)) ? (v.marks as WidgetDayMark[]) : undefined;
   const bars = !marks && Array.isArray(v.bars) && v.bars.length <= 31 && v.bars.every((n) => fin(n) !== undefined) ? (v.bars as number[]) : undefined;
-  return text && from && (marks || bars) ? { text, from, ...(marks ? { marks } : { bars }), ...(today !== undefined ? { today } : {}) } : undefined;
+  const values = bars && Array.isArray(v.values) && v.values.length === bars.length && v.values.every((s) => typeof s === "string") ? (v.values as string[]).map((s) => s.slice(0, 40)) : undefined;
+  return text && from && (marks || bars) ? { text, from, ...(marks ? { marks } : { bars }), ...(values ? { values } : {}), ...(today !== undefined ? { today } : {}) } : undefined;
 }
 
 function item(v: unknown): WidgetItem | null {

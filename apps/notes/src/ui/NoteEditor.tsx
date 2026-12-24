@@ -77,6 +77,7 @@ import { useModeSettle } from "./motion";
 import { EditorMore, StartFromMenu, focusMore } from "./EditorMenus";
 import type { NoteFiles } from "./NoteFiles";
 import { FirstNote } from "./FirstNote";
+import { LineRoom } from "./LineRoom";
 import { KindMenu } from "./KindMenu";
 import { CameFrom } from "./CameFrom";
 import { layOutRow, OnBoardsChip, useOnBoards } from "./OnBoards";
@@ -415,6 +416,7 @@ export function NoteEditor({
                   else { pending.current = e.currentTarget.value; setDraft(e.currentTarget.value); }
                 }}
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
+              {showWrite && <LineRoom taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && liveMarks && <LiveMarks key={shown.current.visit} taRef={taRef} notes={notes} hasNote={hasNote} />}
               {showWrite && (quickInsert || who) && <QuickInsert adds={quickInsert} mates={who?.mates} taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} />}
               {showWrite && who?.given && <GivingEar taRef={taRef} given={who.given} mates={who.mates} noteId={sel.kind === "note" ? sel.id : null} draft={draft} />}

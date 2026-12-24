@@ -66,7 +66,7 @@ export function nextHourWidget(hours: Row[], backlog: Row[], now: number): Widge
 export function weekWidget(hours: Row[], now: number): WidgetData {
   const title = "This week", w = weeklyAnalytics(hours, dayOf(new Date(now)));
   const footer = { text: "Open Capital", open: open({ section: "7-day patterns" }) };
-  if (!w.count) return { kind: "empty", title, updatedAt: now, private: true, empty: { text: "No hours closed in the last seven days. Tick one off in Next hour and it counts here." }, footer, glance: { text: "No hours yet", icon: "clock" } };
+  if (!w.count) return { kind: "empty", title, updatedAt: now, private: true, empty: { text: "No hours closed in the last 7 days. Tick one off in Next hour." }, footer, glance: { text: "No hours yet", icon: "clock" } };
   const high = w.days.reduce((n, d) => n + d.leverage, 0);
   const day = (date: string) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(`${date}T00:00:00Z`).getUTCDay()] ?? date;
   return {

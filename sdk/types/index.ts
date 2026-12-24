@@ -324,6 +324,11 @@ export interface WidgetDays {
   bars?: number[];
   /** Which one is today, counted from 0. Without it the last one is; for days ahead it is 0. */
   today?: number;
+  /**
+   * Beside `bars`: each day's value as you write it ("45 min", "€12.50"), one for each bar. Pointing at a day says it ("Tuesday: 45 min").
+   * "" says only the day, for one that has not come yet. Without it the bare number is said, and marks are always said by Mini.
+   */
+  values?: string[];
 }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;

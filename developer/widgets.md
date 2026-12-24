@@ -121,6 +121,7 @@ return {
 - **`bars`** are how much on each day (2 to 31, from 0); **`marks`** say done or not (2 to 14): `done`, `partly`, `missed`, `off` (nothing was asked for that day) and `today` (still open). Oldest first. Give one of the two, not both.
 - **`from`** is the first day, by the person's own calendar. Count in calendar days, not in 24 hours, so that a clock change moves nothing. The last one is today; when it is not (a whole month, the days ahead) say which one is in `today`, counted from 0.
 - **`text`** is the picture in one sentence of at most 120 characters: "5 of the last 7 days". A screen reader says it, and it stands under the picture where there is room, so let it say what the bars do not: how this compares with what is usual.
+- **`values`** (beside `bars`) is each day in your own words, one text for each bar: `["30 min", "nothing", "45 min", …]`. Pointing at a bar, or the arrow keys on the strip, says it ("Tuesday: 45 min"). Use `""` for a day that has not come yet. Marks are said by Mini ("Tuesday: done").
 - A row can have `days` too (`items[].days`), on its second line. Keep that row's `subtitle` short: where both do not fit, the words stay. When the rows have their own, `days` on the widget is what the smallest card shows for all of them.
 - **Leave it out when it says nothing**: a new person with no history, a single day, a thing that has no days. A row of misses helps nobody.
 
