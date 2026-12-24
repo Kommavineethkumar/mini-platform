@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.86.0",
+  "version": "1.92.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -129,7 +129,7 @@
           "botModel": { "type": "string", "maxLength": 200 },
           "botAllowedActions": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 100, "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)." } },
           "persona": { "type": "string", "enum": ["concise", "thorough", "friendly", "skeptical", "custom"], "description": "How the bot writes and how much it checks." },
-          "fallbackModel": { "type": "string", "maxLength": 200, "description": "Model id to switch to when the bot's own model keeps failing." },
+          "fallbackModel": { "type": "string", "maxLength": 200, "description": "Backup model: goes on when the bot's own model is busy or down." },
           "thinking": { "type": "string", "enum": ["off", "on", "hard"] },
           "maxSteps": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Most tool calls in one run of the bot." },
           "tokenBudget": { "type": "integer", "minimum": 0, "maximum": 10000000, "description": "Tokens one run of the bot may use. 0 turns the limit off." },
@@ -452,7 +452,7 @@
           },
           "fallbackModel": {
             "type": "string",
-            "description": "Model id to switch to when the run's model keeps failing. Defaults to the app setting."
+            "description": "Backup model for when the run's model is busy or down. Used only when it is from the same AI service or is the backup chosen in Settings; else that one."
           },
           "handoffDepth": {
             "type": "integer",
@@ -3571,7 +3571,7 @@
     {
       "id": "agent.coming.list.v1",
       "title": "List what's coming up",
-      "description": "Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, birthdays, chores, dinners, habits and things to return. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.",
+      "description": "Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, shared costs, birthdays, chores, dinners, habits and things to return, with what a team shares in Chores and Bills. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.",
       "input": {
         "type": "object",
         "properties": {
@@ -3585,6 +3585,10 @@
           },
           "tzOffsetMinutes": {
             "type": "integer",
+            "description": "Filled in by the Agent. Leave it out."
+          },
+          "timeZone": {
+            "type": "string",
             "description": "Filled in by the Agent. Leave it out."
           },
           "unattended": {
@@ -3808,6 +3812,13 @@
                 "app",
                 "why"
               ]
+            }
+          },
+          "teamListNotOpened": {
+            "type": "array",
+            "description": "Apps whose list shared with the team was not opened on this computer lately, so nothing of it is here. Say so only when the person asks about the team or whether this is everything",
+            "items": {
+              "type": "string"
             }
           },
           "onlyInSchedule": {
@@ -4909,7 +4920,7 @@
     },
     { "key": "commands", "type": "string", "title": "Command files", "description": "Profile command files as a JSON list of {filename, content}.", "default": "" },
     { "key": "agents", "type": "string", "title": "Agent files", "description": "Profile agent files as a JSON list of {filename, content}. Each content is Markdown with frontmatter.", "default": "" },
-    { "key": "hooks", "type": "string", "title": "Hooks", "description": "For developers. The easy way is in the Agent: More, then Automatic checks, where ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
+    { "key": "hooks", "type": "string", "title": "Hooks", "description": "For developers. The easy way is in the Agent: More, then Your rules, where you write rules in plain words and the ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
     {
       "key": "defaultMode",
       "type": "enum",
@@ -4932,8 +4943,8 @@
     {
       "key": "fallbackModel",
       "type": "string",
-      "title": "Fallback model",
-      "description": "A model id from Settings › Models to switch to when the chosen model keeps failing. Empty: no fallback.",
+      "title": "Backup model",
+      "description": "Goes on by itself when your model is busy, over its limit or down. Your chat is then sent to that model. Empty: Mini waits, and asks you.",
       "default": ""
     },
     {

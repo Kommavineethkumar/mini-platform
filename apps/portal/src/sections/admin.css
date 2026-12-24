@@ -170,7 +170,7 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-tpl-head { display: flex; align-items: flex-start; gap: var(--sp-25); flex-wrap: wrap; }
 .adm-tpl-head > :first-child { flex: 1 1 300px; min-width: 0; }
 
-@media (forced-colors: active) { .adm-stat .card { border: 1px solid CanvasText; } }
+@media (forced-colors: active) { .adm-stat .card { border: 1px solid CanvasText; } .adm-queue-row[aria-current="true"], .adm-pick[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 @media (prefers-reduced-motion: reduce) { .adm-stat .card { transition: none; } }
 :root[data-motion="reduced"] .adm-stat .card { transition: none; }
 
