@@ -115,7 +115,7 @@ const LEADS: readonly (readonly [PriceKind, RegExp])[] = [
 const TAILS: readonly (readonly [PriceKind, RegExp])[] = [
   ["save", /^\s*(?:\)?\s*)(?:off|discount|savings?|cashback|cash back|back|rabatt|reduziert|de réduction|de descuento|di sconto|korting|less|instant)(?![\p{L}])/iu],
   ["intro", /^\s*(?:\/|per|a|for|für|pendant|durante)?\s*(?:the )?(?:first|1st|ersten?|premiers?|primer(?:os)?|primi|\d+\s?(?:days?|weeks?|months?|mos?|monate?|mois|meses|mesi))(?:\s\w+)?(?:\s(?:months?|year|monate?|mois|meses|mesi))?(?=,|;|\s*then|\s*danach|\s*dann|\s*puis|\s*after|\.|$)/iu],
-  ["part", /^\s*(?:\/|per|a|im|par|al)?\s*(?:month|mo|monat|mois|mes|mese)?\.?\s*(?:x|×|for|über|pendant|durante)\s*\d{1,2}(?:\s*(?:months?|mos?|monate?|mois|meses|mesi|payments?|instal?ments?))?(?![\p{L}\d])/iu],
+  ["part", /^\s*(?:\/|per|a|im|par|al)?\s*(?:month|mo|monat|mois|mes|mese)?\.?\s*(?:(?:x|×)\s*\d{1,2}|(?:for|über|pendant|durante)\s*\d{1,2}\s*(?:months?|mos?|monate?|mois|meses|mesi|payments?|instal?ments?))(?![\p{L}\d])/iu],
   ["part", /^\s*(?:mtl|monatlich|pro monat|\/\s?monat)?\.?,?\s*(?:in|bei|über)\s\d{1,2}\s*(?:raten|monatsraten|monate[n]?)(?![\p{L}])/iu],
   ["part", /^\s*(?:\/|per|a)?\s*(?:month|mo)?\.?\s*(?:emi|no[- ]cost emi|instal?ments?|with (?:klarna|afterpay|affirm|emi))(?![\p{L}])/iu],
   ["coupon", /^\s*(?:with|after|using|mit|avec|con|met)\s+(?:the\s+|a\s+)?(?:code|coupon|voucher|offers?|bank offers?|exchange|card|cashback|gutschein|code promo|código|codice|\w+ (?:bank |credit |debit )?card)(?![\p{L}])/iu],

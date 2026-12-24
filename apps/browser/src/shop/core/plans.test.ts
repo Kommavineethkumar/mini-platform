@@ -17,6 +17,14 @@ describe("the plans of a price page", () => {
     expect(plans("Try 3 months for €10.99, then €10.99/month", { lang: "en", url: "https://x.example" })).toEqual(["- | 1099 EUR | 3 month intro", "- | 1099 EUR | 1 month"]);
     expect(plans("Basic\n₹49 for the first month\n₹149/month after that")).toEqual(["Basic | 4900 INR | 1 month intro", "Basic | 14900 INR | 1 month"]);
   });
+  it("a real layout: an offer, a year paid once and what it comes to a month, a student's plan", () => {
+    expect(plans("₹99 for 3 months\nPremium\nStandard\n₹99 for 3 months\n₹139/month after\n1 Standard account\nDownload to listen offline\nVery high audio quality (up to ~320kbps)\nCancel anytime\nTry 3 months for ₹99\nPremium\nStandard\nPay once in advance, top up when you want. Does not auto-renew.\n₹1,390 for 1 yearEquivalent to ₹115.84 per month\nSave ₹278\nOne-time payment\nPremium\nPlatinum\n₹299 / month\nMix your playlists\nPremium\nStudent\n₹69 for 2 months\n₹69/month after")).toEqual([
+      "- | 9900 INR | 3 month", "Standard | 9900 INR | 3 month intro", "Standard | 13900 INR | 1 month", "- | 9900 INR | 3 month intro", "Standard | 139000 INR | 1 year", "Platinum | 29900 INR | 1 month", "Student | 6900 INR | 2 month intro", "Student | 6900 INR | 1 month",
+    ]);
+  });
+  it("a year billed once, with what it comes to a month beside the real monthly price", () => {
+    expect(plans("Pro\nGive your daily routines structure\nUS $5 per month\n$60 billed yearly $7 per month\nbilled monthly\nEverything in Beginner, plus:", { url: "https://todo.example/pricing", lang: "en-US" })).toEqual(["Pro | 6000 USD | 1 year", "Pro | 700 USD | 1 month"]);
+  });
   it("months sold in one go", () => { expect(plans("Mobile\n₹499 for 3 months\n₹1,499 per year")).toEqual(["Mobile | 49900 INR | 3 month", "Mobile | 149900 INR | 1 year"]); });
   it("by the month and by the year", () => {
     expect(plans("Cloud 200 GB\nMonthly\n€2.99\nYearly\n€29.99", { url: "https://cloud.example" })).toEqual(["Cloud 200 GB | 299 EUR | 1 month", "Cloud 200 GB | 2999 EUR | 1 year"]);

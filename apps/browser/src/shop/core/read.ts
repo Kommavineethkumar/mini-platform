@@ -168,6 +168,8 @@ function untear(rows: readonly { text: string; line: number }[], words: PageWord
 
 /** An amount in the middle of a sentence is somebody writing about money, not the price: "£1,200 assumed credit limit" in small print. */
 const PROSE = 10;
+/** Prices looked at on one page. */
+const SEEN_MAX = 400;
 const sentence = (line: string): boolean => (line.match(/\p{L}[\p{L}'’]*/gu)?.length ?? 0) >= PROSE;
 
 const PRICE_WORDS = /\b(?:incl?|inclusive|excl?|of|all|tax(?:es)?|vat|gst|mwst|btw|tva|ttc|iva|inkl|usd|gbp|eur|inr|aud|cad|each|current|price|per|month|year|off|the|a|and|und|et|y|en|de|in|to|cart|add|bag)\b\.?/giu;
@@ -177,7 +179,7 @@ export interface Row { text: string; line: number }
 /** Every price on these lines and what each one is, and the lines as they were read. `torn`: there is an amount that can't be read. */
 export function pricesOn(page: ShopPage, words: PageWords, from = 0, to = page.lines.length, stated: readonly number[] = []): { seen: Seen[]; rows: Row[]; torn: boolean } {
   const { rows, torn } = untear(joined(page.lines, from, to), words, stated), struck = new Set((page.struck ?? []).slice(0, 200).map(flat));
-  const out: Seen[] = rows.flatMap((r, i) => (/\d/.test(r.text) ? pricesIn(r.text, words, rows[i - 1]?.text ?? "").map((m): Seen => ({ ...m, ...(struck.has(flat(m.text)) && m.kind !== "save" ? { kind: "was" as const, soft: undefined } : {}), ...(m.kind === "plain" && namesThing(r.text) ? { named: true as const } : {}), line: r.line })).filter((m) => (m.kind !== "plain" && m.kind !== "now") || !sentence(r.text)) : []));
+  const out: Seen[] = rows.flatMap((r, i) => (/\d/.test(r.text) ? pricesIn(r.text, words, rows[i - 1]?.text ?? "").map((m): Seen => ({ ...m, ...(struck.has(flat(m.text)) && m.kind !== "save" ? { kind: "was" as const, soft: undefined } : {}), ...(m.kind === "plain" && namesThing(r.text) ? { named: true as const } : {}), line: r.line })).filter((m) => (m.kind !== "plain" && m.kind !== "now") || !sentence(r.text)) : [])).slice(0, SEEN_MAX);
   // "35% off" or "you save ₹700" beside two amounts says which of them is the old one, also when it has no sign ("6% · 1,000 · ₹943").
   for (const low of out) {
     if (low.kind !== "plain" && low.kind !== "now") continue;

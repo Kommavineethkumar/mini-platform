@@ -42,7 +42,7 @@ function parsed(src: unknown): unknown {
   if (typeof src !== "string") return src;
   if (src.length > MAX_TEXT) return null;
   try { return JSON.parse(src); } catch { /* once more, tidied */ }
-  try { return JSON.parse(src.replace(/^\s*(?:<!--|\/\/\s*<!\[CDATA\[|\/\*.{0,40}?\*\/)/, "").replace(/(?:-->|\/\/\s*\]\]>|;)\s*$/, "").replace(/[\u0000-\u001f]+/g, " ")); } catch { return null; }
+  try { return JSON.parse(src.replace(/^\s*(?:<!--|\/\/\s*<!\[CDATA\[|\/\*.{0,40}?\*\/)/, "").replace(/(?:-->|\/\/\s*\]\]>|;)\s*$/, "").replace(/\p{Cc}+/gu, " ")); } catch { return null; }
 }
 
 /** The things for sale on a page, as its data lists them. Suggestions beside the thing itself are not looked into. */
@@ -77,7 +77,7 @@ export function mainThing(things: readonly Obj[], url: string, titles: string): 
 
 const EACH: Record<string, string> = { MON: "month", MONTH: "month", P1M: "month", ANN: "year", YEAR: "year", P1Y: "year", WEE: "week", WEEK: "week", DAY: "day" };
 const amount = (v: unknown): number | undefined => {
-  const n = typeof v === "number" ? v : typeof v === "string" && v.length < 40 ? readNumber(v.replace(/[^\d.,'’\s]/g, "").replace(/^[.,]+|[.,]+$/g, ""), undefined, true) : null;
+  const n = typeof v === "number" ? v : typeof v === "string" && v.length < 40 && !/\d\s*\p{L}+\s*\d/u.test(v) ? readNumber(v.replace(/[^\d.,'’\s]/g, "").replace(/^[.,]+|[.,]+$/g, ""), undefined, true) : null;
   // A price of nothing is how a shop says that it has none ("Rs null", "0.00" on a page that is sold out).
   return n !== null && Number.isFinite(n) && n > 0 && n < 1e12 ? Math.round(n * 100) / 100 : undefined;
 };

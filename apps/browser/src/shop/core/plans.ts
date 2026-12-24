@@ -41,9 +41,11 @@ const PERSON = String.raw`(?:(?:active\s+)?(?:user|seat|member|person|editor|age
 const AFTER = new RegExp(String.raw`^[\s*)]*(?:(?:(?:\/|per|a|an|pro|je|par|por|al|alla|every|for|for the first|alle|für|pour|voor)\s*)?(?<who>${PERSON})\s*[,/]?\s*)?(?:(?:\/|per|a|an|pro|im|par|por|al|alla|every|each|billed|paid|for the first|for|alle|für|pour|pendant|voor|first)\s*)*(?<n>\d{1,2})?\s*(?<unit>${NAMES})(?![\p{L}])\.?`, "iu");
 /** "3 months for", "Monthly:", "Annual plan". */
 const BEFORE_FOR = new RegExp(String.raw`(?<n>\d{1,2})\s+(?<unit>${NAMES})\s+(?:for|für|pour|por|per|voor)\s*(?:only|just|nur)?\s*$`, "iu");
-const BEFORE = new RegExp(String.raw`(?<![\p{L}])(?<unit>monthly|yearly|annual|annually|weekly|quarterly|monatlich|jährlich|mensual|anual|mensuel|annuel|mensile|annuale|maandelijks|jaarlijks)(?:\s+(?:plan|price|subscription|billing|payment))?\s*:?\s*$`, "iu");
+const BEFORE = /(?<![\p{L}])(?<unit>monthly|yearly|annual|annually|weekly|quarterly|monatlich|jährlich|mensual|anual|mensuel|annuel|mensile|annuale|maandelijks|jaarlijks)(?:\s+(?:plan|price|subscription|billing|payment))?\s*:?\s*$/iu;
 const LINE = new RegExp(String.raw`^[\s*(]*(?:(?:\/|per|a|billed|paid|pro|par|por|al|per)\s*)*(?:${PERSON}\s*[,/]?\s*(?:(?:\/|per|a)\s*)?)?(?:\d{1,2}\s*)?(?:${NAMES})(?:\s+(?:plan|billing|billed))?[\s*).:]*$`, "iu");
 const YEARLY_BILL = /(?:billed|paid|charged|when billed|abgerechnet|facturé|facturado|gefactureerd)\s+(?:once\s+)?(?:annually|yearly|per year|a year|jährlich|annuellement|anualmente|jaarlijks)|(?:jährlich|yearly|annually) (?:abgerechnet|billed)/iu;
+/** "₹1,390 for a year, equivalent to ₹115.84 per month": arithmetic, not what is paid. */
+const SAME_AS = /(?:equivalent|works out|comes to|equals|that['’]s|that is|entspricht|umgerechnet|soit|equivale|omgerekend)[^\d]{0,20}$/iu;
 const FIRST = /\b(?:first|introductory|intro offer|trial|try|new (?:customers?|subscribers?|members?)|limited time|ersten?|neukunden|premiers?|primer(?:os)?|primi|eerste)\b/iu, THEN = /\b(?:then|after(?:wards| that)?|thereafter|danach|dann|puis|ensuite|después|luego|poi|daarna|renews)\b/iu;
 const WITH_TAX = /\b(?:incl(?:\.|uding|usive(?: of)?)?|inkl\.?|incluid[ao]s?|compris[e]?|inclus[ei]?)\s+(?:of\s+)?(?:all\s+)?(?:\d{1,2}\s?%\s?)?(?:tax(?:es)?|vat|gst|mwst|ust|tva|iva|btw)\b|\b(?:tax(?:es)?|vat|gst|tva|iva|btw)\s+(?:included|inclus|incluido|inclusa|inbegrepen)\b|\bttc\b/iu;
 const NO_TAX = /\b(?:excl(?:\.|uding|usive(?: of)?)?|exkl\.?|plus|zzgl\.?|before|without|hors|sin|esclusa|\+)\s+(?:of\s+)?(?:applicable\s+|local\s+)?(?:tax(?:es)?|vat|gst|mwst|ust|tva|iva|btw)\b|\+\s?(?:gst|vat|tax)\b|\b(?:tax(?:es)?|vat|gst)\s+(?:not included|extra|excluded)\b|(?:may|will) be added at checkout/iu;
@@ -52,8 +54,10 @@ const NO_TAX = /\b(?:excl(?:\.|uding|usive(?: of)?)?|exkl\.?|plus|zzgl\.?|before
 
 const BADGE = /^(?:most popular|popular|recommended|best value|best seller|our pick|new|save.*|sale|limited.*|current plan|includes?|features?|plans?|pricing|prices?|our plans|choose.*|compare.*|select.*|get.*|start.*|try.*|buy.*|subscribe.*|sign.*|learn.*|contact.*|upgrade.*|see.*|view.*|go .*|continue.*|free trial.*|beliebt.*|empfohlen.*|or|and|from|only|just|billed.*|paid.*|cancel.*|per .*|faq.*|terms.*|monthly|yearly|annual(?:ly)?|month|year)$/iu;
 const words = (s: string): number => s.split(/\s+/).filter(Boolean).length;
+/** "Premium for Families", "Cloud 200 GB", and not "Mix your playlists", which is what a plan can do. */
+const titled = (s: string): boolean => { const w = s.split(/\s+/).filter(Boolean); return w.filter((x) => !/^\p{Ll}/u.test(x)).length * 2 > w.length; };
 /** A short line that could be a name: no sentence, no price, no button. */
-const nameLike = (s: string): boolean => s.length <= 40 && words(s) <= 4 && /\p{L}{2}/u.test(s) && !/[.!?,;✓✔•]|^[^\p{L}\p{N}]|^(?:for|für|pour|para|per|with|everything|all|up to|\d)\b/iu.test(s) && !BADGE.test(s) && !labelOf(s) && !LINE.test(s) && !WITH_TAX.test(s) && !NO_TAX.test(s);
+const nameLike = (s: string): boolean => s.length <= 40 && words(s) <= 4 && (words(s) <= 2 || titled(s)) && /\p{L}{2}/u.test(s) && !/[.!?,;✓✔•]|^[^\p{L}\p{N}]|^(?:for|für|pour|para|per|with|everything|all|up to|\d)\b/iu.test(s) && !BADGE.test(s) && !labelOf(s) && !LINE.test(s) && !WITH_TAX.test(s) && !NO_TAX.test(s);
 const tidy = (s: string): string => s.replace(/[\s:|–—-]+$/u, "").replace(/^[\s:|–—-]+/u, "").replace(/\s+/g, " ").slice(0, PLAN_NAME_MAX).trim();
 
 /** The words before the amount on its line, else the nearest line above that reads like a name and is no other price's. */
@@ -86,7 +90,9 @@ export function plansOn(page: ShopPage): PlanPrice[] {
     const i = index.get(m.line), row = i === undefined ? undefined : rows[i];
     if (i === undefined || !row) return;
     const next = seen[k + 1]?.line === m.line ? seen[k + 1] : undefined, prev = seen[k - 1]?.line === m.line ? seen[k - 1] : undefined;
-    const after = row.text.slice(m.to, next?.from), before = row.text.slice(prev?.to ?? 0, m.from), below = rows[i + 1]?.text ?? "", above = rows[i - 1]?.text ?? "";
+    // "1 yearEquivalent to": two elements with nothing between them.
+    const after = row.text.slice(m.to, next?.from).replace(/(\p{Ll})(?=\p{Lu})/gu, "$1 "), before = row.text.slice(prev?.to ?? 0, m.from), below = rows[i + 1]?.text ?? "", above = rows[i - 1]?.text ?? "";
+    if (SAME_AS.test(before)) return;
     let hit = AFTER.exec(after)?.groups, period = "", lead = false;
     if (!hit) { hit = BEFORE_FOR.exec(before)?.groups ?? BEFORE.exec(before)?.groups; lead = !!hit; }
     if (!hit && !after.trim()) {
@@ -99,7 +105,7 @@ export function plansOn(page: ShopPage): PlanPrice[] {
     // An instalment names its number of months too; "₹167 x 6 months" is not a plan.
     if (m.kind === "part" && !/^\s*(?:\/|per|a)/i.test(after)) return;
     if (m.kind === "part" && /emi|instal|klarna|afterpay|raten/i.test(`${row.text} ${above}`)) return;
-    if (YEARLY_BILL.test(after) || (unit[0] === "month" && !next && YEARLY_BILL.test(below)) || (period && YEARLY_BILL.test(rows[i + 2]?.text ?? ""))) return;
+    if (unit[0] !== "year" && (YEARLY_BILL.test(after) || (!next && YEARLY_BILL.test(below)) || (period && YEARLY_BILL.test(rows[i + 2]?.text ?? "")))) return;
     const count = hit.n ? Number(hit.n) : 1, near = `${before} ${after}`;
     // "₹99 for 3 months, then ₹199/month" is an offer; "₹499 for 6 months" is how that plan is sold.
     const intro = m.kind === "intro" ? count === 1 || FIRST.test(near) || THEN.test(row.text.slice(m.to)) || THEN.test(below) : (FIRST.test(before) && !THEN.test(before)) || (lead && THEN.test(row.text.slice(m.to)));
@@ -113,5 +119,7 @@ export function plansOn(page: ShopPage): PlanPrice[] {
     const unit = o.per === "month" || o.per === "year" || o.per === "week" || o.per === "day" ? o.per : null, amount = o.n !== undefined && o.u ? money(o.n, currencyOf(o.u, known) ?? o.u) : null;
     if (unit && amount && !out.some((x) => x.amount === amount.amount && x.unit === unit)) add({ plan: tidy(o.name || (data?.name ?? "")), ...amount, every: 1, unit });
   }
-  return out;
+  // "$5 per month, $60 billed yearly, $7 per month billed monthly": of two monthly prices, the one that is a twelfth of the year is arithmetic.
+  const month = (p: PlanPrice) => p.unit === "month" && p.every === 1 && !p.intro, like = (a: PlanPrice, b: PlanPrice) => a.plan === b.plan && a.currency === b.currency;
+  return out.filter((p) => !(month(p) && out.some((y) => like(p, y) && y.unit === "year" && y.every === 1 && Math.abs(y.amount - p.amount * 12) <= 12) && out.some((q) => like(p, q) && month(q) && q.amount > p.amount)));
 }
