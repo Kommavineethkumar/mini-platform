@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.53.0",
+  "version": "1.55.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1176,6 +1176,10 @@
             "type": "boolean",
             "title": "Replace what is under the heading",
             "description": "Only with a heading. Yes (true) puts the text in place of all that is under it, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history"
+          },
+          "once": {
+            "type": "boolean",
+            "description": "true leaves out lines the note has already, for a call that is made again"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -3523,6 +3527,13 @@
       "type": "boolean",
       "title": "Labs: Ask people to read this",
       "description": "In a team's shared note, choose Ask people to read this… in More, pick teammates and, if you like, a day. Each gets one message in their inbox, sees a small mark in the Notes list and one line over the note, and presses I've read it. Everyone on the note can see who has read it and who has not. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded. They need this switch on too. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTodoWho",
+      "type": "boolean",
+      "title": "Labs: Give a to-do to a teammate",
+      "description": "In a team's shared note, type @ in a to-do and pick who does it. That person gets one message in their inbox when the note is saved, and pressing its link leads to the to-do. You are never told of your own, and pasted words tell nobody. Preview shows a small face by the name, and a line over the note says how many open to-dos are yours. The name is plain text in the note, so every app reads it. Your own notes have none. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

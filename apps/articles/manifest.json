@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.articles",
   "name": "Articles",
-  "version": "0.3.2",
+  "version": "0.4.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -55,6 +55,10 @@
           "note": {
             "type": "string",
             "description": "Why nothing was found, in words"
+          },
+          "closed": {
+            "type": "boolean",
+            "description": "The page behind the address cannot be read at all, so it cannot be saved either"
           }
         },
         "required": [
@@ -1753,6 +1757,8 @@
           "atom",
           "blog",
           "news",
+          "podcast",
+          "video channel",
           "read later",
           "save page"
         ],
