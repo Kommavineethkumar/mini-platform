@@ -455,11 +455,13 @@ describe("filling the empty days", () => {
   it("plans a day once when two people fill it at the same moment", async () => {
     await shares("d1", "Soup"); await shares("d2", "Pasta");
     await open(); await press("Fill the empty days");
-    team.state.first = () => { team.put("dinners", "asha", dinnerKey("fill-2026-12-25"), { date: "2026-12-25", at: 1, name: "Curry", serves: 2 }); };
+    const curry = { ...dal, name: "Curry" };
+    team.state.first = () => { team.put("dinners", "asha", dinnerKey("fill-2026-12-25"), { date: "2026-12-25", at: 1, name: "Curry", serves: 2 }); team.put("dinners", "asha", dishKey("fill-2026-12-25"), curry); };
     await press("Plan 2 dinners");
+    expect(team.all("dinners").find((e) => e.id === dishKey("fill-2026-12-25"))?.value).toEqual(curry);
     expect(document.querySelector("[role=dialog]")?.textContent).toContain("Someone else just changed this. Look at it again, then try once more.");
     await press("Cancel");
-    expect(meals()).toEqual(["Friday: Curry, for 2"]);
+    expect(meals().filter((m) => m.startsWith("Friday"))).toEqual(["Friday: Curry, for 2"]);
   });
   it("keeps what a teammate changed, or will cook, when the others are taken back", async () => {
     await shares("d1", "Soup"); await shares("d2", "Pasta"); await shares("d3", "Curry");
@@ -542,6 +544,14 @@ describe("planning a week again", () => {
     expect(made?.value).toMatchObject({ serves: 4, from: "d1" }); expect(team.all("dinners").find((e) => e.id === made?.id.replace("d:", "r:"))?.value).toEqual(dal);
     await press("Undo");
     expect(meals()).toEqual(["Sunday: Soup, for 2"]);
+  });
+  it("plans a week once when two people repeat it at the same moment", async () => {
+    await dinner("a1", "Dal", { date: "2026-12-17", serves: 4 }, dal);
+    await open(); await ask();
+    team.state.first = () => { team.put("dinners", "asha", dinnerKey("again-a1-2026-12-24"), { date: TODAY, at: 1, name: "Dal", serves: 4 }); };
+    await press("Plan 1 dinner");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Someone else just changed this.");
+    expect(ids().filter((id) => id.startsWith("d:"))).toEqual(["d:a1", "d:again-a1-2026-12-24"]);
   });
   it("lets a dinner be left out or planned twice, and another week be chosen", async () => {
     await last(); await dinner("b1", "Soup", { date: "2026-12-27", serves: 2 });

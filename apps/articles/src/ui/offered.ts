@@ -1,5 +1,6 @@
 // What "Fewer like this" offers: the labels a site gives a post, and the words of its title that say something. Only what is there is
 // offered, and only a press leaves it out. Pure.
+import { KIND } from "../core/plays";
 import { EMPTY } from "../core/stories";
 import type { Post } from "../core/types";
 import { needleOf, wordProblem } from "../core/wordMatch";
@@ -38,11 +39,11 @@ function spacedWords(title: string): string[] {
   return [...names, ...telling];
 }
 
-export interface Offered { labels: string[]; words: string[] }
+export interface Offered { /** "Video" or "Podcast": every post of that kind is found by it. */ kind?: string; labels: string[]; words: string[] }
 /** `taken`: keys of the words that are left out already. */
-export function offeredBy(post: Pick<Post, "title" | "topics">, taken: ReadonlySet<string> = new Set()): Offered {
+export function offeredBy(post: Pick<Post, "title" | "topics" | "plays">, taken: ReadonlySet<string> = new Set()): Offered {
   const had = new Set(taken);
   const once = (list: string[], most: number) => list.filter((w) => { const { key } = needleOf(w); return !wordProblem(w) && !had.has(key) && !!had.add(key); }).slice(0, most);
-  const labels = once((post.topics ?? []).filter((t) => !NO_LABEL.has(t.toLowerCase())), LABELS);
-  return { labels, words: once(UNSPACED.test(post.title) ? unspacedWords(post.title) : spacedWords(post.title), WORDS) };
+  const [kind] = once(post.plays ? [KIND[post.plays.kind]] : [], 1), labels = once((post.topics ?? []).filter((t) => !NO_LABEL.has(t.toLowerCase())), LABELS);
+  return { ...(kind ? { kind } : {}), labels, words: once(UNSPACED.test(post.title) ? unspacedWords(post.title) : spacedWords(post.title), WORDS) };
 }

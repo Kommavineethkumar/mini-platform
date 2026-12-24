@@ -3,6 +3,7 @@
 import type { JSX, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, motionLevel, peerHue, peerInitials, Segmented } from "@mini/kit";
+import { StripFold } from "./StripFold";
 import { mini } from "@mini/sdk";
 import {
   ADD_MINUTES, addTime, BREAKOUT_ID, BREAKOUT_MINUTES, backOrder, backText, breakoutLab, breakoutOf, breakoutOn, bringBack, cardTables, deal, fillOf, fillText,
@@ -218,6 +219,9 @@ export function BreakoutBar({ b, seat, people, fills, me, view, canRun, hueOf, o
   }, [b.note?.at]);
 
   const [noting, setNoting] = useState<string | null>(null);
+  // Folded to its first line on this screen; never while a table is still to be picked.
+  const [away, setAway] = useState(false);
+  const folded = away && !picking;
   const sendNote = (e: Event) => {
     e.preventDefault();
     if (noting?.trim()) onNote(noting);
@@ -242,8 +246,9 @@ export function BreakoutBar({ b, seat, people, fills, me, view, canRun, hueOf, o
           <Button size="sm" kind="ghost" icon="send" expanded={noting !== null} onClick={() => setNoting(noting === null ? "" : null)}>Note</Button>
           <Button size="sm" icon="users" onClick={onBack}>Bring everyone back</Button>
         </>}
+        {!picking && <StripFold what="the tables" folded={folded} onFold={setAway} />}
       </div>
-      {(topic || b.question) && (
+      {!folded && (topic || b.question) && (
         <p class="bo-topic">
           {topic && <span><Icon name="note" size={12} /> Your table starts from <q>{topic}</q></span>}
           {b.question && <span><Icon name="info" size={12} /> {b.question}</span>}
@@ -258,7 +263,7 @@ export function BreakoutBar({ b, seat, people, fills, me, view, canRun, hueOf, o
           <Button size="sm" kind="primary" type="submit" disabled={!noting.trim()}>Send to every table</Button>
         </form>
       )}
-      <ul class="bo-tables" aria-label={picking ? "Pick a table" : "Tables"}>
+      {!folded && <ul class="bo-tables" aria-label={picking ? "Pick a table" : "Tables"}>
         {floating && (
           <li class="bo-table every" data-viewed={view === "all" ? "" : undefined}>
             <button type="button" class="bo-tile" aria-pressed={view === "all"} onClick={() => onView("all")}>
@@ -294,7 +299,7 @@ export function BreakoutBar({ b, seat, people, fills, me, view, canRun, hueOf, o
             </li>
           );
         })}
-      </ul>
+      </ul>}
       <span class="bo-line" aria-hidden="true" style={{ "--bo-left": share.toFixed(4) } as JSX.CSSProperties} />
       <span class="sr-only" role="status">{said}</span>
     </section>

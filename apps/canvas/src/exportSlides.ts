@@ -13,7 +13,7 @@ import { lineWeight, TEXT_SIZE, type Palette } from "./render";
 import { slideOrder, slidesShown, slidesSkipped } from "./slides";
 import { Layout } from "./spatial";
 import { notesOf } from "./speakerNotes";
-import { FRAME_LABEL, labelPad, LINE, type TextMeasure } from "./textLayout";
+import { FRAME_LABEL, labelPad, LINE, textPx, type TextMeasure } from "./textLayout";
 import { timelineItems } from "./timelineDraw";
 import { apply, invert, multiply, turnOf, type Mat, type Pt } from "./transform";
 
@@ -85,7 +85,7 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
     const words = s.kind === "frame" ? "" : s.text ?? "";
     items.push({
       kind: "box", shape, ...r, turn, ...(fill ? { fill } : {}), ...(line ? { line, lineWidth: k } : {}),
-      ...(words ? { text: { paragraphs: words, size: pt, color: isSourceLine(s) ? pal.muted : pal.ink, ...(s.kind === "text" ? {} : { align: "center" as const, anchor: "middle" as const, inset: labelPad(s.w) * k }) } } : {}),
+      ...(words ? { text: { paragraphs: words, size: textPx(s) * k, color: isSourceLine(s) ? pal.muted : pal.ink, ...(s.kind === "text" ? {} : { align: "center" as const, anchor: "middle" as const, inset: labelPad(s.w) * k }) } } : {}),
     });
     if (s.kind === "frame" && s.timeline !== undefined && !turn) items.push(...timelineItems(s, k, (p) => ({ x: r.x + p.x * k, y: r.y + p.y * k }), pal, width));
     if (s.kind === "frame" && !turn) {
