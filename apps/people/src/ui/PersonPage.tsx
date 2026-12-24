@@ -8,6 +8,7 @@ import { coming, dayWords } from "../core/days";
 import { explain, isConflict } from "../client";
 import { LIMITS, type Contact, type Draft } from "../types";
 import { IsThisYou } from "./CardCode";
+import { type At, Connected, type ConnectedProps } from "./Connected";
 import { copyText, mailLink, safeLink } from "./device";
 import { howSoon } from "./days";
 import { dayProblem, type Form, formOf, PersonFields, tidyForm } from "./PersonFields";
@@ -39,6 +40,8 @@ export interface PersonPageProps {
   onYes?: () => void;
   /** What was written about them could not be kept, and its box is gone. */
   onLost: (name: string, text: string) => void;
+  /** Who they are connected to, and what can be done about it. */
+  connected: Omit<ConnectedProps, "contact" | "mine">;
   back?: ComponentChildren;
 }
 
@@ -48,6 +51,7 @@ export function PersonPage(p: PersonPageProps) {
   const { contact: c, today, form, onForm, onSave, back } = p;
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [picking, setPicking] = useState<At | null>(null);
   const page = useRef<HTMLDivElement>(null);
   const editing = form !== null;
   useSettle(page, `${c.id}${editing}`, SETTLE_SM);
@@ -91,11 +95,13 @@ export function PersonPage(p: PersonPageProps) {
       {p.onYes && <IsThisYou onYes={p.onYes} />}
       <TagRow tags={c.tags} all={p.tags} onTags={(tags, said) => change({ tags }, said)} />
       <Details contact={c} today={today} onAdd={() => onForm(formOf(c))} />
+      <Connected {...p.connected} contact={c} mine={p.mine} picking={picking} onPick={setPicking} />
       <About key={c.id} contact={c} onSave={onSave} onError={setError} onReload={p.onReload} onLost={p.onLost} />
       {!p.mine && <KeepInTouchSection contact={c} today={today} onSay={p.onSay} />}
       <TogetherSection contact={c} />
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label={`More for ${name}`} onClose={() => setMenu(null)}>
+          {p.connected.list?.length === 0 && <MenuItem icon="users" onClick={() => { setMenu(null); setPicking(menu); }}>Connect someone…</MenuItem>}
           <MenuItem icon="qr" onClick={() => { setMenu(null); p.onShowCode(); }}>Show as a code…</MenuItem>
           <MenuItem icon="download" onClick={() => { setMenu(null); p.onSaveFile(); }}>Save as a file…</MenuItem>
           <MenuItem icon="user" check={p.mine} onClick={() => { setMenu(null); p.onMine(); }}>This is me</MenuItem>
