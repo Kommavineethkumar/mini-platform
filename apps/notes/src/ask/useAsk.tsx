@@ -278,7 +278,7 @@ export function useAsk(
       offer: found === "nothing" && wanted && (
         <>
           <Button size="sm" kind="primary" icon="chat" describedBy="ask-sends" shortcut="Enter" onClick={() => void ask(query)}>Ask your notes</Button>
-          <p id="ask-sends" class="ask-sends">{SENDS}</p>
+          <p id="ask-sends" class="ask-sends">{SENDS}.</p>
         </>
       ),
     },
