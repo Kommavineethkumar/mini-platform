@@ -148,6 +148,10 @@ export function keepFocusIn(root: HTMLElement, { wait = false }: { wait?: boolea
     const to = e.relatedTarget as Node | null;
     queueMicrotask(() => { if (was && place?.el === was && was.isConnected && canFocus(was) && (to || focusFree())) place = null; });
   };
+  // Enter that ends a name typed in place takes its box away, and the browser gives the rest of that same press to whatever has
+  // the keyboard next: moved at once, it would press the button beside the name too. The move waits until the press is over.
+  let pressing = false;
+  const soon = (fn: () => void) => { if (pressing) setTimeout(fn, 0); else queueMicrotask(fn); };
   const watch = new MutationObserver(() => {
     if (!place) return;
     const there = place.el.isConnected, on = there && canFocus(place.el);
@@ -157,7 +161,7 @@ export function keepFocusIn(root: HTMLElement, { wait = false }: { wait?: boolea
     const was = place;
     // What is inside may look after the keyboard itself, and knows better where it goes: it has its turn first. Around a whole
     // dialog that is until the effects of what was drawn have run, which Preact does just after the next frame.
-    (wait ? afterEffects : queueMicrotask)(() => {
+    (wait ? afterEffects : soon)(() => {
       if (place !== was || !root.isConnected) return;
       place = null;
       // The person is elsewhere, in another window or in Mini beside this app: focus given here would take the keyboard from them.
@@ -170,7 +174,10 @@ export function keepFocusIn(root: HTMLElement, { wait = false }: { wait?: boolea
   });
   // Moved under a key that is still held down: its repeats must not press what it landed on.
   let moved = false;
-  const onKey = (e: KeyboardEvent) => { if (!e.repeat) moved = false; else if (moved && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); } };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Enter") { pressing = true; setTimeout(() => { pressing = false; }, 0); }
+    if (!e.repeat) moved = false; else if (moved && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); }
+  };
   root.addEventListener("keydown", onKey, true);
   root.addEventListener("focusin", onIn);
   root.addEventListener("focusout", onOut);
