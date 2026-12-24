@@ -74,8 +74,8 @@ describe("the shortcuts sheet", () => {
 
   it("lists a lab's key only while the lab is on", async () => {
     await act(() => { render(h(ShortcutsSheet, {}), root); });
-    expect(grid().some((t) => t.startsWith("Cue sheet"))).toBe(false);
+    expect(grid().some((t) => t.startsWith("Meeting plan"))).toBe(false);
     await act(() => { labCueSheet.value = true; });
-    expect(keyOf("Cue sheet: open, then next cue (in a Room)")).toBe(formatChord("Mod+Shift+G", shortcutOs));
+    expect(keyOf("Meeting plan: open, then next step (in a Room)")).toBe(formatChord("Mod+Shift+G", shortcutOs));
   });
 });

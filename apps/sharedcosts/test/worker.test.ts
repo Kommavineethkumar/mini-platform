@@ -200,6 +200,42 @@ describe("costs", () => {
   });
 });
 
+describe("a cost that comes every month", () => {
+  it("is added again when the person says so, with a way back, and stops when they say that", async () => {
+    await goa(["Ana"], "Flat");
+    const { entry, undo } = await run("sharedcosts.cost.add.v1", { what: "Rent", amount: 900, date: "2026-10-31", paidBy: "Ana", monthly: true, note: "By bank" });
+    expect(entry.monthly).toBe(true);
+    const list = async () => (await run("sharedcosts.costs.list.v1", {})).entries.map((e) => [e.date, e.next]);
+    expect(await list()).toEqual([["2026-10-31", "2026-11-30"]]);
+    const again = await run("sharedcosts.cost.again.v1", { id: entry.id });
+    expect(again.entry).toMatchObject({ what: "Rent", amount: 900, date: "2026-11-30", monthly: true, note: "By bank", paid: [{ person: "Ana", amount: 900 }] });
+    expect(again.message).toBe("Added Rent, ₹900, 30 November, in Flat.");
+    expect(await list()).toEqual([["2026-11-30", "2026-12-31"], ["2026-10-31", undefined]]);
+    expect(await refusal("sharedcosts.cost.again.v1", { id: entry.id })).toBe("Rent is there already for that month.");
+    await takeBack(again.undo);
+    expect(await list()).toEqual([["2026-10-31", "2026-11-30"]]);
+    // Taken back, it can be added once more.
+    const { entry: november } = await run("sharedcosts.cost.again.v1", { id: entry.id });
+    const changed = await run("sharedcosts.cost.update.v1", { id: november.id, amount: 950 });
+    expect(await list()).toEqual([["2026-11-30", "2026-12-31"], ["2026-10-31", undefined]]);
+    await takeBack(changed.undo);
+    const stopped = await run("sharedcosts.cost.update.v1", { id: november.id, monthly: false });
+    expect(stopped.entry).not.toHaveProperty("monthly");
+    expect(await list()).toEqual([["2026-11-30", undefined], ["2026-10-31", undefined]]);
+    expect(await refusal("sharedcosts.cost.again.v1", { id: november.id })).toBe("That does not come every month.");
+    await takeBack(stopped.undo);
+    expect(await list()).toEqual([["2026-11-30", "2026-12-30"], ["2026-10-31", undefined]]);
+    await takeBack(undo);
+  });
+  it("is no payment, and none is added to a group that is put away", async () => {
+    const group = await goa(["Ana"], "Flat"), { entry } = await run("sharedcosts.cost.add.v1", { what: "Rent", amount: 900, monthly: true });
+    const { entry: paid } = await run("sharedcosts.payment.add.v1", { from: "Me", to: "Ana", amount: 5 });
+    expect(await refusal("sharedcosts.cost.again.v1", { id: paid.id })).toBe("That does not come every month.");
+    await run("sharedcosts.group.update.v1", { group, archived: true });
+    expect(await refusal("sharedcosts.cost.again.v1", { id: entry.id })).toBe("“Flat” is archived. Take it out of the archive first.");
+  });
+});
+
 describe("settling", () => {
   it("records payments until everyone is even", async () => {
     await goa();

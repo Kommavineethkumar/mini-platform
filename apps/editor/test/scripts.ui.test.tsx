@@ -33,6 +33,8 @@ const open = async (...path: string[]) => {
 const caret = async (words: string) => { const v = view(); v.contentDOM.blur(); await act(async () => { v.dispatch({ selection: { anchor: v.state.doc.toString().indexOf(words) } }); }); };
 const more = async (words = "Put this script in Terminal") => {
   await act(async () => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
+  // With more rows than fit, the rarer ones wait behind More….
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.startsWith("More…"))?.click(); });
   return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.includes(words));
 };
 const shut = async () => { await act(async () => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); }); };

@@ -59,6 +59,8 @@ change is saved. Its frame is not dropped to save memory, and an update of the a
   only when Mini said it has it. One call at a time, so an older value cannot land on a newer one; the newest value of a key wins.
 - **It tries as long as the page is open**, one second after the first failure and at most thirty seconds apart, and at once when the computer is
   back online or the page is shown. A refused call is sent again in halves, so that one bad value holds nothing else up.
+- **Many at once.** An import, its undo and a copy put back (`builder-app-import.md`) are a `batch` of the same queue. The person waits
+  for its answer in the Records window, so it ends at the first part that does not arrive and is not tried again.
 - **Leaving.** When Mini closes the view, or the page goes away, what is left goes out in calls that outlive the page. A browser
   takes 64 KB for those.
 - **The shell** hears `unsaved {on}` from the page (`docs/CONTRACT.md` § 5) and keeps the view (`ui/shell/src/state/unsaved.ts`).
