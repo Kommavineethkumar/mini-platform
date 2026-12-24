@@ -231,7 +231,9 @@ try {
     must(await ravi.has(id), "Ravi lost the copy");
   });
 
-  await check("a member asks; the admin says no with a reason, then yes, and only then does Priya hear of it", async () => {
+  await check("where the organization wants it, a member asks; the admin says no with a reason, then yes, and only then does Priya hear of it", async () => {
+    await pcall("PUT", `/orgs/${org}/policies/publishing`, operator, { memberShare: false });
+    await pcall("POST", `/orgs/${org}/policies/publishing/publish`, operator, {});
     await ravi.build("Who sits where", [plan("Desk bookings"), answer("Desk bookings", "Desk bookings")], 1);
     await ravi.share();
     await ravi.says("An admin of Sales says yes before anyone gets it.");
@@ -263,6 +265,20 @@ try {
     await priya.library();
     await until("the app on top of the Library", async () => (await priya.view.locator(".lib-shared").first().innerText()).includes("Shared by Ravi"));
     await priya.picture("8-receiver-library");
+  });
+
+  await check("where nobody is asked first, the member sends the next version themselves", async () => {
+    await pcall("PUT", `/orgs/${org}/policies/publishing`, operator, { memberShare: true });
+    await pcall("POST", `/orgs/${org}/policies/publishing/publish`, operator, {});
+    const asked = await asha.unread();
+    await ravi.build("Add the window seats", [answer("Desk bookings", "Desk bookings by window")], 3);
+    await ravi.share();
+    must(!(await ravi.box().innerText()).includes("says yes before anyone gets it"), "Ravi is told to wait for an admin");
+    await ravi.picture("8b-member-shares");
+    await ravi.press("Send this version");
+    await ravi.says("New version sent");
+    await ravi.press("Done");
+    must((await asha.unread()) === asked, "an admin was asked");
   });
 
   await check("someone outside gets the app as a file, and chooses it without knowing its path", async () => {

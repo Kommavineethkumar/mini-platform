@@ -41,7 +41,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   pkg: SharedPackage; tree: ContextsTree | null | undefined; place: SharePlace; places: SharePlace[]; onPlace: (key: string) => void;
   stopping: boolean; show: (s: Shown) => void; onClose: () => void; toast: (text: string) => void;
 }) {
-  const [read, setRead] = useState<{ state: ShareState; people: Member[]; choose: boolean } | undefined>();
+  const [read, setRead] = useState<{ state: ShareState; people: Member[]; choose: boolean; alone: boolean } | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [some, setSome] = useState(false);
@@ -54,9 +54,9 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   const load = async () => {
     setError(undefined);
     try {
-      const [state, people, choose] = await Promise.all([readShare(pkg.appId, place), peopleIn(place), canChoosePeople(place)]);
+      const [state, { people, alone }, choose] = await Promise.all([readShare(pkg.appId, place), peopleIn(place), canChoosePeople(place)]);
       if (!live.current) return;
-      setRead({ state, people, choose });
+      setRead({ state, people, choose, alone });
       // The form starts from what is so now: the people it is shared with, or was last asked for.
       const now = (state.waiting ?? state.live ?? state.sentBack)?.people;
       if (now) { setSome(true); setPicked(new Set(now.map((p) => p.id))); }
@@ -85,7 +85,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
       </Dialog>
     );
   }
-  const { state, people, choose } = read;
+  const { state, people, choose, alone } = read;
   const { live: out, waiting, sentBack } = state;
   const chosen = people.filter((p) => picked.has(p.id));
 
@@ -114,7 +114,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   const audienceSame = Boolean(out) && JSON.stringify(wanted) === JSON.stringify(told);
   // Nothing to press when the people and the version are what is out already.
   const nothingNew = Boolean(out) && same && audienceSame;
-  const primary = busy ? (place.decides ? "Sharing…" : "Asking…") : !place.decides ? (out || waiting ? "Ask again" : "Ask to share") : !out ? "Share" : audienceSame ? "Send this version" : "Change who has it";
+  const primary = busy ? (alone ? "Sharing…" : "Asking…") : !alone ? (out || waiting ? "Ask again" : "Ask to share") : !out ? "Share" : audienceSame ? "Send this version" : "Change who has it";
 
   const share = () => run(async () => {
     const sha256 = pkg.sha256 ?? await fingerprint(pkg.base64);
@@ -175,7 +175,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
               sub={`Next, the app asks which records to share. Everyone in ${place.workspaceName} who has the app then sees and changes the same ones${some || place.kind === "project" ? ", not only the people you chose" : ""}.`} />
           </> : <p class="sha-line">The app only. This does not share your records, and everyone starts with their own.{pkg.records && !own ? " To share records too, add the app to your Mini first." : ""}</p>}
         </fieldset>
-        {!place.decides && <p class="sha-line muted">An admin of {place.workspaceName} says yes before anyone gets it.</p>}
+        {!alone && <p class="sha-line muted">An admin of {place.workspaceName} says yes before anyone gets it.</p>}
       </>}
       <ErrorNote error={error} />
     </Dialog>
