@@ -975,7 +975,7 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input:not([type])):where(:not([style])) { width: 100%; }
 /* Its words read like the kit's field labels, and what is typed keeps its own weight. A bare tick box is the kit's size, a step before its words. */
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(label):where(:not([class], [style])):where(:has(> :is(input:not([type="checkbox"], [type="radio"]), select, textarea))) { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
-:where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input, select, textarea) { font-weight: var(--fw-regular); }
+:is(.portal-page, .mini-sheet, .mini-dialog) label:not([class]) > :is(input, select, textarea) { font-weight: var(--fw-regular); } /* with weight of its own: the kit has fields inherit their font */
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input[type="checkbox"], input[type="radio"]):where(:not([style])) { width: 16px; height: 16px; margin: var(--sp-05) var(--sp-1) var(--sp-05) 0; vertical-align: -3px; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(select) { max-width: 100%; }
 /* A row, a column or a grid spaces its own children: a margin there doubles the gap, or lifts a line off its button's middle. */
