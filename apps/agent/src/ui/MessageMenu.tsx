@@ -1,6 +1,6 @@
 // AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text, or the part of it selected, as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
 // does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
-// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Save as a skill (core/skillFromChat.ts), Make this a routine (routineFromChat.ts), Keep steps as a recipe (keepSteps.ts), Make an app from this (Labs: makeAppFrom.ts), and Fork from here behind a small card that says what the new chat keeps.
+// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Save as a skill (core/skillFromChat.ts), Make this a routine (routineFromChat.ts), Keep steps as a recipe (keepSteps.ts), Make an app from this (Labs: makeAppFrom.ts), Ask in another project… (a message only, AskElsewhere.tsx), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
 // Send to… (a finished answer) hands it, or the part selected in it, to an app the person picks (sendTo.ts).
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
@@ -13,6 +13,7 @@ import { forkPreview, type ForkPreview } from "../core/branch";
 import { isKept } from "../core/kept-answers";
 import { savedPromptOf } from "../core/templates";
 import type { Run, Source } from "../core/types";
+import { ASK_ELSEWHERE_ROW, AskElsewhere, useAskElsewhere } from "./AskElsewhere";
 import { TeamDoor } from "./team/door";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
@@ -141,7 +142,7 @@ export interface MessageMenuProps {
 }
 
 /** `at` is where a right-click opened it; from the button it hangs under the button. */
-type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; /** The part of the answer's own text that was selected (Send to…). */ part?: string; at?: { x: number; y: number } };
+type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "elsewhere" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; /** The part of the answer's own text that was selected (Send to…). */ part?: string; at?: { x: number; y: number }; /** Back from the panel this row opens: focus returns to it. */ back?: string };
 
 const pickedFor = (row: Element | null): Pick<MessageOverlay, "picked" | "words"> => { const words = pickedIn(row); return words ? { picked: words.text, words } : {}; };
 
@@ -232,25 +233,29 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     setOpen(null);
     if (back?.isConnected) back.focus({ preventScroll: true });
   };
-  useLayoutEffect(() => {
+  const place = () => {
     const el = ref.current;
     if (!el || !open) return;
     const a = open.anchor.getBoundingClientRect();
     const box = el.getBoundingClientRect();
-    if (open.at && open.kind === "menu") {
+    if (open.at && open.kind !== "fork") {
       el.style.left = `${Math.max(4, Math.min(window.innerWidth - box.width - 4, open.at.x))}px`;
       el.style.top = `${Math.max(4, Math.min(window.innerHeight - box.height - 4, open.at.y))}px`;
       return;
     }
     el.style.left = `${Math.max(4, Math.min(window.innerWidth - box.width - 4, a.right - box.width))}px`;
     el.style.top = `${Math.max(4, Math.min(window.innerHeight - box.height - 4, a.bottom))}px`;
-  }, [open, all]);
+  };
+  const elsewhere = useAskElsewhere(c, itemId, !!open && what === "message");
+  useLayoutEffect(place, [open, all, elsewhere?.label]);
   // The keyboard goes to the first row "More…" brought in.
   useLayoutEffect(() => { if (all) revealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }, [all]);
   useEffect(() => {
     if (!open) return;
-    (ref.current?.querySelector("button:not([disabled])") as HTMLElement | null)?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    // "Ask in another project…" keeps its own focus and keys: Escape there comes back here.
+    const panel = open.kind === "elsewhere";
+    if (!panel) ref.current?.querySelector<HTMLElement>(open.back ?? "button:not([disabled])")?.focus();
+    const key = (e: KeyboardEvent) => { if (!panel && e.key === "Escape") { e.preventDefault(); close(); } };
     // A press anywhere outside the menu (its own button toggles it) closes it, the way a click on the page would.
     const away = (e: PointerEvent) => {
       const t = e.target as Node | null;
@@ -389,7 +394,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
       <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={14} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...pickedFor(a.closest("[data-item]")), ...(notes ? { part: replySelection(a.closest("[data-item]")) } : {}) }); }} /></span>
       {where && run && notes && <LazyWhereFrom c={c} run={run} reply={text} chat={notes} ask={where} item={answerRow} onClose={() => { setWhere(undefined); button.current?.querySelector("button")?.focus({ preventScroll: true }); }} />}
       {open && createPortal(
-        <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
+        <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "menu" ? "" : " wide"}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": open.kind === "elsewhere" ? "Ask in" : "Fork from here" })}>
           {open.kind === "menu" ? (
             <>
               {text && (what === "message" || !!open.at) && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={14} />Copy</span></button>}
@@ -421,6 +426,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" onClick={() => { close(); door.prompts(text.trim()); }}>
                   <span class="l"><Icon name="share" size={14} />Share as a prompt…</span>
                   <span class="s">{door.team} can use it too</span>
+                </button>
+              )}
+              {elsewhere && (
+                <button type="button" role="menuitem" class="mrow" data-ask-elsewhere="" aria-haspopup="dialog" onClick={() => setOpen({ ...open, kind: "elsewhere" })}>
+                  <span class="l"><Icon name="folder" size={14} />{elsewhere.label}</span>
+                  <span class="s">Your words, in a new chat there</span>
                 </button>
               )}
               {text.trim() && what === "answer" && (
@@ -481,6 +492,8 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <span class="s">{forkBlocked ?? `New chat with the history up to this ${what}`}</span>
               </button>
             </>
+          ) : open.kind === "elsewhere" ? elsewhere && (
+            <AskElsewhere c={c} {...elsewhere} onBack={() => setOpen({ ...open, kind: "menu", back: ASK_ELSEWHERE_ROW })} onClose={close} onResize={place} />
           ) : (
             <ForkCard key={itemId} c={c} itemId={itemId} onClose={close} current={() => currentOpen.current === open} />
           )}
