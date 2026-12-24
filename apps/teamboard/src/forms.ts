@@ -5,6 +5,7 @@
 // What was asked is the task itself: its title is the answer to the first question and its notes hold the others, so an older
 // Board, the phone and an agent read a request like any task. `board.requests` keeps only which form a task came from and who
 // asked, one entry a task, in the asker's own hand: an entry somebody else wrote is not read.
+// A request the team does not take on goes off the board, and `no:<task>` keeps why for a while, so that whoever asked can read it.
 // Pure: useForms.ts keeps them, RequestForms.tsx draws them.
 import { userAddress } from "@mini/types";
 import { bare, type Person } from "./core";
@@ -116,6 +117,39 @@ export function requestsByTask(entries: Iterable<{ id: string; value: unknown; b
   for (const e of entries) if (requestProblem(e.id, e.value) === null && bare(e.by) === (e.value as StoredRequest).person) out.set((e.value as StoredRequest).task, e.value as StoredRequest);
   return out;
 }
+/** A request that the team took off the board: who did, when, and why. Its title stays, because the task is gone. */
+export interface Refusal { t: "no"; v: 1; task: string; title: string; why?: string; by: Named; at: number }
+export type Refusals = ReadonlyMap<string, Refusal>;
+export const NO_REFUSALS: Refusals = new Map();
+export const WHY_MAX = 500, REFUSED = "Not taken on";
+/** As long as the board can bring the task back (tasks.rs). */
+export const REFUSED_KEPT_MS = 30 * 86_400_000;
+export const refusalKey = (task: string): string => `no:${task}`;
+export const refusalOf = (task: { id: string; title: string }, why: string, by: Named, at: number): Refusal => {
+  const said = line(why, WHY_MAX);
+  return { t: "no", v: 1, task: task.id, title: line(task.title, TITLE_MAX) || "Untitled", ...(said ? { why: said } : {}), by: { id: by.id, name: line(by.name, LABEL_MAX) }, at };
+};
+export function refusalProblem(id: string, value: unknown): string | null {
+  const r = rec(value);
+  return r?.t === "no" && r.v === 1 && typeof r.task === "string" && TASK_ID.test(r.task) && text(r.title, TITLE_MAX) && (r.why === undefined || text(r.why, WHY_MAX)) && named(r.by) && isTime(r.at) && id === refusalKey(r.task) ? null : "not a request that was turned down";
+}
+/** What the room holds beside the board: who asked, and why something was not taken on. */
+export const askedProblem = (id: string, value: unknown): string | null => (rec(value)?.t === "no" ? refusalProblem(id, value) : requestProblem(id, value));
+/** Each in the hand of the person it names. */
+export function refusalsByTask(entries: Iterable<{ id: string; value: unknown; by: string }>): Refusals {
+  const out = new Map<string, Refusal>();
+  for (const e of entries) if (refusalProblem(e.id, e.value) === null && bare(e.by) === bare((e.value as Refusal).by.id)) out.set((e.value as Refusal).task, e.value as Refusal);
+  return out;
+}
+export interface RefusedRow { task: string; title: string; form: string; at: number; no: Refusal }
+/** What this person asked for and the team turned down, the last ones first. A task that is back on the board is not among them. */
+export const refusedOf = (requests: RequestsByTask, refusals: Refusals, me: string, there: (task: string) => boolean, now: number): RefusedRow[] =>
+  [...refusals.values()].flatMap((no): RefusedRow[] => {
+    const r = requests.get(no.task);
+    return r?.person === me && no.at > now - REFUSED_KEPT_MS && !there(no.task) ? [{ task: no.task, title: no.title, form: r.form.name, at: r.at, no }] : [];
+  }).sort((a, b) => b.no.at - a.no.at).slice(0, 5);
+/** "Priya: “We have no budget for it.”", under a request that was turned down. */
+export const refusedWords = ({ by, why }: Refusal): string => `${by.name || "A teammate"}${why ? `: “${why}”` : " gave no reason"}`;
 /** The form this task was asked for with, by name. Only the word of whoever added the task counts: a teammate cannot say it for them. */
 export const askedWith = (requests: RequestsByTask, task: { id: string; createdBy?: { id: string } | null }): string | undefined => {
   const r = requests.get(task.id);
