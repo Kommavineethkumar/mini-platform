@@ -22,6 +22,7 @@ import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@mini/types/pageDrop";
+import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
@@ -77,6 +78,12 @@ export type AppMessage =
   | { type: "shared.pick"; id: string; title?: string }
   /** What this view shows takes Browser tabs dropped on it, as a board, a note or a chat, or nothing (state/pageTakers.ts). */
   | { type: "pages.into"; into: PagesInto | null; /** The sidebar's other rows it takes too. */ rows?: RowsInto }
+  /** What this view shows takes files carried over from Files, and which, or nothing (state/fileCarry.ts). */
+  | { type: "files.into"; into: FilesInto; accept: string[] }
+  | { type: "files.into"; into: null }
+  /** The files the person drags out of Files now, or null when they let go; and which open panes would take some. Read only from Files' own frames (state/fileCarry.ts). */
+  | { type: "files.carry"; files: CarriedFile[] | null }
+  | { type: "files.offer"; id: string; files: CarriedFile[]; at?: { x: number; y: number } }
   /** What the paired phone shows while this view presents, or null (state/phonePadStore.ts). */
   | { type: "phone.show"; pad: PhonePad | null }
   /** This view marks the team's words, and one was pressed (state/teamWordsStore.ts). */
@@ -442,6 +449,20 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "pages.into": {
       const into = parsePagesInto(d.into), rows = into ? parseRowsInto(d.rows) : null;
       return into || d.into === null ? { type: "pages.into", into, ...(rows ? { rows } : {}) } : null;
+    }
+    case "files.into": {
+      if (d.into === null) return { type: "files.into", into: null };
+      const into = parseFilesInto(d.into), accept = parseAccept(d.accept);
+      return into && accept ? { type: "files.into", into, accept } : null;
+    }
+    case "files.carry": {
+      const files = d.files === null ? null : parseCarriedFiles(d.files);
+      return files || d.files === null ? { type: "files.carry", files } : null;
+    }
+    case "files.offer": {
+      const files = parseCarriedFiles(d.files), x = isObj(d.at) ? num(d.at.x) : undefined, y = isObj(d.at) ? num(d.at.y) : undefined;
+      if (!id || !files || (d.at !== undefined && (x === undefined || y === undefined))) return null;
+      return { type: "files.offer", id, files, ...(x !== undefined && y !== undefined ? { at: { x, y } } : {}) };
     }
     case "words.want": return { type: "words.want" };
     case "token.refused": return id ? { type: "token.refused", id } : null; // nothing else is read: the shell knows which token it gave

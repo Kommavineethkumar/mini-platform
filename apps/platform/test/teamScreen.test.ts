@@ -61,7 +61,7 @@ describe("Find what the team said", () => {
       ["Said", [["Friday or Monday?", "Ben with Claude · 1 minute ago · Board a"], ["friday lunch", "You · 5 minutes ago · general"]]],
       ["Items", [["Friday list", "2 comments, last by Ben 2 hours ago"]]],
       ["Tasks", [["Friday mail", "To do · Ben · changed just now"]]],
-      ["Not searched", [["Some of it was not searched", expect.stringMatching(/never opened by Asha.*“Pay”/)]]],
+      ["Not searched, as you have not opened them", [["Pay", "Open its discussion once, and what is said there is found here"]]],
     ]);
     const all = s.sections.flatMap((x) => x.items), acts = (i: LauncherItem | undefined) => i?.actions?.map((a) => a.title);
     expect(acts(all[0])).toEqual(["Open the item", "Copy link", "Copy the words"]);
@@ -84,8 +84,9 @@ describe("Find what the team said", () => {
     expect(names(await screen(p, { filter: `app:${NOTES}` }))).toEqual([["Decided lately in Notes", ["Friday is fine"]], ["Kept and discussed in Launch", ["Friday note"]]]);
     // The same while words are looked for: a person's words and what they have a part in, an app's items and what was said about them.
     const ben = await screen(p, { query: "friday", filter: "by:u_ben" });
-    expect([ben.filter!.value, names(ben).filter(([t]) => t !== "Not searched")]).toEqual(["by:u_ben", [["Decided", ["Ship on Friday"]], ["Said", ["friday or monday?"]]]]);
+    expect([ben.filter!.value, names(ben).filter(([t]) => !String(t).startsWith("Not searched"))]).toEqual(["by:u_ben", [["Decided", ["Ship on Friday"]], ["Said", ["friday or monday?"]]]]);
     expect(names(await screen(p, { query: "friday", filter: `app:${NOTES}` }))).toEqual([["Decided", ["Friday is fine"]], ["Said", ["is friday free?"]], ["Items", ["Friday note"]]]);
+    p.channel(discussionTitle(APP, "b"), ["u_asha"]);
     expect((await screen(p, { query: "zebra", filter: "by:u_ben" })).empty!.title).toBe("Nothing found by Ben");
     // Somebody the lists do not name, or a value nobody wrote: everything, and the filter says so.
     for (const odd of ["by:u_nobody", "app:../x", "", 4]) expect((await screen(p, { filter: odd })).filter!.value).toBe("all");
@@ -97,7 +98,13 @@ describe("Find what the team said", () => {
   });
 
   it("says why there is nothing: no such word, not searched, or no team", async () => {
-    expect((await screen(fakePortal({ items: [talk("a")] }), { query: "zebra" })).empty).toEqual({ title: "Nothing found", text: expect.stringMatching(/^Nothing holds this word.* never opened by Asha/), icon: "search" });
+    const opened = fakePortal({ items: [talk("a")] }); opened.channel(discussionTitle(APP, "a"), ["u_asha"]);
+    expect(await screen(opened, { query: "zebra" })).toMatchObject({ sections: [], empty: { title: "Nothing found", text: expect.stringMatching(/^Nothing holds this word/), icon: "search" } });
+    // Discussions the person never opened cannot be looked through: each is a row that opens its item, the newest first.
+    const shut = await screen(fakePortal({ items: Array.from({ length: 7 }, (_, i) => talk(`n${i}`, { lastAt: AT - i * H })) }), { query: "zebra" });
+    expect(shut.sections.map((x) => [x.title, x.items.map((i) => i.title)])).toEqual([["Nothing found. Not searched, as you have not opened them", ["Board n0", "Board n1", "Board n2", "Board n3", "Board n4"]], ["Not searched", ["Some of it was not searched"]]]);
+    expect(shut.sections[1]!.items[0]!.subtitle).toBe("2 more discussions you have not opened.");
+    expect(shut.sections[0]!.items[0]!.actions?.[0]).toMatchObject({ do: "link", title: "Open the item" });
     const p = fakePortal({});
     expect(await screen(p, { query: "x" }, { context: { workspace: "local:1" } } as Partial<WorkerCtx>)).toMatchObject({ sections: [], empty: { title: "There is no team here" } });
     expect(p.read).toEqual([]);
