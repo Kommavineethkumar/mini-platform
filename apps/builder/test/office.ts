@@ -34,13 +34,18 @@ export function office(d: Draft) {
         if (op === "deleteMany" || op === "deleteManyGuarded") { for (const k of a.keys) kv.delete(k); return json(200, { ok: true }); }
         return json(400, { error: { code: "invalid_input", message: `storage.kv has no operation ${op}` } });
       }
-      const m = /^\/api\/v1\/collab\/workspace\/([^/]+)\/([^/?]+)(\/ops)?\?/.exec(path);
+      const m = /^\/api\/v1\/collab\/workspace\/([^/]+)\/([^/?]+)(\/ops|\/presence)?\?/.exec(path);
       if (!m) return json(404, { error: { code: "not_found", message: `No ${path}` } });
-      portal.push(`${id} ${init.method} ${m[2]}${m[3] ?? ""}`);
+      // Being there changes no record.
+      if (m[3] !== "/presence") portal.push(`${id} ${init.method} ${m[2]}${m[3] ?? ""}`);
       const name = m[2] ?? "", room = rooms.get(name) ?? { head: 0, entries: {} };
       rooms.set(name, room);
       const canWrite = role !== "viewer";
       if (init.method === "GET") return json(200, { v: 1, room: name, head: room.head, entries: room.entries, arrangement: {}, role, roomGeneration: "initial", capabilities: { canRead: true, canWrite, canArrange: canWrite, canManage: role === "admin" } });
+      if (m[3] === "/presence") {
+        for (const p of people) p.send({ type: "host.event", event: { type: "portal.collab.presence", orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `acme.deals/${name}` }, data: { peer: a } } });
+        return json(200, {});
+      }
       if (!canWrite) return json(403, { error: { code: "forbidden", message: "No." } });
       const applied = (a.ops as { op: string; id: string; value: unknown }[]).map((op, i) => {
         room.entries[op.id] = { ...(op.op === "del" ? { tomb: true as const } : { value: op.value }), seq: ++room.head, at: Date.now(), by: id };

@@ -8,6 +8,7 @@ import { iconKnown, loadIcon } from "./iconLoad";
 import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { useExit } from "./exit";
+import { useFreeOfArrivals } from "./freeOverlay";
 import { useQuietTitles } from "./quietTitles";
 import { menuState, popups, type FocusableLike, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
@@ -1054,6 +1055,7 @@ export function Ticks({ done, total, current, w = 12, h = 3, gap = 2 }: { done: 
 /** The dimmed backdrop behind a dialog. A press on it closes; keyboard users close with Escape, so screen readers skip it. */
 export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  useFreeOfArrivals(ref);
   useExit(ref);
   return <div ref={ref} class="mini-scrim" aria-hidden="true" onClick={onClick} style={dark ? undefined : { background: "var(--scrim)" }} />;
 }
@@ -1178,6 +1180,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: start === "footer" ? FOOTER_FIRST : OVERLAY_FIRST });
   useOverlayHold("sheet");
+  useFreeOfArrivals(ref);
   useExit(ref);
   useExit(scrimRef);
   return (
@@ -1263,12 +1266,15 @@ export interface PopoverProps { children?: ComponentChildren; x: number; y: numb
   /** A dialog-like panel (the Inbox): Tab and Shift+Tab stay inside it until it is closed. Without it, a menu closes on Tab and focus moves on from its opener. */
   modal?: boolean;
   /** The control that opened it, for one opened from inside another pop-up: that one then stays open under it (popup.ts, `from`). */
-  from?: HTMLElement | null }
+  from?: HTMLElement | null;
+  /** What is in it says itself where the focus goes when a row leaves. Without it, the kit takes the same button of the next row, which is no place to land where that button removes things. */
+  ownPlace?: boolean }
+const NOWHERE = { current: null };
 export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal, from }: PopoverProps) {
+function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal, from, ownPlace }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   useScrollEdges(rows);
@@ -1284,7 +1290,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     : role === "dialog" ? { first: ["[autofocus]", "input,select,textarea"], restore: false, trap: modal }
     : { menu: true, restore: false, trap: modal });
   // A menu that shows other rows in place ("Move to another day…" and then the days) keeps the keyboard.
-  useKeepFocus(ref);
+  useKeepFocus(ownPlace ? NOWHERE : ref);
   // A menu is left with Tab: it closes, focus goes back to its opener, and the keypress carries on from there (never to a
   // control hidden behind the menu, never to nothing). A modal panel traps Tab instead (above).
   useEffect(() => {

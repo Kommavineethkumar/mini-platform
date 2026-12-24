@@ -110,10 +110,11 @@ pub(crate) fn parse_package_manifest(bytes: Vec<u8>) -> MiniResult<(ParsedPackag
             return Err(bad(format!("entry.ui {ui} is missing from the package")));
         }
     }
-    if let Some(w) = &manifest.entry.worker {
+    for (label, file) in [("entry.worker", &manifest.entry.worker), ("entry.widgetWorker", &manifest.entry.widget_worker)] {
+        let Some(w) = file else { continue };
         check_entry_name(w)?;
         if zip.by_name(w).is_err() {
-            return Err(bad(format!("entry.worker {w} is missing from the package")));
+            return Err(bad(format!("{label} {w} is missing from the package")));
         }
     }
     // The syntax of `minHost` and `maxHost` only. Whether this Mini is inside the range is `check_host_range`, called by the install,
@@ -764,6 +765,9 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "host.process" => "Run programs on this computer".into(),
         "host.service" => {
             let cmds = c.constraints.get("commands").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).filter(|s| !s.is_empty());
+            if c.constraints.get("confined").and_then(|v| v.as_bool()) == Some(true) {
+                return format!("Run its own program in the background with {}. It can use only this app's own files and data, and cannot reach the internet", cmds.unwrap_or_default());
+            }
             match cmds {
                 Some(cmds) => format!("Run helper programs in the background: {cmds}"),
                 None => "Run helper programs in the background".into(),
@@ -866,6 +870,10 @@ pub fn review_json(r: &PendingReview) -> Value {
     // The icon the package brings, so the person sees the app they are adding: it is not installed, so nothing serves it yet.
     if let Some(icon) = package_icon(r) {
         out["icon"] = json!(icon);
+    }
+    let downloads: Vec<String> = crate::service_data::downloads(m).iter().filter_map(|r| r.offer()).collect();
+    if !downloads.is_empty() {
+        out["downloads"] = json!(downloads);
     }
     if m.background.is_some() {
         // AK11: what working in the background means, in plain words (derived from `background`, not a capability).
@@ -1477,6 +1485,12 @@ fn finish_authorized_install(
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
     check_previous(previous.as_ref())?;
+    // An app with its own server is mostly updated from a file, by the person or the agent who builds it. Another version of it
+    // is an update like any other: it is checked first and the version before stays for a day.
+    let update = update.or_else(|| {
+        let prev = previous.as_ref().filter(|p| crate::service_data::has_own_data(&p.manifest) && p.version != pkg.manifest.version)?;
+        Some(crate::updates::UpdateInfo { from: prev.version.clone(), added: vec![], via: "review".into() })
+    });
     // A version that reads an older shape of data than the installed one wrote cannot open it, and data too large to keep a copy
     // of cannot be moved: both are refused before anything changes.
     migrate::check_before(state, previous.as_ref(), &pkg.manifest)?;
@@ -1580,6 +1594,27 @@ fn finish_authorized_install(
             return Err(e);
         }
     }
+    // An app with its own server: no server of it runs from here until the new version is recorded, and what it saved is copied
+    // first, so there is always a way back (service_data.rs). Without a copy there is no update.
+    let mut data_copy = None;
+    let _servers = match &previous {
+        Some(prev) if crate::service_data::has_own_data(&prev.manifest) => {
+            let held = state.services.hold(&app.id);
+            match crate::service_data::keep_copy(&state.services, &app.id, &prev.version) {
+                Ok(copy) => data_copy = copy,
+                Err(e) => {
+                    drop_files(Some(prev));
+                    let msg = format!("{} {} was not installed, so {} stays. {}", app.manifest.name, app.version, prev.version, e.message);
+                    if update.is_some() {
+                        crate::updates::record_failure(state, &app.id, &app.version, &msg, &prev.version);
+                    }
+                    return Err(MiniError { message: msg, ..e });
+                }
+            }
+            Some(held)
+        }
+        _ => None,
+    };
     // The old version's work has stopped and the new one is not yet recorded: move the stored data to the shape the new version
     // reads. From here until the new record is written, other writes to the app's data are refused (the hold). If the migration
     // fails the data is put back, and the old version stays with it exactly as it was.
@@ -1616,7 +1651,7 @@ fn finish_authorized_install(
     // fails nothing of it was written: the old record and grants stay, and so must the data and files they read.
     let installed = match (&previous, &update) {
         // An update keeps the old files, grants and (if it moved them) the data from before, for the rollback (updates.rs).
-        (Some(prev), Some(info)) => crate::updates::on_updated(state, prev, &app, &old_grants, &candidate_grants, info, migration.as_ref()),
+        (Some(prev), Some(info)) => crate::updates::on_updated(state, prev, &app, &old_grants, &candidate_grants, info, migration.as_ref(), data_copy.as_deref()),
         _ => state.store.app_install(&app, &candidate_grants, None),
     };
     if let Err(e) = installed {
@@ -1646,6 +1681,18 @@ fn finish_authorized_install(
         None,
     );
     state.emit(Event::new("apps.changed", json!({ "appId": app.id, "change": "installed" })));
+    // The language its server needs, which the review named: on its way before the app is first opened.
+    if state.store.grants_for(&app.id, crate::service::CAPABILITY).is_ok_and(|g| g.iter().any(|g| g.decision == RuleDecision::Allow)) {
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            for r in crate::service_data::downloads(&app.manifest) {
+                rt.spawn(async move {
+                    if let Err(e) = mini_caps::runtimes::ensure(r).await {
+                        tracing::warn!(runtime = %r.id, error = %e.message, "a language could not be downloaded; the app tries again when it opens");
+                    }
+                });
+            }
+        }
+    }
     Ok(app)
 }
 

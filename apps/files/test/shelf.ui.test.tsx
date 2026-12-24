@@ -308,11 +308,11 @@ it("says so offline, keeps the list, and shares nothing", async () => {
   await settle();
   await act(() => amy.setOnline(false)); await settle();
   await openShelf();
-  expect(sheet()?.textContent).toContain("You're offline. You can look at this list");
+  expect(sheet()?.textContent).toContain("You are offline. You can look at this list");
   expect(names()).toEqual(["Agenda.md"]);
   await press(button(sheet(), "Close")); await settle();
   await openShare("Plan.md");
-  expect(share()?.textContent).toContain("You're offline. You can share this when you're connected.");
+  expect(share()?.textContent).toContain("You are offline. You can share this when you are back online.");
   expect(button(share(), "Share file")?.disabled).toBe(true);
   await act(() => amy.setOnline(true)); await settle();
   expect(button(share(), "Share file")?.disabled).toBe(false);
@@ -438,7 +438,7 @@ it("tries a copy again by itself once the person is back online", async () => {
   server.room("ws1", copyRoom(file.copy)).clear();
   await act(() => amy.setOnline(false)); await settle();
   await pick("Agenda.md");
-  expect(pane()?.textContent).toContain("This copy can be opened when you're connected.");
+  expect(pane()?.textContent).toContain("This copy can be opened when you are back online.");
   for (const [id, e] of held) server.room("ws1", copyRoom(file.copy)).set(id, e);
   await act(() => amy.setOnline(true)); await settle(12);
   expect(pane()?.querySelector(".pv-page h1")?.textContent).toBe("Agenda");
@@ -609,7 +609,7 @@ it("keeps requests to read offline, and changes none", async () => {
   await press(button(sheet(), "Ask for a file…")); await settle();
   const form = dialog("Ask for a file");
   await type(form?.querySelector<HTMLInputElement>("input:not([type=date])") ?? null, "The logo");
-  expect(form?.textContent).toContain("You're offline. You can ask when you're connected.");
+  expect(form?.textContent).toContain("You are offline. You can ask when you are back online.");
   expect(button(form, "Ask")?.disabled).toBe(true);
 });
 
@@ -709,7 +709,7 @@ it("stops when the person cancels or the connection drops, and nothing goes out 
   server.put = (key, name, id, value, by) => { const seq = off(key, name, id, value, by); if (name === SHELF_ROOM) queueMicrotask(() => amy.setOnline(false)); return seq; };
   await press(button(many(), "Share 3 files")); await settle(40);
   expect(many()?.textContent).toContain("Shared 1 of 3 files with Acme.");
-  expect(many()?.textContent).toContain("You're offline, so nothing changed.");
+  expect(many()?.textContent).toContain("You are offline, so nothing changed.");
   server.put = off;
   await act(() => amy.setOnline(true)); await settle(12);
   expect(listed()).toHaveLength(1);
@@ -845,7 +845,7 @@ it("says offline that a teammate's file waits, and shows it once it can", async 
   await act(() => amy.setOnline(false)); await settle();
   const file = await bens("Agenda.md", "# Agenda");
   await mini.go(file.id);
-  expect(pane()?.textContent).toContain("This file isn't on your list yet. It opens here when you're connected.");
+  expect(pane()?.textContent).toContain("This file isn't on your list yet. It opens here when you are back online.");
   await act(() => amy.setOnline(true)); await settle(12);
   expect(pane()?.querySelector("h3")?.textContent).toBe("Agenda.md");
 });
@@ -1146,7 +1146,7 @@ it("says offline that the version before needs a connection, and holds an update
   server.rooms.delete(`ws1/${copyRoom(file.copy)}`);
   await press(button(pane(), "See what changed")); await settle(12);
   expect(pane()?.textContent).toContain("This can't be compared");
-  expect(pane()?.textContent).toContain("You're offline.");
+  expect(pane()?.textContent).toContain("You are offline.");
   // The room of versions goes with the workspace like the list.
   await act(() => { sdk.context = { workspace: "other" }; amy.setScope({ key: "ws2", label: { workspace: "Birch" } }); for (const fn of sdk.listeners.get("context") ?? []) fn(sdk.context); }); await settle(12);
   expect(sheet()).toBeNull();

@@ -7,10 +7,10 @@
 // The shell answers only the apps and rooms on its own short list, and only for a view on screen. The entries were written by
 // teammates or by another version of the app: check each value as you would anything from outside. Keep none of it.
 import type { Context } from "@mini/types";
-import { PLACE_ENTRIES_MAX, PLACE_ENTRY_ID_MAX, PLACES_MAX, type OtherPlace, type PlacesAnswer } from "@mini/types/places";
+import { PLACE_ENTRIES_MAX, PLACE_ENTRY_ID_MAX, PLACES_MAX, type OtherPlace, type PlacesAnswer, type TakeAnswer, type TakeAsk } from "@mini/types/places";
 import { isRecord } from "./protocol";
 
-export type { OtherPlace, PlacesAnswer } from "@mini/types/places";
+export type { OtherPlace, PlacesAnswer, TakeAnswer, TakeAsk, TakeWhat } from "@mini/types/places";
 export { PLACES_HIDE } from "@mini/types/places";
 
 export interface MiniPlaces {
@@ -18,11 +18,19 @@ export interface MiniPlaces {
   count(): Promise<number>;
   /** This app's own shared room `room` in the person's other places, read once, by the person's press. Never throws. */
   read(room: string): Promise<PlacesAnswer>;
+  /**
+   * Take something of this app to another place, by the person's press: they choose the place in the shell's own dialog, and `view`
+   * opens there with `params`. Nothing is written by this; the view asks before it adds anything. Never throws, and may wait minutes:
+   * an older shell never answers, which reads as `refused` after 15 of them.
+   */
+  take(ask: TakeAsk): Promise<TakeAnswer>;
 }
 
 const COUNT_TIMEOUT_MS = 3000;
 /** Longer than the shell gives itself for the whole reading (20 s), so its own answer always comes first. */
 const READ_TIMEOUT_MS = 25_000;
+/** The person is choosing: as long as they may reasonably leave the dialog open. */
+const TAKE_TIMEOUT_MS = 15 * 60_000;
 const WORD_MAX = 200;
 
 const word = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 && v.length <= WORD_MAX ? v : undefined);
@@ -63,6 +71,14 @@ export function readPlacesAnswer(x: unknown): PlacesAnswer {
   return { ok: true, places, ...(more ? { more } : {}) };
 }
 
+const TAKE_REASONS = ["cancelled", "hidden", "refused", "nowhere", "failed"] as const;
+
+/** The `answer` of the shell's `places.take.result`, read strictly. */
+export function readTakeAnswer(x: unknown): TakeAnswer {
+  if (isRecord(x) && x.ok === true) return { ok: true };
+  return { ok: false, reason: TAKE_REASONS.find((r) => isRecord(x) && x.reason === r) ?? "failed" };
+}
+
 export function makePlaces(ask: (type: string, payload: Record<string, unknown>, timeoutMs: number) => Promise<Record<string, unknown>>): MiniPlaces {
   return {
     async count() {
@@ -73,6 +89,9 @@ export function makePlaces(ask: (type: string, payload: Record<string, unknown>,
     },
     async read(room) {
       try { return readPlacesAnswer((await ask("places.read", { room }, READ_TIMEOUT_MS)).answer); } catch { return { ok: false, reason: "failed" }; }
+    },
+    async take({ view, params, carries, what }) {
+      try { return readTakeAnswer((await ask("places.take", { view, params, carries, what }, TAKE_TIMEOUT_MS)).answer); } catch { return { ok: false, reason: "refused" }; }
     },
   };
 }

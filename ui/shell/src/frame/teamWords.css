@@ -1,0 +1,24 @@
+/* A team's own words (frame/TeamWordsDialog.tsx): the list they are looked up in, a word being written, and a list being pasted. */
+.team-words-part { display: flex; flex-direction: column; }
+.team-words-part h3 { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 1.4; }
+.team-words-part ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.team-words-part li { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-25) 0; }
+.team-words-part li + li { border-top: var(--bw) solid var(--hair-0); }
+.team-words-part li > :is(.btn, .icon-btn) { flex: none; }
+.team-words-entry { display: flex; flex: 1; flex-direction: column; min-width: 0; font-size: var(--fs-body); line-height: 1.4; overflow-wrap: anywhere; }
+.team-words-entry strong { font-weight: var(--fw-semibold); }
+.team-words-entry p { margin: 0; white-space: pre-line; }
+.team-words-entry small { color: var(--muted); font-size: var(--fs-sm); }
+.team-words-none, .team-words-theirs { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
+.team-words-none:empty { display: none; }
+.team-words-miss, .team-words-start { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.team-words-start { justify-content: center; }
+.team-words-miss .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.team-words-wait, .team-words-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+/* Taking a word out stands apart from keeping it. */
+.team-words-out { margin-inline-end: auto; }
+.team-words-plan { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; font-size: var(--fs-body); line-height: 1.4; }
+.team-words-plan > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: var(--sp-3); overflow-wrap: anywhere; }
+.team-words-plan dt { font-weight: var(--fw-semibold); }
+.team-words-plan dd { margin: 0; }
+@media (max-width: 560px) { .team-words-part li { flex-wrap: wrap; } .team-words-plan > div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
