@@ -2,6 +2,7 @@
 // Until that button nothing leaves this device.
 import { ago, Banner, Button, Checkbox, Dialog, EmptyPanel, Field, Icon, LinkButton, Select, Spinner } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { redactSecrets } from "../../core/memory/safety";
 import type { Mine } from "../../core/team/device";
 import { shareWords, TOO_LONG } from "../../core/team/jobs";
 import { type Choices, type Choice, cleanLine, encodeCopy, MAX_COPY_BYTES, MAX_TURNS, messages, NAME_MAX, NOTE_MAX, type SharedChat, type SharedTurn, STANDS } from "../../core/team/shared";
@@ -42,7 +43,7 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
       if (!next) { setFound("That chat is no longer there."); return; }
       if (!next.choices.ok) { setFound(next.choices.message); return; }
       const { choices, before, from } = next, kept = new Set(before?.mine.kept);
-      setTitle(before?.chat.title ?? (cleanLine(next.title, NAME_MAX) || "Chat"));
+      setTitle(before?.chat.title ?? (cleanLine(redactSecrets(next.title).text, NAME_MAX) || "Chat"));
       setNote(before?.chat.note ?? "");
       setTerm(before?.chat.until ? "as" : "open");
       setTicked(new Set([...choices.turns.map((t) => t.id), STANDS].filter((id) => !kept.has(id))));

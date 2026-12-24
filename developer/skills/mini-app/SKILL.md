@@ -48,6 +48,7 @@ Use this to build for Mini with the `mini` command. Mini's own scaffold, check a
 - To use another app's action, declare `actions.invoke` and list the ids: `{ "id": "actions.invoke", "reason": "Read today's events", "actions": ["schedule.events.list.v1"] }`. A worker calls it with `ctx.invoke(id, input)` and gets the answer itself, or an error with a `code` when that app is missing or the person said no. Say so on the screen in words, and keep the rest of the app working.
 - Offer the app's useful operations as actions, each with a description that says when to use it and an `output` schema that is true (test it with `answerProblems`). Mini's agent and connected agents call them as tools.
 - Give each action the lowest `sideEffect` that is true: `none` (reads or computes), `local` (changes data on this device), `external` (reaches a site or sends something), `destructive` (deletes or cannot be undone).
+- Answer a change with the item as you saved it, under the names of the input's fields. When nothing was changed, answer `false`, `0` or an empty list and say why in `note`. Mini holds that answer against what was asked, so an agent never says "done" when it was not, and never has to read the item back.
 - Do not add network access unless the app cannot work without it, and name the hosts.
 
 ## Put it in the launcher
