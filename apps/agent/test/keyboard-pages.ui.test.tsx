@@ -12,6 +12,7 @@ import { SaveBar } from "../src/ui/bots/SaveBar";
 import { keepFocus } from "../src/ui/keyFocus";
 import { SkillsSheet } from "../src/ui/SkillsSheet";
 import { Tasks } from "../src/ui/Tasks";
+import { UnreadReply } from "../src/ui/UnreadReply";
 import { WorkView } from "../src/ui/WorkView";
 
 let root: HTMLElement;
@@ -187,4 +188,18 @@ describe("Agents", () => {
     await press(button("Show them"));
     expect(at().closest(".hs-plan-foot")).toBeTruthy();
   });
+});
+
+it("Retry reading reply keeps the keyboard when the reply still cannot be read, and hands it to the message box when it can", async () => {
+  let run: unknown;
+  let there: () => void = () => {};
+  const c = { loadRun: async () => { await new Promise((r) => setTimeout(r, 1)); if (run) there(); return run; } };
+  const Host = () => { const [ok, set] = useState(false); there = () => set(true); return <div>{ok ? <p>The reply</p> : <UnreadReply c={c as never} id="r1" />}<textarea id="ag-input" /></div>; };
+  await act(async () => { render(<Host />, root); });
+  await settle();
+  await press(button("Retry reading reply"));
+  expect(name(at())).toBe("Retry reading reply");
+  run = {};
+  await press(button("Retry reading reply"));
+  expect(at().id).toBe("ag-input");
 });
