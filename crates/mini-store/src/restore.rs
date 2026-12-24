@@ -48,6 +48,10 @@ pub struct WayBackSize {
     pub newer: usize,
 }
 
+/// The setting that is there from the write of a restore until its vault items are in the vault too: the mark of the vault
+/// file that has to follow.
+pub const VAULT_MARK: &str = "restore.vaultMark";
+
 /// What a restore writes. The vault is a file of its own: its items are only named here, so the way back knows them.
 #[derive(Default)]
 pub struct RestoreInput<'a> {
@@ -56,8 +60,10 @@ pub struct RestoreInput<'a> {
     pub activity: Vec<ActivityEvent>,
     pub requests: Vec<ApprovalRequest>,
     pub history: Vec<HistoryEntry>,
-    /// `(id, updatedAt)` of the vault items the caller adds right after.
+    /// `(id, updatedAt)` of the vault items the caller adds with it.
     pub vault: Vec<(String, i64)>,
+    /// Kept as [`VAULT_MARK`] in the same transaction. Empty: no vault file has to follow.
+    pub vault_mark: String,
 }
 
 #[derive(Default)]
@@ -207,6 +213,13 @@ impl Store {
         }
         for (id, updated_at) in &input.vault {
             back.push(Entry::vault(id, *updated_at)?)?;
+        }
+        if !input.vault_mark.is_empty() {
+            tx.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![VAULT_MARK, to_json(&input.vault_mark)?],
+            )
+            .map_err(db_err)?;
         }
         done.undo = restore_undo::keep(self, &tx, back, &opts.about, opts.now)?;
         self.kv_commit(tx, Some(epoch))?;

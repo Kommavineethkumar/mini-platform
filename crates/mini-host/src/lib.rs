@@ -333,6 +333,7 @@ impl HostBuilder {
             // The vault follows the keyring: locked when it is, opened (and a version 1 vault migrated) when it opens.
             vaultkeys::register(&protection, &self.profile_dir);
             if self.vault.is_none() {
+                caps_adapters::finish_restore(&store, &self.profile_dir);
                 self.vault = caps_adapters::open_vault(&self.profile_dir);
             }
             if self.pty.is_none() {

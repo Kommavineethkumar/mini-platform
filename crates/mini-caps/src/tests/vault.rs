@@ -1046,6 +1046,47 @@ mod keyring_mode {
         }
         assert_eq!(w.secret(&id, "password").unwrap(), "reseal-secret-8");
     }
+
+    /// Items from a backup go in together with what is written elsewhere: both, or neither, wherever it stops.
+    #[test]
+    fn imported_items_follow_what_was_written_with_them_or_go() {
+        let from = tempfile::tempdir().unwrap();
+        let _s = with_source(from.path());
+        let v = Vault::open(from.path()).unwrap();
+        for n in 0..3 {
+            v.create(login(&format!("s{n}.example"), "u", "import-secret-4")).unwrap();
+        }
+        let items = || v.export_all().unwrap();
+
+        let tmp = tempfile::tempdir().unwrap();
+        let _s2 = with_source(tmp.path());
+        let w = Vault::open(tmp.path()).unwrap();
+        w.create(login("mine.example", "u", "mine")).unwrap();
+        let next = tmp.path().join("vault/vault.json.enc.next");
+        let before = std::fs::read(tmp.path().join("vault/vault.json.enc")).unwrap();
+        let no = || MiniError::internal("the database is full");
+        assert!(w.import_items(items(), &mut |_| Err(no())).is_err());
+        assert_eq!((w.list(None).len(), next.exists()), (1, false), "refused elsewhere: nothing here");
+
+        // Stopped after the write: the file is there and the vault is still the one from before.
+        let mut cut = (String::new(), Vec::new());
+        let added = w.import_items(items(), &mut |mark| {
+            assert_eq!(std::fs::read(tmp.path().join("vault/vault.json.enc")).unwrap(), before);
+            cut = (mark.to_string(), std::fs::read(&next).unwrap());
+            Ok(())
+        });
+        assert_eq!((added.unwrap(), w.list(None).len(), next.exists()), (3, 4, false));
+        let after = std::fs::read(tmp.path().join("vault/vault.json.enc")).unwrap();
+        drop(w);
+        for (mark, finished) in [(None, false), (Some("another one"), false), (Some(cut.0.as_str()), true)] {
+            std::fs::write(tmp.path().join("vault/vault.json.enc"), &before).unwrap();
+            std::fs::write(&next, &cut.1).unwrap();
+            assert_eq!(finish_import(tmp.path(), mark).unwrap(), finished);
+            assert!(!next.exists());
+            assert_eq!(std::fs::read(tmp.path().join("vault/vault.json.enc")).unwrap(), if finished { after.clone() } else { before.clone() });
+        }
+        assert!(!finish_import(tmp.path(), Some(&cut.0)).unwrap(), "nothing to finish");
+    }
 }
 
 #[test]

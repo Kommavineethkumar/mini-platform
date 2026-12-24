@@ -22,7 +22,7 @@ pub use app_update::PROBATION_NS;
 mod sealed;
 pub use docs_index::{DocsBuild, DocsFallback, DocsPrewarm, DocsSearch, NOTE_PREFIX};
 pub use protect::Protection;
-pub use restore::{RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreTable, RowState, WayBackSize};
+pub use restore::{RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreTable, RowState, WayBackSize, VAULT_MARK};
 pub use restore_undo::{UndoDone, UndoRecord, UNDO_KEEP_MS, UNDO_MAX_BYTES, UNDO_NS};
 pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSource, UnplacedVisit};
 
