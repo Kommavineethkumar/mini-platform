@@ -111,13 +111,13 @@ describe("Working screen", () => {
     expect(smoke.mock.calls[0][0]).toContain("<h1>Tally</h1>");
     expect(root.querySelector('[role="log"]')?.textContent).toContain("Made a tally.");
     expect(root.querySelector(".bd-work-name")?.textContent).toBe("Tally");
-    expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts allow-modals allow-downloads");
+    expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-modals allow-downloads");
     // The composer is back to Send once the turn is done, and the old studio is not shown.
     expect(button("Send")).toBeTruthy();
     expect(root.querySelector(".bd-side")).toBeNull();
   });
 
-  it("a second ask edits the same app, and Undo this goes back to the first", async () => {
+  it("a second ask edits the same app, and Undo goes back to the first", async () => {
     const model = fakeModel([reply("Tally"), reply("Score")]);
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model }) }), root); });
     await askFromStart("A tally counter");
@@ -125,7 +125,7 @@ describe("Working screen", () => {
     await sendFromThread("Call it Score");
     await until(() => srcdoc().includes("<h1>Score</h1>"), "the second app");
     expect(root.querySelectorAll(".bd-turn")).toHaveLength(2);
-    await act(async () => { button("Undo this")?.click(); });
+    await act(async () => { button("Undo")?.click(); });
     await until(() => srcdoc().includes("<h1>Tally</h1>"), "the undone app");
   });
 
@@ -202,6 +202,32 @@ describe("Working screen", () => {
       expect(screen()?.classList.contains("bd-narrow")).toBe(false);
     });
 
+    it("a narrow window shows the app or the chat, turning to the chat when only the person can go on", async () => {
+      await resize(600);
+      let calls = 0;
+      const model: HostModel = {
+        complete: async function* (messages: PromptMessage[]): AsyncIterable<ModelChunk> {
+          if (messages[0]?.content === briefSystemPrompt()) { yield { type: "done" }; return; }
+          // The first version is written; the change after it comes back as something that is no app and no edit.
+          yield { type: "text", text: ++calls === 1 ? reply("Tally") : "I am sorry, I cannot." };
+          yield { type: "done" };
+        },
+        catalog: async () => ({ access: "ready" }),
+      };
+      await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model }) }), root); });
+      await askFromStart("A tally counter");
+      const side = () => root.querySelector(".bd-working")?.getAttribute("data-side");
+      await until(() => srcdoc().includes("<h1>Tally</h1>"), "the app");
+      expect(side()).toBe("app");
+      await act(async () => { tab("Chat")?.click(); });
+      expect(side()).toBe("chat");
+      // The app stays loaded behind the chat, so it keeps what was typed into it.
+      expect(srcdoc()).toContain("<h1>Tally</h1>");
+      await sendFromThread("Call it Score");
+      await until(() => root.textContent?.includes("That change didn't go through.") ?? false, "the failed change");
+      expect(side()).toBe("chat");
+    });
+
     it("the chat column is resized with the arrow keys, within 300–480 px", async () => {
       await resize(1024);
       await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model: fakeModel([reply("Tally")]) }) }), root); });
@@ -255,6 +281,10 @@ describe("Working screen", () => {
     expect(root.textContent).toContain("Builder couldn't make your app");
     expect(root.textContent).toContain("The provider is down.");
     expect(root.textContent).not.toContain("That change didn't go through.");
+    // What was asked is still in the chat, and one press puts it back in the box to say another way.
+    expect(root.querySelector('[role="log"] .bd-turn-ask')?.textContent).toBe("A tally counter");
+    await act(async () => { button("Change what I asked")?.click(); });
+    expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]')?.value).toBe("A tally counter");
     await act(async () => { button("Try again")?.click(); });
     await until(() => srcdoc().includes("<h1>Tally</h1>"), "the app");
     expect(button("Try again")).toBeUndefined();

@@ -6,6 +6,7 @@
 // Pure: no DOM, no Preact.
 import type { AppPermission } from "./format";
 import { CROSS_APP_PLATFORM_ROW } from "./crossApp";
+import { RECORDS_PLAN_TEXT, TABLE_USE } from "./records";
 import { INBOX_USE, REMINDERS_KEY, REMINDERS_KEY_USE, SURFACE_LIMITS, WIDGET_KEY } from "./surfaces";
 
 export interface PlatformCapability {
@@ -23,8 +24,8 @@ export interface PlatformCapability {
 export const PLATFORM: readonly PlatformCapability[] = [
   {
     id: "storage.kv",
-    // `mini.inbox` reads the lines waiting for the app from its own storage (surfaces.ts).
-    use: new RegExp(`(?<![\\w$])(?:localStorage|sessionStorage)(?![\\w$])|${INBOX_USE.source}`),
+    // `mini.inbox` reads the lines waiting for the app from its own storage (surfaces.ts); `mini.table` keeps records there.
+    use: new RegExp(`(?<![\\w$])(?:localStorage|sessionStorage)(?![\\w$])|${INBOX_USE.source}|${TABLE_USE.source}`),
     autoGranted: true,
     prompt: {
       label: "Saving",
@@ -68,17 +69,18 @@ export const PLATFORM: readonly PlatformCapability[] = [
  * only when the script uses it. The planner reads these lines after the capabilities.
  */
 export const BUILT_IN: readonly PlatformCapability["prompt"][] = [
+  { label: "Records", text: RECORDS_PLAN_TEXT },
   {
     label: "Reminders",
     text: `for anything due at a set time, keep the list in localStorage "${REMINDERS_KEY}" as JSON [{"at": <time in ms, date.getTime()>, "text": "short text"}] and save it again after every change. Mini shows each one once as a notification when it is due, also while the app is closed (then up to ${SURFACE_LIMITS.remindersEverySec / 60} minutes late; the person switches that on once in Settings, Running). Do not call mini.notify for these as well. Leave a due reminder in the list until the person marks it done or deletes it. Permissions "storage.kv" and "notify".`,
   },
   {
     label: "Home widget",
-    text: `when one number or a short list is worth a glance, save it after every change: localStorage.setItem("${WIDGET_KEY}", JSON.stringify({ value: "3 left", label: "Tasks", caption: "2 due today" })), or { label, items: [{ title, subtitle }] } with at most ${SURFACE_LIMITS.widgetItems} items. Mini shows it on the Dashboard and in the sidebar, also while the app is closed.`,
+    text: `when one number or a short list is worth a glance, save it after every change: localStorage.setItem("${WIDGET_KEY}", JSON.stringify({ value: "3 left", label: "Tasks", caption: "2 due today" })), or { label, items: [{ title, subtitle }] } with at most ${SURFACE_LIMITS.widgetItems} items. Mini shows it on the Dashboard and in the sidebar, also while the app is closed. Work it out from the person's own records, never from the examples, so nothing is saved before their first one.`,
   },
   {
     label: "Added from Mini",
-    text: `mini.inbox(function (text) { ... }) lets the Agent, search and shortcuts hand the app one line of text ("Add to" the app). Mini calls the function once for each waiting line when the app starts and each time it is opened again. Handle the text exactly like something the person typed: make a new item from it, save, redraw, and put it on the page with textContent. Call it once, after the app has loaded its data: if (typeof mini !== "undefined" && mini.inbox) mini.inbox(addFromMini).`,
+    text: `mini.inbox(function (text) { ... }) lets the Agent, search and shortcuts hand the app one line of text ("Add to" the app). Mini calls the function once for each waiting line when the app starts and each time it is opened again. Only for free text the app has to make sense of itself, since the Agent already adds records with their fields. Handle the text exactly like something the person typed: make a new item from it, save, redraw, and put it on the page with textContent. Call it once, after the app has loaded its data: if (typeof mini !== "undefined" && mini.inbox) mini.inbox(addFromMini).`,
   },
   // Reading from other apps (crossApp.ts): the ids in the code become the manifest's `actions.invoke` list, and the person is asked.
   { label: "Other apps", text: CROSS_APP_PLATFORM_ROW.prompt.replace(/^Other apps' data: /, "") },

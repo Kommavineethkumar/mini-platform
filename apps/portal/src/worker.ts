@@ -1,11 +1,13 @@
 // Headless actions of the Portal app: the data of its widgets, and the organisation's documents for Notes (`kept.items` v1,
-// kept.ts). Runs in the host's QuickJS runtime. It reads the portal with the app's own `portal.api` capability and only with
-// GET: none of these actions changes anything.
+// kept.ts), and publishing one of the person's notes as an organisation page (orgPages.ts). Runs in the host's QuickJS runtime.
+// It asks the portal with the app's own `portal.api` capability, and only with GET except for the two page actions, which
+// answer the Notes app acting for the person and nobody else.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { approvalsWidget, notConnected, organisationWidget } from "./widgets";
 import type { PortalWidget } from "./widgets";
 import { EMPTY_LIST, keptAbout, keptList, readsDocuments, type KeptReads, type KeptWhere } from "./kept";
+import { PAGES_SOURCE, pageIdInput, pageRows, publishInput, publishPage, takeDownPage, type PortalRequest, type Published, type PublishInput } from "./orgPages";
 import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 
 export type PortalActions = {
@@ -13,6 +15,8 @@ export type PortalActions = {
   "portal.widget.organisation.v1": { input: Record<string, never> | undefined; output: PortalWidget };
   "portal.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "portal.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
+  "portal.page.publish.v1": { input: PublishInput | undefined; output: Published };
+  "portal.page.takeDown.v1": { input: { pageId: string } | undefined; output: { ok: true } };
 };
 
 /** "acct_1/org_2" -> "org_2": the portal takes the bare id. */
@@ -34,6 +38,18 @@ async function get(ctx: WorkerCtx, path: string, maxAgeMs?: number): Promise<any
   if (r.status >= 200 && r.status < 300) return r.body;
   throw Object.assign(new Error(String(r.body?.error?.message ?? `The portal answered ${r.status}.`)), { status: r.status });
 }
+/** Any request, with its status: for the page actions, which read a refusal themselves. */
+const requester = (ctx: WorkerCtx): PortalRequest => (method, path, body) =>
+  ctx.cap<{ status: number; body: any }>("portal.api", "request", { account: ctx.context.account, method, path, ...(body === undefined ? {} : { body }) });
+
+/** The organisation a page action is for: Notes acting for the person, in a team workspace. Anything else is refused before the portal hears of it. */
+function pageOrg(ctx: WorkerCtx): string {
+  if (!readsDocuments(ctx.actor as never, ctx.task)) throw Object.assign(new Error("Only you can publish or take down a page, from Notes."), { code: "forbidden" });
+  const w = where(ctx);
+  if (typeof w === "string") throw Object.assign(new Error("Open a team workspace first. A page is for the organisation it belongs to."), { code: "conflict" });
+  return w.org;
+}
+
 const list = (raw: any, key: string): any[] => (Array.isArray(raw) ? raw : Array.isArray(raw?.[key]) ? raw[key] : []);
 /** A part the person may simply not be allowed to see (403, 404) is left out; anything else is a real failure. */
 const optional = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch (e) { const s = (e as { status?: number }).status; if (s === 403 || s === 404 || s === 405) return null; throw e; } };
@@ -70,7 +86,21 @@ export default defineWorker<PortalActions>({
   async "portal.kept.list.v1"(input, ctx) {
     const at = keptWhere(ctx);
     if (!readsDocuments(ctx.actor as never, ctx.task) || !at) return EMPTY_LIST;
-    return keptList(input ?? {}, knowledgeReads(ctx, at.org), at);
+    // Pages are read beside the documents; a portal that has none, or cannot say, leaves the documents as they are.
+    const reads = knowledgeReads(ctx, at.org);
+    const pages = await get(ctx, `orgs/${enc(at.org)}/snapshots?kind=page&limit=100`, KNOWLEDGE_MAX_AGE_MS).then((raw) => pageRows(raw, at.workspace), () => []);
+    return keptList(input ?? {}, reads, at, { source: PAGES_SOURCE, rows: pages });
+  },
+
+  /** A note as a page for everyone in the organisation, or the next revision of one (orgPages.ts). */
+  async "portal.page.publish.v1"(input, ctx) {
+    const org = pageOrg(ctx);
+    return publishPage(publishInput(input), org, requester(ctx));
+  },
+
+  async "portal.page.takeDown.v1"(input, ctx) {
+    const org = pageOrg(ctx);
+    return takeDownPage(pageIdInput(input), org, requester(ctx));
   },
 
   /** `kept.items` v1 "about": a web page's link entries in those folders; any other subject has none. */

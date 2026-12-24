@@ -6,6 +6,7 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 | --- | --- |
 | `pack-apps.mjs` | Zips built apps into `packages/.local/<appId>.minipkg` and writes `packages/.local/catalog.json` |
 | `create-app.mjs` | Scaffolds a new app from `templates/app` |
+| `pack-sdk.mjs` | Packs `@mini/types`, `@mini/sdk` and `@mini/kit` as installable files, for an app outside this repository (`developer/outside.md`) |
 | `dev-host/` | A stand-in host plus a fake shell page, for developing and testing apps without the Rust host |
 | `terminal-bench.mjs` | Terminal throughput and frame-time benchmark against the real `mini` binary (see below) |
 | `e2e/` | Headless-Chrome checks of Notes, Terminal, Editor and Reader against the dev host (also take screenshots); `e2e/gate-list.txt` names the scripts the merge gate runs and records those it does not yet |
