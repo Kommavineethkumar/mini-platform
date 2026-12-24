@@ -19118,14 +19118,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.82.0",
-    "sha256": "c86189707050f537317e192c72a964a013bdd1e81796b2ca74faa651efb9db1a",
-    "size": 1691278,
+    "version": "1.83.0",
+    "sha256": "e6a3bcad5494580029587541c51d53cff9b120b679f2d89c3d2660ebf144c893",
+    "size": 2003704,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.82.0",
+      "version": "1.83.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
