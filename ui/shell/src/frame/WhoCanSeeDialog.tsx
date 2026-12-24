@@ -2,13 +2,13 @@
 // change it, and why. Someone who can only look reads here what makes it so, and can ask a person who can change that. The Portal
 // decides who sees what; this only reads it out. Nothing is sent until "Send".
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Select, Skeleton, TextArea } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, IconButton, MenuItem, MenuSep, Popover, Select, Skeleton, TextArea } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import type { Member } from "../state/newHere";
 import { placeName, placeWord } from "../state/starters";
-import { connection, toast } from "../state/store";
-import { ASK_MAX, askDraft, findSeers, namesOf, summary, whoCanLift, whoSees, whyLook, type Lists, type Seer } from "../state/whoCanSee";
-import { askFor, closeWhoSees, readLists, seeSheet } from "../state/whoCanSeeStore";
+import { askConfirm, connection, toast } from "../state/store";
+import { ASK_MAX, askDraft, deedMeans, deedWords, deedsFor, findSeers, namesOf, summary, whoCanLift, whoSees, whyLook, type Deed, type Lists, type Seer } from "../state/whoCanSee";
+import { accessTurn, askFor, closeWhoSees, doDeed, readLists, seeSheet } from "../state/whoCanSeeStore";
 import "./whoCanSee.css";
 
 export function WhoCanSeeDialog() {
@@ -17,18 +17,26 @@ export function WhoCanSeeDialog() {
 }
 
 /** Looking for a person is offered once the list is longer than a glance, and a group shows this many at once. */
-const LONG = 7, SHOWN = 40;
+const LONG = 7, SHOWN = 40, MENU_W = 260;
 
 function WhoCanSee({ scope, item, ask }: { scope: CollabScope; item?: string; ask: boolean }) {
   const place = placeName(scope), word = placeWord(scope);
   const [lists, setLists] = useState<Lists | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0), [asking, setAsking] = useState(ask), [q, setQ] = useState("");
-  const live = useRef(true);
-  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  useEffect(() => { setFailed(false); readLists(scope).then((l) => { if (live.current) setLists(l); }, () => { if (live.current) setFailed(true); }); }, [turn]);
+  // A read that is overtaken by a later one says nothing any more: the list shows the last change, whichever answer comes first.
+  useEffect(() => {
+    let last = true;
+    setFailed(false);
+    readLists(scope).then((l) => { if (last) setLists(l); }, () => { if (last) setFailed(true); });
+    return () => { last = false; };
+  }, [turn, accessTurn.value]);
   const names = namesOf(scope), may = scope.capabilities.canWrite;
   const seen = lists && whoSees(lists, names, scope.self ?? null, may), me = seen?.people.find((p) => p.id === scope.self?.id);
   const lift = lists && me?.why ? whoCanLift(me.why, lists, me.id) : [];
   if (asking && lists && me && !may && lift.length) return <Ask scope={scope} item={item} me={me} lift={lift} onBack={() => setAsking(false)} />;
+  const act = (d: Deed) => {
+    const means = deedMeans(d, names, place);
+    if (means) askConfirm({ ...means, danger: d.kind === "out", run: () => doDeed(scope, d) }); else void doDeed(scope, d);
+  };
   const found = seen ? findSeers(seen.people, q) : [];
   const group = (title: string, people: Seer[]) => people.length > 0 && (
     <section aria-label={title}>
@@ -37,6 +45,7 @@ function WhoCanSee({ scope, item, ask }: { scope: CollabScope; item?: string; as
         <li key={p.id}>
           <Avatar name={p.name} size={28} />
           <span class="who-sees-text"><span>{p.name}{p.id === scope.self?.id && <small> (you)</small>}</span>{p.how && <small>{p.how}</small>}</span>
+          {lists && me && <PersonMenu name={p.name} deeds={deedsFor(lists, names, me.id, p.id)} words={(d) => deedWords(d, names, place)} onPick={act} />}
         </li>
       ))}</ul>
       {people.length > SHOWN && <p class="who-sees-note">And {people.length - SHOWN} more. Type a name to find somebody.</p>}
@@ -65,6 +74,18 @@ function WhoCanSee({ scope, item, ask }: { scope: CollabScope; item?: string; as
       </>}
     </Dialog>
   );
+}
+
+/** What whoever manages the place can do about one person. Nothing is drawn for somebody else, or when nothing can be done here. */
+function PersonMenu({ name, deeds, words, onPick }: { name: string; deeds: Deed[]; words: (d: Deed) => string; onPick: (d: Deed) => void }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  if (!deeds.length) return null;
+  return <>
+    <IconButton icon="more" label={`Change what ${name} can do`} haspopup="menu" expanded={!!at} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.right - MENU_W, y: r.bottom + 4 }); }} />
+    {at && <Popover x={at.x} y={at.y} width={MENU_W} label={`What ${name} can do`} onClose={() => setAt(null)}>
+      {deeds.map((d, i) => [d.kind === "out" && i > 0 && <MenuSep key="sep" />, <MenuItem key={d.kind} danger={d.kind === "out"} onClick={() => { setAt(null); onPick(d); }}>{words(d)}</MenuItem>])}
+    </Popover>}
+  </>;
 }
 
 /** The person's own question to somebody who can give them more access. A guest cannot write messages here, so they take the words with them. */

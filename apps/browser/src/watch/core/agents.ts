@@ -6,7 +6,8 @@ import { everyWords } from "./cadence";
 import { problemWords, seenWords } from "./trouble";
 import { clean, cut, hostName } from "./page";
 import { QUOTE_MAX, ruleWords } from "./rule";
-import { TITLE_MAX, type Watch, type WatchEvent } from "./types";
+import { TITLE_MAX, type PriceNews, type Watch, type WatchEvent } from "./types";
+import { priceWords } from "./shop";
 
 const AGENT_APP = "dev.mini.agent";
 /** All of the sentence has to fit on the card, so it is shorter than what a person may write for themselves. */
@@ -136,10 +137,12 @@ export const localTime = (ms: number, tzOffsetMinutes: number): string => {
 export const tzOf = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 900 ? v : 0);
 const given = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
-export type Found = { at: string; what?: "match" | "trouble" | "recovered" | "ended"; result?: string; said?: string; added?: string[]; gone?: string[]; problem?: string };
+export type Found = { at: string; what?: "match" | "trouble" | "recovered" | "ended"; result?: string; said?: string; added?: string[]; gone?: string[]; price?: string; soldOut?: true; problem?: string };
+/** "₹999, was ₹1,200". The currency can be a sign the page wrote. */
+const cost = (p: PriceNews): string => `${priceWords(p)}${p.was === undefined ? "" : `, was ${priceWords({ ...p, n: p.was })}`}`;
 /** A check or an event as the agent reads it. */
-export function foundView(e: { at: number; kind?: WatchEvent["kind"]; result?: string; quote?: string; added?: string[]; gone?: string[]; problem?: WatchEvent["problem"] }, tz: number, seen: string[]): Found {
-  return given({ at: localTime(e.at, tz), what: e.kind, result: e.result, said: words(e.quote, seen), added: lines(e.added, seen), gone: lines(e.gone, seen), problem: e.problem && problemWords(e.problem) });
+export function foundView(e: { at: number; kind?: WatchEvent["kind"]; result?: string; quote?: string; added?: string[]; gone?: string[]; price?: PriceNews; out?: true; problem?: WatchEvent["problem"] }, tz: number, seen: string[]): Found {
+  return given({ at: localTime(e.at, tz), what: e.kind, result: e.result, said: words(e.quote, seen), added: lines(e.added, seen), gone: lines(e.gone, seen), price: e.price && words(cost(e.price), seen), soldOut: e.out, problem: e.problem && problemWords(e.problem) });
 }
 
 export type State = "watching" | "cannot_check" | "paused" | "done" | "ended";

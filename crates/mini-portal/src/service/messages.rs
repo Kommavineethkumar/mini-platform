@@ -828,6 +828,54 @@ pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Mem
     answer(tx, user, &conv)
 }
 
+#[derive(Debug, Deserialize)]
+pub struct RenameIn {
+    pub title: String,
+}
+
+/// `PATCH …/{id} {title}`: another name for a channel, from whoever may change who is in it. The event is there when the
+/// name changed. An open channel keeps its own: apps and people join one by asking for its title, so with another it would
+/// be started again beside this one.
+pub fn rename(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: RenameIn) -> MiniResult<(Value, Option<MessageDraft>)> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let mut conv = tx.conversation_by_id(id)?.filter(|c| c.org_id == org.id).ok_or_else(not_found)?;
+    if !sees_scope(tx, user, &org.id, &conv.scope)? {
+        return Err(not_found());
+    }
+    let (_, scope_target) = scope_target(&org.id, &conv.scope);
+    let manager = perm::can(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?
+        || (conv.created_by == user.id && perm::can(tx, user, Perm::WriteMessages, &scope_target)?);
+    if !manager {
+        if !answers_for(user, &tx.conversation_members(&conv.id)?) {
+            return Err(not_a_member("You are not in this conversation."));
+        }
+        let error = MiniError::forbidden("Only the person who started this channel or an org admin can rename it.");
+        return Err(coded(error, "not_allowed", json!({})));
+    }
+    if conv.kind != ConversationKind::Channel {
+        return Err(MiniError::invalid("Only a channel can be renamed."));
+    }
+    if conv.open {
+        return Err(MiniError::invalid("This channel is found by its name, so the name stays."));
+    }
+    // The people where it started would go on reading the old name.
+    if tx.fed_copy_origin(&conv.id)?.is_some() {
+        let error = MiniError::forbidden("This conversation started outside this organization: only the people there can rename it.");
+        return Err(coded(error, "not_origin", json!({})));
+    }
+    let title = clean_title(Some(input.title))?.ok_or_else(|| MiniError::invalid("Give the channel a title."))?;
+    if conv.title.as_deref() == Some(title.as_str()) {
+        return Ok((answer(tx, user, &conv)?, None));
+    }
+    tx.conversation_rename(&conv.id, &title)?;
+    conv.title = Some(title);
+    audit(tx, Some(&org.id), Some(user), "conversation.renamed", "conversation", &conv.id, json!({}))?;
+    // Everyone in a channel reads it from its start, so its first message stands for all of them, also before there is one.
+    let event = draft_of(&conv, &user.id, conv.head.max(1), json!({"conversation": conv.id}));
+    Ok((answer(tx, user, &conv)?, Some(event)))
+}
+
 /// One received federation message in a DM, read as the caller's human address, not a bot they own.
 pub(crate) fn received_partner_message(
     tx: &mut Tx<'_>, user: &User, org: &str, conversation: &str, message: &str,

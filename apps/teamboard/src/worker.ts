@@ -41,7 +41,7 @@ import { dayStamp, fileTitle } from "@mini/bring/text";
 export type Actions = {
   "teamboard.tasks.list.v1": {
     input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
-    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true; finishOnBoard?: true }; tasks: SlimTask[] };
+    output: { board: { workspace: string | null; project: string | null; projectId?: string; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true; finishOnBoard?: true }; tasks: SlimTask[] };
   };
   "teamboard.task.get.v1": { input: { id: string }; output: OneTask };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
@@ -489,7 +489,8 @@ export default defineWorker<Actions>({
     // The Portal lets only a person finish a task (`via_cannot_finish`): an app or agent that asks is told, so it offers no "done".
     const finishOnBoard = data.can.write && !!data.board.workspace && !!viaOf(ctx.actor);
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
-      ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }), ...(finishOnBoard ? { finishOnBoard } : {}) }, tasks };
+      // Which board a task is on, for an app that keeps a way back to it: "" is the workspace's own. A personal board has no other.
+      ...(isPersonal(ctx) ? {} : { projectId: bare(data.board.project?.id) }), ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }), ...(finishOnBoard ? { finishOnBoard } : {}) }, tasks };
   },
 
   /** One task in full, for a recipe run on it. Only a task of the board that is open here, as the list shows it. */

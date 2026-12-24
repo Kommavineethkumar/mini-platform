@@ -9,13 +9,14 @@ import { readingProblem } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
 import { ruleOf, ruleWords, type Verdict } from "./core/rule";
+import { isShopRule, readChoice, shopNow } from "./core/shop";
 import { ended, failed, look, settle, type Settled } from "./core/step";
 import { APART, noticed, problemWords, seenWords, troubleOf, worthNotice, type Seen, type Trouble, type Waits } from "./core/trouble";
-import { ASK_MAX, ASKS_A_DAY, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type WatchOwner } from "./core/types";
+import { ASK_MAX, ASKS_A_DAY, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type Rule, type ShopState, type WatchOwner } from "./core/types";
 import { plansOn } from "../shop/core/plans";
 import { loadPage, type Loaded } from "./load";
 import { forgetLog, logCheck } from "./log/log";
-import { changeWatches, get, readChecks, readEvents, readMemory, readWatches, saveCheck, WATCH_KV } from "./store";
+import { changeWatches, get, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, WATCH_KV } from "./store";
 import { isActionOf, notify, notifyTrouble, tellSinks, type TellCtx } from "./tell";
 
 export interface Ctx extends TellCtx { actor?: { kind?: string; appId?: string }; task?: string; settings?: Record<string, unknown>; /** The organisation's published policy, by area. */ policy?: Record<string, Record<string, unknown>> }
@@ -51,7 +52,7 @@ const ownOne = (watches: readonly Watch[], id: unknown, who: WatchOwner): Watch 
 
 export interface WatchInput {
   url?: unknown; ask?: unknown; title?: unknown; every?: unknown; at?: unknown; once?: unknown; days?: unknown;
-  tell?: unknown; allowModel?: unknown; ref?: unknown; call?: unknown; private?: unknown; tabId?: unknown; check?: unknown;
+  tell?: unknown; allowModel?: unknown; ref?: unknown; call?: unknown; private?: unknown; tabId?: unknown; check?: unknown; shop?: unknown;
 }
 const textOf = (v: unknown, name: string, max: number): string => {
   if (v === undefined || v === null) return "";
@@ -84,6 +85,14 @@ function chosen(input: WatchInput): Partial<Pick<Watch, "ask" | "title" | "every
   if (input.tell !== undefined) { if (input.tell !== "notice" && input.tell !== "quiet") throw invalid('tell must be "notice" or "quiet".'); out.tell = input.tell; }
   if (input.days !== undefined) { if (typeof input.days !== "number" || !Number.isInteger(input.days) || input.days < 1 || input.days > DAYS_MAX) throw invalid(`days must be a whole number from 1 to ${DAYS_MAX}.`); out.days = input.days; }
   return out;
+}
+
+/** Which size, or which of the page's numbers, a price is meant to be. Undefined when nothing was said, `{}` to take it back. */
+function choiceOf(input: WatchInput | undefined): ShopState | undefined {
+  if (input?.shop === undefined) return undefined;
+  const choice = input.shop === null ? {} : readChoice(input.shop);
+  if (!choice) throw invalid("shop must be { size } with the size as the shop writes it, or { pick } as Mini's price reader gives it.");
+  return choice;
 }
 
 /** A page Mini may look at by itself: public, not on the list of sites whose pages Mini never keeps, and not from a private tab. */
@@ -153,6 +162,9 @@ async function askModel(ctx: Ctx, text: string): Promise<unknown> {
 
 const plansOf = ({ url, title, lines, data, shop }: Reading) => plansOn({ url, title, lines, data, ...shop });
 
+/** A price that a script draws is not in the page's own text: then the page is worth opening, unless it sent on to where Mini may not look. */
+const enoughFor = (rule: Rule, held: ShopState | undefined, blocked: (url: string) => boolean): { enough?: (r: Reading) => boolean } => (isShopRule(rule) ? { enough: (r) => blocked(r.url) || !shopNow(r, rule, held).problem } : {});
+
 /** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
 function blockedFor(ctx: Ctx, who: WatchOwner): (url: string) => boolean {
   const policy = parsePolicy({ policy: ctx.policy });
@@ -175,7 +187,7 @@ async function save(ctx: Ctx, before: Watch, s: Settled): Promise<Ran | null> {
 async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }): Promise<{ settled: Settled; bytes: number }> {
   const from = Date.now(), blocked = blockedFor(ctx, w.owner);
   if (blocked(w.url)) return { settled: failed(w, "blocked", { now: from, ms: 0 }), bytes: 0 };
-  const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), allowed }).catch((e): Loaded => {
+  const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), allowed, ...enoughFor(w.rule, w.shop, blocked) }).catch((e): Loaded => {
     ctx.log?.("page watch: a page could not be read", String((e as { code?: string })?.code ?? "error"));
     return { ok: false, problem: "mini_error", bytes: 0 };
   })]);
@@ -257,7 +269,7 @@ export const watchActions = {
 
   async "browser.watch.create.v1"(input: WatchInput | undefined, ctx: Ctx) {
     const who = ownerOf(ctx), given = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), now = Date.now();
-    const ask = given.ask ?? "", rule = ruleOf(ask), every = given.every ?? 60;
+    const ask = given.ask ?? "", rule = ruleOf(ask), every = given.every ?? 60, choice = choiceOf(input);
     let call: string | undefined;
     if (input?.call !== undefined) {
       if (who.kind !== "app" || typeof input.call !== "string" || !(await isActionOf(ctx, input.call, who.appId ?? ""))) throw invalid("call must be an action of the app that makes the watch.");
@@ -268,11 +280,12 @@ export const watchActions = {
       once: given.once ?? rule.kind !== "change", tell: given.tell ?? "notice", allowModel: given.allowModel ?? false,
       owner: who, ...(given.ref ? { ref: given.ref } : {}), ...(call ? { call } : {}),
       status: "on", createdAt: now, updatedAt: now, until: now + (given.days ?? DEFAULT_DAYS) * DAY, nextAt: now, fails: 0, matches: 0,
+      ...(isShopRule(rule) && choice ? { shop: choice } : {}),
     };
     needYes(watch);
     // The same page, words and maker once: a second press gives back the first watch.
     const made = await changeWatches(ctx, (watches) => {
-      const twin = watches.find((w) => w.status !== "ended" && w.status !== "done" && w.url === url && w.ask === ask && w.ref === watch.ref && w.owner.kind === who.kind && w.owner.appId === who.appId);
+      const twin = watches.find((w) => w.status !== "ended" && w.status !== "done" && w.url === url && w.ask === ask && w.ref === watch.ref && w.shop?.size === watch.shop?.size && w.owner.kind === who.kind && w.owner.appId === who.appId);
       if (twin) return { watches, result: { watch: twin, created: false } };
       if (watches.length >= WATCHES_MAX) throw fail("conflict", `Mini can watch ${WATCHES_MAX} pages at a time. Remove one first.`, { reason: "too_many" });
       return { watches: [...watches, watch], result: { watch, created: true } };
@@ -287,7 +300,7 @@ export const watchActions = {
   },
 
   async "browser.watch.edit.v1"(input: (WatchInput & { id?: unknown }) | undefined, ctx: Ctx) {
-    const who = ownerOf(ctx), given = chosen(input ?? {});
+    const who = ownerOf(ctx), given = chosen(input ?? {}), choice = choiceOf(input);
     ownOne(await readWatches(ctx), input?.id, who);
     const url = input?.url === undefined ? undefined : await pageToWatch(ctx, input);
     const out = await changeWatches(ctx, (watches) => {
@@ -295,10 +308,12 @@ export const watchActions = {
       const every = rest.every ?? was.every, { at: _at, ...base } = was, keepAt = input?.at === undefined ? was.at : at;
       let next: Watch = { ...base, ...rest, every, ...(keepAt && every >= 1440 ? { at: keepAt } : {}), updatedAt: now, ...(url ? { url } : {}), ...(days ? { until: now + days * DAY } : {}) };
       const rule = ruleOf(next.ask), other = next.url !== was.url, words = next.ask !== was.ask;
-      if (other || words) {
+      if (other || words || choice) {
         // Another question starts from a first look again: what held for the old one says nothing about it.
         const { met: _m, confirm: _c, problem: _p, noticed: _n, gap: _g, streak: _s, quietUntil: _q, lastMatch: _l, ...fresh } = next;
-        next = { ...fresh, rule, fails: 0, ...(other && rest.title === undefined ? { title: "" } : {}) };
+        // A size or a number the person pointed at holds for other words about the same page. The price a drop counts from starts again.
+        const { shop: _sh, ...plain } = fresh, { size, pick } = choice ?? (other ? {} : was.shop ?? {}), shop: ShopState = { ...(size ? { size } : {}), ...(pick ? { pick } : {}) };
+        next = { ...plain, ...(isShopRule(rule) && (size || pick) ? { shop } : {}), rule, fails: 0, ...(other && rest.title === undefined ? { title: "" } : {}) };
         if (rest.once === undefined && rule.kind !== was.rule.kind) next.once = rule.kind !== "change";
       }
       needYes(next);
@@ -354,10 +369,11 @@ export const watchActions = {
     return { watch: shown(r.ran.watch), check: r.ran.check };
   },
 
-  /** The kept checks of one watch, newest first. */
+  /** The kept checks of one watch, newest first, and how its price has moved, oldest first. */
   async "browser.watch.results.v1"(input: { id?: unknown; limit?: unknown } | undefined, ctx: Ctx) {
     const w = ownOne(await readWatches(ctx), input?.id, ownerOf(ctx)), limit = limitOf(input?.limit, 20);
-    return { watch: shown(w), checks: (await readChecks(ctx, w.id)).slice(-limit).reverse() };
+    const [checks, prices] = await Promise.all([readChecks(ctx, w.id), readPrices(ctx, w.id)]);
+    return { watch: shown(w), checks: checks.slice(-limit).reverse(), ...(prices.length ? { prices } : {}) };
   },
 
   /** What watches had to say, oldest first, after the event numbered `after`. `next` is what to ask with next time. */

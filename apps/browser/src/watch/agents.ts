@@ -53,8 +53,8 @@ const agentActions = {
   async "browser.watch.create.v1"(input: AgentInput | undefined, ctx: AgentCtx) {
     asked(ctx, input);
     const i = input ?? {};
-    // A watch that says nothing, or runs something, is not on the card.
-    notForAgents(i, ["call", "ref", "tell", "check"]);
+    // A watch that says nothing, runs something, or goes by one of a page's numbers is not on the card. A size can stand in `ask`.
+    notForAgents(i, ["call", "ref", "tell", "check", "shop"]);
     agentUrl(i.url);
     const title = agentTitle(i.title), { w, days } = wanted(i);
     sameNote(i.note, noteOf(w, days));
@@ -66,7 +66,7 @@ const agentActions = {
       // The Agent sends the run's own tab along (guard.ts `scope`), so a page it opened in an Incognito tab is refused here too.
       .catch((e: { code?: string; detail?: { reason?: string } }) => { throw e.detail?.reason === "private" ? fail("forbidden", "Pages in private tabs are never watched. If the page is not private, open it again with browser.navigate.v1 and try once more; the tab it was in is gone.", { reason: "private" }) : e; });
     const site = hostName(made.watch.url), problem = made.watch.problem?.code;
-    if (made.created && problem && problem !== "no_model" && lasting(problem)) {
+    if (made.created && problem && problem !== "no_model" && (lasting(problem) || problem === "no_price" || problem === "no_stock")) {
       await watchActions["browser.watch.remove.v1"]({ id: made.watch.id }, ctx);
       return { created: false, site, problem: problemWords(problem), summary: "Not set up", hint: "Mini cannot watch this page, so nothing was set up. Tell the person why, and ask whether another page would do." };
     }
@@ -82,7 +82,7 @@ const agentActions = {
   async "browser.watch.edit.v1"(input: AgentInput | undefined, ctx: AgentCtx) {
     asked(ctx, input);
     const i = input ?? {};
-    notForAgents(i, ["url", "title", "tell", "allowModel", "private", "tabId"]);
+    notForAgents(i, ["url", "title", "tell", "allowModel", "private", "tabId", "shop"]);
     if (![i.ask, i.every, i.at, i.once, i.days].some((v) => v !== undefined)) throw invalid("Say what to change: ask, every, at, once or days. For another page, set up a new watch.");
     const { watch, name } = pickWatch(await readWatches(ctx), i), { w, days } = wanted(i, watch);
     sameNote(i.note, noteOf(w, days));

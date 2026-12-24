@@ -57,6 +57,7 @@ import { FinishedCard, ReadyCard } from "./FinishedCard";
 import { KickOffCard, KickReadyCard } from "./KickOffCard";
 import { HandedWorkCard } from "./HandedWorkCard";
 import { WorkLeftCard } from "./WorkLeftCard";
+import { TeamAppsCard } from "./TeamAppsCard";
 import { WeekInCard } from "./WeekInCard";
 import { NewHereCard } from "./NewHereCard";
 import { NextThingCard } from "./NextThingCard";
@@ -359,6 +360,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <ReadyCard quiet={quiet === true} />
             <ComingCard quiet={quiet === true} />
             <WeekInCard quiet={quiet === true} />
+            <TeamAppsCard quiet={quiet === true} />
             <KickReadyCard quiet={quiet === true} />
           </>
         )}

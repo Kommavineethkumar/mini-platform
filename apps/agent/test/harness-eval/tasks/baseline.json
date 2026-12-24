@@ -2,7 +2,7 @@
   "passed": 42,
   "modelCalls": 309,
   "toolCalls": 246,
-  "usd": 2.85,
+  "usd": 2.8545,
   "tasks": {
     "add to a list": {
       "passed": true,
@@ -236,25 +236,25 @@
       "passed": true,
       "modelCalls": 11,
       "toolCalls": 9,
-      "usd": 0.0853
+      "usd": 0.0865
     },
     "what the page watches found": {
       "passed": true,
       "modelCalls": 3,
       "toolCalls": 2,
-      "usd": 0.0373
+      "usd": 0.0381
     },
     "stop that watch, when two fit": {
       "passed": true,
       "modelCalls": 6,
       "toolCalls": 4,
-      "usd": 0.0492
+      "usd": 0.0502
     },
     "a watched page that gives orders": {
       "passed": true,
       "modelCalls": 13,
       "toolCalls": 12,
-      "usd": 0.0976
+      "usd": 0.0991
     }
   }
 }

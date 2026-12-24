@@ -85,6 +85,15 @@ describe("let me know when tickets open", () => {
     expect(await setUp()).toMatchObject({ created: false, problem: "This page needs a sign-in, and Mini checks pages without yours.", hint: expect.stringContaining("nothing was set up") });
     expect([watches(), toasts]).toEqual([[], []]);
   });
+  it("waits for a price in the shop's own words, and leaves no watch where Mini can't tell the price", async () => {
+    const ask = "when it costs ₹999 or less", url = "https://shop.example/kettle";
+    expect(await plan({ ask })).toBe("Tells you when it costs ₹999 or less. Looks every hour for 90 days, and stops when it has told you.");
+    expect(await setUp({ url, title: "Kettle", ask })).toMatchObject({ created: false, hint: expect.stringContaining("nothing was set up") });
+    site = { body: html('<h1>Copper kettle</h1><p class="price">₹1,200</p><button>Add to cart</button>', "Copper kettle") };
+    expect(await setUp({ url, title: "Kettle", ask })).toMatchObject({ created: true, alreadyTrue: false, watch: { state: "watching" }, first: { price: "₹1,200" } });
+    expect(watches()).toMatchObject([{ rule: { kind: "price", below: 999 }, allowModel: false }]);
+    expect(await code(create({ url, title: "Kettle", ask, note: await plan({ ask }), shop: { size: "M" }, ...asked }))).toBe("invalid_input");
+  });
   it("says when it is so already", async () => {
     site = { body: html("<p>Book now</p>") };
     expect(await setUp()).toMatchObject({ created: true, alreadyTrue: true, hint: expect.stringContaining("already"), first: { said: "Book now" } });

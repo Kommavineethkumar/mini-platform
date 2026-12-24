@@ -36,7 +36,7 @@ describe("the row and the menu", () => {
     expect(questionOf(["askTimes", "several", "readyThere"])).toBe("readyThere");
     expect(questionOf([])).toBeNull();
   });
-  it("has one order for the folded lines", () => expect(foldsInOrder([{ id: "ready" }, { id: "earlier" }, { id: "people" }, { id: "talk" }]).map((f) => f.id)).toEqual(["people", "talk", "earlier", "ready"]));
+  it("has one order for the folded lines", () => expect(foldsInOrder([{ id: "ready" }, { id: "earlier" }, { id: "away" }, { id: "people" }, { id: "talk" }]).map((f) => f.id)).toEqual(["people", "away", "talk", "earlier", "ready"]));
   it("keeps room only for what may come", () => {
     expect(roomFor({ acts: false, notes: false, repeats: true, people: false })).toEqual({ row: false, line: false, late: 0 });
     expect(roomFor({ acts: false, notes: true, repeats: true, people: true })).toEqual({ row: true, line: true, late: 2 });
