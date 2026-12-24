@@ -16,6 +16,9 @@
 :root[data-win-caption] .pop-bar > .ttl { flex-shrink: 8; }
 :root[data-win-caption] .pop-bar > :is(.ico, .sep, .btn, .ib) { flex: none; }
 
+/* Where the title has no room at all, its slash and its gaps go with it, and the app's name is whole ("Notes", not "N… /"). */
+@media (max-width: 400px) { :root[data-win-caption] .pop-bar > :is(.sep, .ttl) { display: none; } }
+
 /* ───────────── the buttons ─────────────
    In the window's very corner and its last pixel, so throwing the pointer at the corner hits Close. Above every scrim, menu,
    sheet and dialog, as native ones are: the window can be minimised or closed whatever is open. */
