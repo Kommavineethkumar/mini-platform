@@ -26,7 +26,7 @@
 .copies-where { display: block; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .copies-where > i { font-style: normal; }
 .copies-where > b { color: var(--ink2); font-weight: var(--fw-regular); }
-.copies-skip { margin: var(--sp-05) 0 0 calc(16px + var(--sp-2)); padding: var(--sp-05) 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.copies-skip { margin: var(--sp-05) 0 0 calc(var(--sp-4) + var(--sp-2)); padding: var(--sp-05) 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .copies-skip:hover { color: var(--ink); text-decoration: underline; }
 .copies-skip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 .copies-warn { display: flex; align-items: flex-start; gap: var(--sp-1); color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
