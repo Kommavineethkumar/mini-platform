@@ -14,7 +14,7 @@ import { pinsHeldLine, refusedAccess } from "./accessTaken";
 import { explain } from "./api";
 import { isOpenRow, movedPins, occupied, OPEN_PREFIX, pinRows, shownPath } from "./openPdfs";
 import { instanceNow, rowsApi } from "./useOpenPdfs";
-import { hostPath } from "./policy";
+import { hostPath, placeParams } from "./policy";
 import type { ReaderSession } from "./session";
 import type { PageScrollerHandle } from "./view/PageScroller";
 import {
@@ -290,11 +290,17 @@ export function usePlaces(d: PlacesDeps) {
     return null;
   };
 
+  /** This view shows another PDF than `id`, which stays here: `id` is for a view of its own. */
+  const elsewhere = (id: string): boolean => {
+    const { session } = deps.current;
+    return occupied(session.state) && !(session.inThisWorkspace() && session.state.path === id);
+  };
+
   /**
    * Back to where you were in `id` (or to its more place `moreId`): open it if need be, then put the view on the kept spot, or its
-   * page in a changed PDF.
+   * page in a changed PDF. While this view shows another PDF, that one stays where it is, and Mini goes back in a view of its own.
    */
-  const goBack = async (id: string, moreId?: string): Promise<unknown> => {
+  const goBack = async (id: string, moreId?: string, inThisView = false): Promise<unknown> => {
     const ws = workspaceNow(), kv = kvApi();
     const { session } = deps.current;
     const before = session.state.generation;
@@ -313,6 +319,7 @@ export function usePlaces(d: PlacesDeps) {
       deps.current.tell("This place is no longer kept in this PDF.");
       return { done: false };
     }
+    if (!inThisView && elsewhere(id)) return { another: placeParams(id, moreId) };
     const opening = openPlace(id);
     const generation = session.state.generation;
     if (!await opening || !current(generation)) return { done: false };
@@ -431,8 +438,14 @@ export function usePlaces(d: PlacesDeps) {
   /** A press on a pinned PDF's row. While this view shows another PDF, that one stays: Mini opens the pinned one in a view of its own. */
   const pressPin = async (id: string): Promise<unknown> => {
     if (isOpenRow(id)) return undefined; // useOpenPdfs.ts answers it
-    const { session } = deps.current, here = session.inThisWorkspace() && session.state.path === id;
-    return occupied(session.state) && !here ? { another: { path: id } } : { opened: await openPlace(id) };
+    return elsewhere(id) ? { another: { path: id } } : { opened: await openPlace(id) };
+  };
+
+  /** This view was opened to go back to a place in `path` (policy.ts `placeParams`). The PDF opens even when its place can't be read. */
+  const arrive = async (path: string, moreId?: string): Promise<void> => {
+    const { session } = deps.current, before = session.state.generation;
+    await goBack(path, moreId, true);
+    if (deps.current.session === session && session.state.generation === before) await openPlace(path);
   };
 
   const acts = useRef({ refresh, pressPin, placeAction });
@@ -487,6 +500,7 @@ export function usePlaces(d: PlacesDeps) {
     togglePin: () => mayChangeFromMenu() ? togglePin() : undefined,
     rememberSpot: () => mayChangeFromMenu() ? rememberSpot() : undefined,
     openedFrom,
+    arrive,
     /** Is `path` pinned in this workspace? Undefined until its pins were read; when they can't be read, as far as is known. */
     isPinned: (path: string): boolean | undefined => {
       const read = pinReadNow.current;

@@ -15,6 +15,7 @@ import { synthPdf } from "./synth-pdf";
 const fx = vi.hoisted(() => ({
   listeners: new Map<string, (data: never) => void>(),
   workspace: "ws-a",
+  params: {} as Record<string, unknown>,
   disk: new Map<string, { bytes: Uint8Array; mtime: number }>(),
   toasts: [] as string[],
   handled: [] as string[],
@@ -43,7 +44,7 @@ vi.mock("@mini/sdk", () => {
   const strip = (p: string) => p.replace(/^\$\{workspace\}\//, "");
   return {
     mini: {
-      get context() { return { workspace: fx.workspace }; }, theme: "light", view: { params: {}, slot: "full-page" },
+      get context() { return { workspace: fx.workspace }; }, theme: "light", view: { get params() { return fx.params; }, slot: "full-page" },
       on: (name: string, cb: (data: never) => void) => { fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); }; },
       handle: (id: string) => { fx.handled.push(id); return () => {}; },
       ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); } },
@@ -117,6 +118,22 @@ async function open(path: string) {
   await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
   await flush();
 }
+/**
+ * Go back to a place of a PDF this view does not show: what it shows stays, and Mini opens a view of its own for the other, which
+ * goes to the place. Here that view takes the first one's stead, as it does on screen.
+ */
+async function backInAnother(id: string, action = "place") {
+  const shown = stub.props?.doc;
+  const out = await command("action", { id, action }) as { another?: Record<string, unknown> };
+  expect(out).toEqual({ another: { path: id, place: { at: expect.any(Number), ...(action === "place" ? {} : { more: action.slice("place:".length) }) } } });
+  expect(stub.props?.doc).toBe(shown);
+  expect(stub.scrollToPage).not.toHaveBeenCalled();
+  fx.params = must(out.another);
+  await act(async () => { render(null, host); });
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
+  await flush(); await flush();
+}
 // Opens the More menu and its More… fold, where the place and Notes rows live.
 const more = async () => {
   await act(async () => { must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); });
@@ -137,7 +154,7 @@ beforeAll(async () => {
   await (await openPdf(synthPdf([{ lines: ["Warm-up."] }]))).destroy();
 }, 30_000);
 beforeEach(async () => {
-  fx.workspace = "ws-a"; kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
+  fx.workspace = "ws-a"; fx.params = {}; kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
   fx.toasts.length = 0; fx.disk.clear(); stub.at = { page: 1, y: 0 };
   stub.picked = null; stub.light.mockClear(); gravityLab.set(false);
   fx.disk.set("papers/paper.pdf", { bytes: synthPdf(PAPER), mtime: 1000 });
@@ -456,7 +473,7 @@ it("goes back to the exact point in a pinned PDF that was not open, after it ope
   await press("Pin to the sidebar");
   await open("other.pdf");
   stub.scrollToPage.mockClear();
-  expect(await command("action", { id: "papers/paper.pdf", action: "place" })).toEqual({ done: true, found: "exact" });
+  await backInAnother("papers/paper.pdf");
   // The page view's own opening jump comes first; the spot is the last word.
   expect(stub.scrollToPage).toHaveBeenLastCalledWith(2, { y: 0.75 });
   expect(stub.props?.view.page).toBe(2);
@@ -477,7 +494,7 @@ it("keeps the current PDF open when a different PDF’s saved spot cannot be rea
   expect(stub.props?.doc).toBe(current);
   expect(stub.scrollToPage).not.toHaveBeenCalled();
   expect(host.textContent).toContain("Could not read the saved spot");
-  expect(await command("action",args)).toEqual({ done:true,found:"exact" });
+  await backInAnother(args.id);
   expect(stub.props?.doc?.numPages).toBe(5);
   expect(stub.scrollToPage).toHaveBeenLastCalledWith(2,{ y:0.75 });
 },30_000);
@@ -491,7 +508,7 @@ it("says plainly when the PDF changed, and goes to the page that still holds the
   // A page is added at the front: the kept page is page 4 now.
   fx.disk.set("papers/paper.pdf", { bytes: synthPdf([page(0), ...PAPER]), mtime: 2000 });
   stub.scrollToPage.mockClear();
-  expect(await command("action", { id: "papers/paper.pdf", action: "place" })).toEqual({ done: true, found: "page" });
+  await backInAnother("papers/paper.pdf");
   expect(stub.scrollToPage).toHaveBeenLastCalledWith(4, { y: 0 });
   expect(fx.toasts.at(-1)).toBe("This PDF changed since you kept your spot. Your page is now page 4, so it opens at its top.");
   await vi.waitFor(() => expect(lastRows()[0]?.subtitle).toBe("Changed since your spot · papers"));
@@ -549,7 +566,7 @@ it("keeps more places in one PDF, each its own way back, and forgetting one or u
   // Going back to the page 4 place from another PDF opens this one there, at the point and the zoom.
   await open("other.pdf");
   stub.scrollToPage.mockClear();
-  expect(await command("action", { id: "papers/paper.pdf", action: `place:${id}` })).toEqual({ done: true, found: "exact" });
+  await backInAnother("papers/paper.pdf", `place:${id}`);
   expect(stub.scrollToPage).toHaveBeenLastCalledWith(4, { y: 0.6 });
 
   // Forgetting it keeps it a minute: Mini's Undo brings it back.
@@ -589,7 +606,7 @@ it("does not open a different PDF from an obsolete named place", async () => {
   expect(kvHost.set.mock.calls).toHaveLength(writes);
   expect(fx.toasts.at(-1)).toBe("This place is no longer kept in this PDF.");
   expect(await command("action", { id:"papers/paper.pdf", action:`restorePlace:${oldAction.slice(6)}` })).toEqual({done:true});
-  expect(await command("action", { id:"papers/paper.pdf", action:oldAction })).toEqual({done:true, found:"exact"});
+  await backInAnother("papers/paper.pdf", oldAction);
   expect(stub.props?.doc?.numPages).toBe(5);
   expect(stub.scrollToPage).toHaveBeenLastCalledWith(4, {y:0.6});
 });
@@ -660,3 +677,29 @@ it("tells the shell how far through a pinned PDF its spot is, only with Gravity 
     expect(spots()).toHaveLength(3);
   } finally { posted.mockRestore(); }
 }, 30_000);
+
+it("opens the PDF as usual when a view that once went back to a place is started again later", async () => {
+  await open("papers/paper.pdf");
+  stub.at = { page: 4, y: 0.6 };
+  await press("Pin to the sidebar");
+  await act(async () => { render(null, host); });
+  stub.scrollToPage.mockClear();
+  fx.params = { path: "papers/paper.pdf", place: { at: Date.now() - 3_600_000 } };
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
+  await flush();
+  expect(stub.scrollToPage).not.toHaveBeenCalledWith(4, { y: 0.6 }); // the page it was left on, as any PDF opens
+});
+
+it("opens the PDF even when the place can't be read in the view opened for it", async () => {
+  await open("papers/paper.pdf");
+  await press("Pin to the sidebar");
+  await open("other.pdf");
+  await act(async () => { render(null, host); });
+  fx.params = { path: "papers/paper.pdf", place: { at: Date.now(), more: "gone" } };
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
+  await vi.waitFor(() => expect(fx.toasts.at(-1)).toBe("This place is no longer kept in this PDF."));
+  await vi.waitFor(() => expect(host.querySelector<HTMLElement>(".reader")?.textContent).toContain("paper"));
+  await vi.waitFor(() => expect(stub.props?.doc?.numPages).toBe(5));
+});

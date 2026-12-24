@@ -255,6 +255,18 @@ stay in the thing's own app or on the clipboard. Two hand it to another app:
 | `hitActions.ts` `saveAsNote`, "Save it as a note" on a bookmark or a visited page | `notes.create.v1` with `{ text, url, sourceTitle, expectedWorkspace? }`: the page's title and its address | Notes | a bookmark made in a private tab (`private` in `browser.bookmarks.list.v1`, listed only to the person) is not offered it; private visits are never in history | `hitActions.test.ts`, `palette.hitActions.ui.test.ts` |
 | `hitActions.ts` `task`, "Start a focus block on it" on a board task | `focus.session.start.v1` with `{ title, linkedTaskId, expectedWorkspace? }`: the task's title and id | Focus | nothing but those: no notes, assignee or day | `hitActions.test.ts` |
 
+## Several found things, from the launcher
+
+Pick several found things in the launcher (Shift with an arrow, Mod+Shift+X or a press with Mod) and Return, ⌘K and the actions' keys are
+about all of them (`ui/shell/src/frame/palette/groupActions.ts` is the table, `groupRun.ts` runs it, one thing after the other and each only
+while its workspace is in front). A group does to each thing what its own row does, above; three more hand them to another app:
+
+| Exit (file) | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| `groupRun.ts` `intoNote`, "Put them in one note…" | `notes.create.v1` with `{ text, expectedWorkspace? }`: the name the person gave the note and a Markdown list of the things' titles, with the address of a page and the path of a file | Notes | not offered when one of them is `private` (a bookmark made in a private tab, an Only me event); a chat is read first (`agent.conversations.read.v1`) and left out when the Agent refuses, as it does for a private one; nothing of what is inside any of them | `groupActions.test.ts`, `palette.picks.ui.test.ts` |
+| `groupRun.ts` `intoTasks`, "Add as board tasks", after a question with the number | `teamboard.task.create.v1` for each with `{ title, notes? }`: its title, and the address or the path | Board | the same | `groupActions.test.ts` |
+| `groupRun.ts` `toAgent`, "Ask the agent about these…" | `openView` of the agent app with `params: { prompt, source: "palette" }`: the person's own question and the same list | the agent app | the same | the same |
+
 ## Send to… from the launcher
 
 "Send to…" in the Actions menu of a launcher row (⌘K on the row, or Mod+Shift+S) gives what the row holds to another app without
@@ -282,6 +294,30 @@ is checked against the workspace in front before and after the read. Left out wh
 The chooser keeps which app took each kind of thing last on this device only (`ui/shell/src/state/intentLast.ts`,
 `mini.intents.last.v1`): the kind (`share.text`, `open.url:web`) and the handler's id, never what was sent
 (`state/intents.choose.test.ts`). "Copy instead" puts the text or the address on the clipboard and sends nothing; the sender hears `cancelled`.
+
+## Answer here, from the launcher
+
+A question typed in the launcher (⌘K) can be answered in the launcher itself (`ui/shell/src/frame/palette/answerHere.ts` says what is
+sent, `answerAsk.ts` sends it, `frame/picker/AnswerPlace.tsx` shows the reply). Nothing is sent while the person types, only on their
+press of "Answer here" or Mod+Shift+Enter. The call is `model/complete` as the Agent app with `textOnly`, so the host refuses tools and
+coding assistants and applies the organization's model rules. The exchange is kept in memory until the launcher closes, and dropped
+when Mini locks.
+
+| Exit (file) | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| `answerAsk.ts` `askModel`, "Answer here" | the typed question and its follow-ups; the selected text only when the row says "with the selected text" | the person's own model | everything else in Mini: no app, tab, note, calendar, clipboard or date. A password field's or a private tab's selection is never reported (`readBarSelection`) | `answerHere.test.ts`, `answerAsk.test.ts`, `palette.answerHere.ui.test.ts` |
+| `answerOpen.ts` `handOver`, "Continue in the Agent" | view params `{ source: "launcher", attachments: [the exchange], prefill? }`, a draft: the person sends it | Agent | nothing more than what is on screen | `palette.answerHere.ui.test.ts` |
+| `answerOpen.ts` `save`, "Save as a note" | `notes.create.v1` with `{ text }`: the question, the answer, and that an AI wrote it | Notes | follow-ups and other answers | the same |
+
+## Text tools in the launcher
+
+The launcher's text tools (`ui/shell/src/state/textTools.ts`, rows in `ui/shell/src/frame/palette/textToolRows.ts`) work on the
+words typed after a tool's name, else the text selected when the launcher opened, else the last copy in the clipboard history.
+Everything is worked out in the launcher; nothing is sent while a person types or moves the selection. The result leaves only on
+their press: back into the pane it was selected in (`text.insert`, CONTRACT § 5), onto the clipboard, or by "Send the result
+to…" through the chooser above, as the app the text was selected in. A password it makes is never offered to send, is named in
+no toast or row, and is left out of the clipboard history by its shape (`ui/shell/src/state/clipKeep.ts` `MADE_PASSWORD`). None
+of the tools show while Mini is locked.
 
 ## Schedule and Notes: the notes of a meeting
 
