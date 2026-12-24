@@ -10,7 +10,7 @@ import { clearPicked, makeStackAsk, pickedRows } from "../../state/makeStack";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { must } from "../../testSupport";
 import { sidebarCommand } from "./commands";
-import { planMoves, sbDrag } from "./dnd";
+import { planDrop, sbDrag } from "./dnd";
 import { EntryMenu, EntryRow, SnoozeMenu, type MenuAt } from "./rows";
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("../../state/sidebar", async (orig) => ({ ...(await orig<typeof import("../../state/sidebar")>()), hideOptimistically: vi.fn() }));
@@ -158,7 +158,7 @@ it("plans several moves so they end up together, whichever way they go", () => {
   const by = (id: string) => must(list.find((e) => e.id === id));
   const after = (srcs: string[], target: string, pos: "before" | "after") => {
     const order = list.map((e) => e.id);
-    for (const { src, args } of planMoves(srcs.map(by), by(target), pos, list)) { order.splice(order.indexOf(src.id), 1); order.splice(must(args.order), 0, src.id); }
+    for (const { src, args } of planDrop(srcs.map(by), by(target), pos, list)) { order.splice(order.indexOf(src.id), 1); order.splice(must(args?.order), 0, src.id); }
     return order.join("");
   };
   expect(after(["a", "f"], "c", "after")).toBe("bcafde");
@@ -166,5 +166,5 @@ it("plans several moves so they end up together, whichever way they go", () => {
   expect(after(["e", "f"], "a", "before")).toBe("efabcd");
   expect(after(["a", "b", "e"], "f", "after")).toBe("cdfabe");
   expect(after(["b", "c"], "a", "after")).toBe("abcdef");
-  expect(planMoves([by("b"), by("c")], by("a"), "after", list)).toEqual([]);
+  expect(planDrop([by("b"), by("c")], by("a"), "after", list)).toEqual([]);
 });
