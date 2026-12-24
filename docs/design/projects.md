@@ -48,6 +48,31 @@ places are the sidebar's rows, which the project already lists. A search still
 looks through everything. The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 
+## Its files and terminals
+
+A second Labs switch, `labs.projectdesk`, off by default. Going into a project also changes which tabs the Editor and Terminal show; leaving
+shows all of them again. Nothing is closed or stopped by it. The shell tells each of the two apps the workspace's projects, which one the
+person is in, and only that app's own ids in each (`frame/projectDeskFrames.ts`, `@mini/kit` `projectDesk.ts`). The project's name at the front
+of the tabs (`projectChip.tsx`) lists the others with what is open there, and goes to the one picked.
+
+### In Terminal
+
+* **What shows.** The project's tabs with their splits, and the one that was in front there. A tab is in a project because it was opened
+  there or kept there from its menu, or because one of its sessions was put there by hand in the sidebar; then it shows there as well.
+  Next tab, a tab by its number, reordering, the stopped shells in More, Reopen closed tab and the Sessions list keep to what shows.
+* **What a new tab gets.** It is of the project and starts in its folder, unless something else says where: a split, a profile with a folder, a
+  request that names one. A folder that can't be opened is said once, and the terminal starts in the usual one. An agent that starts a
+  terminal without a folder gets the workspace's, as it was told, in a tab of the project.
+* **What is elsewhere.** After the tabs, "3 elsewhere, 1 running" says what the hidden ones do: what waits for the person first, then what
+  failed, then what runs. Its menu lists them by project, and a pick goes there with that tab in front. So does a press on a session in
+  Mini's sidebar or in an alert. An agent's call never moves the person.
+* **Outside projects** every tab shows, and one of a project has its colour as a small tile and "In Shop" in its name.
+* **None yet.** A project without a terminal says so, and starts none by itself.
+* **What is kept.** One list of tabs, always whole. A tab carries its project's id, and each project's front tab is beside the list, so an
+  older version reads it as before. A deleted project's tabs show with the others and are its own again after Undo.
+
+Code: `apps/terminal/src/desk/` (`model.ts` holds the rules, `useDesk.tsx` draws).
+
 ## Environments
 
 A project can say what it needs to be worked on. The idea is Claude Code's cloud environments, where Claude can propose the settings on a
