@@ -19,12 +19,14 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + actions.invoke (files.pdf.keep.v1 only) + portal.api (optional, reviews)
+manifest.json        21 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + web.pdf (saves one PDF into the PDFs folder) + storage.kv + actions.invoke (files.pdf.keep.v1 only) + portal.api (optional, reviews)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
 src/reading/extract.ts pdf.js pages -> model input, outline resolution, metadata
 src/reading/queries.ts outline / text slice / search / citation over a model (UI and agent share them)
+src/cite/            the PDF as a reference: details found in it, the person's own, the style (docs/design/sources.md, "Citations")
+src/findall/         find in all PDFs from the start screen, and the text kept for it
 src/bookmarks.ts     the person's own bookmarks (pure); useBookmarks.tsx keeps them and lists them over the Contents
 src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs.ts says them and answers a press, a close and the plus
 src/sample/          the sample document (written by sample/make.mjs) and the workspace folder's PDFs on the start screen
@@ -142,7 +144,24 @@ they are now, and a line names the page. Words that are gone, or a scan with no 
 light goes with the next press on the page, or Escape. A pane that has the PDF open already does the same.
 
 A selection may run from one page to the next: *Save selection to Notes*, *Ask the Agent* and *Copy citation* use the words of
-both pages (`selectionPages.ts`). The citation reads "pages 3 to 4"; the source kept with the words names the first.
+both pages (`selectionPages.ts`). The citation says "pp. 3–4"; the source kept with the words names the first.
+
+## Find in all PDFs
+
+The start screen has one search field. It lists the PDFs whose name has the words, and the PDFs that have them inside, each with up
+to three passages; a passage opens as above: at its page with its words lit. No model is asked and nothing leaves the device.
+`src/findall/`:
+
+* **What is found** (`match.ts`). Every word on one page, as the start of a word, or in quotes in that order. Case, accents, line breaks
+  and a word cut at a line's end do not matter. Of a page the place where the words stand closest is shown; of a PDF the best three.
+* **How** (`run.ts`, `read.ts`). PDFs whose text is kept first, then the others three at a time, through `session.aside`, so opening a
+  PDF never waits for a search: it ends the search, which goes on when the start screen is back. A new question ends the one before.
+  The line under the list says how many PDFs were looked in, and names the scans, the locked and the damaged ones.
+* **What is kept** (`saved.ts`). The words of each page in the Reader's own storage on this device, by workspace, for as long as the file
+  has the same size and time; the text of a PDF that is gone goes at the next search. At most 4 million letters of one PDF and 60
+  million in all: past that a PDF is still searched, but read again each time. Nothing of a locked PDF is kept but that it is locked.
+* **In Mini's launcher** (`launcherFind.ts`, "Find words in your PDFs"): from what is kept only, so it is quick. Each file is asked for
+  first, and one that is gone, changed or taken back shows no word. For the person; an agent or another app gets an empty screen.
 
 ## Bookmarks
 
@@ -160,7 +179,7 @@ fingerprint of the file (its size and a hash of its first and last 64 KiB) and t
 * The address shows in Properties, where it can be opened, copied or removed; *Open the web page* is in More only when there is
   one. *Copy citation*, *Save to Notes* and *Ask the Agent* take it along.
 * What the Reader keeps is keyed by path. When a file opens with a known fingerprint, nothing kept at its path and nothing at the
-  old one, `carry.ts` brings the excerpts, reviews, pin and page over, with Undo. Two copies are never put together, and nothing
+  old one, `carry.ts` brings the excerpts, reviews, pin and page over, with Undo, and so do the details a person wrote for its citation (`cite/kept.ts`). Two copies are never put together, and nothing
   kept at the new path is replaced.
 * Links to the old path (Notes, Canvas, the Agent) open the file where it is now (`session.renamedTo`), and a line says so. A file
   that is at the old path again is the one that opens.
@@ -198,7 +217,7 @@ open and on what page, and *Follow* keeps you on a person's page until you scrol
 the project the review was shared in). See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
-(`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Notes about this PDF** (under More › More…).
+(`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Where you used this PDF** (under More › More…).
 
 ## Several PDFs at once
 
@@ -225,7 +244,7 @@ The toolbar keeps the everyday controls; the rest moved, and stays reachable by 
 * **View menu → Appearance.** Scroll, Side by side (was `Spreads`), Rotate, and under More options the Hand tool and Show as.
 * **HDR → Appearance › More options › Extra contrast** (was `HDR contrast`; `H` still turns it on and off).
 * **Zoom percents → Zoom › Other sizes…** The zoom menu opens on Fit width, Fit page and Actual size.
-* **Rare More rows → More › More…** Print, Present, saved places, Save PDF to Notes, Notes about this PDF (was
+* **Rare More rows → More › More…** Print, Present, saved places, Save PDF to Notes, Where you used this PDF (was
   `Kept about this PDF`), Properties and Keyboard shortcuts.
 * **Find options** show once the field has text. **Results** shows once there is a query.
 * **Start screen:** the workspace path field and Keyboard shortcuts are under More options.

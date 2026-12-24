@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.45.0",
+    "version": "1.46.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.articles": {
-    "version": "0.2.0",
+    "version": "0.3.0",
     "permissions": {
       "condense": {},
       "net.fetch": {
@@ -85,7 +85,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.39.0",
+    "version": "1.40.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -139,7 +139,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.9.0",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -158,7 +158,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -277,7 +277,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.19.0",
+    "version": "0.20.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -334,13 +334,14 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.39.0",
+    "version": "1.41.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "*.kept.list.v1",
           "*.kept.about.v1",
           "*.kept.item.v1",
+          "reader.cite.details.v1",
           "recipes.note.run.v1",
           "recipes.note.stop.v1",
           "recipes.note.runs.v1",
@@ -451,7 +452,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.12.0",
+    "version": "1.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -470,7 +471,8 @@
         "privacy": "private"
       },
       "shell.views": {},
-      "storage.kv": {}
+      "storage.kv": {},
+      "web.pdf": {}
     }
   },
   "dev.mini.recipes": {
@@ -505,7 +507,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.36.0",
+    "version": "0.37.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -559,7 +561,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.19.0",
+    "version": "1.20.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

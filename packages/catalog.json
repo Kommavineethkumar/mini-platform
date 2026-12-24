@@ -21709,14 +21709,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.9.0",
+    "version": "0.10.0",
     "sha256": "4c541048898bde1d2debaba5d3a498c18988e5c3e25ada94db03ca6e1ebc6a0e",
     "size": 244921,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.9.0",
+      "version": "0.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28932,8 +28932,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.27.0",
-    "sha256": "42c95508af60eb1cbf459a2a85a8f09e80e4e51dc5ead32017e507a6d0fdc11b",
-    "size": 779933,
+    "sha256": "c35ea52044e45d30e64c660a5322643d403e6a24e38b30c025f195692e732a91",
+    "size": 779954,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -36632,14 +36632,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.19.0",
+    "version": "0.20.0",
     "sha256": "50481d5c5e781b3571de97e6a70a8d5c27408fa1a8fe7cbb835023f1f708b513",
     "size": 273489,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -44732,14 +44732,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.40.0",
+    "version": "1.41.0",
     "sha256": "d8fc4523ebc2e8952c4df48fd9823f886f219a42adc7b0c9a102bef0387bfd39",
     "size": 775156,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.40.0",
+      "version": "1.41.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -57106,14 +57106,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.36.0",
-    "sha256": "6208807adaaa25a1378451d773084fff09a861bd9a6a9c2c7964304e13102f43",
-    "size": 435973,
+    "version": "0.37.0",
+    "sha256": "e58f7411ed5caaf5e2c4bb936c9b152e139d2a6a308fe8d6feed7b0c92ba23c5",
+    "size": 446640,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.36.0",
+      "version": "0.37.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -57144,11 +57144,11 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read due dates from the Board, the dates of the apps you pick under Dates from your apps, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks and, while you use Fit my tasks, the dated to-dos in your notes to find time for them, tick such a to-do in its note when you press for it, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an event that is open, on now, about to start or just over has notes of yours, and make them only when you press Take notes, and ask Canvas whether it can open a board for an event, and add a meeting's next step to the Board as a task only when you press Make it a task, and, while people take turns leading an event, ask the Board who can change things here, so that someone who left is taken out, and, with its Labs switch on, look in Notes, Files, Browser, Reader, Editor and Builder for something to have ready for an event while you search there"
+          "reason": "Read due dates from the Board, the dates of the apps you pick under Dates from your apps, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks and, while you use Fit my tasks, the dated to-dos in your notes to find time for them, tick such a to-do in its note when you press for it, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an event that is open, on now, about to start or just over has notes of yours, and make them only when you press Take notes, and when you open an event with other people on it, look for what is still open with them in your notes and on the Board, and put it on that event's list in Notes only when you press Bring up, and ask Canvas whether it can open a board for an event, and add a meeting's next step to the Board as a task only when you press Make it a task, and, while people take turns leading an event, ask the Board who can change things here, so that someone who left is taken out, and, with its Labs switch on, look in Notes, Files, Browser, Reader, Editor and Builder for something to have ready for an event while you search there, and see whether Focus is here to offer Start focus"
         },
         {
           "id": "shell.views",
-          "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, or a meeting's next step once it is a task, show Browser before opening an event's links, open an event's notes in Notes, or its board in Canvas, when you press it, and open Recipes with an event to run one on it, and open what you wanted ready for an event in its own app when you press it"
+          "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, or a meeting's next step once it is a task, show Browser before opening an event's links, open an event's notes in Notes, or its board in Canvas, when you press it, and open Recipes with an event to run one on it, and open what you wanted ready for an event in its own app when you press it, and open Focus with the task a time is set aside for when you press Start focus"
         },
         {
           "id": "notify",
@@ -58653,6 +58653,13 @@
           "default": false
         },
         {
+          "key": "labsDuring",
+          "type": "boolean",
+          "title": "Labs: While a meeting is on",
+          "description": "While one of your meetings is on, its card in Up next also says which point it is at and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "meetingReminders",
           "type": "boolean",
           "title": "Remind me before my events",
@@ -58684,7 +58691,7 @@
           "key": "meetingNotesAfter",
           "type": "boolean",
           "title": "Ask about notes after a meeting",
-          "description": "While reminders are on, shows one card when an event of yours has ended and its notes have open to-dos or decisions. Review opens the notes, ready to add the to-dos to Board.",
+          "description": "While reminders are on, shows one card when an event of yours has ended and its notes have open to-dos or decisions. Review opens the notes, ready to add them to Board.",
           "default": true
         }
       ],
@@ -66972,14 +66979,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.19.0",
+    "version": "1.20.0",
     "sha256": "f3d4725783da12f1d74295ed05fde88507a0bdbdf5be4c7b7dda15d6c392afe0",
     "size": 638840,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.19.0",
+      "version": "1.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
