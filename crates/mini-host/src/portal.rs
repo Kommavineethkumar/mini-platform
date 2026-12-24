@@ -828,6 +828,10 @@ pub fn account_tree(a: &AccountRow) -> Value {
                 .collect();
             let mut node = json!({ "id": o["id"], "name": o["name"], "role": o["role"], "workspaces": workspaces });
             if let Some(slug) = o["slug"].as_str() { node["slug"] = json!(slug); }
+            // How the organisation looks (a colour and a logo), when it has chosen one.
+            for key in ["color", "logoSvg"] {
+                if let Some(v) = o[key].as_str() { node[key] = json!(v); }
+            }
             node
         })
         .collect();
@@ -4121,6 +4125,26 @@ mod tests {
             find(Some("acc_1"), Some("org_3")),
             Err(ErrorCode::UpstreamError)
         );
+    }
+
+    #[test]
+    fn the_contexts_tree_carries_an_organisations_colour_and_logo_only_when_it_chose_them() {
+        let tree = account_tree(&AccountRow {
+            id: "acc_1".into(),
+            portal_url: "http://127.0.0.1:1".into(),
+            user: json!({"id": "u1"}),
+            me: json!({"orgs": [
+                {"id": "org_1", "name": "Acme", "role": "member", "color": "#2c9f6b", "logoSvg": "<svg/>", "workspaces": []},
+                {"id": "org_2", "name": "Plain", "role": "member", "color": null, "logoSvg": null, "workspaces": []},
+            ]}),
+            status: "online".into(),
+            token_item: None,
+            created_at: 0,
+            updated_at: 0,
+        });
+        assert_eq!(tree["orgs"][0]["color"], "#2c9f6b");
+        assert_eq!(tree["orgs"][0]["logoSvg"], "<svg/>");
+        assert_eq!(tree["orgs"][1], json!({"id": "org_2", "name": "Plain", "role": "member", "workspaces": []}));
     }
 
     #[test]

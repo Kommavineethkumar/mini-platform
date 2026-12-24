@@ -3,11 +3,11 @@
 // bots) and a personal one (the person and their own bots, who mail and message each other). All the pure logic lives in
 // `@mini/sdk/conversations`; this file is the screen: list, thread, composer, new conversation, members. Not carried over:
 // the Portal's "Open shared artifact" preview.
-import { Component, createRef, type ComponentChildren, type RefObject } from "preact";
+import { Component, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { ConversationHandle } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell, useListMotion } from "@mini/kit";
 import { addressParts, botAddress, noticeText, userAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
@@ -182,12 +182,12 @@ function threadDrafts(paint: () => void) {
 }
 type Drafts = ReturnType<typeof threadDrafts>;
 
-type InboxRowsProps = { ids: readonly string[]; children: ComponentChildren };
+type InboxRowsProps = { list: RefObject<HTMLUListElement>; ids: readonly string[]; children: ComponentChildren };
 type FocusedInboxRow = { row: HTMLButtonElement; id: string; visible: boolean };
 type InboxListPosition = { id: string; revision: number; ids: readonly string[]; top: number };
 
 class InboxRows extends Component<InboxRowsProps> {
-  private rows = createRef<HTMLUListElement>();
+  private get rows() { return this.props.list; }
 
   getSnapshotBeforeUpdate(previous: Readonly<InboxRowsProps>): FocusedInboxRow | null {
     const list = this.rows.current;
@@ -447,6 +447,9 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     return filterConversations(matching, kind, q, names, me);
   }, [convs, kind, q, names, me, unreadOnly, draftsOnly, draftRows]);
   const shownIds = useMemo(() => shown.map(c => c.id), [shown]);
+  const rowsRef = useRef<HTMLUListElement>(null);
+  // Reading the last unread message takes a conversation out of Unread; sending one takes it to the top.
+  useListMotion(rowsRef, shownIds, { view: JSON.stringify([kind, attention, q.trim()]) });
   const [creating, setCreating] = useState<ConversationKind | null>(null);
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
@@ -563,6 +566,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   };
 
   const currentYear = new Date().getFullYear();
+  // With no conversation at all there is nothing to pick on the left or search for: the one empty state has the window to itself.
+  const nothingYet = state === "ready" && !convs.length && !error && !openId && !draftsOnly && !unreadOnly;
   const list = (
     <section ref={listRef} class="tb-in-list" aria-label="Conversations">
       <div class="tb-in-list-head">
@@ -571,7 +576,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
         <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>
       </div>
-      <search class="tb-in-tools">
+      <search class="tb-in-tools" hidden={nothingYet && !q}>
         <div class="tb-in-search-row">
           <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
           {(convs.length > 0 || unreadOnly) && <Button size="sm" kind="ghost" pressed={unreadOnly} onClick={() => toggleAttention("unread")}>Unread</Button>}
@@ -595,7 +600,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           : <Empty icon="mail" title="No conversations yet" sub={id.personal ? "Message one of your bots, start a channel or send mail." : "Message someone on your team, start a channel or send mail."} action={<Button kind="primary" onClick={() => setCreating("dm")}>New conversation</Button>} />
       )}
       {state === "ready" && shown.length > 0 && (
-        <InboxRows ids={shownIds}>
+        <InboxRows list={rowsRef} ids={shownIds}>
           {shown.map((c) => {
             const unread = unreadOf(c, me);
             const localDraft = draftRows.has(c.id);
@@ -606,7 +611,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const remote = c.members.some((a) => addressParts(a)?.host);
             const archiveTime = c.kind === "mail" && c.head > 0 ? archivedInboxTime(c.lastAt, currentYear) : null;
             return (
-              <li key={c.id}>
+              <li key={c.id} data-flip-key={c.id}>
                 <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={event => openFromRow(c.id, event)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${localDraft ? ". Local draft" : ""}${archiveTime ? `. ${archiveTime.exact}` : ""}${line ? `. ${line}` : ""}`}>
                   <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
@@ -645,8 +650,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   );
 
   return (
-    <div ref={rootRef} class="tb mini-root tb-in" data-narrow={narrow ? "" : undefined}>
-      {narrow ? (openId ? thread : list) : <>{list}{thread}</>}
+    <div ref={rootRef} class="tb mini-root tb-in" data-narrow={narrow || nothingYet ? "" : undefined}>
+      {narrow ? (openId ? thread : list) : <>{list}{nothingYet ? null : thread}</>}
       {creating && <NewConversation initial={creating} ctx={ctx} msgs={msgs} me={me} directory={dir} onClose={() => setCreating(null)}
         onOpened={(c) => { setCreating(null); opened(c); }} onQueued={() => { setCreating(null); mini.ui.toast("Your mail waits to be sent. It goes out once the portal can be reached."); }} />}
     </div>
@@ -824,7 +829,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   const bots = conv ? conv.mine.filter((x) => x.address !== me).map((x) => whoText(x.address, names)) : [];
 
   return (
-    <section class="tb-in-thread" aria-label={title ? `${conv ? KIND_LABEL[conv.kind] : ""}: ${title}` : "Conversation"}>
+    <section class="tb-in-thread mini-settle-sm" aria-label={title ? `${conv ? KIND_LABEL[conv.kind] : ""}: ${title}` : "Conversation"}>
       <header class="tb-in-thread-head">
         {onBack && <IconButton icon="left" label="All conversations"
           onClick={event => {
@@ -1441,14 +1446,16 @@ function MembersPanel({ conv, msgs, me, self, names, directory, onClose, onChang
     if (await change({ remove: mine.length ? mine : [me] })) onLeft();
   };
   const ordered = [...conv.members].sort((a, b) => (a === me ? -1 : b === me ? 1 : whoText(a, names).localeCompare(whoText(b, names))));
+  const membersRef = useRef<HTMLUListElement>(null);
+  useListMotion(membersRef, ordered);
   return (
     <Sheet title="Members" sub={`${conv.members.length} in ${conversationTitle(conv as MailItem, names, me)}`} onClose={() => { cancelLeave(); onClose(); }}
       footer={conv.kind !== "dm" ? <Button kind="danger" icon="logout" disabled={busy} onClick={() => { if (!changing.current) { const token = Symbol(); leaveReview.current = token; setLeaving(token); } }}>Leave</Button> : undefined}>
-      <ul class="tb-in-members" aria-label="Members">
+      <ul ref={membersRef} class="tb-in-members" aria-label="Members">
         {ordered.map((a) => {
           const l = addressLabel(a, names);
           return (
-            <li key={a}>
+            <li key={a} data-flip-key={a}>
               <span class="tb-in-member-name ell">{whoText(a, names, me)}{l.host && a !== me ? <span class="tb-in-host">@{l.host}</span> : null}</span>
               <code class="muted ell">{a}</code>
               {manage && a !== me && <IconButton icon="x" label={`Remove ${whoText(a, names)}`} disabled={busy} onClick={() => void change({ remove: [a] })} />}

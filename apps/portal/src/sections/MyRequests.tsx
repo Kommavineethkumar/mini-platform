@@ -5,7 +5,7 @@ import * as api from "../portal";
 import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
 import { toPortalError } from "../host";
-import { bare, fmtDate } from "../util";
+import { bare, fmtDate, plural } from "../util";
 import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, followUpNames, fromAccess, fromDevices, fromListings, myDevices, newestFirst, withdrawWorkspaceAccess, type MyRequest } from "../myRequests";
 import { canOpenSection } from "../perms";
 import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
@@ -52,8 +52,8 @@ function ScopedMyRequests() {
 
   return (
     <Page>
-      <PageHead title="Requests" sub={waiting ? `${waitingComplete ? "" : "At least "}${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
-        right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
+      <PageHead title="Requests" sub={waiting ? `${waitingComplete ? "" : "At least "}${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."} />
+      <div class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} /></div>
       <MyAiSpend org={org} />
       {tab === "all" ? (
         <Async res={asked}>
@@ -168,7 +168,7 @@ function AllRequests({ rows, account, org, accessReady, withdrawalChecks, rememb
   return (<>
     <section aria-label="My requests">
       {waiting.length > 0 && <ul class="portal-list gap">{waiting.map(line)}</ul>}
-      {closed.length > 0 && <Fold id="requests-closed" title="Closed requests" sub={String(closed.length)} autoOpen={waiting.length === 0 || closed.some((e) => e.r.key === open)}>
+      {closed.length > 0 && <Fold id="requests-closed" title="Closed requests" sub={plural(closed.length, "request")} autoOpen={waiting.length === 0 || closed.some((e) => e.r.key === open)}>
         <ul class="portal-list gap">{closed.map(line)}</ul>
       </Fold>}
     </section>

@@ -47,7 +47,7 @@ describe("a Browser tab's row menu", () => {
   it("keeps the rows at rest within the budget: what to do, how to organise, More…, then Close", () => {
     open(tab());
     expect(rows().length).toBeLessThanOrEqual(MENU_BUDGET);
-    expect(words()).toEqual(["Open", "Make a stack…", "Snooze…", MORE_LABEL, "Close"]);
+    expect(words()).toEqual(["Open", "Make a group…", "Snooze…", MORE_LABEL, "Close"]);
   });
 
   it("More… shows every one of the app's rows in place, and the menu stays open", () => {
@@ -56,8 +56,20 @@ describe("a Browser tab's row menu", () => {
     expect(menu()).not.toBeNull();
     expect(row(MORE_LABEL)).toBeUndefined();
     const shown = words();
-    for (const a of BROWSER_TAB_ACTIONS.filter((x) => !x.id.startsWith("snooze:") && x.id !== "close")) expect(shown, a.label).toContain(a.label);
+    for (const a of BROWSER_TAB_ACTIONS.filter((x) => !x.id.startsWith("snooze:") && x.id !== "close" && x.id !== "group:new")) expect(shown, a.label).toContain(a.label);
     expect(shown.at(-1)).toBe("Close");
+  });
+
+  it("offers a new group once: the shell's own row, or the app's on a tab the shell's row does not take", () => {
+    open(tab());
+    act(() => row(MORE_LABEL)?.click());
+    expect(words()).toContain("Make a group…");
+    expect(words()).not.toContain("Add to new group");
+    act(() => render(null, root));
+    open(tab({ group: { id: "g1", title: "Trip" } }));
+    act(() => row(MORE_LABEL)?.click());
+    expect(words()).not.toContain("Make a group…");
+    expect(words()).toContain("Add to new group");
   });
 
   it("after More…, the keyboard lands on the first row it showed, not on the page", () => {
@@ -78,7 +90,7 @@ describe("a Browser tab's row menu", () => {
 
   it("an app row that is the menu's only extra is not folded, and a destructive app row stays last at rest", () => {
     open(tab({ actions: [{ id: "pin", label: "Pin tab" }, { id: "closeGroup", label: "Close group", destructive: true }] }));
-    expect(words()).toEqual(["Open", "Make a stack…", "Snooze…", "Pin tab", "Close", "Close group"]);
+    expect(words()).toEqual(["Open", "Make a group…", "Snooze…", "Pin tab", "Close", "Close group"]);
   });
 
   it("a row the app publishes still runs from behind More…", () => {

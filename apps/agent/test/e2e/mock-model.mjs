@@ -20,6 +20,8 @@ function plan(body) {
   if (/\bcounter\b/i.test(user) && tools.has("mcp__fixture__bump")) {
     return toolMsgs.length === 0 ? { tool: ["mcp__fixture__bump", { label: "e2e" }] } : { text: "Counter step finished." };
   }
+  // menubar.e2e.mjs: an answer long enough to be seen while it is written.
+  if (/\bslowly\b/i.test(user)) return { text: `First words. ${Array.from({ length: 120 }, (_, i) => `word${i + 1}`).join(" ")} last words.` };
   const wantsNote = /\bnote\b/i.test(user) && tools.has("notes__create__v1");
   if (wantsNote && toolMsgs.length === 0 && tools.has("notes__list__v1")) return { tool: ["notes__list__v1", {}], text: "Let me check your notes first." };
   if (wantsNote && toolMsgs.length === 1) {

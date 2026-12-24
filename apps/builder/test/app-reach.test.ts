@@ -9,6 +9,7 @@ import { Window } from "happy-dom";
 import type { ModelChunk } from "@mini/sdk";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { checkApp } from "../src/core/app/check";
+import { readSamples } from "../src/core/app/samples";
 import { runTurn, type TurnRequest } from "../src/core/app/engine";
 import { parseReply } from "../src/core/app/format";
 import { reviveApp } from "../src/core/app/history";
@@ -32,6 +33,7 @@ import {
   PREVIEW_ASK_MESSAGE,
   PREVIEW_ASKS,
   PREVIEW_FETCH_MESSAGE,
+  PREVIEW_SAMPLE_NOTE,
   previewAnswerWith,
   previewAsker,
   readPreviewAsk,
@@ -436,6 +438,37 @@ describe("the preview and the smoke run", () => {
     await vi.waitFor(() => expect(text()).toBe(`Sorry: ${PREVIEW_FETCH_MESSAGE}`));
     expect(mb.errors).toEqual([]);
     expect(parent.postMessage).not.toHaveBeenCalled();
+  });
+
+  describe("with a sample answer (samples.ts)", () => {
+    const SAMPLE = '<script type="application/json" data-mini-sample="https://api.open-meteo.com/v1/forecast">{"temp":21}</script>';
+    const sampled = page(WEATHER).replace("<script>", `${SAMPLE}\n<script>`);
+
+    it("shows it in the preview and says on the page that it is a sample", async () => {
+      run(buildAppDoc(sampled, { theme: "light" }, "c1"));
+      await vi.waitFor(() => expect(text()).toBe("21"));
+      expect(win.document.querySelector("[data-mini-sample-note]")?.textContent).toBe(PREVIEW_SAMPLE_NOTE);
+    });
+
+    it("uses it in the smoke run too, but not in the pass that starts fresh, so an app must still cope without the site", async () => {
+      run(buildAppDoc(sampled, { theme: "dark", smoke: "(function (win, store) {})" }, "c1"));
+      await vi.waitFor(() => expect(text()).toContain("Sorry"));
+      expect(buildAppDoc(sampled, { theme: "light", smoke: "(function (win, store) {})" }, "c1")).toContain('"samples":[{"of":"https://api.open-meteo.com/v1/forecast"');
+    });
+
+    it("never reaches an installed app: there the call goes to Mini or fails", () => {
+      const html = unzipStored(installPackage({ ...draftOf("live"), app: { html: sampled, header: { name: "W", description: "", icon: "box", permissions: [] }, turns: [], head: 0 } } as unknown as Draft))["ui/index.html"] ?? "";
+      expect(html).not.toContain("sampleNote");
+      expect(html).not.toContain('"samples"');
+    });
+
+    it("is checked: a whole answer, for an address or an action", () => {
+      const problems = (of: string, body: string) => readSamples(`<script type="application/json" data-mini-sample="${of}">${body}</script>`).problems.map((p) => p.message).join();
+      expect(problems("https://api.example.com/v1?x=1", "{}")).toBe("");
+      expect(problems("notes.list.v1", "[]")).toBe("");
+      expect(problems("api.example.com", "{}")).toContain("needs the https address");
+      expect(problems("https://api.example.com/", "{ a: 1 }")).toContain("not valid JSON");
+    });
   });
 
   it("keeps the preview's CSP without a network", () => {

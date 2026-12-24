@@ -57,7 +57,7 @@ const listed = (parts: readonly string[]) => (parts.length > 1 ? `${parts.slice(
 export const besideWords = (rows: readonly SbEntry[]): string => listed(besideParts(rows));
 
 /** The button's words: "Stack 4 tabs", or "Stack 3 tabs and a note" ("Stack 3 tabs, a note and a chat") when notes or chats come along. */
-export const stackLabel = (p: KinStackPlan) => `Stack ${listed([`${p.tabs.length} tabs`, ...besideParts(p.beside ?? [])])}`;
+export const stackLabel = (p: KinStackPlan) => `Group ${listed([`${p.tabs.length} tabs`, ...besideParts(p.beside ?? [])])}`;
 /** The palette row's title, and how the thread's button's name starts: "Stack 3 tabs from this thread". */
 export const kinStackTitle = (p: KinStackPlan): string => `${stackLabel(p)} from this thread`;
 /**
@@ -67,7 +67,7 @@ export const kinStackTitle = (p: KinStackPlan): string => `${stackLabel(p)} from
  * thread and open a note beside them", with the tooltip "Put 3 Browser tabs from this thread in one stack, with a note beside them".
  */
 export const kinStackWords = (p: KinStackPlan): string =>
-  `${kinStackTitle(p)}${p.beside?.length ? `: the tabs in one stack, with ${besideWords(p.beside)} beside them` : ""}`;
+  `${kinStackTitle(p)}${p.beside?.length ? `: the tabs in one group, with ${besideWords(p.beside)} beside them` : ""}`;
 
 /** The Browser's answer, read strictly: the new group's id and the tab ids it holds. */
 function answer(v: unknown): { groupId: string; ids: string[] } | null {
@@ -99,7 +99,7 @@ export async function stackTabs(plan: KinStackPlan): Promise<boolean> {
   try {
     made = answer(await sidebarCommand(plan.anchor, "action", { action: KIN_STACK_ACTION, with: plan.tabs.slice(1).map((t) => t.id) }));
   } finally { busy = false; }
-  if (!made) { announce("No stack was made."); return false; }
+  if (!made) { announce("No group was made."); return false; }
   const { groupId, ids } = made;
   // Round one hundred and eighty-three: one ask to take the stack apart, shared by the toast's Undo and Undo layout change
   // (kinBeside.ts `paneBackFirst`), so whichever comes second does not ask again. Asked through a tab of the stack that is
@@ -118,7 +118,7 @@ export async function stackTabs(plan: KinStackPlan): Promise<boolean> {
   const left = plan.left + wanted.length - shown.length;
   const stay = left ? ` ${left} related ${left === 1 ? "stays" : "stay"} where ${left === 1 ? "it is" : "they are"}.` : "";
   const along = shown.length ? `, with ${besideWords(shown)} beside them` : "";
-  const words = `Stacked ${made.ids.length} tabs from this thread${along}.${stay}`;
+  const words = `Grouped ${made.ids.length} tabs from this thread${along}.${stay}`;
   announce(words);
   // Round two hundred and ninety-four: quiet, since the status line has just said the same words (said once, not twice).
   toast(words, {
@@ -131,13 +131,13 @@ export async function stackTabs(plan: KinStackPlan): Promise<boolean> {
       // Undo layout change already asked the Browser to take this stack apart (round one hundred and eighty-three).
       if (!gone) {
         void earlier?.then((res) => {
-          if (res) announce("The stack was taken apart already.");
+          if (res) announce("The tabs were already ungrouped.");
           else if (panes) announce("Panes put back as they were.");
         });
         return;
       }
       void gone.then((res) => {
-        if (res) announce(panes ? "The stack was taken apart and the panes put back as they were. Its tabs are loose again." : "The stack was taken apart. Its tabs are loose again.");
+        if (res) announce(panes ? "The tabs are ungrouped, and the panes are back as they were." : "The tabs are ungrouped.");
         else if (panes) announce("Panes put back as they were.");
       });
     },

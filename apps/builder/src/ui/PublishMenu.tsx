@@ -13,7 +13,7 @@ import type { OrgShare } from "../core/workshopStore";
 // Publish (build plan §2, phases U6 and U7): the header's Publish button and its panel, which says what the app will do in Mini
 // and whether this Mini has it already. "Add to my Mini" runs the smoke run when
 // the app changed since the last one, bumps the patch version, keeps one app id for the draft and sends the package to Mini's
-// own install review. The review answers the person, not Builder, so the "Added" toast waits until the app is in Mini's list.
+// own install review. The review answers the person, not Builder, so Publish calls the app added once it is in Mini's list.
 // In an organisation project a second button shares the same package with the project: a maintainer publishes it, anyone else
 // sends it for review. Both freeze the draft as it is now with the smoke run that passed for it.
 
@@ -94,6 +94,16 @@ export function shareLabel(s: Pick<OrgShare, "project" | "role">): string {
 
 type Phase = { kind: "idle" } | { kind: "checking" } | { kind: "sending" } | { kind: "failed"; problems: string[]; shown: boolean };
 
+/**
+ * Which of the chat's versions this Mini has: its number, and whether it is the one on screen. Null when that is not known (it
+ * was installed by an older Builder or some other way, or the change it came from is no longer kept).
+ */
+export function installedTurn(d: Pick<Draft, "app" | "sent">, have: InstalledApp): { n: number; same: boolean } | null {
+  if (!d.app || d.sent?.version !== have.version) return null;
+  const i = d.app.turns.findIndex((t) => t.id === d.sent?.turn);
+  return i < 0 ? null : { n: i + 1, same: i === d.app.head };
+}
+
 /** The view "Open" opens: an app's first one. */
 const viewOf = (d: Draft) => ((draftToManifest(d).views as { id: string }[] | undefined) ?? [])[0]?.id;
 
@@ -107,7 +117,8 @@ export function PublishMenu(p: PublishMenuProps) {
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
   // This app as Mini has it now, looked up each time the panel opens: the person may have removed it meanwhile.
-  const [have, setHave] = useState<InstalledApp | null>(null);
+  const [found, setHave] = useState<InstalledApp | null>(null);
+  const have = found?.id === p.draft.id ? found : null;
   const looked = useRef(0);
   const look = () => {
     const seq = ++looked.current;
@@ -162,7 +173,8 @@ export function PublishMenu(p: PublishMenuProps) {
       return;
     }
     if (ctl.signal.aborted) return;
-    p.keep(next);
+    const turn = d.app?.turns[d.app.head]?.id;
+    p.keep(turn ? { ...next, sent: { version: next.version, turn } } : next);
     p.install?.(next.name || "Your app", base64);
     close();
     say({ id: "publish", text: "Sent to Mini's install review.", sub: "Mini shows what it can use before anything is added." });
@@ -198,22 +210,19 @@ export function PublishMenu(p: PublishMenuProps) {
     }
   };
 
-  /** Looks at Mini's app list until this version is there, then says so with Open; after WAIT_MS it stops looking. */
+  /** Looks at Mini's app list until this version is there, then lets the panel say so; after WAIT_MS it stops looking. */
   const waitForInstall = async (d: Draft, signal: AbortSignal) => {
     const list = p.installed;
     if (!list) return;
-    const view = viewOf(d);
     const until = Date.now() + WAIT_MS;
     while (!signal.aborted) {
       let rows: InstalledApp[];
       try { rows = await list(); } catch { return; }
       if (signal.aborted) return;
       if (rows.some((r) => r.id === d.id && r.version === d.version)) {
-        const open = p.open;
-        say({
-          id: "publish", kind: "ok", text: "Added to your Mini.", duration: ADDED_TOAST_MS,
-          ...(open && view ? { actions: [{ label: "Open", kind: "primary" as const, run: () => open(d.id, view) }] } : {}),
-        });
+        // Mini's own install window has said so and offers Open; the panel says it from now on.
+        setHave({ id: d.id, version: d.version });
+        setToasts((all) => all.filter((t) => t.id !== "publish"));
         return;
       }
       if (Date.now() >= until) { say({ id: "publish", text: "Still waiting for your OK in Mini." }); return; }
@@ -227,7 +236,8 @@ export function PublishMenu(p: PublishMenuProps) {
   // What the app reaches outside itself, said before the person adds it (Mini's install review says it again), then what it
   // does in Mini.
   const reach = app ? asksSentence(appCapabilities(app)) : "";
-  const facts = app ? [...(reach ? [`It will be able to ${reach}. Mini asks you before it is added.`] : []), ...surfaceNotes(app)] : [];
+  // An app that is in this Mini already said all of it when it was added, and About this app still does: an update repeats only the reach.
+  const facts = app ? [...(reach ? [`It will be able to ${reach}. Mini asks you before it is added.`] : []), ...(have ? [] : surfaceNotes(app))] : [];
   // Why the main button is off, or what it is doing. Nothing when it can simply be pressed.
   const note = !p.install
     ? `Builder is running outside Mini. Use ${app ? "Download a copy in About this app" : "Export a copy"} instead.`
@@ -245,7 +255,10 @@ export function PublishMenu(p: PublishMenuProps) {
       : p.share?.role === "maintainer"
         ? "Everyone in the project can add it."
         : "Someone who approves apps looks at it first.";
+  const mine = have ? installedTurn(p.draft, have) : null;
   const canOpen = Boolean(have && p.open && viewOf(p.draft));
+  // The main button once the version on screen is the one installed; beside Update otherwise.
+  const openButton = (it: InstalledApp) => <Button kind={mine?.same ? "primary" : undefined} onClick={() => { const v = viewOf(p.draft); close(); if (v) p.open?.(it.id, v); }}>Open</Button>;
   return (
     <>
       <Button kind="primary" size="sm" haspopup="dialog" expanded={Boolean(at)}
@@ -264,7 +277,7 @@ export function PublishMenu(p: PublishMenuProps) {
               <span class="bd-pub-icon" aria-hidden="true"><Icon name={app && Object.hasOwn(ICONS, app.header.icon) ? app.header.icon : "grid"} size={18} /></span>
               <div>
                 <b class="ell">{p.draft.name || "Your app"}</b>
-                <span class="muted">{have ? `Version ${have.version} is in your Mini` : "Not in your Mini yet"}</span>
+                <span class="muted">{!have ? "Not in your Mini yet" : !mine ? "In your Mini" : mine.same ? "This version is in your Mini" : `Version ${mine.n} is in your Mini`}</span>
               </div>
             </div>
             {failed ? (
@@ -286,14 +299,16 @@ export function PublishMenu(p: PublishMenuProps) {
               </div>
             ) : (
               <>
+                {have && !mine?.same && <p>{mine && app ? `Version ${app.head + 1} replaces version ${mine.n}.` : "This version replaces the one you have."}</p>}
                 {facts.length > 0
                   ? <ul class="bd-about-rows">{facts.map((f, i) => <li key={f}><Icon name={reach && i === 0 ? "shield" : "check"} size={14} /><span>{f}</span></li>)}</ul>
-                  : installable && <p class="bd-pub-say">{have ? "Send this version to replace the one you have. What you keep in it stays." : "Install it here so it opens like any other app."}</p>}
+                  : installable && !have && <p>Install it here so it opens like any other app.</p>}
                 <div class="bd-pub-act">
-                  <Button kind="primary" disabled={!p.install || !installable || p.busy || working} busy={phase.kind === "checking"} onClick={() => { void add(); }}>
-                    {have ? "Update in my Mini" : "Add to my Mini"}
+                  {mine?.same && canOpen && have && openButton(have)}
+                  <Button kind={mine?.same && canOpen ? undefined : "primary"} disabled={!p.install || !installable || p.busy || working} busy={phase.kind === "checking"} onClick={() => { void add(); }}>
+                    {!have ? "Add to my Mini" : mine?.same ? "Add again" : "Update in my Mini"}
                   </Button>
-                  {canOpen && have && <Button onClick={() => { const v = viewOf(p.draft); close(); if (v) p.open?.(have.id, v); }}>Open</Button>}
+                  {!mine?.same && canOpen && have && openButton(have)}
                 </div>
                 {note && <p class="bd-pub-note muted" role="status">{note}</p>}
                 {p.share && (
