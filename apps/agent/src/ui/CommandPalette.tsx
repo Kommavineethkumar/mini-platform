@@ -14,6 +14,9 @@ import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf } from "../core/chat-mode";
 import type { Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
+import { undoGoBackAloud } from "./GoBack";
+import { undoneLine } from "./Replay";
+import { undoable } from "./replayModel";
 import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
 import { DICTATE_CHORD, dictationOffered, recognitionCtor, shadesOn } from "./shadesModel";
 import { keepMore, keepSpot, pinChat } from "./chatPlace";
@@ -54,7 +57,6 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "mod+alt+down", label: "Next chat", group: "Chats" },
   { keys: "f2", label: "Rename the selected chat in the list (or double-click it)", group: "Chats" },
   { keys: "mod+shift+o", label: "New chat", group: "Chats" },
-  { keys: "mod+shift+x", label: "New chat with its own branch and folder", group: "Chats" },
   { keys: "mod+shift+d", label: "Show the changed files", group: "Workspace" },
   { keys: "mod+shift+l", label: "Show this chat's timeline", group: "Workspace" },
   { keys: "mod+shift+enter", label: "Review the request the run is waiting on", group: "Run" },
@@ -130,7 +132,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   out.push({ id: "inspector", label: s.inspectorOpen && !c.leavePage ? "Hide details" : "Show details", group: "Workspace", icon: "info", keys: "mod+i", words: "inspector run plan files context", run: () => c.toggleInspector() });
   out.push({ id: "inspector.changes", label: "Show the changes", group: "Workspace", icon: "branch", keys: "mod+shift+d", words: "git diff status stage commit files", run: () => c.toggleInspector(true, "files") });
   out.push({ id: "inspector.timeline", label: "Show this chat's timeline", group: "Workspace", icon: "history", keys: "mod+shift+l", words: "history events approvals", run: () => c.toggleInspector(true, "timeline") });
-  if (c.mini.git) out.push({ id: "chat.worktree", label: "New worktree thread…", group: "Chats", icon: "branch", keys: "mod+shift+x", words: "git branch isolated parallel", run: () => c.set({ worktreeDialog: true }) });
+  if (c.mini.git) out.push({ id: "chat.worktree", label: "New worktree thread…", group: "Chats", icon: "branch", words: "git branch isolated parallel", run: () => c.set({ worktreeDialog: true }) });
   if (conv?.worktree || c.mini.git) out.push({ id: "terminal.here", label: conv?.worktree ? `Open a terminal in ${conv.worktree.branch}` : "Open a terminal in the workspace", group: "This chat", icon: "term", words: "shell worktree", run: () => c.openTerminalHere() });
   const waitingRequest = c.waitingRequest()?.request;
   if (waitingRequest) out.push({ id: "run.review", label: "Review the request the run is waiting on", group: "Run", icon: "shield", keys: "mod+shift+enter", words: "approve allow permission",
@@ -152,6 +154,8 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   for (const m of ["ask", "full", "read"] as Mode[]) {
     out.push({ id: `mode.${m}`, label: `Permissions: ${MODE_LABEL[m]}`, group: "Mode", icon: "shield", sub: s.mode === m ? "Current" : undefined, words: "permission mode", run: () => c.setMode(m) });
   }
+  const planFirst = c.planFirst?.();
+  if (planFirst !== undefined) out.push({ id: "plan.first", label: planFirst ? "Stop showing a plan before big jobs in this chat" : "Show a plan before big jobs in this chat", group: "Mode", icon: "list", words: "plan before big jobs first approve steps on off", run: () => void c.setPlanFirst(!planFirst) });
   const pause = runPauseState(s);
   if (pause) {
     const say = runPauseWords[pause.kind];
@@ -168,10 +172,11 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     if (!s.session.running) out.push({ id: "chat.compact", label: "Summarize older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
     out.push({ id: "chat.fork", label: "Fork this chat", group: "This chat", icon: "split", words: "copy duplicate", run: () => c.forkChat() });
     if (typeof c.branchCompareChoices === "function" && c.branchCompareChoices().length) out.push({ id: "chat.compare", label: "Compare branches", group: "This chat", icon: "columns", words: "fork side by side diff versions", run: () => c.set({ branchCompare: true }) });
-    // AGT-22: the checkpoint picker, and naming the point the chat is at now so the picker lists it.
+    // Going back in the chat: the list to pick from, undoing the last going back, and saving the point the chat is at now.
     if (typeof c.toggleCheckpoints === "function") {
-      out.push({ id: "chat.checkpoints", label: s.checkpointsOpen ? "Hide checkpoints" : "Rewind to a turn…", group: "This chat", icon: "flag", words: "checkpoints rewind undo turn restore files go back", run: () => c.toggleCheckpoints() });
-      if (!s.session.running) out.push({ id: "chat.checkpoint.add", label: "Add a checkpoint", group: "This chat", icon: "flag", words: "checkpoint mark save point name rewind", run: () => c.addCheckpoint().then((r) => c.mini.ui.toast(r.ok ? `Checkpoint “${r.mark.label}” ${r.renamed ? "renamed" : "added"}` : r.error), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
+      out.push({ id: "chat.checkpoints", label: s.checkpointsOpen ? "Close Go back" : "Go back in this chat…", group: "This chat", icon: "history", words: "checkpoints rewind undo revert earlier message turn restore files go back", run: () => c.toggleCheckpoints() });
+      if (undoable(s)) out.push({ id: "chat.goback.undo", label: "Undo going back", group: "This chat", icon: "history", words: "undo rewind come back restore messages", run: () => undoGoBackAloud(c, undoneLine) });
+      if (!s.session.running) out.push({ id: "chat.checkpoint.add", label: "Save this point in the chat", group: "This chat", icon: "flag", words: "checkpoint mark save point name rewind", run: () => c.addCheckpoint().then((r) => c.mini.ui.toast(r.ok ? `Saved “${r.mark.label}”. Find it under Go back` : r.error), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
     }
     if (conv.lastRunId && typeof c.canRegenerate === "function" && c.canRegenerate(conv.lastRunId)) {
       const runId = conv.lastRunId;

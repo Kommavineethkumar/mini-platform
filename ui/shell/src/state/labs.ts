@@ -291,6 +291,8 @@ export type LabId =
   | "fanoutcreative"
   | "togetherbuilder"
   | "appsends"
+  | "appopens"
+  | "appsources"
   | "molt"
   | "trailcanvas"
   | "trailcreative"
@@ -402,8 +404,6 @@ export type LabId =
   | "taskseverywhere"
   | "plandayhours"
   | "fillhours"
-  | "pdfreviewmarks"
-  | "teammarks"
   | "phonepresent"
   | "passon"
   | "readto"
@@ -419,10 +419,9 @@ export type LabId =
   | "player"
   | "translate"
   | "comparepages"
+  | "pagelinks"
   | "newsshort"
   | "pageguide"
-  | "jsonview"
-  | "logview"
   | "siteswait"
   | "picturesready"
   | "zipfiles"
@@ -430,6 +429,7 @@ export type LabId =
   | "widgetglance"
   | "repeatweek"
   | "appdates" | "datetime" | "datedone" | "weekwent"
+  | "workhours"
   | "picknotes"
   | "tidytags"
   | "noteparts"
@@ -455,7 +455,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid" | "catchUp";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -673,7 +673,7 @@ export const LABS: readonly Lab[] = [
     id: "wentto",
     name: "Remember where you sent things",
     sentence: "When you send a note, a task or an event to another app, Mini remembers on this device which app it went to, so you can open what was made from it. It keeps the apps and which item it was, never a title or any text. Nothing is remembered from a private tab or while you present, and turning this off forgets it all.",
-    where: "The command bar: Actions on a note, task or event you found",
+    where: "Under an open note, task or check-in, and in the command bar: Actions on something you found",
     switch: { kind: "core", key: "labs.wentto" },
     place: "commands",
   },
@@ -2512,14 +2512,14 @@ export const LABS: readonly Lab[] = [
   {
     id: "appdates",
     name: "Dates from your apps",
-    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick, and when you ask the launcher about a day. Press one to open it in its app. Only you see them.",
+    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick, and when you ask the launcher about a day. An event says when it falls on a trip. Press a date to open it in its app. Only you see them.",
     where: "Schedule, More menu: Dates from your apps…; the launcher: \"friday\", \"next week\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAppDates" },
   },
   {
     id: "datetime",
     name: "Time for your dates",
-    sentence: "Press a trip, a bill or a chore in Schedule to set aside an hour before it. When the date moves in its app, Schedule offers to move your time too. Needs Dates from your apps. Only you see these times.",
+    sentence: "Press a trip, a bill or a chore in Schedule to set aside an hour before it. When the date moves in its app, Schedule offers to move your time too. A trip also lists your events on its days, and fills in an Away event for the others here. Needs Dates from your apps. Only you see the times you set aside.",
     where: "Schedule: press a date from another app; Trips, Bills and Chores: \"Set aside time\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsDateTime" },
   },
@@ -2536,6 +2536,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Where the week went says how many hours of the week shown were in events you host or are on, how that compares with the week before, the longest open stretch, and what took the most time.",
     where: "Schedule, Week view, More menu: Where the week went…",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsWeekWent" },
+  },
+  {
+    id: "workhours",
+    name: "My working hours",
+    sentence: "Set the hours you work, your days off and a time for lunch, once. Schedule, Board, Capital, Focus, the Dashboard and the launcher then offer you time inside them. Only you see them, and they stay on this device.",
+    where: "Schedule, More menu: My working hours…",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsWorkHours" },
   },
   {
     id: "bring",
@@ -2585,6 +2592,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Searching your schedule also finds what was written down in its meetings: decisions, next steps and what there was to talk about. Each line says which meeting it is from, and a press opens it.",
     where: "Schedule, type in the search at the top",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsFindSaid" },
+  },
+  {
+    id: "catchUp",
+    name: "Catch up on meetings",
+    sentence: "What came of your meetings in the last two weeks, as one list to read: what was decided and who does what next. It marks what is new since you last looked, and the meetings you could not come to.",
+    where: "Schedule, More, \"Catch up on meetings…\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsCatchUp" },
   },
   {
     id: "todos",
@@ -3625,6 +3639,15 @@ export const LABS: readonly Lab[] = [
     where: "Browser menu: \"Compare pages…\"; a tab group's menu, or several picked tabs, in the sidebar; the command bar",
     switch: { kind: "app", app: BROWSER_APP, key: "labsComparePages" },
   },
+  // What links to this page (docs/design/page-links.md): the Browser's own setting (apps/browser core/pageLinks.ts, pageLinks.ts,
+  // ui/PageLinks.tsx). Off, no app is asked and nothing is shown.
+  {
+    id: "pagelinks",
+    name: "What links to this page",
+    sentence: "On a web page, the Browser's bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at.",
+    where: "Browser, beside the address",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageLinks" },
+  },
   // Say no to cookie notices (docs/design/cookie-notices.md): the Browser's own setting (apps/browser noticesLab.ts, notices.ts,
   // core/notices*, ui/NoticeSection.tsx). Off by default: it presses a button in the person's pages.
   {
@@ -4027,6 +4050,25 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, ask for an app whose buttons add a task to Board or save a note in Notes. Each time you press one, Mini shows what is sent and which app takes it, and nothing is added until you confirm. An event opens in Schedule, filled in, for you to save. An app that has such a button keeps it when you turn this off.",
     where: "Builder: ask for it, like \"a button that adds this to my tasks\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsSends" },
+  },
+  // Open things in their own app (docs/design/builder-app-opens.md): Builder's model is told about `mini.show`, with which a made app
+  // opens a note, a task, an event or a file where it lives, through this shell's own hand-off. Off: a new app cannot have it, and one
+  // that has it already keeps it (apps/builder/src/core/app/shows.ts).
+  {
+    id: "appopens",
+    name: "Open things in their own app",
+    sentence: "In Builder, ask for an app that shows your notes, tasks, events or files. Press one, and it opens in Notes, Board, Schedule or Files, beside the app. Nothing opens until you press it. An app that can do this keeps it when you turn this off.",
+    where: "Builder: ask for it, like \"press a note to open it\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsOpens" },
+  },
+  // Choose what an app reads (docs/design/builder-app-sources.md): an installed app made in Builder that reads other apps gets the
+  // panel "From your other apps". Off: no new app gets it, and one that has a choice keeps both (apps/builder/src/core/app/sources.ts).
+  {
+    id: "appsources",
+    name: "Choose what an app reads",
+    sentence: "An app you made in Builder that reads your other apps gets a panel at its foot, \"From your other apps\". There you choose what it gets: only pinned notes, one folder, one column of the board, or nothing at all. Its timed jobs keep to the same choice. Your choices stay when you turn this off.",
+    where: "Builder: publish an app that reads your notes, tasks, files or events, then look at the foot of the app",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsSources" },
   },
   // Every size at once (docs/design/builder-sizes.md): Builder's Device size switch gains All, which shows the app at phone,
   // tablet and wide side by side, says under each whether it fits, and offers a fix. Off: no All (apps/builder/src/core/sizes.ts).

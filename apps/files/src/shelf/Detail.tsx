@@ -208,8 +208,9 @@ export function Detail({ host, file, groups, told, now, back }: { host: ShelfHos
       <p class="shelf-note"><Icon name="info" size={13} /><span>{kept.why === "draft" ? `${leafOf(old.path)} is open in Files with edits that are not saved, so nothing was replaced.` : `You changed ${leafOf(old.path)} since you saved it, so nothing was replaced.`}</span></p>
       <div class="shelf-actions"><Button size="sm" disabled={!ready || !!busy} onClick={() => void beside()}>Keep both</Button>{kept.why === "draft" && <Button size="sm" kind="ghost" onClick={() => setKept(undefined)}>Try again</Button>}</div>
     </div>}
-    {done && <p class="shelf-note" role="status"><Icon name="check" size={13} /><span>{done.words} <button type="button" class="shelf-link" disabled={!!busy} onClick={() => void undo()}>Undo</button></span></p>}
-    {note && <p class="shelf-note" role="status"><Icon name="check" size={13} />{note}</p>}
+    <div class="sr-only" role="status">{done ? `${done.words} You can undo it.` : note}</div>
+    {done && <p class="shelf-note"><Icon name="check" size={13} /><span>{done.words} <button type="button" class="shelf-link" disabled={!!busy} onClick={() => void undo()}>Undo</button></span></p>}
+    {note && <p class="shelf-note"><Icon name="check" size={13} />{note}</p>}
     {error && <Banner tone="danger" role="alert" onDismiss={() => setError("")}>{error}</Banner>}
     <div ref={inside} tabIndex={-1} class={shown === "changes" ? "shelf-compare" : "shelf-view"}>
       {shown === "before" && before ? <Earlier key={before.copy} host={host} file={file} before={before} busy={!!busy} onSave={(bytes) => void saveBefore(bytes, before.version)}

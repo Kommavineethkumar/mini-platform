@@ -137,6 +137,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await ben.fill("Name", "Miro");
     await ben.fill("Amount (€)", "8");
     await ben.fill("Renews next", day(25));
+    await ben.fill("Seats paid for", "3");
     await ben.anywhere("Add it");
     await asha.press("Miro, ");
     asha.front(false);
@@ -145,6 +146,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     expect(vic.find("I use Miro")).toBeUndefined();
     await ben.press("I use Miro");
     await asha.says("You asked everyone today. 1 has answered.");
+    for (const p of [asha, vic]) await p.says("3 seats, 1 uses it");
     await until("answered", () => !words(ben.root).includes("Do you use this?"));
 
     // It is done: over for everyone, and no longer in what the team pays.

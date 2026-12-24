@@ -14,10 +14,12 @@ import { scopeFor } from "./collabScope";
 import { resolveContext } from "./contextSwitch";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom } from "./coreRooms";
 import {
-  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead,
+  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead, startedOver, unreadIn,
   type DiscussedItem, type DiscussionChange, type DiscussionEntry, type Marks,
 } from "./itemDiscussionsLogic";
 import type { InboxItem, NoteWords } from "./inboxLogic";
+import { resetYoursForTests, saidThere, setYours, tidyYours, wireYours, yours } from "./itemYours";
+import { yoursRows } from "./itemYoursLogic";
 import { CORE } from "./layout";
 import { selfWindowId } from "./runtimeBus";
 import { onShowIn, openShared, sharedAsked, sharedInfos, sharedRef, sharedViews, type SharedView } from "./sharedItems";
@@ -93,22 +95,28 @@ function putIndex(scope: CollabScope, change: Partial<DiscussionIndex>): void {
 const reads = new Map<string, Promise<void>>();
 /** Read what the index holds since it was last read; the whole room the first time. One read at a time per scope. */
 export function loadIndex(scope: CollabScope): Promise<void> {
-  const under = reads.get(scope.key);
+  const under = reads.get(scope.key), have = indexes.peek().get(scope.key), first = have?.status !== "ready";
+  // Also when a read from before the person left and came back is under way: its answer needs an index to go to.
+  if (under ? !have : first) putIndex(scope, { status: "loading" });
   if (under) return under;
-  const have = indexes.peek().get(scope.key), first = have?.status !== "ready";
-  if (first) putIndex(scope, { status: "loading" });
+  const since = first ? 0 : have.head, lost = () => startedOver(since, indexes.peek().get(scope.key));
   const read = (async () => {
+    let again = false;
     try {
-      const since = first ? 0 : have.head, doc = await readCoreRoom(scope, "items", since);
+      const doc = await readCoreRoom(scope, "items", since);
       const cur = indexes.peek().get(scope.key);
-      if (!doc || !cur) return;
+      again = lost();
+      if (again || !doc || !cur) return;
       putIndex(scope, { status: "ready", ...afterRead(cur, since, doc, parseEntry) });
       if (first && doc.entries.length) void learnMarks(scope);
+      if (first) { const known = indexes.peek().get(scope.key)?.entries; if (known) tidyYours(scope, (id) => known.has(id)); }
     } catch (e) {
+      again = lost();
+      if (again) return;
       // Offline: what is known stays, and the next resync reads again. No longer this person's to see, or a Portal without the room: nothing.
       const cur = indexes.peek().get(scope.key), closed = roomClosed(e);
       if (cur && (first || closed)) putIndex(scope, { status: "failed", ...(closed ? { head: 0, entries: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+    } finally { reads.delete(scope.key); if (again) await loadIndex(scope); }
   })();
   reads.set(scope.key, read);
   return read;
@@ -175,6 +183,18 @@ export async function changeEntry(item: DiscussedItem, conversation: string, cha
   }
   throw new Error("Someone else was changing this at the same time. Try again.");
 }
+
+// ---------------------------------------------------------------- what is yours (itemYours.ts)
+
+type Which = Pick<DiscussedItem, "scope" | "appId" | "key">;
+const yoursId = (i: Which): string => discussionEntryId(i.appId, i.key);
+/** Is this an item the person hears about: by choice, or because they wrote in it or it is with them? */
+export const itemIsYours = (i: Which): boolean => yours(i.scope, yoursId(i), entryOf(i));
+export const tellMe = (i: Which, on: boolean): void => setYours(i.scope, yoursId(i), on, untracked(() => entryOf(i)));
+export const wroteIn = (i: Which): void => saidThere(i.scope, yoursId(i));
+/** The discussions that are theirs in a workspace or project, and how many of them have comments they have not read. */
+export const yoursIn = (scope: CollabScope): ReturnType<typeof yoursRows> =>
+  yoursRows(indexOf(scope)?.entries.values() ?? [], (e) => yours(scope, e.id, e), (e) => unreadIn(e, readSeq(scope, e.conversation), scope.self?.id));
 
 // ---------------------------------------------------------------- what each item on show has
 
@@ -251,7 +271,7 @@ function entryFor(entries: ReadonlyMap<string, DiscussionEntry>, title: string):
 }
 
 /** The item a mention in a discussion is about, where the index of its workspace has it. */
-function discussedIn({ account, org, note }: InboxItem): { scope: CollabScope; entry: DiscussionEntry } | undefined {
+export function discussedIn({ account, org, note }: InboxItem): { scope: CollabScope; entry: DiscussionEntry } | undefined {
   if (typeof note.title !== "string" || !parseDiscussionTitle(note.title)) return undefined;
   for (const { scope: s, entries } of indexes.value.values()) {
     const here = s.kind === "project" ? bareId(note.projectId ?? "") === bareId(s.projectId) : !note.projectId;
@@ -275,6 +295,7 @@ export async function noteSaid(it: InboxItem, m: Pick<Message, "seq" | "at" | "c
   if (!at?.scope.self || at.entry.conversation !== m.conversation) return;
   const { scope, entry } = at;
   markRead(scope, m.conversation, m.seq);
+  saidThere(scope, entry.id);
   await changeEntry({ appId: entry.app, ...(entry.view ? { viewId: entry.view } : {}), key: entry.key, title: entry.title, scope }, m.conversation,
     { kind: "said", seq: m.seq, at: m.at, by: { id: at.scope.self.id, name: at.scope.self.name || "A teammate" } }).catch(() => {});
 }
@@ -317,6 +338,7 @@ export function wireDiscussions(): void {
   if (wired) return;
   wired = true;
   eventTaps.add(onEvent);
+  wireYours();
   try { window.addEventListener("storage", (e) => { if (e.key === MARKS_KEY) marks.value = storedMarks(); }); } catch { /* no window */ }
   effect(() => {
     const want = new Map<string, CollabScope>();
@@ -351,4 +373,4 @@ export function wireDiscussions(): void {
 }
 
 /** For tests: forget everything this window holds. */
-export function resetDiscussionsForTests(): void { indexes.value = new Map(); reads.clear(); marks.value = {}; discussionSheet.value = null; }
+export function resetDiscussionsForTests(): void { indexes.value = new Map(); reads.clear(); marks.value = {}; discussionSheet.value = null; resetYoursForTests(); }

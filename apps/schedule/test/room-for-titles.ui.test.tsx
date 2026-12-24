@@ -18,6 +18,8 @@ beforeEach(async () => {
   lab.shared.rows = [
     row("plan", { title: "Write the quarterly plan", start: on(7, 13), end: on(7, 15) }),
     row("team", { title: "Budget", start: on(8, 13), end: on(8, 15), attendees: [{ id: "u2", name: "Asha" }] }),
+    row("task", { title: "Send the stall list to the printer", kind: "build", start: on(7, 9), end: on(7, 10), about: { app: "dev.mini.teamboard", task: "tsk_1", title: "Send the stall list to the printer" } }),
+    row("todo", { title: "Phone Rosa about the keys", kind: "build", start: on(8, 9), end: on(8, 10), about: { app: "dev.mini.notes", task: "n1", title: "Phone Rosa about the keys" } }),
     row("look", { title: "Design review", kind: "review", start: on(9, 13), end: on(9, 15) }),
   ];
   await act(async () => render(<App />, root));
@@ -36,6 +38,15 @@ it("names who is on an event only when there is someone else, in a schedule that
 it("gives a title the lines its event has room for", () => {
   const lines = (id: string) => Number(need(block(id).closest<HTMLElement>(".ev"), "block").style.getPropertyValue("--lines"));
   expect(lines("plan")).toBeGreaterThan(1);
+  expect(lines("task")).toBe(2); // an hour, the usual length for a task, holds two lines over its time
+});
+
+it("says that a block is time for a task or a to-do, not the kind it was stored as", async () => {
+  expect(block("task").getAttribute("aria-label")).toContain(", Time for a task, ");
+  expect(block("todo").getAttribute("aria-label")).toContain(", Time for a to-do, ");
+  await click(button("Agenda"), "Agenda");
+  expect(block("todo").textContent).toContain("Time for a to-do, ");
+  expect(root.textContent).not.toContain("Build session");
 });
 
 it("says the weekday and the length under the times, not the times again", async () => {

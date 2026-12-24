@@ -7,8 +7,9 @@ import { birthdayText, leapText, otherDateText, talkFacts, type Gift, type Note,
 import { dateText, fullDate } from "./days";
 import { Asked } from "./FormDialog";
 import { useOpensRest, useReadIn } from "./motion";
-import { Dots, Facts } from "./PeopleList";
+import { Dots, Facts, moveRows } from "./PeopleList";
 import { menuAt, type MenuAt } from "./PersonMenu";
+import { useRowStops } from "./rowStops";
 import { explain, keep } from "./usePeople";
 import type { Changed, PersonOut } from "./worker";
 
@@ -24,15 +25,22 @@ function AddLine({ label, placeholder, button, onAdd }: { label: string; placeho
     try { await onAdd(text); setText(""); setError(""); } catch (e) { setError(explain(e)); }
     box.current?.querySelector("input")?.focus();
   }
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Escape here is about what is typed, not the whole page
-    <div ref={box} class="kt-add" onKeyDown={(e) => {
-      if (e.key !== "Escape" || e.isComposing || !text.trim() || !(e.target instanceof HTMLInputElement)) return;
-      // Escape would put the person away, and the words with them: it steps out of the line first.
+  const written = !!text.trim();
+  // Escape would put the person away, and the words with them: it steps out of the line first. The sheet a narrow pane shows them in
+  // hears its keys on the document, before the line does, so this listens one step earlier.
+  useEffect(() => {
+    if (!written) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLInputElement) || !box.current?.contains(e.target)) return;
       e.preventDefault();
       e.stopPropagation();
-      box.current?.querySelector("button")?.focus();
-    }}>
+      box.current.querySelector("button")?.focus();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [written]);
+  return (
+    <div ref={box} class="kt-add">
       <Field ariaLabel={label} placeholder={placeholder} value={text} onInput={(v) => { setText(v); setError(""); }} onEnter={() => void add()} error={error || undefined} />
       {text.trim() && <Button label={button} onClick={() => void add()}>Add</Button>}
     </div>
@@ -68,6 +76,7 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
   }, [row.id, version]);
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
+  useRowStops(page);
   const slow = useDelayed(!person && !error), talks = useRef<HTMLUListElement>(null);
   useListMotion(page, person ? [...person.notes, ...person.gifts, ...person.talks].map((e) => e.id) : [], { layout: String(gifting), ready: !!person });
   useReadIn(page, !!person);
@@ -88,7 +97,7 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
       {error ? <ErrorNote error={error} /> : !person ? slow && <Skeleton height={120} /> : <>
         <Part title="Worth remembering">
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          {person.notes.length > 0 && <ul role="list" class="kt-lines">{person.notes.map((n) => <li key={n.id} data-flip-key={n.id}><ListRow wrap title={n.text} meta="Change" aria-label={`Change: ${n.text}`} onClick={() => onEntry(row, { note: n })} /></li>)}</ul>}
+          {person.notes.length > 0 && <ul role="list" class="kt-lines" onKeyDown={moveRows}>{person.notes.map((n) => <li key={n.id} data-flip-key={n.id}><ListRow wrap data-col="open" title={n.text} meta="Change" aria-label={`Change: ${n.text}`} onClick={() => onEntry(row, { note: n })} /></li>)}</ul>}
           <AddLine label="Something worth remembering" placeholder={person.notes.length ? "Add another" : "Moving in March, children's names"} button="Add this note" onAdd={(text) => onChange("Note added", () => keep.call("keepintouch.note.add.v1", { id: row.id, text }))} />
         </Part>
         {(row.birthday || person.dates.length > 0) && <Part title="Dates">
@@ -99,9 +108,9 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
         </Part>}
         {(person.gifts.length > 0 || gifting) ? <Part title="Gift ideas" fresh={gifting}>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          {person.gifts.length > 0 && <ul role="list" class="kt-lines">{person.gifts.map((g) => (
-            <li key={g.id} data-flip-key={g.id}><ListRow wrap title={g.idea} sub={g.given ? `Given ${fullDate(g.given)}` : undefined} meta={g.given ? "Change" : undefined} aria-label={`Change: ${g.idea}${g.given ? `, given ${fullDate(g.given)}` : ""}`} onClick={() => onEntry(row, { gift: g })}
-              actions={g.given ? undefined : <Button size="sm" label={`${g.idea}, given today`} onClick={given(g)}>Given</Button>} /></li>
+          {person.gifts.length > 0 && <ul role="list" class="kt-lines" onKeyDown={moveRows}>{person.gifts.map((g) => (
+            <li key={g.id} data-flip-key={g.id}><ListRow wrap data-col="open" title={g.idea} sub={g.given ? `Given ${fullDate(g.given)}` : undefined} meta={g.given ? "Change" : undefined} aria-label={`Change: ${g.idea}${g.given ? `, given ${fullDate(g.given)}` : ""}`} onClick={() => onEntry(row, { gift: g })}
+              actions={g.given ? undefined : <span data-col="act"><Button size="sm" label={`${g.idea}, given today`} onClick={given(g)}>Given</Button></span>} /></li>
           ))}</ul>}
           <Asked on={gifting}><AddLine label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} /></Asked>
         </Part> : <span><Button size="sm" icon="plus" onClick={() => setGifting(true)}>Add a gift idea</Button></span>}
@@ -114,7 +123,7 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
         </Part>}
         {person.talks.length > 0 && <Part title="Talks">
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul role="list" ref={talks} class="kt-lines" data-days="">{(all ? person.talks : person.talks.slice(0, TALKS_SHOWN)).map((t) => <li key={t.id} data-flip-key={t.id}><ListRow wrap title={fullDate(t.date)} sub={t.note} meta="Change" aria-label={`Change ${fullDate(t.date)}${t.note ? `, ${t.note}` : ""}`} onClick={() => onEntry(row, { talk: t })} /></li>)}</ul>
+          <ul role="list" ref={talks} class="kt-lines" data-days="" onKeyDown={moveRows}>{(all ? person.talks : person.talks.slice(0, TALKS_SHOWN)).map((t) => <li key={t.id} data-flip-key={t.id}><ListRow wrap data-col="open" title={fullDate(t.date)} sub={t.note} meta="Change" aria-label={`Change ${fullDate(t.date)}${t.note ? `, ${t.note}` : ""}`} onClick={() => onEntry(row, { talk: t })} /></li>)}</ul>
           {person.talks.length > TALKS_SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${person.talks.length}`}</Button>}
         </Part>}
       </>}
