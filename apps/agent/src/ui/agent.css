@@ -455,13 +455,18 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .trow .t { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trow .s { font-size: var(--fs-sm); margin-top: 1px; }
 .trow .acts { display: flex; gap: var(--sp-15); flex: none; flex-wrap: wrap; justify-content: flex-end; }
-.mem-item { align-items: flex-start !important; }
+.mem-list li.mem-item { align-items: flex-start; flex-wrap: wrap; row-gap: var(--sp-1); }
+.mem-main { flex: 1 1 100%; min-width: 0; }
 .mem-item.dormant, .mem-item.superseded { opacity: .7; }
 .mem-item.held { border-left: 3px solid var(--danger-ink); background: var(--danger-wash); }
 .mem-item.focus { box-shadow: inset 3px 0 0 var(--accent); }
 .mem-held-source { color: var(--danger-ink); }
 .mem-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
-.mem-acts { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; max-width: 240px; }
+.mem-acts { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; min-width: 0; margin-inline: calc(-1 * var(--sp-2)); }
+.mem-acts select.inp { height: 24px; padding-block: 0; font-size: var(--fs-sm); }
+.mem-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.mem-foot > .muted { flex: 1 1 100%; font-size: var(--fs-sm); padding-bottom: var(--sp-05); }
+.mem-foot > .btn:first-of-type { margin-inline-start: calc(-1 * var(--sp-2)); }
 .mem-kinds { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-2) 0 0; margin: 0; border: 0; min-width: 0; }
 /* Memory as files, and its history: a row opens a file or a commit's changes, shown as the plain text the agent reads. */
 .mem-list li.mem-commit { flex-direction: column; align-items: stretch; gap: 0; }
