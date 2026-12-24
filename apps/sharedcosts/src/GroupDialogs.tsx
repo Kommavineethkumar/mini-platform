@@ -30,7 +30,7 @@ export function NewGroupDialog({ name: given = "", currency: usual, onSave, onCl
 
 export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFull; onSave: (g: { name: string; currency: string }) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(g.name), [currency, setCurrency] = useState(g.currency);
-  const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), fixed = g.entries.length > 0;
+  const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), fixed = g.entries.length > 0 || !!g.shared;
   async function save(): Promise<void> {
     setBusy(true);
     try { await onSave({ name, currency }); } catch (e) { setError(messageOf(e)); setBusy(false); }
@@ -40,14 +40,14 @@ export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFul
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <ErrorNote error={error} />
         <Field label="Name" value={name} onInput={(v) => { setError(null); setName(v); }} />
-        <Select label="Currency" value={currency} options={currencyOptions} onChange={setCurrency} disabled={fixed} hint={fixed ? "It stays as it is once there are costs. One cost can have its own currency, under More details." : undefined} />
+        <Select label="Currency" value={currency} options={currencyOptions} onChange={setCurrency} disabled={fixed} hint={fixed ? `It stays as it is ${g.shared ? "while the group is shared" : "once there are costs"}. One cost can have its own currency, under More details.` : undefined} />
         <button type="submit" hidden>Save</button>
       </form>
     </Dialog>
   );
 }
 
-export function PeopleDialog({ desk, group: g, onClose }: { desk: Desk; group: GroupFull; onClose: () => void }) {
+export function PeopleDialog({ desk, group: g, onNotMe, onClose }: { desk: Desk; group: GroupFull; /** In a shared group: the person is not who they said. */ onNotMe: () => void; onClose: () => void }) {
   const [names, setNames] = useState<Record<string, string>>({}), [fresh, setFresh] = useState("");
   const [error, setError] = useState<{ id: string; help: string } | null>(null), [said, setSaid] = useState("");
   const adding = useRef<HTMLDivElement>(null), busy = useRef(false);
@@ -70,7 +70,8 @@ export function PeopleDialog({ desk, group: g, onClose }: { desk: Desk; group: G
     adding.current?.querySelector("input")?.focus();
   }
   const remove = async (id: string): Promise<void> => { if (await run(id, () => costs.call("sharedcosts.person.remove.v1", { group: g.id, person: id }))) adding.current?.querySelector("input")?.focus(); };
-  const others = g.people.filter((p) => !p.me), list = useRef<HTMLUListElement>(null);
+  // In a shared group the person has a name for the others to read, so they are in the list like everyone.
+  const others = g.people.filter((p) => !p.me || g.shared), few = g.people.length <= 2, list = useRef<HTMLUListElement>(null);
   useListMotion(list, others.map((p) => p.id));
   return (
     <Dialog title="People" sub="Someone new joins new costs only. To count them in an older cost, edit it." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
@@ -80,12 +81,13 @@ export function PeopleDialog({ desk, group: g, onClose }: { desk: Desk; group: G
         <p id="person-says" class={error?.id === "new" ? "problem" : "hint"} role={error?.id === "new" ? "alert" : "status"}>{error?.id === "new" ? error.help : said}</p>
       </div>
       <ul ref={list} class="people">
-        <li class="person"><span class="person-me">Me</span><span class="muted">You keep this group</span></li>
+        {!g.shared && <li class="person"><span class="person-me">Me</span><span class="muted">You keep this group</span></li>}
         {others.map((p) => (
           <li key={p.id} class="person" data-flip-key={p.id} onFocusOut={(e) => { if ((e.target as HTMLElement).tagName === "INPUT") void rename(p.id, p.name); }}>
-            <Field ariaLabel={`Name of ${p.name}`} value={names[p.id] ?? p.name} onInput={(v) => setNames({ ...names, [p.id]: v.slice(0, NAME_MAX) })} onEnter={() => void rename(p.id, p.name)} error={error?.id === p.id ? error.help : undefined} />
-            {p.entries ? <span class="muted" title={`${p.name} cannot be removed: the costs would no longer add up`}>{`In ${countWord(p.entries, "entry", "entries")}`}</span>
-              : others.length > 1 && <Button size="sm" kind="ghost" label={`Remove ${p.name}`} onClick={() => void remove(p.id)}>Remove</Button>}
+            <Field ariaLabel={p.me ? "Your name in this group" : `Name of ${p.name}`} value={names[p.id] ?? p.name} onInput={(v) => setNames({ ...names, [p.id]: v.slice(0, NAME_MAX) })} onEnter={() => void rename(p.id, p.name)} error={error?.id === p.id ? error.help : undefined} />
+            {p.me ? <Button size="sm" kind="ghost" label={`Not you? ${p.name}`} title="Say who you are in this group again" onClick={onNotMe}>Not you?</Button>
+              : p.entries ? <span class="muted" title={`${p.name} cannot be removed: the costs would no longer add up`}>{`In ${countWord(p.entries, "entry", "entries")}`}</span>
+              : !few && <Button size="sm" kind="ghost" label={`Remove ${p.name}`} onClick={() => void remove(p.id)}>Remove</Button>}
           </li>
         ))}
       </ul>

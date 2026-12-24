@@ -562,6 +562,6 @@ it("sorts from the More menu, and shows the logins not changed in a year when th
 it("opens Mini's own Vault page to edit an item", async () => {
   await start(); await open("Door code");
   expect(find("Change password")).toBeUndefined();
-  await press("Edit in Settings");
+  await press("Read or edit in Settings");
   expect(mock.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
 });
