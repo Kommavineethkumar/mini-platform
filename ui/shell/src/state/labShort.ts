@@ -293,6 +293,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   whatholds: "Release gates lists the tasks and sign-offs that stand in the way, not only how many.",
   saidanddone: "See which of the things you planned last time are done, and carry on with the rest.",
   nexttotasks: "Puts what you said is next on the board as your own tasks, in one press.",
+  acrossprojects: "See how all your projects are going at a glance, the ones that need a look first.",
   // Notes
   todos: "Every open to-do from all your notes on one page, ready to tick.",
   todaynote: "One note for each day, with yesterday's open to-dos brought over in one press.",

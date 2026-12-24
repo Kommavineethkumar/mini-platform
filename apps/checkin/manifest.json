@@ -570,6 +570,13 @@
       "title": "Labs: Up next into tasks",
       "description": "After you post a check-in, one quiet line under the form offers to put its Up next lines on the Board, when some match no open task. Choose which, with a due date if you like: each becomes a task assigned to you, made the way a blocker becomes one, and never twice for the same line, even when an answer is lost and you try again. What was made is listed, to open, and on your own board one Undo takes it back. Not shown when everything is on the Board already or Board is not installed. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsAcrossProjects",
+      "type": "boolean",
+      "title": "Labs: All your projects' check-ins in one page",
+      "description": "In an organisation, All projects beside the other views lists every project you can see there with what its latest check-in says: its health in words, who wrote it and when, the first Completed, Up next and Blocker lines, and how long it has been without one. Off track comes first, then at risk, then the ones that have been quiet for longest. Show one kind, press a project to open its check-ins, or copy the page as text. A few projects are read at a time, and one that cannot be read says so. Finished and archived projects, and posts Mini makes by itself, are left out. It only reads. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "capabilities": [

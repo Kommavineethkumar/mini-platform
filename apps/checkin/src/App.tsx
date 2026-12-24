@@ -17,6 +17,9 @@ import { useLabs } from "./labs";
 import { ownCount, whenWords } from "./remind";
 import { RemindDialog, RemindLine } from "./RemindDialog";
 import { useRemind } from "./useRemind";
+import { AcrossPage } from "./AcrossPage";
+import { useAcross } from "./useAcross";
+import { contextOf, type Project } from "./across";
 import { oneReminder } from "./oneReminder";
 import { parseCheckin, signedBy } from "./checkinBody";
 import { LeftOffCard, useLeftOff } from "./LeftOffCard";
@@ -80,6 +83,7 @@ const POSTED = "Check-in posted.";
 const ENTRIES_FIRST = 20;
 const BODY_MAX = 10_000;
 const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "gates", label: "Release gates" }, { value: "check", label: "Weekly check" }] as const;
+const ACROSS = { value: "across", label: "All projects" } as const;
 /** Name the active view for the shell's title band; the app name rides along unless it would just repeat the title. */
 function setTitle(title: string): void {
   try { mini.ui?.setTitle?.(title, title === APP_NAME ? undefined : APP_NAME); } catch { /* not hosted */ }
@@ -93,7 +97,7 @@ export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
   const activeContext = useRef(ctx);
   const labs = useLabs();
-  const [mode, setMode] = useState<"checkins" | "gates" | "check">("checkins");
+  const [mode, setMode] = useState<"checkins" | "gates" | "check" | "across">("checkins");
   // Another view picked: it settles into place below the view switcher.
   const view = useRef<HTMLDivElement>(null);
   useSettle(view, mode, SETTLE_SM);
@@ -231,7 +235,7 @@ export function App() {
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
     const seq = ++generation.current;
-    if (mode === "check") { setError(null); return; }
+    if (mode === "check" || mode === "across") { setError(null); return; }
     if (mode === "checkins") {
       const writes = feedWrites.current;
       const current = () => activeContext.current === ctx && generation.current === seq && feedWrites.current === writes;
@@ -562,6 +566,14 @@ export function App() {
     const late = setTimeout(go, 4000);
     return () => clearTimeout(late);
   }, [toWrite, mode, kept.settled, ctx]);
+  // "All projects" (Labs): only in an organisation, and gone when the person leaves it.
+  const acrossHere = labs.acrossProjects && !personal(ctx) && !!ctx.org, across = useAcross(acrossHere && mode === "across", ctx, client);
+  useEffect(() => { if (mode === "across" && !acrossHere) setMode("checkins"); }, [mode, acrossHere]);
+  const openProject = (p: Project) => {
+    setMode("checkins");
+    const there = contextOf(p, ctx);
+    if (bare(there.workspace) !== bare(ctx.workspace) || p.id !== bare(ctx.project)) mini.ui.openView({ view: "main", context: there });
+  };
   // The blockers of the person's own latest check-in can be made into tasks; in a shared project anyone can, under each check-in.
   const latest = useMemo(() => (sharedFeed ? null : ownIn(feed ?? [], "only-me")), [feed, sharedFeed]);
   const drawBlockers = (u: Update): DrawBlockers | undefined => u.id !== latest?.id || !parseCheckin(u.body)?.blockers.length ? undefined
@@ -731,7 +743,7 @@ export function App() {
     void pullSources(true).finally(() => setDayAsk(ask => (ask === dayAsk ? null : ask)));
   }, [dayAsk, mode, busy, feed, feedError]);
   const shell = inShell();
-  const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : mode === "check" ? "Weekly check" : APP_NAME;
+  const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : mode === "check" ? "Weekly check" : mode === "across" ? "All projects" : APP_NAME;
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
   const milestoneForm = (primary: boolean) => <div class="actions"><Field label="Name" placeholder="Spring release" value={newMilestone} onInput={setNewMilestone}
         onCompositionStart={() => { if (activeContext.current === ctx) composeMilestone(true); }}
@@ -763,10 +775,10 @@ export function App() {
       }}>Add milestone</Button></div>;
   return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
     {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
-    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { wantedRelease.current = null; setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={[...MODES]} /></div>
-    {mode !== "check" && <><ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p></>}
+    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { wantedRelease.current = null; setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={acrossHere ? [...MODES, ACROSS] : [...MODES]} /></div>
+    {mode !== "check" && mode !== "across" && <><ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p></>}
     <div ref={view} class="mode-view">
-    {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
+    {mode === "across" ? <AcrossPage across={across} onOpen={openProject} /> : mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
       {sharedFeed && <RoundLine round={round} onAside={() => firstBox()} />}
       {sharedFeed && <><span class="sr-only" role="status">{needs.heard}</span><Needs key={milestoneScope} rows={needs.top} way={way} card /></>}
       {/* One thing above the form at a time: a round that is going on and what a teammate asks come before what the last check-in left. */}

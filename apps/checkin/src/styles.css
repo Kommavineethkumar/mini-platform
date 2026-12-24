@@ -257,6 +257,37 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .remind-says strong { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .remind-says .muted { font-size: var(--fs-sm); line-height: 1.5; }
 .remind-off { margin-inline-end: auto; }
+/* All your projects' check-ins: one card for each project. Its name opens it, its health is a mark and a word, and the first lines of the check-in line up. */
+.across-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-2) var(--sp-4); margin-top: var(--sp-2); }
+.across-head h2 { margin: 0 0 var(--sp-05); font-size: var(--fs-head); }
+.across-head p { margin: 0; }
+.across-act { display: flex; align-items: center; gap: var(--sp-2); }
+.across-act > :empty { display: none; }
+.across-list { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.across-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-35) var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
+.across-card p { margin: 0; }
+.across-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.across-top h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.across-open { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; }
+/* The whole card opens the project; its name is the one button a keyboard and a screen reader meet. */
+.across-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.across-open:focus-visible { outline: none; }
+.across-card:has(.across-open:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.across-card:hover { background: linear-gradient(var(--hover), var(--hover)), var(--c-card-c, var(--raised)); }
+.across-ws { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.across-health { flex: none; display: inline-flex; align-items: center; min-height: calc(1lh + var(--sp-05)); gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.across-card[data-standing="off_track"] .across-health { color: var(--danger-ink); }
+.across-card[data-standing="at_risk"] .across-health { color: var(--warn-ink); }
+.across-card[data-standing="on_track"] .across-health .mini-ic, .across-card[data-standing="on_track"] .across-health svg { color: var(--ok-ink); }
+.across-by { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); font-size: var(--fs-sm); }
+.across-by strong { color: var(--ink); font-weight: var(--fw-medium); }
+.across-lines { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-15) 0 0; font-size: var(--fs-body); line-height: var(--lh); }
+.across-lines > div { display: grid; grid-template-columns: calc(84px * var(--text-scale)) minmax(0, 1fr); gap: var(--sp-2); }
+.across-lines dt { color: var(--muted); font-size: var(--fs-sm); line-height: inherit; }
+.across-lines dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.across-problem { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
+.across-again { align-self: flex-start; }
+@media (forced-colors: active) { .across-card { border: 1px solid CanvasText; box-shadow: none; } }
 /* Under a shared check-in: one quiet row to reply or make a task, and the replies once they are opened. */
 .talk { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-1); margin-top: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); min-width: 0; }
 .talk p { margin: 0; }

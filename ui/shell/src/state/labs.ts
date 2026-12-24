@@ -2196,6 +2196,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: CHECKIN_APP, key: "labsNextToTasks" },
   },
   {
+    id: "acrossprojects",
+    name: "All your projects' check-ins in one page",
+    sentence: "Lists every project you can see in your organisation with its latest check-in: health, who and when, and its first Completed, Up next and Blocker lines. Off track comes first, then at risk, then the ones without a check-in for longest. Copy the page as text, or press a project to open it.",
+    where: "Check-ins, in an organisation: All projects",
+    switch: { kind: "app", app: CHECKIN_APP, key: "labsAcrossProjects" },
+  },
+  {
     id: "walkboard",
     name: "Walk the board",
     sentence: "Runs a stand-up from the board, one person at a time: what is in progress, blocked or overdue, done recently and next, with a quiet clock and a summary to copy. It changes no task and tells nobody.",
