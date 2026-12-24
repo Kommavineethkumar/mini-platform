@@ -213,6 +213,12 @@ describe("platform worker", () => {
     const made = await run<{ id: string }>("platform.reminder.set.v1", { text: "Stand up", daily: "09:00", tzOffsetMinutes: 330 }, d.c);
     expect(made.id).toMatch(/^r[a-z0-9]+$/);
     expect(d.calls[1]?.args).toMatchObject({ daily: "09:00", tzOffsetMinutes: 330, input: { id: made.id } });
+    const w = ctx();
+    expect(await run("platform.reminder.set.v1", { id: "bins", text: "Bins out", daily: "19:00", days: [4, 1, 4] }, w.c)).toMatchObject({ daily: "19:00", days: [1, 4] });
+    expect(w.calls.map((x) => x.args)).toMatchObject([{ value: { text: "Bins out", daily: "19:00", days: [1, 4] } }, { daily: "19:00", days: [1, 4] }]);
+    expect(await run("platform.reminder.set.v1", { text: "x", daily: "19:00", days: [0, 1, 2, 3, 4, 5, 6] }, w.c)).not.toHaveProperty("days");
+    for (const days of [[], [7], ["mon"], 1]) await refused(run("platform.reminder.set.v1", { text: "x", daily: "09:00", days }, w.c));
+    await refused(run("platform.reminder.set.v1", { text: "x", every: "2h", days: [1] }, w.c));
     await refused(run("platform.reminder.set.v1", { text: "x" }, d.c));
     await refused(run("platform.reminder.set.v1", { text: "x", every: "30m", daily: "09:00" }, d.c));
     await refused(run("platform.reminder.set.v1", { text: "x", daily: "25:00" }, d.c));
