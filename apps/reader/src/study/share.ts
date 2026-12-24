@@ -1,8 +1,8 @@
 // Excerpts leave the Reader (Labs, `labsStudy`): one card, a PDF's study or a set gathered from several PDFs, as a note, as
-// context for the Agent, or as Markdown to paste. Every quote keeps where it came from, so Notes and the Agent can open the PDF
+// context for the Agent, as stickies on a board, or as Markdown to paste. Every quote keeps where it came from, so Notes and the Agent can open the PDF
 // at it again (docs/design/sources.md). Nothing is saved here: a note goes through Notes' own capture sheet, where the person
 // presses Save, and the Agent's question is a draft they send. Pure: the view sends what these build.
-import { parseSource, type SourceRef } from "@mini/sdk";
+import { boardQuote, parseSource, type BoardNote, type BoardPutInput, type SourceRef } from "@mini/sdk";
 import { NOTES_APP } from "../notesHandoff";
 import { mapOrder, oneLine, studyMap, type Excerpt, type MapBranch } from "./model";
 
@@ -116,4 +116,21 @@ export function agentAsk(docs: readonly ShareDoc[]): { intent: "ask.agent"; data
   if (rest.length) attachments.push({ kind: "text", title: `Excerpts from ${rest.length} more PDFs`, text: body(rest) });
   const what = docs.length === 1 ? `“${first.title}”` : `${docs.length} PDFs`;
   return { intent: "ask.agent", data: { prompt: `Sum up what these ${n} excerpts from ${what} say, and name the ${docs.length === 1 ? "page" : "PDF and page"} for each point.`, attachments }, left };
+}
+
+/**
+ * "Put on a board": a sticky for each excerpt, the person's own words first, with the PDF at its page as the source. One PDF
+ * has a group for each chapter; several have one each. Null with nothing to send.
+ */
+export function boardInput(docs: readonly ShareDoc[]): BoardPutInput | null {
+  const first = docs[0], n = countOf(docs);
+  if (!first || !n) return null;
+  const items = (d: ShareDoc, excerpts: readonly Excerpt[]): BoardNote[] => excerpts.map((e) => ({
+    text: boardQuote(e.quote, { before: e.note }), from: { kind: "document", path: d.path, page: e.page, title: oneLine(d.title), quote: e.quote },
+  }));
+  const name = (d: ShareDoc) => oneLine(d.title) || d.path.split(/[\\/]/).pop() || "PDF";
+  if (docs.length > 1) return { from: "reader", title: `Excerpts from ${docs.length} PDFs`, about: excerptWords(n), groups: docs.map((d) => ({ title: name(d), items: items(d, all(d)) })) };
+  const chapters = first.chapters.filter((c) => c.excerpts.length > 0);
+  const untitled = chapters.length > 1 ? "Before the first chapter" : name(first);
+  return { from: "reader", title: name(first), about: excerptWords(n), groups: chapters.map((c) => ({ title: oneLine(c.title) || untitled, items: items(first, c.excerpts) })) };
 }
