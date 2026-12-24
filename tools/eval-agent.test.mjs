@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { kept, render, worse } from "./eval-agent.mjs";
+import { kept, keptScore, lines, render, worse } from "./eval-agent.mjs";
 
 const task = (id, o = {}) => ({ id, group: "Everyday", passed: true, missed: [], modelCalls: 4, toolCalls: 3, usd: 0.1, ...o });
 const score = (...tasks) => ({ tasks });
@@ -12,6 +12,15 @@ test("a score is kept per task and in total", () => {
     passed: 1, modelCalls: 8, toolCalls: 6, usd: 0.35,
     tasks: { a: { passed: true, modelCalls: 4, toolCalls: 3, usd: 0.1 }, b: { passed: false, modelCalls: 4, toolCalls: 3, usd: 0.25 } },
   });
+});
+
+test("a kept score has a line for each task, and one that did about the same keeps its old line", () => {
+  const was = kept(score(task("a"), task("b"), task("c"), task("gone"))).tasks;
+  const text = lines(kept(score(task("a", { usd: 0.102 }), task("b", { usd: 0.12 }), task("c", { modelCalls: 5 }), task("new: one, two"))).tasks, was);
+  const { tasks } = JSON.parse(text);
+  assert.deepEqual(Object.entries(tasks).map(([id, t]) => [id, t.modelCalls, t.usd]), [["a", 4, 0.1], ["b", 4, 0.12], ["c", 5, 0.1], ["new: one, two", 4, 0.1]]);
+  assert.equal(text.split("\n").length, 9);
+  assert.deepEqual(keptScore([{ tasks: { a: was.a } }, { tasks: { b: was.b } }]), kept(score(task("a"), task("b"))));
 });
 
 test("what got worse is named, and a small wobble is not", () => {

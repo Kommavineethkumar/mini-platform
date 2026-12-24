@@ -64,6 +64,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-center { padding-left: max(0px, var(--tb-pill-x, 0px) * 2); padding-right: max(0px, var(--tb-pill-x, 0px) * -2); }
 /* An island with nothing to say rests as a quiet pill (never gone: it is the way into Voice) and wakes when the pointer or the keyboard reaches it (frame/TopBand.tsx islandIdle). */
 .tb-center.idle:not(:focus-within):not(:hover) { opacity: .66; }
+/* The resting Voice pill is quiet in its own ink: paler still, its word is hard to read. */
+.tb-center.idle:has(.island.rest):not(:focus-within):not(:hover) { opacity: 1; }
 /* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */
 .tb-title.solo { display: flex; align-items: center; }
 /* Declared before the .phead.tb-crumb .app rules below so the lower-specificity selector comes first (the docked strip, frame/BandDock.tsx, is not inside .phead). */
@@ -171,12 +173,11 @@ a.btn { text-decoration: none; }
 .island-wrap .mic-live { position: relative; min-height: var(--isl-h, 30px); background: transparent; padding: 0 var(--sp-25); border-radius: 0 var(--r-pill) var(--r-pill) 0; }
 .island-wrap .mic-live::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
 @keyframes mic-rec { 50% { opacity: .35 } }
-/* The resting pill the shell draws when the island app has nothing to show: a mic and, on hover or focus, a word. */
-.island.rest { gap: 0; padding: 0 var(--sp-25); color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--hair2); }
-.island.rest .rest-label { max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: max-width var(--dur-layout) var(--ease), opacity var(--dur-base) var(--ease), margin var(--dur-layout) var(--ease); }
+/* The resting pill the shell draws when the island has nothing to show there: a mic and its word, always both, at its own size
+   (a long row of an app's buttons leaves the island's own width rule nothing). */
+.island.rest { gap: var(--sp-15); padding: 0 var(--sp-3) 0 var(--sp-25); max-width: none; flex: none; color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--hair2); }
+.island.rest .rest-label { font-weight: var(--fw-medium); }
 .tb-center:hover .island.rest, .tb-center:focus-within .island.rest, .island.rest:hover, .island.rest:focus-visible { background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); }
-.tb-center:hover .island.rest .rest-label, .tb-center:focus-within .island.rest .rest-label, .island.rest:hover .rest-label, .island.rest:focus-visible .rest-label { max-width: 96px; opacity: 1; margin-left: var(--sp-15); }
-:root[data-motion="reduced"] .island.rest .rest-label { transition: opacity var(--dur-base) linear; }
 .island-card { position: absolute; left: 50%; top: calc((var(--band-h) - var(--isl-h, 30px)) / 2); transform: translateX(-50%); transform-origin: top center; width: min(470px, calc(100vw - 24px)); box-sizing: border-box; border-radius: var(--c-pop-r, var(--r-2xl)); background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-35); z-index: 31; animation: isl-in var(--dur-layout) var(--ease-pop); display: flex; flex-direction: column; gap: var(--sp-2); -webkit-app-region: no-drag; }
 @keyframes isl-in { from { opacity: 0; transform: translateX(-50%) scale(.94) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 /* Narrower than the card plus the window buttons' room on both sides (470 + 2 x 80), the card spans under the buttons: hang it below them. */
@@ -971,8 +972,6 @@ html[data-theme-wipe]::view-transition-old(mini-theme-wipe) { display: none; }
 /* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
 :root[data-motion="reduced"] .grip::before { transition: background-color var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .grip::before { transition: background-color var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); } }
-:root[data-motion="reduced"] .island.rest .rest-label { transition: opacity var(--dur-base) linear; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .island.rest .rest-label { transition: opacity var(--dur-base) linear; } }
 
 /* Jelly icons stand free, with no plate behind them, and are pale along the top, so on a light ground the edge is
    lost. A short shadow gives it back: a hairline where the shape meets the ground, and a soft one that falls down and
