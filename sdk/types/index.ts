@@ -25,6 +25,7 @@ export * from "./surfaces";
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
+import type { PlacesAnswer } from "./places";
 export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
 import type { LauncherBlock } from "./launcher";
@@ -947,6 +948,12 @@ export type BridgeMessage =
   | { mini: 1; type: "beside.list"; id: string }
   | { mini: 1; type: "beside.list.result"; re: string; views: ({ kind: "page"; itemId: string; tabId: string; title: string; host: string } | { kind: "note"; itemId: string; noteId: string; title: string })[] }
   | { mini: 1; type: "beside.note"; note: { id: string; title: string } | null }
+  // An app's own shared room in the person's other workspaces and projects (`mini.places`, CONTRACT § 5): app → shell `places.count` asks
+  // how many there are, `places.read` reads `room` in them, on the person's press; shell → app the answers. Only for the apps the shell lists.
+  | { mini: 1; type: "places.count"; id: string }
+  | { mini: 1; type: "places.count.result"; re: string; count: number }
+  | { mini: 1; type: "places.read"; id: string; room: string }
+  | { mini: 1; type: "places.read.result"; re: string; answer: PlacesAnswer }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }

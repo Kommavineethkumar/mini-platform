@@ -6,6 +6,9 @@ import { formatBytes } from "../core";
 import { parentPath, pathSafety } from "../policy";
 import { type Block, type Inline, type ListItem, type LinkTo, parsePage, resolveFrom } from "./markdown";
 import { pictureMime } from "./pictures";
+import { SHELL_BLOCK, type PutCommand, ShellBlockTools, isShellBlock } from "@mini/kit/src/shellBlock";
+import { copyText } from "../copyText";
+import { putCommandIn } from "../handoff/rows";
 import { usePicture } from "./usePicture";
 import "./previews.css";
 
@@ -14,7 +17,7 @@ type Look = "page" | "text";
 let look: Look = "page";
 
 /** What a page's links and pictures do. `file` answers null for a path Files would not open. */
-type Links = { file: (path: string) => string | null; follow: (to: LinkTo) => void };
+type Links = { file: (path: string) => string | null; follow: (to: LinkTo) => void; put?: PutCommand };
 
 function PagePicture({ path, alt }: { path: string; alt: string }) {
   const [state, undrawable] = usePicture(path, undefined, { small: true });
@@ -57,7 +60,10 @@ function block(b: Block, links: Links): VNode {
   switch (b.t) {
     case "heading": return el(`h${b.level}`, b.id ? { "data-heading": b.id, tabIndex: -1 } : null, inline(b.children, links));
     case "para": return <p>{inline(b.children, links)}</p>;
-    case "code": return <pre data-lang={b.lang || undefined}><code>{b.text}</code></pre>;
+    case "code": {
+      const pre = <pre data-lang={b.lang || undefined}><code>{b.text}</code></pre>;
+      return links.put && isShellBlock(b.text, b.lang) ? <div class={SHELL_BLOCK}>{pre}<ShellBlockTools code={b.text} lang={b.lang} put={links.put} copy={copyText} /></div> : pre;
+    }
     case "quote": return <blockquote>{b.children.map((c) => block(c, links))}</blockquote>;
     case "rule": return <hr />;
     case "list": return el(b.ordered ? "ol" : "ul", b.ordered && b.start !== 1 ? { start: b.start } : null, b.items.map((it) => item(it, links)));
@@ -115,6 +121,8 @@ export function PageView({ path, text, size, openFile, bar }: { path: string; te
     if (shown === "text") return <pre class="markdown">{rawParts(text, page.outline)}</pre>;
     const folder = parentPath(path);
     const links: Links = {
+      // A page of the workspace has a folder to run its commands in; a copy from elsewhere (no `openFile`) does not.
+      ...(latest.current ? { put: (command: string, steps: string) => putCommandIn(folder, command, steps) } : {}),
       file: (p) => { const to = latest.current ? resolveFrom(folder, p) : null; return to && !pathSafety(to).blocked ? to : null; },
       follow: (to) => {
         if ("web" in to) {
