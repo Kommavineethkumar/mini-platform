@@ -661,6 +661,16 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const query = q.trim();
   const search = s.search.query === query && s.search.scopeKey === eligibleKey ? s.search : undefined;
   const currentSearch = () => !composingNow.current && search !== undefined && c.state.search === search && searchInput.current?.value.trim() === query;
+  // What a search with no match did not look through, and the way to look there too.
+  const leftOut = filter !== "all" || project ? { why: "Only the chats picked above were searched.", action: "Search all chats" }
+    : !s.showArchived && archived.length ? { why: "Archived chats were not searched.", action: "Search archived chats too" } : undefined;
+  const searchAll = () => {
+    if (filter !== "all") c.setChatFilter("all");
+    setProject("");
+    c.setShowArchived(true);
+    // The button goes as the search starts again: the keyboard goes on in the search box.
+    searchInput.current?.focus();
+  };
   const retrySearch = () => {
     if (!search?.failed || !currentSearch()) return;
     clearTimeout(timer.current);
@@ -730,7 +740,10 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           ) : !search || search.hits === null ? (
             <div class="muted" role="status" style={{ fontSize: textPx(12.5), padding: "var(--sp-15) var(--sp-35)" }}>Searching…</div>
           ) : search.hits.length === 0 ? (
-            <div class="muted" style={{ fontSize: textPx(12.5), padding: "var(--sp-15) var(--sp-35)" }}>No chat matches “{query}”.</div>
+            <div class="ag-search-none">
+              <div class="muted" role="status">No chat matches “{query}”.{leftOut && ` ${leftOut.why}`}</div>
+              {leftOut && <Button size="sm" onClick={searchAll}>{leftOut.action}</Button>}
+            </div>
           ) : (
             search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
               <button key={h.id} type="button" class="hit" onClick={() => { if (currentSearch()) { void c.open(h.id); onPicked?.(); } }}>
