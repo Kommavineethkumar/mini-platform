@@ -41,13 +41,13 @@ function tickButton(h: HabitView, today: string): NonNullable<WidgetItem["action
 /** The row's other thing: a day to leave out, or a way back from a tick or a skip that was a mistake. */
 function otherButton(h: HabitView, today: string): NonNullable<WidgetItem["action"]> {
   const on = { id: h.id, date: today };
-  const skip = (label: string, set: boolean, done: string) => ({ id: "habits.skip.v1", label, icon: set ? "right" : "history", input: { ...on, skip: set }, done, undo: { id: "habits.skip.v1", input: { ...on, skip: !set } } });
+  const skip = (label: string, set: boolean, done: string) => ({ id: "habits.skip.v1", label, icon: set ? "right" : "undo", input: { ...on, skip: set }, done, undo: { id: "habits.skip.v1", input: { ...on, skip: !set } } });
   if (h.today.state === "skipped") return skip("Do not skip today", false, "Back for today");
   if (h.today.state !== "done") return skip("Skip today", true, "Skipped today");
   const id = "habits.tick.v1";
   return h.amount > 1
     ? { id, label: "Take one away", icon: "minus", input: { ...on, add: -1 }, done: "One taken away", undo: { id, input: { ...on, add: 1 } } }
-    : { id, label: "Not done after all", icon: "history", input: { ...on, done: false }, done: "Marked not done", undo: { id, input: { ...on, done: true } } };
+    : { id, label: "Not done after all", icon: "undo", input: { ...on, done: false }, done: "Marked not done", undo: { id, input: { ...on, done: true } } };
 }
 
 function rowFor(h: HabitView, today: string): LauncherItem {
@@ -59,7 +59,7 @@ function rowFor(h: HabitView, today: string): LauncherItem {
     tags: state === "done" ? [{ text: "Done", tone: "ok" }] : state === "skipped" ? [{ text: "Skipped" }] : [],
     actions: [
       ...first,
-      ...(state === "done" || !h.today.due ? [] : [{ do: "run", title: state === "skipped" ? "Do not skip today" : "Skip today", icon: "right", action: "habits.skip.v1", input: { id: h.id, date: today, ...(state === "skipped" ? { skip: false } : {}) }, after: "refresh" } satisfies LauncherAction]),
+      ...(state === "done" || !h.today.due ? [] : [{ do: "run", title: state === "skipped" ? "Do not skip today" : "Skip today", icon: state === "skipped" ? "undo" : "right", action: "habits.skip.v1", input: { id: h.id, date: today, ...(state === "skipped" ? { skip: false } : {}) }, after: "refresh" } satisfies LauncherAction]),
       { do: "open", title: "Open in Habits", icon: "window", view: "main", params: { habit: h.id } },
     ],
   };
