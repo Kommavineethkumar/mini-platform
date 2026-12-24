@@ -5,7 +5,7 @@
 // WAI-ARIA combobox + listbox (Z1).
 import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip, enterWord, isApplePlatform } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modPressed, platformKind, popups, spokenKeys, useExit, useFocusScope, textPx, longTip, enterWord, isApplePlatform } from "@mini/kit";
 import { useSettledText } from "../pages/common/said";
 import { LeadTile } from "./LeadTile";
 import type { ActionInfo } from "@mini/types";
@@ -2366,7 +2366,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </div>
         )}
         {/* The keys below are drawn as signs (↑↓ ↵ ⇥), which are read out as signs or not at all: the field is described by words. */}
-        <span class="sr-only" id="pal-hints-said">{refusedLong ? `${TOO_LONG} ` : ""}Up and Down move, Return is {footVerb}{agent ? `, ${formatShortcut("Mod+Enter")} asks the agent instead` : ""}, Escape is {barOn && (confirm || q) ? (confirm ? "back" : "clear") : "close"}.</span>
+        <span class="sr-only" id="pal-hints-said">{refusedLong ? `${TOO_LONG} ` : ""}Up and Down move, {enterWord()} is {footVerb}{agent ? `, ${spokenKeys(formatShortcut("Mod+Enter")) ?? formatShortcut("Mod+Enter")} asks the agent instead` : ""}, Escape is {barOn && (confirm || q) ? (confirm ? "back" : "clear") : "close"}.</span>
         <div class="pal-foot" id="pal-hints" data-incomplete={incomplete ? "" : undefined}>
           {/* A note takes the name's place, which gives way to it: the hints beside it do not move. */}
           {refusedLong ? (

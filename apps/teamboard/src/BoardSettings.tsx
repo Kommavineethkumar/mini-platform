@@ -426,15 +426,16 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
   const { nameError, bad, ok } = validate(d);
   const list = optionList;
   const focusAfter = useFocusAfter();
-  const button = (i: number, label: string) => [...(list.current?.children[i]?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])].find((b) => b.getAttribute("aria-label")?.startsWith(label));
+  const button = (i: number, label: RegExp) => [...(list.current?.children[i]?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])].find((b) => label.test(b.getAttribute("aria-label") ?? ""));
   const moveOption = (i: number, by: 1 | -1) => {
     set({ options: moveEntry(options, i, by) });
     // The same arrow again, or the other one at the end of the list, where this one is off.
-    focusAfter(() => button(i + by, by < 0 ? "Move up" : "Move down") ?? button(i + by, by < 0 ? "Move down" : "Move up"));
+    const up = /^Move .* up$/, down = /^Move .* down$/;
+    focusAfter(() => button(i + by, by < 0 ? up : down) ?? button(i + by, by < 0 ? down : up));
   };
   const removeOption = (i: number) => {
     set({ options: options.filter((_, k) => k !== i) });
-    focusAfter(() => button(Math.min(i, options.length - 2), "Remove") ?? list.current?.parentElement?.querySelector<HTMLElement>(".row-gap button"));
+    focusAfter(() => button(Math.min(i, options.length - 2), /^Remove /) ?? list.current?.parentElement?.querySelector<HTMLElement>(".row-gap button"));
   };
   const typeChanged = !isNew && d.type !== def.type;
   const done = () => {

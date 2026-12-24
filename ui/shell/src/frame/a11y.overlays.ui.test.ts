@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { formatShortcut } from "@mini/kit";
 import { api } from "../api/client";
 import { SAID_AFTER_MS } from "../pages/common/said";
 import { inboxItems, inboxOpen } from "../state/inbox";
@@ -43,11 +44,10 @@ it("the command bar explains its keys in words, reads no key signs in a row, and
   await flush();
   const input = must(root.querySelector<HTMLInputElement>(".pal-head input"));
   const hint = (input.getAttribute("aria-describedby") ?? "").split(" ").map((id) => must(document.getElementById(id)).textContent).join(" ");
-  expect(hint).toMatch(/^Up and Down move, Return is .+, Escape is close\.$/);
+  expect(hint).toMatch(/^Up and Down move, (Return|Enter) is .+, Escape is close\.$/);
   expect(hint).not.toMatch(/[↑↓↵⇥⌥]/);
   const row = must(root.querySelector<HTMLElement>('[role="option"][aria-selected="true"]'));
-  expect([...row.querySelectorAll(".kbd")].filter((k) => k.textContent === "↵").every((k) => k.closest('[aria-hidden="true"]'))).toBe(true);
-  expect(row.textContent).toContain("↵");
+  expect([...row.querySelectorAll(".kbd")].filter((k) => k.textContent === formatShortcut("Enter")).map((k) => !!k.closest('[aria-hidden="true"]'))).toEqual([true]);
   const said = () => [...root.querySelectorAll('.sr-only[role="status"]')].map((x) => x.textContent).join("");
   await wait(SAID_AFTER_MS + 60);
   expect(said()).toMatch(/\d+ results?/);
