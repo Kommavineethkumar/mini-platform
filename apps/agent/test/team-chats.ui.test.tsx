@@ -136,7 +136,7 @@ describe("sharing a chat", () => {
     await until(() => button("Share chat", dialog())?.disabled === false);
     await type(dialog()?.querySelector<HTMLInputElement>("input"), "My plan");
     await act(() => { who.online(false); });
-    await until(() => dialog()?.textContent?.includes("You're offline."));
+    await until(() => dialog()?.textContent?.includes("You are offline."));
     expect(button("Share chat", dialog())?.disabled).toBe(true);
     expect(dialog()?.querySelector<HTMLInputElement>("input")?.value).toBe("My plan");
     expect(team.names()).toEqual([]);

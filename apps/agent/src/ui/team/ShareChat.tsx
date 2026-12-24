@@ -55,7 +55,7 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
   const known = useMemo(() => before && new Set([...before.mine.sent, ...before.mine.kept]), [before]);
   const wait = host.readOnly ? `You can read what is shared in ${host.team}, but not share there.`
     : host.state === "live" ? undefined : host.state === "loading" ? `Connecting to ${host.team}…` : host.state === "removed" ? `You no longer have access to ${host.team}.`
-      : host.state === "failed" ? `${host.team} can't be reached right now.` : "You're offline. You can share this when you're connected.";
+      : host.state === "failed" ? `${host.team} can't be reached right now.` : "You are offline. You can share this when you are back online.";
 
   const go = async () => {
     if (!ready || sending || wait || tooLong || !going.length || !name) return;
