@@ -171,6 +171,11 @@ both are on their Home.
 * **Nothing is sent**, to them or to the team. What waits is listed in the dialog, where whoever wrote it can change it or take it out.
 * **On Home**, whoever invited somebody here is offered to get ready for them, until something is ready, they are here, or "Not now".
   The Portal tells only an owner or admin of the organisation who was invited, so nobody else is offered it there.
+* **When they come**, "Priya joined Design" says to whoever got ready what is on Priya's Home, and offers a time to say hello.
+* **What is kept.** One entry in the place's `starters` room, `coming-<hash>~<who keeps it>`, for 60 days.
+
+The rules are in `state/coming.ts` (pure), what is read and written in `state/comingStore.ts`. `state/coming.e2e.test.ts` gets a day
+ready as one person and takes it up as another, on a Portal of its own.
 
 ## Nobody else is here yet
 
@@ -184,11 +189,19 @@ Somebody who makes a workspace is alone in it until they invite people, and that
 * **It comes last on Home.** One suggestion shows at a time, and a waiting card is hidden by a `~` rule in the stylesheet of the card
   before it. A rule in `home.css` that says `display` for these cards has to be in `:where(.home)`, or it shows them all at once
   (`frame/oneSuggestion.test.ts`).
-* **When they come**, "Priya joined Design" says to whoever got ready what is on Priya's Home, and offers a time to say hello.
-* **What is kept.** One entry in the place's `starters` room, `coming-<hash>~<who keeps it>`, for 60 days.
 
-The rules are in `state/coming.ts` (pure), what is read and written in `state/comingStore.ts`. `state/coming.e2e.test.ts` gets a day
-ready as one person and takes it up as another, on a Portal of its own.
+## What your team can do
+
+Most of what a team has in Mini is found only by somebody who knows its name. "What your team can do here…" in the command bar, and the
+last row of "Here now" › More, name nine everyday jobs in three groups, each one press from what does it (`frame/CanDoDialog.tsx`,
+`state/canDoStore.ts`).
+
+* **A job, not a feature.** "Find out who to ask", and never the name of a dialog. One short line under it says what is there.
+* **Only what works now.** Somebody who may only look is not offered "Say you are going away", and with something shared in front the first
+  row is about that: "Talk about “Launch plan”". The list goes away when another place comes to the front.
+* **Never pushed.** It does not open by itself, has no badge and does not count what was tried. Somebody alone is not offered it.
+* **"Try new things for teams…"** opens Settings › Labs at the Team set. It turns nothing on.
+* **Nine is the most.** A new feature takes the place of a line, or waits in the command bar.
 
 ## First steps
 
@@ -429,3 +442,11 @@ either, because only they may change where it stands. "Not now" holds until more
 
 What counts as finished, the words and where a task may go are in `state/wrapUp.ts` (pure). `wrapUpStore.ts` is what Home knows, and
 `wrapUpDo.ts` does it, loaded with the dialog. `wrapUp.e2e.test.ts` has one person finish a project and another find their task in the next.
+
+## What Home asks for
+
+All these cards look when Home comes up, and several need the same two things: the core room `starters` and who is in the place. They ask
+through `startersIn` (`state/coreRooms.ts`) and `membersIn` (`state/firstDayStore.ts`), which share one read among those that ask while it
+is under way or within a quarter of a second after it (`state/sameRead.ts`). A write from this window and any event from the Portal end the
+sharing, so nobody is given an answer from before a change. Whoever reads in order to write asks for itself, with `readCoreRoom`.
+`frame/homeAsks.ui.test.ts` counts what a project with nothing up asks for. A new card that needs either of the two uses the same calls.

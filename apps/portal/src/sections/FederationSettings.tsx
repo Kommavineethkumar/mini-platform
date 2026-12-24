@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import type { RenderableProps } from "preact";
-import { Button, KV, Pill, Section, Select, Table, TextArea, Toggle } from "@mini/kit";
+import { Button, KV, Pill, Section, Select, TextArea, Toggle } from "@mini/kit";
+import { FitTable } from "../fitTable";
 import * as api from "../portal";
 import { Async, Note, run, SearchBox, useBusy, useResource } from "../kitx";
 import { TableRows } from "../moves";
@@ -53,10 +54,10 @@ function Peers({ v }: { v: OrgFederation }) {
         No peers yet. {v.canEdit ? "Add a portal or organisation to Allow and save." : "An owner or admin can add one."}
       </div>
         : !visible.length ? <p class="muted" role="status">No matches in this saved allow list.</p> : (
-        <Table label="Federation peers" rows={visible.map((r) => ({ ...r, key: r.entry }))} columns={[
-          { key: "peer", title: "Peer", render: (r) => <span class="mono">{r.peer}</span> },
-          { key: "covers", title: "Covers", render: (r) => <span class="muted">{r.covers}</span> },
-          { key: "policy", title: "Policy", render: (r) => <Pill kind={r.tone}>{r.policy}</Pill> },
+        <FitTable at={520} label="Federation peers" rows={visible.map((r) => ({ ...r, key: r.entry }))} columns={[
+          { key: "peer", title: "Peer", render: (r) => <span class="mono" style={{ overflowWrap: "anywhere" }}>{r.peer}</span> },
+          { key: "covers", title: "Covers", narrow: "bare", render: (r) => <span class="muted">{r.covers}</span> },
+          { key: "policy", title: "Policy", narrow: "keep", render: (r) => <Pill kind={r.tone}>{r.policy}</Pill> },
         ]} />
       )}</TableRows>
     </Section>

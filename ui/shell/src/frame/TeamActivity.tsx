@@ -13,12 +13,15 @@ import { appById, connection, toast } from "../state/store";
 import { activityOf, activitySheet, changesIn, closeActivity, loadActivity, lookedAt, seenIn } from "../state/teamActivity";
 import { WHO_SHOWN, agoWords, moreWho, type ChangedItem } from "../state/teamActivityLogic";
 import { blockedWords, placeName, reachable } from "../state/teamShelf";
+import { useFirstNew } from "../pages/common/firstNew";
+import { STOPS_FROM, useRowStops } from "../pages/common/rowStops";
 import { focusFrontView } from "./focusReturn";
 import "./teamSheet.css";
 import "./teamActivity.css";
 
 /** Things in the list before "Show more". What is new is always there. */
 const SHOWN = 25;
+const ROWS = ".team-list > li";
 
 export function TeamActivity() {
   const scope = activitySheet.value;
@@ -51,6 +54,8 @@ function Sheet({ scope }: { scope: CollabScope }) {
   const fresh = items.filter((i) => i.fresh), rest = items.slice(fresh.length);
   const seen = all ? rest : rest.slice(0, Math.max(0, SHOWN - fresh.length));
   const again = () => void loadActivity(scope);
+  const toNew = useFirstNew(body, ROWS);
+  useRowStops(() => body.current, ROWS, fresh.length + seen.length > STOPS_FROM);
   return (
     <aside ref={box} tabIndex={-1} role="dialog" aria-labelledby={id} class="mini-sheet activity">
       <div class="dh">
@@ -69,7 +74,7 @@ function Sheet({ scope }: { scope: CollabScope }) {
           <>
             {fresh.length > 0 && <Part title="New since you were here" items={fresh} />}
             {seen.length > 0 && (fresh.length > 0 ? <Part title="Seen before" items={seen} line /> : <List items={seen} label="Changes" />)}
-            {rest.length > seen.length && <div class="activity-more"><Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${rest.length - seen.length} more`}</Button></div>}
+            {rest.length > seen.length && <div class="activity-more"><Button size="sm" kind="ghost" onClick={() => { toNew(); setAll(true); }}>{`Show ${rest.length - seen.length} more`}</Button></div>}
           </>
         ) : !room || room.status === "loading" ? <StatePanel kind="loading" title="Loading what changed" rows={4} />
           : room.status === "failed" ? connection.value === "online"

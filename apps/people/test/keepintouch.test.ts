@@ -21,6 +21,12 @@ describe("who is meant", () => {
     expect(who(asha, row("a", "Asha Rao", { birthday: "03-14" }), row("b", "Asha Rao", { birthday: "1986-03-14" }))).toBe("several");
     expect(who(contact("c", "Asha Rao"), row("a", "Asha Rao", { birthday: "03-14" }), row("b", "Asha Rao"))).toBe("several");
   });
+  it("is left open when People has two of that name, unless the birthday tells", () => {
+    const row1 = [row("a", "Asha Rao")], meant = (people: unknown[]) => whoIs(asha, { people, total: people.length }, true);
+    expect(meant(row1)).toEqual({ at: "unsure", why: "namesake" });
+    expect(meant([row("a", "Asha Rao", { birthday: "03-14" })])).toMatchObject({ at: "found" });
+    expect(meant([])).toEqual({ at: "none" });
+  });
   it("is not someone with another birthday", () => {
     expect(who(asha, row("a", "Asha Rao", { birthday: "06-01" }))).toBe("birthday");
     expect(who(asha, row("a", "Asha Rao", { birthday: "1986-03-14" }))).toBe("a");
