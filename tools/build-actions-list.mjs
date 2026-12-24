@@ -191,7 +191,10 @@ export function pages(appsDir = join(root, "apps")) {
     const used = new Map();
     // Reads first: they are what another app mostly wants. A title said twice gets the anchor GitHub and the site give it.
     const order = Object.keys(CHANGES);
-    const actions = (m.actions ?? []).filter(offered).map((a, i) => ({ ...a, i })).sort((x, y) => order.indexOf(x.sideEffect) - order.indexOf(y.sideEffect) || x.i - y.i)
+    const hidden = new Set((m.actions ?? []).filter((a) => !offered(a)).map((a) => a.id));
+    // The way back from something left out has nothing to take back.
+    const lone = (a) => hidden.has(/^Takes back ([\w.]+\.v\d+)/.exec(a.description ?? "")?.[1]);
+    const actions = (m.actions ?? []).filter((a) => offered(a) && !lone(a)).map((a, i) => ({ ...a, i })).sort((x, y) => order.indexOf(x.sideEffect) - order.indexOf(y.sideEffect) || x.i - y.i)
       .map((a) => { const base = anchor(a.title), n = used.get(base) ?? 0; used.set(base, n + 1); return { ...a, anchor: n ? `${base}-${n}` : base }; });
     if (actions.length) apps.push({ dir, m, actions });
   }
