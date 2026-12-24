@@ -50,6 +50,33 @@ describe("trial records", () => {
     await asha.clear();
     expect(team.of(room).size).toBe(0);
   });
+  it("go with which part someone has selected, on the version they have, also from a viewer", async () => {
+    const team = fakeTeam(), asha = await openTeamTry(team.person("ua", "Asha"), KEY, now), vic = await openTeamTry(team.person("ub", "Ben", {}, false), KEY, now), heard = vi.fn();
+    expect(asha.others()).toEqual(["Ben"]);
+    asha.onChange(heard);
+    vic.point({ label: "Button: Add", path: "#add" }, "v2");
+    expect(heard).toHaveBeenCalledTimes(1);
+    vic.point({ label: "Button: Add", path: "#add" }, "v2");
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(asha.points("v2")).toEqual([{ by: "Ben", hue: expect.any(Number), label: "Button: Add", path: "#add" }]);
+    expect(asha.points("v1")).toEqual([]); expect(vic.points("v2")).toEqual([]);
+    expect(togetherLine(asha, asha.points("v2"))).toBe("Ben points at Button: Add.");
+    expect(togetherLine(asha, [...asha.points("v2"), ...asha.points("v2")])).toBe("Ben and Ben each point at a part.");
+    expect(togetherLine(asha, [], false)).toBe("Ben is here too. You see which part each other selects.");
+    // What is no part, or says too much, is left out.
+    for (const at of [{ version: "v2", label: "x", path: "p".repeat(601) }, { version: "v2", path: "#a" }, "v2", { version: "v2", label: "\n", path: "#a" }]) {
+      const room = await team.person("uc", "Chen").room([...team.rooms.keys()][0], {} as never);
+      room.setPresence({ live: { at } } as never);
+      expect(asha.points("v2")).toHaveLength(1);
+      room.close();
+    }
+    vic.point(undefined, "v2");
+    expect(asha.points("v2")).toEqual([]);
+    expect(togetherLine(asha, [], false)).toContain("Ben is here too");
+    vic.close();
+    expect(asha.others()).toEqual([]);
+    expect(togetherLine(asha, [], false)).toContain("Nobody else is trying it now.");
+  });
   it("can be looked at and not changed by a viewer, and go with the app", async () => {
     const team = fakeTeam(), asha = await openTeamTry(team.person("ua", "Asha"), KEY, now), vic = await openTeamTry(team.person("uv", "Vic", {}, false), KEY, now);
     await asha.put("tasks", { id: "1", title: "One" });
@@ -61,8 +88,8 @@ describe("trial records", () => {
   it("says who is here", () => {
     const line = (others: string[], can = true) => togetherLine({ others: () => others, canWrite: () => can });
     expect(line([])).toBe("What you add here is there for your team too, when they try it together.");
-    expect(line(["Ben"])).toBe("Ben is here too. You see what each other adds.");
-    expect(line(["Ben", "Chen", "Dee"])).toBe("Ben, Chen and 1 more are here too. You see what each other adds.");
+    expect(line(["Ben"])).toBe("Ben is here too. You see what each other adds and selects.");
+    expect(line(["Ben", "Chen", "Dee"])).toBe("Ben, Chen and 1 more are here too. You see what each other adds and selects.");
     expect(line(["Ben"], false)).toBe("You see what Ben adds, but can't change it.");
   });
 });
@@ -92,7 +119,7 @@ describe("the app's page, tried together", () => {
     expect(b.seen).toHaveBeenLastCalledWith("tasks", "1", expect.objectContaining({ addedBy: "Asha", mine: false }));
     b.store.drop("tasks", "1");
     await vi.waitFor(async () => expect(await a.titles()).toEqual(["Before"]));
-    expect(b.store.people()).toEqual([{ name: "Ben", me: true }]);
+    expect(b.store.people()).toEqual([{ name: "Ben", me: true }, { name: "Asha", me: false }]);
   });
   it("puts back what the team did not get, and says why", async () => {
     const { ben } = await two(), b = await frame(ben);

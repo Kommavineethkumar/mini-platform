@@ -65,7 +65,7 @@ import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, 
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
-import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock } from "./skills";
@@ -320,8 +320,14 @@ const BOT_STATE_INLINE_CHARS = 1_200;
 /** What a step keeps of the text before and after a write (the diff itself is bounded separately). */
 const STEP_DIFF_TEXT = 4_000;
 const STEP_DIFF_CHARS = 12_000;
-/** The most model attempts one model step makes (retries and a fallback included). */
+/** The most model attempts one model step makes (retries and a fallback included), not counting the waits of a run that has work to lose. */
 const MAX_MODEL_ATTEMPTS = 6;
+/** The tries a run's record keeps: a long outage must not fill it. */
+const MAX_KEPT_ATTEMPTS = 30;
+/** How often the tool list is asked for again when it does not load, and the wait before each time. */
+const TOOL_LIST_WAITS_MS = [300, 1_200];
+/** The wait before a read that failed for a passing reason is tried once more. */
+const READ_RETRY_MS = 500;
 /** The most `runTurn` waits for the run-health stamp at settle; a missed stamp is repaired later by `backfillStamps`. */
 const STAMP_BUDGET_MS = 2_000;
 /** The most `runTurn` waits to learn who may call `report_issue`: a read budget, not a rule threshold. */
@@ -340,12 +346,12 @@ function errorCode(error: unknown): string | undefined {
 const TRANSIENT_ERRORS = new Set(["timeout", "timed_out", "unavailable", "busy", "upstream_error", "temporarily_unavailable"]);
 
 /**
- * What a model is told after a read fails for a passing reason. Without it a model tends to report the
- * failure and stop. Only for reads: a call that changes something may have landed before it failed.
+ * What a model is told after a read failed for a passing reason, and Mini's own second try did too. Without it a model
+ * tends to report the failure and stop. Only for reads: a call that changes something may have landed before it failed.
  */
 function retryHint(action: ActionInfo, code: string | undefined): string {
   if (!code || !TRANSIENT_ERRORS.has(code) || action.sideEffect !== "none") return "";
-  return " This kind of failure is often temporary and the call changes nothing: make the same call once more before you report it.";
+  return " Mini already tried this twice. This kind of failure is often temporary and the call changes nothing: go on with what does not need it, then make the same call once more before you report it.";
 }
 
 function schemaHint(action: ActionInfo): string {
@@ -1332,11 +1338,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // A listing that failed is not the same as nothing installed: the model and the person are both told the tools did
   // not load, so neither takes the run for one that could have looked things up.
   let toolsUnavailable = false;
-  try {
-    actions = await p.listTools();
-  } catch {
+  for (let tried = 0; ; tried++) {
+    try {
+      actions = await p.listTools();
+      break;
+    } catch {
+      if (tried < TOOL_LIST_WAITS_MS.length && !signal?.aborted) {
+        await sleep(TOOL_LIST_WAITS_MS[tried]!, signal);
+        continue;
+      }
+    }
     toolsUnavailable = true;
     run.segments.push({ type: "notice", kind: "info", text: "Mini could not load its app actions for this run, so the agent cannot read or change anything in Mini. Try again." });
+    break;
   }
   // A chat scoped to a project runs its calls in that project's context, not just under its label.
   const runContext = chatScope(conv, opts);
@@ -3424,7 +3438,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       await execution?.dispatched(tu.id);
       res = simulated ? simulateDryRunTool(action.id, input, risk)
         : reattach ? { status: "pending", request: reattach.request, expiresAt: reattach.expiresAt ?? 0, invocation: "" }
-        : await untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, signal), signal);
+        : await untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, signal), signal).catch(async (e) => {
+          // A read that failed for a passing reason goes once more by itself: it changes nothing, and it saves the model a turn.
+          if (action.sideEffect !== "none" || !TRANSIENT_ERRORS.has(errorCode(e) ?? "") || signal?.aborted) throw e;
+          await sleep(READ_RETRY_MS, signal);
+          if (signal?.aborted) throw e;
+          return untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, signal), signal);
+        });
       // The person chose Retry, and the host still holds the interrupted attempt's receipt without knowing how it ended,
       // so the stored key can only be refused again. Their decision is what runs the action: it goes once more under a
       // new key, saved first so a second interruption finds the key this attempt was sent with. A receipt that says the
@@ -4102,10 +4122,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // ---- retries and fallback for a failed model call
   let onFallback = false;
   /**
-   * What to do about a model call that failed before streaming anything: "retry" (after waiting or compacting),
-   * "fallback" (the fallback model takes over), or undefined (give up). Records each try on `run.attempts`.
+   * What to do about a model call that failed: "retry" (after waiting or compacting), "fallback" (the fallback model
+   * takes over), or undefined (give up). Records each try on `run.attempts`. A run that has work to lose goes on trying
+   * for some minutes when the model gave no sign at all (`silent`): such a call costs nothing, and most outages end.
    */
-  const recoverModelCall = async (failure: unknown, sameModelAttempt: number): Promise<"retry" | "fallback" | undefined> => {
+  const recoverModelCall = async (failure: unknown, sameModelAttempt: number, silent: boolean, outage: { since?: number; waits: number }): Promise<"retry" | "fallback" | undefined> => {
     const cls = classifyError(failure);
     const decision = shouldRetryError(cls, sameModelAttempt);
     let remedy: "retry" | "fallback" | undefined;
@@ -4123,6 +4144,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     } else if (decision.useFallback && opts.fallbackModel && !onFallback) {
       remedy = "fallback";
     }
+    const asked = retryAfterMs(failure);
+    outage.since ??= Date.now();
+    let delayMs = asked ?? decision.delayMs;
+    const worked = run.steps.some((s) => s.status === "ok");
+    // The quick tries are used up, or the provider asks for more time than a quick try takes.
+    if ((worked && remedy === undefined) || (remedy === "retry" && delayMs > (worked ? QUICK_WAIT_MS : FIRST_CALL_WAIT_MS))) {
+      const patient = worked && silent && !compacted ? patientDelayMs(cls, failure, { tried: outage.waits, waitedMs: Date.now() - outage.since, wait: asked }) : undefined;
+      // A worker's call ends at the host's deadline: a wait that would pass it is no use.
+      const fits = patient !== undefined && (p.deadlineAt === undefined || Date.now() + patient < p.deadlineAt - 10_000);
+      if (fits) { remedy = "retry"; delayMs = patient; outage.waits++; }
+      else if (remedy === "retry" && !compacted) remedy = opts.fallbackModel && !onFallback ? "fallback" : undefined;
+    }
     const t = now();
     run.attempts ??= [{ attempt: 1, model: activeModel, provider: activeProvider, startedAt: startedAt }];
     const last = run.attempts[run.attempts.length - 1];
@@ -4134,10 +4167,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       activeProvider = fb.provider ?? activeProvider;
       onFallback = true;
     }
-    run.attempts.push({ attempt: run.attempts.length + 1, model: activeModel, provider: activeProvider, startedAt: t, ...(compacted ? { compacted: true } : {}), ...(remedy === "fallback" ? { fallback: true } : {}) });
+    if (run.attempts.length >= MAX_KEPT_ATTEMPTS) run.attempts.splice(1, run.attempts.length - MAX_KEPT_ATTEMPTS + 1);
+    run.attempts.push({ attempt: last.attempt + 1, model: activeModel, provider: activeProvider, startedAt: t, ...(compacted ? { compacted: true } : {}), ...(remedy === "fallback" ? { fallback: true } : {}), ...(outage.waits ? { waits: outage.waits } : {}) });
     // The person sees that it is tried again, not a run that only thinks (`retryWords`).
     await saveRun();
-    if (remedy === "retry" && !compacted) await sleep(retryAfterMs(failure) ?? decision.delayMs, signal);
+    if (remedy === "retry" && !compacted) {
+      // A message sent meanwhile ends the wait: it is read at once.
+      const wake = new AbortController();
+      const link = anySignal(signal, wake.signal);
+      const off = ownsSteers && control ? control.onSteer(() => wake.abort()) : () => {};
+      await sleep(delayMs, link.signal);
+      off();
+      link.dispose();
+    }
     return signal?.aborted ? undefined : remedy;
   };
 
@@ -4326,8 +4368,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
       };
       // Each try of this model call: a rate limit waits and tries again, an overflow compacts first, and a failing model
-      // gives way to the fallback when one is configured. A reply that already started a tool call or an agent report is never
-      // retried: trying again would repeat that work. One that only streamed words is.
+      // gives way to the fallback when one is configured. A reply with an agent's own report in it is never retried: trying
+      // again would repeat that work. One that only streamed words is, and so is one that broke off inside a tool call:
+      // nothing of a reply runs before all of it is here.
+      const outage: { since?: number; waits: number } = { waits: 0 };
       for (let attempt = 1, sameModel = 1; ; attempt++, sameModel++) {
         const goalLimit = await accountGoal("check");
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
@@ -4429,7 +4473,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
               continue;
             }
             const delta = asm.push(chunk as never);
-            if (typeof type === "string" && type.startsWith("tool_use")) workStarted = true;
             appendThinking(asm.lastThinking);
             appendText(words ? words.push(delta) : delta);
           }
@@ -4460,7 +4503,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
         if (failure === undefined) { if (words) appendText(words.end()); break; }
-        const remedy = !workStarted && attempt < MAX_MODEL_ATTEMPTS && !signal?.aborted ? await recoverModelCall(failure, sameModel) : undefined;
+        const remedy = !workStarted && attempt - outage.waits < MAX_MODEL_ATTEMPTS && !signal?.aborted ? await recoverModelCall(failure, sameModel, firstChunk && !stalled, outage) : undefined;
         if (!remedy) {
           mStep.status = "error";
           mStep.endedAt = now();

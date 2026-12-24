@@ -232,6 +232,13 @@ describe("platform worker", () => {
     beforeEach(() => { vi.useFakeTimers({ now: NOW }); });
     afterEach(() => { vi.useRealTimers(); });
 
+    it("a timer is asked for in minutes from now, never beside another time", async () => {
+      const { c, calls } = ctx();
+      expect(await run("platform.reminder.set.v1", { id: "tea", text: "Tea", inMinutes: 10 }, c)).toEqual({ id: "tea", text: "Tea", when: "Once", nextAt: NOW + 600_000 });
+      expect(calls[0]).toMatchObject({ op: "set", args: { key: "reminder:tea", value: { text: "Tea", at: NOW + 600_000 } } });
+      await refused(run("platform.reminder.set.v1", { text: "x", inMinutes: 5, at: "2026-12-24T22:30+05:30" }, c));
+      await refused(run("platform.reminder.set.v1", { text: "x", inMinutes: 5, every: "1h" }, c));
+    });
     it("waits as long as it is until then, and says when that is", async () => {
       const { c, calls } = ctx();
       expect(await run("platform.reminder.set.v1", { id: "mum", text: "Call mum", at: "2026-12-24T22:30+05:30" }, c)).toEqual({ id: "mum", text: "Call mum", when: "Once", nextAt: AT });
