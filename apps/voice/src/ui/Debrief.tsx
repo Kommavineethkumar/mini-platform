@@ -36,19 +36,21 @@ function ElapsedTime({ since }: { since: number | null }) {
   return <span class="rec-time num" role="timer" aria-live="off" aria-label={`Recording time ${clock(elapsed)}`}>{clock(elapsed)}</span>;
 }
 
-function phaseSaid(st: Pick<DebriefState, "phase" | "draft" | "published">): string {
+/** `went`: "Send to…" already gave it to another app. */
+const discarded = (went: boolean) => (went ? "Draft discarded here. What you sent is in the app you sent it to." : "Draft discarded. Nothing was kept or shared.");
+function phaseSaid(st: Pick<DebriefState, "phase" | "draft" | "published">, went: boolean): string {
   switch (st.phase) {
     case "capturing": return "Recording. Only this view is recording, and only until you stop.";
     case "transcribing": return "Working on your debrief…";
     case "draft": return st.draft ? "Your draft is ready to check." : "";
-    case "cancelled": return "Draft discarded. Nothing was kept or shared.";
+    case "cancelled": return discarded(went);
     case "published": return st.published ? `Shared ${st.published.items} item${st.published.items === 1 ? "" : "s"} to ${st.published.project}.` : "";
     default: return "";
   }
 }
 
 /** `onHold`: whether there is work here that leaving this page would lose, so the page is kept while the person looks elsewhere in Voice. */
-export function Debrief({ platform, onHold }: { platform: DebriefPlatform; onHold?: (hold: boolean) => void }) {
+export function Debrief({ platform, onHold, back }: { platform: DebriefPlatform; onHold?: (hold: boolean) => void; /** Opened to see the draft with this id again, from the app it was sent to. */ back?: string }) {
   const [s, st] = useSession(platform);
   const [pasted, setPasted] = useState("");
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -60,13 +62,15 @@ export function Debrief({ platform, onHold }: { platform: DebriefPlatform; onHol
   const team = !!projects?.length;
   const hold = pasted.trim() !== "" || ["draft", "previewing", "publishing", "publish_failed"].includes(st.phase);
   useEffect(() => { onHold?.(hold); }, [hold]);
-  const [sending, setSending] = useState(false), [sent, setSent] = useState("");
+  const [sending, setSending] = useState(false), [sent, setSent] = useState(""), [went, setWent] = useState(false);
+  useEffect(() => { if (d) setWent(false); }, [d?.id]);
   useEffect(() => setSent(""), [d]);
   const send = async () => {
     const out = s.forSending();
-    if (!out || sending) return;
+    if (!out || !d || sending) return;
     setSending(true);
-    const ok = await sendTo(out.title, out.text).finally(() => setSending(false));
+    const ok = await sendTo(out.title, out.text, { view: "main", params: { debrief: d.id } }).finally(() => setSending(false));
+    if (ok) setWent(true);
     if (ok) setSent("Sent. The draft stays here until you discard it.");
   };
   // Read for each draft, and again when the person comes back to a draft that had no project to go to (they may have just made one in Board).
@@ -95,7 +99,7 @@ export function Debrief({ platform, onHold }: { platform: DebriefPlatform; onHol
   return (
     <div class="vbody debrief" data-phase={st.phase}>
       {/* One sentence per step, said here only; the clock beside "Recording" is never read out as it ticks. */}
-      <div class="sr-only" role="status">{phaseSaid(st)}</div>
+      <div class="sr-only" role="status">{phaseSaid(st, went)}</div>
       {taken && (
         <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${taken.title}.`}
           attrs={{ "data-access-taken": "microphone" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>
@@ -123,13 +127,14 @@ export function Debrief({ platform, onHold }: { platform: DebriefPlatform; onHol
       {["idle", "cancelled", "failed", "published", "transcribe_failed"].includes(st.phase) && (
         <>
           {st.phase === "published" && st.published && <Banner tone="ok" role="note">Shared {st.published.items} item{st.published.items === 1 ? "" : "s"} to {st.published.project}. The recording and draft are gone.</Banner>}
-          {st.phase === "cancelled" && <p class="deb-said muted">Draft discarded. Nothing was kept or shared.</p>}
+          {st.phase === "cancelled" && <p class="deb-said muted">{discarded(went)}</p>}
+          {back && st.phase === "idle" && !pasted && <p class="deb-said muted" role="note">That draft is no longer here. What you sent is in the app you sent it to.</p>}
           <section class="vcard">
             <div>
               <h2 class="title">Write a debrief</h2>
               <p class="sub">Say or type what happened. Voice sorts it into a summary, open questions and tasks. You check every line, then send it to another app or a team project.</p>
             </div>
-            <TextArea ariaLabel="Debrief text" rows={6} resizable value={pasted} onInput={setPasted} placeholder="We finished the export and it is on staging. Who owns the rota over the holidays? Priya will write the runbook." />
+            <TextArea ariaLabel="Debrief text" rows={6} resizable value={pasted} onInput={setPasted} placeholder="For example: We finished the export and it is on staging. Who owns the rota over the holidays? Priya will write the runbook." />
             <div class="btns">
               <Button kind={textFirst || pasted.trim() ? "primary" : ""} disabled={!pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>
               <Button kind={textFirst || pasted.trim() ? "" : "primary"} icon="mic" disabled={!canRecord} onClick={() => void s.start()}>Record a debrief</Button>
@@ -150,7 +155,7 @@ export function Debrief({ platform, onHold }: { platform: DebriefPlatform; onHol
             {d.tasks.map((t) => (
               <div key={t.id} class="task-row">
                 {row("tasks", t)}
-                {t.included && !leftOut(d, t) && (d.project || t.assignee.heard) && (
+                {t.included && !leftOut(d, t) && (d.project || (team && t.assignee.heard)) && (
                   <div class="task-who">
                     {d.project && <select class="inp" aria-label={`Assignee for ${t.text}`} disabled={st.projectPending} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
                       <option value="">Unassigned</option>

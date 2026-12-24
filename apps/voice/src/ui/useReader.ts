@@ -35,6 +35,10 @@ export interface Reader {
   /** What is typed or pasted on the start screen, kept while the person looks elsewhere in Voice. */
   draft: string;
   setDraft(t: string): void;
+  /** Whether anything here can speak: this device, or a provider. Null until Voice has looked. */
+  hasVoice: boolean | null;
+  /** Look again: a voice may have been added in Settings meanwhile. */
+  lookForVoice(): void;
   /** Who reads, when that is a service the words are sent to. */
   sentTo: string;
   open(what: ToRead, o?: { play?: boolean; at?: number }): void;
@@ -61,6 +65,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const [rate, setRateState] = useState(() => rateFrom(cfg.rate));
   const [places, setPlaces] = useState<KeptPlace[]>([]);
   const [speakers, setSpeakers] = useState<Speaker[]>([]);
+  const [looked, setLooked] = useState(false);
   const kept = useMemo(() => new Kept(mini.kv, () => Date.now()), []);
   const now = useRef({ cfg, speakers, text, rate, call: v.call });
   now.current = { cfg, speakers, text, rate, call: v.call };
@@ -71,11 +76,13 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   busyNow.current = busy;
 
   const speaker = chooseSpeaker(cfg, speakers, host.browserVoice);
+  const hasVoice = speaker.engine !== "none" ? !!host.platform.tts : looked ? false : null;
   const chosen = speaker.engine === "server" ? speakers.find((s) => s.id === speaker.provider) : undefined;
   const sentTo = chosen && chosen.kind !== ON_DEVICE ? nameOf(chosen) : "";
 
+  const lookForVoice = () => void host.speech().then((c) => setSpeakers(c.speakers), () => { /* the device's own voice is left */ }).then(() => setLooked(true));
   const loadPlaces = () => kept.list().then((l) => { setPlaces(l); return l; });
-  useEffect(() => { void loadPlaces(); void host.speech().then((c) => setSpeakers(c.speakers), () => { /* the device's own voice is left */ }); }, []);
+  useEffect(() => { void loadPlaces(); lookForVoice(); }, []);
 
   const savePlace = (t: OpenText) => kept.keep(t.what, t.name, t.reading.state.at, t.doc.sentences.length);
   /** Take a text off the screen. Pausing first keeps its place and gives the voice back (`follow`). */
@@ -146,7 +153,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   }, []);
 
   return {
-    text, state, rate, busy, sentTo, draft, setDraft, open,
+    text, state, rate, busy, sentTo, hasVoice, lookForVoice, draft, setDraft, open,
     kept: text ? places.filter((p) => p.id !== text.id) : places,
     async arrive(what, restored) {
       const id = readId(what);

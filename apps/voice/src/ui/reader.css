@@ -20,7 +20,7 @@
 }
 .voice .rd-text:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .voice .rd-text > * { margin: 0 0 var(--sp-3); }
-.voice .rd-text > .rd-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.35; letter-spacing: -.01em; }
+.voice .rd-text > .rd-title { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: 1.3; letter-spacing: var(--track-head); text-wrap: balance; }
 .voice .rd-text > .rd-h { margin-top: var(--sp-4); font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: 1.4; }
 .voice .rd-text > .rd-quote { padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--hair2); color: var(--muted); }
 .voice .rd-text > .rd-item { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-15); }
@@ -35,7 +35,8 @@
    wash is as wide as the words on every line. Nothing moves when it changes, only the paint. */
 .voice .rd-s { border-radius: var(--r-xs); padding: 1px 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background-color var(--dur-base) var(--ease); }
 @media (hover: hover) { .voice .rd-s:hover { background: var(--hover); } }
-.voice .rd-s[data-now], .voice .rd-s[data-now]:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); text-decoration: underline 2px color-mix(in srgb, var(--accent) 55%, transparent); text-underline-offset: 4px; }
+.voice .rd-s[data-now], .voice .rd-s[data-now]:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); text-decoration: underline 2px color-mix(in srgb, var(--accent) 55%, transparent); text-underline-offset: 4px; color: var(--ink); }
+:root.dark .voice :is(.rd-s[data-now], .rd-s[data-now]:hover) { background: color-mix(in srgb, var(--accent) 32%, transparent); text-decoration-color: color-mix(in srgb, var(--accent) 80%, transparent); }
 :root[data-motion="reduced"] .voice .rd-s { transition: none; }
 
 .voice .rd-bar { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -49,6 +50,15 @@
 .voice .rd-gap { flex: 1; }
 .voice .rd-say { margin: 0; }
 .voice .rd-say:last-child { min-height: 1lh; }
+
+/* Nothing here can speak: this stands where Play would. */
+.voice .rd-novoice { flex: none; }
+.voice .rd-novoice :is(h2, p) { margin: 0; }
+.voice .rd-tile { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--fill); color: var(--muted); }
+
+/* The start screen. */
+.voice .read-start .vcard > div > :is(h2, p) { margin: 0; }
+.voice .read-start .vcard > div > p { margin-top: var(--sp-1); }
 
 /* The start screen's list of texts to go on with: the whole row opens it. */
 .voice .history.read-kept li { flex-direction: row; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15) 0 0; }

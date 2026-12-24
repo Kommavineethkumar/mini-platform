@@ -3,25 +3,58 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { VNode } from "preact";
 import { mini } from "@mini/sdk";
-import { ago, Banner, Button, IconButton, LinkButton, MenuItem, Popover, reducedMotion, Select, TextArea } from "@mini/kit";
+import { ago, Banner, Button, Icon, IconButton, LinkButton, MenuItem, Popover, reducedMotion, Select, TextArea } from "@mini/kit";
 import { appLabel, minutesLeft, readPasted, type Block, type Readable, type ToRead } from "../core/readAloud";
 import { isReading, type ReadingState } from "../core/reading";
 import { KEPT_DAYS, type KeptPlace } from "../core/readKept";
 import { READ_RATES, type OpenText, type Reader as ReaderState } from "./useReader";
 import { sendTo } from "./sendTo";
+import { installable } from "../core/installs";
+import type { Host } from "../platform/host";
 import "./reader.css";
 
 const openModels = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
 
-export function ReadAloud({ reader, hasVoice, onVoice }: { reader: ReaderState; /** False when nothing here can make a sound at all. */ hasVoice: boolean; /** Open the setting that picks the voice. */ onVoice: () => void }) {
+type Packs = Pick<Host, "packs">;
+export function ReadAloud({ reader, host, onVoice, onDownload }: { reader: ReaderState; host: Packs; /** Open the setting that picks the voice. */ onVoice: () => void; /** Open the list of voices that can be downloaded. */ onDownload: () => void }) {
+  const none = reader.hasVoice === false ? <NeedsVoice reader={reader} host={host} onDownload={onDownload} /> : null;
   return reader.text && reader.state
-    ? <ReaderView key={reader.text.id} reader={reader} text={reader.text} state={reader.state} hasVoice={hasVoice} onVoice={onVoice} />
-    : <ReadStart reader={reader} />;
+    ? <ReaderView key={reader.text.id} reader={reader} text={reader.text} state={reader.state} none={none} onVoice={onVoice} />
+    : <ReadStart reader={reader} none={none} />;
+}
+
+/** Nothing here can speak (Linux has no voice of its own, for one): what to do about it, in the place of a Play that could not work. */
+function NeedsVoice({ reader, host, onDownload }: { reader: ReaderState; host: Packs; onDownload: () => void }) {
+  const [canDownload, setCanDownload] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void host.packs().then((p) => { if (live) setCanDownload(installable({ ...p, items: p.items.filter((x) => x.role === "speak") })); }, () => { /* a provider is the way then */ });
+    // Back from Settings, a voice may be there.
+    const look = () => reader.lookForVoice();
+    look();
+    window.addEventListener("focus", look);
+    const off = mini.on("visibility", (v) => { if (v !== false) look(); });
+    return () => { live = false; window.removeEventListener("focus", look); off(); };
+  }, []);
+  return (
+    <section class="vcard rd-novoice" aria-label="No voice to read with">
+      <div class="rowflex">
+        <span class="rd-tile" aria-hidden="true"><Icon name="speaker" size={18} /></span>
+        <div class="grow wide">
+          <h2 class="title">Mini needs a voice to read aloud</h2>
+          <p class="sub">{canDownload ? "This computer has none of its own. Download one, and what it reads never leaves this computer." : "This computer has none of its own. Add a provider that can speak, such as OpenAI, in Settings › Models. What it reads is sent there."}</p>
+        </div>
+        {canDownload
+          ? <Button size="sm" kind="primary" icon="download" onClick={onDownload}>Download a voice</Button>
+          : <Button size="sm" kind="primary" icon="gear" onClick={openModels}>Open Settings › Models</Button>}
+      </div>
+    </section>
+  );
 }
 
 // ------------------------------------------------------------------ start
 
-function ReadStart({ reader }: { reader: ReaderState }) {
+function ReadStart({ reader, none }: { reader: ReaderState; none: VNode | null }) {
   const [gone, setGone] = useState("");
   const go = () => {
     const what = readPasted(reader.draft);
@@ -32,7 +65,7 @@ function ReadStart({ reader }: { reader: ReaderState }) {
   const goOn = async (p: KeptPlace) => { setGone(""); if (!(await reader.openKept(p))) setGone(`“${p.title}” is no longer kept here. Send it to Voice again to hear it.`); };
   return (
     <div class="vbody read-start">
-      <section class="vcard">
+      {none ?? <section class="vcard">
         <div>
           <h2 class="title">Read something aloud</h2>
           <p class="sub">Paste a text and Mini reads it to you. From another app, choose Send to… and pick Read aloud.</p>
@@ -40,7 +73,7 @@ function ReadStart({ reader }: { reader: ReaderState }) {
         <TextArea ariaLabel="Text to read aloud" rows={6} resizable value={reader.draft} onInput={reader.setDraft} placeholder="Paste or type a text" />
         <div class="btns"><Button kind="primary" icon="play" disabled={!reader.draft.trim()} onClick={go}>Read aloud</Button></div>
         {reader.busy && reader.draft.trim() !== "" && <p class="sub">Mini is listening or talking. The text opens now, and you press Play when that is over.</p>}
-      </section>
+      </section>}
       {reader.kept.length > 0 && (
         <>
           <div class="hist-head"><h3 class="cap" id="read-kept">Go on listening</h3></div>
@@ -124,7 +157,7 @@ const HANDS_OFF_MS = 4000;
 
 const inField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || !!t.closest("input, textarea, select, [role=tablist], [role=menu], [role=listbox]"));
 
-function ReaderView({ reader, text, state: s, hasVoice, onVoice }: { reader: ReaderState; text: OpenText; state: ReadingState; hasVoice: boolean; onVoice: () => void }) {
+function ReaderView({ reader, text, state: s, none, onVoice }: { reader: ReaderState; text: OpenText; state: ReadingState; /** Shown in the place of the controls when nothing here can speak. */ none: VNode | null; onVoice: () => void }) {
   const { doc, reading, what } = text;
   const body = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -133,7 +166,15 @@ function ReaderView({ reader, text, state: s, hasVoice, onVoice }: { reader: Rea
   const blocks = useBlocks(doc, marked);
 
   // The one thing to do here is Play. (Where nothing can be read right now, the text itself.)
-  useEffect(() => { (bar.current?.querySelector<HTMLElement>(".rd-play:not(:disabled)") ?? body.current)?.focus({ preventScroll: true }); }, []);
+  // Asked again when it turns out whether anything can speak, unless the person has moved on to something else.
+  const placed = useRef<Element | null>(null);
+  useEffect(() => {
+    const at = document.activeElement;
+    if (placed.current && at !== placed.current && at !== document.body) return;
+    const to = bar.current?.querySelector<HTMLElement>(".rd-play:not(:disabled)") ?? body.current;
+    to?.focus({ preventScroll: true });
+    placed.current = to ?? null;
+  }, [reader.hasVoice]);
 
   // Keep the spoken sentence in view, near the upper third; never while the person is scrolling through the text.
   const hands = useRef(0);
@@ -145,8 +186,8 @@ function ReaderView({ reader, text, state: s, hasVoice, onVoice }: { reader: Rea
     box.scrollTo?.({ top: box.scrollTop + r.top - b.top - b.height * 0.3, behavior: reducedMotion() ? "auto" : "smooth" });
   }, [marked]);
 
-  const live = useRef({ busy: reader.busy });
-  live.current = { busy: reader.busy };
+  const live = useRef({ busy: reader.busy, can: !none });
+  live.current = { busy: reader.busy, can: !none };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || inField(e.target)) return;
@@ -154,7 +195,7 @@ function ReaderView({ reader, text, state: s, hasVoice, onVoice }: { reader: Rea
         // A focused button already takes Space as its own press.
         if (e.target instanceof HTMLElement && e.target.closest("button, a, summary")) return;
         e.preventDefault();
-        if (!e.repeat && (reading.reading || !live.current.busy)) reading.toggle();
+        if (!e.repeat && (reading.reading || (!live.current.busy && live.current.can))) reading.toggle();
       } else if (e.key === "ArrowRight") { e.preventDefault(); reading.forward(); } else if (e.key === "ArrowLeft") { e.preventDefault(); reading.back(); }
     };
     window.addEventListener("keydown", key);
@@ -168,7 +209,9 @@ function ReaderView({ reader, text, state: s, hasVoice, onVoice }: { reader: Rea
     const i = Number(el.getAttribute("data-i"));
     if (!Number.isInteger(i)) return;
     hands.current = 0;
-    if (reader.busy) reading.goTo(i); else reading.playFrom(i);
+    if (reader.busy || none) reading.goTo(i); else reading.playFrom(i);
+    // Space and the arrows go on from the button that says what they do, not from a ring around the whole text.
+    bar.current?.querySelector<HTMLElement>(".rd-play:not(:disabled)")?.focus({ preventScroll: true });
   };
   const { back, from } = what;
   const goBack = back && from ? () => { try { mini.ui.openView({ app: from, view: back.view, params: back.params }); } catch { mini.ui.toastError(`${app} could not be opened from here.`); } } : null;
@@ -181,7 +224,7 @@ function ReaderView({ reader, text, state: s, hasVoice, onVoice }: { reader: Rea
     <div class="vbody reader" data-phase={s.phase}>
       <div class="sr-only" role="status">{readingSaid(s, doc.sentences.length)}</div>
       <div class="rd-head">
-        <div class="rd-from">{!app ? "Pasted text" : goBack ? <LinkButton size="inline" title={`Open it in ${app}`} onClick={goBack}>{origin}</LinkButton> : origin}</div>
+        <div class="rd-from">{!app ? "Your text" : goBack ? <LinkButton size="inline" title={`Open it in ${app}`} onClick={goBack}>{origin}</LinkButton> : origin}</div>
         <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(menu ? null : { x: r.right - 220, y: r.bottom + 4 }); }} />
         <Button size="sm" kind="ghost" onClick={reader.close}>Close</Button>
       </div>
@@ -189,7 +232,7 @@ function ReaderView({ reader, text, state: s, hasVoice, onVoice }: { reader: Rea
         <Popover x={menu.x} y={menu.y} width={220} label="More" onClose={() => setMenu(null)}>
           <MenuItem icon="send" onClick={pick(() => void sendTo(text.name, what.page ? [what.text, what.page.url].filter((x) => x.trim()).join("\n\n") : what.text))}>Send to…</MenuItem>
           {s.at > 0 && s.phase !== "done" && <MenuItem icon="refresh" onClick={pick(() => reading.goTo(0))}>Start from the beginning</MenuItem>}
-          <MenuItem icon="speaker" onClick={pick(onVoice)}>Choose a voice</MenuItem>
+          {!none && <MenuItem icon="speaker" onClick={pick(onVoice)}>Choose a voice</MenuItem>}
         </Popover>
       )}
       {given && <p class="sub rd-given">{given}</p>}
@@ -198,24 +241,24 @@ function ReaderView({ reader, text, state: s, hasVoice, onVoice }: { reader: Rea
       <section ref={body} class="rd-text" tabIndex={0} aria-label="Text" onClick={press} onWheel={() => { hands.current = Date.now(); }} onTouchMove={() => { hands.current = Date.now(); }}>
         {blocks}
       </section>
-      {s.phase === "failed" && (
-        <Banner tone="warn" role="alert" action={hasVoice ? <Button size="sm" onClick={onVoice}>Choose a voice</Button> : <Button size="sm" onClick={openModels}>Open Settings › Models</Button>}>
+      {s.phase === "failed" && !none && (
+        <Banner tone="warn" role="alert" action={<Button size="sm" onClick={onVoice}>Choose a voice</Button>}>
           {s.why === "voice" ? `${reader.sentTo || "The voice"} could not read this${s.detail ? `: ${s.detail.replace(/\.$/, "")}` : ""}. Try again, or choose another voice.`
-            : hasVoice ? "There was no sound. This device may have no voice installed. Try again, or choose another voice." : "This device has no voice to read with. Add one in Settings › Models."}
+            : "There was no sound. This device may have no voice installed. Try again, or choose another voice."}
         </Banner>
       )}
-      <div ref={bar} class="rd-bar">
+      {none ?? <div ref={bar} class="rd-bar">
         <div class="rd-line" aria-hidden="true"><i style={{ transform: `scaleX(${s.phase === "done" ? 1 : s.at / Math.max(1, doc.sentences.length)})` }} /></div>
         <div class="rd-ctl">
           <IconButton icon="left" label="Back a sentence" shortcut="ArrowLeft" disabled={s.at === 0 && s.phase !== "done"} onClick={() => reading.back()} />
-          <Button class="rd-play" kind="primary" icon={on ? "pause" : s.phase === "done" ? "refresh" : "play"} busy={s.phase === "starting"} disabled={reader.busy && !on} onClick={() => reading.toggle()}>{play}</Button>
+          <Button class="rd-play" kind="primary" icon={on ? "pause" : s.phase === "done" ? "refresh" : "play"} busy={s.phase === "starting"} disabled={(reader.busy || reader.hasVoice === null) && !on} onClick={() => reading.toggle()}>{play}</Button>
           <IconButton icon="right" label="Forward a sentence" shortcut="ArrowRight" disabled={s.phase === "done" || s.at >= doc.sentences.length - 1} onClick={() => reading.forward()} />
           <span class="rd-gap" />
           <Select ariaLabel="Speed" width={76} value={String(reader.rate)} options={READ_RATES.map((r) => ({ value: String(r), label: `${r}×` }))} onChange={(x) => reader.setRate(Number(x))} />
         </div>
-        <p class="sub num rd-say">{readingLine(s, doc, reader.rate, reader.busy && !on)}{doc.code && " · Code is shown, not read"}</p>
+        <p class="sub num rd-say">{readingLine(s, doc, reader.rate, reader.busy && !on)}{doc.code && s.phase !== "done" && " · Code is shown, not read"}</p>
         {reader.sentTo && <p class="sub rd-say">Read by {reader.sentTo}. The text is sent there to be spoken.</p>}
-      </div>
+      </div>}
     </div>
   );
 }

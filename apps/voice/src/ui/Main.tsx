@@ -82,7 +82,7 @@ const loadDebrief = () => debriefModPromise ??= Promise.all([
   import("../platform/debrief-host"),
 ]).then(([d, h]) => ({ Debrief: d.Debrief, createDebriefPlatform: h.createDebriefPlatform }));
 
-function LazyDebrief({ onHold }: { onHold: (hold: boolean) => void }) {
+function LazyDebrief({ onHold, back }: { onHold: (hold: boolean) => void; back: string }) {
   const [mod, setMod] = useState<DebriefMod | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -97,7 +97,7 @@ function LazyDebrief({ onHold }: { onHold: (hold: boolean) => void }) {
   if (err) return <div class="vbody"><Banner tone="warn" role="alert">{err}</Banner></div>;
   if (!mod || !platform) return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>Loading debrief…</span></div></div>;
   const DebriefView = mod.Debrief;
-  return <DebriefView platform={platform} onHold={onHold} />;
+  return <DebriefView platform={platform} onHold={onHold} back={back} />;
 }
 
 export function Main({ host, settings }: { host: Host; settings: { current: VoiceSettings } }) {
@@ -110,6 +110,8 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const [back, setBack] = useState<Page>("live");
   /** The debrief page has work in it: it stays (out of sight) while the person is elsewhere here, or a text arriving would throw a draft away. */
   const [holdDebrief, setHoldDebrief] = useState(false);
+  /** The draft that an app it was sent to asked to see again. */
+  const [backTo, setBackTo] = useState("");
   const reader = useReader(v, host, cfg);
   /** The voice message somebody asked to see: the way back from an app one was sent to. */
   const [showMessage, setShowMessage] = useState<{ id: string } | null>(null);
@@ -155,7 +157,14 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     mini.ui.toastError(`${appLabel(typeof i.from === "string" ? i.from : "") || "That app"} sent only an address, so there is nothing to read aloud.`);
   };
   useEffect(() => {
+    /** The way back from an app something was sent to: a voice message, or the debrief being written. */
     const toMessage = (p: unknown) => {
+      const { debrief } = (p ?? {}) as { debrief?: unknown };
+      if (typeof debrief === "string" && debrief) {
+        setSection("debrief");
+        setBackTo(debrief);
+        return;
+      }
       const id = (p as { message?: unknown } | null | undefined)?.message;
       if (typeof id === "string" && id && id.length <= 80) { setSection("live"); setShowMessage({ id }); }
     };
@@ -219,9 +228,9 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
           <IconButton icon="gear" label="Voice settings" onClick={() => openSettings()} />
         </div>
       )}
-      {(section === "debrief" || holdDebrief) && <div class="vkeep" hidden={section !== "debrief"}><LazyDebrief onHold={setHoldDebrief} /></div>}
-      {section === "live" && <Live v={v} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onPage={setSection} />}
-      {section === "read" && <ReadAloud reader={reader} hasVoice={!!host.platform.tts} onVoice={() => openSettings("speaker")} />}
+      {(section === "debrief" || holdDebrief) && <div class="vkeep" hidden={section !== "debrief"}><LazyDebrief onHold={setHoldDebrief} back={backTo} /></div>}
+      {section === "live" && <Live v={v} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onPage={setSection} canRead={reader.hasVoice === true} />}
+      {section === "read" && <ReadAloud reader={reader} host={host} onVoice={() => openSettings("speaker")} onDownload={() => openSettings("packs")} />}
       {section === "settings" && <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onDone={() => { setFocusRow(null); setSection(back); }} />}
     </main>
   );
@@ -236,12 +245,12 @@ export function ModeNav({ section, reading = false, onSection }: { section: Page
 }
 
 /** The two things here that need neither a microphone nor a speech model, for somebody who has not talked to Mini yet. */
-function Starters({ onPage, setup }: { onPage: (p: Page) => void; setup: boolean }) {
+function Starters({ onPage, setup, canRead }: { onPage: (p: Page) => void; setup: boolean; /** There is a voice to read with. */ canRead: boolean }) {
   return (
     <>
       <div class="hist-head"><h3 class="cap">{setup ? "Ready to use now" : "You can also"}</h3></div>
       <div class="starters">
-        <button type="button" class="starter" onClick={() => onPage("read")}><Icon name="speaker" size={16} /><span class="grow"><span class="starter-t">Read something aloud</span><span class="sub">Paste a text, or send one here from another app.</span></span><Icon name="right" size={14} /></button>
+        {canRead && <button type="button" class="starter" onClick={() => onPage("read")}><Icon name="speaker" size={16} /><span class="grow"><span class="starter-t">Read something aloud</span><span class="sub">Paste a text, or send one here from another app.</span></span><Icon name="right" size={14} /></button>}
         <button type="button" class="starter" onClick={() => onPage("debrief")}><Icon name="list" size={16} /><span class="grow"><span class="starter-t">Write a debrief</span><span class="sub">Type what happened and get a summary, open questions and tasks.</span></span><Icon name="right" size={14} /></button>
       </div>
     </>
@@ -374,7 +383,7 @@ export function TargetSelector({ bots, target, onTarget, pictures }: { bots: Bot
   return <Listbox label="Talk to" value={target} options={options} onChange={onTarget} />;
 }
 
-function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMessage, onTarget, onSettings, onPage }: { v: VoiceView; host: Host; showMessage: { id: string } | null; onPage: (p: Page) => void; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; pictures: Record<string, string>; target: string; onTarget: (id: string) => void; onSettings: (row?: SettingsRow) => void }) {
+function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMessage, onTarget, onSettings, onPage, canRead }: { v: VoiceView; host: Host; canRead: boolean; showMessage: { id: string } | null; onPage: (p: Page) => void; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; pictures: Record<string, string>; target: string; onTarget: (id: string) => void; onSettings: (row?: SettingsRow) => void }) {
   const s = v.state;
   const label = shortcutLabel(cfg.shortcut, platform);
   const down = v.status.state === "down";
@@ -496,7 +505,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
       <MessageList show={showMessage} list={messages} call={v.call} busy={!idle && s.phase !== "answering"} saying={s.phase === "answering" && s.speaking ? s.text : ""} />
       <HistoryList s={{ ...s, history: recent }} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} onSend={(row) => void sendRow(row)} wordsOf={wordsOf} fix={agentOk === false ? undefined : { who: who.title, send: (text) => v.call("ask", { text }) as Promise<AskResult | undefined> }}
         onRemove={async ({ id, at }) => did(await v.call("forget", { id, at }))} onPutBack={async () => did(await v.call("putBack"))} />
-      {fresh && <Starters setup={setup} onPage={onPage} />}
+      {fresh && <Starters setup={setup} onPage={onPage} canRead={canRead} />}
     </div>
   );
 }

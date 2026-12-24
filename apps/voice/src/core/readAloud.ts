@@ -287,7 +287,7 @@ export function prevSpoken(list: readonly Sentence[], at: number): number {
 
 /** A name for a text that came without one: its first words. */
 export function nameFor(r: ToRead, doc: Pick<Readable, "sentences">): string {
-  const first = r.title || doc.sentences[0]?.text || r.page?.host || "Pasted text";
+  const first = r.title || doc.sentences[0]?.text || r.page?.host || "Your text";
   return first.length > 80 ? `${first.slice(0, 79).replace(/\s+\S*$/, "")}…` : first;
 }
 

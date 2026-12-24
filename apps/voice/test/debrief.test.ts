@@ -416,8 +416,8 @@ describe("debrief session", () => {
 });
 
 it("names a debrief by the day on the person's own calendar", () => {
-  expect(localDay(new Date(2026, 11, 24, 0, 30).getTime())).toBe("2026-12-24");
-  expect(localDay(new Date(2026, 0, 5, 23, 30).getTime())).toBe("2026-01-05");
+  expect(localDay(new Date(2026, 11, 24, 0, 30).getTime(), "en-GB")).toBe("24 December 2026");
+  expect(localDay(new Date(2026, 0, 5, 23, 30).getTime(), "en-US")).toBe("January 5, 2026");
 });
 
 describe("the debrief as text for another app", () => {

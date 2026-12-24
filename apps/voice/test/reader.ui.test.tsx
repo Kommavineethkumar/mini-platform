@@ -8,6 +8,7 @@ import { emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-sessi
 import { readSettings } from "../src/core/settings";
 import type { Host } from "../src/platform/host";
 import { Main } from "../src/ui/Main";
+import type { SpeechPacks } from "../src/core/installs";
 import { fakeVoice } from "./fakeVoice";
 
 const h = vi.hoisted(() => ({
@@ -34,9 +35,10 @@ let voice = fakeVoice();
 let root: HTMLElement;
 let hasTts = true;
 let speakers: unknown[] = [];
+let packs: SpeechPacks | null = null;
 const host = (): Host => ({
-  platform: { webSpeech: null, tts: hasTts ? voice.tts : null, now: () => Date.now(), after: (ms: number, fn: () => void) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); } } as unknown as Host["platform"],
-  agentInstalled: () => true, refreshAgent: async () => true, speech: async () => ({ listeners: [], speakers: speakers as never }), packs: async () => { throw new Error("no packs"); }, pack: async () => { throw new Error("no packs"); },
+  platform: { webSpeech: null, tts: voice.tts, now: () => Date.now(), after: (ms: number, fn: () => void) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); } } as unknown as Host["platform"],
+  agentInstalled: () => true, refreshAgent: async () => true, speech: async () => ({ listeners: [], speakers: speakers as never }), packs: async () => { if (!packs) throw new Error("no packs"); return structuredClone(packs); }, pack: async () => { throw new Error("no packs"); },
   browserVoice: hasTts, forgetRecent: async () => {}, forgetOne: async () => null, putBackOne: async () => {},
 });
 let current = readSettings({});
@@ -58,7 +60,7 @@ const status = () => root.querySelector('.reader [role="status"]')?.textContent;
 const readingCalls = () => h.calls.filter(([n]) => n === "reading").map(([, a]) => a as { id: string; on: boolean; at?: number });
 
 beforeEach(() => {
-  voice = fakeVoice(); hasTts = true; speakers = []; h.calls = []; h.answer = undefined; h.kv.clear(); h.on.clear(); h.opened = []; h.errors = []; h.sent = []; h.params = {}; h.pane = "p1";
+  voice = fakeVoice(); hasTts = true; speakers = []; packs = null; h.calls = []; h.answer = undefined; h.kv.clear(); h.on.clear(); h.opened = []; h.errors = []; h.sent = []; h.params = {}; h.pane = "p1";
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); });
@@ -198,10 +200,33 @@ describe("a talk with Mini", () => {
 describe("when there is no sound", () => {
   it("says there is no voice, and where to get one", async () => {
     hasTts = false;
-    await mount(); await arrive(NOTE); await click("Play");
-    expect(root.querySelector('.reader [aria-live="assertive"], .reader [role="alert"]')?.textContent).toContain("This device has no voice to read with.");
+    await mount(); await arrive(NOTE);
+    // The text is there to read, and what stands in the place of Play is the way to a voice.
+    expect(root.querySelector(".rd-text")?.textContent).toContain("We ship Friday.");
+    expect(button("Play")).toBeUndefined();
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Settings › Models"]);
+    await key(" ");
+    expect(voice.said).toEqual([]);
     await click("Open Settings › Models");
     expect(h.opened).toEqual([{ app: "core", view: "settings", params: { section: "models" } }]);
+    // One was added there: Play is back as soon as the person is.
+    speakers = [{ id: "openai", kind: "openai", name: "OpenAI", model: "tts" }];
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); await flush();
+    await click("Play");
+    expect(voice.now).toBe("Launch plan");
+  });
+  it("offers a voice that can be downloaded first, and only a voice", async () => {
+    hasTts = false; packs = { supported: true, items: [{ id: "w", role: "transcribe", name: "Listen", detail: "", bytes: 1, licence: "", state: "available" }] };
+    await mount(); await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[1]).click(); }); await flush();
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(button("Open Settings › Models")).toBeTruthy();
+    packs.items.push({ id: "k", role: "speak", name: "Speak", detail: "", bytes: 1, licence: "", state: "available" });
+    await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[0]).click(); }); await flush();
+    // Reading is not among the things that are ready here.
+    expect([...root.querySelectorAll(".starter-t")].map((x) => x.textContent)).toEqual(["Write a debrief"]);
+    await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[1]).click(); }); await flush();
+    await click("Download a voice");
+    expect(root.querySelector('[data-voice-row="packs"]')).toBeTruthy();
   });
   it("says that the voice did not work, keeps Play, and opens the setting for it", async () => {
     await mount(); await arrive(NOTE); await click("Play");
@@ -233,7 +258,7 @@ describe("the start screen", () => {
     await act(async () => { box.value = "Milk and eggs. Then home."; box.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { must(root.querySelector<HTMLButtonElement>("button.primary")).click(); }); await flush();
     expect(voice.now).toBe("Milk and eggs.");
-    expect(root.querySelector(".rd-from")?.textContent).toBe("Pasted text");
+    expect(root.querySelector(".rd-from")?.textContent).toBe("Your text");
   });
 
   it("lists what was left unfinished, goes on from there, and forgets it at the end", async () => {
@@ -323,6 +348,15 @@ describe("a debrief that is being written", () => {
     expect(button("Play")).toBeTruthy();
     await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[2]).click(); }); await flush();
     expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Debrief text"]')?.value).toBe("We finished the export.");
+  });
+});
+
+describe("the way back to a debrief", () => {
+  it("opens Debrief, and says so when the draft is gone", async () => {
+    h.params = { debrief: "d1" };
+    await mount();
+    expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Debrief");
+    await vi.waitFor(async () => { await flush(); expect(root.textContent).toContain("That draft is no longer here."); }, 20_000);
   });
 });
 

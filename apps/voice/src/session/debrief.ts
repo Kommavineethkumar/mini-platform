@@ -72,11 +72,8 @@ export function explainPublish(e: unknown): DebriefError {
 
 const initial = (canTranscribeHere: boolean, taken: MicTaken | null = null): DebriefState => ({ phase: "idle", error: null, recordingSince: null, draft: null, projectPending: false, preview: null, sent: 0, published: null, canTranscribeHere, taken });
 
-/** The day on the person's own calendar ("2026-12-24"): the UTC one is still yesterday for hours after midnight in India. */
-export function localDay(at: number): string {
-  const d = new Date(at), two = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-}
+/** The day on the person's own calendar, as they write it ("24 December 2026"): the UTC one is still yesterday for hours after midnight in India. */
+export const localDay = (at: number, locale?: string): string => new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });
 
 export class DebriefSession {
   private s: DebriefState;

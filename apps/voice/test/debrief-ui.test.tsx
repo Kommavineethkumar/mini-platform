@@ -175,13 +175,16 @@ describe("debrief draft, calm by default", () => {
     expect(send).toHaveBeenCalledTimes(1);
     const sent = must(send.mock.calls[0])[0] as { intent: string; choose: boolean; data: { title: string; text: string } };
     expect(sent).toMatchObject({ intent: "share.text", choose: true });
-    expect(Object.keys(sent.data).sort()).toEqual(["text", "title"]);
+    expect(Object.keys(sent.data).sort()).toEqual(["back", "text", "title"]);
+    expect((sent.data as unknown as { back: unknown }).back).toEqual({ view: "main", params: { debrief: expect.any(String) } });
     expect(sent.data.title).toMatch(/^Debrief /);
     expect(sent.data.text).toContain("## Open questions\n\n- Who owns the on-call rota?");
     expect(sent.data.text).toContain("## Tasks\n\n- [ ] Priya will write the runbook");
     expect(sent.data.text).not.toMatch(/hunter2|4111/);
     expect(root.textContent).toContain("Sent. The draft stays here until you discard it.");
-    expect(button(root, "Discard draft")).toBeTruthy();
+    await act(() => must(button(root, "Discard draft")).click()); await flush();
+    expect(root.textContent).toContain("Draft discarded here. What you sent is in the app you sent it to.");
+    expect(root.textContent).not.toContain("Nothing was kept or shared");
     send.mockRestore();
     root.remove();
   });

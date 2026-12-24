@@ -3,11 +3,12 @@
 // the exact setting they need (inside "More voice options" when that is where it lives).
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
 import { stillHeard } from "../src/core/errors";
 import { readSettings } from "../src/core/settings";
 import type { Host } from "../src/platform/host";
+import { fakeVoice } from "./fakeVoice";
 import { Main, meterScale } from "../src/ui/Main";
 
 const voice = vi.hoisted(() => ({ state: null as unknown as VoiceSessionState, call: (async () => undefined) as (...a: unknown[]) => Promise<unknown>, kv: new Map<string, unknown>() }));
@@ -223,6 +224,7 @@ describe("no speech model yet", () => {
 });
 
 describe("a first look", () => {
+  beforeEach(() => { extra.host = { browserVoice: true, platform: { webSpeech: null, tts: fakeVoice().tts } as unknown as Host["platform"] }; });
   it("without a speech model says what Voice is for, with one thing to do and two that work already", async () => {
     const el = await mount({ engineLabel: "No voice model" }, {}, false);
     expect(el.textContent).toContain("Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model");
