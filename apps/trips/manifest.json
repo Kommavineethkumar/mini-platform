@@ -1619,6 +1619,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "trip": {
             "type": "object",
             "properties": {
@@ -1755,7 +1756,7 @@
             }
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -2443,6 +2444,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "item": {
             "type": "object",
             "properties": {
@@ -2472,7 +2474,7 @@
             "description": "Where it went, like “Fri 14 May” or “Ideas”"
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -2704,6 +2706,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "booking": {
             "type": "object",
             "properties": {
@@ -2803,7 +2806,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -3110,6 +3113,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "item": {
             "type": "object",
             "properties": {
@@ -3163,7 +3167,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {

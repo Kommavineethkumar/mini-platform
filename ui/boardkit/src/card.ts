@@ -66,7 +66,7 @@ export function cardWords(card: CardFace): string {
 }
 
 /** One line that must fit in `w`: in smaller letters when it is too wide, and cut when it would have to be smaller than `least`. */
-function fit(t: string, size: number, least: number, w: number, measure: (t: string, size: number) => number): [text: string, size: number] {
+function fitLine(t: string, size: number, least: number, w: number, measure: (t: string, size: number) => number): [text: string, size: number] {
   const wide = measure(t, size);
   if (wide <= w) return [t, size];
   const px = Math.max(least, Math.floor((size * w * 10) / wide) / 10);
@@ -219,7 +219,7 @@ export function cardSvg(card: CardFace, size: Size, measure: Measure, look: Look
   const words = new Words(14, 6 + FACE_H + 9, w - 28, measure, look.font);
   body(card, words, theme, look, 20);
   const need = Math.ceil(words.y + 4), h = Math.max(size.h ?? 0, need), inner = w - 12, z = Math.min(1, inner / 180);
-  const [tag, px] = fit(card.tag || kind.tag, 13.5, 10, inner - 28, (t, size) => measure(t, size, 600)), tw = Math.min(inner - 12, measure(tag, px, 600) + 16);
+  const [tag, px] = fitLine(card.tag || kind.tag, 13.5, 10, inner - 28, (t, size) => measure(t, size, 600)), tw = Math.min(inner - 12, measure(tag, px, 600) + 16);
   const label = tag ? `${rect(12, 12, Number(tw.toFixed(1)), 20, 6, C.white, ' fill-opacity=".94"')}<text x="20" y="27" font-family="${esc(look.font)}" font-size="${px}" font-weight="600" fill="${C.ink}">${esc(tag)}</text>` : "";
   const back = card.kind === "out" ? `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="17" fill="none" stroke="${theme.dash}" stroke-width="2" stroke-dasharray="7 6"/>`
     : card.kind === "suggestion" ? plate(h, ` stroke="${C.grape}" stroke-width="3"`, C.grape) : plate(h);

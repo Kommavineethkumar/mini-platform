@@ -407,6 +407,71 @@ describe("going on with a teammate's chat", () => {
     expect(amy.c.state.conv?.items).toHaveLength(4);
   });
 
+  describe("with a plan and no checklist", () => {
+    const TIDY = { id: "pl1", title: "Tidy the notes", summary: "", status: "draft", createdAt: AT, steps: [{ id: "a", text: "Read every note", status: "pending", files: ["secret/list.md"] }, { id: "b", text: "Delete the empty ones", status: "pending" }] };
+    const amyPlans = (o = {}) => { const plan = { ...TIDY, ...o }; return agent(team.person("usr_amy", "Amy"), chatOf([...PLAN.items, said("u9", "Plan it"), answered("i9", "r9")], { activePlan: plan, lastRunId: "r9" } as never), [...RUNS, run("r9", "Here is the plan.", { plan } as never)]); };
+    const planCard = () => document.querySelector<HTMLElement>(".plan-card");
+    const opensAll = async () => { await pickMore("Shared chats"); await until(() => names().length === 1); await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); }); await until(() => pane()?.querySelectorAll(".tc-turn").length); };
+    const benTakes = async () => {
+      const ben = await agent(team.person("usr_ben", "Ben"));
+      await opensAll();
+      await until(() => button("I'll do this: Read every note", pane())?.disabled === false);
+      expect(button("Start", pane())).toBeUndefined();
+      await press("I'll do this: Read every note", pane());
+      await until(() => team.held(PARTS_ROOM).length === 1);
+      await ben.hide();
+    };
+
+    it("sends its steps when Amy leaves them ticked, and shows her on the plan who took one, without starting it", async () => {
+      const amy = await amyPlans();
+      await pickMore("Share with Design…");
+      await until(() => dialog()?.querySelector(".tc-stands"));
+      expect(dialog()?.querySelector("[aria-label='Where it stands']")?.textContent).toMatch(/The plan in this chat.*Read every note.*Delete the empty ones/);
+      await press("Share chat", dialog());
+      await until(() => !dialog());
+      expect(JSON.stringify(team.everything())).not.toContain("secret");
+      await amy.hide();
+      await benTakes();
+      await amy.show();
+      await until(() => planCard()?.querySelector(".todo-help")?.textContent?.includes("Ben is on this"));
+      expect(planCard()?.querySelectorAll(".todo-help")).toHaveLength(1);
+      expect(planCard()?.textContent).toContain("Nothing changes until you start it. Start does every step, also what Ben took on.");
+      const send = vi.spyOn(amy.c, "send");
+      await press("Tell my agent that Ben is on this: Read every note", planCard());
+      await until(() => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Ben is doing “Read every note”. Take that step out of the plan and show me the plan again. Don't start it yet.");
+      expect(send).not.toHaveBeenCalled();
+      expect(amy.c.state.conv?.activePlan?.status).toBe("draft");
+    });
+
+    it("keeps the steps back when Amy unticks them", async () => {
+      await amyPlans();
+      await pickMore("Share with Design…");
+      await until(() => dialog()?.querySelector(".tc-stands"));
+      await act(async () => { dialog()?.querySelector<HTMLInputElement>("[aria-label='Where it stands'] input")?.click(); });
+      await press("Share chat", dialog());
+      await until(() => !dialog());
+      await opensAll();
+      expect(pane()?.querySelector(".tc-stood")).toBeNull();
+    });
+
+    it("goes along with the answer that shows the plan, and with no other answer", async () => {
+      await amyPlans();
+      const more = async (n: number) => {
+        const all = [...document.querySelectorAll<HTMLElement>(".ag-msg-more button")].filter((b) => b.getAttribute("aria-label") === "More actions for this answer");
+        expect(all).toHaveLength(3);
+        await act(async () => { all[n]?.click(); });
+        await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.includes("Share with Design"))?.click(); });
+        await until(() => button("Share answer", dialog())?.disabled === false);
+      };
+      await more(0);
+      expect(dialog()?.textContent).toContain("4 other messages and the plan stay with you.");
+      await act(async () => { dialog()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await until(() => !dialog());
+      await more(2);
+      expect(dialog()?.querySelector("[aria-label='Where it stands']")?.textContent).toContain("Read every note");
+    });
+  });
+
   /** Ben goes on with Amy's chat, writes in it and shares it back. */
   const benCarriesOn = async (link = true) => {
     const ben = await agent(team.person("usr_ben", "Ben"));

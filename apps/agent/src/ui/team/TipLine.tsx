@@ -13,16 +13,16 @@ import type { Controller } from "../controller";
 import { useTeamChats } from "./useTeamChats";
 import "./team.css";
 
-interface TipLineProps { c: Controller; scope: CollabScope; chatId: string; shares: readonly string[]; todo: readonly { text: string; status: string }[]; onHelp: (help: ChecklistHelp | undefined) => void; onSee: (share: string) => void }
+interface TipLineProps { c: Controller; scope: CollabScope; chatId: string; shares: readonly string[]; todo: readonly { text: string; status: string }[]; /** Where those lines are. */ where: "list" | "plan" | "draft"; onHelp: (help: ChecklistHelp | undefined) => void; onSee: (share: string) => void }
 
-export function TipLine({ c, scope, chatId, shares, todo, onHelp, onSee }: TipLineProps) {
+export function TipLine({ c, scope, chatId, shares, todo, where, onHelp, onSee }: TipLineProps) {
   const host = useTeamChats(c, scope, false, true, false, todo.length > 0);
   const [busy, setBusy] = useState(false);
   const mine = host ? host.rows.filter((r) => shares.includes(r.id) && r.by.id === host.me?.id) : [];
   const help = host ? helpersOf(todo, mine.map((r) => r.id), (id, text) => { const chat = mine.find((r) => r.id === id); return chat && host.part(chat, text); }) : new Map<string, Helper>();
-  const tell = useRef(onHelp), said = JSON.stringify([...help]);
+  const tell = useRef(onHelp), said = JSON.stringify([where, ...help]);
   tell.current = onHelp;
-  useEffect(() => { tell.current(help.size ? { on: help, tell: (text, name) => void c.useSuggestion(chatId, leaveIt(text, name)) } : undefined); }, [said]);
+  useEffect(() => { tell.current(help.size ? { on: help, tell: (text, name) => void c.useSuggestion(chatId, leaveIt(text, name, where)) } : undefined); }, [said]);
   useEffect(() => () => tell.current(undefined), []);
   if (!host) return null;
   const waiting = mine.flatMap((r) => host.tips(r).waiting), tip = waiting[0];

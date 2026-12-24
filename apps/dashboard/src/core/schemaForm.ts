@@ -14,7 +14,7 @@ const humanize = (k: string) => { const s = k.replace(/([a-z0-9])([A-Z])/g, "$1 
 const types = (s: JsonSchema): string[] => (Array.isArray(s.type) ? s.type : s.type ? [s.type] : []).filter((t) => t !== "null");
 const constOptions = (s: JsonSchema): string[] | undefined => {
   const alts = s.oneOf ?? s.anyOf;
-  if (alts && alts.length && alts.every((a) => a.const !== undefined)) return alts.map((a) => String(a.const));
+  if (alts?.length && alts.every((a) => a.const !== undefined)) return alts.map((a) => String(a.const));
   return undefined;
 };
 

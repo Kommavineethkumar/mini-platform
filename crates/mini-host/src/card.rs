@@ -1622,7 +1622,7 @@ mod tests {
         InstalledApp {
             id: format!("dev.test.{}", name.to_lowercase()),
             version: "1.0.0".into(),
-            manifest,
+            manifest: manifest.into(),
             scope: Scope { kind: ScopeKind::User, id: None },
             enabled: true,
             required: false,

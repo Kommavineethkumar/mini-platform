@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cleanPrefs, cleanRotation, DEFAULT_PREFS, effectiveMode, effectiveView, nextLineHeight, NARROW_PX } from "../src/core";
-import { basename, isBlockedPath, normalizePath, requirePdfPath } from "../src/policy";
+import { basename, isBlockedPath, normalizePath, requirePdfPath, WORKSPACE } from "../src/policy";
 
 describe("preferences", () => {
   it("drops unknown keys and fixes wrong types", () => {
@@ -66,7 +66,7 @@ import { openTarget } from "../src/policy";
 describe("openTarget (view params, open.file, open.pdf)", () => {
   it("reads the path and page from every shape that reaches the view", () => {
     expect(openTarget({ path: "a.pdf", page: 4 })).toEqual({ path: "a.pdf", page: 4 });
-    expect(openTarget({ intent: "open.file", data: { path: "${workspace}/a.pdf", mime: "application/pdf" } })).toEqual({ path: "${workspace}/a.pdf" });
+    expect(openTarget({ intent: "open.file", data: { path: `${WORKSPACE}/a.pdf`, mime: "application/pdf" } })).toEqual({ path: `${WORKSPACE}/a.pdf` });
     expect(openTarget({ intent: "open.pdf", data: { path: "b.pdf", page: 2 } })).toEqual({ path: "b.pdf", page: 2 });
     expect(openTarget(null)).toEqual({ path: "" });
     expect(openTarget({ data: { path: 5 } })).toEqual({ path: "" });
