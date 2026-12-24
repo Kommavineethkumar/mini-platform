@@ -1,6 +1,6 @@
 import { Button, Empty, ErrorNote, IconButton, Kbd, Skeleton, useDelayed, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Library, Tell } from "./App";
 import { call, openSource, words } from "./api";
 import { AskCheck, CheckLine, sharedCard } from "./CheckView";
@@ -69,6 +69,8 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
   // was. Nothing holds back the next press.
   const stage = useRef<HTMLElement>(null), finish = useRef<HTMLDivElement>(null);
   const onStage = item ? `${item.deck}/${item.card.id}/${steps}` : "";
+  // Its answer said "in 10 min", and here it is again: without a word that reads as a press that did not count.
+  const early = useMemo(() => !all && steps > 0 && item?.card.plan.k === "learn" && item.card.plan.due > Date.now(), [onStage]);
   useListMotion(stage, shown ? ["answer"] : [], { ready: !!item, still: useChanged(onStage) });
   useSettled(stage, onStage, NEXT_CARD);
   useSettled(finish, done);
@@ -203,6 +205,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: a press on the card is a larger target for Show answer below it, which has the keys */}
       <section ref={stage} class="stage" onClick={shown ? undefined : () => setShown(true)} aria-label="Card" key={onStage}>
         {!deck && <p class="muted from"><Words>{item.deckName}</Words></p>}
+        {early && <p class="muted from">Back early, because nothing else is left.</p>}
         <div class="side" id="card-front" data-size={sizeOf(card.front)} data-many={manyLines(card.front)}><span class="sr-only">Front: </span><Words lines>{card.front}</Words></div>
         {/* biome-ignore lint/a11y/useSemanticElements: one text that is read as it takes the focus, not a set of fields */}
         {shown && <div class="side answer" role="group" aria-label={`Back: ${card.back}`} data-flip-key="answer" data-size={sizeOf(card.back)} data-many={manyLines(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
@@ -232,7 +235,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
             ))}
           </fieldset>
         ) : (
-          <div class="reveal" ref={reveal}><Button kind="primary" size="lg" describedBy="card-at card-front" onClick={() => setShown(true)}>Show answer</Button></div>
+          <div class="reveal" ref={reveal}><Button kind="primary" size="lg" label="Show answer" describedBy="card-at card-front" shortcut="Space" onClick={() => setShown(true)}>Show answer <Kbd silent>Space</Kbd></Button></div>
         )}
       </footer>
       {leaving && there && ways && <LeaveWay card={there} front={card.front} ways={ways} onClose={() => setLeaving(false)} onLeft={() => setLeaving(false)} />}

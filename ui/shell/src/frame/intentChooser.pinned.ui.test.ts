@@ -44,6 +44,21 @@ it("opens the named view at once, whatever else takes the text and whatever was 
   expect(r).toMatchObject({ ok: true, handler: sheet.id });
 });
 
+it("a pressed button that names its app goes to that app, not to a choice of all", async () => {
+  installed = [agent, sheet];
+  const send = (pressed: boolean, to: string) => sendIntent("dev.mini.reader", "share.text", { text: "A passage" }, false, undefined, undefined, undefined, undefined, false, pressed, undefined, undefined, to);
+  expect(await send(true, "dev.mini.notes")).toMatchObject({ ok: true, handler: sheet.id });
+  expect(delivered).toEqual([sheet.id]);
+  // With no press, or when that app is not here, the person chooses as usual.
+  for (const [pressed, to] of [[false, "dev.mini.notes"], [true, "com.example.gone"]] as const) {
+    const r = send(pressed, to);
+    await vi.waitFor(() => expect(intentAsk.value).not.toBeNull());
+    act(() => { intentAsk.value?.done(null); intentAsk.value = null; });
+    expect(await r).toMatchObject({ ok: false });
+  }
+  expect(delivered).toEqual([sheet.id]);
+});
+
 it("a named action still asks the first time", async () => {
   installed = [silent];
   const r = sendIntent("dev.mini.browser", "create.note", { text: "x" }, false, silent.id);

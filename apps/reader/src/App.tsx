@@ -2325,7 +2325,7 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
           {onSample && !recent.length && !recentLoading && !onRetryRecent && <Button kind="ghost" icon="book" onClick={onSample}>Try the sample document</Button>}</>} />}
       {webCard}
       {notice && <div class="err-line"><p role="alert">{notice}</p>{onRetryReview && <Button size="sm" onClick={onRetryReview}>Retry opening review</Button>}</div>}
-      {find && <FindAll find={find} />}
+      {find && <FindAll find={find} onPick={onPick} />}
       {!finding && coming}
       {!finding && reviews}
       {!finding && (recentLoading || onRetryRecent) && <section aria-label="Continue reading">
