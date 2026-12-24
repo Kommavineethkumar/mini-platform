@@ -18,7 +18,8 @@ const SCRIPT = `
 const deals = mini.table("deals"), list = document.getElementById("list");
 window.people = () => mini.people();
 window.first = () => deals.all()[0].id;
-window.drop = () => deals.remove(deals.all()[0].id);
+window.drop = () => { window.gone = deals.remove(deals.all()[0].id); };
+window.undo = () => deals.restore(window.gone);
 const draw = () => { list.textContent = deals.all().map((d) => d.name + ":" + d.stage).join(","); };
 deals.onChange(draw); draw();
 document.getElementById("add").addEventListener("click", () => { deals.add({ name: document.getElementById("name").value }); });
@@ -129,6 +130,29 @@ describe("two people and one app", () => {
     // For Sam it is Kim who brought it back; nothing is said of it at Kim's.
     await says(sam, "1 new change");
     expect(kim.bar()).not.toContain("new change");
+  }, 15_000);
+
+  it("the Undo of a removal leaves the record as a teammate has it who put it back first and went on with it", async () => {
+    const o = office(draft()), sam = o.person("Sam"), did = sam.win as unknown as { drop(): void; undo(): void };
+    await says(sam, "Only you can see these records");
+    sam.add("Acme"); await see(sam.list, "Acme:New");
+    sam.press("Share"); await says(sam, "Share this app's records");
+    sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records");
+    await see(kim.list, "Acme:New");
+    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.keys()])).toContain('/visit"'), { timeout: 6000 });
+    // Nobody else had it back: Undo is Sam's.
+    did.drop(); await see(kim.list, "");
+    did.undo(); await see(kim.list, "Acme:New");
+    did.drop(); await see(kim.list, "");
+    await says(kim, "1 new change");
+    kim.press("1 new change"); await says(kim, "Sam removed Acme");
+    kim.press("Put it back"); await see(sam.list, "Acme:New");
+    kim.el("#win").click(); await see(sam.list, "Acme:Won");
+    did.undo();
+    await new Promise((r) => setTimeout(r, 300));
+    expect([sam.list(), kim.list()]).toEqual(["Acme:Won", "Acme:Won"]);
   }, 15_000);
 
   it("says that a teammate works on the same records with a newer version of the app, and who is still on an older one", async () => {
