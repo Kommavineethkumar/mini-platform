@@ -334,7 +334,7 @@ function EditAsk({ ask, at, count, error, due, onEdit, onMove, onDrop }: {
   if (at === 0) return <Field label="Question 1" value={ask.label} hint="A short answer that everybody gives. It becomes the task’s title." error={error} onInput={(v) => onEdit({ label: v.slice(0, LABEL_MAX) })} />;
   const row: ComponentChildren = <>
     <Select ariaLabel={`Kind of answer for question ${n}`} value={ask.kind} options={ASK_KINDS.filter((k) => k.value !== "due" || !due || ask.kind === "due")} onChange={(v: AskKind) => onEdit({ kind: v })} />
-    {ask.kind !== "yes" && <Checkbox size="sm" checked={ask.need} label="Needs an answer" onChange={(need) => onEdit({ need })} />}
+    {ask.kind !== "yes" && <Checkbox size="sm" checked={ask.need} label={<>Needs an answer<span class="sr-only">, question {n}</span></>} onChange={(need) => onEdit({ need })} />}
     <span class="grow" />
     <IconButton icon="up" size={14} label={`Move question ${n} up`} disabled={at === 1} onClick={() => onMove(-1)} />
     <IconButton icon="down" size={14} label={`Move question ${n} down`} disabled={at === count - 1} onClick={() => onMove(1)} />
@@ -344,6 +344,6 @@ function EditAsk({ ask, at, count, error, due, onEdit, onMove, onDrop }: {
     <Field label={`Question ${n}`} value={ask.label} placeholder={choices ? "How soon is it needed?" : ask.kind === "due" ? "When do you need it?" : "What is it for?"} error={error && (label || !choices) ? error : undefined} onInput={(v) => onEdit({ label: v.slice(0, LABEL_MAX) })} />
     <div class="rf-ask-row">{row}</div>
     {choices && <TextArea label="Choices, one on each line" value={ask.choices} rows={3} maxLength={MAX_CHOICES * (CHOICE_MAX + 1)} hint={`Up to ${MAX_CHOICES}.`} error={error && !label ? error : undefined} onInput={(v) => onEdit({ choices: v })} />}
-    {choices && <Checkbox size="sm" checked={ask.tag} label="Show the answer on the card, as a label" onChange={(tag) => onEdit({ tag })} />}
+    {choices && <Checkbox size="sm" checked={ask.tag} label={<>Show the answer on the card, as a label<span class="sr-only">, question {n}</span></>} onChange={(tag) => onEdit({ tag })} />}
   </>;
 }

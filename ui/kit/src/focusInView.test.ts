@@ -33,6 +33,11 @@ describe("a control the keyboard came to", () => {
     boxes.row = [0, 480, 300, 40]; bringIntoView($("row"));
     expect(moved).toEqual([{ top: -24, behavior: "instant" }, { top: 24, behavior: "instant" }]);
   });
+  it("brings along the name that stands right above a field", () => {
+    $("list").innerHTML = '<label id="name" for="field">Name</label><input id="field">';
+    boxes.name = [0, 85, 300, 20]; boxes.field = [0, 110, 300, 40]; bringIntoView($("field"));
+    expect(moved).toEqual(by(-19));
+  });
   it("comes out from behind a bar over the list", () => {
     boxes.row = [0, 445, 300, 30]; hit = "undo"; bringIntoView($("row"));
     expect(moved).toEqual(by(39));

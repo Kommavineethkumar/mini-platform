@@ -43,6 +43,13 @@ function over(el: Element, scroller: Element, x: number, y: number): DOMRect | n
 const shift = (from: number, to: number, start: number, end: number): number =>
   to - from + 2 * RING > end - start ? 0 : to + RING > end ? to + RING - end : from - RING < start ? from - RING - start : 0;
 
+/** Where `el` stands, with the name right above a field: a field alone at the top of the list does not say what it asks. */
+function standing(el: Element): { top: number; bottom: number; left: number; width: number; height: number } {
+  const { top, bottom, left, width, height } = el.getBoundingClientRect();
+  const name = (el as HTMLInputElement).labels?.[0]?.getBoundingClientRect();
+  return { top: name && name.height > 0 && name.bottom <= top + 1 && top - name.bottom < 24 ? name.top : top, bottom, left, width, height };
+}
+
 /** Scrolls what holds `el` just far enough that all of it can be seen. */
 export function bringIntoView(el: Element): void {
   const across = scrollerOf(el, false);
@@ -52,7 +59,7 @@ export function bringIntoView(el: Element): void {
     if (Math.abs(by) >= 1) across.scrollBy({ left: by, behavior: "instant" });
   }
   const scroller = scrollerOf(el, true), win = el.ownerDocument.defaultView;
-  const r = el.getBoundingClientRect();
+  const r = standing(el);
   if (!scroller || !win || !r.height) return;
   const box = scroller.getBoundingClientRect(), s = win.getComputedStyle(scroller);
   let top = Math.max(box.top + scroller.clientTop, 0) + px(s.scrollPaddingTop);
