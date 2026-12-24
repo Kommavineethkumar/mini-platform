@@ -975,6 +975,8 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-compare-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 /* A real heading, drawn as the bold line of text it always was. */
 .ag-compare-head h2 { margin: 0; font: inherit; font-weight: bolder; }
+.ag-compare > p { margin: 0; }
+.ag-compare > .btn { align-self: flex-start; }
 .ag-compare-split, .ag-compare-note { margin: 0; font-size: var(--fs-sm); }
 .ag-compare-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-2); align-items: start; }
 .ag-cmp-col { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
@@ -985,6 +987,16 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-cmp-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ag-cmp-item .who { display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-semibold); }
 .ag-cmp-said { padding: var(--sp-1) var(--sp-15); border-radius: var(--c-card-r, var(--r-md)); background: var(--fill2); }
+
+/* Views that are paragraphs, fields and buttons in order (an assigned plan, a task proposal, a teammate's handoff): one even
+   gap between them, no browser margins, and a button as wide as its words. */
+.ag-doc :is(h2, h3, p, ul) { margin: 0; }
+.ag-doc :is(h2, h3) { font-size: var(--fs-body); line-height: 1.3; }
+.ag-doc ul { padding-inline-start: var(--sp-4); }
+.ag-doc li + li { margin-top: var(--sp-1); }
+.ag-doc .btn { align-self: flex-start; }
+/* Only the wrappers with no layout of their own: a row of buttons keeps its row. */
+.ag-doc :is(div, section, fieldset):not([class], [style*="flex"]):has(> p, > .btn) { display: flex; flex-direction: column; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- inspector drawer */
 .ag-inspector { display: flex; flex-direction: column; flex: none; width: 320px; min-height: 0; background: var(--side); border-left: 1px solid var(--hair); }

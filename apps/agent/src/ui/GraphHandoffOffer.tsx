@@ -131,7 +131,7 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
   const ready = (candidate: Draft) => members === currentMembers.current && !!members?.some(m => m.userId === candidate.to) &&
     candidate.text.task.trim().length > 0 && candidate.text.task.trim().length <= 200 && !!candidate.text.question.trim();
   return (
-    <section ref={section} tabIndex={-1} aria-label="Teammate handoff offer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+    <section ref={section} tabIndex={-1} class="ag-doc" aria-label="Teammate handoff offer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       {offering?.state === "prepared" ? (
         <>
           <p role="status">This offer was prepared locally. It hasn’t been sent.</p>

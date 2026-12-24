@@ -329,7 +329,7 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
     } finally { busy.current = false; if (live()) setChecking(undefined); }
   }
 
-  return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
+  return <div class="ag-main ag-doc" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Agent send checks">
       <p>Check sends from this workspace and project without generating or sending another plan.</p>
       {(listState === "loading" || listState === "retrying") && <p role="status">Looking for saved checks…</p>}
@@ -754,10 +754,10 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
       {revisionEditor}
     </fieldset>}
   </>;
-  if (!state.card && pending?.reviewSend) return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
+  if (!state.card && pending?.reviewSend) return <div class="ag-main ag-doc" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Plan review receipt">{hold && <p role="status">{hold}</p>}{receiptAction}{sentStatus}</Section>
   </div>;
-  if (!state.card && pending?.planSave) return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
+  if (!state.card && pending?.planSave) return <div class="ag-main ag-doc" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Recover saved private plan">
       <p>Read-only. Mini could not verify the current assignment. Reopen the card from Team Board to draft or share a plan.</p>
       {hold && <p role="alert">{hold}</p>}
@@ -767,8 +767,8 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
   </div>;
   if (state.error) return <Empty icon="agent" title="Assignment unavailable" sub={state.error}
     action={state.retryAssignment ? <Button onClick={state.retryAssignment}>Retry assignment check</Button> : undefined} />;
-  if (!state.card) return <div role="status"><Spinner size={16} /> Checking the reviewed assignment…</div>;
-  return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)", gap: "var(--sp-3)" }}>
+  if (!state.card) return <div role="status" style={{ padding: "var(--sp-4)" }}><Spinner size={16} /> Checking the reviewed assignment…</div>;
+  return <div class="ag-main ag-doc" style={{ overflow: "auto", padding: "var(--sp-4)", gap: "var(--sp-3)" }}>
     <Section title="Plan an assigned task">
       <h2>{state.card.title}</h2>
       {state.card.notes && <p style={{ whiteSpace: "pre-wrap" }}>{state.card.notes}</p>}
