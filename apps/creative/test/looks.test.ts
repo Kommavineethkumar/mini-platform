@@ -10,6 +10,7 @@ const look = (on: string | null, at: number, o: Partial<Look> = {}): Entry<Item>
   const to = o.to ?? BEN;
   return { id: lookId(on, to.id), value: { t: "look", ...(on ? { card: on } : {}), to, by: ASHA, at, ...o } };
 };
+const must = <T,>(x: T | undefined): T => { if (x === undefined) throw new Error("Missing"); return x; };
 const list = (entries: Entry<Item>[], me: string, looked: number | null) => waitingIn({ entries, kind: "brainstorm", me, looked, now: 1000 });
 
 describe("what a session's room takes", () => {
@@ -39,9 +40,9 @@ describe("the order and the lines", () => {
     const l = looksOf(all, BEN.id);
     expect(l.mine.map((m) => m.value.card)).toEqual(["a", "b", undefined]);
     const [a, b, whole] = l.mine;
-    expect(nextLook(l, a!)).toBe(b);
-    expect(nextLook(l, whole!)).toBe(a);
-    expect(nextLook(looksOf([card("a"), look("a", 20)], BEN.id), a!)).toBeNull();
+    expect(nextLook(l, must(a))).toBe(b);
+    expect(nextLook(l, must(whole))).toBe(a);
+    expect(nextLook(looksOf([card("a"), look("a", 20)], BEN.id), must(a))).toBeNull();
   });
   it("keeps the same object while no ask changed, so a vote redraws none", () => {
     const l = looksOf(all, BEN.id);
@@ -50,7 +51,7 @@ describe("the order and the lines", () => {
   });
   it("shares a line where the same is said, and gives the asker one each to take back", () => {
     const on = [look("a", 1), look("a", 2, { to: CY }), look("a", 3, { to: { id: "d", name: "Di" }, answer: { at: 9, change: "Shorter" } }), look("a", 4, { to: { id: "e", name: "Eve" }, answer: { at: 9 } })];
-    const said = (me: string) => linesOf(looksOf([card("a"), ...on], me).on.get("a")!, me).map((l) => [l.is, l.who, l.words]);
+    const said = (me: string) => linesOf(looksOf([card("a"), ...on], me).on.get("a") ?? [], me).map((l) => [l.is, l.who, l.words]);
     expect(said("guest")).toEqual([["waiting", "Waiting for Ben and Cy", undefined], ["change", "Di", "Shorter"], ["good", "Eve", undefined]]);
     expect(said(ASHA.id).slice(0, 2)).toEqual([["waiting", "Waiting for Ben", undefined], ["waiting", "Waiting for Cy", undefined]]);
     expect(said("e").at(-1)).toEqual(["good", "You", undefined]);

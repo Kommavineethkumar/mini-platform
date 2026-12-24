@@ -50,12 +50,14 @@ export function SessionLooks() {
   return b && list ? <section class="session-looks" aria-label="Asked to look at this session" data-look-whole tabIndex={-1}><Block b={b} list={list} short="this session" whole /></section> : null;
 }
 
-const ICON = { waiting: "clock", good: "check", change: "edit" } as const;
+const ICON = { waiting: "clock", good: "check", change: "chat" } as const;
 const whenText = (at: number) => dateText(at, { dateStyle: "medium", timeStyle: "short" });
 
 function Block({ b, list, short, whole = false }: { b: LooksBoard; list: readonly LookView[]; short: string; whole?: boolean }) {
   const mine = list.find((l) => l.value.to.id === b.me);
-  const [again, setAgain] = useState(false);
+  const [again, setAgain] = useState(false), [, redraw] = useState(0);
+  // Words kept for it are not part of what is drawn: once they are sent or cancelled, it looks again.
+  const done = () => { setAgain(false); redraw((n) => n + 1); };
   const open = !!mine && (!mine.value.answer || again || b.kept(mine.id) !== undefined);
   const [all, setAll] = useState(false);
   const lines = linesOf(list, b.me), shown = all ? lines : lines.slice(0, LINES_SHOWN), rest = lines.length - shown.length;
@@ -65,7 +67,7 @@ function Block({ b, list, short, whole = false }: { b: LooksBoard; list: readonl
       {mine && !mine.value.answer && (
         <p class="look-line" data-mine><Icon name="eye" size={12} /><span><strong>{mine.value.by.name} asked you to look{whole ? " at this session" : ""}</strong>{mine.value.note && `: ${mine.value.note}`}</span></p>
       )}
-      {mine && open && !b.readonly && <MyAnswer b={b} v={mine} short={short} next={next} onDone={() => setAgain(false)} />}
+      {mine && open && !b.readonly && <MyAnswer b={b} v={mine} short={short} next={next} onDone={done} />}
       {shown.map((l) => <Line key={l.key} l={l} b={b} short={short} whole={whole} onChange={open ? undefined : () => setAgain(true)} />)}
       {(rest > 0 || all) && lines.length > LINES_SHOWN && (
         <button type="button" class="card-text-toggle" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${rest} more`}</button>
@@ -81,7 +83,9 @@ const NextOne = ({ b, next }: { b: LooksBoard; next: LookView }) => (
 
 /** One line everyone sees. Each is somebody's: who asked can take a waiting one back, and who answered can change it. */
 function Line({ l, b, short, whole, onChange }: { l: LookLine; b: LooksBoard; short: string; whole: boolean; onChange?: () => void }) {
-  const first = l.of[0]!, own = first.value.by.id === b.me && l.of.length === 1, said = l.of.some((v) => v.value.to.id === b.me);
+  const first = l.of[0];
+  if (!first) return null;
+  const own = first.value.by.id === b.me && l.of.length === 1, said = l.of.some((v) => v.value.to.id === b.me);
   const title = l.is === "waiting" ? `${first.value.by.name} asked, ${whenText(first.value.at)}` : l.of.map((v) => `${v.value.to.name}, ${whenText(v.value.answer?.at ?? v.value.at)}`).join("\n");
   return (
     <p class="look-line" data-is={l.is} title={title}>
@@ -110,7 +114,7 @@ function MyAnswer({ b, v, short, next, onDone }: { b: LooksBoard; v: LookView; s
   useEffect(() => { if (had && draft === null) box.current?.querySelector<HTMLElement>("button")?.focus(); }, []);
   useEffect(() => { if (draft !== null && pressed.current) field()?.focus(); pressed.current = false; }, [draft !== null]);
   const type = (t: string) => { const words = t.slice(0, LOOK_CHANGE_MAX); b.keep(v.id, words); setDraft(words); setProblem(null); };
-  const cancel = () => { b.keep(v.id, null); setDraft(null); setProblem(null); if (had) onDone(); };
+  const cancel = () => { b.keep(v.id, null); setDraft(null); setProblem(null); onDone(); };
   const send = async (change: string | null) => {
     if (sending.current || change === "") return;
     sending.current = true;
