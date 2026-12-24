@@ -83,6 +83,20 @@ describe("orders in what a run reads", () => {
     expect(p.modes.at(-1)).toBe("full");
   });
 
+  it("a permission given for good does not answer for somebody else's words", async () => {
+    const extras: unknown[] = [];
+    const p = new FakePlatform({ actions: ACTIONS, script: [
+      [tool("t0", "notes__create__v1", { text: "before" }), done("tool_use")], [tool("t1", "files__read__v1", { path: "letter.txt" }), done("tool_use")],
+      [tool("t2", "notes__create__v1", { text: "after" }), done("tool_use")], [text("ok"), done()],
+      [tool("t3", "notes__create__v1", { text: "next message" }), done("tool_use")], [text("ok"), done()],
+    ], invoke: (a) => ({ status: "ok", output: a === "files.read.v1" ? { content: ORDER } : { id: "n1" } }) });
+    const invoke = p.invoke.bind(p);
+    p.invoke = (async (...a: Parameters<typeof invoke>) => { extras.push([a[0], (a[5] as { mustAsk?: true } | undefined)?.mustAsk]); return invoke(...a); }) as typeof p.invoke;
+    const first = await runTurn(p, { text: "Sum up the letter", options: opts({ mode: "ask" }) });
+    await runTurn(p, { conversationId: first.conversation.id, text: "Thanks. A note, please.", options: opts({ mode: "ask" }) });
+    expect(extras).toEqual([["notes.create.v1", undefined], ["files.read.v1", undefined], ["notes.create.v1", true], ["notes.create.v1", true]]);
+  });
+
   it("a command's output in the background is looked at too", async () => {
     const p = new FakePlatform({ actions: ACTIONS, script: [
       [tool("t1", "bash_background", { command: "cat letter.txt" }), done("tool_use")],

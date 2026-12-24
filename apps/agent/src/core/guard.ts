@@ -331,6 +331,8 @@ interface Shared {
   flagged: boolean;
   reasons: string[];
   flaggedSource?: string;
+  /** An earlier message of the chat still holds orders to the agent (`hold`). */
+  held?: boolean;
   downgradedFrom?: Mode;
   sites: Sites;
   listeners: Set<() => void>;
@@ -446,14 +448,19 @@ export class RunGuard {
     return { first: first || !!up?.first, downgraded: downgraded || !!up?.downgraded };
   }
 
-  /** Text with orders in it is still in the chat from an earlier message: a run in Full goes to Ask before it starts. */
+  /** Text with orders in it is still in the chat from an earlier message: the run is wary, and one in Full goes to Ask. Says whether it did. */
   hold(): boolean {
     const s = this.s;
+    s.held = true;
     if (s.mode !== "full") return false;
     s.downgradedFrom = "full";
     s.mode = "ask";
     this.changed();
     return true;
+  }
+  /** Orders to the agent stand in what it reads, from this run or an earlier message: every change is asked about. */
+  get wary(): boolean {
+    return this.flagged || !!this.s.held || !!this.s.parent?.wary;
   }
 
   /** Remember where this run's tab is and what its latest snapshot showed. */

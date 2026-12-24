@@ -78,6 +78,22 @@ describe("Creative's sessions in the launcher", () => {
     await press("Retro sprint");
     expect(shown()).toEqual([[CREATIVE, { session: "s1" }]]);
   });
+  it("are found by what they decided, which is listed beside them with no app asked", async () => {
+    rows = [session("s1", "Launch", { about: { line: "2 decided", points: ["Go with the blue theme", "Ship on Friday"] } })];
+    seedSidebar({ entries: structuredClone(rows) }, "ws-a");
+    await open("blue");
+    const o = must(option("Launch"), "the row");
+    expect(o.textContent).toContain("Go with the blue theme · Brainstorm");
+    await act(async () => { o.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
+    await flush(20);
+    const p = must(root.querySelector<HTMLElement>(".pal-peek"), "the detail");
+    expect(p.firstElementChild?.textContent).toContain("2 decided");
+    expect([...p.querySelectorAll("li")].map((l) => l.querySelector(".pal-peek-words")?.textContent)).toEqual(["Go with the blue theme", "Ship on Friday"]);
+    expect(p.querySelector("mark")?.textContent).toBe("blue");
+    expect(invoke.mock.calls.every(([r]) => r.action === "notes.search.v1")).toBe(true);
+    await press("Launch");
+    expect(shown()).toEqual([[CREATIVE, { session: "s1" }]]);
+  });
   it("say in the row's actions that a session that is on is joined", async () => {
     await open("retro sprint");
     const field = must(root.querySelector<HTMLInputElement>('[role="combobox"]'), "the field");
