@@ -93,6 +93,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .v { min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .kv .stack { display: flex; flex-direction: column; gap: var(--sp-15); }
 .kv .due-row { display: flex; gap: var(--sp-15); align-items: center; }
+/* An empty date field is only as wide as what it shows, so it takes the row's width as the fields around it do. */
+.kv .due-row > :not(.btn) { flex: 1; min-width: 0; }
 .kv select.inp, .kv input.inp { height: 30px; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: 1.45; font-size: var(--fs-body); }
