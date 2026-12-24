@@ -36,6 +36,11 @@
 //! Durable calendars also keep one maintenance wake to renew the slot list. It waits behind real occurrences and has its own
 //! persisted timestamp, independent of their admission and missed-run policy.
 //!
+//! On hold: an entry belongs to the app, not to one version of it. While the version installed here does not have the entry's
+//! action (the person rolled back to an earlier one), while the app may not use `schedule` or while it is turned off, a run that
+//! comes due is passed over ([`on_hold`]): nothing runs and nothing is logged, because nothing went wrong. It is worked out each
+//! time and never stored, so an update, the permission or turning the app on makes it run again; `list` says why it waits.
+//!
 //! Times: `daily` and `cron` are evaluated in local time given as `tzOffsetMinutes` (minutes east of
 //! UTC, e.g. 330 for India); the UI sends its current offset on every `set`. Daylight-saving changes
 //! move a run by an hour until the app sets the schedule again.
@@ -43,7 +48,7 @@
 use crate::state::{HostState, S};
 use crate::{apps, dispatch};
 use mini_contract::{
-    now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, Event, Handler, InvokeRequest, InvokeResponse,
+    now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, ErrorCode, Event, Handler, InvokeRequest, InvokeResponse,
     MiniError, MiniResult, SideEffect,
 };
 use serde::{Deserialize, Serialize};
@@ -750,9 +755,42 @@ fn next_due(state: &HostState) -> MiniResult<(Option<i64>, bool)> {
     Ok((v.as_ref().and_then(|v| v["at"].as_i64()), v.as_ref().is_some_and(|v| v["queued"] == true)))
 }
 
-/// How many routines are switched on (the icon menu of background Mini shows only this count).
+/// How many routines are switched on and can run (the icon menu of background Mini shows only this count).
 pub fn enabled_count(state: &HostState) -> usize {
-    load_all(state, "e").map(|all| all.iter().filter(|(_, e)| e.enabled).count()).unwrap_or(0)
+    load_all(state, "e").map(|all| all.iter().filter(|(_, e)| e.enabled && on_hold(state, e).is_none()).count()).unwrap_or(0)
+}
+
+/// Why an entry of an app that is installed here cannot run now, for programs and for people.
+struct Hold {
+    reason: &'static str,
+    text: String,
+}
+
+/// See "On hold" in the module's notes. `None` too for an app or a workspace that is gone: [`fire`] removes those entries.
+fn on_hold(state: &HostState, e: &Entry) -> Option<Hold> {
+    let ctx = dispatch::known_context(state, &e.context).ok()??;
+    let app = apps::visible_app_arc(state, &ctx, &e.app_id).ok()??;
+    let name = &app.manifest.name;
+    if !app.enabled {
+        return Some(Hold { reason: "app_off", text: format!("{name} is turned off. It starts again when {name} is turned on.") });
+    }
+    if !app.manifest.action(&e.action).is_some_and(|a| a.handler == Handler::Worker) {
+        return Some(Hold { reason: "not_in_this_version", text: format!("This version of {name} does not have it. It starts again when {name} is updated.") });
+    }
+    if dispatch::grant_constraints(state, &app, CAPABILITY).is_err() {
+        return Some(Hold { reason: "not_allowed", text: format!("{name} is not allowed to do things on a schedule. It starts again when you allow that.") });
+    }
+    None
+}
+
+/// [`Entry::view`] as `list` answers it: an entry on hold has no next time and says why.
+fn listed(state: &HostState, e: &Entry) -> Value {
+    let mut v = e.view();
+    if let Some(hold) = e.enabled.then(|| on_hold(state, e)).flatten() {
+        v["nextAt"] = Value::Null;
+        v["onHold"] = json!({ "reason": hold.reason, "text": hold.text });
+    }
+    v
 }
 
 /// Remove every schedule of `app_id`, in every workspace, when its data is deleted (uninstall with "delete data"), so a
@@ -800,7 +838,7 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
         "list" => {
             let mut list: Vec<Entry> = load_all(state, &scope_prefix(app_id, &ctx.workspace))?.into_iter().map(|(_, e)| e).collect();
             list.sort_by_key(|e| (e.next_at.unwrap_or(i64::MAX), e.created_at));
-            Ok((json!({ "schedules": list.iter().map(Entry::view).collect::<Vec<_>>() }), None))
+            Ok((json!({ "schedules": list.iter().map(|e| listed(state, e)).collect::<Vec<_>>() }), None))
         }
         "remove" => {
             let id = str_arg(args, "id").filter(|i| valid_id(i)).ok_or_else(|| MiniError::invalid("id is required"))?;
@@ -818,6 +856,9 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
                 return Err(MiniError::invalid("run is available through the schedule capability only."));
             };
             let e = load(state, &entry_key(app_id, &ctx.workspace, id))?.ok_or_else(|| MiniError::not_found(format!("There is no schedule {id}.")))?;
+            if let Some(hold) = on_hold(state, &e) {
+                return Err(MiniError::new(ErrorCode::Conflict, hold.text).with_detail(json!({ "reason": hold.reason })));
+            }
             let key = e.key();
             let Some(busy) = Busy::claim(&running_for(me), key) else {
                 state.log(actor, Some(app_id), "schedule.run", Some(&e.action), format!("Skipped running {} now: the previous run is still going", title_of(&e)), "error", json!({ "schedule": e.id, "skipped": true, "manual": true }), None, Some(ctx));
@@ -1537,6 +1578,9 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
         let _ = reindex(state);
         crate::background::announce_changed(state, "schedule");
         state.log(&actor, Some(&e.app_id), "schedule.removed", Some(&e.action), format!("Removed the schedule for {}: {why}", title_of(&e)), "error", json!({ "schedule": e.id }), None, Some(&e.context));
+        return;
+    }
+    if on_hold(state, &e).is_some() {
         return;
     }
     let started = now_ms();
