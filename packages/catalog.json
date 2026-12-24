@@ -55149,14 +55149,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.30.0",
+    "version": "0.31.0",
     "sha256": "0ed975127c27969093975ee76bd47d01008d45349f63a3641cf78e9b3c58c826",
     "size": 404676,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.30.0",
+      "version": "0.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
