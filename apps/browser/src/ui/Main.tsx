@@ -42,7 +42,7 @@ import { elementView } from "../elementView";
 import { canCompare, compareOn, openCompare } from "../compareOpen";
 import { startSiteZoom, zoomTab } from "../siteZoom";
 import type { SiteCard } from "../core/siteCards";
-import { cardEditAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
+import { cardEditAsked, cardPartsAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
 import { findTabs } from "../findInTabs";
 import { FindInTabs, type TabHit } from "./FindInTabs";
 import { tellBookmarked } from "../tellRoutines";
@@ -113,6 +113,7 @@ const LazyPracticeDialog = lazyModule(() => import("./PracticeDialog").then((m) 
 // Page checks (Labs): the recording bar and the panel under the page, and its rows in More. Loaded only while the switch is on.
 const LazyPageChecks = lazyModule(() => import("../pagecheck/ui/PageCheck").then((m) => m.PageCheckSurface));
 const LazyPageCheckItems = lazyModule(() => import("../pagecheck/ui/PageCheck").then((m) => m.PageCheckItems));
+const LazyCardPartsBar = lazyModule(() => import("./CardPartsBar").then((m) => m.CardPartsBar));
 const LazySiteCardDialog = lazyModule(() => import("./SiteCardDialog").then((m) => m.SiteCardDialog));
 const LazyDesignPickDialog = lazyModule(() => import("./DesignPickDialog").then((m) => m.DesignPickDialog));
 const LazySiteSearches = lazyModule(() => import("./SiteSearches").then((m) => m.SiteSearchesDialog));
@@ -1520,6 +1521,7 @@ export function Main() {
         case "menu:pageChecks": case "menu:recordCheck": void import("../pagecheck/ui/PageCheck").then((m) => (id === "menu:pageChecks" ? m.showChecks() : m.beginRecording())).catch(toastErr); break;
         case "menu:compare": await openCompare().catch(toastErr); break;
         case "menu:practice": if (tab && canPractice) void practise(tab.id); break;
+        case "menu:cardParts": if (tab) void pickCard(tab.id); break;
         case "menu:liveCard": if (tab) void editCard(tab.id); break;
         case "menu:designPick": if (tab && canPointOut) void pointOut(tab.id); break;
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
@@ -1745,6 +1747,9 @@ export function Main() {
       {translateOn.value && tab && web && !covered && !stopped && <LazyTranslateBar tab={tab} hush={!!(askAccess[0] || perm || fileAsk || visibleNote || showFind)}
         onOpen={(u) => void openTab(u, { after: tab.id, profile: tab.profile ?? null }).catch(toastErr)} />}
 
+      {/* Live cards (Labs): the parts being picked on the page, and what the card should show. Nothing until a pick starts. */}
+      {(cardShown.value || cardPartsAsked.value) && <LazyCardPartsBar front={tab?.id} />}
+
       {tab && web && !covered && !stopped && <SlowNote tabId={tab.id} url={tab.url} onRetry={() => void navigate(tab.id, tab.url, { record: false }).catch(toastErr)} onStop={() => void control(tab.id, "stop").catch(toastErr)} />}
 
       {askAccess[0] && <AccessBar key={askAccess[0].id} request={askAccess[0]} extra={askAccess.length - 1} />}
@@ -1968,6 +1973,7 @@ export function Main() {
             {web && tab && !standalone && !tab.private && !tab.agent && <PipItem tabId={tab.id} onDone={() => setMenu(null)} />}
             {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
             {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
+            {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="plus" onClick={() => { setMenu(null); void pickCard(tab.id); }}>Make a live card from parts of this page…</MenuItem>}
             {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); void editCard(tab.id); }}>Live card for this site…</MenuItem>}
             {tab && !standalone && canPractice && <MenuItem icon="wand" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
             {settings.value.labsPageChecks && <LazyPageCheckItems tab={tab} onDone={() => setMenu(null)} />}
@@ -2001,7 +2007,8 @@ export function Main() {
         </Popup>
       )}
       {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")}
-        onTranslate={canTranslate && tab?.id === pageMenu.tabId ? () => void translateTab(pageMenu.tabId) : undefined} />}
+        onTranslate={canTranslate && tab?.id === pageMenu.tabId ? () => void translateTab(pageMenu.tabId) : undefined}
+        onLiveCard={siteCardsOn.value && tab?.id === pageMenu.tabId && mayHaveCard(tab) ? (at) => void pickCard(pageMenu.tabId, at) : undefined} />}
       {findTabs.value && <FindInTabs text={findTabs.value.text} onGo={goToHit} onClose={() => { findTabs.value = null; }} />}
       {agentStorageOpen && <AgentStorageView tab={tab} onClose={() => setAgentStorageOpen(false)} />}
       {menu?.kind === "engine" && tab && (
@@ -2066,6 +2073,13 @@ export function Main() {
     const flow = await import("../siteCardEdit").catch(() => null);
     if (flow && offer && await flow.openOfferDraft(tabId, offer)) return;
     if (!flow || !(await flow.openCardDraft(tabId, want))) mini.ui.toastError("This page can't have a live card.");
+  }
+
+  /** Live cards (Labs): start one by picking parts of the page, from the one the person right-clicked when there is one. Loaded on first use, like the picker. */
+  async function pickCard(tabId: string, at?: { x: number; y: number }) {
+    cardPartsAsked.value = true;
+    const flow = await import("../cardParts").catch(() => null);
+    if (!flow || !(await flow.startParts(tabId, at ? { at } : {}))) mini.ui.toastError("This page can't have a live card.");
   }
 
   /** Copy the tab's page to build an action on. Loaded on first use, like the picker below. */

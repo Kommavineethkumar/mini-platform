@@ -140,6 +140,7 @@ const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live wal
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
 const MENU_COMPARE: ToolbarMenuEntry = { id: "menu:compare", label: "Compare pages…", icon: "columns" };
+const MENU_CARD_PARTS: ToolbarMenuEntry = { id: "menu:cardParts", label: "Make a live card from parts of this page…", icon: "plus" };
 const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live card for this site…", icon: "eye" };
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "wand" };
 const MENU_PAGE_CHECKS: ToolbarMenuEntry = { id: "menu:pageChecks", label: "Page checks", icon: "list" };
@@ -267,7 +268,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "doc", shortcut: "Mod+P" });
   if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
-  if (i.web && !i.standalone && i.liveCard) m.push(MENU_LIVE_CARD);
+  if (i.web && !i.standalone && i.liveCard) m.push(MENU_CARD_PARTS, MENU_LIVE_CARD);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
   if (!i.standalone && i.pageChecks) m.push(MENU_PAGE_CHECKS);
   if (i.web && !i.standalone && i.pageChecks === "record") m.push(MENU_RECORD_CHECK);
