@@ -4718,6 +4718,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind }), START_FAILED), [host, opening.title, opening.kind]);
 
+  // A start that failed says so in the place of the "not started" line, so that notice holds its button; it goes once the start is made.
+  const [startingAgain, setStartingAgain] = useState(false);
+  const startAgain = () => {
+    const made = startingAgain ? undefined : ctxRef.current.live?.start({ title: opening.title, kind: opening.kind });
+    if (!made) return;
+    setStartingAgain(true);
+    made.then((r) => { if (r.ok) setNotice((n) => (n?.text === START_FAILED ? null : n)); }, () => {});
+    void host(made, START_FAILED)?.finally(() => setStartingAgain(false));
+  };
+
   // The voting rules are one entry of the room, written whole: the last person to set them wins.
   const setRules = useCallback((next: VoteRules) => {
     const { room: r, me: self } = ctxRef.current;
@@ -5393,7 +5403,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           ) : above === "offline" ? (
             <Banner key="offline" class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{rs.readOnly ? OFFLINE_VIEW_TEXT : OFFLINE_TEXT}</Banner>
           ) : (above === "failed" || above === "notice") && notice ? (
-            <Banner key={above} class="creative-notice" tone={above === "failed" ? "danger" : "ok"} role={above === "failed" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
+            <Banner key={above} class="creative-notice" tone={above === "failed" ? "danger" : "ok"} role={above === "failed" ? "alert" : "status"} onDismiss={() => setNotice(null)}
+              action={startLine && notice.text === START_FAILED ? <Button size="sm" busy={startingAgain} disabled={startingAgain} onClick={startAgain}>Start session</Button> : undefined}>{notice.text}</Banner>
           ) : above === "catchUp" && caught ? (
             <CatchUpLine caught={caught} steps={total} walked={walked.size} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
           ) : above === "lastTime" && last.offer ? (

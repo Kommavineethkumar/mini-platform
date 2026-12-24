@@ -111,6 +111,12 @@ it("puts one plain line in the notice slot when starting fails, and the button i
   const notice = root.querySelector(".creative-notice[data-tone=danger]");
   expect(notice?.textContent).toContain("Could not start the session. Try again.");
   expect(START_FAILED).not.toContain("!");
+  // It stands in the place of the "not started" line, so it holds the button to try again itself, and goes once that worked.
+  const again = [...(notice?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Start session");
+  expect(again?.disabled).toBe(false);
+  fx.start = async () => ({ ok: true });
+  await act(async () => { again?.click(); });
+  await vi.waitFor(() => expect(root.querySelector(".creative-notice[data-tone=danger]")).toBeNull());
   expect(startButton()?.disabled).toBe(false);
   expect(words()?.textContent).toBe("Start session");
 });
