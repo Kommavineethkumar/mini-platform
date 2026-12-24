@@ -27,6 +27,9 @@ export function cleanSelection(text: string | null | undefined): string | null {
 }
 
 /** A short, one-line form of the selection for the chip and row titles. */
+/** `text` for a sentence that puts quotes round it itself: without the pair it came in. */
+export const unquoted = (text: string): string => /^\s*(["“”„«'‘])([\s\S]*\S)["“”»'’]\s*$/.exec(text)?.[2]?.trim() || text;
+
 export function shortSelection(text: string, max = 32): string {
   const one = text.replace(/\s+/g, " ").trim();
   return one.length > max ? `${one.slice(0, max)}…` : one;
@@ -50,7 +53,7 @@ export function selectionItems(sel: BarSelection, question: string, actions: rea
   if (hasAgent) {
     out.push({
       id: "sel:ask", kind: "agent", icon: "agent",
-      title: q ? `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}", with the selected text` : "Ask the agent about the selected text",
+      title: q ? `Ask the agent: “${q.length > 40 ? `${q.slice(0, 40)}…` : q}”, with the selected text` : "Ask the agent about the selected text",
       sub: `"${shortSelection(sel.text, 60)}"`, data: { text: askWithSelection(q, sel) },
     });
   }
@@ -158,7 +161,7 @@ export const webSearchUrl = (q: string): string => `${WEB_SEARCH}${encodeURIComp
 export function webItem(q: string): PaletteItem {
   const t = q.trim();
   const short = t.length > 40 ? `${t.slice(0, 40)}…` : t;
-  return { id: "web:search", kind: "web", icon: "globe", title: `Search the web for "${short}"`, sub: "With DuckDuckGo, in the Browser", data: { url: webSearchUrl(t) } };
+  return { id: "web:search", kind: "web", icon: "globe", title: `Search the web for “${short}”`, sub: "With DuckDuckGo, in the Browser", data: { url: webSearchUrl(t) } };
 }
 
 /** Rows that are offered for any text: they do not count as something in Mini matching. */
