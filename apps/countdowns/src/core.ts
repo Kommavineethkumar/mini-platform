@@ -2,7 +2,7 @@
 import { addDays, dateText, daysBetween, isDay, isTime, localDay, momentOf, nextYearly, plural, spanText, timeText, workingDays } from "./days";
 import { readLine } from "./read";
 
-export const TONES = [{ id: "pink", hue: 3 }, { id: "violet", hue: 6 }, { id: "blue", hue: 1 }, { id: "green", hue: 2 }, { id: "orange", hue: 0 }] as const;
+export const TONES = [{ id: "pink", hue: 7 }, { id: "violet", hue: 6 }, { id: "blue", hue: 1 }, { id: "green", hue: 2 }, { id: "orange", hue: 0 }] as const;
 export type Tone = (typeof TONES)[number]["id"];
 export interface Countdown {
   v: 1; id: string; name: string; /** YYYY-MM-DD */ date: string; /** HH:MM */ time?: string;

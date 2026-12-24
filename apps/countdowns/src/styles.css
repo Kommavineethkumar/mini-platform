@@ -28,7 +28,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .cd-what { display: flex; flex: 1; flex-direction: column; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; }
 .cd-name { font-size: var(--fs-lead); font-weight: var(--fw-medium); }
 .cd-when, .cd-note { color: var(--muted); font-size: var(--fs-sm); }
-.cd-note { white-space: pre-line; }
+.cd-note { display: -webkit-box; overflow: hidden; white-space: pre-line; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 @media (max-width: 440px) { .cd-row { gap: var(--sp-25); padding-inline: var(--sp-25); } }
 
 .cd-form { display: flex; flex-direction: column; gap: var(--sp-4); }
