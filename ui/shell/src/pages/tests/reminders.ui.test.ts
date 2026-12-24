@@ -8,6 +8,7 @@ import { apps, toasts } from "../../state/store";
 import { invalidateLoadCache } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import * as reminderOpen from "../../state/reminderOpen";
+import { waitsAgain, wentOff } from "../../state/reminderWent";
 import { RemindersPage } from "../reminders";
 import { putOffTimes } from "../reminders/logic";
 
@@ -26,7 +27,7 @@ const submit = async () => { act(() => { root.querySelector("form")!.dispatchEve
 const names = () => [...root.querySelectorAll(".rem-name")].map((e) => e.textContent);
 
 beforeEach(() => {
-  invalidateLoadCache(); calls.length = 0; navigate.mockClear(); toasts.value = [];
+  invalidateLoadCache(); calls.length = 0; navigate.mockClear(); toasts.value = []; wentOff.value = [];
   root = document.createElement("div"); document.body.appendChild(root);
   list = [{ id: "tea", text: "5-minute timer is up", when: "Once", nextAt: Date.now() + 5 * 60_000 }, { id: "water", text: "Drink water", when: "Every 2 hours", nextAt: Date.now() + 7_200_000 }];
   vi.spyOn(api, "invoke").mockImplementation(async (r) => {
@@ -284,5 +285,49 @@ describe("finding one", () => {
     await submit();
     expect(find()!.value).toBe("");
     expect(names()).toContain("Laundry");
+  });
+});
+describe("shown earlier", () => {
+  const box = () => root.querySelector<HTMLElement>(".rem-shown");
+  /** The jobs run from a file fetched at the press. */
+  const until = async (done: () => boolean) => { for (let i = 0; i < 100 && !done(); i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); await settle(); };
+  const undo = async () => { act(() => { toasts.value.find((t) => t.action === "Undo")!.onAction!(); }); await settle(); };
+  it("is not there with nothing left unanswered", async () => {
+    await mount();
+    expect(box()).toBeNull();
+  });
+  it("lists what came and nobody answered, newest first, and leaves out old ones", async () => {
+    const now = Date.now();
+    for (const [text, min] of [["Old", 13 * 60], ["First", 50], ["Second", 40], ["Third", 30], ["Fourth", 20]] as const) waitsAgain({ text, at: now - min * 60_000 });
+    list = [];
+    await mount();
+    const said = () => [...box()!.querySelectorAll(".rem-name")].map((e) => e.textContent);
+    expect(root.textContent).toContain("No reminders");
+    expect(said()).toEqual(["Fourth", "Third", "Second"]);
+    await press("Show all 4");
+    expect(said()).toEqual(["Fourth", "Third", "Second", "First"]);
+  });
+  it("reminds again in an hour, and Undo leaves it unanswered as before", async () => {
+    waitsAgain({ text: "Call Sam", at: Date.now() - 5 * 60_000 });
+    await mount();
+    await press("Remind me again: Call Sam");
+    const from = Date.now();
+    act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent === "Remind me in an hour")!.click());
+    await until(() => box() === null);
+    expect(calls.at(-1)).toMatchObject({ action: "platform.reminder.set.v1", input: { text: "Call Sam" } });
+    expect(Math.abs(Date.parse(calls.at(-1)!.input.at) - from - 3_600_000)).toBeLessThan(60_000);
+    expect(box()).toBeNull();
+    await undo();
+    expect(box()!.textContent).toContain("Call Sam");
+  });
+  it("marks one as done, and Undo brings it back", async () => {
+    waitsAgain({ text: "Call Sam", at: Date.now() - 5 * 60_000 });
+    await mount();
+    act(() => button("Mark Call Sam as done").click());
+    await until(() => box() === null);
+    expect(box()).toBeNull();
+    expect(calls).toEqual([]);
+    await undo();
+    expect(box()!.textContent).toContain("Call Sam");
   });
 });

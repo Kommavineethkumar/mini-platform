@@ -18,6 +18,7 @@ import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import { EVERY, EXAMPLES, counting, findIn, groupOf, grouped, previewOf, putOffTimes, readReminders, readTyped, setInput, type Reminder } from "./logic";
+import { ShownEarlier } from "./Shown";
 import { StopwatchCard, TimerStarts } from "./Timers";
 import "./reminders.css";
 
@@ -155,6 +156,7 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
               ))}
               <p class="muted rem-count">{find.trim() ? `${shown.length} of ${plural(all.length, "reminder")}` : plural(all.length, "reminder")}. One-time reminders also count down in the top bar in their last hour.</p>
             </div>}
+        {list.data && !find.trim() && <ShownEarlier now={now} />}
       </Body>
     </Page>
   );
