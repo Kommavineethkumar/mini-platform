@@ -52,6 +52,11 @@ by default, so a person who had turned it off stays off.
   It was on from the start and never one of the ten, so Settings › Labs listed it as if the person had turned it on.
 * Find on the board (`labsFind`) is **Mod+F** in Canvas, and **Find on the board** in the board's right-click menu. Nothing shows until
   it is asked for.
+* Four tools of the Browser, chosen by the owner on 2026-12-24. Mark up a page (`labsMarkup`) is **Take a picture of this page…** and Save
+  what's on this page (`labsCollect`) is **Save what's on this page…**, both behind More…, under Save from this page. A card for
+  finished downloads (`labsDownloads`) shows when a download ends. Gathered highlights (`labsGathered`) shows once words are marked in
+  Reader. A fifth, This site does not allow embedding (`labsFrameRefused`), was chosen too and stays in Labs: Mini's app frames have an
+  origin of their own, so the refusal cannot be read there and the note never shows.
 
 ## Adding to the list
 

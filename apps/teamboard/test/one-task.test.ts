@@ -66,7 +66,8 @@ describe("teamboard.task.get.v1", () => {
     const some = personal(state);
     const out = await get({ id: first.id }, some.ctx);
     expect(out).toMatchObject({ id: first.id, title: first.title });
-    expect(Object.keys(a?.output.properties ?? {}).filter((k) => !(k in out))).toEqual([]);
+    // Every other key is there each time; these say in their description when they are.
+    expect(Object.keys(a?.output.properties ?? {}).filter((k) => !(k in out))).toEqual(["milestone", "risk", "commentList", "commentsLeftOut"]);
     expect(new Set(some.ops)).toEqual(new Set(["get"]));
     await expect(get({ id: "../x" }, some.ctx)).rejects.toThrow('"id" must be a task id');
   });

@@ -107,6 +107,7 @@ import {
   summarizeRun,
   slimOutput,
   type RoutineCreateInput,
+  describeWhen,
   validateRecipe,
 } from "./core";
 import { inputsShape, type LastAnswers, secretInput } from "./lastAnswers";
@@ -136,6 +137,7 @@ import { diskWhy, notHere, plainWhy } from "./whyFailed";
 import { type RunFail, type StopFacts, whyStopped } from "./whyStopped";
 import { textJoin, textLines } from "./textParts";
 import { FILE_TEXT, NOT_TEAM, ONLY_YOUR_RUNS, TEXT_FIND, type TextFindInput, dayOrderOf, documentBlocks, documentSteps, hideDocuments, mayReadHere, nothingRead, saveRefused, textFind, withoutAsked, withoutDocuments, withoutFound } from "./readInside";
+import { KEPT_EDIT, KEPT_EDITS, type KeptEdit, differs, editKept, editRestoreProblem, editUndone, editorOf, hostDiffers, keptEditKey, undoUpdate, updated } from "./routineUpdate";
 import { madeBefore, notSeen, withRest } from "./eachRest";
 import { SHOWING, isShowing } from "./showing";
 import { knownRead, lettingGo, undoesRun, waysBack, withHints, withoutHint } from "./runHints";
@@ -145,7 +147,7 @@ import { namesHere } from "./typedNames";
 import { ONLY_YOU, checkUndoCaller, claim, undoRun, undoTarget } from "./runUndo";
 import { ONE_WIDGET, oneRecipeWidget, recipeChoices } from "./oneRecipe";
 import { type RunningMark, DRAFT_ROW, recipeEntries } from "./sidebar";
-import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
+import { NOTE_TURN_ON, NOT_YOURS_TO_STOP, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { type EventFacts, FLOOD_REASON, eventOf, fits, whyWords } from "./when";
 import { AGAIN_ACTION, ONLY_YOU_AGAIN, type MissedWhy, addMissed, againName, checkAgainCaller, eventAgain, keepAgain, ranAgain, thingOf } from "./whenAgain";
 import { type EventAnswers, type Happened, appFacts, askedBy, contextOf, eventAnswers, fileContext, fileFacts, filesRan, happenedOf, hideEvent, onSchedule, oneFile, usesOneFile } from "./whenFire";
@@ -1280,6 +1282,44 @@ async function keepRecipe(ctx: WorkerCtx, k: Omit<KeptRecipe<Recipe>, "keptAt">)
   return keptAt;
 }
 
+/** Who asks to change a routine: the person only from Mini, the shell or Bot Studio, never a recipe's own step (routineUpdate.ts). */
+const editorFor = (ctx: WorkerCtx): Creator => editorOf(ctx.actor as { kind?: string; appId?: string }, ctx.task, callerOf(ctx));
+
+/** Keep how a routine was before a change, for its way back, and let go of old ones, as `keepRecipe` does. Undefined when it could not be kept. */
+async function keepEdit(ctx: WorkerCtx, r: Routine, by: Creator): Promise<number | undefined> {
+  let keptAt = Date.now();
+  try {
+    while ((await kv.get<KeptEdit>(ctx, keptEditKey(r.id, keptAt))) !== null) keptAt += 1;
+    await kv.set(ctx, keptEditKey(r.id, keptAt), editKept(r, keptAt, by));
+  } catch {
+    return undefined;
+  }
+  try {
+    const all = (await kv.values<KeptEdit>(ctx, KEPT_EDIT)).filter((k) => typeof k?.id === "string" && typeof k.keptAt === "number");
+    const mine = all.filter((k) => k.id === r.id).sort((a, b) => b.keptAt - a.keptAt);
+    for (const k of new Set([...all.filter((k) => keptExpired(k, keptAt)), ...mine.slice(KEPT_EDITS)])) await kv.del(ctx, keptEditKey(k.id, k.keptAt));
+  } catch {
+    // tidying is best effort: one past its time can't be used anyway
+  }
+  return keptAt;
+}
+
+/**
+ * Keep a changed routine and tell the host, where what the host has of it changed. Refused by the host, the routine is as it was
+ * again, there too.
+ */
+async function saveChanged(ctx: WorkerCtx, was: Routine, next: Routine): Promise<HostEntry | undefined> {
+  await saveRoutine(ctx, next);
+  if (!hostDiffers(was, next)) return undefined;
+  try {
+    return await hostSet(ctx, next);
+  } catch (e) {
+    await saveRoutine(ctx, was);
+    await hostSet(ctx, was).catch(() => undefined);
+    throw e;
+  }
+}
+
 async function findRoutine(ctx: WorkerCtx, id: unknown): Promise<Routine> {
   const key = String(id ?? "");
   if (!key) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
@@ -2124,8 +2164,8 @@ export default withWholeText(defineWorker<RecipesActions>({
 
   /** The person's Stop for any run that is going (its entry in the island): the steps after the one running now do not run. */
   async "recipes.run.stop.v1"(input, ctx) {
-    checkNoteCaller(ctx.actor, ctx.task);
-    const runId = runKeyOf(input?.runId);
+    checkNoteCaller(ctx.actor, ctx.task, NOT_YOURS_TO_STOP);
+    const runId = runKeyOf(input?.runId, "runId");
     if (!runId) throw Object.assign(new Error('"runId" is required.'), { code: "invalid_input" });
     const [mark, note] = await Promise.all([kv.get<RunningMark>(ctx, KEY.running + runId), kv.get<number>(ctx, KEY.noteRunning + runId)]);
     if (mark === null && note === null) return { stopping: false };
@@ -2460,6 +2500,35 @@ export default withWholeText(defineWorker<RecipesActions>({
     }
   },
 
+  /**
+   * Change a routine's time, name, notices or what it is given, in place: its id, its history and whether it is on stay. Who may
+   * change what is in routineUpdate.ts: what a routine works on only the person or whoever made it, and nobody what it may do.
+   */
+  async "recipes.routine.update.v1"(input, ctx) {
+    const r = await findRoutine(ctx, input?.id), now = Date.now(), who = editorFor(ctx);
+    unchangedSince(input?.expectedRoutine, r);
+    const [device, recipe] = await Promise.all([
+      kv.get<{ timeZone?: string; tzOffsetMinutes?: number }>(ctx, KEY.device).catch(() => null),
+      input.inputs !== undefined && !isHeartbeat(r) && !r.note ? findRecipe(ctx, r.recipeId) : undefined,
+    ]);
+    const { routine: changed, guessed } = updated(r, input, { who, recipe, device, now });
+    if (!differs(r, changed)) return { routine: r, runs: describeWhen(r), note: "Nothing was changed: the routine is like this already, or nothing to change was given." };
+    const next: Routine = { ...changed, updatedAt: Math.max(now, (r.updatedAt ?? 0) + 1) };
+    // Neither the recipe nor what it waits for can change here, so there is no circle to look for (`checkChain`).
+    const keptAt = await keepEdit(ctx, r, who);
+    const schedule = await saveChanged(ctx, r, next);
+    const pause = next.enabled ? await pauseAll(ctx) : null;
+    const told = [
+      guessed ? "No time zone was given and none is recorded, so the times use UTC. Tell the person, and give timeZone or tzOffsetMinutes if that is wrong." : "",
+      next.enabled ? "" : "It is paused and stays paused.",
+      isPaused(pause, now) ? waitsToo(pause, await deviceClock(ctx), now) : "",
+    ].filter(Boolean);
+    return {
+      routine: next, runs: describeWhen(next), ...(schedule ? { schedule } : {}),
+      ...(keptAt !== undefined ? { undo: undoUpdate(next, keptAt) } : {}), ...(told.length ? { note: told.join(" ") } : {}),
+    };
+  },
+
   async "recipes.routine.pause.v1"(input, ctx) {
     const r = await findRoutine(ctx, input?.id);
     unchangedSince(input?.expectedRoutine, r);
@@ -2586,10 +2655,25 @@ export default withWholeText(defineWorker<RecipesActions>({
   /**
    * Put a deleted routine back as it was, with its run history, from what the delete kept (undo.ts): only the person or the
    * caller that deleted it, only while nothing has its id, within the kept time. A routine that was on is scheduled again.
+   * With `expectedRoutine` it is the way back from a change instead (routineUpdate.ts): the routine is there, and gets back what the
+   * change touched, only while it is as the change left it. Whether it is on stays.
    */
   async "recipes.routine.restore.v1"(input, ctx) {
     const id = String(input?.id ?? "");
     if (!id) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
+    if (input?.expectedRoutine !== undefined) {
+      const r = await findRoutine(ctx, id), now = Date.now(), who = editorFor(ctx), keptAt = input.keptAt;
+      const k = typeof keptAt === "number" ? await kv.get<KeptEdit>(ctx, keptEditKey(id, keptAt)) : null;
+      const no = editRestoreProblem(k, keptAt, who, now);
+      if (no || !k) throw Object.assign(new Error(no?.message ?? "That is no longer kept."), { code: no?.code ?? "not_found", detail: { routine: id } });
+      unchangedSince(input.expectedRoutine, r);
+      let back: Routine = { ...editUndone(r, k), updatedAt: Math.max(now, (r.updatedAt ?? 0) + 1) };
+      if (back.enabled && onceOver(back, now)) back = { ...back, enabled: false, pausedReason: onceMissedWords(back, now) };
+      const again = await keepEdit(ctx, r, who);
+      await saveChanged(ctx, r, back);
+      await kv.del(ctx, keptEditKey(id, k.keptAt)).catch(() => undefined);
+      return { routine: back, ...(again !== undefined ? { undo: undoUpdate(back, again) } : {}) };
+    }
     const kept = await kv.get<KeptRoutine<Routine, RunRecord>>(ctx, KEY.kept + id);
     const existsNow = (await kv.get<Routine>(ctx, KEY.routine + id)) !== null;
     const problem = restoreProblem(kept, input?.keptAt, callerOf(ctx), existsNow, Date.now());
