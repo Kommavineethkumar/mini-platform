@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => ({
   listeners: new Map<string, Set<(e: unknown) => void>>(), title: [] as unknown[], tick: () => {}, fail: "" as string,
+  settings: {} as Record<string, unknown>, cap: async (_c: string, _op: string, _args: unknown): Promise<unknown> => ({}),
   call: async (_action: string, _input: unknown): Promise<unknown> => ({}),
 }));
 vi.mock("@mini/sdk", async (orig) => {
@@ -15,6 +16,8 @@ vi.mock("@mini/sdk", async (orig) => {
     mini: {
       app: { id: "dev.mini.habits" }, context: { workspace: "w1" }, on, onResync: () => () => {}, onActive: (fn: (a: boolean) => void) => { fn(true); return () => {}; },
       activeInterval: (fn: () => void) => { fake.tick = fn; return () => {}; }, ui: { setTitle: (...a: unknown[]) => { fake.title = a; } },
+      get settings() { return fake.settings; }, cap: (c: string, op: string, args: unknown) => fake.cap(c, op, args),
+      updateSettings: async (patch: object) => { fake.settings = { ...fake.settings, ...patch }; return fake.settings; },
       typed: () => ({ call: (action: string, input: unknown) => fake.call(action, input) }),
     },
   };
@@ -24,14 +27,17 @@ import manifest from "../manifest.json";
 import { App } from "../src/App";
 import { dateText, localDay } from "../src/days";
 import worker, { type Actions } from "../src/worker";
+import { fakeSchedule } from "./schedule";
 
-let host: ReturnType<typeof createTestHost>, root: HTMLElement, restore: () => void;
+let host: ReturnType<typeof createTestHost>, plan: ReturnType<typeof fakeSchedule>, root: HTMLElement, restore: () => void;
 const table = worker as unknown as Record<string, (i: unknown, c: unknown) => Promise<unknown>>;
 const run = <K extends keyof Actions & string>(action: K, input: Actions[K]["input"]) => (table[action] as (i: unknown, c: unknown) => Promise<unknown>)(input, host.ctx) as Promise<Actions[K]["output"]>;
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 
 beforeEach(() => {
-  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 9, 0) });
+  plan = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 9, 0), caps: plan.caps });
+  fake.settings = {}; fake.cap = (c, op, args) => host.ctx.cap(c, op, args);
   restore = host.clock.install();
   fake.listeners.clear(); fake.fail = "";
   fake.call = async (action, input) => { if (fake.fail === action) throw new Error("Storage is not available."); return structuredClone(await (table[action] as (i: unknown, c: unknown) => Promise<unknown>)(structuredClone(input), host.ctx)); };
@@ -261,5 +267,23 @@ describe("a habit's own page", () => {
     expect(heading()).toBe("Read");
     await act(async () => { for (const fn of fake.listeners.get("params") ?? []) fn({ habit: "h_gone" }); }); await settle();
     expect(heading()).toBe("0 of 1 done");
+  });
+});
+
+describe("the evening reminder", () => {
+  it("is off until it is turned on, and turned off again", async () => {
+    await run("habits.add.v1", { name: "Read" });
+    await open();
+    expect(plan.entries.size).toBe(0);
+    await press("More"); await press("Remind me in the evening");
+    await press("Evening reminder"); await type("Time", "21:30"); await press("Save");
+    expect(plan.entries.get("evening")?.spec.at).toBe("21:30");
+    expect(fake.settings).toEqual({ remind: true, remindAt: "21:30" });
+    expect(document.body.textContent).toContain("Reminder on, at");
+    await press("More");
+    expect(control("Remind me in the evening").getAttribute("aria-current")).toBe("true");
+    await press("Remind me in the evening"); await press("Evening reminder"); await press("Save");
+    expect(plan.entries.size).toBe(0);
+    expect(fake.settings).toMatchObject({ remind: false });
   });
 });

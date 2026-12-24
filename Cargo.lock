@@ -2519,7 +2519,6 @@ version = "0.1.1-beta.2"
 dependencies = [
  "flate2",
  "hex",
- "include_dir",
  "serde_json",
  "sha2 0.10.9",
 ]
@@ -2626,7 +2625,6 @@ dependencies = [
  "glob",
  "hex",
  "hickory-net",
- "include_dir",
  "jiff",
  "libc",
  "mime_guess",
