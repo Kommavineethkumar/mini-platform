@@ -9,7 +9,7 @@ import type { FileChoices } from "./csv";
 import { dayInWords, dayOf } from "./days";
 import { entriesWord, knownWords } from "./importPlan";
 import { type Desk, messageOf, signedOf, spending } from "./shared";
-import { columnDecimals } from "./viewMoney";
+import { columnDecimals } from "@mini/sdk/view-money";
 import type { PreviewOut } from "./worker";
 
 /** Bank files are often in the old Windows encoding: when the text is not good UTF-8, it is read as that. */

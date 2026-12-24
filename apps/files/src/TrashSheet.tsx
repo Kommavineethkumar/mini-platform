@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Dialog, EmptyPanel, Icon, Sheet, useListMotion } from "@mini/kit";
 import { api, explain } from "./api";
-import { formatBytes, relativeTime, type TrashItem } from "./core";
+import { fileIcon, formatBytes, relativeTime, type TrashItem } from "./core";
 import { focusFell } from "./focus";
 import { SearchField } from "./SearchField";
 import type { TrashLook } from "./worker";
@@ -114,7 +114,7 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
         {(count > FIND_FROM || !!query) && <SearchField value={query} onInput={setQuery} label="Find in Trash" placeholder="Find in Trash…" width="100%" />}
         <ul ref={rows} class="checkpoint-rows">{found?.map((item, index) => <li key={item.id} data-flip-key={item.id} class="checkpoint-card trash-card">
           <button type="button" class="checkpoint-main" aria-expanded={looking === item.id} onClick={() => setLooking(looking === item.id ? undefined : item.id)}>
-            <Icon name={item.kind === "dir" ? "folder" : "file"} /><span>
+            <Icon name={fileIcon({ kind: item.kind === "dir" ? "dir" : "file", name: item.name })} /><span>
               <strong>{item.name}</strong>
               <small title={`Moved to Trash ${new Date(item.trashedAt).toLocaleString()}, from ${folderOf(item.from)}`}>{[relativeTime(item.trashedAt), `from ${folderOf(item.from)}`, item.kind === "dir" ? "" : formatBytes(item.size)].filter(Boolean).join(" · ")}</small>
             </span></button>

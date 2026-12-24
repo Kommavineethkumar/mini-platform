@@ -64,9 +64,12 @@ export const runHere: ScriptEngine = async (source, read, { thinkMs = THINK_MS, 
   }, { maxSteps: MAX_STEPS });
 
   // The interpreter looks at `aborted` as it goes. A script that waits for something that never comes is ended from here.
-  // Mini's background engine has setTimeout but no setInterval, so each look arms the next.
+  // Mini's own engine, where the agent's worker runs, has setTimeout and no setInterval (docs/CONTRACT.md).
   let watch: ReturnType<typeof setTimeout> | undefined;
-  const ended = new Promise<undefined>((resolve) => { const look = () => { if (spent()) resolve(undefined); else watch = setTimeout(look, 50); }; watch = setTimeout(look, 50); });
+  const ended = new Promise<undefined>((resolve) => {
+    const look = () => { if (spent()) resolve(undefined); else watch = setTimeout(look, 50); };
+    watch = setTimeout(look, 50);
+  });
   try {
     const r = await Promise.race([interp.run(source, { get aborted() { return spent(); } }), ended]);
     if (signal?.aborted) return { ok: false, error: STOPPED };
