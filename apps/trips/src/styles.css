@@ -20,10 +20,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- the trips */
 .tr-main { display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
-.tr-main > button { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.tr-main > button { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; border-radius: var(--c-card-r, var(--r-xl)); transition: background-color var(--dur-fast) var(--ease); }
 .tr-main > button:hover { background: var(--hover); }
 .tr-main > button:active { background: var(--press); }
-.tr-main > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--c-card-r, var(--r-xl)); }
+.tr-main > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .tr-main-open { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-5) var(--sp-5) var(--sp-4); }
 .tr-when { font-family: var(--font-display); font-size: calc(var(--fs-head) * 1.5); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); }
 .tr-name { padding-top: var(--sp-1); font-size: var(--fs-lg); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
