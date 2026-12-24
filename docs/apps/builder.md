@@ -24,7 +24,8 @@ line says where they will be. `Start from a template`, which opens the developer
 shortcuts` are at the foot of the page. An app this Mini has installed says `In your Mini`, and its menu has `Open the app`.
 
 In a workspace or project, `Shown in <its name>` under that lists the apps that people there are making and want a look at: try one,
-comment on it or on a part of it, reply to a comment, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one there,
+comment on it or on a part of it, reply to a comment, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one
+there, where its maker can ask for all open comments at once and say which of them a new version answers,
 and in a copy `Suggest to <maker>…` gives them your version to try and use.
 When they show a newer version, your copy says so and can take it in together with what you changed.
 `Asked for in <its name>` has what people there need an app for: ask for one, say that you want it too, or press `Make this` to

@@ -4,6 +4,7 @@ import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherC
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems } from "./team";
+import { teamPeople, type TeamPeople } from "./teamPeople";
 import { recap, type TeamRecap } from "./teamRecap";
 import { handOver, keepOnShelf, reply, takeOffShelf, type ItemInput } from "./teamWrite";
 
@@ -36,6 +37,7 @@ export type Actions = {
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
   "platform.team.items.v1": { input: { show?: string; limit?: number }; output: TeamItems };
+  "platform.team.people.v1": { input: { limit?: number }; output: TeamPeople };
   "platform.team.recap.v1": { input: { since?: string; hours?: number }; output: TeamRecap };
   "platform.team.discussion.read.v1": { input: Asked & { limit?: number; before?: number }; output: TeamDiscussion };
   "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
@@ -220,6 +222,7 @@ export default defineWorker<Actions>({
   },
 
   "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
+  "platform.team.people.v1": (input, ctx) => teamPeople(ctx, input),
   "platform.team.recap.v1": (input, ctx) => recap(ctx, input),
   "platform.team.discussion.read.v1": (input, ctx) => readDiscussion(ctx, input),
   "platform.team.discussion.join.v1": (input, ctx) => joinDiscussion(ctx, input),
