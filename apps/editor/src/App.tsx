@@ -65,6 +65,7 @@ import { numbersMasked } from "./stainNumber";
 import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
 import { useFrontLink } from "./frontLink";
+import { openSiteBeside, useLocalSite } from "./localSite";
 import { kinMoves, madeMoved, movedPath, placesMoved, type KinMove } from "./kinMoves";
 import { moveKeys, moveSet, renameProblem } from "./rename";
 import { RenameDialog } from "./RenameDialog";
@@ -2627,6 +2628,7 @@ export function App() {
   useGravityPlace(pinnedNow && tab ? tab.path : null, gravityLab);
   // Gravity (gravityFront.ts): tell the shell what the open file links to, so tabs that sank and are cited in it can be offered back.
   useGravityFront(tab ?? null, () => (tab ? stateOf(tab.path)?.doc.toString() ?? "" : ""), `${rev}:${tab?.dirty ? 1 : 0}:${tab?.mtime ?? 0}`, gravityLab);
+  const localSite = useLocalSite();
   // From your work (frontLink.ts): while the Agent's Add menu is open, tell it which file is in front and where, never its text.
   useFrontLink(tab, cursor, sel);
   // The bar knows the pane: a dry run of a write, an open or the bar's Undo of a write, drawn from what the view already
@@ -3043,6 +3045,7 @@ export function App() {
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {/* With Review and commit on, the status bar has it. */}{git.offered && !(git.one && git.ready) && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>}
           <Rare n={3}>{git.ready && frontFile && view.current && <MenuItem icon="clock" onClick={() => { setMoreMenu(null); setVersions(frontFile); }}>Earlier versions</MenuItem>}</Rare>
+          <Rare n={2}>{localSite && <MenuItem icon="globe" sub={localSite.label} onClick={() => { setMoreMenu(null); openSiteBeside(localSite); }}>See your site beside</MenuItem>}</Rare>
           <Rare n={13}>{showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}</Rare>
           {placeBack && <MenuItem icon="left" shortcut={formatShortcut(backKey())} sub={placeWords(placeBack)} onClick={() => { setMoreMenu(null); void trail.go(-1); }}>Back</MenuItem>}
           {placeAhead && <MenuItem icon="right" shortcut={formatShortcut(forwardKey())} sub={placeWords(placeAhead)} onClick={() => { setMoreMenu(null); void trail.go(1); }}>Forward</MenuItem>}

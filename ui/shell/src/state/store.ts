@@ -66,6 +66,7 @@ import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
+import { roomBeside, takeBesideAsk } from "./besideOpen";
 import { noteGlowPane, takeGlowAsk } from "./glowOpen";
 import { setToolsOpen, toolsOpen } from "./toolsPanel";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
@@ -962,6 +963,8 @@ export function openView(req: OpenRequest): string | null {
   }
   // Asked for by a frame, through the host (state/glowOpen.ts): this is the open it asked for.
   if (req.appId !== CORE && takeGlowAsk(req.appId, req.viewId)) req = { ...req, arrive: "glow" };
+  // Sent from a press with `beside` (state/besideOpen.ts): next to what is on screen when a pane fits, in front otherwise.
+  if (req.appId !== CORE && takeBesideAsk(req.appId, req.viewId) && !req.placement && roomBeside(columns(layout.peek()).length, maxPanes.peek())) req = { ...req, placement: "beside" };
   // An app shown from another workspace (D103) opens things in that workspace's own pane; the window stays where it is.
   if (req.context && req.instance && otherPaneOf(layout.peek(), req.instance)) return hooks.openFromOther(req.instance, req);
   if (req.context) {

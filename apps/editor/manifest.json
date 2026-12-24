@@ -979,6 +979,11 @@
       "id": "coding.lastrun",
       "range": "^1.0.0",
       "optional": true
+    },
+    {
+      "id": "coding.site",
+      "range": "^1.0.0",
+      "optional": true
     }
   ],
   "roles": [

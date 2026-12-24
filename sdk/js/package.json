@@ -133,6 +133,14 @@
       "types": "./src/editorFront.ts",
       "default": "./src/editorFront.ts"
     },
+    "./editor-saved": {
+      "types": "./src/editorSaved.ts",
+      "default": "./src/editorSaved.ts"
+    },
+    "./coding-site": {
+      "types": "./src/codingSite.ts",
+      "default": "./src/codingSite.ts"
+    },
     "./coding-checks": {
       "types": "./src/codingChecks.ts",
       "default": "./src/codingChecks.ts"
