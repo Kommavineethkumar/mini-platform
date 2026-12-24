@@ -43,6 +43,7 @@ import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced, type PlacedInfo } from "./layer/placed";
+import { frameAsksFocus, frameOverlay } from "./pressFocus";
 import { mountedFrames, rememberTitle } from "../state/frames";
 import { viewForgot, viewSaid } from "../state/viewRows";
 import { NO_SHARED_INFO } from "@mini/types/sharedItem";
@@ -750,7 +751,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         }
         case "focus":
-          if (!hid) focusView(it.id);
+          if (!hid) { focusView(it.id); frameAsksFocus(it.id); }
           break;
         case "closeView":
           // An app may close only its own view, the one this frame shows, and only while it is on screen (a parked frame's
@@ -843,6 +844,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "occlude":
           if (msg.on && !hid) { if (!appHold) appHold = occludeApp(a.id, frameBox, liftsAtRest() ? appOverlay : null); }
           else dropHold();
+          frameOverlay(it.id, msg.on && !hid); // opened by a press on its own toolbar or menu: the keyboard goes along
           break;
         case "keepClear": // kept while hidden too: it counts again when the frame is back on screen
           setKeepClear(item.id, { rects: msg.rects, frame: iframe, box: frameBox, shown: () => !live.current.hidden });

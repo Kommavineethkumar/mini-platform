@@ -155,6 +155,29 @@ export function useKeepFocus(ref: RefObject<HTMLElement>): void {
   }, []);
 }
 
+/**
+ * Run `take` once, when this window next gets the keyboard and nothing in it has taken it. An app's frame may not take focus for
+ * itself: what a press in the shell opened there (a row of the app's menu in the top bar) asks for it in vain, and the shell gives
+ * the frame the keyboard a moment later. WebKit goes on refusing in a frame the person has not been in yet when more than a second
+ * passed since the press (a panel that loads first). A key typed there ends that, so the first letter brings focus in just
+ * before it lands. Tab and Escape need nothing. Returns the function that forgets it.
+ */
+export function whenKeyboardArrives(take: () => void): () => void {
+  const on = () => {
+    forget();
+    if (!focusFree()) return;
+    take();
+    if (focusFree()) window.addEventListener("keydown", onKey, true);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    forget();
+    if (focusFree() && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) take();
+  };
+  const forget = () => { window.removeEventListener("focus", on); window.removeEventListener("keydown", onKey, true); };
+  window.addEventListener("focus", on);
+  return forget;
+}
+
 /** How long after an overlay closed its opener may still leave (the delete the overlay asked for has to reach the server first). */
 const LEAVES_WITHIN_MS = 10_000;
 

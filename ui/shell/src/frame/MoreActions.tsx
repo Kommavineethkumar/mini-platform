@@ -3,7 +3,7 @@
 // (TopbarActions.tsx) and the theme frames (frames/actions.tsx) draw their own button and open the same menu through
 // `useMoreActions`. A leaf: it imports state/ modules and the kit only, so frames may reach it (see frames/registry.ts).
 import type { JSX } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Checkbox, Dialog, Button, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import type { TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
@@ -40,6 +40,7 @@ export interface MoreActions {
 export function useMoreActions({ all = false }: { all?: boolean } = {}): MoreActions | null {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [customize, setCustomize] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
   // Copy as call (labs.copycall): while the calls are shown (⌥ held on a Mac, or the show-calls toggle) each action item shows
   // its `mini call` line under its title; Return or a click copies it instead of running, and the copy key copies the focused
   // item's. Customize and Reset have no line.
@@ -63,14 +64,14 @@ export function useMoreActions({ all = false }: { all?: boolean } = {}): MoreAct
   if (!s || lockedNow.value) return null;
   const { model, appId, appName, preview } = s;
   const listed = menuActions(model, all);
-  const press = (a: TopbarAction) => { if (!preview) void pressTopbarAction(appId, a); };
+  const press = (a: TopbarAction) => { if (!preview) void pressTopbarAction(appId, a, opener.current); };
   const choose = (a: TopbarAction, i: number) => {
     setMenu(null);
     const line = shown ? lines[i] : null;
     if (line) copyCallLine(line); else press(a);
   };
   return {
-    open: (anchor) => { const r = anchor.getBoundingClientRect(); setMenu({ x: r.right - MENU_WIDTH, y: r.bottom + 6 }); },
+    open: (anchor) => { opener.current = anchor; const r = anchor.getBoundingClientRect(); setMenu({ x: r.right - MENU_WIDTH, y: r.bottom + 6 }); },
     expanded: !!menu,
     count: listed.length,
     element: (

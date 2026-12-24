@@ -38,7 +38,7 @@ export * from "./trafficZone";
 export * from "./tactile";
 export * from "./keys";
 export * from "./grid";
-export { useKeepFocus } from "./focusPlace";
+export { useKeepFocus, whenKeyboardArrives } from "./focusPlace";
 export * from "./textScale";
 export * from "./textFont";
 export * from "./flip";

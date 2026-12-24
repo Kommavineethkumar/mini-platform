@@ -56,7 +56,7 @@ export function TopbarActions() {
   // A running action stays focusable and in the strip's one tab stop (aria-disabled, not `disabled`, which would drop focus), so
   // the press is refused here instead.
   const busy = (a: TopbarAction) => running.value.has(`${appId}/${a.id}`);
-  const press = (a: TopbarAction) => { if (!preview && !busy(a)) void pressTopbarAction(appId, a); };
+  const press = (a: TopbarAction, el: HTMLElement) => { if (!preview && !busy(a)) void pressTopbarAction(appId, a, el); };
   // The badge counts what waits in More for the eye; its words reach assistive tech as the button's description (the name stays
   // "More actions", the same as every other More).
   const overflow = model.more.length;
@@ -97,7 +97,7 @@ export function TopbarActions() {
           aria-describedby={target?.id === a.id && targetLine ? chipId : undefined}
           aria-disabled={busy(a) ? "true" : undefined} aria-busy={busy(a) ? "true" : undefined} onFocus={() => { setCur(i); if (trackCalls) setFocusId(a.id); }} onBlur={() => { if (focusId === a.id) setFocusId(null); }}
           onMouseEnter={() => { if (trackCalls) setHover(a.id); }} onMouseLeave={() => { if (hover === a.id) setHover(null); }}
-          onClick={(e) => { const line = pressCopies(e) ? callOf(a) : null; if (line) copyCallLine(line); else press(a); }}>
+          onClick={(e) => { const line = pressCopies(e) ? callOf(a) : null; if (line) copyCallLine(line); else press(a, e.currentTarget); }}>
           <Icon name={a.icon} size={BAND_ICON} />
         </button>
       ))}

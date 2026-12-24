@@ -16,6 +16,7 @@ import { planPress, stripCapacity } from "./topbarActionsModel";
 import { labDeskTab, labRecdo } from "./labSignals";
 import type { ActionSeen } from "./recdo";
 import { noteTopbarAction } from "./recdoStore";
+import { notePress } from "../frame/pressFocus";
 
 const PREFIX = "topbar.actions.";
 /** Every `topbar.actions.*` core setting, as the host stores it (flat keys). */
@@ -105,7 +106,8 @@ function seenOf(appId: string, actionId: string): ActionSeen {
   return { appId, appName: m?.name ?? appId, id: actionId, title: def?.title ?? actionId, ...(def ? { sideEffect: def.sideEffect, schema: def.input ?? {} } : {}) };
 }
 
-export async function pressTopbarAction(appId: string, a: TopbarAction): Promise<void> {
+/** `opener`: the button in this window that was pressed. A panel the action opens in the app's view then gets the keyboard (frame/pressFocus.ts). */
+export async function pressTopbarAction(appId: string, a: TopbarAction, opener?: HTMLElement | null): Promise<void> {
   const app = appById.value.get(appId);
   if (!app) return;
   const mark = `${appId}/${a.id}`;
@@ -114,7 +116,8 @@ export async function pressTopbarAction(appId: string, a: TopbarAction): Promise
   if (plan.how === "none") { toast(plan.why, { icon: "warn" }); return; }
   if (plan.how === "open") {
     const frame = focused.value;
-    openView({ appId, viewId: plan.viewId, instance: frame?.appId === appId && frame.viewId === plan.viewId ? frame.id : undefined, params: { topbarAction: a.id } });
+    const id = openView({ appId, viewId: plan.viewId, instance: frame?.appId === appId && frame.viewId === plan.viewId ? frame.id : undefined, params: { topbarAction: a.id } });
+    if (id && opener) notePress(id, opener);
     return;
   }
   const go = async () => {

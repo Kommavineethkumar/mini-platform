@@ -2,7 +2,7 @@ import { computed, effect, signal, untracked, useComputed } from "@preact/signal
 import type { ReaderLinks } from "./ReaderLink";
 import { readerFinder } from "../typesetFind";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, textPx } from "@mini/kit";
+import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, textPx, whenKeyboardArrives } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
 import { findBookmark } from "../core/bookmarks";
@@ -414,7 +414,13 @@ export function Main() {
   const findOpen = useRef(find.open);
   findOpen.current = find.open;
   // A freshly visible Find input must own the next key, not wait until after paint to take focus.
-  useLayoutEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
+  useLayoutEffect(() => {
+    if (!find.open) return;
+    const take = () => { findInput.current?.focus(); findInput.current?.select(); };
+    take();
+    // Opened from the window's own menu, this view has the keyboard a moment later (`mini.ui.focus()` in "menu:find").
+    if (document.activeElement !== findInput.current) return whenKeyboardArrives(take);
+  }, [find.open]);
 
   const tab = activeTab.value;
   useEffect(() => setNote((n) => (n === NOT_ARTICLE ? null : n)), [tab?.id, tab?.url]);
@@ -1048,6 +1054,7 @@ export function Main() {
   function goToHit(hit: TabHit) {
     findTabs.value = null;
     if (!tabs.peek().tabs.some((t) => t.id === hit.tabId)) { quietToast("That tab was closed."); return; }
+    mini.ui.focus(); // the find bar comes next: the keyboard stays here, not back on the bar's More button
     findLanding.current = { ...hit };
     landFind((n) => n + 1);
     if (activeTab.peek()?.id !== hit.tabId) void activate(hit.tabId).catch((e) => { findLanding.current = null; toastErr(e); });
@@ -1412,9 +1419,10 @@ export function Main() {
         case "menu:newTab": openBlank(false); break;
         case "menu:newPrivate": runCommand("browser.newPrivateTab"); break;
         case "menu:reopen": runCommand("browser.reopenClosedTab"); break;
-        case "menu:history": await openInternal("history"); break;
-        case "menu:bookmarks": await openInternal("bookmarks"); break;
-        case "menu:readLater": await openInternal("readlater"); break;
+        // Pressed in the window's own bar: what opens here gets the keyboard (a panel or a dialog gets it by itself).
+        case "menu:history": await openInternal("history"); mini.ui.focus(); break;
+        case "menu:bookmarks": await openInternal("bookmarks"); mini.ui.focus(); break;
+        case "menu:readLater": await openInternal("readlater"); mini.ui.focus(); break;
         case "menu:copyLink": if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); break;
         case "menu:share": await sharePage(); break;
         case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
@@ -1426,7 +1434,7 @@ export function Main() {
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
         case TABLES_ITEM: if (tab && canTables) tablesTab.value = tab.id; break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
-        case "menu:find": openFind(); break;
+        case "menu:find": openFind(); mini.ui.focus(); break;
         case "menu:findInTabs": openFindInTabs(); break;
         case "menu:print": runCommand("browser.savePdf"); break;
         case "menu:inspect": runCommand("browser.inspect"); break;

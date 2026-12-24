@@ -13,6 +13,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
 import { addToSplit } from "../../state/splitAdd";
 import { toolbarCall, toolbarStates } from "../../state/toolbar";
+import { notePress } from "../pressFocus";
 import { sidebarRowsPrivate } from "@mini/types";
 import { api } from "../../api/client";
 import { announce } from "../../state/announce";
@@ -183,9 +184,10 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
   const toolbar = compact && f ? toolbarStates.value[f.id] : undefined;
   const create = toolbar?.items.find((item) => item.id === "menu:newTab");
   const downloads = toolbar?.items.find((item) => item.id === "downloads");
-  const press = (id: string) => {
+  const press = (id: string, el: HTMLElement) => {
     if (!f) return;
     sidebarSheet.value = false;
+    notePress(f.id, el);
     void toolbarCall(f.id, "toolbar.item", { id });
   };
   const corePage = compact && !v.appId && f && f.appId === CORE ? pageTitle(f.viewId) : "";
@@ -197,18 +199,18 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
       {toolbar && create ? (
         <div class="th-tab-actions" role="toolbar" aria-label="Tab actions">
           <button type="button" class="sb-allapps" disabled={create.disabled}
-            onClick={(e) => { if (e.altKey && !isRuntimeWindow) { sidebarSheet.value = false; addToSplit("page"); } else press(create.id); }}
+            onClick={(e) => { if (e.altKey && !isRuntimeWindow) { sidebarSheet.value = false; addToSplit("page"); } else press(create.id, e.currentTarget); }}
             title={`${create.shortcut ? shortcutTitle(create.title, create.shortcut) : create.title}${isRuntimeWindow ? "" : ` · ${ALT}-click: in a split`}`}>
             <Icon name={create.icon} size={15} /><span class="t">{create.title}</span>
           </button>
           {children}
           {toolbar.menu.filter((a) => a.id === "menu:history" || a.id === "menu:bookmarks").map((a) => (
-            <button key={a.id} type="button" class="sb-ib" aria-label={a.label} title={a.label} disabled={a.disabled} onClick={() => press(a.id)}>
+            <button key={a.id} type="button" class="sb-ib" aria-label={a.label} title={a.label} disabled={a.disabled} onClick={(e) => press(a.id, e.currentTarget)}>
               <Icon name={a.icon ?? "list"} size={15} />
             </button>
           ))}
           {downloads && <button type="button" class="sb-ib" aria-label={downloads.title} title={downloads.title} disabled={downloads.disabled}
-            data-dot={downloads.dot} onClick={() => press(downloads.id)}><Icon name={downloads.icon} size={15} /></button>}
+            data-dot={downloads.dot} onClick={(e) => press(downloads.id, e.currentTarget)}><Icon name={downloads.icon} size={15} /></button>}
         </div>
       ) : compact && v.appId && (
         <div class="th-app">
@@ -217,7 +219,7 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
           {children}
           {acts.map((a) => (
             <button key={a.id} type="button" class="sb-ib" aria-label={a.title} title={a.shortcut ? shortcutTitle(a.title, a.shortcut) : a.title}
-              disabled={running.value.has(`${v.appId}/${a.id}`)} onClick={() => { if (v.appId) void pressTopbarAction(v.appId, a); }}>
+              disabled={running.value.has(`${v.appId}/${a.id}`)} onClick={(e) => { if (v.appId) void pressTopbarAction(v.appId, a, e.currentTarget); }}>
               <Icon name={a.icon} size={14} />
             </button>
           ))}
@@ -229,7 +231,7 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
           {children}
           {acts.map((a) => (
             <button key={a.id} type="button" class="sb-ib" data-rest="hover" aria-label={a.title} title={a.shortcut ? shortcutTitle(a.title, a.shortcut) : a.title}
-              disabled={running.value.has(`${v.appId}/${a.id}`)} onClick={() => { if (v.appId) void pressTopbarAction(v.appId, a); }}>
+              disabled={running.value.has(`${v.appId}/${a.id}`)} onClick={(e) => { if (v.appId) void pressTopbarAction(v.appId, a, e.currentTarget); }}>
               <Icon name={a.icon} size={14} />
             </button>
           ))}
