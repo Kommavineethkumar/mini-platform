@@ -84,3 +84,8 @@
 .acp-count { font-size: var(--fs-sm); }
 .acp-count:empty { display: none; }
 .acp-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair); }
+
+/* Models: what is under "Models and usage" reads as notes under its fold, not as the browser's paragraphs and list. */
+.mdl-use > :is(p, ul) { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
+.mdl-use > ul { padding: 0 0 0 var(--sp-5); font-variant-numeric: tabular-nums; }
+.mdl-use > strong { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
