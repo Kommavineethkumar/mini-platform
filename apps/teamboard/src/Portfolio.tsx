@@ -242,16 +242,12 @@ function reviewLine(data: PortfolioData): string {
 
 /** The row each marker sits on: commitments due on the same day go under each other, so none hides another. */
 export function markerRows(markers: readonly Pick<PortfolioMarker, "offset">[]): number[] {
-  const rows = markers.map(() => 0);
-  const free: number[] = []; // the first day each row is free again
-  for (const i of markers.map((_, i) => i).sort((a, b) => markers[a]!.offset - markers[b]!.offset || a - b)) {
-    const at = markers[i]!.offset;
-    let row = free.findIndex((day) => day <= at);
-    if (row < 0) row = free.length;
-    free[row] = at + 1;
-    rows[i] = row;
-  }
-  return rows;
+  const due = new Map<number, number>(); // how many already sit on each day
+  return markers.map(({ offset }) => {
+    const row = due.get(offset) ?? 0;
+    due.set(offset, row + 1);
+    return row;
+  });
 }
 
 /** Fades the edge of a sideways scroller that hides more (the CSS reads the two attributes), so a cut column reads as "scroll". */

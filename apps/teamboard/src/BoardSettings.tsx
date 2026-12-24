@@ -16,6 +16,10 @@ const SOURCE_WORDS: Record<string, string> = {
   project: "this project's own setup",
 };
 
+/** The dot each column wears on the board: by its place, and green for the last one, where finished work goes. */
+const COLUMN_HUES = ["var(--faint)", "var(--progress)", "var(--private)", "var(--agent)", "var(--warn)"];
+const columnHue = (i: number, count: number) => i === count - 1 ? "var(--ok)" : COLUMN_HUES[i % COLUMN_HUES.length];
+
 export function BoardSettings({ api, data, today, onClose, onSaved }: { api: BoardApi; data: BoardData; today: string; onClose: () => void; onSaved: () => void }) {
   const { board, can } = data;
   const choices = levelChoices(board, can);
@@ -214,8 +218,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
               {columns.map((c, i) => {
                 const n = tasksIn(c.id);
                 return (
-                  <li key={c.id} class={i === columns.length - 1 ? "completed" : undefined}>
-                    <span class="col-dot" aria-hidden="true" />
+                  <li key={c.id}>
+                    <span class="col-dot" aria-hidden="true" style={{ "--hue": columnHue(i, columns.length) } as never} />
                     <input class="inp bs-in" value={c.name} aria-label={`Column ${i + 1} name`} maxLength={40} placeholder="Column name" ref={!c.name ? focusOnMount : undefined}
                       onInput={(e) => setColumn(c.id, e.currentTarget.value)}
                       onCompositionStart={() => {
