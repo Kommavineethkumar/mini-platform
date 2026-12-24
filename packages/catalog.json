@@ -5496,14 +5496,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.24.0",
-    "sha256": "19256a23f665e48a5d5553b70c5d697e183531ece904b93509dafc257c7f147d",
-    "size": 1389674,
+    "version": "1.24.1",
+    "sha256": "2ec82f3cd475da0e33e712f381ac9272b4eca29156b368e1ec72250e90bfd524",
+    "size": 1389680,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.24.0",
+      "version": "1.24.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23227,14 +23227,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.8.0",
-    "sha256": "ccda0902bb6ba9903272d90d5b654c9e2cb9ecce3929867e940e60d34fa0867a",
-    "size": 424223,
+    "version": "0.9.0",
+    "sha256": "d3101448f1ea0783a25b3b41fa7b9f5d25e05e5f2e973b53085c01a2d5d6e3e6",
+    "size": 426822,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32822,14 +32822,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.7.1",
-    "sha256": "344517c989764bccd7f3646bf6a98e9f3148efd43310c7b8c3cc11958b92117b",
-    "size": 710286,
+    "version": "1.9.0",
+    "sha256": "3dc784d4ebe09ec595074b3a60f019543181c94e35b2d0fec15db783513865fa",
+    "size": 742108,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.7.1",
+      "version": "1.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33846,7 +33846,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Hand a task card to the Agent to work on, and open Schedule at the time planned for a task"
+          "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, and open a note, a board or a session linked to a task"
         },
         {
           "id": "collab.messages",
@@ -33863,8 +33863,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.13.0",
-    "sha256": "3ebb8691f139c6fe86a9e4eb30d8613c9fddd157b094617c80cea32262b9ceaf",
-    "size": 753351,
+    "sha256": "8a9a125aab702833e5ecfbc65cabd7635c2348d57896a6b24cbb07280c348bdf",
+    "size": 753449,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
