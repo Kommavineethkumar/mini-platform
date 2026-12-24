@@ -253,6 +253,10 @@ describe("the widget and the launcher", () => {
     await host.run(worker, action?.undo?.id ?? "", action?.undo?.input);
     expect(await widget()).toEqual(w);
     await host.run(worker, action?.id ?? "", action?.input);
+    // Lent to someone else since the card was drawn: its button is about Ana's loan, not Ben's.
+    await run("belongings.lend.v1", { id: drill.id, to: "Ben" });
+    await expect(host.run(worker, action?.id ?? "", action?.input)).rejects.toThrow("lent out again since");
+    expect((await get(drill.id)).lent).toMatchObject({ to: "Ben" });
   });
   it("says one thing once, and how many more there are", async () => {
     const drill = await add("Drill");

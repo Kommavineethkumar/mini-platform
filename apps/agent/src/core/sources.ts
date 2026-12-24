@@ -5,7 +5,7 @@
 // A web page is its address. Anything else (a PDF, a note, a chat) is the `SourceRef` Mini's apps share, so its chip opens it
 // again at the page (docs/design/sources.md). Everything here is pure; nothing opens or reads anything.
 import { parseSource, sourceKey, sourceLabel, sourceUrl, type SourceRef } from "@mini/sdk";
-import type { ContextAttachment, Run, Source, SourceHow, Step } from "./types";
+import type { ContextAttachment, Run, Source, SourceHow, Step, TableSource } from "./types";
 import { outcomeUnknown } from "./unresolved";
 
 /** Most sources one result may add: a page's first links, a search's first hits. */
@@ -16,8 +16,8 @@ const words = (v: unknown): boolean => typeof v === "string" && !!v.trim();
 const isWeb = (url: unknown): url is string => typeof url === "string" && /^https?:\/\//i.test(url);
 const titleOf = (v: unknown): { title?: string } => (words(v) ? { title: (v as string).trim().slice(0, 120) } : {});
 
-/** The same source, for listing it once: a page by its exact address, a PDF whatever its page, a note or a chat by its id. */
-export const sourceId = (s: Source): string => (s.ref ? sourceKey(s.ref) : (s.url ?? ""));
+/** The same source, for listing it once: a page by its exact address, a PDF whatever its page, a note or a chat by its id, a table by what was asked of it. */
+export const sourceId = (s: Source): string => (s.ref ? sourceKey(s.ref) : s.table ? `table:${JSON.stringify([s.table.path, s.table.sheet, s.table.ask])}` : (s.url ?? ""));
 
 /** Two records of one source: the closer look wins; a page number, a quote and a title are kept from whichever has them. */
 function merged(a: Source, b: Source): Source {
@@ -76,6 +76,16 @@ function documentSource(kind: string, output: unknown, input: unknown): Source[]
   return ref?.kind === "document" ? [{ ref, ...titleOf(ref.title), how }] : [];
 }
 
+const TABLES = /^tables\.(look|answer)\.v\d+$/;
+/** The table an answer was counted from, with the question, so its chip opens Tables at that answer. A look at its columns alone is no answer. */
+function tableSource(kind: string, output: unknown): Source[] {
+  const o = rec(output), at = kind === "answer" ? rec(o?.open) : o, path = at?.path;
+  if (!o || !at || typeof path !== "string" || !path || path.length > 1024 || (kind === "answer" && o.clear !== true)) return [];
+  const ask = kind === "answer" ? rec(at.ask) : undefined;
+  const table: TableSource = { path, ...(words(at.sheet) ? { sheet: at.sheet as string } : {}), ...(ask ? { ask } : {}), ...(ask && words(o.say) ? { say: (o.say as string).slice(0, 300) } : {}) };
+  return [{ table, ...titleOf(path.slice(path.lastIndexOf("/") + 1)), how: kind === "answer" ? "read" : "opened" }];
+}
+
 /** How the page a Browser result is about was met: its words came back, or it was only opened. */
 function metAt(action: string, o: Record<string, unknown>): SourceHow {
   // The page of a search is the search site's list, not a source of the answer.
@@ -89,6 +99,8 @@ function metAt(action: string, o: Record<string, unknown>): SourceHow {
 export function extractSources(action: string, output: unknown, input?: unknown): Source[] {
   const reader = READER.exec(action)?.[1];
   if (reader) return documentSource(reader, output, input);
+  const table = TABLES.exec(action)?.[1];
+  if (table) return tableSource(table, output);
   const out: Source[] = [];
   const push = (url: unknown, title: unknown, how: SourceHow) => {
     if (isWeb(url) && !out.some((s) => s.url === url)) out.push({ url, ...titleOf(title), how });
@@ -206,13 +218,13 @@ export function shownSources(run: { sources?: readonly Source[]; steps?: readonl
   const all: Source[] = [];
   const known = howFromSteps(run.steps ?? []);
   for (const s of run.sources ?? []) {
-    if (!s || (!s.ref && !isWeb(s.url))) continue;
+    if (!s || (!s.ref && !s.table && !isWeb(s.url))) continue;
     const how = s.how ?? (s.url ? known.get(s.url) : undefined);
     addSources(all, [how && !s.how ? { ...s, how } : s]);
   }
   const read = all.filter((s) => !s.how || s.how === "read");
   // A page links to itself with a fragment, and a search finds it with a trailing slash: it is not listed again under the rest.
-  const place = (s: Source) => { const url = s.url ? sourceUrl(s.url) : null; return url ? sourceKey({ kind: "page", url }) : sourceId(s); };
+  const place = (s: Source) => { if (s.table) return `table:${s.table.path}`; const url = s.url ? sourceUrl(s.url) : null; return url ? sourceKey({ kind: "page", url }) : sourceId(s); };
   const seen = new Set(read.map(place));
   const other = all.filter((s) => {
     if (read.includes(s)) return false;
@@ -227,7 +239,7 @@ export const siteOf = (url: string | undefined): string => {
 };
 
 /** A source in a few words: "Title, p. 12" for a PDF, the title for a note, the title or the site for a page. */
-export const sourceName = (s: Source): string => (s.ref ? sourceLabel(s.ref.title || !s.title ? s.ref : { ...s.ref, title: s.title }) : (s.title?.trim() || siteOf(s.url)));
+export const sourceName = (s: Source): string => (s.table ? [s.title, s.table.say].filter(Boolean).join(" · ") : s.ref ? sourceLabel(s.ref.title || !s.title ? s.ref : { ...s.ref, title: s.title }) : (s.title?.trim() || siteOf(s.url)));
 
 // ---------------------------------------------------------------- as Markdown
 

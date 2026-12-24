@@ -1,0 +1,81 @@
+# What a person can do, and what the agent can do
+
+An app's **actions** are the agent's hands: what has no action, the agent cannot do. This page compares the two for every
+Mini app, says what is being added, and holds the rules for a new action. It was made by reading each app's screens,
+manifest and worker on 24 December 2026 (954 actions in 36 apps). When you add a control that people use every day, add or
+extend an action in the same change, and correct the row here.
+
+## Rules for an action
+
+1. **One job, one action.** Extend an action with an optional input before you add a second one that does nearly the same.
+2. **The title is what the person would ask for:** a verb and the thing, in everyday words ("Start a focus block", not
+   "Session start"). It must make sense without the app's name next to it.
+3. **The description says, in this order:** what it does, when to use it ("Use this when…"), and which action to use instead
+   when two are close. Aim for under 300 characters; the agent sees at most 1,024 with its notes.
+4. **Say what goes in:** give every input a type, an `enum` where only some words are allowed, and a description. Take a `name`
+   beside the `id` where a person would say the name.
+5. **Lists answer the ids** that the change actions ask for.
+6. **The effect is honest.** `none` only reads. `local` changes the person's own data in Mini and can be taken back. `external`
+   reaches somebody else: a teammate sees it, something is sent, a site is changed. `destructive` deletes, overwrites or
+   publishes. A delete, a share or a send is never `local`. (Some older deletes are `local`; whether they change is an open
+   choice, so leave them, and do not copy them.)
+7. **An answer that is refused says so.** Never answer an empty list to a caller who may not look: the agent would tell the
+   person they have nothing.
+8. **Ids are kept.** A better name goes into the title and description. An action that is replaced keeps its id and still works.
+9. **Actions that only Mini or another app may call** (a scheduled tick, a feed for Schedule, the launcher) say so first in
+   their description, and are left out of the agent's tools (`apps/agent/src/core/not-for-agents.ts`).
+
+## The comparison
+
+"Covered" means that the everyday buttons and form fields of the person's own data have an action, with ids in the lists.
+
+| App | Covered | Missing for the agent (most needed first) | State |
+| --- | --- | --- | --- |
+| Notes | Write, find, tick, tags in the text, versions, Trash | Rename or remove a tag everywhere; "Bring back" on a day; own templates | open |
+| Board | Create, change, comment, plan, import | Read a task's comments; tasks of another project; milestone and risk; "waits on" | being added |
+| Schedule | List, create for one day, type a line, open times | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; event reminders on | open |
+| People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
+| Keep in touch | All of a person's page | Morning reminder on or off | being added |
+| Trips | A personal trip in full | Changes in a shared trip; morning reminder | reminder being added |
+| Cookbook | Dishes, week, shopping list | Shared week and shared shopping list; morning reminder | reminder being added |
+| Bills | All of a person's bills | Morning reminder; the team's list (keep, cancel, look after) | reminder being added |
+| Spending | Everything on screen | A list of deleted entries, to bring one back | open |
+| Shared costs | Groups on this computer | Changes in a group shared with others | open |
+| Belongings | Things, loans, warranties | Morning reminder; photos from a file; the team's things | reminder being added |
+| Chores | A person's own chores | Morning reminder; a shared chore done or put off | being added |
+| Habits | A person's own habits | Evening reminder; habits kept together | reminder being added |
+| Check-ins | Draft and post | Read earlier ones; change or delete one's own; answer the team's questions | being added |
+| Focus | Start, pause, extend, end, totals | Clear names (nine actions share one description); weekly goal | names being fixed |
+| Capital | Plan, tick off, backlog, agent tasks | Rename or move a planned hour; allowed words for its inputs | being added |
+| Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
+| Recipes | Make, run, pause, delete a routine | Change a routine's time, name or notices without making a new one | being added |
+| Dashboard | Add tiles, apply a layout | See which widgets there are; take off, resize or move any widget | being added |
+| Files | Find, read, write, move, tidy, Trash, kept versions | Rename many at once; zip and unzip. Office files are being added with the folder work | open |
+| Tables | Open, ask, log rows | Change cells, rows and columns | open |
+| Reader | Read, search, go to, cite | Bookmark a page. The list of recent PDFs is private on purpose | open |
+| Editor | Open, read, guarded write | Nothing people need daily | stays |
+| Terminal | Run, follow, show | Close a session that the agent opened | open |
+| Tests | Watch | Running tests is refused on purpose for now | stays |
+| Voice | Speak, listen | Speed, voice and language | open |
+| Mini's settings | None | Light or dark, Do Not Disturb with an end, text size, open an app for the person | open |
+| Portal | Admin steps stay with people | A project's status and dates; search the organisation's documents | open |
+| Canvas | Draws on its own live board | List boards, read one as text, add a note to one. Refused on purpose today | needs a decision |
+| Creative | None | Start a session, add an idea. Refused on purpose today | needs a decision |
+| Builder | Make an app, ask for a change | Rename; publishing stays with the person | open |
+| Moldable | Pages, search, scripts | Rename and delete a page; writing a page loses its pin | open |
+| Browser | Tabs, pages, fill, watch | Change bookmarks, save for later, collections (the Browser work owns these) | open |
+| Articles | Reads what the person keeps, when they allow it | Follows Articles' own rule | stays |
+| Remote, Vault | Status only | Pairing and passwords stay with the person | stays |
+
+"Being added" is the plan of 24 December for this audit; other rows are free to take. Look at open pull requests for the app first.
+
+## Actions that are easy to mix up
+
+| Asked for | Use | Not |
+| --- | --- | --- |
+| "Remind me at five" | `platform.reminder.set.v1` | `<app>.remind.v1`, which only Mini's own timer may call |
+| "Remind me each morning about my bills" | `bills.reminder.set.v1`, and the same in the other everyday apps | a reminder with fixed words |
+| Write a file | `files.write.v1`, which keeps the version before | `editor.write.v1`, only for a write guarded by a checksum |
+| Run a command | `terminal.run.v1` in the person's shell, `platform.command.run.v1` for one result | `terminal.input.v1`, only to answer a prompt |
+| Add a to-do with no note named | `notes.todo.add.v1` | `notes.append.v1`, for text in a named note |
+| Add an event | `schedule.event.create.v1` | `schedule.event.type.v1`, for a line typed by the person |

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -888,7 +888,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Find in files, rename and compare with checkpoints through the Files app, ask the agent about selected code, and run the commands you pick in Terminal"
+      "reason": "Find in files, rename, move to Trash and compare with checkpoints through the Files app, ask the agent about selected code, and run the commands you pick in Terminal"
     },
     {
       "id": "storage.kv",
@@ -912,6 +912,13 @@
       "title": "Wrap long lines",
       "description": "Long lines wrap at the edge of the editor instead of scrolling sideways.",
       "default": false
+    },
+    {
+      "key": "codingOffer",
+      "type": "boolean",
+      "title": "Offer the coding extras",
+      "description": "In a folder that is a code project, one line says that Mini has extras for coding. It goes once you answer it, and while one of them is on.",
+      "default": true
     },
     {
       "key": "autosave",
@@ -1103,6 +1110,11 @@
     },
     {
       "id": "coding.site",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "agent.changes",
       "range": "^1.0.0",
       "optional": true
     }

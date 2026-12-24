@@ -14,7 +14,7 @@ import { scopeFor } from "./collabScope";
 import { resolveContext } from "./contextSwitch";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom } from "./coreRooms";
 import {
-  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead, startedOver, unreadIn,
+  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead, startedOver, seqIn, unreadIn,
   type DiscussedItem, type DiscussionChange, type DiscussionEntry, type Marks,
 } from "./itemDiscussionsLogic";
 import type { InboxItem, NoteWords } from "./inboxLogic";
@@ -34,13 +34,13 @@ export const orgPath = (scope: CollabScope, path: string): string => `orgs/${enc
 // ---------------------------------------------------------------- the sheet
 
 export type DiscussionSheet =
-  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. `mention`: this person is put into the comment being written. */
-  | { mode: "item"; item: DiscussedItem; hand?: boolean; back?: boolean; mention?: { id: string; name: string } }
+  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. `mention`: this person is put into the comment being written. `look`: with "Ask for a look" open. */
+  | { mode: "item"; item: DiscussedItem; hand?: boolean; look?: boolean; back?: boolean; mention?: { id: string; name: string } }
   | { mode: "list"; scope: CollabScope };
 export const discussionSheet = signal<DiscussionSheet | null>(null);
 export const closeDiscussions = (): void => { discussionSheet.value = null; };
 
-export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; back?: boolean; mention?: { id: string; name: string } } = {}): void {
+export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; look?: boolean; back?: boolean; mention?: { id: string; name: string } } = {}): void {
   discussionSheet.value = { mode: "item", item: { appId: v.appId, ...(v.viewId ? { viewId: v.viewId } : {}), key: v.key, title: v.title, scope: v.scope }, ...o };
 }
 
@@ -72,7 +72,7 @@ export function markRead(scope: CollabScope, conversation: string, seq: number):
   if (next !== now) try { ls?.setItem(MARKS_KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
 }
 export const readSeq = (scope: CollabScope, conversation: string): number =>
-  (scope.account && scope.self && marks.value[marksKey(scope.account, scope.self.id)]?.[conversation]) || 0;
+  (scope.account && scope.self ? seqIn(marks.value[marksKey(scope.account, scope.self.id)], conversation) : 0);
 
 // ---------------------------------------------------------------- the index
 
@@ -168,7 +168,7 @@ export async function changeEntry(item: DiscussedItem, conversation: string, cha
   for (let i = 0; i < TRIES; i++) {
     const why = no?.(current);
     if (why) throw new Error(why);
-    if (change.kind === "decide" && decisionsFull(current, change.decision.id)) throw new Error(`This item has ${DECISIONS_MAX} decisions already. Take one off first.`);
+    if (change.kind === "decide" && decisionsFull(current, change.decision.id, change.instead)) throw new Error(`This item has ${DECISIONS_MAX} decisions already. Replace one, or take one off first.`);
     const next = applyChange(current, base, change), value = entryValue(next);
     // Nobody's Mini reads an entry without a name, so writing one would hide the discussion.
     if (!next.title) throw new Error("Mini does not know this item's name yet. Open the item, then try again.");

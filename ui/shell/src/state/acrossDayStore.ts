@@ -6,9 +6,10 @@
 import { computed, signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import { isPersonalWorkspaceId } from "@mini/types/workspace";
-import { api, type ShellApp } from "../api/client";
-import { hold, lanesOf, placesOf, readDay, readDue, worthShowing, type Got, type Held, type Place, type Reading } from "./acrossDay";
-import { SEARCH_SOURCE_TIMEOUT_MS, TEAMBOARD_APP } from "./crossSearch";
+import type { ShellApp } from "../api/client";
+import { hold, lanesOf, placesOf, readDay, readDue, worthShowing, type Held, type Place, type Reading } from "./acrossDay";
+import { askApp, canAsk, inTime, type Got } from "./askApp";
+import { TEAMBOARD_APP } from "./crossSearch";
 import { EVENTS_LIST } from "./crossSources";
 import { SCHEDULE_APP, dayKey } from "./dayGlance";
 import { TASKS_LIST } from "./dayGlanceAsk";
@@ -40,14 +41,6 @@ export const acrossDay = computed(() => {
 
 // ------------------------------------------------------------------ reading
 
-/** `ask`, or a failure once it has taken too long. */
-async function inTime<T>(ask: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([ask, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("too slow")), SEARCH_SOURCE_TIMEOUT_MS); })]);
-  } finally { clearTimeout(timer); }
-}
-
 /** The apps a workspace has, read again each time so one added or removed there is seen; null when that is not known. */
 async function appsIn(p: Place): Promise<readonly ShellApp[] | null> {
   if (p.here) return [...appById.peek().values()];
@@ -58,14 +51,8 @@ async function appsIn(p: Place): Promise<readonly ShellApp[] | null> {
 
 async function readPlace(p: Place, t: number): Promise<Reading> {
   const apps = await appsIn(p), today = dayKey(t);
-  const ask = async <T>(appId: string, action: string, input: Record<string, unknown>, read: (out: unknown) => Got<T>): Promise<Got<T>> => {
-    if (!apps) return "failed";
-    if (!apps.some((a) => a.id === appId && a.enabled && a.manifest.actions?.some((x) => x.id === action && x.sideEffect === "none"))) return "none";
-    try {
-      const r = await inTime(api.invoke({ action, input, context: p.context }));
-      return r.status === "ok" ? read(r.output) : "failed";
-    } catch { return "failed"; }
-  };
+  const ask = async <T>(appId: string, action: string, input: Record<string, unknown>, read: (out: unknown) => Got<T>): Promise<Got<T>> =>
+    !apps ? "failed" : canAsk(apps, appId, action) ? askApp(p.context, action, input, read) : "none";
   const [events, tasks] = await Promise.all([
     ask(SCHEDULE_APP, EVENTS_LIST, { from: today, to: today, limit: EVENTS_MAX }, (out) => readDay(out, t)),
     // A personal board has one person and its tasks seldom name them: all of them are theirs, as Board's own widget counts them.

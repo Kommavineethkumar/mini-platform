@@ -1,5 +1,6 @@
 // Bringing in calendar files, and saving a trip as one. The windows only ask and show; the worker reads the file.
 import { ImportWindow } from "@mini/bring/importWindow";
+import type { BroughtFile } from "@mini/bring/drop";
 import { saveIcs, saveMarkdown } from "@mini/bring/save";
 import { FileRefusal, fileTitle, readText } from "@mini/bring/text";
 import { BusyButton, Button, Checkbox, Dialog, ErrorNote, Segmented, Select } from "@mini/kit";
@@ -13,7 +14,7 @@ import { type Desk, explain, trips } from "./shared";
 const BYTES_MAX = 1_000_000;
 const FILES_MAX = 20;
 
-export function ImportTrip({ trip, desk, onOpen, onClose }: { /** The trip it was opened from. */ trip?: string; desk: Desk; onOpen: (id: string) => void; onClose: () => void }) {
+export function ImportTrip({ trip, brought, desk, onOpen, onClose }: { /** Files chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; /** The trip it was opened from. */ trip?: string; desk: Desk; onOpen: (id: string) => void; onClose: () => void }) {
   const [last, setLast] = useState<LastImport | null>(null);
   // Only a way back that is offered; without an answer the window works as well.
   useEffect(() => { trips.call("trips.import.last.v1", {}).then((r) => setLast(r.last), () => undefined); }, []);
@@ -26,7 +27,7 @@ export function ImportTrip({ trip, desk, onOpen, onClose }: { /** The trip it wa
     } catch (e) { desk.fail(e); }
   }
   return (
-    <ImportWindow title="Import from a calendar file" sub="A file ending in .ics, from an airline, a hotel, a travel planner or a calendar. You see what it would add before anything changes."
+    <ImportWindow brought={brought} title="Import from a calendar file" sub="A file ending in .ics, from an airline, a hotel, a travel planner or a calendar. You see what it would add before anything changes."
       label="Calendar file" accept=".ics,.ical,.ifb,text/calendar" multiple explain={explain} onClose={onClose} first={(trip ? { target: trip } : {}) as { target?: string }}
       read={async (files) => {
         if (files.length > FILES_MAX) throw new FileRefusal(`Choose at most ${FILES_MAX} files at a time.`, "too-many");

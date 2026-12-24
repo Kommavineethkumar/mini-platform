@@ -7,7 +7,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { didWords } from "./did";
 import { PLAN_MAX, problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
-import { changesFrom, fromRoom, goingIn, goingRow, isForAll, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, onDay, readListed, reads, roomOf, rowsFor, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
+import { changesFrom, fromRoom, goingIn, goingRow, isForAll, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Change, type Listed, onDay, readListed, reads, roomOf, rowsFor, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
 
 type Value = Record<string, unknown>;
 type Room = CollabRoom<Value, never>;
@@ -22,7 +22,11 @@ const READ_AGAIN_MS = 60_000;
 const AGAIN_MS = 5000, AGAIN_MOST_MS = 5 * 60_000;
 
 /** What a change was made on: an undo gives way to what a teammate did since, and so does a form (`was`: what it showed, from `shownOf`). */
-export interface Made { undo?: boolean; read?: { id: string; was: string } }
+export interface Made {
+  undo?: boolean; read?: { id: string; was: string };
+  /** Filled while the change is made, and given again with its undo: how many changes of teammates each entry had seen by then. */
+  seen?: Map<string, number>;
+}
 
 export interface TeamDeps {
   cap: WorkerCtx["cap"];
@@ -56,7 +60,8 @@ export class TeamTrips {
   private list: Room | null = null;
   private readonly rooms = new Map<string, { room: Promise<Room>; open: Room | null; holds: number }>();
   /** How each entry read as this view last sent it: a teammate's change that was put together with it is not in there. */
-  private readonly wrote = new Map<string, string | null>();
+  private readonly wrote = new Map<string, { sent: string | null; /** How many times a teammate's change was found between this view's own, and whose the last was. */ others: number; by: string | null }>();
+  private readonly seenBy = new WeakMap<object, Map<string, number>>();
   private readonly readAt = new Map<string, number>();
   private busy = 0;
   /** Writes on their way: what is refused meanwhile is said by the call that sent it. */
@@ -121,6 +126,14 @@ export class TeamTrips {
     if (id && this.scope && this.wanted) this.shown = { id, let: this.hold(id) };
   }
 
+  /** Runs an action here. Its undo remembers what teammates had changed by then, so that pressed later it does not take back what they did
+   *  since. `undone`: the input of the undo that was pressed. */
+  async run<T>(work: (ctx: WorkerCtx) => Promise<T>, made: Made = {}, undone?: object): Promise<T> {
+    if (made.undo) return work(this.ctx({ ...made, seen: undone && this.seenBy.get(undone) }));
+    const seen = new Map<string, number>(), out = await work(this.ctx({ ...made, seen })), undo = (out as { undo?: { input?: object } } | null)?.undo;
+    if (undo?.input) this.seenBy.set(undo.input, seen);
+    return out;
+  }
   /** The writer the actions run with (store.ts). */
   writer(made: Made = {}): TeamWriter {
     return {
@@ -350,20 +363,35 @@ export class TeamTrips {
     const { id, name } = before.trip;
     return this.within(id, async (r) => {
       this.writable(r, name);
-      const changes = changesFrom(before, after), ops: Op[] = [];
+      const changes = changesFrom(before, after), ops: Op[] = [], met = new Map<string, { others: number; by: string | null }>();
       for (const c of changes) {
         const there = r.get(c.id), now = reads(c.id, there?.value), mine = `${id}/${c.id}`;
         // The copy was behind the room: it is read again, and the change made on that.
         if (now !== c.was) return false;
-        if (made.undo && this.wrote.has(mine) && this.wrote.get(mine) !== now) { const by = this.changer(r, there?.by); throw refuse(by ? `${by} changed this since, so it was not undone.` : "A teammate changed this at the same moment, so it was not undone."); }
-        if (made.read?.id === c.id && made.read.was !== shownOf(c.id, thingOf(before, c.id) ?? {})) { const by = this.changer(r, there?.by); throw refuse(`${by ? `${by} changed this` : "This was changed"} while you had it open. Close it and look at it again.`); }
+        const had = this.wrote.get(mine), since = !!had && had.sent !== now, by = since || !had ? this.changer(r, there?.by) : had.by, others = (had?.others ?? 0) + (since ? 1 : 0);
+        met.set(c.id, { others, by });
+        if (made.undo && had && others > (made.seen?.get(mine) ?? had.others)) throw refuse(by ? `${by} changed this since, so it was not undone.` : "A teammate changed this at the same moment, so it was not undone.");
+        if (made.read?.id === c.id && made.read.was !== shownOf(c.id, thingOf(before, c.id) ?? {})) throw refuse(`${by ? `${by} changed this` : "This was changed"} while you had it open. Close it and look at it again.`);
         // Two people's changes go together field by field, but only one of them can bring the tent.
         const on = !there ? { ifSeq: 0 } : c.claims && !there.pending ? { ifSeq: there.seq } : { base: there.value };
         // What a newer Trips keeps in the entry, and this one does not know, stays in it.
         ops.push(c.value ? { op: "set", id: c.id, value: { ...there?.value, ...c.value }, ...on } : { op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) });
       }
-      try { await this.send(r, ops); } catch (e) { if (codeOf(e) === "collab_conflict" && changes.length === 1 && changes[0]?.claims) return false; throw e; }
-      for (const c of changes) this.wrote.set(`${id}/${c.id}`, reads(c.id, c.value ?? undefined));
+      const wrote = (c: Change): void => {
+        const { others, by } = met.get(c.id) ?? { others: 0, by: null }, mine = `${id}/${c.id}`;
+        this.wrote.set(mine, { sent: reads(c.id, c.value ?? undefined), others, by });
+        if (!made.undo) made.seen?.set(mine, others);
+      };
+      const landed = new Set<Change>();
+      try { await this.send(r, ops, (i) => { const c = changes[i]; if (c) landed.add(c); }); } catch (e) {
+        // The team may have taken some of them all the same.
+        for (const c of landed) wrote(c);
+        if (codeOf(e) !== "collab_conflict" || !changes.every((c) => c.claims)) throw e;
+        // Who does what is decided again on what is there now.
+        this.did(r, id, didWords([...landed], made.undo));
+        return false;
+      }
+      changes.forEach(wrote);
       if (changes.some((c) => c.id === "t")) await this.rename(after.trip);
       this.did(r, id, didWords(changes, made.undo));
       await this.mirror(id);
@@ -400,6 +428,8 @@ export class TeamTrips {
         }));
         done = true;
         this.copies.add(id);
+        // An undo from before the sharing gives way to what a teammate does from now on, too.
+        for (const x of rows) this.wrote.set(`${id}/${x.id}`, { sent: reads(x.id, x.value), others: 0, by: null });
         this.readAt.set(id, Date.now());
         this.deps.did(id, "shared it");
       } finally { if (!done) { if (list.get(id)) await list.remove(id).catch(() => {}); await this.clear(r); } }

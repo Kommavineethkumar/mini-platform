@@ -102,7 +102,7 @@ export interface TeamRecords {
   /** Who uses the app here, as the workspace knows them. */
   me(): { id: string; name: string };
   /** Who uses the shared records and may change them, by name. Nobody while the records are private. */
-  people(): { id: string; name: string }[];
+  people(): { id: string; name: string; /** The newest version of the app they opened, where theirs says so. */ version?: string }[];
   /** The shared records other people added, changed or removed since this person was last here, newest first. */
   news(): TeamChange[];
   /** Brings back a record from `news` that someone removed, for everyone. Nothing happens when it is there again already. */
@@ -143,6 +143,8 @@ export interface TeamRecordsOptions {
   key: string;
   tables: readonly string[];
   mine(table: string): RecordStore;
+  /** The version of the app this is, for the others to see who has another one. */
+  version?: string;
 }
 
 const KEY_RE = /^[a-z0-9]{2,16}$/;
@@ -173,7 +175,7 @@ const NO_TEAM = "Open this app in a team workspace to share its records.";
 
 interface Sharing { on: boolean; by: { id: string; name: string }; at: number; /** Stopped, and the records were deleted. */ gone?: true }
 /** What this device remembers about the app in this workspace: enough to open the app offline as it was. */
-interface Remembered { choice?: { round: number; using: "mine" | "team" }; sharing?: Sharing | null; seq?: number; role?: CollabRole; canWrite?: boolean; canManage?: boolean; seen?: true; /** Shared records may be on this device. */ cached?: true; /** Who uses the shared records: their id and name. */ people?: Record<string, string>; /** The round this person shared with their own records, until those are on their way. */ copying?: number }
+interface Remembered { choice?: { round: number; using: "mine" | "team" }; sharing?: Sharing | null; seq?: number; role?: CollabRole; canWrite?: boolean; canManage?: boolean; seen?: true; /** Shared records may be on this device. */ cached?: true; /** Who uses the shared records: their id and name. */ people?: Record<string, string>; /** The version of the app each of them has, by id. */ versions?: Record<string, string>; /** The round this person shared with their own records, until those are on their way. */ copying?: number }
 /**
  * What this person has seen of the shared records, in one round of sharing. `since`: changes after it are new. `seen`: the last
  * change that was on screen. Both are the Portal's times. `left`: when they were last on screen, by this device.
@@ -209,6 +211,23 @@ function readSharing(x: unknown): Sharing | null {
 
 /** The people who use the shared records, one entry each beside `sharing`: `p-<id>`. */
 const PERSON = "p-";
+const VERSION_RE = /^\d{1,6}(?:\.\d{1,6}){0,2}$/;
+/** Whether version `a` came after `b`. Anything that is no version is not newer than another, nor older. */
+export function newerVersion(a: unknown, b: unknown): boolean {
+  if (typeof a !== "string" || typeof b !== "string" || !VERSION_RE.test(a) || !VERSION_RE.test(b)) return false;
+  const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+}
+/** The version of the app each of those people has, by id, where their entry says one. */
+function readVersions(entries: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const id of Object.keys(readPeople(entries))) {
+    const e = (entries as Record<string, { value: { version?: unknown } }>)[PERSON + id]?.value.version;
+    if (typeof e === "string" && VERSION_RE.test(e)) out[id] = e;
+  }
+  return out;
+}
 function readPeople(entries: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!isRecord(entries)) return out;
@@ -378,10 +397,10 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const caps = isRecord(r.capabilities) ? r.capabilities : isRecord(doc.capabilities) ? doc.capabilities : null;
     const role = (typeof r.role === "string" ? r.role : s.role) as CollabRole;
     const table = capabilitiesFor(role, "workspace");
-    const people = readPeople(doc.entries);
+    const people = readPeople(doc.entries), versions = readVersions(doc.entries);
     const were = JSON.stringify(known.people ?? {});
     await amend(s, (k) => ({
-      ...k, seen: true, role, people,
+      ...k, seen: true, role, people, versions,
       sharing: isRecord(entry) && entry.tomb !== true ? readSharing(entry.value) : null,
       seq: isRecord(entry) && entry.tomb !== true && typeof entry.seq === "number" ? entry.seq : 0,
       canWrite: caps ? caps.canWrite === true : table.canWrite,
@@ -396,11 +415,17 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   /** Be among the people the others see, or not any more. A name that did not arrive is written the next time the app looks. */
   async function enrol(s: CollabScope, inIt: boolean) {
     const id = s.self?.id, name = s.self?.name ?? "";
-    if (!id || known.canWrite !== true || offline || (inIt ? !name || known.people?.[id] === name : known.people?.[id] === undefined)) return;
-    const op = inIt ? { op: "set", id: PERSON + id, value: { name } } : { op: "del", id: PERSON + id };
+    if (!id || known.canWrite !== true || offline) return;
+    // Someone with the app on two devices is there with the newer of the two, so the devices do not write over each other.
+    const has = known.versions?.[id], version = opts.version && VERSION_RE.test(opts.version) && !newerVersion(has, opts.version) ? opts.version : has;
+    if (inIt ? !name || (known.people?.[id] === name && version === has) : known.people?.[id] === undefined) return;
+    const op = inIt ? { op: "set", id: PERSON + id, value: { name, ...(version ? { version } : {}) } } : { op: "del", id: PERSON + id };
     try { await request("POST", path(s, CONTROL, "/ops"), { session: `share_${Math.random().toString(36).slice(2)}`, ops: [op] }); }
     catch { return; }
-    await amend(s, (k) => { const { [id]: _me, ...others } = k.people ?? {}; return { ...k, people: inIt ? { ...others, [id]: name } : others }; });
+    await amend(s, (k) => {
+      const { [id]: _me, ...others } = k.people ?? {}, { [id]: _mine, ...theirs } = k.versions ?? {};
+      return { ...k, people: inIt ? { ...others, [id]: name } : others, versions: inIt && version ? { ...theirs, [id]: version } : theirs };
+    });
   }
   /** Hand the role the Portal gave to the open rooms. */
   function narrow(s: CollabScope) {
@@ -839,7 +864,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
 
   return {
     state, me,
-    people: () => (using === "team" ? Object.entries(known.people ?? {}).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)) : []),
+    people: () => (using === "team" ? Object.entries(known.people ?? {}).map(([id, name]) => { const version = known.versions?.[id]; return { id, name, ...(version ? { version } : {}) }; }).sort((a, b) => a.name.localeCompare(b.name)) : []),
     async now(t, id, value) {
       const s = team, room = roomOf(t);
       if (!s || using !== "team") throw new Error("These records are not shared.");

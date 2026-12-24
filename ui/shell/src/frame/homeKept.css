@@ -1,0 +1,30 @@
+/* "Kept on Home" (frame/HomeKept.tsx). Its rows are home.css's `.home-row`, with a button of their own at the end. */
+.hk-row { display: flex; align-items: center; transition: background-color var(--dur-fast) var(--ease); }
+.hk-row:hover { background: var(--hover); }
+.hk-row > .home-row { flex: 1; width: auto; min-width: 0; }
+.hk-row > .home-row:hover { background: none; }
+.hk-row > .home-row:active { background: var(--press); }
+.hk-more { flex: none; padding-inline-end: var(--sp-2); }
+/* The workspace a row is in, when it is not the one in front. A long name takes a second line and no more than its part of the row. */
+.hk-where { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 40%; font-size: var(--fs-sm); line-height: 1.3; color: var(--muted); }
+.hk-where > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+
+.hk-edit { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) var(--sp-35); }
+.hk-edit > .hk-line { grid-column: 2; }
+.hk-line { box-sizing: border-box; width: 100%; min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); outline: none; background: var(--field); box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring); color: var(--ink); font: inherit; font-size: max(var(--fs-body), var(--field-fs)); }
+.hk-line::placeholder { color: var(--muted); opacity: 1; }
+
+/* While a row out of the sidebar is dragged: words and a dashed edge, stronger with the pointer over it. */
+.hk-say { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--progress-ink); }
+.home-sec[data-drop] { border-radius: var(--r-xl); outline: var(--bw) dashed var(--progress); outline-offset: var(--sp-1); }
+.hk-drop { margin: 0; padding: var(--sp-3) var(--sp-4); border: var(--bw) dashed var(--progress); border-radius: var(--r-xl); color: var(--progress-ink); font-size: var(--fs-body); text-align: center; }
+:is(.home-sec, .hk-drop)[data-hot] { background: color-mix(in srgb, var(--progress) 16%, transparent); }
+.home-sec[data-hot] { outline-width: var(--bw-strong); }
+.hk-drop[data-hot] { box-shadow: inset 0 0 0 var(--bw) var(--progress); }
+
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .hk-row { transition: none; } }
+:root[data-motion="reduced"] .hk-row { transition: none; }
+@media (forced-colors: active) {
+  .hk-line { outline: var(--bw-strong) solid Highlight; }
+  .home-sec[data-hot], .hk-drop[data-hot] { outline: var(--bw-strong) solid Highlight; }
+}

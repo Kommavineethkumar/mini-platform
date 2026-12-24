@@ -7,10 +7,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
-const h = vi.hoisted(() => ({ call: (_a: string, _i: unknown): Promise<unknown> => Promise.resolve(), cap: (_op: string, _args: unknown): Promise<unknown> => Promise.resolve() }));
+const h = vi.hoisted(() => ({ call: (_a: string, _i: unknown): Promise<unknown> => Promise.resolve(), cap: (_op: string, _args: unknown): Promise<unknown> => Promise.resolve(), handled: {} as Record<string, (input: unknown) => unknown> }));
 vi.mock("@mini/sdk", () => {
   const call = (a: string, i: unknown) => h.call(a, i);
-  return { mini: { app: { id: "dev.mini.belongings" }, context: { workspace: "w" }, view: { params: {} }, ui: { setTitle: () => undefined }, typed: () => ({ call }), call, cap: (_c: string, op: string, args: unknown) => h.cap(op, args), on: () => () => undefined, activeInterval: () => () => undefined } };
+  return { mini: { handle: (name: string, fn: (input: unknown) => unknown) => { h.handled[name] = fn; return () => { delete h.handled[name]; }; }, app: { id: "dev.mini.belongings" }, context: { workspace: "w" }, view: { params: {} }, ui: { setTitle: () => undefined }, typed: () => ({ call }), call, cap: (_c: string, op: string, args: unknown) => h.cap(op, args), on: () => () => undefined, activeInterval: () => () => undefined } };
 });
 import { App } from "../src/App";
 
@@ -46,6 +46,8 @@ const give = async (name: string, body: BlobPart) => {
   Object.defineProperty(input, "files", { configurable: true, value: [new File([body], name)] });
   await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
 };
+/** A file handed over by Mini's "Bring something in". */
+const bring = async (name: string, body: BlobPart, id = "1") => { let said: unknown; await act(async () => { said = h.handled["file.bring"]?.({ id, file: new File([body], name) }); }); await settle(); return said; };
 const text = () => (document.body.textContent ?? "").replace(/\u00a0/g, " ");
 const names = async () => (await host.run<{ things: { name: string; photos: number }[] }>(worker, "belongings.list.v1", {})).things.map((t) => [t.name, t.photos]);
 
@@ -97,4 +99,9 @@ it("exports everything with its photos, and brings it back whole", async () => {
   expect(await names()).toEqual([["Camera", 1]]);
   const photo = [...host.kv.entries()].find(([k]) => k.startsWith("photo:"))?.[1] as { url: string };
   expect(photo.url).toBe("data:image/jpeg;base64,/9j/4AAQphoto123");
+});
+it("shows a file brought in from Mini in the same window, and adds nothing by itself", async () => {
+  expect(await bring("home.csv", "Item,Serial number\nLamp,A1\nSofa,B2\n")).toEqual({ taken: true });
+  expect(text()).toContain("2 things to add.");
+  expect(await names()).toEqual([]);
 });

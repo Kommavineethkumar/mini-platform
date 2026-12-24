@@ -95,6 +95,7 @@ describe("a teammate's heartbeat", () => {
   it("counts from exactly this place, with the Portal's own name for who sent it", () => {
     expect(beatHere(ev({}, { v: 1, name: "The boss", from: "boss" }), active)).toMatchObject({ from: "priya", name: "Priya", mine: false });
     for (const o of [{ target: { id: "dev.mini.canvas/people" } }, { account: "x" }, { orgId: "x" }, { scope: { workspaceId: "ws2" } }, { scope: { workspaceId: "ws", projectId: "p" } }, { data: { session: "s", bye: true, peer: { id: "priya", live: { v: 1 } } } }]) expect(beatHere(ev(o), active)).toBeNull();
+    expect(beatHere(ev({ data: { session: "s", peer: { id: "priya", name: "\u202ePriya\u200b", live: { v: 1 } } } }), active)?.name).toBe("Priya");
     for (const live of [null, [], "x", { v: 2 }]) expect(beatHere(ev({}, live), active)).toBeNull();
     expect(beatHere(ev(), undefined)).toBeNull();
   });

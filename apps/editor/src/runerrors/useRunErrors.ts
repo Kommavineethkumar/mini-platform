@@ -11,7 +11,7 @@ import type { LinkConsumer } from "@mini/sdk/link";
 import type { FolderStat } from "@mini/kit/src/workspacePath";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { fsx } from "../files";
-import { lineNow } from "../gitchanges/model";
+import { lineNow } from "../gitchanges/files";
 import { useLabSwitch } from "../labSwitch";
 import { testResults } from "../testresults/results";
 import { aboutHere, askFiles, counted, type DeskRun, errorsIn, nextError, rootOf, runAsk, type RunError, whoseRun } from "./model";

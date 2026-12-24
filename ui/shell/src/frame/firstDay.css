@@ -7,3 +7,4 @@
 .first-day-pick p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 .first-day-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-4); }
 @media (max-width: 560px) { .first-day-times { grid-template-columns: minmax(0, 1fr); } }
+.first-day-pick > .mini-seg { align-self: flex-start; }

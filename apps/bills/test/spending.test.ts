@@ -20,7 +20,7 @@ async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"
   expect(misfit(JSON.parse(JSON.stringify(out)), (manifest.actions.find((a) => a.id === action)?.output ?? {}) as Schema), action).toBeNull();
   return out;
 }
-const undo = (u: { action: string; input: Record<string, unknown> } | undefined) => host.run<{ message: string; spending?: string }>(worker, u?.action ?? "", u?.input);
+const undo = (u: { action: string; input: Record<string, unknown> } | null | undefined) => host.run<{ message: string; spending?: string }>(worker, u?.action ?? "", u?.input);
 const add = async (name: string, amount: number, x: Actions["bills.add.v1"]["input"] = {}) => (await run("bills.add.v1", { name, amount, howOften: "1 month", next: "2026-12-20", ...x })).bill.id;
 const rent = () => add("Rent", 25_000, { payMyself: true });
 const at = (month: number, day: number, year = 2026) => host.clock.set(new Date(year, month - 1, day, 10));
