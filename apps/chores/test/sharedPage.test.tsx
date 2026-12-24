@@ -185,6 +185,19 @@ describe("while the shared list is in front", () => {
   });
 });
 
+describe("changed by two at once", () => {
+  it("puts both changes together, says so when both changed the same, and keeps what a newer version wrote", async () => {
+    await put("asha", factsId("bins1"), bins({ color: "red" })); await mount();
+    const now = () => team.all("chores").find((e) => e.id === factsId("bins1"))?.value;
+    const save = async () => { await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); }); await settle(); };
+    await press("More for Take out the bins"); await press("Edit"); await type("Notes", "Blue bags");
+    await put("asha", factsId("bins1"), bins({ color: "red", notes: "Black bags", place: "Yard" }));
+    await save();
+    expect(dialog()).toContain("Someone else just changed this. Look at it again, then try once more."); expect(now()).toMatchObject({ notes: "Black bags" });
+    await save();
+    expect(document.querySelector('[role="dialog"]')).toBeNull(); expect(now()).toMatchObject({ notes: "Blue bags", place: "Yard", color: "red" });
+  });
+});
 describe("a chore with parts", () => {
   const kitchen = (more = {}) => bins({ name: "Clean the kitchen", parts: ["Counters", "Floor"], ...more });
   const box = (label: string) => { const b = [...document.querySelectorAll<HTMLInputElement>(".ch-parts input")].find((i) => i.closest("label")?.textContent?.startsWith(label)); if (!b) throw new Error(`No part “${label}”`); return b; };
@@ -236,6 +249,13 @@ describe("a chore with parts", () => {
     await press("Undo");
     expect(ids()).not.toContain(doneId("bins1", TODAY, "me1")); expect([box("Counters").checked, box("Floor").checked]).toEqual([true, false]);
     expect(row("bins1")).toContain("1 of 2 parts done");
+  });
+  it("is done by both when two people tick the last two parts at once", async () => {
+    await open();
+    team.state.first = () => { team.put("chores", "asha", partsId("bins1", "asha"), { name: "Asha", round: "2026-12-10", parts: ["Counters"] }); };
+    await flip("Floor");
+    expect(team.all("chores").find((e) => e.id === doneId("bins1", TODAY, "me1"))?.value).toEqual({ name: "Ben", with: [{ id: "asha", name: "Asha" }] });
+    expect(document.body.textContent).toContain("Marked done: Clean the kitchen");
   });
   it("counts whoever did a part when Done is pressed with some left, and says so when it was not saved", async () => {
     await open(); await asha("Counters");
@@ -342,6 +362,30 @@ describe("a shared chore", () => {
     expect(dialog()).toContain("Your turn");
     await press("Leave the turns");
     expect(ids()).not.toContain(turnId("bins1", "me1"));
+  });
+  it("shows only your turns when asked to, and the one just done stays until its message goes", async () => {
+    for (const [i, name] of ["Bins", "Fridge", "Oven", "Windows", "Plants", "Hob"].entries()) {
+      const id = `chore${i}`; await put("asha", factsId(id), bins({ name }));
+      await put("asha", turnId(id, "asha"), { name: "Asha", since: i < 4 ? 1 : 2 }); await put("me1", turnId(id, "me1"), { name: "Ben", since: i < 4 ? 2 : 1 });
+    }
+    const names = () => [...root.querySelectorAll("li[data-id] .li-title, li[data-id]")].map((e) => e.getAttribute("data-id")).filter(Boolean).sort();
+    await mount(); expect(names()).toHaveLength(6); expect(text()).toContain("6 due, 2 are your turn");
+    await press("Your turns"); expect(names()).toEqual(["chore4", "chore5"]);
+    await press("Mark Plants done"); expect(names()).toEqual(["chore4", "chore5"]);
+    await put("me1", onItId("chore0", "me1"), { name: "Ben", day: TODAY, round: "2026-12-10" }); await settle();
+    expect(names()).toContain("chore0");
+    await press("Your turns"); expect(names()).toHaveLength(6);
+  });
+  it("says so when none is your turn any more", async () => {
+    for (let i = 0; i < 6; i++) await put("asha", factsId(`chore${i}`), bins({ name: `Chore ${i}` }));
+    await put("me1", turnId("chore0", "me1"), { name: "Ben", since: 1 });
+    await mount(); await press("Your turns"); await press("Chore 0"); await press("Leave the turns");
+    expect(text()).toContain("Nothing is your turn just now");
+    await press("Show all"); expect(root.querySelectorAll("li[data-id]")).toHaveLength(6); expect(has("Your turns")).toBe(false);
+  });
+  it("does not offer it in a short list, or in one's own", async () => {
+    await put("asha", factsId("bins1"), bins()); await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 }); await put("asha", factsId("oven1"), bins({ name: "Oven" }));
+    await mount(); expect(has("Your turns")).toBe(false);
   });
   it("says who is on it, so that nobody else begins, until it is done", async () => {
     await put("asha", factsId("bins1"), bins()); await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 1 }); await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 2 });
