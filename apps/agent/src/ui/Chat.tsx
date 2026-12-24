@@ -1,6 +1,7 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
+import { CheckAgain, SeeChanges, latestChange } from "./afterChanges";
 import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -24,6 +25,7 @@ import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { inShell, openView } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
+import { useAskAbout } from "./AskAbout";
 import { MessageMenu } from "./MessageMenu";
 import { makeRoutine } from "./routineFromChat";
 import { justSent, useSentMotion, useThreadSettle } from "./motion";
@@ -429,7 +431,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
         {kind === "menu" && (
           <>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => pinChat(c, cv.id, !cv.pinned))}><span class="l"><Icon name="pin" size={13} />{cv.pinned ? "Unpin" : "Pin to top"}</span></button>
-            <button type="button" role="menuitem" class="mrow" onClick={() => { onClose(); c.startRename(cv.id); }}><span class="l"><Icon name="edit" size={13} />Rename</span></button>
+            <button type="button" role="menuitem" class="mrow" title="Or press F2 on the chat, or double-click its name" onClick={() => { onClose(); c.startRename(cv.id); }}><span class="l"><Icon name="edit" size={13} />Rename</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => openNotesFromChat(c, cv))}><span class="l"><Icon name="note" size={13} />{NOTES_FROM_CHAT_LABEL}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => copyChatLink(c, cv.id))}><span class="l"><Icon name="link" size={13} />Copy link</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => exportChatFromList(c, cv))}><span class="l"><Icon name="download" size={13} />Export as Markdown</span></button>
@@ -475,7 +477,7 @@ function ChatNameEditor({ c, cv }: { c: Controller; cv: ConversationSummary }) {
   const composing = useRef(false);
   const active = useRef(true);
   // `autoFocus` alone does nothing in a page that already had a focus.
-  useLayoutEffect(() => { name.current?.focus(); return () => { active.current = false; }; }, []);
+  useLayoutEffect(() => { name.current?.focus(); name.current?.select(); return () => { active.current = false; }; }, []);
   const here = () => active.current && c.state.renaming === cv.id && c.mini.context?.workspace === workspace;
   const close = () => {
     if (!here()) return;
@@ -538,7 +540,9 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked, onArchived }: { c: C
       {renaming ? (
         <ChatNameEditor c={c} cv={cv} />
       ) : (
-        <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", paddingInlineStart: "var(--sp-2)", textAlign: "left" }}>
+        <button type="button" class="conv-open" aria-keyshortcuts="F2" onClick={() => { void c.open(cv.id); onPicked?.(); }}
+          onDblClick={() => c.startRename(cv.id)}
+          onKeyDown={(e) => { if (e.key === "F2" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); c.startRename(cv.id); } }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", paddingInlineStart: "var(--sp-2)", textAlign: "left" }}>
           {cv.bot ? <BotFace s={s} bot={cv} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
           <span class="t" title={cv.title}>{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={10} /></span>}
@@ -1015,6 +1019,12 @@ export function Chat({ c }: { c: Controller }) {
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
   const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots">("chat");
+  // Details asked for by a shortcut or the command bar on another page come back with the chat they belong to.
+  useEffect(() => {
+    if (page === "chat") return;
+    c.leavePage = () => setPage("chat");
+    return () => { c.leavePage = undefined; };
+  }, [c, page]);
   // The one bot sheet the chat owns: making a bot (blank, or from a template), or the settings of one bot, shown while
   // that bot's chat is open.
   const [studio, setStudio] = useState<{ make: string | undefined } | { settings: string } | null>(null);
@@ -1084,11 +1094,14 @@ export function Chat({ c }: { c: Controller }) {
   // Pinch to shorten (labs, `labsZoom`): a pinch on the conversation shortens the finished replies and folds the steps.
   const zoom = useChatZoom(c, convId);
   const scroller = useCallback(() => scroll.current, []);
+  useAskAbout(c, scroller);
   const noModels = s.modelsLoaded && !s.models.length;
   // On a narrow screen the chat list is a drawer over the thread: picking a chat closes it.
   const drawer = !wide && listOpen;
   const closeDrawer = useCallback(() => { if (!wide) setShowList(false); }, [wide]);
   useDrawerKeys(drawer, closeDrawer);
+  // A name is changed in the list, so "Rename this chat" from the command bar brings a hidden list up.
+  useEffect(() => { if (s.renaming && !listOpen) setShowList(true); }, [s.renaming]);
   // A new chat is the hero: the full backdrop with the composer card in the middle of it. A thread keeps the forest as a
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
@@ -1119,6 +1132,8 @@ export function Chat({ c }: { c: Controller }) {
   const branchCount = conv?.branches?.length ?? 0;
   const activeBranch = branchCount > 1 ? conv!.branches!.find((b) => b.id === (conv!.activeBranchId ?? MAIN_BRANCH_ID)) : undefined;
   const v2 = typeof c.toggleInspector === "function";
+  // What the newest run that changed files left to look at, once nothing runs (afterChanges.tsx).
+  const change = conv && !s.sessions[conv.id]?.running ? latestChange(conv) : undefined;
   // Replay (labs, `labsReplay`): "Rewind to here" on your messages and the Undo toast; absent while the lab is off.
   const replay = conv && typeof c.replayEnabled === "function" && c.replayEnabled() ? replayLocked(s) : undefined;
   // AGT-22 checkpoints (on): the picker's control and panel, and the Undo rewind toast whatever the Replay lab says.
@@ -1281,7 +1296,8 @@ export function Chat({ c }: { c: Controller }) {
                     } : {})}
                     {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" onRoutine={makeRoutine(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
-                    {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running} />}
+                    {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running}
+                      {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain conv={conv} change={change} /> } : {})} />}
                   </div>
                 ) : s.session.running && it.runId === s.session.runId ? (
                   <Skeleton key={it.id} width="50%" />

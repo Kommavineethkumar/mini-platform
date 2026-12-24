@@ -4,7 +4,7 @@
 // the card, evidence in Shared. Personal boards, chats and files never reach this view: the tasks
 // are the project's own and the server only lists snapshots the caller may see in this project.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Pill, Section, Select, Tile, ago, textPx } from "@mini/kit";
+import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -16,6 +16,7 @@ import { HOME_LIMIT, canPin, evidenceIsCurrent, ofProject, pinCandidates, projec
 import type { OrgTask, SnapshotMeta } from "../types";
 import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData, type LinkRow } from "../portfolioLinks";
 import { openBoard } from "./Projects";
+import { sinceVisit, useLastVisit } from "../lastVisit";
 import { DocumentReviews } from "./DocumentReviews";
 import { Rows } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
@@ -46,6 +47,10 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
     [pid, tasks, evidence.items, s.me.user.id, today, row.manages],
   );
   const where = { workspaceId: row.workspaceId, projectId: row.projectId };
+  const lastVisit = useLastVisit(s.account, pid);
+  // Said once everything it counts is here, so that the line does not grow while it is read.
+  const news = lastVisit !== undefined && tasks !== undefined && !(shared.data === undefined && shared.loading)
+    ? sinceVisit(lastVisit, { tasks, shared: evidence.items ?? [], checkIn: row.latestUpdate, meId: s.me.user.id }) : "";
   const openTask = (t: OrgTask) => openBoard(s, { ...where, task: t.id });
   // An approval is decided in its row (TaskApproval), by whoever may; the row stays until it is done.
   const reviews = useKeptRows(useMemo(() => home.reviews.map(r => ({ ...r, key: r.task.id })), [home.reviews]));
@@ -53,19 +58,20 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      {news && lastVisit !== undefined && <p class="muted portal-since">Since your last visit {ago(lastVisit)}: {news}.</p>}
       {home.missing.length > 0 && (
         <Note icon="info">{home.missing.map((m) => <div key={m}>{m}</div>)}</Note>
       )}
 
       <Section title="Next up" sub={more(home.nextTotal)} right={<Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
-          ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No open tasks outside review. Add the next piece of work on the project board.</div>
+          ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
           : <ul class="portal-list" aria-label={`Next tasks in ${row.name}`}>{home.next.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={openTask} />)}</ul>}
       </Section>
 
       <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
         {tasks === undefined ? <div class="muted">Review list unavailable.</div> : reviews.rows.length === 0
-          ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Nothing is waiting for review in this project.</div>
+          ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is waiting for review in this project.</div>
           : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{reviews.rows.map((r) => decides && (r.kind === "approval" || reviews.keeps(r.key))
             ? <TaskApproval key={r.key} taskId={r.key} since={r.task.updatedAt} canTell={mayWriteTasks(meOf(s), row.workspaceId, row.projectId)} keep={on => reviews.keep(r.key, on)} onDecided={() => {}}>{answer => <ReviewRow r={r} onOpen={openTask} answer={answer} />}</TaskApproval>
             : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</ul>}
@@ -204,7 +210,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
   pinsWritable.current = pinsKnown && list !== null;
   useLayoutEffect(() => () => { pinsWritable.current = false; }, []);
   const choose = (id: string) => { currentPick.current = id; setPick(id); };
-  if (list === null) return <div class="muted" style={{ fontSize: textPx(12.5) }}>Shared items are not available on this portal.</div>;
+  if (list === null) return <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Shared items are not available on this portal.</div>;
   const mayPin = (m: SnapshotMeta) => pinsKnown && canPin(m, s.me.user.id, row.manages);
   const candidates = pinsKnown ? pinCandidates(ofProject(list, row.projectId ?? "")).filter(mayPin) : [];
   const validPick = candidates.some(item => item.id === pick);
@@ -231,7 +237,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
       {pinned.length === 0
         ? checking ? <p role="status" class="muted">Checking pinned evidence…</p>
           : unavailable ? null
-          : <div class="muted" style={{ fontSize: textPx(12.5) }}>{list.length === 0
+          : <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{list.length === 0
             ? "Nothing has been shared to this project yet. Share a board, run, note or report to the project from its app."
             : "Nothing pinned yet. Pin the few items a teammate should read first."}</div>
         : (

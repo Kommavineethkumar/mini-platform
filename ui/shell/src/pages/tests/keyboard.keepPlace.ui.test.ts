@@ -69,8 +69,9 @@ describe("a row that goes", () => {
     vi.spyOn(api, "routing").mockResolvedValue({} as never);
     vi.spyOn(api, "deleteProvider").mockImplementation(async (id) => { list = list.filter((p) => p.id !== id); return undefined as never; });
     await mount(h(Models, { navigate() {}, toast() {}, openApp() {} } as never));
-    const removes = () => [...root.querySelectorAll<HTMLButtonElement>(".tbl button")];
+    const removes = () => [...root.querySelectorAll<HTMLButtonElement>('.tbl button[aria-label^="More for"]')];
     await press(must(removes()[1]));
+    await press(must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Remove")));
     await press(must([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .df button, [role="alertdialog"] .df button')].find((b) => b.textContent === "Remove")));
     expect(removes().length).toBe(1);
     expect(document.activeElement).toBe(removes()[0]);

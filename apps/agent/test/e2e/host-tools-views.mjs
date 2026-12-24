@@ -24,6 +24,7 @@ const EXPECTED = {
   // With one fresh tab and nothing playing, these say what is missing first.
   "browser.page.transcript.v1": DESKTOP_ONLY,
   "browser.media.control.v1": /nothing is playing/i,
+  "browser.page.readLater.v1": /open a web page first/i,
   "browser.tabs.recent.v1": /no other tab/i,
   "browser.tabs.backToPin.v1": /pin this tab first/i,
   "browser.tabs.bookmarkAll.v1": /no other pages/i,
@@ -121,6 +122,7 @@ const PLAN = [
       ["browser.search", { query: "exercise", limit: 3 }],
       ["browser.page.transcript", {}],
       ["browser.media.control", {}],
+      ["browser.page.readLater", {}],
       ["browser.tabs.recent", {}],
       ["browser.tabs.newInGroup", {}],
       ["browser.tabs.backToPin", {}],

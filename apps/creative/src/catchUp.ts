@@ -5,8 +5,9 @@
 // marks that leave as you reach each card are Mini's own. Nothing here is sent anywhere: when you were last here is
 // kept on this device only.
 import { peerHue, peerInitials } from "@mini/kit";
+import { onDevice } from "./kept";
 import { hashOf } from "./lightUp";
-import type { Board, Entry, Item } from "./model";
+import { wroteHere, type Board, type Entry, type Item } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const CATCH_UP_SETTING = "labsCatchUp";
@@ -22,14 +23,12 @@ const KEY = (scope: string, session: string) => `creative.seen.${scope}.${sessio
 
 /** When this person last had the session open on this device, or null for the first visit (or no storage). */
 export function lastSeen(scope: string, session: string): number | null {
-  try {
-    const v = Number(localStorage.getItem(KEY(scope, session)));
-    return Number.isFinite(v) && v > 0 ? v : null;
-  } catch { return null; }
+  const v = Number(onDevice.getItem(KEY(scope, session)));
+  return Number.isFinite(v) && v > 0 ? v : null;
 }
 /** Remembers now (or `at`) as the last time this person had the session open. */
 export function markSeen(scope: string, session: string, at = Date.now()): void {
-  try { localStorage.setItem(KEY(scope, session), String(Math.round(at))); } catch { /* no storage: every visit is a first */ }
+  onDevice.setItem(KEY(scope, session), String(Math.round(at)));
 }
 
 /** What came in since you were here: the new cards, the cards with new votes (how many each), and who. */
@@ -61,8 +60,8 @@ export function catchUpOf(entries: readonly Entry<Item>[], board: Board, me: str
   for (const e of entries) {
     const v = e.value;
     if (v.t === "card") {
-      // A card an app wrote counts as new, but names nobody.
-      if (v.at > since && v.by?.id !== me && onBoard.has(e.id)) { cards.add(e.id); if (v.by) who.push({ name: v.by.name, at: v.at }); }
+      // A card an app wrote, or one brought in from last time, counts as new but names nobody.
+      if (v.at > since && v.by?.id !== me && onBoard.has(e.id)) { cards.add(e.id); const by = wroteHere(v); if (by) who.push({ name: by.name, at: v.at }); }
     } else if (v.t === "vote" && !veiled) {
       if (v.at > since && v.by.id !== me && onBoard.has(v.card)) {
         votes.set(v.card, (votes.get(v.card) ?? 0) + 1);

@@ -1,6 +1,7 @@
 // The actions: the one place that changes decks, for the view, the Agent, the launcher and the widget alike. The rules are in
 // decks.ts and schedule.ts, storage in store.ts; here inputs are checked and answers put together.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { WidgetData } from "@mini/types";
 import {
   addCard, allCards, at, begin, type Book, byName, type Card, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
@@ -8,6 +9,7 @@ import {
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
 import { capital, counted } from "./days";
+import { keptList } from "./kept";
 import { type Answer, answered, ANSWERS, cleanPlan, comesBack, type Plan, samePlan } from "./schedule";
 import type { Item } from "./session";
 import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store";
@@ -22,7 +24,7 @@ export interface Undo { action: string; input: Record<string, unknown>; title: s
 export interface FoundCard { id: string; deck: string; deckName: string; front: string; back: string; paused: boolean; comesBack: string }
 
 export type Actions = {
-  "flashcards.decks.list.v1": { input: Record<string, never>; output: { decks: DeckRow[]; ready: number; next: string | null; changesAt: number } };
+  "flashcards.decks.list.v1": { input: Record<string, never>; output: { decks: DeckRow[]; /** The deck used last. */ latest: string | null; ready: number; next: string | null; changesAt: number } };
   "flashcards.due.v1": { input: { deck?: string }; output: { ready: number; decks: (DeckName & { ready: number })[]; next: string | null; text: string } };
   "flashcards.cards.search.v1": { input: { query?: string; deck?: string; limit?: number }; output: { cards: FoundCard[]; total: number } };
   "flashcards.cards.add.v1": { input: { deck?: string; cards?: Pair[]; front?: string; back?: string; bothWays?: boolean }; output: { deck: DeckName & { created: boolean }; added: number; skipped: Pair[]; undo?: Undo } };
@@ -38,6 +40,7 @@ export type Actions = {
   "flashcards.review.answer.v1": { input: { deck: string; card: string; answer: Answer; reps: number }; output: { card: Card } };
   "flashcards.review.undo.v1": { input: { deck: string; card: string; before: Plan; after: Plan }; output: { card: Card } };
   "flashcards.review.more.v1": { input: { deck: string }; output: { deck: DeckRow } };
+  "flashcards.kept.list.v1": { input: KeptListInput; output: KeptList };
   "flashcards.widget.due.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -80,10 +83,12 @@ function pairsOf(input: { cards?: unknown; front?: unknown; back?: unknown }): P
   });
 }
 
+const lastUsed = (decks: readonly Deck[]): Deck | undefined => [...decks].sort((a, b) => b.changedAt - a.changedAt)[0];
+
 /** Where new cards go: the deck that was named, made when there is none of that name, else the one changed last. */
 async function deckToFill(ctx: WorkerCtx, wanted: string): Promise<{ deck: Deck; create: boolean }> {
   const decks = await loadDecks(ctx);
-  const latest = [...decks].sort((a, b) => b.changedAt - a.changedAt)[0];
+  const latest = lastUsed(decks);
   if (!wanted && latest) return { deck: latest, create: false };
   try { return { deck: pickDeck(decks, wanted || FIRST_DECK), create: false }; } catch (e) {
     if (!(e instanceof Refusal && e.code === "not_found")) throw e;
@@ -100,7 +105,7 @@ export default defineWorker<Actions>({
     const t = now(), limit = perDay(ctx.settings);
     const decks = (await loadDecks(ctx)).sort(byName);
     const rows = decks.map((d) => deckRow(d, t, limit));
-    return { decks: rows, ready: rows.reduce((n, d) => n + d.ready, 0), next: nextText(nextUp(decks, t, limit)), changesAt: changesAt(decks, t) };
+    return { decks: rows, latest: lastUsed(decks)?.id ?? null, ready: rows.reduce((n, d) => n + d.ready, 0), next: nextText(nextUp(decks, t, limit)), changesAt: changesAt(decks, t) };
   },
 
   async "flashcards.due.v1"(input, ctx) {
@@ -257,6 +262,11 @@ export default defineWorker<Actions>({
       learnMore(deck, t, limit);
       return { deck: deckRow(deck, t, limit) };
     });
+  },
+
+  async "flashcards.kept.list.v1"(input, ctx) {
+    const t = now(), limit = perDay(ctx.settings);
+    return keptList(await loadDecks(ctx), (d) => readyIn(d, t, limit), input ?? {});
   },
 
   async "flashcards.widget.due.v1"(_input, ctx) {

@@ -346,6 +346,14 @@ export function tally(habits: readonly Pick<HabitView, "today">[]): Tally {
   return { done, total, skipped, text };
 }
 
+/** Due today and not done or skipped yet. */
+export const isLeft = (h: Pick<HabitView, "today">): boolean => h.today.due && (h.today.state === "open" || h.today.state === "partly");
+/** The evening reminder. It can be seen by others, so it names nothing. */
+export function reminderText(habits: readonly Pick<HabitView, "today">[]): string | null {
+  const left = habits.filter(isLeft).length;
+  return left ? `${left} ${left === 1 ? "habit" : "habits"} left today` : null;
+}
+
 /** The view of a habit just after a press, until the worker has answered. */
 export function pressed(h: HabitView, amount: number): HabitView {
   const n = Math.max(0, amount), state: DayState = n >= h.amount ? "done" : n > 0 ? "partly" : h.today.due ? "open" : "off";

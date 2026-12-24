@@ -23,7 +23,7 @@ export const MCP_CLIENTS: { value: McpClient; label: string }[] = [
   { value: "claude", label: "Claude Code" },
   { value: "codex", label: "Codex" },
   { value: "cursor", label: "Cursor" },
-  { value: "any", label: "Any client" },
+  { value: "any", label: "Another one" },
 ];
 
 /** Placeholder for the agent's own token in an HTTP config. */

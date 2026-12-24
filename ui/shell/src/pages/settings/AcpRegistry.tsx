@@ -4,6 +4,7 @@ import { useRef, useState } from "preact/hooks";
 import { Button, Empty, Field, Kbd, Pill } from "@mini/kit";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
+import { plainReason } from "./assistantWords";
 import { Setting, SettingGroup } from "./SettingsUi";
 import { useSlashFind } from "./slashFind";
 import "./settingsPages.css";
@@ -66,10 +67,10 @@ export function AcpRegistry({ list, register, added = [] }: AcpRegistryProps) {
   }
 
   return (
-    <SettingGroup id="acp-registry" title="Assistants you can add" sub="Third-party agents from the official ACP Registry.">
+    <SettingGroup id="acp-registry" title="Assistants you can add" sub="Made by others, from a public list. Add only ones you trust.">
       <span class="sr-only" role="status">{said}</span>
       {catalog.loading && !catalog.data ? <Loading />
-        : catalog.error && !catalog.data ? <ErrorState title="Mini cannot load the ACP Registry" error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} safe="Nothing was installed or changed." />
+        : catalog.error && !catalog.data ? <ErrorState title="Mini cannot load the list of assistants" error={plainReason(catalog.error)} cause={catalog.cause} onRetry={catalog.reload} safe="Nothing was installed or changed." />
         : <>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape in the field inside clears it, as in Settings search; the box itself is not a control */}
           <div class="acp-find" ref={findBox}
@@ -91,18 +92,18 @@ export function AcpRegistry({ list, register, added = [] }: AcpRegistryProps) {
           {rows.length > shown.length && <div class="acp-more"><Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${rows.length}`}</Button></div>}
           {!rows.length && (query.trim()
             ? <Empty icon="search" title={`No assistant matches “${query.trim()}”`} sub="Try a shorter word." action={<Button kind="ghost" onClick={clear}>Clear search</Button>} />
-            : <Empty icon="agent" title="No assistants in the registry" />)}
+            : <Empty icon="agent" title="The list is empty" />)}
         </>}
       {selected && (
         <ConfirmDialog title={`Add ${selected.name}?`}
-          sub={`Version ${selected.version}, started with ${selected.distribution}`}
+          sub={`Version ${selected.version}`}
           confirm="Add assistant"
           busyLabel="Adding…"
           busy={action.busy}
-          error={action.error}
+          error={plainReason(action.error)}
           onClose={() => { if (!action.busy) setSelected(undefined); }}
           onConfirm={() => { if (!action.busy) void confirm(selected); }}>
-          <p>Using this assistant can download and run third-party code on the computer Mini runs on.</p>
+          <p title={`Started with ${selected.distribution}`}>It downloads and runs code made by others on this computer. Add only assistants you trust.</p>
         </ConfirmDialog>
       )}
     </SettingGroup>

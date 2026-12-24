@@ -1,5 +1,5 @@
 // Adding someone, and changing what is kept about them. Only the name is needed; what few people fill in waits under "More details".
-import { Button, Chip, ChipGroup, DateField, Disclosure, Field, IconButton, NumberField, Select, TextArea, useKeepFocus } from "@mini/kit";
+import { Button, Chip, ChipGroup, DateField, Disclosure, Field, IconButton, NumberField, Select, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { CIRCLE_MAX, dateOfParts, fold, leapText, STARTER_CIRCLES, type OtherDate } from "./core";
 import { MONTHS, monthDayOf, RHYTHMS, yearOf } from "./days";
@@ -71,6 +71,7 @@ export function PersonForm({ person, circle, known, names, today, onSave, onClos
   const [address, setAddress] = useState(person?.contact?.address ?? "");
   const nextKey = useRef(dates.length), dateRows = useRef<HTMLDivElement>(null);
   useKeepFocus(dateRows);
+  useListMotion(dateRows, dates.map((d) => String(d.key)));
 
   const save = () => onSave({
     name, circles, how, birthday: dateFrom(birthday), every, phone, email, address, ...(!person && every !== "none" && last ? { lastTalked: last } : {}),
@@ -95,7 +96,7 @@ export function PersonForm({ person, circle, known, names, today, onSave, onClos
           <div ref={dateRows} class="kt-field">
             <span class="lbl">Other dates</span>
             {dates.map((d) => (
-              <div key={d.key} class="kt-other">
+              <div key={d.key} data-flip-key={d.key} class="kt-other">
                 <div class="kt-add"><Asked on={d.key >= (person?.dates.length ?? 0)}><Field ariaLabel="What the date is" placeholder="Wedding anniversary" value={d.title} onInput={(title) => change(d.key, { title })} /></Asked><IconButton icon="x" label={`Remove ${d.title || "this date"}`} onClick={() => setDates((all) => all.filter((x) => x.key !== d.key))} /></div>
                 <DateParts legend={d.title || "Date"} hidden value={d.parts} onInput={(parts) => change(d.key, { parts })} />
                 <Select ariaLabel={`How often: ${d.title || "this date"}`} value={d.yearly} onChange={(yearly) => change(d.key, { yearly })} width={128} options={[{ value: "yearly", label: "Every year" }, { value: "once", label: "Only once" }]} />
