@@ -307,7 +307,7 @@ it("names each message notice action by its visible sender and conversation with
   ] });
   await mount([{ id: "alpha/w", name: "Studio", role: "member", projects: [{ id: "alpha/p", name: "Roadmap", role: "member" }] }]);
   const actions = [...root.querySelectorAll<HTMLButtonElement>(".pt-need button")];
-  expect(actions.map(button => button.textContent)).toEqual(["Open message", "Open message", "Open message", "Open message", "Open in Team Board"]);
+  expect(actions.map(button => button.textContent)).toEqual(["Open message", "Open message", "Open message", "Open message", "Open in Board"]);
   expect(actions.map(button => button.getAttribute("aria-label"))).toEqual([
     "Open message from Marcus Lee in #design", "Open message from Ada Lin in #design",
     "Open message from Ada Lin", "Open message in #support", null,
