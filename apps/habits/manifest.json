@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.habits",
   "name": "Habits",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": {"id": "mini", "name": "Mini"},
   "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Keep one together with people in your workspace, and cheer them on.",
   "audience": "person",
@@ -257,6 +257,7 @@
               ]
             }
           },
+          "deleted": {"type": "integer", "description": "How many deleted habits can still be brought back"},
           "stopped": {
             "type": "array",
             "items": {
@@ -328,7 +329,7 @@
             }
           }
         },
-        "required": ["date", "habits", "stopped"]
+        "required": ["date", "habits", "stopped", "deleted"]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -871,9 +872,31 @@
       "handler": "worker"
     },
     {
+      "id": "habits.deleted.v1",
+      "title": "List deleted habits",
+      "description": "Lists the habits deleted in the last 30 days, which habits.restore.v1 can still bring back.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "habits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "when": {"type": "string", "description": "Like “Deleted on Monday 2 November”"}},
+              "required": ["id", "name", "when"]
+            }
+          }
+        },
+        "required": ["habits"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "habits.restore.v1",
       "title": "Bring back a deleted habit",
-      "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 answered.",
+      "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 or habits.deleted.v1 answered.",
       "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The id of the deleted habit"}}, "required": ["id"]},
       "output": {
         "type": "object",

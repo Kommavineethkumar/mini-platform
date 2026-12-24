@@ -6,7 +6,7 @@ import {
   compareTrips, duplicate, emptyContents, findTrip, full, isAhead, line, NAME_MAX, parseDay, parsePackLine, parsePlanLine, pickByName, plural, problem, putBack, rowOf, setAside, takeOut, TRIPS_MAX, withBooking, withPack, withPlan, withTrip,
   type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Trip, type TripFields, type TripRow,
 } from "./core";
-import { dateText, dayTitle, localDay, localTime } from "./days";
+import { addDays, dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
 import { keptTrips } from "./kept";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
 import { byStart, isOver, layOut, nextEntries, reminderText, whenText, type Entry, type Layout } from "./plan";
@@ -35,7 +35,7 @@ export type Actions = {
   "trips.list.v1": { input: { filter?: "ahead" | "past" | "all" }; output: TripList };
   "trips.get.v1": { input: Which & { bookings?: boolean }; output: TripOut };
   "trips.add.v1": { input: TripFields; output: { trip: TripRow; undo: Undo } };
-  "trips.update.v1": { input: TripFields & { trip: string }; output: { trip: TripRow; undo: Undo } };
+  "trips.update.v1": { input: TripFields & { trip: string; movePlan?: boolean }; output: { trip: TripRow; undo: Undo } };
   "trips.duplicate.v1": { input: { trip: string; name?: string; from?: string }; output: { trip: TripRow; undo: Undo } };
   "trips.delete.v1": { input: { trip: string }; output: { deleted: { id: string; name: string }; undo: Undo } };
   "trips.restore.v1": { input: { id: string }; output: { trip: TripRow } };
@@ -171,10 +171,13 @@ export default defineWorker<Actions>({
   },
 
   async "trips.update.v1"(input, ctx) {
-    const { trip: ref, ...fields } = input ?? {}, { id } = await named(ctx, ref);
-    const { before, after } = await change(ctx, id, (trip) => { const next = withTrip(trip, fields); return { trip: next, out: { before: trip, after: next } }; });
+    const { trip: ref, movePlan, ...fields } = input ?? {}, { id } = await named(ctx, ref);
+    const { before, after, by } = await change(ctx, id, (trip, c) => {
+      const next = withTrip(trip, fields), days = movePlan === true && trip.from && next.from ? daysBetween(trip.from, next.from) : 0;
+      return { trip: next, ...(days ? { contents: { ...c, plan: c.plan.map((p) => (p.day ? { ...p, day: addDays(p.day, days) } : p)) } } : {}), out: { before: trip, after: next, by: days } };
+    });
     const was = { name: before.name, from: before.from ?? "", to: before.to ?? "", when: before.when ?? "", places: before.places ?? "", note: before.note ?? "" };
-    return { trip: rowOf(after, today()), undo: { action: "trips.update.v1", input: { trip: id, ...was }, title: `Change “${before.name}” back` } };
+    return { trip: rowOf(after, today()), undo: { action: "trips.update.v1", input: { trip: id, ...was, ...(by ? { movePlan: true } : {}) }, title: `Change “${before.name}” back` } };
   },
 
   async "trips.duplicate.v1"(input, ctx) {

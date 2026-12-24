@@ -41,6 +41,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .rows .mini-lr-title { font-size: var(--fs-title); }
 /* Review is what a deck is for: its button does not wait for the pointer. */
 .decks .mini-lr-actions { opacity: 1; }
+.narrow { display: none; }
 .cards .mini-lr-title { font-weight: var(--fw-medium); }
 .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 .list-head > div { flex: 0 1 260px; }
@@ -95,6 +96,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 /* A press anywhere on the card shows the answer. */
 .review:has(.reveal) .stage { cursor: pointer; }
 .answers { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.answers.two { grid-template-columns: repeat(2, 1fr); }
 .answers button {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); min-height: 52px; min-width: 0;
   padding: var(--sp-2) var(--sp-1); border: 0; border-radius: var(--r-lg); background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow);
@@ -135,7 +137,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 @media (max-width: 460px) {
   .flashcards:has(.answers) { --toast-bottom: 144px; }
   .answers { grid-template-columns: repeat(2, 1fr); }
-  :is(.hint-keys, .wide) { display: none; }
+  :is(.hint-keys, .wide, .decks .mini-lr-meta) { display: none; }
+  .narrow { display: inline; }
   .choices { grid-template-columns: 1fr; }
   .choices button { min-height: var(--hit-lg); }
   .round-stage { min-height: 120px; }
