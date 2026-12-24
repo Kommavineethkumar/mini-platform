@@ -123,7 +123,7 @@ describe("what needs me", () => {
     notes(said("One", 1));
     await open("mentions");
     await key("k", { ctrlKey: true }); await pick("Make it a task on the board…"); await flush(50);
-    expect([...root.querySelectorAll<HTMLInputElement>("input, textarea")].map((i) => i.value).join("|")).toContain("can you send the deck");
+    expect([...root.querySelectorAll<HTMLInputElement>("input, textarea")].map((i) => i.value).join("|")).toContain("Can you send the deck");
     expect(api.invoke).not.toHaveBeenCalledWith(expect.objectContaining({ action: TASK.id }));
   });
   it("shows eight, then the rest when asked", async () => {

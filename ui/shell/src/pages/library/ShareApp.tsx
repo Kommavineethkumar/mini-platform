@@ -3,7 +3,7 @@
 // package; the shell shows it, so an app cannot share itself: nothing leaves before the person's press here.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Avatar, Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, Radio, Select } from "@mini/kit";
+import { Avatar, Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, Radio, Select, useMakesRoom } from "@mini/kit";
 import { explain } from "../../api/client";
 import { tellBuilderSent } from "../../state/builderHook";
 import { appById, openView } from "../../state/store";
@@ -52,6 +52,10 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   const [records, setRecords] = useState(false);
   const live = useRef(true);
   useEffect(() => () => { live.current = false; }, []);
+
+  // "Only people I choose" brings the people under it, and the window grows around them.
+  const audienceBox = useRef<HTMLFieldSetElement>(null);
+  useMakesRoom(audienceBox, read && some ? "people" : "", ":scope > .sha-people");
 
   const load = async () => {
     setError(undefined);
@@ -111,7 +115,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
           show({ kind: "done", title: "Sharing stopped", line: others.length ? `You no longer share ${pkg.name}. ${others.join(" and ")} still shares it in ${place.name}.` : `Nobody new can add ${pkg.name} in ${place.name}, and no new versions go out.` });
         })}>{busy ? "Stopping…" : "Stop sharing"}</Button>
       </>}>
-        <ul class="sha-list">
+        <ul class="sha-list mini-settle-sm">
           <li>Nobody new can add it, and new versions are not sent.</li>
           <li>People who added it keep their copy, with their own records.</li>
           {canRecords && <li>Records you share in the app stay shared until you stop that in the app itself.</li>}
@@ -170,7 +174,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
       {places.length > 1 && <Select label="Where" value={place.key} onChange={onPlace}
         options={places.map((p) => ({ value: p.key, label: p.kind === "project" ? `${p.name} (project in ${p.workspaceName})` : `${p.name} (${p.orgName})` }))} />}
       {people.length === 0 ? <EmptyPanel size="compact" icon="users" title={`You are the only one in ${place.name}`} body="Invite people to the workspace first, or send the app as a file." /> : <>
-        <fieldset class="sha-part"><legend>Who gets it</legend>
+        <fieldset ref={audienceBox} class="sha-part"><legend>Who gets it</legend>
           <Radio name="sha-who" checked={!some} onChange={() => setSome(false)} label={`Everyone in ${place.name}`} sub={`${people.length} ${people.length === 1 ? "person" : "people"} besides you, and anyone who joins later.`} />
           {(choose || some) && <Radio name="sha-who" checked={some} onChange={() => setSome(true)} label="Only people I choose" />}
           {some && <div class="sha-people">

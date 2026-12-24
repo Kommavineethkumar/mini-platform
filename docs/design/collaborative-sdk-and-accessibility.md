@@ -376,7 +376,7 @@ interface CollabDriver {
   * `collab/v1/p/<room>/meta` → `{v:1, head, origin?}`
   * `collab/v1/p/<room>/e/<id>` → entry; `…/a/<key>` → arrangement value
   * One key per entry, so a write is one small kv set rather than rewriting the doc.
-* `teamDriver`: HTTP + host events as § 4.2. Keeps a read cache under `collab/v1/t/<scopeKey>/<room>/…` for instant paint and offline read; pending ops queue in `…/q` and flush on reconnect (rejected ops surface as `conflict`).
+* `teamDriver`: HTTP + host events as § 4.2. Keeps a read cache under `collab/v1/t/<scopeKey>/<room>/…` for instant paint and offline read; pending ops queue in `…/q` and flush on reconnect (rejected ops surface as `conflict`). Its `meta` may hold `whole: {seq, epoch}`: every row through `seq` is stored, as read in that run of the portal (`restoreEpoch`), so an open stores only newer rows. Back online, the room reads `?since=<covered>` and reloads whole only when the generation or the epoch differs, or the host names no epoch.
 * Overlay: `collab/v1/o/<scopeKey>/<room>/e|a/<key>`. Never passed to a driver's `send`.
 
 Presence: heartbeat every 20 s and on change (throttled to 10/s for cursors); a peer is dropped after 45 s silence or on `bye`. Timers stop while the view is hidden (`visibility` event), per the "idle is free" rule.

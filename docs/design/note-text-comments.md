@@ -32,7 +32,7 @@ A comment on the wrong words is worse than one on none. A short word that turns 
 
 * **Accept** puts the wording into the text box as typing does, so Undo, saving and laying two people's edits together are what they always are. It works on the text as it is at that moment, and only where the words stand word for word in one place that is clear (`exactly`, stricter than the marks). Otherwise a line says why, and the suggestion stays open. Words taken out leave no second space, empty line or empty item.
 * **Once.** The decision is written first, on the state as this Mini last saw it, and the room takes one of two written at the same moment (`comments/decide.ts`). Whoever is second is told who was first, and changes nothing. Then the words go in, and then the state says "accepted". When they cannot go in after all, it is opened again. When Mini closes in between, the card says that the words are not in the note, and Reopen is there.
-* **Decline** closes it. What is typed in the reply box goes with either ("Reply and decline"). A declined one can be opened again; an accepted one only when the old words are back, as after Undo.
+* **Decline** closes it. What is typed in the reply box goes with either. Whoever decides stays with the open ones; under Resolved the closed card says Accepted or Declined. A declined one can be opened again; an accepted one only when the old words are back, as after Undo.
 * Deciding needs a connection. A viewer reads suggestions and is offered neither.
 * An older Notes shows a suggestion as the comment "Suggested a change", or its reason, without the new wording. It can be answered and resolved there; one resolved without a decision is only "Resolved".
 

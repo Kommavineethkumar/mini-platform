@@ -5,6 +5,7 @@ import { Banner, inProjectFirst, inProjectLabel, useCollabRoom, useListMotion, u
 import { ADD_WORK_WORDS, NOT_IN_COPY, addWork, canAddWork, openBoard } from "./addWork";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, scopeName, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
+import { useBesidePort } from "./beside/port";
 import { useBesideNote } from "./besideNote";
 import { usePageDrop } from "./sources/usePageDrop";
 import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
@@ -75,6 +76,7 @@ import { SHOW_NOTE, shownId } from "@mini/sdk/showItem";
 import { focusMore } from "./ui/EditorMenus";
 import { PublishPage, type PublishTarget } from "./ui/PublishPage";
 import { useShelf } from "./shelf/useShelf";
+import { usePutAnswer, type PutAnswer } from "./askset/usePutAnswer";
 import { askBoard, boardAsked } from "./board/ask";
 import { openParamOf } from "./todos/model";
 import { showTodo } from "./todos/showTodo";
@@ -258,6 +260,7 @@ export function App() {
   const draftRef = useRef(draft); draftRef.current = draft;
   /** "Undo" on the toast after a page was added (sources/usePageDrop.ts); false when there is none to take back. */
   const pageDropRef = useRef<ReturnType<typeof usePageDrop>>({ undo: () => false, forget: () => {} });
+  const putAnswerRef = useRef<PutAnswer>({ put: async () => {}, undo: () => false, forget: () => {} });
   /** The note the "Undo" in the last delete toast brings back. */
   const lastTrashed = useRef<{ id: string; ws: string | undefined } | null>(null);
 
@@ -738,7 +741,7 @@ export function App() {
     // The "Undo" on the toast shown after a delete comes back the same way, as `command toast.action`.
     const offParams = mini.on("command", ({ name, args }) => {
       if (name === "view.params") { applyParams(args); void onceOnly(args, false); }
-      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !cardsRef.current.undo() && !pageDropRef.current.undo() && !listAgainRef.current.undo() && !keepsPast.current?.undo(roomRef.current)) void acts.current.undoDelete();
+      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !putAnswerRef.current.undo() && !cardsRef.current.undo() && !pageDropRef.current.undo() && !listAgainRef.current.undo() && !keepsPast.current?.undo(roomRef.current)) void acts.current.undoDelete();
     });
     // Notes' rows in Mini's sidebar: clicking one opens it here (ui/useSideRows.ts); its menu pins, unpins or renames it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
@@ -802,13 +805,14 @@ export function App() {
     return () => { offCtx(); offVis(); offStored(); window.clearTimeout(follow); window.clearTimeout(followOpen); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
-  const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>, board = false, made = false) => {
+  const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>, board = false, params?: unknown, made = false) => {
     if (teamRoom.current) await reach.current(id);
     const here = selRef.current.kind === "note" && selRef.current.id === id;
     if (!await openNote(id)) return;
     if (made && !here) setHanded(id);
     if (todo) showTodo(refs, id, todo);
     if (board) askBoard(id);
+    void putAnswerRef.current.put(id, params);
   };
 
   /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one (with `title`, one of that name, beside something else); `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `line` ("<line>:<words>"), at any line; with `board: true, at`, with "Add to-dos to Board" open; with `made: "app"`, laid out this once if it holds a table), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
@@ -842,7 +846,7 @@ export function App() {
       else if (selRef.current.kind === "new" && !pending.current && !draftRef.current) setTimeout(() => taRef.current?.focus(), 0);
       else void acts.current.startNew();
     }
-    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo) ?? openParamOf(a.line), boardAsked(p, Date.now()), a.made === "app")); }
+    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo) ?? openParamOf(a.line), boardAsked(p, Date.now()), p, a.made === "app")); }
   }
 
   const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
@@ -1146,7 +1150,7 @@ export function App() {
         setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
       }
       // One surface (labs): the delete is this note's only; a sticky with the same words stays on its canvas and stops following.
-      listAgainRef.current.forget(); pageDropRef.current.forget(); cardsRef.current.forget();
+      listAgainRef.current.forget(); pageDropRef.current.forget(); cardsRef.current.forget(); putAnswerRef.current.forget();
       mini.ui.toast(surface.stillOn(surface.unlinkTrashed(ws ?? "", id) ?? [], inRoom ? "Note deleted" : "Note moved to Trash"), inRoom && !keepsPast.current?.canUndo(id) ? undefined : UNDO);
     } catch (e) {
       if (!inScope() || navigation.current !== nav) return;
@@ -1166,7 +1170,10 @@ export function App() {
   const surface = useSurface(refs, { sel, notes, team, surfaceWs: ctx?.workspace ?? "", upsert, announce, openNote, flush, setDraft, setError });
   const { openLink } = surface;
   const { quoteCaret } = useSeamLandings(refs, { viewScope, onInput, announce, sources });
-  pageDropRef.current = usePageDrop(refs, sel.kind, { onInput, announce, quoteCaret, undoLabel: UNDO, onAdd: () => { listAgainRef.current.forget(); cardsRef.current.forget(); } });
+  const besideTeam = team && !personalCopy && scope ? scopeName(scope) : undefined;
+  useBesidePort(refs, { ready: notes !== null, openId: sel.kind === "note" ? sel.id : null, openNote, onInput, home: { room: !!room || team, readOnly, ...(scope?.kind === "project" && scope.projectId ? { project: scope.projectId } : {}), ...(besideTeam ? { team: besideTeam } : {}) } });
+  pageDropRef.current = usePageDrop(refs, sel.kind, { onInput, announce, quoteCaret, undoLabel: UNDO, onAdd: () => { listAgainRef.current.forget(); cardsRef.current.forget(); putAnswerRef.current.forget(); } });
+  putAnswerRef.current = usePutAnswer(refs, { onInput, announce, quoteCaret, undoLabel: UNDO, shared: () => !!roomRef.current, onAdd: () => { listAgainRef.current.forget(); pageDropRef.current.forget(); cardsRef.current.forget(); } });
   const baton = useBaton(batonS, refs, { sel, draft, team, readOnly, runSave, flush, onInput, upsert, setDraft, announce });
   useDuplicate(refs, { flush, upsert, removeFromList: (id) => setNotes((c) => (c ?? []).filter((n) => n.id !== id)), loadTrash, unlinkTrashed: surface.unlinkTrashed, stillOn: surface.stillOn });
   /** The rows' one click handler: stable, so memoised rows are not re-rendered by it, and always the latest `select` / `openTrashed`. */
@@ -1440,7 +1447,7 @@ export function App() {
   const listAgain = useListAgain({
     untouched: (noteId, text) => selRef.current.kind === "note" && selRef.current.id === noteId && draftRef.current === text &&
       workspace.current === mini.context?.workspace && !readOnlyRef.current && !composingNote() && !conflictRef.current && !deletingRef.current,
-    write: (text) => { pageDropRef.current.forget(); draftRef.current = text; onInput(text); void flush(); },
+    write: (text) => { pageDropRef.current.forget(); putAnswerRef.current.forget(); draftRef.current = text; onInput(text); void flush(); },
   });
   listAgainRef.current = listAgain;
   const toggleTask = useCallback((line: number, checked: boolean) => {
@@ -1551,7 +1558,7 @@ export function App() {
   const forCards = useMemo(() => (shown === null || notes === null ? null : bringBack.open || !bringBack.above.length ? shown : shown.filter((n) => !bringBack.above.some((b) => b.id === n.id))), [shown, notes === null, bringBack.above, bringBack.open]);
   const cards = useCards(refs, { sel, notes, shown: forCards, trash, query, kind, tag, quick, blocked: inTrash || !!keptEntry, aside: pageShown, own: personal, readOnly, compact,
     closeAside: () => { todos.close(); ask.hide(); connections.hide(); tidy.close(); }, loading: notes === null && listError === null, searching: !!query.trim() && shown === null && !(hits?.query === query && hits.error),
-    sort: sortBy(), toggleSort, first: sections[0] && "color" in sections[0] ? sections[0] : undefined, rootRef, scroller: rowsRef, back, composing: composingNote, tick: todos.tick, undoing: () => { listAgain.forget(); pageDropRef.current.forget(); }, announce });
+    sort: sortBy(), toggleSort, first: sections[0] && "color" in sections[0] ? sections[0] : undefined, rootRef, scroller: rowsRef, back, composing: composingNote, tick: todos.tick, undoing: () => { listAgain.forget(); pageDropRef.current.forget(); putAnswerRef.current.forget(); }, announce });
   cardsRef.current = cards;
   // Go through a checklist (labs): the note stays open, and its list takes the editor's place one step at a time (gothrough/).
   const goThrough = useGoThrough(refs, { sel, draft, text: deferredDraft, notes, room, personal: !room && (!scope || scope.kind === "personal" || own), readOnly, readers: room && team && !personalCopy && scope ? `Everyone in ${scopeName(scope)} can read it.` : null,

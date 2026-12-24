@@ -22,6 +22,12 @@ export interface LabSetInfo {
 /** At most six, the rows of one card (docs/dev/SIMPLE_FIRST.md), and only labs that are finished. */
 export const LAB_SETS: readonly LabSetInfo[] = [
   {
+    id: "team", name: "Team", icon: "users", shared: true,
+    gives: "Write a note together, comment on notes and code, share files, and see everyone's day, across Notes, Files, Editor, Reader and Schedule.",
+    words: [],
+    labs: ["teamnote", "notecomments", "notereads", "todowho", "sharedfiles", "linecomments", "edittogether", "teammarks", "everyonesday", "eventtasks"],
+  },
+  {
     id: "papers", name: "Papers and files", icon: "folder",
     gives: "See files, turn photos into a PDF, fill in and sign it, and clear out copies.",
     words: ["Paperwork", "Papers", "Forms and documents"],
@@ -44,12 +50,6 @@ export const LAB_SETS: readonly LabSetInfo[] = [
     gives: "Templates, lists and pictures in your notes. Asking your notes and rewording send the words they need to your AI model.",
     words: ["Note taking", "Writing notes"],
     labs: ["notetemplates", "keptlists", "notepictures", "tableask", "asknotes", "reword"],
-  },
-  {
-    id: "team", name: "Team", icon: "users", shared: true,
-    gives: "Write a note together, comment on notes and code, share files, and see everyone's day, across Notes, Files, Editor, Reader and Schedule.",
-    words: [],
-    labs: ["teamnote", "notecomments", "notereads", "todowho", "sharedfiles", "linecomments", "edittogether", "teammarks", "everyonesday", "eventtasks"],
   },
   {
     id: "coding", name: "Coding", icon: "code",

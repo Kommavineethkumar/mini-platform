@@ -103,6 +103,7 @@ a.btn { text-decoration: none; }
 /* A button whose menu is open stays lit while the pointer is in the menu, in the band and in a pane's header alike. */
 :is(.tb-right, .tb-view, .phead) .ib[aria-haspopup][aria-expanded="true"] { background: var(--sel); color: var(--ink); }
 .tb-ctl { position: relative; display: inline-flex; }
+.tb-ctl-picks { --motion-shift: 0px; } /* choices fade in where they stand: a row on its way down would pass under the resting pointer and light up */
 .tb-controls { position: relative; }
 .tb-ctl-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); }
 /* One chip shape on the band (offline, widgets, the status slot): a filled pill without a border and with small medium text.
