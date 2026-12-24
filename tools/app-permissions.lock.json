@@ -178,7 +178,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.24.0",
+    "version": "0.25.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -189,6 +189,8 @@
           "teamboard.task.create.v1"
         ]
       },
+      "device.microphone": {},
+      "notify": {},
       "shell.sidebar": {
         "create": "New session"
       },
