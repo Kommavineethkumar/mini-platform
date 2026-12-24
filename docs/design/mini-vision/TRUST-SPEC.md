@@ -289,7 +289,7 @@ For each kind: exact content, then what to show when it is unknown. "Unknown" al
 - Undo: `undoable`, "Closes when the task ends. Revoke any time", with `until` when the session has a timer ("Closes in 30 min").
 - Badge: violet "Guest · Claude Code · via MCP". The pane's pane mark shows the knock.
 
-When Cost cannot be computed and the kind's default is not "Free" (only `other` with an external side effect), the cell says "Not stated" with sub "Mini can't see what this costs", and offers stay as the matrix says for `other` (O D).
+When Cost cannot be computed and the kind's default is not "Free" (only `other` with an external side effect), the cell says "Not stated" with sub "Mini can't see what this costs", and offers stay as the matrix says for `other` (O D). The shell draws that cell only where money may be involved (a payment, or a request whose own words speak of money; `saysCost` in `state/trustModel.ts`), because elsewhere it told the person nothing.
 
 ### 5.7 Cost and Undo: how they are computed or declared
 

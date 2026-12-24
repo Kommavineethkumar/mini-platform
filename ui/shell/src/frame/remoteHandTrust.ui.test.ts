@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Phone as a remote hand (labs.remotehand) against the shell's own Trust approval card (frame/ApprovalCard.tsx in the review
 // dialog, Overlays.tsx). The rule, enforced in the shell: the paired phone's cursor can refuse an agent request but can never
-// approve one. A remote click on Allow once, Allow for this task, Always for this… or Connect presses nothing and says so; Don't
+// approve one. A remote click on Allow once, Allow for this task, Always allow… or Connect presses nothing and says so; Don't
 // allow is pressed, even at high risk where it is drawn as a danger button. And the shell's host client refuses, while a remote
 // press is being dispatched, any call that would answer yes to the agent or widen what it may do (the last of the checks).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,8 +54,13 @@ const offer = (id: string) => {
 const at = (el: Element) => { document.elementFromPoint = vi.fn(() => el) as never; };
 
 describe("a remote click on the shell's Trust approval card", () => {
-  it("never presses Allow once, Allow for this task or Always for this…, and says so in the phone's words", async () => {
+  it("never presses Allow once, Allow for this task or Always allow…, and says so in the phone's words", async () => {
     await open(req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } }));
+    // Nor does it open the longer ways: the person does.
+    at(offer("more"));
+    expect(await handClickAt(document, 10, 10)).toMatchObject({ state: "refused" });
+    act(() => { offer("more").click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
     for (const id of ["once", "task", "always"]) {
       expect(offer(id).disabled).toBe(false);
       at(offer(id));

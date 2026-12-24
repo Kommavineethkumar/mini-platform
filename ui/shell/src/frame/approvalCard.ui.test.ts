@@ -35,6 +35,9 @@ const open = (r: ApprovalRequest) => { pendingRequests.value = [r]; reviewReques
 const offerLabels = () => [...document.querySelectorAll<HTMLButtonElement>(".trust-offer")].map((b) => b.textContent?.trim());
 const button = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+const MORE = "More ways to allow";
+/** Once the card may be pressed: show the longer ways to allow, and wait out the guard they start. */
+const moreWays = () => { wait(520); act(() => { must(button(MORE), "More ways to allow").click(); }); wait(520); };
 
 describe("the approval card in the review dialog", () => {
   it("shows What, Where, Cost and Undo in that order inside a dl", () => {
@@ -109,19 +112,57 @@ describe("the approval card in the review dialog", () => {
 
   it("asks for an end before a lasting yes, and sends it bound to the place", async () => {
     open(req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } }));
-    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task", "Always for this…"]);
-    wait(520);
-    act(() => { button("Always for this…")!.click(); });
+    // The no, the one-time yes and the card's default are in sight; the lasting one is a press away.
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task"]);
+    moreWays();
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task", "Always allow…"]);
+    expect(button(MORE)).toBeUndefined();
+    act(() => { button("Always allow…")!.click(); });
     expect(document.querySelector(".ac-sentence")?.textContent).toMatch(/northwind\.example, until .* \(90 days\)\.$/);
     act(() => { button("7 days")!.click(); });
-    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    await act(async () => { button("Always allow")!.click(); await Promise.resolve(); });
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 7 * 86_400_000, where: "site" });
+  });
+
+  it("keeps the wider yeses behind More ways to allow, holds them for the guard, and hands the keyboard on", () => {
+    open(req({ detail: { input: { to: ["accounts@northwind.example"] }, bind: { kind: "recipient", value: "accounts@northwind.example" } } }));
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(must(button(MORE), MORE).disabled).toBe(true);
+    wait(520);
+    act(() => { must(button(MORE), MORE).click(); });
+    const task = () => must(button("Allow for this task, accounts@northwind.example only"), "the task yes");
+    // A second press meant for the button that went never lands on a yes; the keyboard waits on Don't allow meanwhile.
+    expect(task().disabled).toBe(true);
+    act(() => { task().click(); });
+    expect(decide).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(button("Don't allow"));
+    wait(520);
+    expect(task().disabled).toBe(false);
+    expect(document.activeElement).toBe(task());
+    // The default did not move.
+    expect(button("Allow once")?.classList.contains("trust-primary")).toBe(true);
+  });
+
+  it("offers no More ways to allow where there are none", () => {
+    open(req({ risk: "high" }));
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(button(MORE)).toBeUndefined();
+  });
+
+  it("leaves out a cost nobody can see, except where money may be involved", () => {
+    const terms = () => [...document.querySelectorAll("dl.ac-cells dt")].map((d) => d.textContent);
+    open(req({ action: "weather.forecast.v1", summary: "Check the weather", detail: {} }));
+    expect(terms()).toEqual(["What", "Where", "Undo"]);
+    act(() => { render(null, root); });
+    open(req({ action: "lunch.place.v1", summary: "Order lunch", detail: {} }));
+    expect(terms()).toEqual(["What", "Where", "Cost", "Undo"]);
+    expect(document.querySelector("dl.ac-cells")?.textContent).toContain("Mini can't see what this costs");
   });
 
   it("lets the person bind Always to a parent folder, and says so in the sentence", async () => {
     open(req({ action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } }));
-    wait(520);
-    act(() => { button("Always for this…")!.click(); });
+    moreWays();
+    act(() => { button("Always allow…")!.click(); });
     const where = document.querySelector('[role="radiogroup"][aria-label="Where"]')!;
     const radios = [...where.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
     expect(radios.map((b) => b.textContent)).toEqual(["~/Projects/mini-docs", "~/Projects"]);
@@ -132,14 +173,14 @@ describe("the approval card in the review dialog", () => {
     expect(document.querySelector(".ac-sentence")?.textContent).toContain("in ~/Projects, until");
     expect(radios[1].getAttribute("aria-checked")).toBe("true");
     act(() => { button("30 days")!.click(); });
-    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    await act(async () => { button("Always allow")!.click(); await Promise.resolve(); });
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 30 * 86_400_000, whereValue: "~/Projects" });
   });
 
   it("gives Where and Until one Tab stop each, moved and chosen with the arrow keys", () => {
     open(req({ action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } }));
-    wait(520);
-    act(() => { must(button("Always for this…"), "Always for this button").click(); });
+    moreWays();
+    act(() => { must(button("Always allow…"), "Always allow button").click(); });
     const radiosOf = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${label}"] [role="radio"]`)];
     const key = (k: string) => act(() => { must(document.activeElement, "focused element").dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
     expect(radiosOf("Where").map((r) => r.tabIndex)).toEqual([0, -1]);
@@ -160,19 +201,19 @@ describe("the approval card in the review dialog", () => {
     expect(until[0]?.classList.contains("on")).toBe(true);
   });
 
-  it("Escape and Back on the scope sheet step back to the card, with the focus on Always for this…", () => {
+  it("Escape and Back on the scope sheet step back to the card, with the focus on Always allow…", () => {
     open(req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } }));
-    wait(520);
-    act(() => { must(button("Always for this…"), "Always for this button").click(); });
+    moreWays();
+    act(() => { must(button("Always allow…"), "Always allow button").click(); });
     expect(document.querySelector(".ac-sheet")).toBeTruthy();
     act(() => { must(document.activeElement, "focused element").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(document.querySelector(".ac-sheet")).toBeNull();
     expect(reviewRequestId.value).toBe("req_a");
-    expect(document.activeElement).toBe(button("Always for this…"));
-    act(() => { must(button("Always for this…"), "Always for this button").click(); });
+    expect(document.activeElement).toBe(button("Always allow…"));
+    act(() => { must(button("Always allow…"), "Always allow button").click(); });
     act(() => { must(button("Back"), "Back button").click(); });
     expect(document.querySelector(".ac-sheet")).toBeNull();
-    expect(document.activeElement).toBe(button("Always for this…"));
+    expect(document.activeElement).toBe(button("Always allow…"));
     // A second Escape, with no sheet, closes the review without deciding.
     act(() => { must(document.activeElement, "focused element").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(reviewRequestId.value).toBeNull();
@@ -181,8 +222,8 @@ describe("the approval card in the review dialog", () => {
 
   it("names who a lasting yes covers: every external agent, not only the one asking", () => {
     open(req({ actor: { kind: "external", agentId: "cli", name: "qa-bot" } as never, task: undefined, action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } }));
-    wait(520);
-    act(() => { button("Always for this…")!.click(); });
+    moreWays();
+    act(() => { button("Always allow…")!.click(); });
     const sentence = document.querySelector(".ac-sentence")?.textContent ?? "";
     expect(sentence).toMatch(/^Let external agents /);
     expect(sentence).not.toContain("qa-bot");
@@ -191,8 +232,8 @@ describe("the approval card in the review dialog", () => {
 
   it("shows no Where chip when the place has no parent the host accepts, and binds to the place", async () => {
     open(req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } }));
-    wait(520);
-    act(() => { button("Always for this…")!.click(); });
+    moreWays();
+    act(() => { button("Always allow…")!.click(); });
     expect(document.querySelector('[role="radiogroup"][aria-label="Where"]')).toBeNull();
   });
 
@@ -225,7 +266,7 @@ describe("the approval card in the review dialog", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]!.textContent).toBe("Has text from mail.google.com that would be sent to northwind.example. Only a one-time yes is possible.");
     expect(button("Allow for this task")).toBeUndefined();
-    expect(button("Always for this…")).toBeUndefined();
+    expect(button("Always allow…")).toBeUndefined();
   });
 
   it("lists the values a host-found stain names under its line, as plain text, eight at most then a count", () => {
@@ -273,7 +314,8 @@ describe("the approval card in the review dialog", () => {
     open(req({ action: "mail.send.v1", detail: { input: { to: ["accounts@northwind.example"] }, bind: { kind: "recipient", value: "accounts@northwind.example" } } }));
     expect(document.querySelector(".ac-stain")).toBeNull();
     expect(document.body.textContent).not.toContain("Has text from");
-    expect(offerLabels().length).toBeGreaterThan(2);
+    moreWays();
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow for this task, accounts@northwind.example only"]);
   });
 
   it("never widens a stained host card", () => {
@@ -334,9 +376,9 @@ describe("a decision the host refuses (TRUST-HOST.md Decide, Part 2)", () => {
   it("closes the scope sheet and drops Always when a lasting yes is made in Settings", async () => {
     refuse("lasting_needs_ledger");
     open(site());
-    wait(520);
-    act(() => { button("Always for this…")!.click(); });
-    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    moreWays();
+    act(() => { button("Always allow…")!.click(); });
+    await act(async () => { button("Always allow")!.click(); await Promise.resolve(); });
     expect(document.querySelector(".ac-sheet")).toBeNull();
     expect(refusalNote()?.textContent).toMatch(/made in Settings/);
     expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task"]);
@@ -349,7 +391,8 @@ describe("a decision the host refuses (TRUST-HOST.md Decide, Part 2)", () => {
     await act(async () => { button("Allow once")!.click(); await Promise.resolve(); });
     expect(refusalNote()).toBeNull();
     expect(document.body.textContent).toContain("The host fell over.");
-    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task", "Always for this…"]);
+    moreWays();
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task", "Always allow…"]);
   });
 });
 
@@ -391,13 +434,13 @@ describe("a guest (TRUST-HOST.md Part 5, spec 5.6 External agent enters a pane)"
 
   it("makes Always the pane scope: one sentence for the pane, no place to pick, nothing bound to a place", async () => {
     open(guestReq());
-    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow for this task", "Always for this…"]);
-    wait(520);
-    act(() => { button("Always for this…")!.click(); });
+    moreWays();
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow for this task", "Always allow…"]);
+    act(() => { button("Always allow…")!.click(); });
     expect(document.querySelector(".ac-sentence")?.textContent).toMatch(/^Let Claude Code edit in Notes, until .* \(90 days\)\.$/);
     expect(document.querySelector('[role="radiogroup"][aria-label="Where"]')).toBeNull();
     act(() => { button("7 days")!.click(); });
-    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    await act(async () => { button("Always allow")!.click(); await Promise.resolve(); });
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 7 * 86_400_000 });
   });
 
