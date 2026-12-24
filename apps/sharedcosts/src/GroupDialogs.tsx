@@ -21,7 +21,7 @@ export function NewGroupDialog({ name: given = "", sub, currency: usual, trip, o
     try { await (use ? trip?.onUse(use) : onSave({ name, people, currency })); } catch (e) { setError(messageOf(e)); setBusy(false); }
   }
   return (
-    <Dialog title={trip ? "Split what this trip costs" : "New group"} sub={trip ? "Its costs are kept in one group, which says who owes whom." : sub} width={420} typed={[name, typed, currency, use]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{use ? "Use this group" : "Make group"}</BusyButton></>}>
+    <Dialog title={trip ? "Split what this trip costs" : "Add group"} sub={trip ? "Its costs are kept in one group, which says who owes whom." : sub} width={420} typed={[name, typed, currency, use]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{use ? "Use this group" : "Add group"}</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <ErrorNote id="group-says" error={error} />
         {!!trip?.groups.length && <Select label="Keep them in" value={use} options={[{ value: FRESH, label: "A new group" }, ...trip.groups.map((g) => ({ value: g.id, label: g.name }))]} onChange={(v) => { setError(null); setUse(v); }} hint={use ? "The costs in it already stay there, with the same people." : undefined} />}

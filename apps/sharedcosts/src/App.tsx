@@ -66,7 +66,7 @@ export function App() {
 
   // The groups, one of them, and the first cost of a group are each another page.
   const column = useRef<HTMLDivElement>(null);
-  useKeepFocus(column); // deleting the only group turns the list into the first page, and its New group button is another one
+  useKeepFocus(column); // deleting the only group turns the list into the first page, and its Add group button is another one
   useShown(column, !lists || (openId && !group) ? "" : group ? `${group.id} ${group.entries.length > 0}` : used.length ? "groups" : "none");
 
   const desk: Desk = { today, say, tell, fail, refresh, spending };

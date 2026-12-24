@@ -59,11 +59,11 @@ const bill = { ...cost, items: [{ what: "Pizza", amount: 60, for: ["Me", "Ana"] 
 
 /** `sets`: how many boxes and choices there are to change, so that a form that was not drawn whole does not pass. */
 const FORMS: [name: string, sets: number, form: Form][] = [
-  ["Add a cost", 16, (onClose) => <CostForm desk={desk} group={group} onSave={done} onClose={onClose} />],
+  ["Add cost", 16, (onClose) => <CostForm desk={desk} group={group} onSave={done} onClose={onClose} />],
   ["Edit cost", 20, (onClose) => <CostForm desk={desk} group={group} entry={cost} onSave={done} onClose={onClose} />],
   ["A bill by who had what", 27, (onClose) => <CostForm desk={desk} group={group} entry={bill} onSave={done} onClose={onClose} />],
   ["Record a payment", 5, (onClose) => <PaymentForm desk={desk} group={group} onSave={done} onClose={onClose} />],
-  ["New group", 3, (onClose) => <NewGroupDialog currency="INR" onSave={done} onClose={onClose} />],
+  ["Add group", 3, (onClose) => <NewGroupDialog currency="INR" onSave={done} onClose={onClose} />],
   ["Split what this trip costs", 4, (onClose) => <NewGroupDialog name="Tuscany" currency="EUR" trip={{ people: ["Ana"], groups: [{ id: "g", name: "Goa" }], onUse: done }} onSave={done} onClose={onClose} />],
   ["Name and currency", 2, (onClose) => <EditGroupDialog group={group} onSave={done} onClose={onClose} />],
   ["Settle up by", 1, (onClose) => <DayDialog desk={desk} group={group} onSave={done} onClose={onClose} />],
