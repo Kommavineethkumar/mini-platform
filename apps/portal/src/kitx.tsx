@@ -337,7 +337,7 @@ type PageHeadProps = Parameters<typeof KitPageHead>[0] & {
   more?: PageHeadMoreItem[];
 };
 
-/** A "⋯" button and its menu of less used actions, anchored under the button (above it with `up`, for sheet footers).
+/** A "⋯" button and its menu of less used actions, anchored under the button (above it and from its left edge with `up`, for sheet footers).
  *  `label` names the button and the menu ("More for Design review" on a row). Renders nothing without items. */
 export function MoreMenu({ items, label = "More actions", up }: { items: PageHeadMoreItem[]; label?: string; up?: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -345,7 +345,7 @@ export function MoreMenu({ items, label = "More actions", up }: { items: PageHea
   return (
     <>
       <IconButton icon="more" label={label} haspopup="menu" expanded={at !== null}
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.right - 220, y: up ? r.top - 4 : r.bottom + 4 }); }} />
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : up ? { x: r.left, y: r.top - 4 } : { x: r.right - 220, y: r.bottom + 4 }); }} />
       {at && (
         <Popover x={Math.max(8, at.x)} y={at.y} up={up} width={220} label={label} onClose={() => setAt(null)}>
           {items.map((m) => <Fragment key={m.label}>

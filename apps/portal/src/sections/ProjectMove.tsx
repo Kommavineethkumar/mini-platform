@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Button, Checkbox, Dialog, Field, FilePicker, Pill, Section, Select } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
+import { snapshotLabel } from "../collab";
 import { bare } from "../util";
 import { Async, Avatar, downloadText, Failed, Note, run, useBusy, useResource } from "../kitx";
 import {
@@ -106,7 +107,7 @@ export function ExportProjectDialog({ projectId, onClose }: { projectId: string;
                   {retired.count === 1 ? "A previously selected artifact was removed from this export." : `${retired.count} previously selected artifacts were removed from this export.`} Review the current selection before exporting.
                 </p>}
                 {eligible.length === 0 ? <Note>No shared artifacts can travel.</Note> : eligible.map((a) => (
-                  <Checkbox key={a.id} checked={sel.has(a.id)} label={a.title} sub={a.kind} disabled={busy || !previewReady} onChange={(on) => toggle(a.id, on)} />
+                  <Checkbox key={a.id} checked={sel.has(a.id)} label={a.title} sub={snapshotLabel(a.kind)} disabled={busy || !previewReady} onChange={(on) => toggle(a.id, on)} />
                 ))}
                 {blocked.map((a) => <Note key={a.id} icon="lock">{a.title}: {a.reason}</Note>)}
               </Section>
