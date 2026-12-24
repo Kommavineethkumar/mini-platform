@@ -104,7 +104,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("two who look after it at once: the one 
       apps.value = [{ id: SCHEDULE, enabled: true, scope: { kind: "local" }, manifest: { id: SCHEDULE, name: "Schedule", views: [{ id: "main", title: "Schedule", slots: ["pane"] }] } }] as never;
       contexts.value = (await p.call("GET", "/contexts")) as ContextsTree;
       if (!activeTeamScope.value) throw new Error("no team");
-      return (scope = activeTeamScope.value);
+      scope = activeTeamScope.value;
+      return scope;
     };
     await be(asha);
     const id = scope.projectId?.split("/").at(-1), portal = (p: typeof asha, method: string, path: string, body?: unknown) => p.call(method, `/portal/${p.account}/${path}`, body);
