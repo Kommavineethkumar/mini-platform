@@ -61,6 +61,11 @@ export async function portal<T = Record<string, unknown>>(ctx: Pick<WorkerCtx, "
 }
 export const refusedFor = (e: unknown, reason: string): boolean => (e as Failed | null)?.status === 403 && (e as Failed).reason === reason;
 
+type Named = { id?: unknown; name?: unknown };
+/** Who is signed in, and every workspace and project they are in. */
+export const whereabouts = (ctx: Pick<WorkerCtx, "cap" | "context">) => portal<{ user?: Named; orgs?: (Named & { workspaces?: (Named & { projects?: Named[] })[] })[] }>(ctx, "GET", "me");
+export const named = (v: unknown, or: string): string => (typeof v === "string" && v.trim() ? v.trim() : or);
+
 /** Whether this call works in a team's workspace. */
 export const inTeam = ({ context: c }: Pick<WorkerCtx, "context">): boolean => !!c.account && !!c.org && !!c.workspace && !String(c.workspace).startsWith("local:");
 /** The team place this call works in. A personal workspace has no team, and the caller is told so. */
@@ -69,12 +74,10 @@ export async function placeOf(ctx: Pick<WorkerCtx, "cap" | "context">): Promise<
   const ws = String(workspace ?? "");
   if (!account || !org || !inTeam(ctx)) throw coded("invalid_input", "This is a personal workspace, so there is no team here. Switch to a team workspace in Mini, then try again.");
   const wsId = ws.startsWith(`${account}/`) ? ws.slice(account.length + 1) : ws;
-  type Named = { id?: unknown; name?: unknown };
-  const answer = await portal<{ user?: Named; orgs?: (Named & { workspaces?: (Named & { projects?: Named[] })[] })[] }>(ctx, "GET", "me");
+  const answer = await whereabouts(ctx);
   if (typeof answer.user?.id !== "string" || !ID.test(answer.user.id)) throw coded("not_found", "The Portal did not say who is signed in. Sign in again in Mini.");
   const w = answer.orgs?.find((o) => o.id === org)?.workspaces?.find((x) => x.id === wsId);
   const at = project ? w?.projects?.find((p) => p.id === project) : w;
-  const named = (v: unknown, or: string) => (typeof v === "string" && v.trim() ? v.trim() : or);
   return { account, org, kind: project ? "project" : "workspace", id: project ?? wsId, workspace: wsId, name: named(at?.name, project ? "This project" : "This workspace"), me: { id: answer.user.id, name: named(answer.user.name, "A teammate") } };
 }
 
@@ -111,7 +114,7 @@ export async function personNamed(ctx: WorkerCtx, at: Place, who: unknown): Prom
 export const askedPerson = async (ctx: WorkerCtx, at: Place, who: unknown): Promise<Actor | null> =>
   who === undefined ? null : typeof who === "string" && who.trim().toLowerCase() === "me" ? at.me : personNamed(ctx, at, who);
 
-const kept = <T extends { id: string }>(doc: CoreDoc, parse: (e: CoreDoc["entries"][number]) => T | null): T[] => doc.entries.map(parse).filter((e): e is T => e !== null);
+export const kept = <T extends { id: string }>(doc: CoreDoc, parse: (e: CoreDoc["entries"][number]) => T | null): T[] => doc.entries.map(parse).filter((e): e is T => e !== null);
 
 // ---------------------------------------------------------------- what the team has here
 
@@ -245,16 +248,21 @@ export async function readDiscussion(ctx: WorkerCtx, input: { app?: unknown; key
     if (!entry) throw coded("not_found", NOTHING_YET);
     throw notOpened(at);
   }
-  const page = input.before === undefined ? { limit } : olderPage(input.before as number, limit);
-  const r = page ? await portal<{ messages?: unknown[] }>(ctx, "GET", orgPath(at, `conversations/${enc(channel.id)}/messages?${"since" in page ? `since=${page.since}&` : ""}limit=${Math.min(page.limit, MESSAGE_LIMITS.page)}`)) : { messages: [] };
-  // Someone who joined late is answered from where they joined, so a page further back can come with newer messages: those are left out.
-  const got = (Array.isArray(r.messages) ? r.messages : []).map(parseMessage).filter((m): m is Message => m?.conversation === channel.id && (input.before === undefined || m.seq < (input.before as number))).sort((a, b) => a.seq - b.seq);
-  const names: Names = channel.names ?? {}, me = userAddress(at.me.id), first = got[0]?.seq ?? 0;
   const w = entry?.with;
   return {
-    ...item, ...(entry ? { title: entry.title } : {}), ...linkTo(at, entry ?? item), messages: got.map((m) => ({ ...shownMessage(m, names, me), ...(entry?.decided?.some((d) => d.id === m.id) ? { decided: true as const } : {}) })), ...(first > 1 ? { before: first } : {}),
+    ...item, ...(entry ? { title: entry.title } : {}), ...linkTo(at, entry ?? item), ...(await messagesOf(ctx, at, channel, entry, limit, input.before as number | undefined)),
     resolved: !!entry?.resolved, ...(w ? { with: w.to.id === at.me.id ? "You" : w.to.name } : {}), ...decidedIn(entry, at.me.id), untrusted: TEAM_WORDS,
   };
+}
+
+/** A page of what was said in an item's channel, oldest first. Reads only: the person's read mark stays where it is. */
+export async function messagesOf(ctx: WorkerCtx, at: Place, channel: MailItem, entry: DiscussionEntry | null, limit: number, before?: number): Promise<Pick<TeamDiscussion, "messages" | "before">> {
+  const page = before === undefined ? { limit } : olderPage(before, limit);
+  const r = page ? await portal<{ messages?: unknown[] }>(ctx, "GET", orgPath(at, `conversations/${enc(channel.id)}/messages?${"since" in page ? `since=${page.since}&` : ""}limit=${Math.min(page.limit, MESSAGE_LIMITS.page)}`)) : { messages: [] };
+  // Someone who joined late is answered from where they joined, so a page further back can come with newer messages: those are left out.
+  const got = (Array.isArray(r.messages) ? r.messages : []).map(parseMessage).filter((m): m is Message => m?.conversation === channel.id && (before === undefined || m.seq < before)).sort((a, b) => a.seq - b.seq);
+  const names: Names = channel.names ?? {}, me = userAddress(at.me.id), first = got[0]?.seq ?? 0;
+  return { messages: got.map((m) => ({ ...shownMessage(m, names, me), ...(entry?.decided?.some((d) => d.id === m.id) ? { decided: true as const } : {}) })), ...(first > 1 ? { before: first } : {}) };
 }
 
 export async function joinDiscussion(ctx: WorkerCtx, input: { app?: unknown; key?: unknown }): Promise<{ joined: boolean }> {

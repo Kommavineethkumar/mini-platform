@@ -1,0 +1,15 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><title>お届け先の入力</title>
+<style>body { font: 15px/1.5 system-ui, "Noto Sans CJK JP", sans-serif; margin: 0; color: #1d1d1f; background: #f6f4ef; } header { padding: 18px 32px; background: #fff; border-bottom: 1px solid #e4e0d6; font-weight: 650; } main { max-width: 720px; margin: 24px auto; padding: 24px 32px; background: #fff; border: 1px solid #e4e0d6; border-radius: 12px; } h1 { font-size: 22px; margin: 0 0 4px; } h2, legend { font-size: 16px; font-weight: 650; margin: 0; padding: 0; } p { margin: 0 0 16px; color: #66635c; } form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; } fieldset { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; border: 0; padding: 12px 0 0; margin: 0; } label { display: block; font-size: 13px; color: #55524b; } .wide { grid-column: 1 / -1; } input, select, textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: 9px 10px; border: 1px solid #cfcabd; border-radius: 8px; font: inherit; font-size: 15px; background: #fff; color: inherit; } input[type=checkbox] { display: inline-block; width: auto; margin: 0 6px 0 0; } .row { display: flex; gap: 8px; } .row input { width: 80px; } button { grid-column: 1 / -1; padding: 11px; border: 0; border-radius: 8px; background: #2b6b4f; color: #fff; font: inherit; font-weight: 600; } th { text-align: left; font-weight: 500; padding: 8px 16px 8px 0; white-space: nowrap; vertical-align: top; } table { grid-column: 1 / -1; width: 100%; }</style>
+<header>みどり書店</header><main><h1>お届け先</h1><p>必要事項をご入力ください。</p>
+<form><table>
+  <tr><th>お名前</th><td><div class="row"><input name="sei" style="width:140px"><input name="mei" style="width:140px"></div></td></tr>
+  <tr><th>フリガナ</th><td><div class="row"><input name="sei_kana" style="width:140px"><input name="mei_kana" style="width:140px"></div></td></tr>
+  <tr><th>郵便番号</th><td><div class="row"><input name="zip1" maxlength="3"><input name="zip2" maxlength="4"></div></td></tr>
+  <tr><th>都道府県</th><td><select name="pref"><option value="">選択してください</option><option value="13">東京都</option><option value="27">大阪府</option></select></td></tr>
+  <tr><th>市区町村</th><td><input name="city"></td></tr>
+  <tr><th>番地</th><td><input name="addr"></td></tr>
+  <tr><th>建物名・部屋番号</th><td><input name="bldg"></td></tr>
+  <tr><th>電話番号</th><td><div class="row"><input name="tel1" maxlength="4"><input name="tel2" maxlength="4"><input name="tel3" maxlength="4"></div></td></tr>
+  <tr><th>生年月日</th><td><input name="birth"></td></tr>
+  <tr><th>メールアドレス</th><td><input name="mail" type="email"></td></tr>
+</table><button type="button">確認する</button></form></main></html>

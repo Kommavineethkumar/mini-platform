@@ -45,6 +45,12 @@ pub fn parse_eval_reply(raw: &str) -> MiniResult<Value> {
     }
 }
 
+/// `create {startGround}`: the page stands behind this ground until its app has looked at it (or for a moment, if none does).
+/// `ground` is a `#rrggbb` checked by `ops.rs`.
+pub fn dark_start_script(ground: &str) -> String {
+    include_str!("../../../assets/automation/page-dark-start.js").replace("__MINI_GROUND__", ground)
+}
+
 /// `window.find` as a fallback for in-page search (Linux, or macOS before 11).
 pub fn find_script(text: &str, backwards: bool) -> String {
     eval_wrapper(&format!("window.find({}, false, {}, true, false, false, false)", js_string(text), backwards))
@@ -954,6 +960,15 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
             Some(out) => assert_eq!(out, r#"["original",[0]]"#),
             None => assert!(CLIPBOARD_GUARD.contains("if (n === 0) return apply(exec, this, []);")),
         }
+    }
+
+    #[test]
+    fn a_start_ground_goes_into_the_page_once_and_lets_go_by_itself() {
+        let js = dark_start_script("#18181b");
+        assert!(js.contains("background:#18181b!important") && !js.contains("__MINI_GROUND__"));
+        assert!(js.contains("if(window!==window.top)return;"), "never in a frame");
+        assert!(js.contains("setTimeout(off,900)"), "a page nobody looks at shows by itself");
+        assert!(js.contains("(prefers-color-scheme: dark)"), "only while the look is dark");
     }
 
     #[test]

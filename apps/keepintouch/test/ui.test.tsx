@@ -49,7 +49,7 @@ async function type(label: string, value: string) {
 }
 const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
 const text = () => root.textContent ?? "";
-const group = (title: string) => [...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent?.startsWith(title))?.textContent ?? "";
+const group = (title: string) => [...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent?.startsWith(title))?.textContent?.replaceAll(" ·, ", " · ") ?? "";
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 async function mount() { await act(async () => { render(<App />, root); }); await settle(); }
 
@@ -291,7 +291,7 @@ describe("one person", () => {
 
 describe("files", () => {
   const vcf = (...people: [string, string?][]) => people.map(([n, b]) => `BEGIN:VCARD\nVERSION:3.0\nFN:${n}\n${b ? `BDAY:${b}\n` : ""}END:VCARD`).join("\n");
-  const ticks = () => [...document.querySelectorAll<HTMLInputElement>("label.mini-check input")].map((i) => [i.closest("label")?.textContent, i.checked]);
+  const ticks = () => [...document.querySelectorAll<HTMLInputElement>("label.mini-check input")].map((i) => [i.closest("label")?.textContent?.replace(" · , ", " · "), i.checked]);
 
   it("ticks those with a birthday who are not here yet, and adds only who is ticked", async () => {
     await add("Ann"); await mount();
@@ -314,7 +314,7 @@ describe("files", () => {
     await type("Search this file", "person 1999");
     await press("Untick all");
     await press("Add 1999 people"); await settle(100);
-    expect(text()).toContain("Everyone1999");
+    expect(text()).toContain("Everyone, 1999 people");
     expect(root.querySelectorAll(".kt-card > li").length).toBeLessThan(200);
     await press("Undo"); await settle(100);
     expect(text()).toContain("Who do you want to keep in touch with?");
