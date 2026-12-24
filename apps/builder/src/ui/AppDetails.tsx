@@ -46,6 +46,8 @@ export interface AppDetailsProps {
   check: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
   /** Write this in the chat box. Nothing is sent. */
   onAsk: (ask: string) => void;
+  /** Opens the fields of a list, to change them by hand. Absent: a press starts an ask instead. */
+  onFields?: (list: string) => void;
   /** Save the app as a file. */
   onDownload: () => void;
   /** The file is being made, or how that went. The message itself shows over the working screen (ui/useDownload.tsx). */
@@ -76,13 +78,15 @@ function Part({ name, about, act, title, onPress }: { name: string; about: strin
 }
 
 /** One list the app keeps: its name, what it holds of each, and the way to keep more. */
-function List({ name, fields, onPress }: { name: string; fields: string; onPress: () => void }) {
+function List({ name, fields, byHand, onPress }: { name: string; fields: string; byHand: boolean; onPress: () => void }) {
   return (
     <div>
       <dt>{name}</dt>
       <dd>
         <ul class="bd-about-fields">{fields.split(", ").map((f) => <li key={f}>{f}</li>)}</ul>
-        <Button kind="ghost" size="sm" label={`Keep one more detail in ${name}`} title={STARTS} onClick={onPress}>Add a detail</Button>
+        {byHand
+          ? <Button kind="ghost" size="sm" label={`Change what ${name} keeps`} title="Add, rename or hide what is kept" onClick={onPress}>Change</Button>
+          : <Button kind="ghost" size="sm" label={`Keep one more detail in ${name}`} title={STARTS} onClick={onPress}>Add a detail</Button>}
       </dd>
     </div>
   );
@@ -125,7 +129,7 @@ function Screens({ screens, pictures, onScreen, onChange, onAdd }: {
 }
 
 /** What the app is, what it keeps, what it does in Mini, what it can use, a check and a copy to keep. */
-export function AppDetails({ name, face, version, description, app, pictures, names = [], onScreen, check, onAsk, onDownload, downloading = false, downloaded, onName, origin, onClose }: AppDetailsProps) {
+export function AppDetails({ name, face, version, description, app, pictures, names = [], onScreen, check, onAsk, onFields, onDownload, downloading = false, downloaded, onName, origin, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
   const [all, setAll] = useState(false);
   const fold = useFolds();
@@ -194,7 +198,7 @@ export function AppDetails({ name, face, version, description, app, pictures, na
         {kept.length > 0 && (
           <Section title="What it keeps">
             <dl class="bd-about-kept">
-              {kept.map((k) => <List key={k.name} name={k.name} fields={k.fields} onPress={() => ask(`In ${k.name}, also keep `)} />)}
+              {kept.map((k) => <List key={k.name} name={k.name} fields={k.fields} byHand={Boolean(onFields)} onPress={() => { if (onFields) { onClose(); onFields(k.name); } else ask(`In ${k.name}, also keep `); }} />)}
             </dl>
           </Section>
         )}
