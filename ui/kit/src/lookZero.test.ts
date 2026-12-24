@@ -18,6 +18,8 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // Tabs in a sheet or dialog that scrolls keep their height instead of being squeezed to nothing (tokens.css).
+  ":is(.mini-sheet, .mini-dialog) .db > .mini-tabs{flex: none;}",
   // The row the keys are on is lit in a menu that was opened with the mouse too (tokens.css).
   "[data-keys] .mi:focus{background: var(--accent-fill);color: var(--on-accent, #fff) !important;outline: none;}",
   "[data-keys] .mi:focus :not(.mini-opt-lead, .mini-opt-lead *){color: var(--on-accent, #fff) !important;}",
