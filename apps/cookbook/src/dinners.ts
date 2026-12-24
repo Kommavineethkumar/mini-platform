@@ -7,7 +7,7 @@
 //   e:<dinner>:<person>   "I'm in", or not: that person's own word too, for the day they said it about
 //   s:<dinner>            what it needs was put on the shared shopping list, for how many
 import { addDays, dayInWords, daysFrom, isDay, WEEK } from "./days";
-import { type Dish, LIMITS, readDish } from "./dish";
+import { type Dish, flat, LIMITS, readDish } from "./dish";
 import { DAY_MAX, lastDay, type Meal, MEAL_NAME_MAX, type MealOut, weekOut } from "./plan";
 import { cleanName, type Person } from "./shared";
 import type { NeededMeal, NeedState, WeekOut } from "./worker";
@@ -81,6 +81,8 @@ export function readDinners(entries: readonly DinnersEntry[]): Dinner[] {
   return [...all.values()];
 }
 
+/** Nobody has to cook on a day out. */
+export const isEatingOut = (name: string): boolean => flat(name) === "eating out";
 export const mine = (d: Dinner, me: string): boolean => d.cooks.some((c) => c.id === me);
 const said = ({ eats }: Dinner, me: string): boolean | null => (eats.yes.some((p) => p.id === me) ? true : eats.no.some((p) => p.id === me) ? false : null);
 /** "You", "Asha and Ben", "You, Asha and 2 others", with what one does and what several do. */
