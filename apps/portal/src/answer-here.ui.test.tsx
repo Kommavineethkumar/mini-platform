@@ -633,6 +633,20 @@ it("keeps the reminder on a request for a look, and “Looks good” reads both"
   expect(notices.map(n => !!n.readAt)).toEqual([true, true]);
 });
 
+it("says what was answered when a reminder comes after “Looks good”, and lets it be read", async () => {
+  const ask = mentioned(readyBody("ben", "The prices"));
+  await mount();
+  await press("Looks good");
+  const again = say(ANA, remindBody("ben", "look"), ask.id);
+  notices.push(notice({ id: "n2", kind: "task", commentId: again.id, body: again.body, createdAt: again.createdAt }));
+  await act(async () => { publishLive(new Set(["tasks"])); });
+  await settle();
+  expect(text()).toContain("You already said that it looks good.");
+  await press("Mark as read");
+  expect(notices.map(n => !!n.readAt)).toEqual([true, true]);
+  expect(posts()).toHaveLength(1);
+});
+
 it("shows a message from another app without its link, and offers to open what it is about", async () => {
   notices = [notice({ kind: "message", title: "the session “Launch names”", conversationId: "c1", messageId: "m1", body: "@{user:ben} Please look at a card: Is the blue right?\nmini://open?app=dev.mini.creative&item=boxes&ws=w&prj=p" })];
   await mount();
