@@ -8,6 +8,7 @@ import { CostLimit } from "./pricing";
 import { addUsage } from "./stream";
 import { PRUNED_IMAGE } from "./vision";
 import { keptRooms, tagMessage, walledHistory } from "./customs-results";
+import { withoutOneQuestion } from "./one-question";
 import type { RoomTag } from "./memory/rooms";
 import type { AgentHooks, AgentPlatform, ContentBlock, ContextBreakdown, ContextUse, Conversation, ModelMessage, ToolSpec, Usage } from "./types";
 
@@ -545,10 +546,11 @@ function summaryRoom(history: readonly ModelMessage[], cut: number): RoomTag | u
 
 /**
  * The older messages a summary is written from. Kept in one Room only: as that Room reads them (the summary is then kept
- * there too). Otherwise every block kept in a Room (tool results, replies, the person's messages) is held back.
+ * there too). Otherwise every block kept in a Room (tool results, replies, the person's messages) is held back. What was
+ * looked up for one question is held back always: a summary outlives the question.
  */
 function summarySource(history: readonly ModelMessage[], cut: number, room: RoomTag | undefined): ModelMessage[] {
-  const older = history.slice(0, cut);
+  const older = withoutOneQuestion(history.slice(0, cut));
   return room ? walledHistory(older, room.id).messages : walledHistory(older, undefined, { hideAllTagged: true }).messages;
 }
 
