@@ -252,7 +252,7 @@ describe("in the other layouts", () => {
     const mark = (el: Element) => el.querySelector<HTMLElement>(".sb-run")?.dataset.run ?? null;
     sidebarEntries.value = [chat, run({ agent: true, loading: true })];
     apps.value = apps.value.map((x) => ({ ...x, manifest: { ...x.manifest, entry: { ui: "ui/index.html" } } })) as never;
-    launcher.pinned.value = ["agent"];
+    launcher.togglePin("agent", []);
     open("notes", "canvas");
     act(() => render(h(Sidebar, { sheet: true }), root));
     expect(mark(icon())).toBe("working");
@@ -262,7 +262,7 @@ describe("in the other layouts", () => {
     act(() => open("agent", "notes"));
     expect(mark(icon())).toBeNull();
     expect(mark(row("agent"))).toBe("needs");
-    launcher.pinned.value = null;
+    launcher.togglePin("agent", ["agent"]);
   });
 
   it("says how many rows it draws, and keeps the app in front in sight once the rows scroll", () => {
