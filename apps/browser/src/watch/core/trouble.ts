@@ -47,6 +47,9 @@ const WORDS: Record<ProblemCode, Words> = {
   not_allowed: ["Mini may not open pages by itself", "The Browser is not allowed to read web pages in the background.", "Allow it in the Browser’s permissions, and checks go on.", "settings"],
   mini_error: ["Mini could not read the page", "Something went wrong in Mini while it read the page.", "Mini keeps trying. Open the page to look for yourself.", "open"],
   no_model: ["Mini needs an AI service for this", "Mini needs an AI service to understand what to look for.", "Choose one in Settings, or put the exact words to look for in quotes.", "model"],
+  no_price: ["Mini can’t tell which price it is", "Mini doesn’t find the price, or finds more than one that could be it.", LOOK, "open"],
+  no_stock: ["Mini can’t tell if it can be bought", "The page doesn’t say whether it can be bought.", LOOK, "open"],
+  other_money: ["{site} shows another currency", "The shop shows its price in another currency now, so Mini can’t compare it.", LOOK, "open"],
   model_failed: ["Your AI service did not answer", "Your AI service did not answer.", KEEPS, "again"],
 };
 /** One sentence for a person, and for an agent that tells them. */
