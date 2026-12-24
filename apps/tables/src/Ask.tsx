@@ -9,8 +9,7 @@ import type { Asker } from "./asker";
 import { groupOf, placeOfGroup, questionOf } from "./asking";
 import { copyTable } from "./clipboard";
 import type { Desk, OpenFile, SheetView } from "./desk";
-import { answerNote } from "./noteText";
-import { answerTable, AnswerView, AskBox, Conditions, forms, headline, Sentence } from "./parts";
+import { answerNote, answerTable, AnswerView, AskBox, Conditions, forms, headline, Sentence } from "./parts";
 import { gathered, modelLine } from "./words";
 
 const NO_STARTERS: Question[] = [];

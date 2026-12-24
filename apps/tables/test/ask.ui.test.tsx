@@ -328,7 +328,7 @@ describe("keeping an answer", () => {
     expect(host.sent).toHaveLength(1);
     const { intent, data } = host.sent[0] ?? { intent: "", data: {} };
     expect([intent, data.title]).toEqual(["create.note", "trip: Cost added up for each Category"]);
-    expect(String(data.text).replace(/\d{1,2} \w+ \d{4}/, "24 Dec 2026")).toBe("Cost added up for each Category: **$164.50** in all, from 8 rows. 1 row without a figure is left out.\n\n| Category | Cost added up |\n| --- | ---: |\n| Home | $104.00 |\n| Travel | $44.00 |\n| Food | $16.50 |\n| All together | $164.50 |\n\nWorked out on 24 Dec 2026 from trip.csv.");
+    expect(String(data.text).replace(/\d{1,2} \w+ \d{4}/, "24 Dec 2026")).toBe("Cost added up for each Category: **$164.50** in all, from all 8 rows. 1 row has no Cost, so it is not counted in this. Worked out on 24 Dec 2026 from trip.csv.\n\n| Category | Cost added up |\n| --- | ---: |\n| Home | $104.00 |\n| Travel | $44.00 |\n| Food | $16.50 |\n| All together | $164.50 |");
     // Mini says itself how it went.
     expect(host.toasts).toEqual([]);
     expect(host.names()).toEqual(["trip.csv"]);

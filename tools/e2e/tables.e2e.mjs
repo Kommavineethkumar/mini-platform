@@ -201,7 +201,7 @@ await check("an answer is handed to Notes as words and a small table, and is a n
   assert.equal(r.status, "ok", JSON.stringify(r));
   const { notes } = (await post("actions/invoke", { action: "notes.search.v1", input: { query: "Worked out" } })).output;
   assert.equal(notes[0].title, "Budget: Cost added up for each Category");
-  assert.match(notes[0].text, /\| Home \| \$104\.00 \|\n[\s\S]*Worked out on \d+ \w+ \d{4} from Budget\.csv\.$/);
+  assert.match(notes[0].text, /^[\s\S]*Worked out on \d+ \w+ \d{4} from Budget\.csv\.\n\n[\s\S]*\| Home \| \$104\.00 \|/);
 });
 
 await check("in a narrow view the rows take the place of the answer, and Show all goes back to it", async () => {

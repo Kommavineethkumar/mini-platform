@@ -26,7 +26,7 @@ Maya looks after the guest list, Theo the lights.
 
 Paid from the studio account, receipts to Ines.
 `;
-const KEPT = /\| \[Extension leads\]\(https:\/\/example\.com\/leads\) \| Theo \| Yes \| 48 \|\n\nCost added up for each Who: \*\*548\.50\*\* in all, from 5 rows\. Worked out on \d+ \w+ \d{4}\.\n\n\| Who \| Cost added up \|\n\| --- \| ---: \|\n\| Ines \| 215\.50 \|\n\| Theo \| 188\.00 \|\n\| Maya \| 145\.00 \|\n\| All together \| 548\.50 \|\n\nPaid from/;
+const KEPT = /\| \[Extension leads\]\(https:\/\/example\.com\/leads\) \| Theo \| Yes \| 48 \|\n\nCost added up for each Who: \*\*548\.50\*\* in all, from all 5 rows\. Worked out on \d+ \w+ \d{4}\.\n\n\| Who \| Cost added up \|\n\| --- \| ---: \|\n\| Ines \| 215\.50 \|\n\| Theo \| 188\.00 \|\n\| Maya \| 145\.00 \|\n\| All together \| 548\.50 \|\n\nPaid from/;
 const items = (frame) => frame.locator(".tc").first().locator("tbody tr td:first-child").allTextContents();
 const heading = (frame, name) => frame.locator(".tc thead").getByRole("button", { name, exact: true });
 const mode = (frame, name) => frame.locator(".mini-seg").getByText(name, { exact: true }).click();

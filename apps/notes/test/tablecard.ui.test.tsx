@@ -112,6 +112,27 @@ describe("asking", () => {
     expect(field()).toBeNull();
     expect(nameOf(document.activeElement as Element)).toBe("Ask about this table");
   });
+  it("the few highest are rows of the table: they are marked there, and a press goes to one of them", async () => {
+    await start(true); await press("Ask about this table"); await ask("the 2 highest cost");
+    const lit = () => all(".tc tr.lit").map((r) => r.querySelector("td")?.textContent), told = () => all(".tb-told");
+    expect(host.querySelector(".tb-big")).toBeNull();
+    expect(lit()).toEqual(["Bread", "Lanterns"]);
+    await act(async () => { told()[0]?.click(); }); await settle();
+    expect(lit()).toEqual(["Lanterns"]);
+    await act(async () => { told()[0]?.click(); }); await settle();
+    expect(lit()).toEqual(["Bread", "Lanterns"]);
+    await press("Keep this answer in the note"); await wait(750);
+    expect(saved()).toMatch(/\n\nThe 2 rows with the highest Cost, starting with \*\*Lanterns\*\*, 215\.50\. Worked out on .*\n\n\| Item \| Who \| Cost \|\n\| --- \| --- \| ---: \|\n\| Lanterns \| Theo \| 215\.50 \|\n\| Bread \| Theo \| 140 \|\n\n/);
+    // Rows of an answer are not added up a second time.
+    expect(all(".tc")).toHaveLength(2);
+    expect(all(".tc tfoot")).toHaveLength(1);
+  });
+  it("a share leads the answer, and its press marks that part's rows", async () => {
+    await start(true); await press("Ask about this table"); await ask("what percentage of the cost is maya");
+    expect([".tb-title", ".tb-big", ".tb-from"].map((c) => host.querySelector(c)?.textContent)).toEqual(["Maya, as a share of Cost", expect.stringContaining("29%"), "145.00 of 500.50"]);
+    await act(async () => { host.querySelector<HTMLElement>(".tb-figure")?.click(); }); await settle();
+    expect(all(".tc tr.lit").map((r) => r.querySelector("td")?.textContent)).toEqual(["Maps", "Soup"]);
+  });
   it("says which words it could not place", async () => {
     await start(true); await press("Ask about this table"); await ask("zebra");
     expect(host.querySelector(".tb-note")?.textContent).toContain("Not sure what “zebra” means here.");
@@ -124,7 +145,7 @@ describe("asking", () => {
 });
 
 describe("keeping the answer", () => {
-  const KEPT = /\| Soup \| Maya \| 85 \|\n\nCost added up for each Who: \*\*500\.50\*\* in all, from 4 rows\. Worked out on \d+ \w+ \d{4}\.\n\n\| Who \| Cost added up \|\n\| --- \| ---: \|\n\| Theo \| 355\.50 \|\n\| Maya \| 145\.00 \|\n\| All together \| 500\.50 \|\n\n\| A \| B \|/;
+  const KEPT = /\| Soup \| Maya \| 85 \|\n\nCost added up for each Who: \*\*500\.50\*\* in all, from all 4 rows\. Worked out on \d+ \w+ \d{4}\.\n\n\| Who \| Cost added up \|\n\| --- \| ---: \|\n\| Theo \| 355\.50 \|\n\| Maya \| 145\.00 \|\n\| All together \| 500\.50 \|\n\n\| A \| B \|/;
   for (const mode of ["Preview", "Split"]) it(`in ${mode}: one step into the note under its table, and Undo takes it out again`, async () => {
     await start(true, mode); await press("Ask about this table"); await ask("cost for each who");
     await press("Keep this answer in the note");

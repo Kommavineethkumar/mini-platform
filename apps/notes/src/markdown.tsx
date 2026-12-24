@@ -50,6 +50,8 @@ export interface MarkdownTable {
   key: string;
   /** The 0-based lines of the text it starts and ends on. */
   line: number; last: number;
+  /** The last line with words above it: what says what the table is. */
+  above: string;
   head: { raw: string; shown: ComponentChildren }[];
   rows: { raw: string; shown: ComponentChildren }[][];
   align: ("left" | "center" | "right" | undefined)[];
@@ -269,9 +271,11 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
         </div>
       );
       if (c.table) {
+        let up = i - body.length - 3;
+        while (up >= 0 && !lines[up]?.text.trim()) up--;
         const same = names.join("|"), nth = tables.get(same) ?? 0;
         tables.set(same, nth + 1);
-        out.push(c.table({ key: `${same}#${nth}`, line: from, last: lines[i - 1]?.n ?? from, head, rows, align, plain }));
+        out.push(c.table({ key: `${same}#${nth}`, line: from, last: lines[i - 1]?.n ?? from, above: lines[up]?.text ?? "", head, rows, align, plain }));
       } else out.push(plain);
       continue;
     }

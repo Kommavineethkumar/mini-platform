@@ -10,7 +10,6 @@ src/disk.ts       saving over a file and to a new name, with every way that can 
 src/asking.ts     what is asked of a sheet: one list of conditions for the table and the question, the chosen group, what is kept of it
 src/asker.ts      plain words to a question: read here first, then by the person's model when that is not sure; hostModel.ts is the model
 src/answerFile.ts an answer as a CSV file of its own
-src/noteText.ts   an answer as words for a note: the figure, a small table, the file and the day
 src/keep.ts       what is remembered on this device: recent files with the place left, and changes not saved
 src/walk.ts       the bounded look through the workspace for table files (the start screen and the launcher)
 src/words.ts      every sentence about something that did not work

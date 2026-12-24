@@ -46,6 +46,7 @@
 .notes .md .tc-top .tb-starters { padding: 0 var(--sp-1); }
 .tc-answer { padding: var(--sp-15) var(--sp-3) var(--sp-25); border-top: var(--bw) solid var(--hair); }
 .tc-answer .tb-say { font-size: var(--fs-title); }
+.tc-answer .tb-answer { margin-top: var(--sp-2); }
 .tc-keep { margin: var(--sp-3) calc(var(--sp-3) * -1) 0; padding: var(--sp-2) var(--sp-3) 0; border-top: var(--bw) solid var(--hair); }
 .notes .md .tc-panel p.tb-left { margin: var(--sp-1) 0 0; }
 

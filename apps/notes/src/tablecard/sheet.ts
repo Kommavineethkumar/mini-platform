@@ -1,16 +1,17 @@
 // A Markdown table of a note as rows to reckon with (`@mini/tables`): its cells as a person reads them, which columns get a
 // total under them, and a line of totals the note already has. Pure: it reads the table and never changes it.
-import type { Answer, Column, FileSheet, Question, Sheet } from "@mini/tables";
+import type { Column, FileSheet, Sheet } from "@mini/tables";
 import { answer } from "@mini/tables/ask";
 import { withCells } from "@mini/tables/file";
+import { isAnswerLine } from "@mini/tables/view";
 import { WIKI_LINK } from "../core";
 
 export interface NoteTable {
   sheet: Sheet;
   /** Where each row of `sheet` stands in the table as written. Rows with nothing in them are left out. */
   at: readonly number[];
-  /** The note's own last line of totals: it is neither sorted nor counted, or every figure would hold it twice. */
-  total: number | null;
+  /** The note's own lines of totals at the end: they are neither sorted nor counted, or every figure would hold them twice. */
+  own: readonly number[];
   /** What goes under each column; null where adding up says nothing, or where the note has its own totals. */
   sums: readonly (string | null)[];
   /** Said when the note's own total is not what the rows above it make: "Cost adds up to 217, not 205." */
@@ -19,8 +20,8 @@ export interface NoteTable {
   kept: boolean;
 }
 
-/** The last line of an answer that was kept in a note (keep.ts), and of one copied out of Tables. */
-export const TOGETHER = "All together";
+/** The lines under an answer that was kept in a note or copied out of Tables (`answerTable`). Only the first is sure to be nobody's own. */
+const TOGETHER = "All together", UNDER = /^(?:All together|On average|Change|[\d,]+ more)$/;
 const TOTAL = /^(?:(?:grand|sub|running)[ -]?)?(?:totals?|sum)(?: (?:amount|costs?|due|hours|paid|price|so far|spent))?:?$/i;
 /** Figures that are no amounts of something: a heap of averages or of balances is no figure at all. */
 const NO_TOTAL = /^(?:avg|average|mean|median|middle|min|max|lowest|highest|earliest|latest)\b|\b(?:balance|rate|rating|score|remaining|left|age|temperature|rank|position|per|each)\b/i;
@@ -58,49 +59,42 @@ function sheetOf(names: readonly string[], rows: readonly (readonly string[])[],
   const typed = withCells(empty, cells);
   // 1, 2, 3 down the first column number the rows.
   const numbers = rows.length > 2 && rows.every((_, r) => typed.key(r, 0) === r + 1);
-  return { columns: typed.columns.map((c, i) => (i === 0 && numbers ? { ...c, adds: false } : c)), rows: rows.length, text: (r, c) => rows[r]?.[c] ?? "", key: (r, c) => typed.key(r, c) };
+  // Whoever writes "32.40" writes cents, also beside a plain 140: the few cells of a note are no crowd to go by.
+  const cents = (c: Column, i: number): boolean => c.kind === "number" && c.look.decimals === 2 && rows.some((r) => /[.,]\d0\D*$/.test(r[i] ?? ""));
+  return { columns: typed.columns.map((c, i) => ({ ...c, adds: c.adds && !(i === 0 && numbers), look: cents(c, i) ? { ...c.look, usual: 2 } : c.look })), rows: rows.length, text: (r, c) => rows[r]?.[c] ?? "", key: (r, c) => typed.key(r, c) };
 }
 
-const sumOf = (sheet: Sheet, column: number) => answerOf(sheet, { measure: { of: "sum", column }, only: [] }).all;
-/** Whether a column's figures are written with their cents: some of its cells are, down to a last 0 ("32.40"). */
-function cents(sheet: Sheet, column: number): boolean {
-  if (sheet.columns[column]?.look.decimals !== 2) return false;
-  for (let r = 0; r < sheet.rows; r++) if (/[.,]\d0\D*$/.test(sheet.text(r, column))) return true;
-  return false;
-}
-const withCents = (shown: string): string => shown.replace(/^(\D*[\d,]*\d)(?:\.(\d))?(?=\D*$)/, (_m, whole: string, tenth?: string) => `${whole}.${tenth ?? "0"}0`);
-
-/** The answer, its figures written as the column's own cells are. */
-export function answerOf(sheet: Sheet, q: Question): Answer {
-  const a = answer(sheet, q), m = q.measure;
-  if (m.of === "rows" || m.of === "different" || !cents(sheet, m.column)) return a;
-  return { ...a, all: { ...a.all, shown: withCents(a.all.shown) }, groups: a.groups.map((g) => ({ ...g, shown: withCents(g.shown) })) };
-}
+const sumOf = (sheet: Sheet, column: number) => answer(sheet, { measure: { of: "sum", column }, only: [] }).all;
 
 const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.005 + Math.abs(b) * 1e-9;
 
-export function readTable(head: readonly string[], body: readonly (readonly string[])[], day = dayFirst()): NoteTable {
+export function readTable(head: readonly string[], body: readonly (readonly string[])[], { above = "", day = dayFirst() }: { /** The line of the note over the table. */ above?: string; day?: boolean } = {}): NoteTable {
   const names = head.map(cellWords), all = body.map((r) => names.map((_, c) => cellWords(r[c] ?? "")));
   const filled = all.flatMap((r, i) => (r.some(Boolean) ? [i] : [])), last = filled.at(-1) ?? -1, end = all[last] ?? [];
-  const label = end.find(Boolean) ?? "", kept = filled.length > 1 && label === TOGETHER;
+  const label = end.find(Boolean) ?? "", kept = isAnswerLine(above) || (filled.length > 1 && label === TOGETHER);
   const build = (at: readonly number[]) => sheetOf(names, at.map((i) => all[i] ?? []), day);
   const adding = (s: Sheet) => s.columns.flatMap((c, i) => (c.kind === "number" && c.adds && !c.look.percent && !NO_TOTAL.test(c.name) ? [i] : []));
 
-  let total: number | null = null, at: readonly number[] = filled, off = "";
-  if (filled.length > 2 || kept || (filled.length > 1 && TOTAL.test(label))) {
+  if (kept) {
+    let n = filled.length;
+    while (n > 1 && UNDER.test(all[filled[n - 1] ?? 0]?.[0] ?? "")) n--;
+    return { sheet: build(filled.slice(0, n)), at: filled.slice(0, n), own: filled.slice(n), sums: names.map(() => null), off: "", kept };
+  }
+  let own: readonly number[] = [], at: readonly number[] = filled, off = "";
+  if (filled.length > 2 || (filled.length > 1 && TOTAL.test(label))) {
     const over = filled.slice(0, -1), sheet = build(over), whole = build(filled), columns = adding(sheet).filter((c) => end[c]);
     // Its cell of totals, read by the column's own rules.
     const wrong = columns.filter((c) => { const said = whole.key(filled.length - 1, c), sum = sumOf(sheet, c).value; return said !== null && sum !== null && !near(said, sum); });
     // No name, and every figure is what the ones over it make.
     const nameless = !end[0] && columns.length > 0 && over.length > 1 && wrong.length === 0 && end.every((s, c) => !s || columns.includes(c));
-    if (kept || TOTAL.test(label) || nameless) {
-      total = last; at = over;
+    if (TOTAL.test(label) || nameless) {
+      own = [last]; at = over;
       if (TOTAL.test(label) && over.length) off = wrong.slice(0, 2).map((c) => `${sheet.columns[c]?.name} adds up to ${sumOf(sheet, c).shown}, not ${end[c]}.`).join(" ");
     }
   }
   const sheet = build(at), sums = names.map((): string | null => null);
-  if (total === null && at.length > 1) for (const c of adding(sheet)) { const { value, shown } = sumOf(sheet, c); if (value !== null) sums[c] = shown; }
-  return { sheet, at, total, sums, off, kept };
+  if (!own.length && at.length > 1) for (const c of adding(sheet)) { const { value, shown } = sumOf(sheet, c); if (value !== null) sums[c] = shown; }
+  return { sheet, at, own, sums, off, kept };
 }
 
 /** How many cells of a column its total leaves out, said plainly; "" for none. */

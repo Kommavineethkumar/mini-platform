@@ -1,11 +1,13 @@
 // A table of a note read as rows, and an answer written as words of the note ("Ask a table in a note", labs).
 import { describe, expect, it } from "vitest";
-import { cellWords, answerOf, leftOut, readTable } from "../src/tablecard/sheet";
-import { answerWords, under } from "../src/tablecard/keep";
+import { answer } from "@mini/tables/ask";
+import { answerWords } from "@mini/tables/view";
+import { cellWords, leftOut, readTable } from "../src/tablecard/sheet";
+import { under } from "../src/tablecard/keep";
 
 const HEAD = ["Item", "Who", "Cost"], ROWS = [["Bread", "Theo", "140"], ["**Maps**", "Maya", "60.50"], ["[Leads](https://x.example/a)", "Theo", "48"], ["Cups", "Ines", "32.40"]];
-const read = (head: string[], rows: string[][], day = true) => readTable(head, rows, day);
-const WHEN = new Date(2026, 11, 24, 9);
+const read = (head: string[], rows: string[][], day = true) => readTable(head, rows, { day });
+const when = new Date(2026, 11, 24, 9);
 
 describe("cells", () => {
   it("are read as a person reads them", () => {
@@ -41,40 +43,41 @@ describe("totals", () => {
   });
   it("a last line of totals the note already has is left at its place and out of the figures", () => {
     const t = read(["Item", "Cost"], [["a", "3"], ["b", "5"], ["**Total**", "8"]]);
-    expect([t.total, t.sheet.rows, t.sums, t.off]).toEqual([2, 2, [null, null], ""]);
-    expect(answerOf(t.sheet, { measure: { of: "sum", column: 1 }, only: [] }).all.shown).toBe("8");
+    expect([t.own, t.sheet.rows, t.sums, t.off]).toEqual([[2], 2, [null, null], ""]);
+    expect(answer(t.sheet, { measure: { of: "sum", column: 1 }, only: [] }).all.shown).toBe("8");
   });
   it("says so when that line does not add up", () => {
     expect(read(["Item", "Cost"], [["a", "3"], ["b", "5"], ["Total", "9"]]).off).toBe("Cost adds up to 8, not 9.");
   });
   it("knows a line of totals without a name by its figures, and only by them", () => {
-    expect(read(["Item", "Cost"], [["a", "3"], ["b", "5"], ["", "8"]]).total).toBe(2);
-    expect(read(["Item", "Cost"], [["a", "3"], ["b", "5"], ["", "7"]]).total).toBeNull();
-    expect(read(["Item", "Cost"], [["a", "3"], ["b", "5"], ["Total Wine", "8"]]).total).toBeNull();
+    expect(read(["Item", "Cost"], [["a", "3"], ["b", "5"], ["", "8"]]).own).toEqual([2]);
+    expect(read(["Item", "Cost"], [["a", "3"], ["b", "5"], ["", "7"]]).own).toEqual([]);
+    expect(read(["Item", "Cost"], [["a", "3"], ["b", "5"], ["Total Wine", "8"]]).own).toEqual([]);
   });
 });
 
 describe("an answer in the note", () => {
   const t = read(HEAD, ROWS), sum = { of: "sum" as const, column: 2 };
-  it("is a sentence with the figure and the day, and a table", () => {
-    expect(answerWords(t.sheet, answerOf(t.sheet, { measure: sum, by: { column: 1 }, only: [] }), WHEN)).toBe([
-      "Cost added up for each Who: **280.90** in all, from 4 rows. Worked out on 24 Dec 2026.", "",
+  it("writes its figures with the cents that the cells have", () => {
+    expect(answerWords(t.sheet, answer(t.sheet, { measure: sum, by: { column: 1 }, only: [] }), { when })).toBe([
+      "Cost added up for each Who: **280.90** in all, from all 4 rows. Worked out on 24 Dec 2026.", "",
       "| Who | Cost added up |", "| --- | ---: |", "| Theo | 188.00 |", "| Maya | 60.50 |", "| Ines | 32.40 |", "| All together | 280.90 |"].join("\n"));
   });
-  it("of one figure is the sentence alone, with its condition and what it leaves out", () => {
-    expect(answerWords(t.sheet, answerOf(t.sheet, { measure: { of: "average", column: 2 }, only: [{ column: 1, is: "any", values: ["Theo"] }] }), WHEN)).toBe("Average Cost, only where Who is Theo: **94.00** over 2 rows. Worked out on 24 Dec 2026.");
-    const gap = read(["Item", "Cost"], [["a", "3"], ["b", ""], ["c", "5"]]).sheet;
-    expect(answerWords(gap, answerOf(gap, { measure: { of: "sum", column: 1 }, only: [] }), WHEN)).toContain("1 row without a figure is left out.");
-    expect(answerWords(gap, answerOf(gap, { measure: { of: "rows" }, only: [] }), WHEN)).toBe("Number of rows: **3**. Worked out on 24 Dec 2026.");
-  });
-  it("a cell can neither end its place in the table nor become a link", () => {
-    const odd = read(["Who", "N"], [["a|b", "1"], ["a|b", "2"], ["[x](", "3"]]).sheet, words = answerWords(odd, answerOf(odd, { measure: { of: "sum", column: 1 }, by: { column: 0 }, only: [] }), WHEN);
-    expect(words).toContain("| a\\|b | 3 |");
-    expect(words).not.toContain("](");
-  });
-  it("read again, it is known for an answer: nothing is added up twice", () => {
-    const kept = read(["Who", "Cost added up"], [["Theo", "188"], ["Maya", "60.50"], ["All together", "248.50"]]);
-    expect([kept.kept, kept.total, kept.sums, kept.off]).toEqual([true, 2, [null, null], ""]);
+  it("read again, it is known for an answer: nothing is added up twice, and what stands under it stays there", () => {
+    const again = (question: Parameters<typeof answer>[1], by = t.sheet) => {
+      const [above, , ...lines] = answerWords(by, answer(by, question), { when }).split("\n"), cells = lines.map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
+      const { kept, own, sums, sheet } = readTable(cells[0] ?? [], cells.slice(2), { above });
+      return [kept, own, sums.every((s) => s === null), sheet.rows];
+    };
+    const dated = read(["When", "Cost"], [["2026-01-02", "3"], ["2026-02-03", "5"], ["2026-02-09", "4"]]).sheet, cost = { of: "sum" as const, column: 1 };
+    const month = (m: number) => ({ from: Date.UTC(2026, m), to: Date.UTC(2026, m + 1) - 1 });
+    expect(again({ measure: sum, by: { column: 1 }, only: [] })).toEqual([true, [3], true, 3]);
+    expect(again({ measure: cost, by: { column: 0, every: "month" }, only: [], mean: true }, dated)).toEqual([true, [2, 3], true, 2]);
+    expect(again({ measure: cost, only: [], compare: { column: 0, of: [month(0), month(1)] } }, dated)).toEqual([true, [2], true, 2]);
+    expect(again({ measure: { of: "rows" }, only: [], pick: { column: 2, down: true, top: 3 } })).toEqual([true, [], true, 3]);
+    // Copied out of Tables, without the sentence.
+    const copied = read(["Who", "Cost added up"], [["Theo", "188"], ["Maya", "60.50"], ["All together", "248.50"]]);
+    expect([copied.kept, copied.own, copied.sums, copied.off]).toEqual([true, [2], [null, null], ""]);
   });
   it("goes under the table with an empty line on both sides", () => {
     const put = (text: string, last: number) => { const e = under(text, last, "NEW"); return text.slice(0, e.from) + e.insert + text.slice(e.to); };
