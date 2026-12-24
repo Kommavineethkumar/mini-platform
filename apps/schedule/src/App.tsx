@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
-import { addToProject, Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
+import { addToProject, Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useSettle, oneRead } from "@mini/kit";
 import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
@@ -439,6 +439,7 @@ export function App() {
   /** Where the events others see were made from, which only this device knows (origin.ts). */
   const [origins, setOrigins] = useState<Origins>([]);
   useEffect(() => {
+    if (!room) return;
     let alive = true;
     mini.cap<{ value?: unknown }>("storage.kv", "get", { key: ORIGINS_KEY }).then((r) => { if (alive) setOrigins(readOrigins(r?.value)); }, () => { /* the lines are not shown */ });
     return () => { alive = false; };
@@ -717,8 +718,9 @@ export function App() {
     const currentRoom = () => alive && ownsOverlayRoom();
     const client: OverlayClient = {
       ...overlayClient,
-      // The app list can finish after changing scope. Don't dispatch old reads in the new scope.
-      invoke: (action, input) => currentRoom() ? overlayClient.invoke(action, input) : Promise.reject(new Error("Schedule scope changed.")),
+      // The app list can finish after changing scope. Don't dispatch old reads in the new scope. Other parts want the Board's tasks
+      // at the same moment (useBoardTasks.ts), so that read is shared with them.
+      invoke: (action, input) => currentRoom() ? oneRead<never>(mini, action, input) : Promise.reject(new Error("Schedule scope changed.")),
       installed: async () => {
         const list = await mini.request<unknown>("GET", APPS_PATH);
         if (currentRoom()) setApps(appsHere(list));

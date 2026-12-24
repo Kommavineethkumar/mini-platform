@@ -73,6 +73,7 @@ export * from "./sentIn";
 export * from "./widgets";
 export { countedDown, countedText, countsDownTo, leftText, saysLeft, ticksOf, useCountdown, useTicks } from "./widgetCountdown";
 export * from "./bringUp";
+export * from "./oneAsk";
 export * from "./workingDays";
 export * from "./connection";
 export * from "./codeInput";

@@ -226,6 +226,8 @@ export let root: HTMLDivElement;
 export function setUp(now: number, width = 1200) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
+  // Nothing the test before asked answers this one.
+  for (const l of [...seen]) l(false);
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
   lab.settings = {};
   lab.settingsFail = false;
@@ -271,8 +273,11 @@ export const button = (text: string, within: ParentNode = document) => buttons(w
 /** Mini hands the view its params, as when the launcher opens it at something. */
 export const handOver = (params: Record<string, unknown>, handoff: { initial?: boolean; resume?: boolean } = {}) =>
   act(async () => { await Promise.all([...lab.onViewParams].map((fn) => fn(params, { initial: false, resume: false, ...handoff }))); await new Promise((r) => setTimeout(r, 0)); });
-/** Click, then let what the press started (a write and its answer) settle. */
+/** The clock stands still here: half a second later, the same question is a new one (the kit's `oneAsk`). */
+export const moment = () => { vi.setSystemTime(Date.now() + 500); };
+/** Click, a moment after the last thing that happened, then let what the press started (a write and its answer) settle. */
 export const click = async (el: HTMLElement | null | undefined, what: string) => {
+  moment();
   await act(async () => { need(el, what).click(); await new Promise((r) => setTimeout(r, 0)); });
 };
 export const press = (text: string, within: ParentNode = document) => click(button(text, within), `“${text}”`);
