@@ -24,6 +24,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ch-starters { justify-content: center; }
 
 /* The line for the first chores. What it was read as, and the question, stand under it. */
+.ch-first, .chores .mini-empty-panel-extra { width: 100%; }
 .ch-start { display: flex; flex-direction: column; gap: var(--sp-3); }
 .ch-start[data-first] { align-items: center; width: min(460px, 100%); }
 .ch-start-head { margin-bottom: calc(-1 * var(--sp-15)); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
