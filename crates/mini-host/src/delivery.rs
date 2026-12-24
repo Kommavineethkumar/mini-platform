@@ -872,7 +872,7 @@ pub struct Delivery {
 }
 
 fn setting(state: &HostState, key: &str) -> Option<Value> {
-    state.store.setting_get(key).ok().flatten()
+    state.setting_cached(key).ok().flatten()
 }
 
 /// Is `notifications.details` allowed in `ctx`? A key the org has not published allows it.
@@ -881,7 +881,7 @@ pub fn org_details_allowed(eff: &policy::Effective) -> bool {
 }
 
 pub fn prefs(state: &HostState) -> Prefs {
-    let org = state.current_context().map(|c| org_details_allowed(&policy::effective(state, &c))).unwrap_or(true);
+    let org = state.current_context().map(|c| org_details_allowed(&policy::effective_arc(state, &c))).unwrap_or(true);
     prefs_with(state, org)
 }
 
@@ -901,7 +901,16 @@ fn prefs_with(state: &HostState, org_details: bool) -> Prefs {
         dnd_mirror: flag(DND_MIRROR_SETTING, true),
         org_details,
         apps: Prefs::apps_from_json(setting(state, APPS_SETTING).as_ref()),
-        not_first_party: state.store.app_list().unwrap_or_default().into_iter().filter(|a| crate::apps::claims_first_party_namespace(&a.manifest) && !crate::apps::is_first_party(a)).map(|a| a.id).collect(),
+        not_first_party: state
+            .cached_apps()
+            .ok()
+            .map(|apps| {
+                apps.iter()
+                    .filter(|a| crate::apps::claims_first_party_namespace(&a.manifest) && !crate::apps::is_first_party(a))
+                    .map(|a| a.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -1280,7 +1289,10 @@ pub fn router(state: S, d: Delivery) -> Router {
 
 async fn status(Extension(d): Extension<Delivery>, State(_s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    Ok(Json(d.status()))
+    let val = tokio::task::spawn_blocking(move || d.status())
+        .await
+        .map_err(|e| err(ErrorCode::Internal, e.to_string()))?;
+    Ok(Json(val))
 }
 
 async fn test(Extension(d): Extension<Delivery>, State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {

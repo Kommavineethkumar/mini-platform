@@ -115,12 +115,18 @@ export async function refreshSuggestions(): Promise<void> {
     const placed = placedKeys();
     const data = new Map<string, unknown>();
     if (shelvesOpen.peek() > 0 || dashboardWatching.peek()) {
+      const reads: { key: string; appId: string; widget: string }[] = [];
       for (const a of infos.values()) {
         if (!a.enabled) continue;
         for (const r of a.relevance) {
           if (!(r.relevance as { when?: unknown } | undefined)?.when) continue;
-          try { const st = await api.widgetRead(a.id, r.widget); if (st.data) data.set(`${a.id}/${r.widget}`, st.data); } catch { /* the app is off or the widget failed: no suggestion */ }
+          reads.push({ key: `${a.id}/${r.widget}`, appId: a.id, widget: r.widget });
         }
+      }
+      if (reads.length) {
+        await Promise.all(reads.map(async ({ key, appId, widget }) => {
+          try { const st = await api.widgetRead(appId, widget); if (st.data) data.set(key, st.data); } catch { /* the app is off or the widget failed: no suggestion */ }
+        }));
       }
     }
     const cands: Candidate[] = [
