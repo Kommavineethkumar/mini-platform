@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Bars, Button, Card, Chip, ChipGroup, Icon, IconButton, KV, Pill, Select, Sheet, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, useWidth, Who, PageHead, Steady } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, SaysFound, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, useWidth, Who, PageHead, Steady } from "../kitx";
 import { AUDIT_EXPORT_MAX, AUDIT_LIMIT, AUDIT_MAX } from "../portal";
 import { auditCsv, auditMatchesTarget, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";
@@ -172,6 +172,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       {(chips.length > 2 || group !== "all") && <ChipGroup label="Kind of activity">
         {chips.map((g) => <Chip key={g.value} pressed={group === g.value} count={counts.current[g.value]} onClick={() => pickGroup(g.value)}>{g.label}</Chip>)}
       </ChipGroup>}
+      <SaysFound text={filtered && current ? (rows.length ? `${plural(rows.length, "event")} found` : "No events match") : ""} />
       <Card style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", alignItems: "center", gap: "var(--sp-2) 18px", flexWrap: "wrap" }}>
         <div class="cap adm-keep">Events per hour</div>
         <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden", display: "flex", justifyContent: "flex-end" }}><Bars values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>

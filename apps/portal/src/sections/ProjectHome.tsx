@@ -9,7 +9,7 @@ import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
-import { bare } from "../util";
+import { bare, plural } from "../util";
 import { dueText, type ProjectRow } from "../projects";
 import { snapshotIcon, snapshotLabel } from "../collab";
 import { HOME_LIMIT, canPin, evidenceIsCurrent, ofProject, pinCandidates, projectHome, type NextItem, type ReviewItem } from "../projectHome";
@@ -18,7 +18,7 @@ import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData,
 import { openBoard } from "./Projects";
 import { sinceVisit, useLastVisit } from "../lastVisit";
 import { DocumentReviews } from "./DocumentReviews";
-import { Rows } from "../moves";
+import { Rows, List } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
 import { meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
@@ -66,15 +66,15 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
       <Section title="Next up" sub={more(home.nextTotal)} right={<Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
           ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
-          : <ul class="portal-list" aria-label={`Next tasks in ${row.name}`}>{home.next.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={openTask} />)}</ul>}
+          : <List class="portal-list" aria-label={`Next tasks in ${row.name}`}>{home.next.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={openTask} />)}</List>}
       </Section>
 
       <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
         {tasks === undefined ? <div class="muted">Review list unavailable.</div> : reviews.rows.length === 0
           ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is waiting for review in this project.</div>
-          : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{reviews.rows.map((r) => decides && (r.kind === "approval" || reviews.keeps(r.key))
+          : <List class="portal-list" aria-label={`Reviews in ${row.name}`}>{reviews.rows.map((r) => decides && (r.kind === "approval" || reviews.keeps(r.key))
             ? <TaskApproval key={r.key} taskId={r.key} since={r.task.updatedAt} canTell={mayWriteTasks(meOf(s), row.workspaceId, row.projectId)} keep={on => reviews.keep(r.key, on)} onDecided={() => {}}>{answer => <ReviewRow r={r} onOpen={openTask} answer={answer} />}</TaskApproval>
-            : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</ul>}
+            : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</List>}
       </Section>
 
       {pid && <AcrossProjects key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, row.workspaceId, pid])}
@@ -130,9 +130,9 @@ function AcrossProjects({ account, org, project, projectName }: { account: strin
       <Button size="sm" disabled={links.loading || checkingLinkedWork} onClick={() => void retry()}>Retry linked work</Button>
     </Note>}
     {data?.bounded && <p class="muted">This view checks at most the first {MAX_PORTFOLIOS_READ} portfolios.</p>}
-    {rows.length > 0 && <ul class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>
+    {rows.length > 0 && <List class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>
       {rows.slice(0, shown).map(r => <LinkItemRow key={r.key} r={r} />)}
-    </ul>}
+    </List>}
     {rows.length > LINK_LIMIT && <div><Button size="sm" kind="ghost"
       onClick={() => setLimit(next ? shown + next : LINK_LIMIT)}>
       {next ? `Show ${next} more linked ${next === 1 ? "item" : "items"}` : `Show first ${LINK_LIMIT} linked items`}
@@ -163,14 +163,15 @@ function reviewSub(total: number, mine: number): string | undefined {
 
 function NextRow({ n, today, onOpen }: { n: NextItem; today: string; onOpen: (t: OrgTask) => void }) {
   const t = n.task;
+  const facts = [t.columnName ?? "To do", n.mine ? "Yours" : t.assigneeLabel || "Unassigned",
+    t.blockedBy?.length ? `Waiting on ${plural(t.blockedBy.length, "task")}` : ""].filter(Boolean);
   return (
     <li class="portal-row">
-      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={`Open ${t.title} in Team Board`}>
+      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, n.blocked ? "Blocked" : "", t.due ? dueText(t.due, today) : "", "Open in Team Board"].filter(Boolean).join(". ")}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
-            {t.columnName ?? "To do"} · {n.mine ? "Yours" : t.assigneeLabel || "Unassigned"}
-            {t.blockedBy?.length ? ` · Waiting on ${t.blockedBy.length} task${t.blockedBy.length === 1 ? "" : "s"}` : ""}
+            {facts.join(" · ")}
           </span>
         </span>
         {n.blocked && <Pill kind="warn">Blocked</Pill>}
@@ -182,14 +183,14 @@ function NextRow({ n, today, onOpen }: { n: NextItem; today: string; onOpen: (t:
 
 function ReviewRow({ r, onOpen, answer }: { r: ReviewItem; onOpen: (t: OrgTask) => void; answer?: Slots }) {
   const t = r.task;
+  const facts = [r.kind === "approval" ? "Agent run approval" : (t.columnName ?? "In review"), t.assigneeLabel || "Unassigned", t.updatedAt ? ago(t.updatedAt) : ""].filter(Boolean);
   return (
     <li class={`portal-row${answer ? " pt-answer-row" : ""}`}>
-      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={`Open ${t.title} in Team Board to review`}>
+      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, r.needsMe ? "Needs you" : "", "Open in Team Board to review"].filter(Boolean).join(". ")}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
-            {r.kind === "approval" ? "Agent run approval" : (t.columnName ?? "In review")} · {t.assigneeLabel || "Unassigned"}
-            {t.updatedAt ? ` · ${ago(t.updatedAt)}` : ""}
+            {facts.join(" · ")}
           </span>
         </span>
         {r.needsMe && <Pill kind="progress">Needs you</Pill>}

@@ -233,10 +233,10 @@ function DecideDialog({ review, item, draft, onClose, onDone }: { review: Access
           composing.current = false;
           if (!life.sending && event.target instanceof HTMLTextAreaElement) setNote(event.target.value);
         }}>
-        <TextArea label="Reason" rows={3} value={note} onInput={setNote} disabled={busy} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
+        <TextArea label="Reason" required invalid={show && !!err} describedBy="review-reason-e" rows={3} value={note} onInput={setNote} disabled={busy} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
       </div>
       <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
-        {show && err ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the activity log with your name.</span>}
+        {show && err ? <span id="review-reason-e" role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the activity log with your name.</span>}
         <span class="num" style={{ marginLeft: "auto" }}>{note.length} of {REVIEW_NOTE_MAX}</span>
       </div>
     </Dialog>

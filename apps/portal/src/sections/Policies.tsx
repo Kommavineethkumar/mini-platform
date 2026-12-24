@@ -1,17 +1,17 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, Checkbox, Dialog, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
-import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Async, ErrorState, Note, Page, confirmDialog, problemsSaid, run, toast, useBusy, useResource, useSaidWith, PageHead } from "../kitx";
 import type { PageHeadMoreItem } from "../kitx";
 import { Fold, ShowMore } from "../fold";
-import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, policyDelta, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyDelta, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
+import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, namedProblems, policyDelta, ruleProblem, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyDelta, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
 import { PolicyReadsAs, usePolicyReadSwitch } from "./PolicyRead";
 import { bare, fmtTime, plural } from "../util";
-import { Panel } from "../moves";
+import { Panel, List } from "../moves";
 
 export function Policies() {
   const s = useSession();
@@ -32,9 +32,9 @@ export function Policies() {
           {AREA_GROUPS.map((g) => (
             <section key={g.id} aria-labelledby={`policy-group-${g.id}`}>
               <div class="cap" id={`policy-group-${g.id}`}>{g.label}</div>
-              <ul class="portal-list">
+              <List class="portal-list">
                 {g.areas.map((x) => <li key={x.id}><button type="button" class="portal-policy-area" data-area={x.id} aria-current={x.id === area ? "page" : undefined} onClick={() => setArea(x.id)}>{x.label}</button></li>)}
-              </ul>
+              </List>
             </section>
           ))}
         </nav>
@@ -112,11 +112,14 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
     await wrap(() => run({ done: `Draft reset to published v${published.version}` }, () => api.saveDraftPolicy(org, area, published.json), async () => { setValues(jsonToForm(area, published.json).values); setShowErrors(false); await onChanged(); }));
   };
 
+  // Said once, here: the fields themselves only carry their error, so editing one is not talked over.
+  const sayWhat = (latest: Values) => toast("Fix the highlighted fields first.", "error", undefined, problemsSaid(namedProblems(area, latest)));
+
   const saveDraft = async () => {
     if (savingDraft.current) return;
     const latest = currentValues.current;
     setShowErrors(true);
-    if (Object.keys(validate(area, latest)).length) { toast("Fix the highlighted fields first.", "error"); return; }
+    if (Object.keys(validate(area, latest)).length) { sayWhat(latest); return; }
     const json = formToJson(area, latest, initial.extra);
     if (JSON.stringify(json) === JSON.stringify(baseline)) return;
     savingDraft.current = true;
@@ -162,7 +165,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
         <span style={{ flex: 1 }} />
         {editable && <>
           <Button disabled={busy || !dirty} onClick={saveDraft}>Save draft</Button>
-          <Button kind="primary" disabled={busy || (!!published && changes.length === 0)} onClick={() => { setShowErrors(true); if (Object.keys(errors).length) { toast("Fix the highlighted fields first.", "error"); return; } setPublishing(true); }}>Publish…</Button>
+          <Button kind="primary" disabled={busy || (!!published && changes.length === 0)} onClick={() => { setShowErrors(true); if (Object.keys(errors).length) { sayWhat(values); return; } setPublishing(true); }}>Publish…</Button>
         </>}
       </div>
       {draftDiffers && !dirty && <Note icon="info">A saved draft differs from published v{published!.version}. Publish it, or restore the published version to start again.</Note>}
@@ -236,7 +239,7 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
 const changeWords = (c: PolicyDelta) => <>{c.next}{c.was && <span class="muted">, was {c.was}</span>}</>;
 
 function ChangeList({ changes }: { changes: PolicyDelta[] }) {
-  return <ul class="portal-list portal-policy-delta">{changes.map((c) => <li key={`${c.key} ${c.title}`}><span class="portal-policy-delta-what">{c.title}</span><span class="portal-policy-delta-how">{changeWords(c)}</span></li>)}</ul>;
+  return <List class="portal-list portal-policy-delta">{changes.map((c) => <li key={`${c.key} ${c.title}`}><span class="portal-policy-delta-what">{c.title}</span><span class="portal-policy-delta-how">{changeWords(c)}</span></li>)}</List>;
 }
 
 function enforceNote(area: PolicyArea, key: string) {
@@ -248,13 +251,14 @@ export function FieldRow({ area, f, first, value, onChange, error, disabled, hid
   // A setting that nothing applies yet says so beside itself: turning it on would look like it worked.
   const idle = hideNote && enforcerOf(area, f.key) === "none";
   const note = <>{!hideNote && enforceNote(area, f.key)}{idle && <div>Saved, but not in effect yet.</div>}{changes.length > 0 && f.kind !== "rules" && <div class="portal-policy-change">Will change: {changes.map(changeWords)}</div>}</>;
-  const sub = <>{f.sub}{note}{error && <div role="alert" style={{ color: "var(--danger-ink)", marginTop: 3 }}>{error}</div>}</>;
+  const id = useId(), subId = `${id}-s`, errId = `${id}-e`;
+  const sub = <><div id={subId}>{f.sub}{note}</div>{error && <div id={errId} style={{ color: "var(--danger-ink)", marginTop: 3 }}>{error}</div>}</>;
   if (f.kind === "rules") return <RulesEditor note={note} f={f} rules={(value as RiskRule[]) ?? []} onChange={onChange} error={error} disabled={disabled} />;
   if (f.kind === "tags") return <TagsEditor note={note} f={f} tags={(value as string[]) ?? []} onChange={onChange} error={error} disabled={disabled} first={first} />;
   let control: any = null;
   if (f.kind === "toggle") control = <Toggle on={!!value} label={f.title} onChange={onChange} disabled={disabled} />;
   else if (f.kind === "select") control = <Select ariaLabel={f.title} width={230} value={String(value)} options={f.options} onChange={onChange} disabled={disabled} />;
-  else if (f.kind === "stain") control = <StainControl title={f.title} value={value} onChange={onChange} error={error} disabled={disabled} />;
+  else if (f.kind === "stain") control = <StainControl title={f.title} value={value} onChange={onChange} error={error} errId={errId} disabled={disabled} />;
   else if (f.kind === "number") control = (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}>
       <NumberField ariaLabel={f.title} min={f.min} max={f.max} disabled={disabled} invalid={!!error} width={110} value={typeof value === "number" && Number.isFinite(value) ? value : null}
@@ -262,31 +266,34 @@ export function FieldRow({ area, f, first, value, onChange, error, disabled, hid
       {f.unit && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{f.unit}</span>}
     </span>
   );
-  else if (f.kind === "text") control = <input class="inp" aria-label={f.title} disabled={disabled} value={String(value ?? "")} placeholder={f.placeholder} style={{ width: 230, boxShadow: error ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
+  else if (f.kind === "text") control = <input class="inp" aria-label={f.title} aria-invalid={error ? true : undefined} disabled={disabled} value={String(value ?? "")} placeholder={f.placeholder} style={{ width: 230, boxShadow: error ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
   else if (f.kind === "multi") control = (
-    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 200 }}>
+    <fieldset aria-label={f.title} style={{ border: 0, margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 200 }}>
       {f.options.map((o) => <Checkbox key={o.value} checked={((value as string[]) ?? []).includes(o.value)} label={o.label} disabled={disabled} onChange={(on) => { const cur = (value as string[]) ?? []; onChange(on ? [...cur, o.value] : cur.filter((x) => x !== o.value)); }} />)}
-    </div>
+    </fieldset>
   );
-  return <WrappingRow first={first} title={f.title} sub={sub} control={control} />;
+  return <WrappingRow first={first} title={f.title} sub={sub} saidWith={error ? `${errId} ${subId}` : subId} control={control} />;
 }
 
 /** A SettingRow whose control drops under the text when the pane is narrow, instead of squeezing the title and its
- *  description to a word per line: the text asks for about 16 characters' room before it shares the row. */
-function WrappingRow({ title, sub, control, first }: { title: string; sub?: ComponentChildren; control?: ComponentChildren; first: boolean }) {
+ *  description to a word per line: the text asks for about 16 characters' room before it shares the row. `saidWith`: the ids of the
+ *  words that are read out with the control. */
+function WrappingRow({ title, sub, saidWith, control, first }: { title: string; sub?: ComponentChildren; saidWith: string; control?: ComponentChildren; first: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useSaidWith(box, saidWith);
   return (
     <div data-policy-row style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-2) var(--sp-4)", padding: "var(--sp-3) 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
       <div style={{ flex: "1 1 16em", minWidth: 0 }}>
         <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{title}</div>
         {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{sub}</div>}
       </div>
-      <div style={{ maxWidth: "100%", minWidth: 0 }}>{control}</div>
+      <div ref={box} style={{ maxWidth: "100%", minWidth: 0 }}>{control}</div>
     </div>
   );
 }
 
 /** Text from web pages: the decision, and for Admin approves who gets it and how fast, like an admin rule in the high-risk table. */
-function StainControl({ title, value, onChange, error, disabled }: { title: string; value: Values[string] | undefined; onChange: (v: StainValue) => void; error?: string; disabled: boolean }) {
+function StainControl({ title, value, onChange, error, errId, disabled }: { title: string; value: Values[string] | undefined; onChange: (v: StainValue) => void; error?: string; errId: string; disabled: boolean }) {
   const r = asStain(value);
   const upd = (patch: Partial<StainValue>) => onChange({ ...r, ...patch });
   return (
@@ -294,7 +301,7 @@ function StainControl({ title, value, onChange, error, disabled }: { title: stri
       <Select label="" ariaLabel={title} width={170} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd({ decision: v })} disabled={disabled} />
       {r.decision === "admin" && <>
         <Select label="" ariaLabel="Goes to" width={120} value={r.routeTo} options={ROUTES} onChange={(v) => upd({ routeTo: v })} disabled={disabled} />
-        <NumberField ariaLabel="SLA in minutes" min={STAIN_SLA_MIN} max={STAIN_SLA_MAX} width={90} invalid={!!error} disabled={disabled} value={Number.isFinite(r.slaMinutes) ? r.slaMinutes : null} onInput={(v) => upd({ slaMinutes: v ?? Number.NaN })} />
+        <NumberField ariaLabel="SLA in minutes" min={STAIN_SLA_MIN} max={STAIN_SLA_MAX} width={90} invalid={!!error} describedBy={errId} disabled={disabled} value={Number.isFinite(r.slaMinutes) ? r.slaMinutes : null} onInput={(v) => upd({ slaMinutes: v ?? Number.NaN })} />
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>min, {STAIN_SLA_MIN} to {STAIN_SLA_MAX}</span>
       </>}
     </span>
@@ -303,23 +310,26 @@ function StainControl({ title, value, onChange, error, disabled }: { title: stri
 
 function TagsEditor({ note, f, tags, onChange, error, disabled, first }: { note?: any; f: Extract<FieldSpec, { kind: "tags" }>; tags: string[]; onChange: (v: string[]) => void; error?: string; disabled: boolean; first: boolean }) {
   const [draft, setDraft] = useState("");
+  const id = useId(), subId = `${id}-s`, errId = `${id}-e`;
   const add = () => { const v = draft.trim().toLowerCase(); if (v && !tags.includes(v)) onChange([...tags, v]); setDraft(""); };
   return (
     <div style={{ padding: "var(--sp-3) 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
       <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{f.title}</div>
-      {f.sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{f.sub}</div>}
+      {f.sub && <div id={subId} class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{f.sub}</div>}
       {note}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", marginTop: "var(--sp-2)", alignItems: "center" }}>
         {tags.map((t) => <span key={t} class="chip mono">{t}{!disabled && <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))} style={{ all: "unset", cursor: "pointer", color: "var(--muted)", marginLeft: "var(--sp-05)" }}>×</button>}</span>)}
-        {!disabled && <input class="inp mono" aria-label={`Add to ${f.title}`} placeholder={f.placeholder ?? "Add"} value={draft} style={{ width: 190, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur={add} />}
+        {!disabled && <input class="inp mono" aria-label={`Add to ${f.title}`} aria-invalid={error ? true : undefined} aria-describedby={error ? `${errId} ${subId}` : subId} placeholder={f.placeholder ?? "Add"} value={draft} style={{ width: 190, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur={add} />}
         {tags.length === 0 && disabled && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>None</span>}
       </div>
-      {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div id={errId} class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
     </div>
   );
 }
 
 function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any; f: Extract<FieldSpec, { kind: "rules" }>; rules: RiskRule[]; onChange: (v: RiskRule[]) => void; error?: string; disabled: boolean }) {
+  const errId = useId();
+  const wrong = error ? ruleProblem(rules) : undefined;
   const upd = (i: number, patch: Partial<RiskRule>) => onChange(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
     <div style={{ padding: "var(--sp-3) 0", borderTop: "1px solid var(--hair)" }}>
@@ -332,21 +342,24 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
           <table class="tbl" aria-label="High-risk action rules">
             <thead><tr><th scope="col">Action</th><th scope="col">Applies to</th><th scope="col">Decision</th><th scope="col">Goes to</th><th scope="col">SLA (min)</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
             <tbody>
-              {rules.map((r, i) => (
+              {rules.map((r, i) => {
+                const n = `rule ${i + 1}`, bad = wrong?.index === i ? wrong.field : undefined;
+                return (
                 <tr key={i}>
-                  <td><input class="inp mono" aria-label="Action" disabled={disabled} value={r.action} placeholder="terminal.run git push" style={{ width: 210, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { action: (e.target as HTMLInputElement).value })} /></td>
-                  <td><input class="inp" aria-label="Applies to" disabled={disabled} value={r.appliesTo} style={{ width: 120, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { appliesTo: (e.target as HTMLInputElement).value })} /></td>
-                  <td><Select ariaLabel="Decision" width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
-                  <td>{r.decision === "admin" ? <Select ariaLabel="Goes to" width={120} disabled={disabled} value={r.routeTo} options={ROUTES} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
-                  <td>{r.decision === "admin" ? <NumberField ariaLabel="SLA in minutes" disabled={disabled} min={1} width={90} value={r.slaMinutes} onInput={(v) => upd(i, { slaMinutes: v ?? 0 })} /> : <span class="muted">—</span>}</td>
+                  <td><input class="inp mono" aria-label={`Action, ${n}`} aria-invalid={bad === "action" ? true : undefined} aria-describedby={bad === "action" ? errId : undefined} disabled={disabled} value={r.action} placeholder="terminal.run git push" style={{ width: 210, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { action: (e.target as HTMLInputElement).value })} /></td>
+                  <td><input class="inp" aria-label={`Applies to, ${n}`} disabled={disabled} value={r.appliesTo} style={{ width: 120, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { appliesTo: (e.target as HTMLInputElement).value })} /></td>
+                  <td><Select ariaLabel={`Decision, ${n}`} width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
+                  <td>{r.decision === "admin" ? <Select ariaLabel={`Goes to, ${n}`} width={120} disabled={disabled} value={r.routeTo} options={ROUTES} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
+                  <td>{r.decision === "admin" ? <NumberField ariaLabel={`SLA in minutes, ${n}`} invalid={bad === "slaMinutes"} describedBy={errId} disabled={disabled} min={1} width={90} value={r.slaMinutes} onInput={(v) => upd(i, { slaMinutes: v ?? 0 })} /> : <span class="muted">—</span>}</td>
                   <td>{!disabled && <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
-      {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div id={errId} class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 // Shared UI plumbing on top of @mini/kit: async data, toasts, confirm dialogs, small widgets.
-import { Fragment, type ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, MenuSep, PageHead as KitPageHead, Pill, Popover, Skeleton, Toast, inShell, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
@@ -15,20 +15,27 @@ import { SlashHint, usePageSearch } from "./pageSearch";
 // ---------------------------------------------------------------- toasts
 
 interface ToastUndo { label: string; run: () => unknown }
-interface ToastItem { id: number; text: string; icon: string; undo?: ToastUndo }
+interface ToastItem { id: number; text: string; icon: string; undo?: ToastUndo; said?: string }
 let toasts: ToastItem[] = [];
 let toastSeq = 0;
 const toastSubs = new Set<() => void>();
 const emitToasts = () => toastSubs.forEach((f) => { f(); });
 
-/** `undo` puts a way back on the toast (instead of Dismiss) and keeps it up for 12 seconds so it can be reached. */
-export function toast(text: string, kind: "ok" | "error" = "ok", undo?: ToastUndo) {
+/** `undo` puts a way back on the toast (instead of Dismiss) and keeps it up for 12 seconds so it can be reached. `said` is only read out: what the page shows by itself, like which field is wrong. */
+export function toast(text: string, kind: "ok" | "error" = "ok", undo?: ToastUndo, said?: string) {
   const id = ++toastSeq;
-  const next: ToastItem = { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn", undo };
+  const next: ToastItem = { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn", undo, said };
   // Saying the same thing again replaces the one showing instead of stacking a copy under it.
   toasts = [...toasts.filter((t) => t.undo || t.text !== next.text || t.icon !== next.icon).slice(-3), next];
   emitToasts();
   setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); emitToasts(); }, undo ? 12000 : kind === "ok" ? 4000 : 7000);
+}
+
+let said = "";
+/** Reads one sentence out and shows nothing: for news the page already shows, like the field that kept a save back. Saying it again reads it again. */
+export function say(text: string): void {
+  said = said === text ? `${text}\u00a0` : text;
+  emitToasts();
 }
 
 export function ToastHost() {
@@ -36,7 +43,8 @@ export function ToastHost() {
   useEffect(() => { const f = () => tick((n) => n + 1); toastSubs.add(f); return () => { toastSubs.delete(f); }; }, []);
   return (
     <div aria-live="polite" style={{ position: "fixed", left: 0, right: 0, bottom: 18, display: "flex", flexDirection: "column", alignItems: "center", gap: "var(--sp-2)", zIndex: 60, pointerEvents: "none" }}>
-      {toasts.map((t) => <div key={t.id} style={{ pointerEvents: "auto" }}><Toast text={t.text} icon={t.icon} action={t.undo ? t.undo.label : "Dismiss"} onAction={() => { toasts = toasts.filter((x) => x.id !== t.id); emitToasts(); if (t.undo) void t.undo.run(); }} /></div>)}
+      <span class="sr-only">{said}</span>
+      {toasts.map((t) => <div key={t.id} style={{ pointerEvents: "auto" }}><Toast text={t.said ? <>{t.text}<span class="sr-only"> {t.said}</span></> : t.text} icon={t.icon} action={t.undo ? t.undo.label : "Dismiss"} onAction={() => { toasts = toasts.filter((x) => x.id !== t.id); emitToasts(); if (t.undo) void t.undo.run(); }} /></div>)}
     </div>
   );
 }
@@ -211,6 +219,35 @@ export async function run<T>(what: { doing?: string; done: string | ((r: T) => s
     toast(what.fail ? what.fail(e) : (premendedOn() && missingRouteToast(pe)) || pe.message, "error");
     return false;
   }
+}
+
+/** The words of a refused save, for `toast`'s `said`: the first problem whole, then the names of the others. */
+export function problemsSaid(problems: readonly (readonly [name: string, problem: string])[]): string {
+  const [first, ...rest] = problems;
+  if (!first) return "";
+  return `${first[0]}: ${first[1]}${rest.length ? ` Also ${rest.map(([name]) => name).join(", ")}.` : ""}`;
+}
+
+const SAID_WITH = '[role="group"], [role="radiogroup"], fieldset, input, select, textarea, button';
+
+/**
+ * Has the first control in `ref` described by the words with these ids ("" for none), for a kit control that takes no
+ * `describedBy` of its own (Toggle, Select). Checked after every render, since the control may have been replaced.
+ */
+export function useSaidWith(ref: RefObject<HTMLElement>, ids: string): void {
+  useLayoutEffect(() => {
+    const el = ref.current?.querySelector<HTMLElement>(SAID_WITH);
+    if (!el) return;
+    if (ids) el.setAttribute("aria-describedby", ids);
+    else el.removeAttribute("aria-describedby");
+  });
+}
+
+/** `useSaidWith` around one control. It draws no box, so nothing moves. */
+export function SaidWith({ ids, children }: { ids: string; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useSaidWith(ref, ids);
+  return <div ref={ref} style={{ display: "contents" }}>{children}</div>;
 }
 
 /** Re-render on an interval (countdowns). */
@@ -424,6 +461,12 @@ export function QuietSelect<T extends string>({ label, value, options, words, se
       </select>
     </span>
   );
+}
+
+/** Says how many a search or a filter left, once the typing has paused; nothing is shown. Mounted with no words in it, so that the first ones are heard. */
+export function SaysFound({ text }: { text: string }) {
+  const settled = useDebounced(text, 600);
+  return <span class="sr-only" role="status">{settled}</span>;
 }
 
 export function useDebounced<T>(v: T, ms = 250): T {

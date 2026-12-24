@@ -5,6 +5,7 @@ import { Fold, ShowMore } from "../fold";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
+import { eventsPerDayLabel } from "../chartWords";
 import type { ComponentChildren } from "preact";
 import { OrgAtAGlance, useFloorSwitch, useGlanceView, type GlanceView } from "./Floor";
 import { healthRow, waitingRow } from "../overviewRows";
@@ -32,7 +33,7 @@ function CalendarHeat({ days, now = Date.now() }: { days: number[]; now?: number
   const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
   const dateOf = (i: number) => new Date(startMs + (i - lead) * dayMs).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return (
-    <div role="img" aria-label="Audit events per day" style={{ display: "inline-flex", flexDirection: "column", gap: 5 }}>
+    <div role="img" aria-label={eventsPerDayLabel(days, now)} style={{ display: "inline-flex", flexDirection: "column", gap: 5 }}>
       <div style={{ display: "flex", gap: 5 }}>{WEEKDAYS.map((d) => <span key={d} class="muted" style={{ width: 34, fontSize: "var(--fs-micro)", textAlign: "center" }}>{d}</span>)}</div>
       {rows.map((r, ri) => (
         <div key={ri} style={{ display: "flex", gap: 5 }}>
