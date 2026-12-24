@@ -259,7 +259,7 @@
   color: var(--ink);
   font: inherit;
   font-weight: var(--fw-semibold);
-  cursor: pointer;
+  cursor: default;
   overflow-wrap: anywhere;
   text-align: start;
 }

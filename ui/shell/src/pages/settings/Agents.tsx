@@ -93,7 +93,7 @@ export function Agents(props: PageProps) {
           help="Until you connect it, it gets the core tools only. Your rules, Ask/Full/Read mode and your organisation's policy still decide each call." />
         <div style={{ padding: "0 0 var(--sp-35)" }} data-testid="connect-tools">
           <details>
-            <summary style={{ cursor: "pointer", fontSize: "var(--fs-sm)" }}>Show the tool list</summary>
+            <summary>Show the tool list</summary>
             <ul style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>
               {CORE_TOOLS.map((t) => <li><span class="mono">{t.name}</span> <span class="muted">{t.what}</span></li>)}
               {tools.actions.map((t) => <li><span class="mono">{t.tool}</span> <span class="muted">{t.app} · {t.title}</span></li>)}
