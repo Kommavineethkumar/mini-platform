@@ -40,7 +40,7 @@ export function Grid() {
   const box = useRef<HTMLDivElement>(null);
   const ctl = useMemo(() => new GridCtl(store), [store]);
   useLayoutEffect(() => { ctl.attach(box.current!); gridRef.current = ctl; return () => { ctl.detach(); if (gridRef.current === ctl) gridRef.current = null; }; }, [ctl]);
-  // "All clear" needs no more than a row: a tile with nothing in it lets the ones below move up until it has something again.
+  // "No requests to decide" needs no more than a row: a tile with nothing in it lets the ones below move up until it has something again.
   const resting = editing ? "" : items.filter((i) => canRest(i) && atRest(i, store.state(i.id).value)).map((i) => i.id).join(" ");
   const day = dayShown.value && !editing;
   useLayoutEffect(() => { ctl.setRest(new Set(resting ? resting.split(" ") : [])); ctl.setBand(own.size); ctl.setDay(day); ctl.update(items, editing); }, [ctl, items, editing, resting, own, day]);

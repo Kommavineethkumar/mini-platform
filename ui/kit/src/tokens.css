@@ -441,6 +441,9 @@ button, input, textarea, select {
 .btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, var(--r-md));border:0;background:var(--c-btn-c, var(--pill));background-image:var(--btn-sheen);box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
 .btn.primary{background:var(--fill-sheen),var(--accent-fill);color:var(--on-accent);box-shadow:var(--fill-shadow)}
 .btn.ghost{background:transparent;box-shadow:none}
+/* A quiet button that starts a line: its words line up with the text above it. */
+.btn.ghost.flush{margin-inline-start:-12px}
+.btn.ghost.sm.flush{margin-inline-start:-9px}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
 .btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--c-btn-r, var(--r-sm))}
 .btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:var(--fs-body);border-radius:var(--c-btn-r, var(--r-md))}
