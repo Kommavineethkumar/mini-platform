@@ -201,6 +201,10 @@ export interface Routine {
   nextSlot?: number;
   /** Scheduled runs due before this (unix ms) are skipped, as the person asked (skip.ts); it runs again by itself from then on. */
   skipUntil?: number;
+  /** Nothing scheduled starts from here on (unix ms), and it goes off by itself (skip.ts `ended`): it covers for a teammate until then. */
+  endsAt?: number;
+  /** Whom it covers for, and which ask of theirs it answers (teamCover.ts). */
+  cover?: { item: string; person: string; name: string; ask: string; day: string };
   /** Failed scheduled runs in a row, kept here only for routines whose host entry is re-registered each time (time zones). */
   failures?: number;
   /** When a one-time routine ran (unix ms): it is off since then, because it is done (calendar.ts, kind `once`). */
@@ -1333,7 +1337,7 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   const rows = shown.map((r) => {
     const last = lastRan(r.history), failed = last && (last.status === "error" || last.status === "partial") ? last : undefined;
     const waits = waitingIn(r.history, now); // it stopped to ask, and goes on once the person answers
-    return { r, last, waits, failed, next: r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined, rank: waits ? 0 : !r.enabled ? (r.pausedReason || r.ranOnce !== undefined ? 0 : 2) : failed ? 0 : 1 };
+    return { r, last, waits, failed, next: r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1).find((t) => t < (r.endsAt ?? Infinity)) : undefined, rank: waits ? 0 : !r.enabled ? (r.pausedReason || r.ranOnce !== undefined ? 0 : 2) : failed ? 0 : 1 };
   }).sort((a, b) => a.rank - b.rank || (a.next ?? Infinity) - (b.next ?? Infinity) || a.r.createdAt - b.r.createdAt);
   const on = rows.filter((x) => x.r.enabled).length, look = rows.filter((x) => x.rank === 0).length;
   const soonest = rows.find((x) => x.rank === 1 && x.next !== undefined), id = soonest?.r.id;
