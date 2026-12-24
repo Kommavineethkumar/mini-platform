@@ -18,6 +18,7 @@ import { FULL_SCREEN_COMMANDS, FULL_SCREEN_PALETTE_COMMANDS } from "./fullScreen
 import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimCommands";
 import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCommands";
 import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
+import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
 import { SPLIT_ADD_COMMANDS, SPLIT_ADD_PALETTE_COMMANDS } from "./splitAddCommands";
 
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
@@ -67,6 +68,7 @@ import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView } from "./focusReturn";
 import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
+import { canSplitWorkspaces, openOtherWorkspace } from "../state/otherWorkspace";
 import { goToWorkspace, orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
 import { askFor, makeStackAsk, pickMoreWords, pickedRows, pickedTabs } from "../state/makeStack";
 import { shortcutOs } from "../state/shortcuts";
@@ -78,6 +80,7 @@ import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as lay
 
 import { PANE_KEYS, WORKSPACE_JUMPS, paneFocusCommand, workspaceGoCommand } from "../state/shortcutsModel";
 import { columnSlots } from "../state/layout";
+import { stepPane } from "../state/gesturesModel";
 import { announce } from "../state/announce";
 import { focusView } from "../state/store";
 import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
@@ -91,6 +94,15 @@ import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntent
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
 import { LANES_ADD, LANES_LIST, LANES_PANES, LANES_PANES_OFF, LANES_PREFIX, LANES_SHOW, LANES_ZIP, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
+
+/** Put the keyboard in the pane beside the one in focus, going round at the end. Does nothing with one pane. */
+function focusPaneBeside(delta: 1 | -1): void {
+  const l = layout.value;
+  const id = stepPane(columnSlots(l, l.mode).flatMap((c) => (c ? [c.id] : [])), focused.value?.id ?? null, delta);
+  if (!id) return;
+  focusView(id);
+  focusFrontView();
+}
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
 function focusPaneAt(i: number): void {
@@ -106,6 +118,8 @@ const arrangeCommand = (id: string) => `arrange.${id}`;
 const SAVED = "savedLayout:";
 /** Switching to a workspace by name: `workspace:<id>` (resolved by `runCommand`, since workspaces come and go). */
 const WORKSPACE = "workspace:";
+/** Showing a workspace in a pane beside this one: `workspaceBeside:<id>`. */
+const WORKSPACE_BESIDE = "workspaceBeside:";
 
 /** Every workspace but the one in front, as the sidebar's switcher lists them. */
 const otherWorkspaces = () => orderedWorkspaces(contexts.value).filter((w) => w.context.workspace !== contexts.value?.active?.workspace);
@@ -216,6 +230,8 @@ export const COMMANDS: Record<string, () => void> = {
   editShortcuts: () => { paletteOpen.value = false; navigate("settings/shortcuts"); },
   // Focus pane N (the Hyper layer's digits, state/shortcutsModel.ts): the Nth column on screen, if there is one.
   ...Object.fromEntries(Array.from({ length: PANE_KEYS }, (_, i) => [paneFocusCommand(i + 1), () => focusPaneAt(i)])),
+  "pane.focusNext": () => focusPaneBeside(1),
+  "pane.focusPrevious": () => focusPaneBeside(-1),
   toggleTheme: () => switchTheme(resolvedTheme.value === "dark" ? "light" : "dark"),
   "layoutColumns.1": () => setMode(1),
   "layoutColumns.2": () => setMode(2),
@@ -284,6 +300,8 @@ export const COMMANDS: Record<string, () => void> = {
   // What sits beside the Chat: add it, or add a note beside (frame/besideCommands.ts).
   ...BESIDE_COMMANDS,
   ...SPLIT_ADD_COMMANDS,
+  // Moving between the open apps (frame/openAppsCommands.ts).
+  ...OPEN_APPS_COMMANDS,
 
   // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
   ...RIM_COMMANDS,
@@ -412,6 +430,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...PANE_TRUST_PALETTE_COMMANDS,
   ...BESIDE_PALETTE_COMMANDS,
   ...SPLIT_ADD_PALETTE_COMMANDS,
+  ...OPEN_APPS_PALETTE_COMMANDS,
 
 
   ...RIM_PALETTE_COMMANDS,
@@ -458,6 +477,12 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
       keywords: ["workspace", "switch", "go", "profile", "space", ...w.label.toLowerCase().split(/\s+/)],
       available: () => !isRuntimeWindow,
     })),
+    // Another workspace in a pane beside what is in front (D103); this window stays where it is.
+    ...otherWorkspaces().map((w) => ({
+      name: `${WORKSPACE_BESIDE}${w.context.workspace}`, title: `Show beside this: ${w.label}`, sub: "An app of that workspace in a pane of its own; you stay in this one", icon: "beside",
+      keywords: ["workspace", "beside", "split", "side by side", "another", "pane", ...w.label.toLowerCase().split(/\s+/)],
+      available: () => canSplitWorkspaces.value,
+    })),
     ...savedLayouts.value.map((s) => ({
       name: `${SAVED}${s.id}`, title: s.kind === "recipe" ? `New workspace from recipe: ${s.name}` : `Apply layout: ${s.name}`, sub: layoutHint(s), icon: s.kind === "structure" ? "columns" : "layers",
       keywords: ["layout", "saved", "apply", "arrangement", ...(s.kind === "recipe" ? ["recipe", "workspace", "launch"] : []), ...(s.pinned ? ["pinned"] : []), ...s.name.toLowerCase().split(/\s+/)],
@@ -474,6 +499,10 @@ export function runCommand(name: string): boolean {
     if (!savedLayouts.value.some((s) => s.id === id)) return false;
     openOnStage(() => { applySavedLayout(id); });
     return true;
+  }
+  if (name.startsWith(WORKSPACE_BESIDE)) {
+    const w = otherWorkspaces().find((x) => x.context.workspace === name.slice(WORKSPACE_BESIDE.length));
+    return !!w && canSplitWorkspaces.peek() && !!openOtherWorkspace({ context: w.context });
   }
   if (name.startsWith(WORKSPACE)) return switchToWorkspace(name.slice(WORKSPACE.length));
   // "Layouts I had" (labs.recall; frame/recallCommands.ts): bring back a recorded layout.

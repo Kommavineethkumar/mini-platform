@@ -215,15 +215,21 @@ export const DEFAULT_KEYS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Keys that differ by platform, and run through the shared dispatch (a "run", not a hand-written handler): "Make a stack" and
- * the jump to workspace N. Ctrl+N is the Mac's (Cmd+N is "new"); Windows and Linux have no free Ctrl+digit, so Alt+N.
+ * Keys that differ by platform, and run through the shared dispatch (a "run", not a hand-written handler): "Make a stack", "Back
+ * to the last app" and the jump to workspace N. Ctrl+N is the Mac's (Cmd+N is "new"); Windows and Linux have no free Ctrl+digit, so Alt+N.
  */
 export const WORKSPACE_JUMPS = 9;
 export const workspaceGoCommand = (n: number): string => `workspaceGo.${n}`;
+/** Moving between the open apps (frame/openAppsCommands.ts). */
+export const LAST_APP = "openapps.last";
+export const NEXT_APP = "openapps.next";
+export const PREV_APP = "openapps.prev";
 export function platformKeys(os: Os): Readonly<Record<string, string>> {
   const mac = os === "mac";
   return {
     makeStack: mac ? "Ctrl+Mod+N" : "Mod+Shift+S",
+    // Control on every platform: ⌘` is the Mac's own, for its windows.
+    [LAST_APP]: "Ctrl+`",
     ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), `${mac ? "Ctrl" : "Alt"}+${i + 1}`])),
   };
 }
@@ -481,6 +487,9 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: "openShortcuts", title: "Keyboard shortcuts", sub: "The sheet of keys", keywords: ["keys", "shortcuts", "help"] },
   { name: "toggleSidebar", title: "Show or hide the sidebar", keywords: ["sidebar", "hide", "show"] },
   { name: "toggleAgent", title: "Show or hide the Agent", keywords: ["agent", "assistant", "chat"] },
+  { name: LAST_APP, title: "Back to the last app", sub: "The app you were in before this one", keywords: ["switch app", "open apps", "last app", "previous", "recent"] },
+  { name: NEXT_APP, title: "Next open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
+  { name: PREV_APP, title: "Previous open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
   { name: "focusMode", title: "Focus mode", sub: "Hide the sidebar to give panes the room", keywords: ["focus", "zen"] },
   { name: "peekSidebar", title: "Peek at sidebar", keywords: ["peek", "sidebar"] },
   { name: "toggleToolsPanel", title: "Show or hide side panel", sub: "The panel on the right of the window", keywords: ["side panel", "inspector", "tools", "right sidebar"] },
@@ -489,6 +498,8 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: "layoutColumns.2", title: "Two panes", keywords: ["pane", "layout", "columns", "split"] },
   { name: "layoutColumns.3", title: "Three panes", keywords: ["pane", "layout", "columns", "split"] },
   { name: "closeView", title: "Close view", keywords: ["close", "tab", "view"] },
+  { name: "pane.focusNext", title: "Focus the next pane", keywords: ["pane", "focus", "next", "switch"] },
+  { name: "pane.focusPrevious", title: "Focus the previous pane", keywords: ["pane", "focus", "previous", "back", "switch"] },
   { name: "layoutEdit.toggle", title: "Edit layout", keywords: ["layout", "edit"] },
   { name: "toggleSkin", title: "Fill window (Full skin)", keywords: ["full", "skin", "fill"] },
   { name: "commons.toggle", title: "Stand in the Commons, or go back to the panes", sub: "Standing in the Commons (Labs)", keywords: ["commons", "stand", "around me", "turn", "labs"] },
@@ -503,14 +514,14 @@ export function groupOf(name: string): string {
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";
   if (/^(voice$|lasso\.)/.test(name)) return "Voice and Lasso";
-  if (/^(togglePalette$|openPalette$|openApps$|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|toggleTheme$|lockMini$)/.test(name)) return "The bar and Mini";
+  if (/^(togglePalette$|openPalette$|openApps$|openapps\.|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|toggleTheme$|lockMini$)/.test(name)) return "The bar and Mini";
   return "More";
 }
 
 function targetOf(name: string): MapTarget {
   const pane = /^pane\.focus\.(\d+)$/.exec(name);
   if (pane) return { kind: "pane", index: Number(pane[1]) };
-  if (/^(toggleSidebar$|focusMode$|peekSidebar$|rooms\.|workspace)/.test(name)) return { kind: "sidebar" };
+  if (/^(toggleSidebar$|focusMode$|peekSidebar$|rooms\.|openapps\.|workspace)/.test(name)) return { kind: "sidebar" };
   if (/^(togglePalette$|openPalette$|voice$|quickStyle\.|openInbox$|toggleAgent$|openShortcuts$|openSettings$)/.test(name)) return { kind: "band" };
   return { kind: "window" };
 }

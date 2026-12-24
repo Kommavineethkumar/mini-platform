@@ -13,6 +13,7 @@ import { expectGlowOpen } from "../state/glowOpen";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
+import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
 import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
 import { answerInPlace } from "../pages/requests/route";
 import { openLedgerLinkInPane } from "./PaneTouch";
@@ -53,6 +54,7 @@ import { isTeamFrameReader } from "../state/teamFrameRoute";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { moltHeld } from "../state/molt";
 import { notePaneVersion } from "../state/moltShell";
+import { buildOf, mustSaveFirst, SAVE_MS } from "../state/updateHold";
 import { appReloads, wireAppReloads } from "../state/appReloads";
 import { readSettings, takePrefetchedSettings } from "./settingsPush";
 import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
@@ -60,6 +62,7 @@ import { tailWatched } from "../state/pointerTailStore";
 import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
 import { reportStarted } from "../state/probation";
+import { sayRolledBack } from "../state/updates";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
@@ -197,7 +200,23 @@ export function AppFrame(props: AppFrameProps) {
   // Keep a parked document's original { app, context } binding even while another workspace is active. Molt (labs.molt):
   // an app being updated keeps its running document too, until the veil over it is shut.
   const held = binding.current?.app.id === app.id && moltHeld.value.has(app.id);
-  if (!binding.current || (!isParked && !held)) {
+  // Any other change of version under an open pane: its running document saves first (state/updateHold.ts).
+  const next = buildOf(app);
+  const savedFor = useRef<string>();
+  const [, letGo] = useState(0);
+  if (held) savedFor.current = next; // Molt tells the app to save itself
+  const shown = binding.current && { id: binding.current.app.id, build: buildOf(binding.current.app) };
+  const saving = mustSaveFirst({ shown, next: { id: app.id, build: next }, savedFor: savedFor.current, held: held || !!isParked });
+  useLayoutEffect(() => {
+    if (!saving) return;
+    const go = () => { savedFor.current = next; letGo((n) => n + 1); };
+    const ctx = frameById(item.id);
+    if (!ctx?.ready) { go(); return; } // nothing is running that could save
+    post(ctx, { type: "lifecycle", state: "discarding" });
+    const t = setTimeout(go, SAVE_MS);
+    return () => clearTimeout(t);
+  }, [saving, next, item.id]);
+  if (!binding.current || (!isParked && !held && !saving)) {
     binding.current = { app, context: contextOverride ?? activeContext.value };
   }
   if (!binding.current || isTeamFrameReader(app.id, item.viewId)) return null;
@@ -612,7 +631,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const message = explain(e);
             setErr(message); setPhase("error");
             timer.finish(false);
-            void api.started(app, false, message).catch(() => {});
+            void sayRolledBack(app, api.started(app, false, message));
           }
           break;
         }
@@ -628,7 +647,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "openView": {
           // `context` (checked by bridgeMsg): open it in that workspace; the store switches there first.
-          const routing = { ...(msg.context ? { context: msg.context } : {}), instance: msg.instance, newInstance: msg.newInstance, slot: msg.slot };
+          // Shown from another workspace (D103): what it opens belongs to that workspace too, in this pane or one beside it.
+          const other = !msg.context && msg.app !== "core" ? otherPaneOf(layout.peek(), it.id) : null;
+          const routing = other ? { context: other.other.context, instance: it.id }
+            : { ...(msg.context ? { context: msg.context } : {}), instance: msg.instance, newInstance: msg.newInstance, slot: msg.slot };
           // Kin: a hand-off names its sender's own entry (`kinFrom`); who the sender is comes from here, never from the app.
           const params = stampKinSource(msg.params, a.id);
           // `undoName` (AGT-11): the shell says what opened in a pane, with Undo (`openViewUndoable`).
@@ -640,7 +662,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // "Only if open" (CONTRACT § 5): new params for a view that is open, never an open or a focus change. Nothing open: nothing.
           if (msg.ifOpen) {
             const appId = msg.app ?? a.id;
-            if (appId === "core" || msg.context || msg.newInstance) break;
+            if (appId === "core" || msg.context || msg.newInstance || other) break;
             if (appId === a.id) { retargetOpenView(a.id, msg.view, params); break; }
             if (!expectQuietOpen(appId, msg.view)) break;
             void tokenR.then((initial) => {
@@ -658,7 +680,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             // Round two hundred and fourteen (TRUST-SPEC.md 6.11): a link to one Trust line (a step's "Allowed by your yes"
             // mark) opens the ledger's sheet over the pane whose app the line reaches, with a split pane open, not Settings.
             else if (msg.view === "settings" && !msg.context && !msg.slot && !msg.newInstance && !msg.instance && openLedgerLinkInPane(params)) break;
-            else open({ appId: "core", viewId: msg.view, params, ...routing });
+            else open({ appId: "core", viewId: msg.view, params, ...routing, ...(otherPaneOf(layout.peek(), it.id) ? { placement: "beside" as const } : {}) });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
           else {
@@ -688,7 +710,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "closeView":
           // An app may close only its own view, the one this frame shows, and only while it is on screen (a parked frame's
           // view is not in front of the person). Like Close view (Mod+W): the layout decides what fills the space.
-          if (!hid && findItem(layout.peek(), it.id)) closeViewGlided(it.id);
+          if (!hid && findItem(layout.peek(), paneIdOf(it.id))) closeViewGlided(paneIdOf(it.id));
           break;
         case "events.sub":
           reg.ctx.eventSubs = new Set(msg.types);

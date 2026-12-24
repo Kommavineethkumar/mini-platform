@@ -25,8 +25,8 @@ import {
   setDockHeight, weights, type DetentPoint, type DetentState, type ItemSlot, type Mode, type ShellLayout, type ViewItem,
 } from "../state/layout";
 import {
-  appById, apps as appList, detentCaught, dragging, firstRunShown, recents, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, launchable, layout, layoutHistory, maxPanes,
-  moveItem, openBeside, openCore, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, winW, islands,
+  appById, apps as appList, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, layout, layoutHistory, maxPanes,
+  moveItem, openBeside, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, winW, islands,
 } from "../state/store";
 import { setCloseGlide, setOpenGlide } from "../state/store";
 import { tabletSplit } from "../state/tabletRooms";
@@ -46,7 +46,6 @@ import { labCommons, labSeams } from "../state/labs";
 import { commonsOpen } from "../state/commonsStore";
 import { classicSinglePane } from "../state/toolbar";
 import { Commons } from "./Commons";
-import { deskHourOn } from "../state/deskHourStore";
 import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
 import { dividerSeams, dockNames, dockSeam, paneNames, seamReach } from "../state/seamDivider";
 import { publishSeamLayout } from "../state/seamQuote";
@@ -58,19 +57,17 @@ import "../state/seamTether";
 import { SeamMark, seamKey } from "./SeamMark";
 import { SeamReach } from "./SeamReach";
 import { CablePorts } from "./CablePorts";
+import { paneNameGestures } from "./useShellGestures";
 import { CableLayer } from "./CableLayer";
 import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
+import { isOtherItem } from "../state/otherWorkspaceModel";
+import { OtherWorkspacePane } from "./OtherWorkspacePane";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { MENU_W as PANE_MENU_W, PaneMenu, ViewActions } from "./ViewActions";
 import { PaneLeash } from "./PaneLeash";
 import { ForkPaneNote, ForkSlotNote } from "./ForkBranch";
-import { DeskHour } from "./DeskHour";
-import { MiseCard } from "./MiseCard";
-import { emptyPaneRecents, recentViewName } from "../state/resumeModel";
-import { pageIcon, resolvePage } from "../state/pages";
-import { NextThingCard } from "./NextThingCard";
-import { SeasonCard } from "./SeasonCard";
+import { EmptyPaneApps, Home } from "./Home";
 import { LentBand } from "./PassingPaper";
 import { paperDropRoom, paperHot, passByDrop } from "./paperDrop";
 import { LentScroll } from "./LentScroll";
@@ -170,6 +167,7 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n * 100)));
 // ---------------------------------------------------------------- body
 /** A view's body: a core page inline, an app view as the placeholder its frame-layer iframe is placed over. */
 export function ViewBody({ item }: { item: ViewItem }) {
+  if (isOtherItem(item)) return <OtherWorkspacePane item={item} />;
   if (item.appId === CORE) return <CorePage pageId={item.viewId} params={item.params} />;
   const app = appById.value.get(item.appId);
   if (!app) return <div class="frame-note"><Icon name="warn" size={20} /><div>This app is no longer installed.</div></div>;
@@ -194,7 +192,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
   const ask = band ? null : paneAsking(sidebarRows.value, item.id, focused.value?.id);
   return (
     // The band's breadcrumb is a move handle, not window chrome: `nodrag` keeps a press on it from dragging the window.
-    <div class={band ? "phead tb-crumb nodrag" : "phead"} onPointerDown={onPointerDown as any} {...(band ? {} : { "data-mini-region": "shell.pane-header", "data-mini-region-label": "Pane header" })}
+    <div class={band ? "phead tb-crumb nodrag" : "phead"} {...paneNameGestures(item.id)} onPointerDown={onPointerDown as any} {...(band ? {} : { "data-mini-region": "shell.pane-header", "data-mini-region-label": "Pane header" })}
       title={band && onPointerDown ? "Drag to move this view" : undefined} style={band && onPointerDown ? { cursor: "grab" } : undefined}>
       <span class="ico" aria-hidden="true">
         {item.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={16} fallback={t.icon} />}
@@ -428,45 +426,12 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
 }
 
 // ---------------------------------------------------------------- empty slot
-function EmptySlot({ index, style, joinLeft = false, joinRight = false, mise }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; /** The first empty pane offers the desk of the moment (labs.mise). */ mise?: boolean }) {
-  const apps = launchable.value.slice(0, 8);
-  // Always this column of the split, never the full page; an app already open in another column gets a second pane here.
-  const open = (appId: string, viewId?: string, params?: unknown) => openView({ appId, ...(viewId ? { viewId } : {}), ...(params !== undefined ? { params } : {}), slot: "pane", placement: "replace", column: index, newInstance: columns(layout.value).some((c) => c.appId === appId && (!viewId || c.viewId === viewId)) });
-  // Closed views to bring back, on the first empty pane only (the others stay a plain list of apps).
-  const back = mise ? emptyPaneRecents(recents.value, layout.value.items, (appId, viewId) => (appId === CORE ? (resolvePage(viewId).def?.title ?? null) : recentViewName(appById.value.get(appId)?.manifest, viewId))) : [];
-  // The desk at this hour (labs.deskhour) draws the first empty pane as a desk; the next thing then sits on it as a note.
-  const desk = !!mise && deskHourOn.value;
-  const body = (
-    <>
-      <ForkSlotNote index={index} />
-      {mise && <SeasonCard />}
-      {mise && <MiseCard />}
-      {mise && !desk && <NextThingCard />}
-      <Icon name="lay1" size={20} />
-      <div>Open something here</div>
-      {back.length > 0 && (
-        <fieldset class="slot-recents" aria-label="Recently closed">
-          <span class="slot-recents-label">Pick up where you left off</span>
-          {back.map((r) => (
-            <Button key={`${r.appId}/${r.viewId}`} size="sm" kind="ghost" onClick={() => open(r.appId, r.viewId, r.params)}>
-              {r.appId === CORE ? <Icon name={pageIcon(r.viewId)} size={13} /> : <AppIcon src={api.iconUrl(r.appId)} size={13} fallback="box" />}{r.name}
-            </Button>
-          ))}
-        </fieldset>
-      )}
-      <div class="apps">
-        {apps.map((a) => (
-          <Button key={a.id} size="sm" onClick={() => open(a.id)}>
-            <AppIcon src={api.iconUrl(a.id)} size={13} fallback="box" />{a.manifest.name}
-          </Button>
-        ))}
-        <Button size="sm" kind="ghost" onClick={() => openCore("library")}><Icon name="grid" size={13} />Library</Button>
-      </div>
-    </>
-  );
+/** An empty column. The first one is the home page (frame/Home.tsx); the others offer the apps. */
+function EmptySlot({ index, style, joinLeft = false, joinRight = false, home }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; home?: boolean }) {
+  const note = <ForkSlotNote index={index} />;
   return (
-    <div class={desk ? "slot-empty desk-hour" : "slot-empty"} data-slot={index} data-join-left={joinLeft ? "" : undefined} data-join-right={joinRight ? "" : undefined} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
-      {desk ? <DeskHour column={index}>{body}</DeskHour> : body}
+    <div class="slot-empty home-slot" data-slot={index} data-join-left={joinLeft ? "" : undefined} data-join-right={joinRight ? "" : undefined} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+      {home ? <Home column={index} note={note} /> : <EmptyPaneApps column={index} note={note} />}
     </div>
   );
 }
@@ -964,7 +929,7 @@ export function Panes() {
           style={it.slot === "dock" && dock ? dockStyle : it.id === slideItem?.id ? {} : place(slotIndex.get(it.id) ?? 0)} slideOver={it.id === slideItem?.id ? (slideOut ? "open" : "shut") : undefined} />
       ))}
       {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
-      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} mise={k === 0} />)}
+      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} home={k === 0} />)}
 
       {Array.from({ length: vis - 1 }, (_, i) => {
         const v = colValue(i);

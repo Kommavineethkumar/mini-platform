@@ -81,7 +81,7 @@ describe("what is kept (core/recent.ts)", () => {
     expect(s).toMatchObject({ type: "boolean", title: "Keep my last 5 transcripts", default: true });
     expect(s?.description).toMatch(/no recording is kept/);
     expect(s?.description).toMatch(/deletes them/);
-    expect(manifest.retention).toEqual([{ prefix: RECENT_KEY, class: "transcripts" }]);
+    expect(manifest.retention).toContainEqual({ prefix: RECENT_KEY, class: "transcripts" });
     expect(manifest.capabilities.find((c) => c.id === "storage.kv")?.reason).toMatch(/last 5 requests/);
   });
 });

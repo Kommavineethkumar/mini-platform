@@ -34,7 +34,7 @@ import { wireGravity } from "../state/gravity";
 import { wireAttention } from "../state/attentionStore";
 import { growTiles } from "../state/growStore";
 import { closeMainWindow } from "./closeMain";
-import { stepWorkspace } from "../state/workspaceStep";
+import { usePinch, useSwipe } from "./useShellGestures";
 import { ArcList, PinButton, usePins } from "./sidebar/Arc";
 import { DayHeader, DayList } from "./sidebar/Day";
 import { StacksList } from "./sidebar/Stacks";
@@ -55,6 +55,8 @@ import { askingOf } from "../state/askPulse";
 import { keyFor } from "../state/shortcuts";
 import { RailLanes } from "./sidebar/Lanes";
 import { CurrentTabChip } from "./sidebar/CurrentTabChip";
+import { OpenAppsAbove } from "./sidebar/OpenApps";
+import { openRows, wireOpenApps } from "../state/openApps";
 import { useNewTabReveal } from "./sidebar/useNewTabReveal";
 import { EntryIcon, onListKey, tileLabel } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
@@ -77,6 +79,7 @@ import { attachStage, enterSkin, enterStrip, exitSkin, openOnStage, shellSkin, s
 import { CairnChip } from "./Cairn";
 import { RehearseChip } from "./Rehearse";
 import { CueSheetChip } from "./CueSheet";
+import { tideRoom } from "../state/tideRoom";
 
 const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
 /** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
@@ -254,6 +257,9 @@ function SheetTrap({ root }: { root: RefObject<HTMLElement> }) {
   return null;
 }
 
+/** Open apps the rail adds to its pinned icons, at most. */
+const RAIL_OPEN = 5;
+
 /** The list layouts whose rows the arrows walk (rows.tsx onListKey); the others keep their own keys. */
 const ARROW_LISTS: ReadonlySet<SidebarLayout> = new Set<SidebarLayout>(["browser", "day", "stacks", "zero", "sites"]);
 
@@ -268,12 +274,20 @@ function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: Mous
   );
 }
 
+/** The footer's free space. The missed notices count sits here when a page covers every other spot on the window's bottom edge
+ *  (frame/TideLine.tsx), so it grows to that count's width and the account's name gives way. */
+function FootRoom() {
+  return <span class="grow sb-foot-room" style={tideRoom.value ? { minWidth: `${tideRoom.value}px` } : undefined} />;
+}
+
 /** The resize grip at the width it shows. A component of its own: a drag sets one width per frame, and that renders this, not the sidebar. */
 function WidthGrip(props: Omit<GripProps, "width">) {
   return <Grip width={sidebarWidth.value} {...props} />;
 }
 export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input. */ locked?: boolean }) {
   useEffect(() => { wireSidebar(); wireGravity(); wireAttention(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
+  // Before the first draw, so the rows do not move from their sections to their apps a moment later.
+  useState(wireOpenApps);
   const detached = detachedAppIds !== undefined;
   const mode = sheet || detached || locked || sidebarGlidingOut.value ? "full" : stagedSidebarMode.value;
   const rail = mode === "rail";
@@ -393,67 +407,17 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     if (tabSearch?.open && !ev.ctrlKey && !ev.metaKey && ev.target.closest(".sb-item:is([data-entry], [data-closed]) > .sb-r")) setSearchOrigin(undefined);
   };
 
-  // Two-finger horizontal swipe (trackpad wheel) and touch swipe switch workspaces like Arc spaces/profiles.
-  const swipe = useRef<{ dx: number; at: number; locked: boolean; scrollBlocked: boolean | null; target: EventTarget | null; touchX: number; touchY: number; touchId: number | null }>({ dx: 0, at: 0, locked: false, scrollBlocked: null, target: null, touchX: 0, touchY: 0, touchId: null });
-  const hasHorizontalScroll = (target: EventTarget | null) => {
-    for (let el = target instanceof Element ? target : null; el && el !== root.current; el = el.parentElement) {
-      if (el.scrollWidth > el.clientWidth + 2 && /^(auto|scroll)$/.test(getComputedStyle(el).overflowX)) return true;
-    }
-    return false;
-  };
-  const onWheel = (ev: WheelEvent) => {
-    if (ev.ctrlKey || Math.abs(ev.deltaX) <= Math.abs(ev.deltaY)) return;
-    const now = Date.now();
-    const s = swipe.current;
-    // Fast-path during momentum decay after a switch: skip DOM scrollWidth/getComputedStyle checks completely
-    // and keep the gesture locked through inertial tail events so a single swipe never double-switches or flickers.
-    if (s.locked && now - s.at <= 240) {
-      s.at = now;
-      ev.preventDefault();
-      return;
-    }
-    if (now - s.at > 240 || s.target !== ev.target) {
-      s.locked = false;
-      s.dx = 0;
-      s.target = ev.target;
-      s.scrollBlocked = hasHorizontalScroll(ev.target);
-    }
-    if (s.scrollBlocked) return;
-    // Consume horizontal motion from the start so the browser cannot take it as history navigation.
-    ev.preventDefault();
-    s.at = now;
-    const scale = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? (root.current?.clientWidth || 252) : 1;
-    s.dx += ev.deltaX * scale;
-    if (Math.abs(s.dx) >= 48) {
-      const delta = s.dx > 0 ? 1 : -1;
-      s.dx = 0;
-      s.locked = true;
-      void stepWorkspace(delta);
-    }
-  };
-  const onTouchStart = (ev: TouchEvent) => {
-    const s = swipe.current;
-    s.touchId = null;
-    const touch = ev.touches.length === 1 ? ev.touches[0] : undefined;
-    if (!touch || hasHorizontalScroll(ev.target)) return;
-    s.touchId = touch.identifier;
-    s.touchX = touch.clientX;
-    s.touchY = touch.clientY;
-  };
-  const onTouchEnd = (ev: TouchEvent) => {
-    const s = swipe.current;
-    const touch = Array.from(ev.changedTouches).find((t) => t.identifier === s.touchId);
-    s.touchId = null;
-    if (!touch) return;
-    const dx = touch.clientX - s.touchX;
-    const dy = touch.clientY - s.touchY;
-    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) void stepWorkspace(dx < 0 ? 1 : -1);
-  };
+  // A sideways swipe (trackpad or touch) switches workspaces, as Arc's spaces do, or what the person set it to
+  // (Settings › Shortcuts › Gestures). A pinch does nothing until it is assigned.
+  const swipe = useSwipe(root, "sidebar.swipe");
+  usePinch(root);
 
   // Docked, the sidebar is a Liquid Glass panel (liquid.css). The sheet is not: it floats over the panes, whose app
   // frames the webview draws above the native glass, so it keeps its own painted material.
   // The rail lists the tabs as icons; with the room you are in shown as lanes (labs.lanes), in its lanes first (RailLanes).
   const railTabs = rail ? present(entries.value, now.value).filter((e) => e.kind === "tab") : [];
+  // An open app that is not among the pinned icons has one of its own there, so it can be switched back to.
+  const railOpen = rail ? openRows.value.filter((r) => !rail_.shown.some((a) => a.id === r.appId)).slice(-RAIL_OPEN).flatMap((r) => apps_.find((a) => a.id === r.appId) ?? []) : [];
   const railLanes = rail && !!currentLanes.value;
   const show = rowShow.value;
   const railBtn = (e: SbEntry) => (
@@ -462,7 +426,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     </button>
   );
   return (
-    <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current.touchId = null; }} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest(POPOVER))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest(POPOVER))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} data-edge={peek ? currentPeekEdge() : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar" role={modal ? "dialog" : undefined} aria-modal={modal ? "true" : undefined}
+    <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" {...swipe} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest(POPOVER))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest(POPOVER))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} data-edge={peek ? currentPeekEdge() : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar" role={modal ? "dialog" : undefined} aria-modal={modal ? "true" : undefined}
       data-covered={rail && sidebarSheet.value ? "" : undefined}
       data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} data-glass-depth={sheet ? undefined : "1"} inert={locked || undefined} data-locked={locked ? "" : undefined}>
       <div class={`drag${TRAFFIC && !fullScreen.value ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header" data-rest-scope>
@@ -533,9 +497,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       )}
 
       {!rail && !tabScope && <PinnedLayouts />}
+      {/* Going back to an open app is one press in every layout; the Browser layout has the same rows in its list, with their items. */}
+      {!rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
       <div class="sb-listwrap">
         <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+          {railOpen.map((a) => <AppButton key={`open/${a.id}`} a={a} rail />)}
           {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>
         <CurrentTabChip list={listRef} rail={rail} />
@@ -588,7 +555,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         {(strip || detached) && <IconButton icon="agent" label="Agent" onClick={() => openOnStage(toAgent)} />}
         <IconButton icon="gear" label="Settings" onClick={() => openOnStage(() => openCore("settings"))} />
         {strip && <IconButton icon="sidebar" label="Open workspace" onClick={attachStage} />}
-        {!rail && <span class="grow" />}
+        {!rail && <FootRoom />}
         <button type="button" class="acct-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "acct"} aria-label={`Account and organisation: ${acctLabel}`} title={t?.active?.account ? undefined : "You"} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
           <Avatar name={userName} size={20} />
           {/* The workspace is named at the top: with no organisation the avatar alone stands for the person, never a second "Personal". */}

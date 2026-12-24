@@ -41,6 +41,7 @@ function fakeCtx(respond: (args: any, n: number) => unknown = () => say("ok")) {
       if (cap === "storage.kv" && op === "delete") return void kv.delete(args.key);
       if (cap === "storage.kv" && op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(args.prefix ?? "")) };
       if (cap === "model" && op === "complete") return respond(args, n++);
+      if (cap === "model" && op === "models") return { models: [{ id: "host", provider: "host", kind: "openai", default: true }] };
       if (cap === "actions.invoke" && op === "list") return { actions: [] };
       if (cap === "actions.invoke" && (op === "endTask" || op === "skills")) return {};
       if (cap === "notify") return {};

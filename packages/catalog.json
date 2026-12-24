@@ -5288,14 +5288,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "sha256": "2661e98c5b0dbe619ea6c54e259e03064938e131dc8092bad43f8a85f472b7a4",
     "size": 1034782,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5914,6 +5914,16 @@
                   ]
                 }
               },
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Instead of ref: the element's name exactly as browser.snapshot.v1 gives it, for a saved step that runs long after its snapshot. Refused when the page has two of them."
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "With label: the element's role, for example textbox or button."
+              },
               "tabId": {
                 "type": "string",
                 "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
@@ -6359,6 +6369,16 @@
                 "type": "boolean",
                 "description": "Press Enter afterwards."
               },
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Instead of ref: the element's name exactly as browser.snapshot.v1 gives it, for a saved step that runs long after its snapshot. Refused when the page has two of them."
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "With label: the element's role, for example textbox or button."
+              },
               "tabId": {
                 "type": "string",
                 "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
@@ -6370,7 +6390,6 @@
               }
             },
             "required": [
-              "ref",
               "text"
             ]
           },
@@ -6686,6 +6705,16 @@
                 "minItems": 1,
                 "maxItems": 20
               },
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Instead of ref: the element's name exactly as browser.snapshot.v1 gives it, for a saved step that runs long after its snapshot. Refused when the page has two of them."
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "With label: the element's role, for example textbox or button."
+              },
               "tabId": {
                 "type": "string",
                 "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
@@ -6697,7 +6726,6 @@
               }
             },
             "required": [
-              "ref",
               "values"
             ]
           },
@@ -8899,21 +8927,12 @@
             "http",
             "https"
           ]
-        },
-        {
-          "intent": "open.url",
-          "title": "Open in Browser",
-          "view": "main",
-          "schemes": [
-            "http",
-            "https"
-          ]
         }
       ],
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, and save a login you typed to Vault when you press Save login."
+          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, and save an action you built on a practice copy to Recipes when you press Save as recipe."
         },
         {
           "id": "host.webview",
@@ -9163,6 +9182,13 @@
           "default": false
         },
         {
+          "key": "labsPractice",
+          "type": "boolean",
+          "title": "Labs: Practice copy",
+          "description": "Build an action for a website, like creating a ticket, on a copy of the page's fields and buttons. Nothing you do on the copy reaches the site, and you say how the site might answer to see how it would go. Save it as a recipe when it does what you want. Private tabs are never read, and what you typed into the page is left out. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsFrameRefused",
           "type": "boolean",
           "title": "Labs: This site does not allow embedding",
@@ -9171,7 +9197,6 @@
         }
       ],
       "roles": [
-        "desktop",
         "desktop"
       ],
       "minHost": "0.1.0",
@@ -20001,14 +20026,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.3.0",
-    "sha256": "305155f119007fc2195f21eee0863668165cc95608a71823995d1486de43d2f8",
-    "size": 215786,
+    "version": "0.4.0",
+    "sha256": "dc747654df51c114ad986c1dfdb3347b158b2a0a199df4e24c95211e2143be35",
+    "size": 228691,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20127,15 +20152,11 @@
         },
         {
           "id": "schedule.reminder.sync.v1",
-          "title": "Turn event reminders on or off",
-          "description": "Starts or stops the once-a-minute check to match the reminders setting.",
+          "title": "Refresh event reminders",
+          "description": "Makes the once-a-minute check match the Event reminders setting in Schedule. Nothing to fill in.",
           "input": {
             "type": "object",
-            "properties": {
-              "me": {
-                "type": "string"
-              }
-            }
+            "properties": {}
           },
           "output": {
             "type": "object",
@@ -20394,6 +20415,27 @@
           "default": false
         },
         {
+          "key": "labsFindTime",
+          "type": "boolean",
+          "title": "Labs: Find a time",
+          "description": "While you make or edit an event with people on it, the form offers the next few times of that length on weekdays between 8 AM and 6 PM when nobody on it is busy, and says when someone is busy at the time you chose. A press fills in the start and the end. It goes by the events on this schedule and your own Only me events, whose titles are never shown there; other calendars are not visible to it. Nothing is saved until you save, and nobody is told. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsHoldFocus",
+          "type": "boolean",
+          "title": "Labs: Hold focus time",
+          "description": "In the Week and Day views, one line says how many open stretches of 90 minutes or more are left in the week's working hours (weekdays, 8 AM to 6 PM), around the events you are on. A press holds up to two hours of one as an Only me event called Focus time, with an undo. It stays on this device, nobody is told, and no other event is changed. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSecondClock",
+          "type": "boolean",
+          "title": "Labs: Second clock",
+          "description": "Choose one more city or time zone and give it a short name: the Week and Day views then show its time beside each hour, and an event says when it is there, with the day when it is another one. Each day is worked out on its own, so half-hour zones and changes of clocks are right. The choice stays on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "meetingReminders",
           "type": "boolean",
           "title": "Remind me before my events",
@@ -20409,8 +20451,6 @@
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],
@@ -21642,14 +21682,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "sha256": "7fc2fc62398b59fa01fc81cdd9e2afd02bf4df8416a19381d037c74f55ddac84",
     "size": 515018,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22406,6 +22446,9 @@
           "reason": "List your running shells in Mini's sidebar",
           "privacy": "private"
         }
+      ],
+      "requires": [
+        "host.pty"
       ],
       "settings": [
         {

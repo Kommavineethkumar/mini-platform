@@ -1,0 +1,49 @@
+// Who is busy when, and what is left open in the working day, for the Labs that offer times (findTime.ts, holdFocus.ts).
+// Pure. The working day is the one the Agenda and the River already use: 8 AM to 6 PM on the clock (lengths.ts), Monday to
+// Friday. Days are built from calendar fields, so a daylight-saving day still opens at 8 and closes at 6.
+import { workDay } from "./lengths";
+import { MINUTE, isWeekend, type Occurrence, type Person, type Span } from "./model";
+
+/** Offered times start on a quarter hour. */
+export const STEP = 15;
+
+const nameOf = (p: Person): string => p.name.trim().replace(/\s+/g, " ").toLowerCase();
+/** A person known only by a typed name (form.ts, `parsePeople`). */
+const typed = (p: Person): boolean => p.id.startsWith("name:");
+
+/**
+ * Whether two entries are the same person: the same id, or the same name when one of them was only ever typed. A teammate who
+ * was typed by name on one event and picked by id on another is one person, so their time is never offered as free by mistake.
+ */
+export function samePerson(a: Person, b: Person): boolean {
+  return a.id === b.id || ((typed(a) || typed(b)) && nameOf(a) === nameOf(b));
+}
+
+/** Whether an occurrence takes a person's time: they host it or are on it. An Only me event takes only `me`'s, whoever it names. */
+export function takesTimeOf(o: Occurrence, p: Person, me: Person): boolean {
+  if (o.private) return samePerson(p, me);
+  return [o.value.host, ...o.value.attendees].some((x) => samePerson(x, p));
+}
+
+export const overlaps = (a: Span, b: Span): boolean => a.start < b.end && a.end > b.start;
+
+/** The quarter hour at or after an instant, on the clock. */
+export function quarterFrom(ts: number): number {
+  const d = new Date(ts);
+  const over = d.getSeconds() > 0 || d.getMilliseconds() > 0 ? 1 : 0;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), Math.ceil((d.getMinutes() + over) / STEP) * STEP).getTime();
+}
+
+/** The parts of a weekday's working hours that no span covers, none of them before `from`. A weekend has none. */
+export function openStretches(busy: Span[], dayStart: number, from: number): Span[] {
+  if (isWeekend(dayStart)) return [];
+  const day = workDay(dayStart);
+  const out: Span[] = [];
+  let at = Math.max(day.from, from);
+  for (const b of busy.filter((s) => s.end > at && s.start < day.to).sort((a, c) => a.start - c.start)) {
+    if (b.start - at >= MINUTE) out.push({ start: at, end: b.start });
+    at = Math.max(at, b.end);
+  }
+  if (day.to - at >= MINUTE) out.push({ start: at, end: day.to });
+  return out;
+}

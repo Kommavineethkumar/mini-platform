@@ -1,0 +1,8 @@
+/* The open apps in the sidebar (OpenApps.tsx): the shared row, with the app's own name set a little heavier than its items. */
+.sb-openapps { flex: none; padding-bottom: var(--sp-1); max-height: 50%; overflow-y: auto; overscroll-behavior: contain; }
+.sb-openapp .sb-r .t { flex: 0 1 auto; color: var(--sb-label); text-overflow: ellipsis; -webkit-mask-image: none; mask-image: none; }
+.sb-openapp .sb-r .sb-sub { flex: 1 1 0; max-width: none; }
+.sb-openapp .sb-r .sb-right { margin-left: auto; }
+.sb-openapp[data-front] .sb-r .t { font-weight: var(--fw-medium); }
+/* An app's items sit under its name, in line with it. */
+.sb-appitems { padding-left: var(--sp-3); display: flex; flex-direction: column; flex: none; }

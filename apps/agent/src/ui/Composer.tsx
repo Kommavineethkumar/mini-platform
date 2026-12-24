@@ -12,9 +12,11 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import { withSkill } from "../core/paletteSkills";
+import { SKILL_INPUT_CHARS } from "../core/skillSteps";
 import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
+import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
@@ -23,6 +25,7 @@ import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS,
 import { TOKEN_NOTE } from "./contextSummary";
 import { besideRows, type BesideRow } from "./besideChips";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
+import type { SkillAsk } from "./uiState";
 import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
@@ -30,6 +33,7 @@ import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName 
 import { EFFORT_INFO, effortFor } from "./effort";
 import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc } from "./images";
 import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeText";
+import { takeSkillDrop } from "./skillDrop";
 import { lazyModule } from "./lazy";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
@@ -44,6 +48,7 @@ import { BoardStrip } from "./BoardStrip";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
+import { TalkButton } from "./voiceCall";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -95,7 +100,7 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
 }
 
 /** How much the agent asks before it changes anything. The ids are the stored `Mode` values; the words are what a person reads. */
-const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
+export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
   ask: { label: "Ask first", sub: "Asks before changing anything" },
   full: { label: "Make changes in Mini", sub: "Changes Mini data; asks for external and destructive" },
   read: { label: "Look only", sub: "Only reads; never changes anything" },
@@ -115,17 +120,39 @@ export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; i
   review: { label: "Review", sub: "Reads and reports findings; changes nothing", icon: "eye", placeholder: "Say what to review; nothing is changed" },
 };
 
+/** What the Mode button and the empty box say for the two settings: a preset's words (Chat, Work, Vibe), else Plan's, Review's or Act's. */
+export function modeWords(imode: InteractionMode, mode: Mode): { label: string; icon: string; placeholder: string; preset?: ChatMode } {
+  const preset = chatModeOf(imode, mode);
+  return preset ? { ...CHAT_MODE_INFO[preset], preset } : IMODE_INFO[imode];
+}
+
 /**
- * The one Mode menu: what the next message does (Act, Plan or Review), how much it asks before changing anything,
- * and, outside the hero, Research and Double-check. The button names the mode, and the permission only when it is not the usual one.
+ * The one Mode menu. Chat, Work and Vibe come first (core/chat-mode.ts): each sets what the next message does and how much
+ * it asks, together. "More ways to work" opens in place to the two settings on their own (Act, Plan or Review; Ask first,
+ * Make changes in Mini or Look only) and is open from the start when what is set is none of the three. Outside the hero,
+ * Research and Double-check follow. The button names the preset, or the mode and any permission that is not the usual one.
  */
 function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const imode = s.interactionMode ?? "act";
-  const asks = s.mode === DEFAULT_PERMISSION ? "" : MODE_INFO[s.mode].label;
+  const words = modeWords(imode, s.mode);
+  const asks = words.preset || s.mode === DEFAULT_PERMISSION ? "" : MODE_INFO[s.mode].label;
+  const [more, setMore] = useState(false);
+  const moreOpen = more || !words.preset;
+  // The row that opened the rest is gone once it has: the keyboard goes on to the first of the new rows.
+  const moreHead = useRef<HTMLDivElement>(null);
+  const byMore = useRef(false);
+  const openMore = () => { byMore.current = true; setMore(true); };
+  useLayoutEffect(() => {
+    if (!more || !byMore.current) return;
+    byMore.current = false;
+    (moreHead.current?.nextElementSibling as HTMLElement | null)?.focus();
+  }, [more]);
   // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
   const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? `, ${ENSEMBLE_LABEL} on` : ""}`;
+  // A chat's setup (core/setups.ts) is named first: it holds limits the other words cannot show.
+  const setup = s.conv?.bot ? undefined : s.setup?.name;
   const row = (checked: boolean, onPick: () => void, label: string, sub: string, icon?: string) => (
     <button type="button" role="menuitemradio" aria-checked={checked} class="mrow" onClick={() => { onPick(); setOpen(false); }}>
       <span class="l">{icon && <Icon name={icon} size={12} />}{label}<span style={{ flex: 1 }} />{checked && <Icon name="check" size={13} />}</span>
@@ -134,16 +161,25 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
   );
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${IMODE_INFO[imode].label}, ${MODE_INFO[s.mode].label}${extras}`} onClick={() => setOpen(!open)}>
-        {hero ? <span class="pick-k">Mode:</span> : <Icon name={IMODE_INFO[imode].icon} size={12} />}{IMODE_INFO[imode].label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
+      <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${words.label}, ${MODE_INFO[s.mode].label}${extras}${setup ? `, setup ${setup}` : ""}`} onClick={() => { setMore(false); setOpen(!open); }}>
+        {hero ? <span class="pick-k">Mode:</span> : <Icon name={words.icon} size={12} />}{setup && `${setup} · `}{words.label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
         <Menu label="Mode" opener={opener} onClose={() => setOpen(false)}>
-          <div class="menu-head">What it does</div>
+          {CHAT_MODES.map((m) => row(words.preset === m, () => c.setChatMode(m), CHAT_MODE_INFO[m].label, CHAT_MODE_INFO[m].sub, CHAT_MODE_INFO[m].icon))}
+          {!moreOpen && (
+            <button type="button" role="menuitem" class="mrow" aria-expanded={false} onClick={openMore}>
+              <span class="l"><Icon name="more" size={12} />More ways to work…</span>
+              <span class="s">Plan first, review only, or set how much it asks</span>
+            </button>
+          )}
+          {moreOpen && <>
+          <div class="menu-head" ref={moreHead}>What it does</div>
           {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
           <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
+          </>}
           {!hero && <>
             <div class="menu-head">Options</div>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.research} class="mrow" onClick={() => c.setResearch(!s.research)}>
@@ -155,6 +191,12 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
               <span class="s">{ENSEMBLE_INFO}{s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}</span>
             </button>
           </>}
+          {!s.conv?.bot && c.setups && (
+            <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); void c.setups.open(); }}>
+              <span class="l"><Icon name="gear" size={12} />{setup ? `Setup: ${setup}` : "Setups…"}</span>
+              <span class="s">Saved choices for one kind of work.</span>
+            </button>
+          )}
         </Menu>
       )}
     </span>
@@ -178,7 +220,7 @@ function familyAndTag(label: string): { name: string; tag?: string } {
 }
 
 /** The one spelling of a model's name: the card, the thread composer, the menu and the button's label all use it. */
-function modelLabel(m: ModelInfo): string {
+export function modelLabel(m: ModelInfo): string {
   return familyAndTag(m.name ?? m.id).name;
 }
 
@@ -306,6 +348,10 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
           </div>}
           <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
           <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
+          {!s.conv?.bot && !!s.conv?.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function" && <button type="button" class="mrow" onClick={() => { setOpen(false); void c.openModelCheck(); }}>
+            <span class="l"><Icon name="columns" size={13} />Move to another model…</span>
+            <span class="s">Try your last messages on it before you switch.</span>
+          </button>}
           <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
             <span class="l"><Icon name="gear" size={13} />Model settings…</span>
           </button>
@@ -394,6 +440,56 @@ function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferU
         {o.phase === "saved" && draft && <div class="q" role="status">{`/${draft.name} saved. Type / to use it.`}</div>}
       </div>
     </section>
+  );
+}
+
+/**
+ * What a skill needs before it starts, one box for each `{{input}}` in its text. Shown only while the message in the box still
+ * runs that skill; Start sends the message with the values in the skill's own text.
+ */
+export function SkillAskCard({ ask, onStart, onCancel }: { ask: SkillAsk; onStart: (values: Record<string, string>) => void; onCancel: () => void }) {
+  const id = useFieldId("skill-ask");
+  const form = useRef<HTMLFormElement>(null);
+  const composing = useRef(false);
+  const [missing, setMissing] = useState("");
+  useEffect(() => { form.current?.querySelector<HTMLInputElement>("input")?.focus(); }, [ask.name]);
+  return (
+    <form ref={form} class="req" aria-labelledby={`${id}-title`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (composing.current) return;
+        const data = new FormData(e.currentTarget);
+        const values = Object.fromEntries(ask.inputs.map((i) => [i.name, String(data.get(i.name) ?? "").trim()]));
+        const empty = ask.inputs.find((i) => !values[i.name]);
+        if (!empty) { onStart(values); return; }
+        setMissing(empty.name);
+        document.getElementById(`${id}-${empty.name}`)?.focus();
+      }}
+      onCompositionStart={() => { composing.current = true; }}
+      onCompositionEnd={() => { composing.current = false; }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        if (!composing.current && !e.isComposing && e.keyCode !== 229) onCancel();
+      }}>
+      <Icon name="wand" size={16} color="var(--agent-ink)" />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div class="q" id={`${id}-title`} role="status">{`What should /${ask.name} use?`}</div>
+        {ask.inputs.map((i) => (
+          <div key={i.name}>
+            <label class="lbl" for={`${id}-${i.name}`}>{i.label}</label>
+            <input id={`${id}-${i.name}`} name={i.name} class="inp" maxLength={SKILL_INPUT_CHARS} autocomplete="off"
+              aria-invalid={missing === i.name ? true : undefined} aria-describedby={missing === i.name ? `${id}-missing` : undefined}
+              onInput={() => { if (missing === i.name) setMissing(""); }} />
+            {missing === i.name && <div id={`${id}-missing`} class="sub" role="alert">Fill this in to start.</div>}
+          </div>
+        ))}
+        <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+          <Button size="sm" onClick={onCancel}>Cancel</Button>
+          <Button size="sm" kind="primary" type="submit">Start</Button>
+        </div>
+      </div>
+    </form>
   );
 }
 
@@ -1243,7 +1339,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
    *  `chosen` is the answer picked on the steer-or-queue choice. A message that would steer or queue with no answer yet
    *  and the setting on Ask each time is not sent: the choice is put up at the composer (typed text only; a starter
    *  chip has no box to ask over, so it waits its turn, the run's own default). */
-  const sendText = (value: string, { flip = false, fromBox = false, chosen }: { flip?: boolean; fromBox?: boolean; chosen?: "queue" | "steer" } = {}) => {
+  const sendText = (value: string, { flip = false, fromBox = false, chosen, skillValues }: { flip?: boolean; fromBox?: boolean; chosen?: "queue" | "steer"; skillValues?: Record<string, string> } = {}) => {
     if (!value.trim() || s.failedSend || noModels || (fromBox && !draftWritable())) return;
     const skillNamed = (name: string) => name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
     const pending = running && !chosen ? sendWhileRunning(followUp, flip) : undefined;
@@ -1289,7 +1385,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     // A queued follow-up starts its own turn, so Ensemble applies; a message that steers the running turn stays plain.
     const ensemble = !!s.ensemble && how !== "steer";
     const at = edits.current;
-    void c.send(ensembleText(value, ensemble), { ...(how ? { how } : {}), ...(fromBox ? { fromDraft: true } : { attachments: [] }) }).then((sent) => {
+    void c.send(ensembleText(value, ensemble), { ...(how ? { how } : {}), ...(skillValues ? { skillValues } : {}), ...(fromBox ? { fromDraft: true } : { attachments: [] }) }).then((sent) => {
       if (!sent) return;
       // Ensemble is for one message: the next one is an ordinary turn again unless the chip is pressed again.
       if (ensemble) c.setEnsemble?.(false);
@@ -1302,6 +1398,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     });
   };
   const submit = (flip = false) => sendText(text, { flip, fromBox: true });
+  // The card for a skill's values goes with the message that runs it: words that no longer do take it away.
+  const skillAsk = s.skillAsk && s.skillAsk.convId === convId && (text.trim() === `/${s.skillAsk.name}` || text.trim().startsWith(`/${s.skillAsk.name} `) || text.trim().startsWith(`/${s.skillAsk.name}\n`)) ? s.skillAsk : undefined;
   /** A starter for an open tab: the page is read and sent with the message; the box and its chips are not touched. */
   const sendPage = (tab: { id: string; title: string }, read?: "captions") => {
     if (s.failedSend || noModels || tabRead || s.attaching) return;
@@ -1381,9 +1479,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           else return fail("Effort is off, on or hard: /effort hard.");
           return true;
         }
+        case "chat": case "work": case "vibe":
+          c.setChatMode(name);
+          return arg ? !!(await c.send(arg, how ? { how } : {})) : true;
         case "mode": {
           const q = arg.toLowerCase();
-          if (q !== "read" && q !== "ask" && q !== "full") return fail("The permission mode is read, ask or full: /mode ask.");
+          if (q === "chat" || q === "work" || q === "vibe") { c.setChatMode(q); return true; }
+          if (q !== "read" && q !== "ask" && q !== "full") return fail("The mode is chat, work or vibe, or how much it asks: read, ask or full.");
           c.setMode(q);
           return true;
         }
@@ -1584,6 +1686,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     else if (!draft.startsWith(prefix.trim())) fill(`${prefix.trimEnd()} ${draft}`);
   };
   const imode: InteractionMode = s.interactionMode ?? "act";
+  const mode = modeWords(imode, s.mode);
   // Images: pasted, dropped on the composer, or picked from disk. Other files are refused in words.
   const takeImages = (files: File[], label?: string) => { if (files.length) void c.attachImageFiles?.(files, label); };
   // Word, Excel and PowerPoint files: dropped or picked from disk, read in the window.
@@ -1622,7 +1725,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const pics = imageFiles(e.dataTransfer), docs = officeFiles(e.dataTransfer);
       if (pics.length) live.current.takeImages(pics, "Dropped image");
       if (docs.length) live.current.takeDocuments(docs);
-      if (!pics.length && !docs.length) {
+      // A skill file, or the folder it is in: shown in the Skills sheet to read, and saved only from there.
+      const skill = !pics.length && !docs.length ? takeSkillDrop(e.dataTransfer) : undefined;
+      if (skill && live.current.c.addSkillFile) void live.current.c.addSkillFile(skill);
+      else if (!pics.length && !docs.length) {
         const pdf = droppedPdf(e.dataTransfer) && live.current.c.attachSources?.().some((x) => x.openPdf);
         live.current.c.set?.({ error: pdf ? OFFICE_ATTACH.pdfDropped : OFFICE_ATTACH.refused });
       }
@@ -1663,7 +1769,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
-      {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} />} /> : <TodoList items={c.todoItems()} />}
+      {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />} /> : <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />}
       {/* A live preview of the agent's background Browser tab, with Show and Stop (BrowserPeek.tsx); Porthole has its own. */}
       {!porthole && <BrowserPeek c={c} s={s} />}
       {s.ensemble && !shades && (
@@ -1729,6 +1835,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <Queue c={c} s={s} />
       <BudgetCard c={c} s={s} />
       <SkillOfferCard c={c} s={s} focusComposer={() => ta.current?.focus()} />
+      {skillAsk && <SkillAskCard key={skillAsk.name} ask={skillAsk}
+        onStart={(skillValues) => { sendText(text, { fromBox: true, skillValues, ...(skillAsk.how ? { chosen: skillAsk.how } : {}) }); ta.current?.focus(); }}
+        onCancel={() => { c.cancelSkillAsk(); ta.current?.focus(); }} />}
       {s.error && (s.attachRetry && s.error.includes(s.attachRetry.error)
         ? <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <div style={{ flex: 1, minWidth: 0 }}><ErrorNote error={s.error} /></div>
@@ -1791,7 +1900,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         )}
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
-          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or Word, Excel or PowerPoint files to attach them</div>}
+          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole} />}
           {hero && <div class="composer-id"><HeroOrb />
             {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}
@@ -1844,7 +1953,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             disabled={noModels && !modelCheckFailed}
             readOnly={draftLocked}
             title={shades && running ? words.title : undefined}
-            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
+            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : mode.placeholder)}
             aria-expanded={menuLen > 0}
             onCompositionStart={() => {
               if (!draftWritable()) return;
@@ -1939,6 +2048,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {!hero && <TextCount text={text} />}
             <ContextMeter c={c} s={s} />
             {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} onEscape={() => ta.current?.focus()} />}
+            {!hero && mode.preset === "vibe" && s.conv && !s.conv.bot && s.conv.items.length > 0 && <TalkButton c={c} who={{ id: s.conv.id, title: s.conv.title, kind: "chat" }} />}
             {!compact && !hero && canReview && (
               <Button size="sm" kind="ghost" icon="filter" class="composer-review" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}><span class="pick-text">Review context</span></Button>
             )}

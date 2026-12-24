@@ -5,8 +5,54 @@ Canvas and Creative; the rest of Builder is described in its code (`apps/builder
 
 ## Start
 
-Start asks one question, `What do you want to make?`, with one box and `Make it`, a few starters, `Continue <name>` and
-`Your apps`. The box has the keyboard when Start opens. Enter makes the app; Shift+Enter starts a new line.
+Start asks one question, `What do you want to make?`, with one box and `Make it`. The box has the keyboard when Start opens.
+Enter makes the app; Shift+Enter starts a new line.
+
+Under the box, `Or start from an idea` has six cards for work: Project tracker, Request desk, Team leave, Meeting follow-ups,
+Customer list and Decision log. Each says what you get, and pressing one puts a whole brief in the box: what the app keeps, its
+screens, search and filter, editing, and a widget or a reminder. Nothing is sent until the person presses `Make it`. The briefs
+are written for one person using the app for work, because each copy of an app keeps its own data. `More ideas` shows ideas for
+home in place, and `Surprise me` puts a random idea in the box.
+
+`Your apps` lists every kept app, with search and sorting from four apps on. The app that is open now comes first, marked
+`Open now`, and pressing it goes back to it; it can be renamed, duplicated and deleted there like the others. An app kept within
+the last day says `New` before when it was edited. `Continue <name>` shows only for work that is not an app yet. With no apps, one
+line says where they will be. `Start from a template`, which opens the developer studio's template picker, and `Keyboard
+shortcuts` are at the foot of the page.
+
+## The working screen
+
+The app is on the right and the chat about it on the left. The header has `Apps` (back to Start, where the other apps and a new
+one are), the app's name with the version on screen, `Undo`, `Redo`, `More` and `Publish`. Undo, Redo and Publish wait for an app
+to use them on.
+
+**About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
+lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say
+something the package does not do. An offer such as "Show it on the Dashboard" writes the ask in the chat box; nothing is sent
+until you send it. `Check` opens the app out of sight and looks for errors, and `Download` saves a `.minipkg`. The studio's
+Widget, Readiness, Problems and Ship panes are still there, under More, For developers.
+
+**Publish** says whether this Mini already has the app and which version, what the app will be able to do, and has one main
+button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. In an organisation project, sharing is a second button.
+
+Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
+`Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
+ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all
+but the last four fold into `8 earlier changes`: one line each, and a press opens a change in full. The version on screen never
+folds.
+
+**Edit mode.** With the no-code view on (Labs), the bar over the app has `Try it` and `Edit`. In `Try it` the app works as it
+will in Mini, and `Compare` is there once a version before can be compared. In `Edit` a press on the app selects a part, and the
+bar has `Select a part`, `Edit text` and `Style`. A selected part shows in the chat box with a few quick changes; or type what
+should change. A line under the app says what to do next, and Esc goes back to `Try it`. `Edit text` and `Style` wait while a
+change runs.
+
+Under 720 px the screen shows the app or the chat, with the box under either. It turns to the chat by itself when only the person
+can go on. The reasons for this layout are in [Builder's no-code view](../design/builder-no-code.md).
+
+## Several apps at once
+
+Every kept app has a row under Builder in Mini's sidebar (`src/core/sideRows.ts`, `src/ui/useSideRows.ts`). A press opens it, and the plus on Builder's row starts a new one. While an app is being built, another app or a new one opens in a second Builder view and the build goes on behind it; its row says "Building", then shows a dot when it was finished out of sight or needs an answer. Closing Builder from the sidebar ends its builds. See `docs/design/open-apps.md`.
 
 ## Hand-offs with Canvas and Creative
 

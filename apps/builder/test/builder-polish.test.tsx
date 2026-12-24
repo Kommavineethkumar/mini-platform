@@ -182,7 +182,7 @@ describe("polish (build plan phase P)", () => {
       scope: { visual: false, bot: false, org: false }, onOpen: () => {},
       publish: h(PublishMenu, { draft: draftOf("focus"), busy: false, check: () => new Promise<SmokeResult>(() => {}), keep: () => {}, onFix: () => {} }),
     }));
-    const menuNamed = (label: string) => document.querySelector(`[role="menu"][aria-label="${label}"]`);
+    const menuNamed = (label: string) => document.querySelector(`:is([role="menu"], [role="dialog"])[aria-label="${label}"]`);
     const pressEscape = () => act(async () => {
       (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     });

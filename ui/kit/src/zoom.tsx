@@ -37,9 +37,9 @@ export const PINCH_IDLE_MS = 320;
 /**
  * Hears pinches on `el`: a trackpad pinch (Ctrl + wheel in Chromium and WebView2, `gesture*` events in WebKit) and Alt + minus /
  * Alt + equals from the keyboard (not while typing). Calls `step("out")` to shrink and `step("in")` to grow, once per gesture.
- * Returns a function that stops listening.
+ * Returns a function that stops listening. `keys: false` hears only the pinch.
  */
-export function listenForPinch(el: HTMLElement, step: (dir: "in" | "out") => void): () => void {
+export function listenForPinch(el: HTMLElement, step: (dir: "in" | "out") => void, o: { keys?: boolean } = {}): () => void {
   let sum = 0, stepped = false, timer: ReturnType<typeof setTimeout> | undefined;
   const settle = () => { clearTimeout(timer); timer = setTimeout(() => { sum = 0; stepped = false; }, PINCH_IDLE_MS); };
   const wheel = (e: WheelEvent) => {
@@ -70,7 +70,7 @@ export function listenForPinch(el: HTMLElement, step: (dir: "in" | "out") => voi
   el.addEventListener("gesturestart", gStart);
   el.addEventListener("gesturechange", gChange);
   el.addEventListener("gestureend", gEnd);
-  el.addEventListener("keydown", key);
+  if (o.keys !== false) el.addEventListener("keydown", key);
   return () => {
     clearTimeout(timer);
     el.removeEventListener("wheel", wheel);
