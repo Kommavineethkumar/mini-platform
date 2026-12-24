@@ -93,29 +93,47 @@ While it runs, the live bar shows `Live`, the title, the kind and the running cl
 - **Full view.** Shows that card big over the whole window, with its vote. It follows the host. If the host takes the card off screen, Full view closes and says `The host took this card off screen.`
 - **People.** A column beside the board (below it on a phone) lists everyone here, with `Hand up` beside raised hands. It shows while the session runs or someone else is here, unless the person chose otherwise in `More`.
 - **Reactions.** A reaction from someone else rises near the board and fades, at most three at once.
-- **The end.** The start section comes back as `This session has ended.`, and the host can `Start again`.
+- **The end.** The start section comes back as `This session has ended.`, with `What next` as its main button (see [What next](#what-next)); the host can also `Start again`.
 
 ### Recap
 
-Once the board has cards, a folded `Recap` sits under it. Open, it shows `Most votes` (the three cards with the most votes, with their labels, lanes and counts), then `By lane`: each lane with its card count and its cards, most votes first, with labels and counts (five a lane, then `Show N more`, which opens the rest in place, and `Show fewer`), and the total. The small copy button beside a lane's count (`Copy Actions`) copies that lane alone, as it reads in the summary, and says `Copied Actions`. `Copy summary` (the recap's main button) copies a Markdown outline (title, kind and day, then each lane with its cards, most votes first, each with its label as `Risk: …`; a card in a meeting's Actions, or labelled `Action`, is a task with an empty box, `- [ ] …`, which Notes can tick; a card made from a web page has the page after its words, as a link named for the site; what people answered stands on a line each under its card; a lane without cards is left out) and reads `Copied`. If the clipboard is refused, it says `Could not copy. Select the text instead.` and selects the recap. `Save as file` hands the same outline to the downloads as `<title>.md` (`Sent to your downloads`), or says `Could not save a file here. Copy the summary instead.` `Copy summary` in `More` copies the same outline. While votes are hidden, the recap and both outputs leave the counts out. When a session ends, the recap opens by itself once per session in each tab.
+Once the board has cards, a folded `Recap` sits under it. Open, it shows `Most votes` (the three cards with the most votes, with their labels, lanes and counts), then `By lane`: each lane with its card count and its cards, most votes first, with labels and counts (five a lane, then `Show N more`, which opens the rest in place, and `Show fewer`), and the total. The small copy button beside a lane's count (`Copy Actions`) copies that lane alone, as it reads in the summary, and says `Copied Actions`. `Copy summary` copies a Markdown outline (title, kind and day, then each lane with its cards, most votes first, each with its label as `Risk: …`; a card in a meeting's Actions, or labelled `Action`, is a task with an empty box, `- [ ] …`, which Notes can tick; a card made from a web page has the page after its words, as a link named for the site; what people answered stands on a line each under its card; a lane without cards is left out) and reads `Copied`. If the clipboard is refused, it says `Could not copy. Select the text instead.` and selects the recap. `What next`, beside it until the session ends, opens one menu with what usually follows a session (see [What next](#what-next)). Its `Save as file` hands the same outline to the downloads as `<title>.md` (`Sent to your downloads`), or says `Could not save a file here. Copy the summary instead.` `Copy summary` in `More` copies the same outline. While votes are hidden, the recap and both outputs leave the counts out. When a session ends, the recap opens by itself once per session in each tab.
+
+### What next
+
+`What next` holds the jobs that usually follow a session, in one menu. It is at the recap's foot, which stays in sight while the recap
+scrolls; once the session has ended it is beside `Start again` at the top instead, for whoever could start it again. Nothing is made in
+Creative: each row hands words to another app, and what it carries follows the recap's own rules (nobody's name; no count and no order
+made from votes while they are hidden). What is sent leads back to the session, by its id alone.
+
+- `Make tasks…` opens a sheet with the cards. The cards of `Actions` (meeting), `Decided` (brainstorm), `To build` (build session) or
+  `To change` (review) come ticked, then cards labelled `Action` elsewhere; every other card of a lane that is not finished follows,
+  most votes first, for the person to tick. `Send to…` sends the ticked ones. One card goes as one task; several go together as a list
+  of tasks, so the chooser asks once.
+- `Plan a follow-up` sends a new event, `Follow-up: <title>`, for the same weekday and time in the coming week, with what was decided or
+  is still to do as its notes, each lane under its name. Schedule opens it filled in, and the person changes the time there.
+- `Make a note`, `Put on a board`, `Make an app from this` and `Add to a task…`, as below.
+- `Send to…` sends the recap as Markdown (kind, day and tally, then each lane that has cards) to an app picked in Mini's chooser:
+  keep it as a note, ask the Agent, put it in a document.
+- `Save as file` is here too.
 
 ### Hand-offs to Canvas and Builder, and from them
 
 One press hands a session's work to another app, with the same words and icons Canvas and Builder use
 ([cross-app flow](../design/cross-app-flow.md#canvas-creative-and-builder)). Nothing of who wrote or voted leaves Creative.
 
-- `Put on a board` (`More`, and the recap's foot, once the board has cards) opens Canvas and puts the session there: the title,
+- `Put on a board` (`More`, and `What next`, once the board has cards) opens Canvas and puts the session there: the title,
   a frame per lane named for it, and a sticky note per card with its label word first (`Risk: …`), most votes first and
   `3 votes` on the note. While votes are hidden, no count goes and the cards keep the order they were written in.
-- `Make an app from this` (`More`, the recap's foot, and each card's own `More`) opens Builder's Start screen with the prompt
+- `Make an app from this` (`More`, `What next`, and each card's own `More`) opens Builder's Start screen with the prompt
   box filled in: for the session, a sentence and the cards as an outline, the lanes that say what to build first (Decided, To
   build, To change, Actions); for a card, its words. Builder makes nothing until the person presses `Make it` there.
-- `Make a note` (the recap's foot) opens Notes' `Save to Notes` sheet with the session as a note: the title; the kind, day and
+- `Make a note` (`What next`) opens Notes' `Save to Notes` sheet with the session as a note: the title; the kind, day and
   tally; what the session came to (`Decided`, `To build` or `To change`); `Actions` as a checklist, each saying the lane it was
   written in (a meeting's Actions lane, and any card labelled `Action` that is not in `Done`); then the other lanes, with votes.
   Each card is in it once, lanes with no cards are left out, and `Reactions` and `Themes` follow when there are any. Notes
   saves nothing until the person presses Save there, and a new note keeps a link back to the session. Hidden votes stay out.
-- `Add to a task…` (`More`, and the recap's foot) opens Board and asks which task keeps a link to this session. Only the
+- `Add to a task…` (`More`, and `What next`) opens Board and asks which task keeps a link to this session. Only the
   session's title, its kind and the way back to it go, so it is there for a session with no cards yet, for one whose votes are
   hidden and for someone who can only look. Opened from the task weeks later, the session shows under the title and times the
   list has now: a link never puts an old title back.
@@ -145,9 +163,11 @@ Articles, Notes, Agent, Board and Files, with `sendToSession` in the SDK), and `
 
 - **What came.** `From Board: In review`, with `Open` when the thing it came from can be opened again. Under it, the cards as small
   paper cards, each ticked so any can be left out (`Leave all out` and `Take all` once there are more than four). Words sent with
-  `Send to…` become cards: a card for each item of a list, else one for each paragraph, without the marks of Markdown; a `Source:`
-  line that names a page says where the words came from. A page is one card: its title, else its site, and the start of its own words.
-  At most 40 cards come at a time, and the sheet says how many were left out or cut short.
+  `Send to…` become cards: one for each list item and each paragraph, without the marks of Markdown, an item that was ticked as
+  `Done: …`. A heading over them is the title, not a card; a `Source:` line that names a page says where the words came from. A page
+  is one card: its title, else its site, and the start of its own words; its address is the button on the card's foot, not words on
+  it. Anything but a web page's address is refused in words. At most 40 cards come at a time, and the sheet says how many more did
+  not fit and how many are cut short.
 - **Where.** One list: the session open now (`Open now`), those on now, then the ones nearest in time, four in all, with the rest
   behind `Show more`, and `New session`. The open session is chosen first, else one that is on, else a new one. For a session, choose
   the lane (the first one unless you change it); for a new one, the title and the kind. A session that has ended still takes cards,
@@ -156,7 +176,8 @@ Articles, Notes, Agent, Board and Files, with `sendToSession` in the SDK), and `
   nothing. The cards land in the lane one after another as your own, with the notice `3 cards from Board added to Agenda.` and `Undo`
   for the whole step. A card whose words and source are on the board already is not added again, and the notice says how many were.
 
-A send is offered once. One older than 10 minutes, or one Creative cannot read, is said on the list. While the list is view-only the
+A send is offered once, so a layout put back does not ask again; pressing `Send to…` again does. A hand-off older than 10 minutes, or
+a send Creative cannot use, is said on the list. While the list is view-only the
 sheet says so and adds nothing.
 
 ### Labs: Cards light up with votes
@@ -392,7 +413,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Find a card | `apps/creative/src/FindCards.tsx`, `model.ts` (`findCards`), `Session.tsx` (`lanesFound`) |
 | Voting rules, labels | `apps/creative/src/model.ts` (`rulesOf`, `votesLeft`, `veil`, `LABELS`), `Session.tsx` (`VoteMeter`) |
 | Keyboard shortcuts sheet | `apps/creative/src/shortcuts.ts`, `KeyboardSheet.tsx` |
-| Into a session from any app | `apps/creative/src/arrivals.ts` (reading a send, which cards are new, words), `textCards.ts` (a text as cards), `sessionChoices.ts` (which sessions, a look into one), `AddToSession.tsx`, `addToSession.css`, `cardsSent.ts` (onto the board), `App.tsx`; the senders' side in `sdk/js/src/sessionCards.ts` |
+| Into a session from any app | `apps/creative/src/arrivals.ts` (what a send puts on the sheet, which cards are new, words) over the kit's `ui/kit/src/sentIn.ts` (reading words and pages from any app), `sessionChoices.ts` (which sessions, a look into one), `AddToSession.tsx`, `addToSession.css`, `cardsSent.ts` (onto the board), `App.tsx`; the senders' side in `sdk/js/src/sessionCards.ts` |
 | Where a card came from | `apps/creative/src/cardSource.ts` (reading one, what a team may have, words, opening it, what is kept on this device), `SourceChip.tsx`, `sourceChip.css` |
 | Save as file | `apps/creative/src/saveFile.ts` |
 | Add and edit field | `apps/creative/src/CardField.tsx` |

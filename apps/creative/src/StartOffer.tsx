@@ -33,17 +33,23 @@ export interface StartOfferProps {
   seeds?: readonly SeedCard[];
 }
 
+const willBeAdded = (n: number, all: number): string => (n !== all ? `${n} of ${all} cards will be added.` : all === 1 ? "1 card will be added." : `All ${all} cards will be added.`);
+
 /** One list of starting cards, each ticked so the person can leave any out. `paper`: drawn as small paper cards, for cards on their
  *  way to a board (AddToSession.tsx); `under`: a quiet line under a card's words. */
-export function Picks({ legend, cards, picked, onPick, paper = false, under, all }: {
+export function Picks({ legend, cards, picked, onPick, say = willBeAdded, left = 0, paper = false, under, all }: {
   legend: string; cards: readonly string[]; picked: readonly boolean[]; onPick: (i: number, v: boolean) => void;
+  /** The line over the list, from how many are ticked and how many there are. */
+  say?: (n: number, all: number) => string;
+  /** How many more came than the list takes. */
+  left?: number;
   paper?: boolean; under?: (i: number) => ComponentChildren; all?: ComponentChildren;
 }) {
   const n = picked.filter(Boolean).length;
   return (
     <fieldset class={`offer-cards${paper ? " paper" : ""}`}>
       <legend class="offer-label">{legend}</legend>
-      <p class="muted offer-count"><span aria-live="polite">{n === cards.length ? (n === 1 ? "The card will be added." : `All ${cards.length} cards will be added.`) : `${n} of ${cards.length} cards will be added.`}</span>{all}</p>
+      <p class="muted offer-count"><span aria-live="polite">{say(n, cards.length)}{left > 0 ? ` ${left} more did not fit.` : ""}</span>{all}</p>
       <ul class="offer-list">
         {cards.map((c, i) => (
           <li key={`${i}-${c}`}>

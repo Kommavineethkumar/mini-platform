@@ -4,7 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, Segmented } from "@mini/kit";
-import { cardsText, fromLine, leftOutText, type CardsArrival, type NewCard } from "./arrivals";
+import { cardsText, fromLine, shortenedText, type CardsArrival, type NewCard } from "./arrivals";
 import { cardSourceKey, sourceIcon, sourceWords } from "./cardSource";
 import { whenText } from "./Home";
 import { defaultTitle, KIND_ICON, KIND_LABEL, KINDS, LANES, LIMITS, type Kind } from "./model";
@@ -89,7 +89,7 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
   const first = choices.slice(0, many), shown = session && !first.includes(session) ? [...first, session] : first;
   const more = choices.length - first.length;
   const places = new Set(arrival.cards.map((c) => cardSourceKey(c.source)));
-  const left = leftOutText(arrival);
+  const cut = shortenedText(arrival.shortened);
   return (
     <Dialog title={ADD_TITLE} sub={blocked ? <span role="status">{blocked}</span> : undefined} class="creative-offer creative-add" width={560} first=".add-row input:checked" onClose={onCancel}
       footer={<>
@@ -104,11 +104,11 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
           {onBack && <Button kind="ghost" size="sm" onClick={onBack}>Open</Button>}
         </p>
         {returnProblem && <p class="offer-why" role="alert">{returnProblem}</p>}
-        <Picks paper legend="Cards" cards={arrival.cards.map((c) => c.text)} picked={picked} onPick={(i, v) => setPicked((p) => p.map((x, j) => (j === i ? v : x)))}
+        <Picks paper legend="Cards" cards={arrival.cards.map((c) => c.text)} picked={picked} left={arrival.left} onPick={(i, v) => setPicked((p) => p.map((x, j) => (j === i ? v : x)))}
           // Said under each card only when they are not all from one place, which the line above names.
           under={places.size > 1 ? (i) => { const s = arrival.cards[i]?.source; return s && <span class="paper-from"><Icon name={sourceIcon(s)} size={12} />{sourceWords(s)}</span>; } : undefined}
           all={arrival.cards.length > 4 && <button type="button" class="link-quiet" onClick={() => setPicked((p) => p.map(() => !p.some(Boolean)))}>{picked.some(Boolean) ? "Leave all out" : "Take all"}</button>} />
-        {left && <p class="muted offer-count" role="note">{left}</p>}
+        {cut && <p class="muted offer-count" role="note">{cut}</p>}
         <fieldset class="add-where">
           <legend class="offer-label">Where</legend>
           {shown.map((c) => (

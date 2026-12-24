@@ -7,7 +7,6 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { fieldSpellcheck, motionLevel, pointerKind } from "@mini/kit";
-import { withoutMarks } from "./listMarks";
 import { LIMITS } from "./model";
 
 /** How many lines the field grows to before it scrolls. */
@@ -26,6 +25,21 @@ export const pasteGroup = (waiting: number): number => (waiting <= PASTE_CARDS.g
 export function pasteOffer(waiting: number, more: boolean): string {
   const n = pasteGroup(waiting);
   return n < waiting ? `Add the ${more ? "next" : "first"} ${n} of ${waiting} cards` : more ? `Add the last ${n} cards` : `Add ${n} cards`;
+}
+
+/** The marks a list puts before its words: a bullet or a number, then a tick box. A dash, star or number is a mark only with a
+ *  space after it, so "3 rooms", "-5 degrees" and "*now*" are words. */
+const BULLET = /^(?:[-*\u2013](?=\s|$)|[\u2022\u25e6\u25aa\u2023])\s*/u;
+const NUMBER = /^(\d{1,3})[.)](?=\s|$)\s*/;
+const TICK_BOX = /^(?:\[[ xX]?\](?=\s|$)|[\u2610\u2611\u2612])\s*/u;
+
+/** The lines of a pasted list as words alone; a line that held only a mark comes back empty. One number alone in the text is
+ *  a mark only when it is 1, so "3. October" among plain lines keeps its number. */
+function withoutMarks(lines: string[]): string[] {
+  const bare = lines.map((l) => l.replace(BULLET, ""));
+  const numbers = bare.flatMap((l) => NUMBER.exec(l)?.[1] ?? []);
+  const counted = numbers.length > 1 || numbers[0] === "1";
+  return bare.map((l) => (counted ? l.replace(NUMBER, "") : l).replace(TICK_BOX, ""));
 }
 
 /** The cards a pasted text would make: one per line that holds words, without its list mark, each kept within a card's limit. */

@@ -47,21 +47,21 @@ export const EVENTS: Readonly<Record<string, KnownEvent>> = {
   },
   "schedule.event.starting": {
     appId: "dev.mini.schedule", app: "Schedule", label: "An event is about to start", when: "an event is about to start", past: "an event was about to start", cooldown: 60,
-    needs: "Works while meeting reminders are on in Schedule's settings.",
-    things: [TITLE("what the event is called")],
+    needs: "Runs 5 minutes before, while “Remind me before my events” is on in Schedule's settings.",
+    things: [{ key: "eventId", types: ["event"], use: "the event that is about to start" }, TITLE("what the event is called")],
     causes: ["schedule.event.create.v1"],
   },
   "teamboard.task.assigned": {
     appId: "dev.mini.teamboard", app: "Board", label: "A task is given to a bot", when: "a task is given to a bot", past: "a task was given to a bot", cooldown: 30,
-    things: [TITLE("what the task is called")],
+    things: [{ key: "taskId", types: ["task"], use: "the task it is about" }, TITLE("what the task is called")],
   },
   "teamboard.task.done": {
     appId: "dev.mini.teamboard", app: "Board", label: "A task is done", when: "a task is done", past: "a task was done", cooldown: 60,
-    things: [TITLE("what the task is called")],
+    things: [{ key: "taskId", types: ["task"], use: "the task it is about" }, TITLE("what the task is called")],
   },
   "teamboard.task.moved": {
     appId: "dev.mini.teamboard", app: "Board", label: "A task moves to another column", when: "a task moves to another column", past: "a task moved to another column", cooldown: 60,
-    things: [TITLE("what the task is called"), { key: "column", types: ["text"], use: "the column it moved to" }],
+    things: [{ key: "taskId", types: ["task"], use: "the task it is about" }, TITLE("what the task is called"), { key: "column", types: ["text"], use: "the column it moved to" }],
   },
 };
 

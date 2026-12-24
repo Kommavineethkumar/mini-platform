@@ -16,22 +16,20 @@ const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", 
 
 /**
  * A tab another app asked for in the Terminal, with a command at its prompt: once it is open, starting the pane again must not
- * open another (the Terminal keeps its own tabs). The changes the Editor was asked to show are the same: a list from yesterday must
+ * open another (the Terminal keeps its own tabs). The changes and the places the Editor was asked to show are the same: a list from yesterday must
  * not open over the person's files again. One found in something saved is dropped: nobody is asking for it now.
  */
-const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes"]);
+const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.places"]);
 /**
  * Someone's details, or a contacts file, sent to People: its Add box and its import hold them from there. Kept with the pane, an old
  * signature would open the Add box again at every start, and the words would stay in the saved layout.
  */
 const PEOPLE = "dev.mini.people", PEOPLE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.file"]);
-/** Words or a page sent to a Creative session: its sheet has them from there, and must not ask again when the layout comes back. */
-const CREATIVE = "dev.mini.creative", CREATIVE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.url"]);
 const withoutIntent = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
-const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)) || (appId === CREATIVE && CREATIVE_ONCE.has(params.intent)));
+const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)));
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 

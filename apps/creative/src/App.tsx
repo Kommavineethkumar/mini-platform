@@ -3,13 +3,13 @@
 // A session is opened from the list, or by another app handing over `{ session, title, kind, starts, ends }`
 // (Schedule's "Join in Mini"). A session someone was sent to is added to the list, so it can be found again.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini, type WorkOutline, type WorkScreen } from "@mini/sdk";
-import { keepTrail, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
+import { mini, parseIntentBack, type WorkOutline, type WorkScreen } from "@mini/sdk";
+import { keepTrail, readSent, sentId, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
 import { LANES, listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
-import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
+import { addSeen, APP_NAME, APPS_PATH, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
 import { StartOffer } from "./StartOffer";
-import { readCardsArrival, type CardsArrival } from "./arrivals";
+import { readCardsArrival, senderName, sentArrival, sentProblem, type CardsArrival } from "./arrivals";
 import { AddToSession, type AddTo } from "./AddToSession";
 import { openCardSource } from "./cardSource";
 import type { CardsSent } from "./cardsSent";
@@ -167,24 +167,39 @@ export function App() {
       void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, id))).catch(() => undefined);
       return true;
     };
+    const refuse = (why: string) => { setOffer(null); setAdding(null); setOpen(null); setHandoffProblem(why); };
+    const ask = (arrival: CardsArrival) => { setHandoffProblem(undefined); setOffer(null); setAddState({}); setNow(Date.now()); setAdding({ ...arrival, n: ++sends.current }); };
     const offParams = mini.onViewParams(async (params, how) => {
+      // Words and pages from any app (arrivals.ts). An intent carries no id, so one that comes with the view's first params, or
+      // again, is checked against those already offered here; any other is a fresh press.
+      const words = readSent(params, parseIntentBack);
+      if (words) {
+        const id = sentId((() => { try { return mini.view.instance ?? ""; } catch { return ""; } })(), params);
+        const order = ++delivery;
+        let seen: string[] = [];
+        try { seen = readSeen(await mini.kv.get(HANDOFF_SEEN_KEY)); } catch { /* it is offered */ }
+        if ((how?.initial || how?.redelivered) && seen.includes(id)) return;
+        const from = words.ok ? words.value.from : words.from;
+        // The installed apps name an app Mini does not know; asking is refused where Creative may not read them.
+        const apps = from && !senderName(from) ? await Promise.resolve().then(() => mini.request("GET", APPS_PATH)).catch(() => null) : null;
+        if (!mounted || order < accepted) return;
+        accepted = order;
+        void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, id))).catch(() => undefined);
+        const value = words.ok ? sentArrival(words.value, params, apps) : null;
+        if (value?.cards.length) ask(value);
+        else refuse(sentProblem(words.ok ? "empty" : words.reason, senderName(from, apps)));
+        return;
+      }
       const cards = readCardsArrival(params, Date.now());
       if (cards) {
-        // An intent says neither when it was sent nor which one it is. The shell lets go of it once this view has it, so a layout put
-        // back does not bring it again (ui/shell/src/state/agentHandoff.ts); a window that moved says that it had it already.
-        if (how?.resume) return;
-        if (!cards.ok) { setOffer(null); setAdding(null); setOpen(null); setHandoffProblem(cards.reason); return; }
-        const id = cards.value.id;
-        if (id ? !(await offeredFirst(id)) : how?.id !== undefined && handedIn.has(how.id)) return;
-        if (!id) { if (how?.id) handedIn.add(how.id); accepted = ++delivery; }
-        setHandoffProblem(undefined); setOffer(null); setAddState({}); setNow(Date.now());
-        setAdding({ ...cards.value, n: ++sends.current });
+        if (!cards.ok) refuse(cards.reason);
+        else if (await offeredFirst(cards.id)) ask(cards.value);
         return;
       }
       const arrival = readSessionArrival(params, Date.now());
       if (arrival) {
         // Said on the list, where nothing else covers it.
-        if (!arrival.ok) { setOffer(null); setAdding(null); setOpen(null); setHandoffProblem(arrival.reason); return; }
+        if (!arrival.ok) { refuse(arrival.reason); return; }
         const h = arrival.value;
         if (!(await offeredFirst(h.id))) return;
         const trail = trailOnNow.current ? sessionTrail(params) : null;

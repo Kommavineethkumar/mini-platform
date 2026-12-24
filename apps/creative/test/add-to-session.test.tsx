@@ -204,7 +204,7 @@ describe("the sheet", () => {
     expect(text()).toContain("Board is not installed here. Install it from the Library, then try again.");
   });
 
-  it("offers a hand-off once, also after a reload, and an intent not again when a window that had it moves", async () => {
+  it("offers a hand-off once, also after a reload, and an intent not again when a layout put back brings it", async () => {
     await mount();
     const p = fromBoard();
     await send(p);
@@ -216,10 +216,12 @@ describe("the sheet", () => {
     await send(p, { initial: true, resume: false, redelivered: false });
     expect(sheet()).toBeNull();
     const words = { intent: "share.text", data: { text: "- One\n- Two" }, from: "dev.mini.notes" };
-    await send(words, { initial: true, resume: true, redelivered: false });
-    expect(sheet()).toBeNull();
-    await send(words);
+    await send(words, { initial: true, resume: false, redelivered: false });
     expect(text()).toContain("From Notes");
+    await press("Cancel");
+    for (const how of [{ initial: true }, { initial: true, resume: true }, { initial: false, redelivered: true }]) { await send(words, how); expect(sheet()).toBeNull(); }
+    // A fresh press asks again.
+    await send(words, { initial: false, resume: false, redelivered: false });
     expect(text()).toContain("All 2 cards will be added.");
   });
 
@@ -227,7 +229,7 @@ describe("the sheet", () => {
     await mount();
     await send({ intent: "share.url", data: { url: "mailto:a@example.com" }, from: "dev.mini.browser" });
     expect(sheet()).toBeNull();
-    expect(root.textContent).toContain("Creative can only take the address of a web page. Try again from Browser.");
+    expect(root.textContent).toContain("Creative takes web pages only, so what Browser sent was not offered.");
   });
 });
 

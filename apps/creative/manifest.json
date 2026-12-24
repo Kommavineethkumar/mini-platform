@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a local workspace it stays on this device.",
+  "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a personal workspace it stays on this device.",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
@@ -24,6 +24,10 @@
       ],
       "default": "full-page"
     }
+  ],
+  "intents": [
+    { "intent": "share.text", "title": "Add to a Creative session", "view": "main" },
+    { "intent": "share.url", "title": "Add to a Creative session", "view": "main" }
   ],
   "capabilities": [
     {
@@ -46,18 +50,6 @@
         "schedule.live.upcoming.v1",
         "teamboard.work.tasks.v1"
       ]
-    }
-  ],
-  "intents": [
-    {
-      "intent": "share.text",
-      "title": "Add to a Creative session",
-      "view": "main"
-    },
-    {
-      "intent": "share.url",
-      "title": "Add to a Creative session",
-      "view": "main"
     }
   ],
   "settings": [
