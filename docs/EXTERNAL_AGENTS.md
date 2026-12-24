@@ -67,7 +67,7 @@ args = ["mcp", "--name", "Codex"]
 
 ### Platform tools
 
-Mini's own capabilities (web requests, running a program, git, storage, AI models, shortening a text, reminders, notifications, the activity log) reach an agent as the actions of one bundled app, **Platform tools** (`dev.mini.platform`). They are ordinary actions, so your mode, your rules and approvals apply to them exactly as to any other action, and each call is in the Activity log. If the app is turned off or not installed, the tools are not listed and `mini_capabilities` says so.
+Mini's own capabilities (web requests, running a program, git, storage, AI models, shortening a text, reminders, notifications, the activity log, the launcher) reach an agent as the actions of one bundled app, **Platform tools** (`dev.mini.platform`). They are ordinary actions, so your mode, your rules and approvals apply to them exactly as to any other action, and each call is in the Activity log. If the app is turned off or not installed, the tools are not listed and `mini_capabilities` says so.
 
 The agent is told to read the guide first (`mini_capabilities`, or the tool `platform__guide__v1`; in compact mode `mini_call {action: "platform.guide.v1"}`) and to prefer an app's own action when one fits: Notes for a note, Files for a file, Browser for a page.
 
@@ -87,6 +87,8 @@ The agent is told to read the guide first (`mini_capabilities`, or the tool `pla
 | `platform__model__ask__v1` | Sends text to one of your AI models and returns the answer | `external` | Yes |
 | `platform__text__shorten__v1` | Sends a long text to one of your AI models and returns a shorter version | `external` | Yes |
 | `platform__activity__recent__v1` | Reads recent activity in Mini | `none` | No |
+| `platform__launcher__get__v1`, `platform__launcher__open__v1` | Reads what you changed about the launcher and which commands apps add; shows the launcher at a row, and runs nothing | `none` | No |
+| `platform__launcher__update__v1` | Adds a command to your launcher, or pins, hides or names a row. Mini asks you before you first use a command an agent made | `local` | Yes |
 | `platform__reminder__list__v1` | Lists only Platform tools reminders in the current workspace, not Recipe routines or other apps’ scheduled jobs | `none` | No |
 | `platform__reminder__set__v1`, `platform__reminder__remove__v1` | Sets or removes a reminder | `local` | Yes |
 | `platform__reminder__fire__v1` | Shows the message of a reminder that is already set (Mini calls it on the reminder's timer) | `local` | Yes |

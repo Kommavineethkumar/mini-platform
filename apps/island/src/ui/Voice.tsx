@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { IslandModeEvent } from "@mini/sdk";
+import { reducedMotion } from "@mini/kit";
 import { isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import { closingSeconds, type VoiceCall, type VoiceFace } from "@mini/sdk/voice-session";
 import { isEndKey, isMuteKey, keyLabels } from "../core/keys";
@@ -51,6 +52,9 @@ function useClosingIn(closesAt: number | null): number | null {
   return closingSeconds(closesAt, now);
 }
 
+/** The person's text size (`--text-scale`): bigger words are wider, so fewer of them fit the bar. */
+const textScale = () => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1;
+
 const orbLabel = (f: VoiceFace) => f === "listening" ? "Send what I said" : f === "thinking" ? "Working" : f === "muted" ? "Muted" : f === "starting" ? "Starting" : "Start listening";
 
 export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
@@ -74,9 +78,12 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
     sc.inputs = () => feed.inputs();
     sc.setDark(document.documentElement.classList.contains("dark"));
     const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    sc.setStill(!!mq?.matches);
-    const onMq = () => sc.setStill(!!mq?.matches);
+    // Mini's own Reduce motion setting reaches this frame as html[data-motion], and may change while the orb is up.
+    const onMq = () => sc.setStill(reducedMotion());
+    onMq();
     mq?.addEventListener?.("change", onMq);
+    const motion = new MutationObserver(onMq);
+    motion.observe(document.documentElement, { attributes: true, attributeFilter: ["data-motion"] });
 
     const follow = (e: IslandModeEvent) => {
       sc.setSafeLeft(e.safeLeft);
@@ -126,6 +133,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
     return () => {
       offEv(); offMode(); offFeed(); ro.disconnect(); captionSize.disconnect(); offTheme(); offVis();
       mq?.removeEventListener?.("change", onMq);
+      motion.disconnect();
       document.removeEventListener("visibilitychange", onDoc);
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
@@ -142,7 +150,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
   const stage = modes.state.target === "stage";
   const label = shortcutLabel(s.shortcut.accelerator || "Mod+Shift+Space", isMac ? "mac" : "linux");
   const words = s.text.split(/\s+/).filter(Boolean);
-  const barMax = Math.max(14, Math.floor((window.innerWidth - 296 - 12 - 76) / 7.6));
+  const barMax = Math.max(14, Math.floor((window.innerWidth - 296 - 12 - 76) / (7.6 * textScale())));
   const start = tailStart(words, barMax);
   const act = s.action;
   const runAction = () => (act?.id === "settings" ? openSettings() : call("retry"));

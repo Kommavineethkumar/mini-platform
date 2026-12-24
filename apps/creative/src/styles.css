@@ -123,7 +123,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .filter-chip:hover { background: var(--hover); color: var(--ink); }
 .creative-app .filter-chip[aria-pressed="true"] { border-color: transparent; background: var(--k-wash, var(--sel)); color: var(--k-ink, var(--ink)); }
 .creative-app .filter-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.creative-app .filter-chip .n { font-variant-numeric: tabular-nums; opacity: .7; }
+.creative-app .filter-chip .n { font-variant-numeric: tabular-nums; font-weight: var(--fw-regular); }
 .creative-app .session-search:focus-within .search-key { opacity: 0; }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
 .creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-15); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
@@ -811,7 +811,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes creative-stick { from { opacity: 0; transform: translateY(-3px) rotate(calc(var(--tilt, 0deg) * 3)) scale(.5); } to { opacity: 1; transform: rotate(var(--tilt, 0deg)); } }
 /* "Dim cards without votes" (More): the house lights go down on this screen, so only the lit cards stand out. A dim
    card comes back to full strength under the pointer or the keyboard, and the card on screen is never dimmed. */
-.creative-app .lanes.dim-cold .card[data-heat="0"]:not(.on, :hover, :focus-within) { opacity: .45; }
+.creative-app .lanes.dim-cold .card[data-heat="0"]:not(.on, :hover, :focus-within) { border-color: var(--hair-0); background: transparent; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .creative-app .card-flick { display: none; } .creative-app .vote-sticker { animation: none; } .creative-app .card:where([data-heat]) { transition: none; } }
 :root[data-motion="reduced"] .creative-app .card-flick { display: none; }
 :root[data-motion="reduced"] .creative-app .vote-sticker { animation: none; }
@@ -980,7 +980,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .round-clock { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--warn-ink); }
 .creative-app .round-line { position: absolute; inset: auto 0 0 0; height: 3px; background: var(--warn); transform: scaleX(var(--round-left, 1)); transform-origin: left center; transition: transform 1s linear; /* style-ok: follows the one-second clock */ }
 .creative-app .round-bar.last .round-line { background: var(--warn-ink); }
-.creative-app.round-on .lane:not(:focus-within) > :not(.lane-add, h2, .face-pile) { opacity: .72; transition: opacity var(--dur-slow) var(--ease); }
+.creative-app.round-on .lane:not(:focus-within) > :not(.lane-add, h2, .face-pile) { opacity: .86; transition: opacity var(--dur-slow) var(--ease); }
 .creative-app.round-on .lane:focus-within { background-image: radial-gradient(120% 70% at 50% 100%, color-mix(in srgb, var(--warn) 18%, transparent), transparent 72%); }
 .creative-app.round-on .lane-add:focus-within { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--warn) 45%, transparent)); }
 .creative-app .face-pile { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); border: 1px dashed color-mix(in srgb, var(--warn-ink) 40%, var(--hair)); border-radius: var(--r-sm); font-size: var(--fs-meta); }

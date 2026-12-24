@@ -178,6 +178,7 @@ describe("capability brief", () => {
     expect(all).toContain("Declare the least that works: one folder, one host, one command");
     expect(all).toContain("`vault`, `host.desktop` or `device.microphone`");
     expect(all).toContain("honest `sideEffect`");
+    expect(all).toContain("Put the one or two things people do most in Mini's launcher");
     // One line per capability, and only the ones asked for.
     const some = capabilityBrief(["storage.kv", "not.a.capability"]);
     expect(some.filter((l) => l.startsWith("- storage.kv:"))).toHaveLength(1);

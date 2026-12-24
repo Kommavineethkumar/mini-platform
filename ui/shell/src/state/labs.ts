@@ -33,6 +33,8 @@ export interface Lab {
   defaultOn?: boolean;
   /** Another lab this one builds on, in Mini or in another app: it does nothing until that one is on too, and Labs says so and offers to turn it on. */
   alsoNeeds?: LabId;
+  /** Another lab that does as well as `alsoNeeds`: with either one on, this lab works. */
+  orNeeds?: LabId;
   /** When only part of this lab builds on `alsoNeeds`, that part ("arrows and scribbles"): Labs says only it waits, and the rest works. */
   alsoNeedsFor?: string;
 }
@@ -503,6 +505,8 @@ export const LABS: readonly Lab[] = [
     sentence: "After Edge marks takes you to a teammate, follow them: your view moves with theirs until you move the board.",
     where: "Canvas, the board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsFollow" },
+    alsoNeeds: "edgemarks",
+    orNeeds: "rollcall",
   },
   {
     id: "spotlight",
@@ -2337,7 +2341,7 @@ export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id ===
 /** The lab this one builds on (`alsoNeeds`) when that one is off, so this one does nothing yet; null otherwise or before the switches are read. */
 export function labWaitsOn(lab: Lab, on: Partial<Record<LabId, boolean>> | undefined): Lab | null {
   if (!lab.alsoNeeds || !on) return null;
-  return on[lab.alsoNeeds] === true ? null : labById(lab.alsoNeeds) ?? null;
+  return on[lab.alsoNeeds] === true || (lab.orNeeds && on[lab.orNeeds] === true) ? null : labById(lab.alsoNeeds) ?? null;
 }
 
 /** A switch value as stored: a boolean is what the person chose; anything else reads as the lab's default. */
