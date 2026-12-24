@@ -136,4 +136,20 @@ describe("what it leaves alone", () => {
     act(() => b.click()); await settle();
     expect(at()).toBe("the page");
   });
+
+  it("the pane beside it, such as the home page, which draws no Page: focus lost there is not pulled over here", async () => {
+    await mount(h(Button, { children: "On the page" }));
+    const home = document.createElement("div"); home.className = "pane"; home.tabIndex = -1;
+    home.innerHTML = "<button>Row</button><button>Next row</button>";
+    document.body.appendChild(home);
+    btn("On the page").focus();
+    btn("Row").focus();
+    btn("Row").remove();
+    root.firstElementChild?.append(document.createElement("p")); // the page draws something at that moment
+    await settle();
+    expect(at()).toBe("the page"); // left to the shell's own keeper, which gives it to that pane
+    home.focus();
+    await settle();
+    expect(document.activeElement).toBe(home);
+  });
 });
