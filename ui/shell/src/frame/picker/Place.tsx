@@ -6,7 +6,7 @@
 // app's own manifest again when it is pressed (`launcherActionAllowed`): an app reaches only itself. An action runs through
 // the same path as its own row, as the person, and asks first where that row would (SRC-06).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Icon, IconButton, Kbd, Pill, Tile, formatShortcut } from "@mini/kit";
+import { AppIcon, Button, Icon, IconButton, Kbd, Pill, Tile, formatShortcut, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import {
   launcherActionAllowed, readLauncherScreen,
@@ -323,7 +323,7 @@ function filtered(l: LauncherListScreen, q: string): LauncherListScreen["section
 
 function Mark({ it, size }: { it: LauncherItem; size: number }) {
   if (it.color) return <span class="lp-mark" style={{ width: size, height: size, background: it.color }} aria-hidden="true" />;
-  if (it.mark) return <span class="lp-mark" style={{ width: size, height: size, fontSize: Math.round(size * 0.62) }} aria-hidden="true">{it.mark}</span>;
+  if (it.mark) return <span class="lp-mark" style={{ width: size, height: size, fontSize: textPx(Math.round(size * 0.62)) }} aria-hidden="true">{it.mark}</span>;
   return <Tile icon={it.icon ?? "doc"} size={size} radius={8} />;
 }
 

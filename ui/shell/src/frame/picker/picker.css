@@ -13,7 +13,7 @@
 .lp-crumb > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-arg { display: inline-flex; flex: 1 1 0; min-width: 0; }
 .lp-arg :is(input, select) { width: 100%; min-width: 0; height: 30px; padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--field, transparent); color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-body)); }
-.lp-arg :is(input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.lp-arg :is(input, select):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .lp-arg[data-bad] :is(input, select) { border-color: var(--danger-ink); }
 .lp-error { color: var(--danger-ink); font-size: var(--fs-sm); }
 .lp-error:empty { display: none; }
