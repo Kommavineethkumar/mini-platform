@@ -28,8 +28,8 @@ import { printBootSource } from "./print";
 import { jobBootSource } from "./jobs";
 import { toolBootSource } from "./tools";
 import { linkBootSource, type OpenAnswer } from "./links";
-import { type AppSurfaces, surfaceBootSource } from "./surfaces";
-import { RECORD_PREFIX, type RecordStore } from "./records";
+import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
+import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
 import { PREVIEW_NOTES } from "./uses";
 
 /** The kv key prefix the shim keeps localStorage under, so it never collides with other keys. */
@@ -86,13 +86,15 @@ interface BootConfig {
   batch: number;
   valueMax: number;
   retryMax: number;
+  /** localStorage keys an app writes for Mini as it draws: read again when they change elsewhere, but no reason to draw again. */
+  quiet: string[];
   /** Capability id → what the in-frame host answers instead of reaching outside the preview. */
   notes: Record<string, string>;
 }
 
 /** The source the generated page runs before the model's script. */
 export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links">, html = ""): string {
-  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, valueMax: VALUE_MAX, retryMax: RETRY_MAX_MS, notes: PREVIEW_NOTES };
+  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, valueMax: VALUE_MAX, retryMax: RETRY_MAX_MS, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts).
   return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}`;
@@ -149,7 +151,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
       },
     });
 
-  let host: { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown> } | null = null;
+  let host: { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>; watch?(fn: (keys: string[] | null) => void): void } | null = null;
   let notify = false;
   // What reach.ts needs to know about this app (`mini.fetch`, `mini.ask`); passed through to `__mbReach` untouched.
   let reach: unknown;
@@ -249,6 +251,23 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     const schedule = () => {
       if (persist && !timer) timer = setTimeout(() => void flush(), config.flushMs);
     };
+    // Keys whose write has gone out and not come back, how often, and when each was last written here.
+    const sending = new Map<string, number>();
+    const wrote = new Map<string, number>();
+    let writes = 0;
+    // Keys that changed elsewhere and are still to be read.
+    const elsewhere = new Set<string>();
+    let looking: ReturnType<typeof setTimeout> | null = null;
+    const look = () => {
+      if (looking || elsewhere.size === 0) return;
+      looking = setTimeout(() => {
+        looking = null;
+        const keys = Array.from(elsewhere);
+        elsewhere.clear();
+        // What could not be read comes with the next change.
+        void refresh(keys).catch(() => undefined);
+      }, 30);
+    };
     let failed = 0;
     flush = async () => {
       if (timer) clearTimeout(timer);
@@ -258,6 +277,8 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
       const keys = Array.from(dels);
       sets.clear();
       dels.clear();
+      const sent = [...entries.map(([k]) => k), ...keys];
+      for (const k of sent) sending.set(k, (sending.get(k) ?? 0) + 1);
       try {
         while (entries.length > 0) {
           const part = entries.slice(0, config.batch);
@@ -284,28 +305,67 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
         failed += 1;
         trouble("values", "save", e);
         if (!timer) timer = setTimeout(() => void flush(), Math.min(config.retryMax, 1000 * 2 ** failed));
+      } finally {
+        for (const k of sent) {
+          const n = (sending.get(k) ?? 1) - 1;
+          if (n > 0) sending.set(k, n);
+          else sending.delete(k);
+        }
+        look();
       }
     };
-    // What a job saved behind this page (jobs.ts): read again, unless the page has a newer write of its own on the way.
+    // What a job saved behind this page (jobs.ts), or another open copy of the app: read again and told as a browser tells it, with
+    // a "storage" event. Not over a write of this page's own that is still on its way: that key is read once the write is there.
     refresh = async (keys) => {
-      for (const key of keys) {
-        const res = (await host?.cap("storage.kv", "getPrefix", { prefix: config.prefix + key, limit: 100 })) as { entries?: Array<{ key?: unknown; value?: unknown }> } | null;
-        const row = (res?.entries ?? []).find((r) => r?.key === config.prefix + key);
-        if (sets.has(key) || dels.has(key)) continue;
-        if (row) values.set(key, typeof row.value === "string" ? row.value : JSON.stringify(row.value));
-        else values.delete(key);
+      for (let i = 0; i < keys.length; i += config.batch) {
+        const part = keys.slice(i, i + config.batch);
+        const asked = writes;
+        const res = (await host?.cap("storage.kv", "getMany", { keys: part.map((k) => config.prefix + k) })) as { values?: Record<string, unknown> } | null;
+        if (!res?.values) return;
+        for (const key of part) {
+          if (sets.has(key) || dels.has(key) || sending.has(key) || (wrote.get(key) ?? 0) > asked) {
+            elsewhere.add(key);
+            continue;
+          }
+          const saved = res.values[config.prefix + key] ?? null;
+          const newValue = saved === null || typeof saved === "string" ? saved : JSON.stringify(saved);
+          const oldValue = values.get(key) ?? null;
+          if (newValue === oldValue) continue;
+          if (newValue === null) values.delete(key);
+          else values.set(key, newValue);
+          if (config.quiet.includes(key)) continue;
+          const Told = (win as unknown as { StorageEvent: typeof StorageEvent }).StorageEvent;
+          win.dispatchEvent(new Told("storage", { key, oldValue, newValue }));
+        }
       }
+      if (sets.size === 0 && dels.size === 0 && sending.size === 0) look();
     };
+    // Mini tells which keys change only to an app that keeps records or has jobs (installedRuntime.ts `caps.watch`).
+    const listen = () =>
+      host?.watch?.((keys) => {
+        if (keys) {
+          for (const k of keys) if (k.startsWith(config.prefix)) elsewhere.add(k.slice(config.prefix.length));
+          return look();
+        }
+        // Some changes were missed: every key there was or is now.
+        void host?.cap("storage.kv", "list", { prefix: config.prefix }).then((res) => {
+          for (const k of (res as { keys?: string[] } | null)?.keys ?? []) elsewhere.add(k.slice(config.prefix.length));
+          for (const k of values.keys()) elsewhere.add(k);
+          look();
+        }, () => undefined);
+      });
     local = storage(
       values,
       (k, v) => {
         dels.delete(k);
         sets.set(k, v);
+        wrote.set(k, ++writes);
         schedule();
       },
       (k) => {
         sets.delete(k);
         dels.add(k);
+        wrote.set(k, ++writes);
         trouble(`full:${k}`, null);
         schedule();
       },
@@ -331,6 +391,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
         }
         persist = true;
         schedule();
+        listen();
       } catch (e) {
         trouble("values", "load", e);
       }
