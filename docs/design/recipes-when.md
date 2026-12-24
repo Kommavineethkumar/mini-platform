@@ -74,6 +74,28 @@ and doing it again changes nothing. If that fails, the view puts back what was t
 * `recipes.events.wanted.v1` answers which event names some routine that is on waits for. The Browser asks it first, so nothing
   about a download leaves the Browser unless the person made something that waits for one.
 
+## Ready-made ones
+
+`apps/recipes/src/ready/starts.ts` holds eight to begin from: what starts it, its recipe, and how the recipe's inputs are filled.
+With no routines yet they are the Routines tab, six in sight; with routines they are one closed row, "Start from a ready-made
+one". A press opens the routine's sheet filled in, with the cursor on the folder where one has to be chosen. Save keeps the
+recipe as the person's own, unless it is there already, and then the routine; if the routine can't be kept, the recipe goes too.
+Closing keeps nothing.
+
+* One is offered only where all its apps are installed and list its actions. One for every meeting or download goes from the
+  list once there is a routine of it; one for a folder stays, for another folder.
+* All run in Ask mode with actions that stay inside Mini and need no view open. That rules some out: a task on the Board is
+  shared, so a run nobody watches would skip it (the to-do goes into a note), and a PDF is read by the Reader's view, so the
+  agent is only given text files.
+* Nothing starts itself: "Keep a folder sorted" moves files one folder down, which is not watched. Taking a sort back puts the
+  files where they arrive, so its sheet says to pause the routine first.
+* For them an event also gives `{{event.folder}}` (`.` for the workspace folder) and `{{event.time}}` (a meeting's day and times in
+  words), and the text of a file a step read (`{{steps.0.output.content}}`, standing alone) is no longer cut at 20,000 characters:
+  a bank file cut in the middle would add wrong entries without saying so.
+* The folder chooser can make a folder ("New folder…", `files.folder.create.v1`).
+* `test/starts.test.ts` checks each against the apps' manifests, and what it asks each action against that action's schema.
+
 ## Later
 
-Page changes, a look back at what it would have done before it is turned on, and ready-made ones.
+Page changes, a look back at what it would have done before it is turned on, and one note per meeting shared with "Take notes" in
+Schedule (`notes.meeting.start.v1` needs the event's id and exact times, and a list of people, which a step can't pass on yet).
