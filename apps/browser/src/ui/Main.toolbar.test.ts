@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { menuGroupNames, openMenuGroup } from "../test-support/moreMenu";
 
 const posted: Record<string, unknown>[] = [];
 const findIn = vi.hoisted(() => vi.fn(async () => ({ count: 2, index: 1 })));
@@ -125,10 +126,11 @@ it("reaches the compact Zoom controls with menu arrows without changing the curr
 
 const openSystemItem = () => must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
   .find(action => action.textContent?.trim() === "Open in system browser"));
-// Opens More and its "More…" fold, so every row is in reach.
-const openInPaneMore = async () => {
+// Opens More and its "More…" fold, and one of the groups in it, so every row that is wanted is in reach.
+const openInPaneMore = async (group?: string) => {
   await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
   await act(() => must([...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((row) => row.textContent?.includes("More…"))).click());
+  if (group) await openMenuGroup(group);
 };
 
 it.each([
@@ -241,16 +243,16 @@ it("offers an exit for an unreadable preview only with the lab on, without decla
   }
 });
 
-it("disables Open in system browser on the internal New Tab page", async () => {
+it("leaves Open in system browser out on the internal New Tab page, where no other browser could open anything", async () => {
   await call("toolbar.hosted", { on: false, tabs: false });
   const { newTab } = await import("../tabActions");
   await act(async () => { await newTab(); });
   const outside = vi.spyOn(window, "open").mockReturnValue(null);
   try {
     await openInPaneMore();
-    const command = openSystemItem();
-    expect(command.disabled).toBe(true);
-    act(() => { command.click(); });
+    expect(menuGroupNames()).not.toContain("More for this page");
+    expect([...document.querySelectorAll('[role="menuitem"]')].some((row) => row.textContent?.includes("Open in system browser"))).toBe(false);
+    await call("toolbar.item", { id: "menu:openSystem" });
     expect(outside).not.toHaveBeenCalled();
   } finally { outside.mockRestore(); }
 });
@@ -285,7 +287,7 @@ it.each(["same tab navigated", "selected another tab"] as const)("does not open 
   });
   const outside = vi.spyOn(window, "open").mockReturnValue(null);
   try {
-    await openInPaneMore();
+    await openInPaneMore("More for this page");
     const previous = openSystemItem();
     await act(() => {
       const before = tabs.peek();
@@ -295,7 +297,7 @@ it.each(["same tab navigated", "selected another tab"] as const)("does not open 
       previous.click();
     });
     expect(outside).not.toHaveBeenCalled();
-    await openInPaneMore();
+    await openInPaneMore("More for this page");
     act(() => { openSystemItem().click(); });
     expect(outside).toHaveBeenCalledExactlyOnceWith(next, "_blank", "noopener");
   } finally { outside.mockRestore(); }
