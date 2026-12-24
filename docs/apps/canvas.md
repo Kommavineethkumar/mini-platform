@@ -642,7 +642,7 @@ With **Boards for outside agents** on in Settings › Labs, an agent you connect
 
 ### Limits
 
-A drawing holds at most 14 parts, 24 cables, 5 checks, 8 steps and 6 thoughts. A chat and its board both stay on the device they were made on; neither is carried to your other devices. Deleting a chat or a bot deletes its board, what Canvas kept about it included. If Canvas has that board open at that moment, the pane goes on showing it until you leave it, and a change you make there is kept again.
+A drawing holds at most 14 parts, 24 cables, 5 checks, 8 steps and 6 thoughts. A chat and its board both stay on the device they were made on; neither is carried to your other devices. Deleting a chat or a bot deletes its board, what Canvas kept about it included. If Canvas has that board open at that moment, the pane goes on showing it until you leave it. A change you make there is deleted too, when Canvas next shows another board.
 
 ## Mind maps
 

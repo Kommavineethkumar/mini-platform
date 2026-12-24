@@ -276,6 +276,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   lookcloser: "Opens a widget large, with every row and its numbers.",
   calmboard: "Softens the widgets that say the same as when you last looked.",
   // Terminal
+  localsite: "A button opens the local address a running command printed.",
+  outputfilter: "Filter a long output without running the command again.",
+  coversecrets: "Covers what looks like keys and passwords while you share your screen.",
   cmdlist: "A list of the commands you ran, how each ended, and a way back to it.",
   openerrors: "When a command fails, lists the errors it named and opens each at its line.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
@@ -284,6 +287,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   keyfacts: "Lists the dates, amounts, duties and contacts in a PDF.",
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",
   // Recipes
+  recipefile: "Save a recipe as a file, or check and add one you were sent.",
+  stepfails: "Choose if a recipe stops, tries again or carries on when a step fails.",
   practicerun: "See what each step of a recipe would do before it changes anything.",
   routineweek: "See when your routines run over the next seven days.",
   rundetail: "See what each step of a run returned and what is new since last time.",
