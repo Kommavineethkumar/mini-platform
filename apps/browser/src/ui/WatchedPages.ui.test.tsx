@@ -108,7 +108,7 @@ describe("the list", () => {
     expect(opened.mock.calls[0]?.[0]).toMatchObject({ url: "https://hall.example/page", lastMatch: { quote: "Book now for Friday" } });
     await press("Watch again: Hall");
     expect(watched.value).toMatchObject([{ status: "on" }]);
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("See changes: Hall");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Changes over time: Hall");
   });
   it("goes on with the keyboard from where all of the finished ones begin", async () => {
     await show();

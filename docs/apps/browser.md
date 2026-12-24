@@ -30,7 +30,7 @@ Those need no AI service. Other sentences, such as `tickets go on sale`, need yo
 
 ## Watched pages
 
-`Watched pages` is in the menu once you watch a page. It lists them all, how the last check went and what needs you. A page's own menu there has `Edit…`, `Changes over time`, `Keep a log…`, `Tell me right away`, `Check now`, `Pause` and `Remove`. Once a page has changed, `See changes` stands on its row. `Keep a log…` writes each change into a table or a note.
+`Watched pages` is in the menu once you watch a page. It lists them all, how the last check went and what needs you. A page's own menu there has `Edit…`, `Changes over time`, `Keep a log…`, `Tell me right away`, `Check now`, `Pause` and `Remove`. Once a page has changed, `Changes over time` stands on its row. `Keep a log…` writes each change into a table or a note.
 
 When Mini can't read a page, its row says why and what to do. That is never told as a change.
 

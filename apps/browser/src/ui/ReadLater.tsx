@@ -228,7 +228,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
           {menu.has && <><MenuItem icon="check" onClick={() => { const { has } = menu; closeMenu(); has?.read(); }}>Mark as read</MenuItem>
-            <MenuItem icon="clock" sub="It stays on Read later" onClick={() => { const { has } = menu; closeMenu(); has?.notToday(); }}>Not today</MenuItem><MenuSep /></>}
+            <MenuItem icon="clock" onClick={() => { const { has } = menu; closeMenu(); has?.notToday(); }}>Not today</MenuItem><MenuSep /></>}
           {menuRow.copyAt && reader && <MenuItem icon="globe" onClick={() => { closeMenu(); onOpen(menuRow); }}>Open the page</MenuItem>}
           {onOpenBackground && <MenuItem icon="plus" onClick={() => { closeMenu(); onOpenBackground(menuRow); }}>Open in new tab</MenuItem>}
           {onOpenBeside && <MenuItem icon="beside" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}

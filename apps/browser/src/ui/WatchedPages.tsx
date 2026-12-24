@@ -54,7 +54,7 @@ function actOf(w: ShownWatch, now: number, open: (w: ShownWatch) => void): Act |
   if (group === "trouble") return fixOf(w, open) ?? { label: "Check now", icon: "refresh", run: () => checkNow(w) };
   if (w.file?.held && !w.file.held.wait) return { label: "See why", icon: "info", run: () => askWatch({ url: w.url, watch: w }) };
   if (endsSoon(w, now)) return { label: "Keep watching", icon: "clock", run: () => keepWatch(w) };
-  return w.lastChangeAt ? { label: "See changes", icon: "history", run: () => { historyShown.value = w.id; } } : null;
+  return w.lastChangeAt ? { label: HISTORY_LABEL, icon: "history", run: () => { historyShown.value = w.id; } } : null;
 }
 
 export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatch): void; onOpenBackground?(w: ShownWatch): void }) {
@@ -139,7 +139,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
           {menuRow.rule.kind !== "answer" && <MenuItem icon="edit" shortcut="E" onClick={() => { const w = menuRow; closeMenu(); askWatch({ url: w.url, title: w.title, watch: w }); }}>{menuRow.table ? "Table in Tables…" : "Edit…"}</MenuItem>}
-          <MenuItem icon="history" onClick={() => { const { id } = menuRow; setMenu(null); historyShown.value = id; }}>{HISTORY_LABEL}</MenuItem>
+          {actOf(menuRow, now, onOpen)?.label !== HISTORY_LABEL && <MenuItem icon="history" onClick={() => { const { id } = menuRow; setMenu(null); historyShown.value = id; }}>{HISTORY_LABEL}</MenuItem>}
           {!menuRow.table && <MenuItem icon="list" onClick={pick(() => setLog(menuRow.id))}>{kept ? "Log…" : "Keep a log…"}</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="bell" check={menuRow.tell === "notice"} onClick={pick(() => void setRightAway(menuRow, menuRow.tell !== "notice"))}>Tell me right away</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="refresh" onClick={pick(() => void act(menuRow, () => checkNow(menuRow)))}>Check now</MenuItem>}

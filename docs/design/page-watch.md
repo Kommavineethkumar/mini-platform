@@ -322,10 +322,10 @@ months.
 
 **The list** has four groups, and a heading only when there is more than one: Can't be checked, Watching, Paused, Finished. A row says what
 is waited for and how often, and how it goes; the page's own words stand in quotes. Each row has one button, for the one thing to do
-about it: See changes once something changed, Resume, Keep watching (in its last week), Watch again, or the way out of a trouble (Open page, Change address, Watch the new page). The rest is in the row's menu. Removing can be undone.
+about it: Changes over time once something changed, Resume, Keep watching (in its last week), Watch again, or the way out of a trouble (Open page, Change address, Watch the new page). The rest is in the row's menu. Removing can be undone.
 A check never moves a row. A search comes with more than eight.
 
-**Changes over time**, in each row's menu, is how that page has changed: a timeline in words, any two versions compared, and what is kept
+**Changes over time**, on the row once something changed and in its menu before that, is how that page has changed: a timeline in words, any two versions compared, and what is kept
 of it ([watch-history.md](watch-history.md), `ui/WatchHistory.tsx`).
 
 **Pages you visit.** The last part of the page is one switch, **Show what changed since your last visit** (`ui/VisitedChanges.tsx`, the

@@ -163,7 +163,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
         if (!e.repeat) void save();
       }}>
         {given
-          ? <PageRow url={given} title={name} part={watch?.part && partName(watch)} />
+          ? <PageRow url={given} title={follows ? "" : name} part={watch?.part && partName(watch)} />
           : <Field label="Address of the page" value={address} onInput={setAddress} placeholder="example.com/tickets" error={typedUrl.trim() && !url ? "That isn’t the address of a web page." : undefined} />}
 
         {!follows && <div>
