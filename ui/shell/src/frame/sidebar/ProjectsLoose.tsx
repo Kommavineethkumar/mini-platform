@@ -34,13 +34,13 @@ export function LooseHead() {
   const back = () => { leaveProject(); requestAnimationFrame(() => document.querySelector<HTMLElement>(".pj-loose .sb-r")?.focus({ preventScroll: true })); };
   return (
     <div class="pj-head pj-head-loose" data-mini-region="shell.sidebar.project" data-mini-region-label="Not in a project">
-      <button type="button" class="pj-back" onClick={back}><Icon name="left" size={11} stroke={1.8} /><span class="t">Everything</span></button>
+      <button type="button" class="pj-back" onClick={back}><Icon name="left" size={12} /><span class="t">Everything</span></button>
       <div class="pj-title"><LooseTile size={28} /><span class="pj-name pj-name-fixed">Not in a project</span></div>
       <section class="pj-sort" aria-label="Your projects" data-dragging={dragging ? "" : undefined}>
         {list.map((p) => (
           <button key={p.id} type="button" class="pj-chip" title={`Open ${p.name}`} {...dropProps(`project:${p.id}:sort`, p, (rows) => { addToProject(p.id, rows); })} onClick={() => enterProject(p.id)}><ProjectTile p={p} size={16} /><span class="t">{p.name}</span></button>
         ))}
-        <button type="button" class="pj-chip" {...dropProps("project:new:sort", null, (rows) => { newProject(rows, { enter: true, rename: true }); })} onClick={() => { newProject([], { enter: true, rename: true }); }}><Icon name="plus" size={12} stroke={1.8} /><span class="t">New project</span></button>
+        <button type="button" class="pj-chip" {...dropProps("project:new:sort", null, (rows) => { newProject(rows, { enter: true, rename: true }); })} onClick={() => { newProject([], { enter: true, rename: true }); }}><Icon name="plus" size={12} /><span class="t">New project</span></button>
       </section>
     </div>
   );

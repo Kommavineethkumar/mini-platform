@@ -19,6 +19,7 @@ export type { Kv, Fs, FsChange, FsEntry, FsStat, NetAttach, NetInit, NetRedirect
 export type { PtyAgent, PtyAgentPattern, PtyApi, PtyConnection, PtyKeep, PtyKeepMode, PtySession, PtySnapshot, PtySpawnOptions, PtyTranscript } from "./pty";
 export type { Git } from "./git";
 export { makeGit } from "./git";
+export type { Db } from "./db";
 export { makeCondense, CONDENSE_CACHE, type MiniCondense } from "./condense";
 export { connectPty } from "./pty";
 export type { Webview, WebviewCreateOptions, WebviewCreated, WebviewEvent, WebviewInfo, FindResult, Bounds, FrameRect } from "./webview";
@@ -36,7 +37,7 @@ export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type MiniShared, type S
 export { PAD_BUTTONS_MAX, PAD_NOTES_MAX, type MiniPhone, type PhonePad, type PhonePadButton } from "./phone";
 export type { KnownWord, MiniWords } from "./words";
 export { PLACES_HIDE } from "./places";
-export type { MiniPlaces, OtherPlace, PlacesAnswer, TakeAnswer, TakeAsk, TakeWhat } from "./places";
+export type { LookAnswer, MiniPlaces, OtherPlace, PlacesAnswer, TakeAnswer, TakeAsk, TakeWhat } from "./places";
 export { guardDuplicate, makeDuplicate, VIEW_DUPLICATE, VIEW_DUPLICATE_DISCARD, type MiniDuplicate, type DuplicateAnswer, type DuplicateRequest, type DiscardAnswer } from "./viewDuplicate";
 export { scrollView, VIEW_SCROLL, type ScrollAnswer, type ScrollRequest } from "./viewScroll";
 export { ACCESS_CHANGED, hearAccess, type AccessAnswer, type AccessChange } from "./accessChange";

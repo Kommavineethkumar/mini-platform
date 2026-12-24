@@ -22,7 +22,7 @@ import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/b
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
-import { PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
+import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
@@ -77,7 +77,7 @@ export type AppMessage =
   | { type: "words.want" }
   | { type: "words.open"; word: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
-  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow" }
+  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow"; beside?: true }
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
   | { type: "closeView" }
   /** `secondAction` (added 2026-12-16): a second button beside `action`, only with one and never the same label; a press is
@@ -214,6 +214,8 @@ export type AppMessage =
   // looking). Answered with `places.count.result {re, count}` and `places.read.result {re, answer}`.
   | { type: "places.count"; id: string }
   | { type: "places.read"; id: string; room: string }
+  // One of the app's rooms in one of those places. Answered with `places.look.result {re, answer}`.
+  | { type: "places.look"; id: string; context: Context; room: string }
   // One thing of the app's own taken to a place the person chooses in the shell's dialog (state/takeStore.ts). Answered with
   // `places.take.result {re, answer}`.
   | ({ type: "places.take"; id: string } & TakeAsk)
@@ -661,6 +663,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (d.popout !== undefined && typeof d.popout !== "boolean") return null;
       // "Only if open": hand the params to the view where it is open, never open it or move the focus (store.ts `retargetOpenView`).
       if (d.ifOpen !== undefined && typeof d.ifOpen !== "boolean") return null;
+      // "Beside this": another workspace's or project's view in a pane beside, the window stays (state/otherWorkspace.ts `openAppBeside`).
+      if (d.beside !== undefined && typeof d.beside !== "boolean") return null;
       // AGT-11: the name the shell's "Opened … in a pane · Undo" toast gives what opened: trimmed, 1..200 characters, no
       // control characters. One that is not is left out and the view still opens (it only words a toast).
       const named = typeof d.undoName === "string" ? d.undoName.trim() : "";
@@ -669,7 +673,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (context === null) return null;
       return { type: "openView", app, view, slot: d.popout === true ? "window" : d.slot as Slot | undefined, ...(d.instance !== undefined ? { instance: d.instance as string } : {}), ...(d.newInstance !== undefined ? { newInstance: d.newInstance as boolean } : {}), params: d.params, ...(context ? { context } : {}), ...(undoName ? { undoName } : {}), ...(d.ifOpen === true ? { ifOpen: true as const } : {}),
         // How the new pane arrives: with the light (state/glowOpen.ts). Any other word is left out and the view still opens.
-        ...(d.arrive === "glow" ? { arrive: "glow" as const } : {}) };
+        ...(d.arrive === "glow" ? { arrive: "glow" as const } : {}),
+        // It says nothing without a place to open in.
+        ...(d.beside === true && context ? { beside: true as const } : {}) };
     }
     case "closeView":
       return { type: "closeView" };
@@ -744,6 +750,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "places.count": return id ? { type: "places.count", id } : null; // the answer is `places.count.result {re}`
     case "places.read": // a room name goes into an address and a storage key, so nothing but a plain one passes
       return id && typeof d.room === "string" && PLACE_ROOM.test(d.room) ? { type: "places.read", id, room: d.room } : null;
+    case "places.look": {
+      const context = parseOpenContext(d.context);
+      return id && context && typeof d.room === "string" && LOOK_ROOM.test(d.room) ? { type: "places.look", id, context, room: d.room } : null;
+    }
     case "places.take": {
       const view = typeof d.view === "string" && TAKE_VIEW.test(d.view) ? d.view : undefined, what = takeWhat(d.what);
       if (!id || !view || !what || (d.carries !== "words" && d.carries !== "shape")) return null;

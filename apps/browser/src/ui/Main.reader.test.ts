@@ -462,7 +462,7 @@ it("keeps Tab in Reader appearance controls before returning to its original ope
   await click("Reader appearance");
   const popup = () => document.querySelector<HTMLElement>('.mini-menu[aria-label="Reader appearance"]');
   await vi.waitFor(() => expect(popup()?.querySelector('[aria-label="Text size"]')).toBeTruthy());
-  const font = [...(popup()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find((b) => b.textContent === "Serif");
+  const font = [...(popup()?.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="Font"] [role="radio"]') ?? [])].find((b) => b.textContent === "Serif");
   expect(font).toBeTruthy();
   font?.focus();
   await act(async () => { font?.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });

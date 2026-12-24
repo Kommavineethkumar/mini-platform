@@ -108,7 +108,13 @@ export interface GlanceAction { appId: string; id: string; label: string; icon?:
 /** A run at work (an Agent run, from the row its app publishes to the sidebar). `line` is the step it is on. */
 export interface GlanceWork { key: string; appId: string; appName: string; title: string; line: string; waiting?: true; canStop?: true }
 /** A chat or session to go back to. */
-export interface GlanceRecent { key: string; appId: string; appName: string; title: string; at?: number; /** One of the Agent's chats: it can go on in the menu bar window. */ here?: true }
+export interface GlanceRecent {
+  key: string; appId: string; appName: string; title: string; at?: number;
+  /** A session that is on, or was when this was sent: the window says it in words from its own clock (rowTime.ts). In place of `at`. */
+  time?: { start: number; end: number };
+  /** One of the Agent's chats: it can go on in the menu bar window. */
+  here?: true;
+}
 /** The switches of the control panel: what they say now. `dndEnds` is when Do Not Disturb goes off by itself, in words. */
 export type GlanceSwitch = "dnd" | "presenting";
 export interface GlanceSwitches { dnd: boolean; presenting: boolean; dndEnds?: string }
