@@ -367,7 +367,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .card-text-toggle { transition: none; animation: none; }
 /* Editing a card: the card keeps its reading height (set while editing), and the field fades in over it rather than the
    card jumping; any growth past that height is instant, so nothing animates height. */
-.creative-app .card { box-sizing: border-box; }
+.creative-app .card { box-sizing: border-box; flex: none; } /* a full lane scrolls: a card being edited keeps its whole height */
 .creative-app .card-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 /* After a save: a check and the word Saved, then it fades away on its own. */
 @keyframes creative-saved { 0% { opacity: 0; } 15%, 70% { opacity: 1; } 100% { opacity: 0; } }
