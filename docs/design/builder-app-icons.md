@@ -26,7 +26,7 @@ About this app and in Mini's sidebar.
 What it is made of, first match wins:
 
 1. What the person chose (`Draft.icon`): a symbol or initials, and a colour. Either can be left to the app.
-2. An icon that was asked for and drawn for the app (`builder-drawing.md`), which has no tile.
+2. The icon Mini drew for the app (`builder-drawing.md`), which has no tile. Every new app gets one, unless no drawing came out well.
 3. The symbol the model named for the app, in the app's own accent colour.
 4. The app's initials, on a colour that stays the same for that app.
 
@@ -74,8 +74,9 @@ can't check who made this file" warning still shows the first time an app is add
 
 ## What was considered
 
-- **Drawing each icon with the model.** Pictures from a language model are uneven, and a bad icon is worse than a plain one. A
-  symbol from a set that already looks right was chosen.
+- **A symbol for every app, never a drawing.** This was the first choice, because pictures from a language model are uneven and a bad
+  icon is worse than a plain one. Since then a drawing is measured, looked at as a picture and corrected, and one that does not come
+  out leaves the symbol on its tile. The cost is two to four more questions to the person's model for each new app.
 - **Tiles in the shell only.** The Agent, Notes, the Dashboard and a phone read the same address and would still show the outline.
 - **An id that follows the name.** It would look tidier and lose the app's data and every link to it.
 - **Uploading a picture.** Useful for a company's mark; left for later, since a picture needs its own size and content checks.
