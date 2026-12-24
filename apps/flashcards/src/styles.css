@@ -116,7 +116,10 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .answer-word { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .answers .muted { font-size: var(--fs-sm); }
 /* A live round: the choices are the page's own, the line under them says how it stands. */
-.live-rounds { display: contents; }
+:is(.live-rounds, .own-rounds) { display: contents; }
+/* In the list of decks two at most: the next one shows when one of them is answered. */
+.own-rounds[data-list] > :nth-child(n + 3) { display: none; }
+.finish .pairs .had { grid-column: 1 / -1; font-size: var(--fs-sm); }
 .when { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .when > * { flex: 1 1 140px; }
 .review-top .presence-stack { flex: none; margin-inline-start: var(--sp-2); }

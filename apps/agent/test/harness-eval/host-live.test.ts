@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { renderHostSection, type HostTargetReport } from "./gate-report";
 import { hostBackend, hostEvalConfig, hostSource, selectTargets, type HarnessTarget } from "./host-backend";
 import { appendLiveReport } from "./report";
-import { NOT_REPLAYABLE, controls, gateScenarios, hostReplayFixture, replayable, runGate, scenarioById, type Limits } from "./shared-gate";
+import { NOT_REPLAYABLE, replayedControls as controls, gateScenarios, hostReplayFixture, replayable, runGate, scenarioById, type Limits } from "./shared-gate";
 
 const gate = hostEvalConfig();
 if (process.env.HARNESS_EVAL_LIVE === "1" && process.env.HARNESS_EVAL_BACKEND === "host" && "skip" in gate) console.warn(`Host harness eval skipped: ${gate.skip}`);

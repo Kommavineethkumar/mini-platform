@@ -408,8 +408,7 @@ it("asks for one Send to… handoff while the same page request is unresolved", 
   const opened = { ok: true, status: "opened", handler: "fixture.handler" } as const;
   const send = vi.spyOn(mini.intents, "send").mockReturnValueOnce(pending).mockResolvedValue(opened);
   await click("More");
-  await act(async () => { moreRow("More…")?.click(); });
-  const share = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(b => b.textContent?.trim() === "Send to…");
+  const share = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(b => b.textContent?.startsWith("Send to…"));
   expect(share?.disabled).toBe(false);
   expect(toolbarItem).toBeTypeOf("function");
   try {
@@ -426,12 +425,11 @@ it("asks for one Send to… handoff while the same page request is unresolved", 
 it.each(["different active tab", "same tab navigation"] as const)("never shares a replacement page from the open More menu (%s)", async (change) => {
   const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, status: "opened", handler: "fixture.handler" });
   const share = () => {
-    const item = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(b => b.textContent?.trim() === "Send to…");
+    const item = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(b => b.textContent?.startsWith("Send to…"));
     if (!item) throw new Error("Missing Send to… item");
     return item;
   };
   await click("More");
-  await act(async () => { moreRow("More…")?.click(); });
   expect(share().disabled).toBe(false);
   if (change === "same tab navigation") await go(B);
   else await act(async () => { await dispatch({ type: "open", id: `${tabId}-new`, url: B, private: false, activate: true, now: Date.now() }); });

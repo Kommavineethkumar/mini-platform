@@ -49,6 +49,14 @@ Add scenarios to the topic files and register new topic files in `harness-eval.t
 
 `long-work.ts` holds jobs that go wrong halfway: the connection is gone for a minute, one job fills the model's window, Mini closes while the model answers, an answer is cut at its length limit, and so on. Storage has the host's own 1 MiB limit on one value and time is simulated (`inTime`), so a ten-minute outage runs in moments. A job passes only when the run ends with the whole answer. `open` in that file lists the ones Mini does not manage yet; they run as `it.fails`, so the change that mends one has to take it off the list.
 
+## Cost
+
+`cost-eval.ts` plays six jobs through the real loop and `cost-model.ts` prices the requests they made, laid out as the host sends them to Anthropic and by its published cache rules (an entry is written at each mark; a read looks back 20 positions). Tokens are the loop's own estimate of 3.5 characters each, a write counts 1.25 and a read 0.1 of a fresh token. Use it to compare two versions of the agent, never as a bill: no provider is called. To compare with `main`, copy the three `cost-*` files into a worktree of it and run the same command there.
+
+```sh
+EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts
+```
+
 ## Provider-neutral gate
 
 `shared-gate.ts` holds one set of scenarios and assertions that run unchanged against both supported backends, Anthropic and Codex: goal completion, denied write, approved write, person-denied write, stall recovery and plan approval. Each assertion reads persisted state (goal status and criteria evidence, run steps, plan step statuses), host invocations and tool results. The model's final text is never evidence: a scripted "done" cannot pass a scenario whose write was denied, whose goal is unresolved or whose plan was not approved.
