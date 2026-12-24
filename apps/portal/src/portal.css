@@ -188,6 +188,8 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
   flex-direction: column;
 }
 
+/* A quiet button that starts a line: its words, not its unseen edge, stand on the page's edge. */
+.btn.ghost.sm.pt-flush { margin-inline-start: calc(-1 * var(--sp-2) - 1px); }
 .portal-list.gap { gap: var(--sp-15); }
 /* Short facts on one muted line ("Engineering · Target Dec 19 · Lead Tomas Lind") that breaks between facts, never inside one. */
 .portal-parts { font-size: var(--fs-meta); max-width: 100%; overflow-wrap: anywhere; }
@@ -247,6 +249,14 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
   text-align: left;
   min-height: 32px;
   transition: background-color var(--dur-fast) var(--ease);
+}
+/* What a row is tagged with, at its end; in a narrow pane under its name, on the name's own edge, so the tags never squeeze the name out. */
+.pt-row-tags { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-15); }
+.pt-row-tags:empty { display: none; }
+@container (max-width: 520px) {
+  .portal-rowbtn:has(> .pt-row-tags:not(:empty)) { flex-wrap: wrap; row-gap: var(--sp-1); }
+  .portal-rowbtn > .pt-row-tags { flex-basis: 100%; }
+  .portal-rowbtn > svg:first-child ~ .pt-row-tags { box-sizing: border-box; padding-left: calc(16px + var(--sp-25)); } /* the row's icon and its gap */
 }
 .portal-rowbtn:hover { background: var(--c-row-hov-c, var(--hover)); }
 

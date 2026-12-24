@@ -133,7 +133,7 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
         </span>}
         <Pill icon={bot.workspaceId ? "layers" : "org"}>{scope}</Pill>
       </div>
-      <Button size="sm" kind="ghost" style={{ alignSelf: "flex-start" }} expanded={open}
+      <Button class="pt-flush" size="sm" kind="ghost" style={{ alignSelf: "flex-start" }} expanded={open}
         label={`${open ? "Hide details for" : "Show details for"} ${bot.name}`} onClick={() => setOpen(!open)}>
         {open ? "Hide details" : "Show details"}
       </Button>

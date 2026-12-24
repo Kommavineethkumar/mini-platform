@@ -150,7 +150,7 @@ function AcrossProjects({ account, org, project, projectName }: { account: strin
     {rows.length > 0 && <List class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>
       {rows.slice(0, shown).map(r => <LinkItemRow key={r.key} r={r} />)}
     </List>}
-    {rows.length > LINK_LIMIT && <div><Button size="sm" kind="ghost"
+    {rows.length > LINK_LIMIT && <div><Button class="pt-flush" size="sm" kind="ghost"
       onClick={() => setLimit(next ? shown + next : LINK_LIMIT)}>
       {next ? `Show ${next} more linked ${next === 1 ? "item" : "items"}` : `Show first ${LINK_LIMIT} linked items`}
     </Button></div>}
