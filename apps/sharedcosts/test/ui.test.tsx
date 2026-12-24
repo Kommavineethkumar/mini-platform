@@ -9,6 +9,7 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 const shell = vi.hoisted(() => ({
+  handled: {} as Record<string, (input: unknown) => unknown>,
   call: null as null | ((action: string, input: unknown) => Promise<unknown>),
   heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[], opened: [] as unknown[], ticks: new Set<() => void>(), apps: [] as { id: string; enabled?: boolean }[],
 }));
@@ -18,7 +19,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
-      call, typed: () => ({ call }), request: () => Promise.resolve(shell.apps), ui: { setTitle: (...t: unknown[]) => { shell.title = t; }, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; },
+      handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, call, typed: () => ({ call }), request: () => Promise.resolve(shell.apps), ui: { setTitle: (...t: unknown[]) => { shell.title = t; }, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; },
       on, onResync: (f: () => void) => on("resync", f), onActive: (f: (v: unknown) => void) => on("active", f), activeInterval: (f: () => void) => { shell.ticks.add(f); return () => shell.ticks.delete(f); },
     },
   };
@@ -73,13 +74,47 @@ afterEach(async () => { await act(async () => { render(null, root); }); document
 const goa = async (people = ["Ana", "Ben", "Carla"], name = "Goa"): Promise<string> => ((await run("group.add", { name, people, currency: "INR" })) as { group: { id: string } }).group.id;
 
 describe("first run", () => {
-  it("offers one thing to do, makes a group, and goes on to its first cost", async () => {
+  /** Enter in the first cost. */
+  const keep = async (): Promise<void> => { await act(async () => { all<HTMLFormElement>(".first-cost")[0]?.requestSubmit(); }); await settle(); };
+  it("says who owes whom while the first cost is typed, and keeps it as a group", async () => {
     vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-IN"]);
     await open();
     expect(page()).toContain("Who paid, and who owes whom?");
-    expect(all(".btn.primary").map(nameOf)).toEqual(["Add group"]);
-    await press("Weekend away");
-    expect((control("Name") as HTMLInputElement).value).toBe("Weekend away");
+    expect(all(".btn.primary").map(nameOf)).toEqual(["Save this cost"]);
+    await type("Shared with", "Ana and Ben"); await type("What for", "Dinner"); await type("Amount (₹)", "840");
+    expect(lines(".first-says li")).toEqual(["Ana pays you ₹280", "Ben pays you ₹280"]);
+    await press("Ana");
+    expect(lines(".first-says li")).toEqual(["You pay Ana ₹280", "Ben pays Ana ₹280"]);
+    await keep();
+    expect(document.querySelector("h1")?.textContent).toBe("Ana and Ben");
+    expect(rows()).toEqual(["DinnerAna paid, for everyone₹840"]);
+    expect(lines(".pay-who").sort()).toEqual(["Ben pays Ana ₹280", "You pay Ana ₹280"]);
+    await press("Undo");
+    expect(page()).toContain("Who paid, and who owes whom?");
+  });
+  it("says beside the field what the first cost lacks, and needs no word for what it was", async () => {
+    await open();
+    await keep();
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Type at least one name.");
+    await type("Shared with", "Ana, me"); await keep();
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("You are in the group already.");
+    await type("Shared with", "Ana"); await keep();
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("Type the amount");
+    await type(/^Amount/, "50"); await keep();
+    expect(rows()[0]).toContain("First cost");
+  });
+  it("has the first cost ready when Mini asks for it, and leaves groups alone", async () => {
+    await open({ startWith: "first" });
+    expect(nameOf(document.activeElement as HTMLElement)).toBe("Shared with");
+    await act(async () => { render(null, root); });
+    await goa(); await open({ startWith: "first" });
+    expect(page()).toContain("Goa"); expect(document.querySelector(".first-cost")).toBeNull();
+  });
+  it("makes a group without a cost, and goes on to its first one", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-IN"]);
+    await open();
+    await press("Add group");
+    await type("Name", "Weekend away");
     expect((control("Currency") as HTMLSelectElement).value).toBe("INR");
     await type("Who else is in it", "Ana, Ben and Carla");
     expect(document.querySelector(".mini-dialog")?.textContent).toContain("You, Ana, Ben and Carla: 4 people");
@@ -836,6 +871,14 @@ describe("bringing in a file", () => {
     await settle(20);
   };
   const dialog = (): string => (document.querySelector('[role="dialog"]')?.textContent ?? "").replace(/\s+/g, " ");
+  it("shows a file brought in from Mini in the same window, adds nothing by itself, and is turned away while a window is open", async () => {
+    await open();
+    const bring = async (id: string): Promise<unknown> => { let said: unknown; await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File([FILE], "lake.csv") }); }); await settle(20); return said; };
+    expect(await bring("1")).toEqual({ taken: true });
+    const shown = (document.querySelector('[role="dialog"]')?.textContent ?? "").replace(/\s+/g, " ");
+    expect(shown).toContain("Choose which one is you.");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Shared costs first." });
+  });
   it("asks who is who, makes the group, and takes it back", async () => {
     await open();
     await press("Import it");

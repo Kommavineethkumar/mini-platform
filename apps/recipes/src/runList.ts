@@ -132,31 +132,31 @@ export function planLine(p: Pick<ListPlan, "blank" | "repeated" | "bad"> & { val
 
 // ---------------------------------------------------------------- the runs
 
-/** `left`: not run, because the list was stopped before it. `next`: not run yet, because a list makes only so many runs at a time. */
-export type RowState = "waiting" | "running" | "done" | "partly" | "failed" | "left" | "next";
-export interface ListRow extends ListItem { state: RowState; run?: RunRecord; why?: string }
+/** `unsure`: it had begun when the list was closed, and no more is known (listRest.ts). `left`: not run, because the list was stopped before it. `next`: not run yet, because a list makes only so many runs at a time. */
+export type RowState = "waiting" | "running" | "done" | "partly" | "failed" | "left" | "next" | "unsure";
+export interface ListRow extends ListItem { state: RowState; run?: RunRecord; why?: string; /** Its place in the list, where the rows are not all of it (listRest.ts). */ n?: number; /** Its inputs are not here: a run from before, to read and undo. */ past?: true }
 
-export const ROW_WORD: Record<RowState, string> = { waiting: "Waiting", running: "Running", done: "Done", partly: "Partly done", failed: "Failed", left: "Not run", next: "Not run yet" };
+export const ROW_WORD: Record<RowState, string> = { waiting: "Waiting", running: "Running", done: "Done", partly: "Partly done", failed: "Failed", left: "Not run", next: "Not run yet", unsure: "May have run" };
 
 /** A list as it starts: the first ones wait for their run, the others for the next time. */
 export const firstRows = (items: readonly ListItem[]): ListRow[] => items.map((x, i) => ({ ...x, state: i < LIST_MAX ? "waiting" : "next" }));
 /** The rows of `state` waiting to run (again), as many as a list runs at a time. The others stay as they are. */
 export function rowsAgain(rows: readonly ListRow[], state: RowState): ListRow[] {
   let room = LIST_MAX;
-  return rows.map((r) => (r.state === state && room-- > 0 ? { value: r.value, ...(r.name ? { name: r.name } : {}), inputs: r.inputs, state: "waiting" } : r));
+  return rows.map((r) => (r.state === state && !r.past && room-- > 0 ? { ...(r.n === undefined ? {} : { n: r.n }), value: r.value, ...(r.name ? { name: r.name } : {}), inputs: r.inputs, state: "waiting" } : r));
 }
 
 /** A row after its run. Partly done: a step was left out on purpose (the recipe's mode, say), so trying again changes nothing. */
-export function rowAfter(row: ListItem, run: RunRecord): ListRow {
+export function rowAfter(row: ListItem & { n?: number }, run: RunRecord): ListRow {
   const state: RowState = runFailed(run) ? "failed" : run.status === "partial" ? "partly" : "done";
-  return { value: row.value, ...(row.name ? { name: row.name } : {}), inputs: row.inputs, state, run, ...(state === "done" ? {} : { why: run.summary.replace(/^Failed: /, "") }) };
+  return { ...(row.n === undefined ? {} : { n: row.n }), value: row.value, ...(row.name ? { name: row.name } : {}), inputs: row.inputs, state, run, ...(state === "done" ? {} : { why: run.summary.replace(/^Failed: /, "") }) };
 }
 
 export const rowsIn = (rows: readonly ListRow[], ...states: RowState[]): number => rows.filter((r) => states.includes(r.state)).length;
 
 /** "8 done, 2 failed". */
 export function listLine(rows: readonly ListRow[]): string {
-  const parts = ([["done", "done"], ["partly", "partly done"], ["failed", "failed"], ["left", "not run"], ["next", "not run yet"]] as const).flatMap(([s, w]) => { const n = rowsIn(rows, s); return n ? [`${n} ${w}`] : []; });
+  const parts = ([["done", "done"], ["partly", "partly done"], ["failed", "failed"], ["unsure", "may have run"], ["left", "not run"], ["next", "not run yet"]] as const).flatMap(([s, w]) => { const n = rowsIn(rows, s); return n ? [`${n} ${w}`] : []; });
   return parts.join(", ") || "Nothing ran";
 }
 

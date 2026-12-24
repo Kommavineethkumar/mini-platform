@@ -1,5 +1,7 @@
 // The list of watched pages in words: which group a watch stands in, what it waits for, and one line on how it goes. Pure.
+import { buyable } from "../../shop/core/stock";
 import { cut } from "./page";
+import { isShopRule, priceWords, shopRuleName } from "./shop";
 import { troubleOf } from "./trouble";
 import { DAY, type Check, type Watch } from "./types";
 import type { ShownWatch } from "../worker";
@@ -20,6 +22,7 @@ export function inOrder<T extends Watch>(watches: readonly T[]): T[] {
 /** What it waits for, as a name for the row. */
 export function wants(w: Pick<Watch, "rule" | "ask">): string {
   if (w.rule.kind === "change") return "Any change";
+  if (isShopRule(w.rule)) return shopRuleName(w.rule);
   if (w.rule.kind === "says") return w.rule.not ? `“${w.rule.words}” is gone` : `It says “${w.rule.words}”`;
   return cut(w.ask, 120);
 }
@@ -53,8 +56,8 @@ export interface Line { /** note: worth reading whole. */ tone: "calm" | "note" 
 
 /** How it goes, in one line. */
 export function lineOf(w: ShownWatch, now: number): Line {
-  const news = w.lastMatch, quote = news?.quote ? { quote: news.quote } : {};
-  if (w.status === "done") return { tone: "news", text: `Happened ${news ? since(news.at, now) : "already"}`, ...quote };
+  const news = w.lastMatch, cost = news?.price ? `, at ${priceWords(news.price)}` : "", quote = news?.quote && !cost ? { quote: news.quote } : {};
+  if (w.status === "done") return { tone: "news", text: `Happened ${news ? since(news.at, now) : "already"}${cost}`, ...quote };
   if (w.status === "ended") return { tone: "calm", text: `Its last day was ${dayWords(w.until, now)}${news ? `. Last news ${since(news.at, now)}` : ", with no news"}`, ...quote };
   if (w.status === "paused") return { tone: "calm", text: w.checkedSays };
   if (w.problem) {
@@ -66,9 +69,9 @@ export function lineOf(w: ShownWatch, now: number): Line {
   // Checks that were missed are said before news the person has had time to see.
   if (w.note && !(news && now - news.at < DAY)) return { tone: "note", text: `${w.checkedSays}. ${w.note}` };
   if (endsSoon(w, now)) return { tone: "calm", text: `Stops ${dayWords(w.until, now)}` };
-  if (news) return { tone: "news", text: `${w.rule.kind === "change" ? "Changed" : "Happened"} ${since(news.at, now)}`, ...quote };
+  if (news) return { tone: "news", text: `${w.rule.kind === "change" ? "Changed" : "Happened"} ${since(news.at, now)}${cost}`, ...quote };
   if (!w.lastAt) return { tone: "calm", text: "First check soon" };
-  return { tone: "calm", text: `${w.met ? "It’s so now, waiting for the next time" : "Nothing yet"} · ${w.checkedSays.toLowerCase()}` };
+  return { tone: "calm", text: `${w.met ? "It’s so now, waiting for the next time" : w.shop?.stock && !buyable(w.shop.stock) && w.shop.stock !== "unknown" ? "Can’t be bought now" : w.shop?.seen ? `${priceWords(w.shop.seen)} now` : "Nothing yet"} · ${w.checkedSays.toLowerCase()}` };
 }
 
 /** What one check came to, for the list of them. */

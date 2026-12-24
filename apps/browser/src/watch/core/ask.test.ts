@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { htmlOf } from "../../test-support/shopPages";
+import { readHtml } from "./page";
 import { ANY_CHANGE, SAYS_START, actIn, betterAsks, goneAsk, hintFor, saysAsk, starters, waitingWords, type PageNow } from "./ask";
 import { ruleOf } from "./rule";
 
@@ -56,4 +58,25 @@ describe("what the page suggests by itself", () => {
     expect(waitingWords(page("Currently unavailable"))).toEqual(["Currently unavailable"]);
     expect(starters(null)).toEqual([ANY_CHANGE]);
   });
+});
+
+describe("a page that sells one thing", () => {
+  const shop = (body: string): PageNow => { const url = "https://shop.example/in/kettle"; return readHtml(htmlOf({ name: "", url, title: "Copper Kettle | Shop", body: `<h1>Copper Kettle</h1>${body}`, price: "", stock: "in" }), url); };
+  const sold = shop("<p>₹1,299</p><button>Add to cart</button>"), out = shop("<p>₹1,299</p><p>Sold out</p>");
+  it("starts from a target below its price, or from its return", () => {
+    expect(starters(sold)).toEqual([ANY_CHANGE, "When it costs ₹1,150 or less", "When the price drops"]);
+    expect(starters(out)).toEqual([ANY_CHANGE, "When it’s back in stock"]);
+    expect(starters(shop("<p>The council spent ₹1,299 on it.</p>"))).toEqual([ANY_CHANGE]);
+  });
+  it.each<[string, PageNow, string, string, string]>([
+    ["when it costs ₹1,000 or less", sold, "there", "It costs ₹1,299 now. Mini tells you when it’s ₹1,000 or less.", "a target"],
+    ["when it costs ₹1,500 or less", sold, "already", "It costs ₹1,299 now, so there is nothing to wait for.", "met"],
+    ["when the price drops", sold, "there", "It costs ₹1,299 now. Mini tells you when it’s less.", "any drop"],
+    ["when the price drops by 10%", sold, "there", "It costs ₹1,299 now. Mini tells you when it’s 10% less.", "a share"],
+    ["when it’s back in stock", out, "there", "It can’t be bought now. Mini tells you when it can.", "out"],
+    ["when it’s back in stock", sold, "already", "It can be bought now, so there is nothing to wait for.", "in"],
+    ["when it costs $20 or less", sold, "cannot", "This page shows its price in other money: ₹1,299.", "other money"],
+    ["when the price drops", shop("<p>A fine kettle.</p>"), "away", "Mini doesn’t see one clear price on the page. It looks again at each check, and says so if it can’t tell.", "none"],
+  ])("%s: %#", (ask, page, kind, text) => { expect(hintFor(ask, page)).toMatchObject({ kind, text }); });
+  it("says what it waits for before the page is read", () => { expect(hintFor("when it costs ₹1,000 or less", null).text).toBe("Mini tells you when it costs ₹1,000 or less."); });
 });

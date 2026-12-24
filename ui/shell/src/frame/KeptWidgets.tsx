@@ -25,11 +25,12 @@ import { overlapsAny, seamHoldWanted } from "../state/seamsOcclusion";
 import { appById, islandOpen, layout, sidebarMode, sidebarSheet, sidebarWidth, toasts } from "../state/store";
 import { visibleInterval } from "../state/visibleInterval";
 import { audienceFilter } from "../state/widgetAudience";
-import { runWidgetButton } from "../state/widgetButton";
+import { runWidgetButton, runWidgetMany } from "../state/widgetButton";
 import { fixWidget, widgetLine } from "../state/widgetLine";
 import { canChoose, openChoices, titleWithChoice } from "../state/widgetOptions";
 import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../state/widgets";
 import { instanceKey, topbarChip } from "../state/widgetsModel";
+import { ChoiceName } from "./ChoiceName";
 import { frontPane, giveFocus } from "./focusKeeper";
 import { trafficRoom } from "./frames/actions";
 import { restingToasts } from "./toastLift";
@@ -301,6 +302,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
   const act = f?.interactive ? {
     open: (to: WidgetOpen) => openWidgetTarget(to),
     run: (a: Parameters<typeof runWidgetButton>[1]) => { clear(); return runWidgetButton(w.app, a, () => void readWidget(w, true), say); },
+    runMany: (list: Parameters<typeof runWidgetMany>[1]) => { clear(); return runWidgetMany(w.app, list, () => void readWidget(w, true), say); },
   } as unknown as WgActions : undefined;
   const body = full ? undefined
     : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={rows} />
@@ -320,8 +322,8 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
       <header class="kw-h">
         {/* The top is what the card is held by. Enter opens the menu, which has the corners for anyone who cannot drag. */}
         <button type="button" class="kw-move" aria-label={`${title}. Move with the arrow keys, Enter for more`} title="Drag to move it" aria-haspopup="menu" {...mover.on as object}
-          onClick={(e) => { if (!mover.wasDrag() && e.detail === 0) openMenu(e.currentTarget); }} onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget); }}>
-          {icon}<span class="t">{title}</span>
+          onClick={(e) => { if (mover.wasDrag()) return; if (e.detail === 0) openMenu(e.currentTarget); else if ((e.target as Element).closest("[data-choose]")) openChoices("screen", w.id); }} onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget); }}>
+          {icon}<span class="t"><ChoiceName w={w} title={def.title} place="screen" drag /></span>
         </button>
         <span class="kw-tools">
           <button type="button" class="ib mini-ib" aria-label={`${title} options`} title="Options" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => openMenu(e.currentTarget)}><Icon name="more" size={14} /></button>
@@ -330,7 +332,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
         </span>
       </header>
       <WidgetCard class="kw-card" size={w.size} title={title} bare style={{ ...style, split: false }} preset={preset} data={full as unknown as WgData | undefined} body={body} act={act} rows={rows} now={widgetNow.value} />
-      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => fixWidget(w, state) } : undefined} />}
+      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.said ? "" : line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => fixWidget(w, state) } : undefined} />}
       <div class="kw-said" role="status">{said && act && <><Icon name="check" size={13} /><span class="t">{said.text}</span></>}
         {act && said?.undo && <button type="button" class="btn ghost sm" onClick={() => { const undo = said.undo; clear(); undo?.(); }}>Undo</button>}
       </div>

@@ -25,7 +25,7 @@ export type ContentBlock =
   | { type: "text"; text: string }
   | ImageContentBlock
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean; /** The tools this result loaded, by name (`laterTools`). */ tools?: string[]; /** For the question under way only (one-question.ts); never sent. */ oneQuestion?: true }
+  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean; /** The tools this result loaded, by name (`laterTools`). */ tools?: string[]; /** For the question under way only (one-question.ts); never sent. */ oneQuestion?: true | "table" }
   // Reasoning blocks go back to the provider unchanged (signature included) while thinking stays on (PAR15).
   | { type: "thinking"; thinking: string; signature: string }
   | { type: "redacted_thinking"; data: string };
@@ -128,11 +128,16 @@ export type StepStatus = "running" | "ok" | "waiting" | "denied" | "error" | "st
 export type SourceHow = "read" | "opened" | "found" | "linked";
 
 /** Something an answer rests on, or came past on the way (core/sources.ts). A web page has a `url`; anything else has a `ref`. */
+export interface TableSource { path: string; sheet?: string; /** The question as Tables keeps it, and the sentence it reads as. */ ask?: Record<string, unknown>; say?: string }
+
 export interface Source {
   url?: string;
   title?: string;
   /** A PDF, a note or a chat, and the way back to it. */
   ref?: Exclude<SourceRef, PageSource>;
+  /** A table file, and what opens Tables at the answer that came from it (core/tableAsks.ts). Its path is about this computer, so it is
+   *  no `SourceRef` and leaves the Agent with nothing. */
+  table?: TableSource;
   /** Absent on runs saved before it was recorded. */
   how?: SourceHow;
   /** The person attached it to their message. */
@@ -372,6 +377,8 @@ export interface Run {
   sources: Source[];
   error?: string;
   /** Who started it: "ui" or "worker" (CLI / external agents through agent.ask.v1). */
+  /** It answered the person's own message (`RunOptions.asked`), so sending that message again is their ask too. */
+  asked?: true;
   origin: "ui" | "worker";
   /** Someone else's work whose results the bot's rules hold for the owner (`HandoffTrust`): only the owner reads its answer and files. */
   resultsHeld?: true;
@@ -1326,18 +1333,23 @@ export interface AgentPlatform {
   listSkills?(context?: RunContext): Promise<SkillInfo[]>;
   /** The current Portal-backed catalog, never an offline fallback. */
   listSkillsForResume?(context: RunContext): Promise<SkillInfo[]>;
+  /** The text of a skill in use. Rejects (`skill_not_in_use`) for one that is off or that the person has not read. */
   readSkill?(id: string, context?: RunContext): Promise<SkillBody | undefined>;
+  /** Any skill's text, for the person to read. Never for a run. */
+  peekSkill?(id: string, context?: RunContext): Promise<SkillBody | undefined>;
   /** Whether the host would take a skill saved from here (the `skills.write` grant, a personal workspace). False on any error. */
   canSaveSkills?(): Promise<boolean>;
   /** Save a skill the person has read to the profile. Rejects with the host's refusal (see `saveRefusal` in skillDraft). */
-  saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string }>;
+  saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; hash?: string }>;
   /**
    * Change the description and steps of a skill the person has saved; for a starter skill, save their own copy that wins its
    * name. `copied` says which. Rejects with the host's refusal (see `saveRefusal`).
    */
-  updateSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; copied: boolean }>;
+  updateSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; copied: boolean; hash?: string }>;
   /** Remove the person's copy of a starter skill so the original shows again. `reset` is false when there was no copy. */
   resetSkill?(name: string): Promise<{ name: string; reset: boolean }>;
+  /** Remove a skill the person saved. Answers with its words, so it can be put back. */
+  removeSkill?(name: string): Promise<import("./skillDraft").SkillDraft>;
   /** Ask the person whether a run that reached its token or cost budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   /** Display labels for an exact match with the foreground scope. Never persisted on the run. */
@@ -1409,7 +1421,16 @@ export interface SkillInfo {
   /** A team skill's portal scope and that scope's portal id. */
   scope?: SkillScope;
   scopeId?: string;
+  /** The host's fingerprint of its name, description and text. */
+  hash?: string;
+  /** It came with Mini. */
+  bundled?: boolean;
+  /** What the person decided about it (core/skillChoices.ts). A skill that is not `on` is also `shadowed`: it answers to no name. */
+  state?: SkillState;
 }
+
+/** `new`: someone else's, not read yet. `changed`: its words are not the ones the person read. Neither is used until they say so. */
+export type SkillState = "on" | "off" | "new" | "changed";
 
 /** How a skill governed a run: offered in its prompt, read in full (by the model, a bot or a delegation), or invoked as `/name`. */
 export type SkillUseKind = "listed" | "read" | "invoked";
@@ -1453,6 +1474,11 @@ export interface RunOptions {
   rememberTasks?: boolean;
   /** The message that started this run was typed by the person in the composer and sent unchanged. Set per message, never for the whole session. */
   typed?: boolean;
+  /**
+   * The message is the person's own ask: they typed it in the composer (a skill's name too), changed an earlier message, or pressed
+   * to send one of their own again. Set per message like `typed`, never saved for a resumed run; what it allows is in core/tableAsks.ts.
+   */
+  asked?: boolean;
   /** Count finished typed runs, to offer a skill for a task typed again and again (default true). */
   suggestSkills?: boolean;
   /** Summarise older messages when the context nears 75% of the window (default true). */
@@ -2252,6 +2278,8 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
 export interface InvokeExtra {
   stain?: TrustStain;
   idempotencyKey?: string;
+  /** Tables (core/tableAsks.ts): this call is for the person's own message. Only the loop says so; the platform tells Tables. */
+  askedByPerson?: true;
   /** The person is in this chat and can answer: for an action that asks before every run (`asks: "every-time"`, CONTRACT § 4.2). */
   attended?: boolean;
   /** A hook or a rule wants the person's yes for this very call: the host asks even where they allowed the action for good. */

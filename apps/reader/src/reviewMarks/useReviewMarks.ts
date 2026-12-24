@@ -5,7 +5,7 @@ import type { ActiveReview } from "../ReviewPanel";
 import type { ReadingModel } from "../reading/model";
 import { locate, type Note } from "../review";
 import type { PageScrollerHandle } from "../view/PageScroller";
-import { indexMarks, type MarkIndex, type NoteMark, withDone } from "./marks";
+import { indexMarks, type MarkIndex, type NoteMark, withDone, withResolved } from "./marks";
 
 /** The marks of one page of the reading view: those by a block of its text, and those for the page as a whole. */
 export interface ReadingMarks { top: readonly NoteMark[]; blocks: ReadonlyMap<string, readonly NoteMark[]> }
@@ -32,10 +32,13 @@ export function useReviewMarks(p: {
   scroller: { current: PageScrollerHandle | null };
   view(): "page" | "reflow";
   openPanel(): void;
+  /** The resolved comments (ids, joined by a space), and whether the panel shows them. */
+  resolved: string;
+  showResolved: boolean;
   /** Comments whose task is done (Labs; reviewwork/): their marker has a tick. */
   settled?: ReadonlySet<string> | undefined;
 }): ReviewMarks | null {
-  const { on, active, pages, model } = p;
+  const { on, active, pages, model, resolved, showResolved } = p;
   const latest = useRef(p);
   latest.current = p;
   const view = active?.view, revision = active?.revision, texts = active?.pages, generation = active?.generation;
@@ -44,8 +47,8 @@ export function useReviewMarks(p: {
     return on && view && revision !== undefined && texts && hash ? indexMarks(view, revision, hash, texts, pages) : null;
   }, [on, view, revision, texts, pages]);
   const { settled } = p;
-  const index = useMemo(() => placed && withDone(placed, settled), [placed, settled]);
-
+  const every = useMemo(() => placed && withDone(placed, settled), [placed, settled]);
+  const index = useMemo(() => every && withResolved(every, new Set(resolved.split(" ").filter(Boolean)), showResolved), [every, resolved, showResolved]);
   const [chosen, setChosen] = useState<{ key: string; generation?: number; seek: boolean } | null>(null);
   const [reveal, setReveal] = useState<{ id: string } | null>(null);
   const current = index && chosen && chosen.generation === generation && index.all.some((m) => m.key === chosen.key) ? chosen.key : null;

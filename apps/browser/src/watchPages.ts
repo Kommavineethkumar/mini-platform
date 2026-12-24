@@ -12,7 +12,7 @@ import { mini } from "./mini";
 import type { PageNow } from "./watch/core/ask";
 import { everyWords } from "./watch/core/cadence";
 import { hostName, cut, watchUrl } from "./watch/core/page";
-import type { Check, ProblemCode } from "./watch/core/types";
+import type { Check, PricePoint, ProblemCode } from "./watch/core/types";
 import { forgetLog, logOf, putLogBack, type LogCtx, type LogView } from "./watch/log/log";
 import type { ShownWatch } from "./watch/worker";
 import { WATCH_KV } from "./watch/store";
@@ -131,7 +131,9 @@ export async function changeWatch(was: ShownWatch, c: WatchChoice, url = was.url
   await loadWatched();
   quietToast("Saved.");
 }
-export const lastChecks = async (id: string): Promise<Check[]> => (await call<{ checks: Check[] }>("results", { id, limit: 40 })).checks ?? [];
+interface Results { checks: Check[]; prices?: PricePoint[] }
+const resultsOf = async (id: string): Promise<Results> => { const r = await call<Partial<Results>>("results", { id, limit: 40 }); return { checks: r.checks ?? [], ...(r.prices?.length ? { prices: r.prices } : {}) }; };
+export const lastChecks = async (id: string): Promise<Check[]> => (await resultsOf(id)).checks;
 export const openNoticeSettings = (): void => { mini.ui.openView({ app: "core", view: "settings", params: { section: "notifications", row: "show-notifications" } }); };
 
 // ---------------------------------------------------------------- the list's presses
@@ -177,7 +179,7 @@ export const openModels = (): void => { mini.ui.openView({ app: "core", view: "s
 
 /** Take watches off the list, with an Undo that puts them back as they were, last checks and log and all. */
 export async function removeWatches(list: readonly ShownWatch[], quiet = false): Promise<boolean> {
-  const kept = await Promise.all(list.map(async (w) => ({ watch: w, checks: await lastChecks(w.id).catch(() => [] as Check[]), log: await logOf(store, w.id).catch(() => null) })));
+  const kept = await Promise.all(list.map(async (w) => ({ watch: w, ...(await resultsOf(w.id).catch((): Results => ({ checks: [] }))), log: await logOf(store, w.id).catch(() => null) })));
   const gone: typeof kept = [];
   for (const k of kept) { try { if ((await call<{ removed: boolean }>("remove", { id: k.watch.id })).removed) gone.push(k); } catch { /* said below */ } }
   await loadWatched();
@@ -188,7 +190,7 @@ export async function removeWatches(list: readonly ShownWatch[], quiet = false):
   return gone.length === list.length;
 }
 export const removeWatch = (w: ShownWatch, quiet = false): Promise<boolean> => removeWatches([w], quiet);
-async function putBack(gone: readonly { watch: ShownWatch; checks: Check[]; log: LogView | null }[]): Promise<void> {
+async function putBack(gone: readonly ({ watch: ShownWatch; log: LogView | null } & Results)[]): Promise<void> {
   let failed = 0;
   for (const { log, ...g } of gone) {
     try { if (log) await putLogBack(store, g.watch.id, log); await call("restore", g); }

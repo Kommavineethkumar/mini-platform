@@ -10,7 +10,7 @@ import { CARE_MAX, type Care, careDone, careKey, careOf, type CareTold } from ".
 import { CHECK_KEY, type Check, checkOf, type Seen, seenKey } from "./check";
 import { type Offer, offerKey } from "./keeper";
 import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, broken, clean, entryProblem, handTo, inOrder, itemKey, leftOver, lookedAfterBy, type Me, type Person, pictureKey, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook, works } from "./equipment";
-import { type Recall, recallKey } from "./recall";
+import { type Recall, recallKey, recallOf } from "./recall";
 import { problem } from "./thing";
 import { bookAllProblem, type Group, groupKey, groupsOf } from "./together";
 import { useNews } from "./useNews";
@@ -252,10 +252,10 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     broken: (row, note) => put(now(row), (item) => broken(item, me, note, today), "said it does not work"),
     works: (row) => put(now(row), works, "said it works again"),
     stop: (row) => run(async (r) => {
-      const cared = r.get(careKey(row.key))?.value;
+      const beside = [careKey(row.key), recallKey(row.key)].flatMap((id): Op[] => { const value = r.get(id)?.value; return value ? [{ op: "set", id, value }] : []; });
       await gone(r, row.key, seqOf(r, row));
       did(row.key, row.item, "stopped sharing it");
-      return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: row.item, ifSeq: q.get(row.key)?.seq ?? 0 }, [...showing(q, row.key, row.picture ?? ""), ...(cared ? [{ op: "set" as const, id: careKey(row.key), value: cared }] : [])]); did(row.key, row.item, UNDID); });
+      return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: row.item, ifSeq: q.get(row.key)?.seq ?? 0 }, [...showing(q, row.key, row.picture ?? ""), ...beside]); did(row.key, row.item, UNDID); });
     }),
     ask: (row, note) => run(async (r) => {
       const { id, value } = askOf(row, me, note);
@@ -310,14 +310,15 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
       await room?.remove(offerKey(row.key)).catch(() => { /* it counts no longer */ });
       return async () => { await back(); if (was) await run((q) => q.update(offerKey(row.key), was)); };
     },
-    // What came back while the day was picked is not asked for any more.
+    // What came back while the day was picked, or a teammate asked for by then, is not asked for any more.
     recall: (all, by) => run(async (r) => {
-      const rest = all.filter((row) => { const v = r.get(row.key)?.value; return v?.kind === "item" && v.holder && v.holder.id === row.item.holder?.id; }), [one] = rest, seqs: number[] = [];
+      const rest = all.filter((row) => { const v = r.get(row.key)?.value; const asked = r.get(recallKey(row.key))?.value; return v?.kind === "item" && v.holder && v.holder.id === row.item.holder?.id && !(asked?.kind === "recall" && recallOf(v, asked)); }), [one] = rest, seqs: number[] = [];
       if (!one) throw Object.assign(new Error(), { collabCode: "collab_conflict" });
-      const ops = rest.map((row) => ({ op: "set" as const, id: recallKey(row.key), value: { kind: "recall", id: me.id, name: me.name, on: today, by, of: row.item.holder?.id ?? "" } satisfies Recall }));
-      await r.batch(ops, { onApplied: (i, seq) => { seqs[i] = seq; } });
+      const ops = rest.map((row) => ({ op: "set" as const, id: recallKey(row.key), value: { kind: "recall", id: me.id, name: me.name, on: today, by, of: row.item.holder?.id ?? "" } satisfies Recall, ifSeq: r.get(recallKey(row.key))?.seq ?? 0 }));
+      // Of several, the ones that a teammate asked for in the same moment are asked for as well.
+      await r.batch(ops, { onApplied: (i, seq) => { seqs[i] = seq; } }).catch((e) => { if (codeOf(e) !== "collab_conflict" || !seqs.some(Boolean)) throw e; });
       if (rest.length === 1) did(one.key, one.item, "asked for it back"); else mini.shared?.did?.(`asked for ${rest.length} things back`);
-      return () => run(async (q) => { for (const [i, { id }] of ops.entries()) if (q.get(id)?.seq === seqs[i]) await q.remove(id, { ifSeq: seqs[i] }); if (rest.length === 1) did(one.key, one.item, UNDID); });
+      return () => run(async (q) => { for (const [i, { id }] of ops.entries()) if (seqs[i] && q.get(id)?.seq === seqs[i]) await q.remove(id, { ifSeq: seqs[i] }); if (rest.length === 1) did(one.key, one.item, UNDID); });
     }),
     endRecall: (row) => run(async (r) => {
       const id = recallKey(row.key), was = r.get(id)?.value;

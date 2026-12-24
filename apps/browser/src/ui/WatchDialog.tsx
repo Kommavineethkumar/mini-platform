@@ -63,6 +63,8 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   const [address, setAddress] = useState(given ? "" : watch?.url ?? "");
   const typedUrl = useSettled(address, ADDRESS_MS);
   const url = given || normalizeWebUrl(typedUrl.trim()) || "";
+  /** The address as it stands in the field: a press right after the last key must not save the one before. */
+  const to = given || normalizeWebUrl(address.trim()) || "";
   const [ask, setAsk] = useState(watch?.ask ?? startAsk ?? "");
   const [every, setEvery] = useState(String(watch?.every ?? 60));
   const [at, setAt] = useState(watch?.at ?? "");
@@ -100,7 +102,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
     setRead((r) => (r?.ask === about ? next : r));
   };
 
-  const stopped = !url || (!watch && page.state === "trouble" && page.stops) || hint.kind === "cannot" || hint.kind === "unfinished" || (reader && model === false);
+  const stopped = !to || !url || (!watch && page.state === "trouble" && page.stops) || hint.kind === "cannot" || hint.kind === "unfinished" || (reader && model === false);
   const close = () => { if (!busy) watchAsk.value = null; };
   const save = async () => {
     if (busy || stopped) return;
@@ -108,7 +110,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
     setBusy(true); setError("");
     const choice: WatchChoice = { ask: ask.trim(), every: Number(every), at: at || null, once: tellOnce, allowModel: allow, ...(days ? { days: Number(days) } : {}) };
     try {
-      await (watch ? changeWatch(watch, choice, url) : startWatch({ url, title: name, tabId }, choice));
+      await (watch ? changeWatch(watch, choice, to) : startWatch({ url: to, title: to === url ? name : "", tabId }, choice));
       watchAsk.value = null;
     } catch (e) {
       setError((e as Error).message || "Mini couldn’t save that. Try again.");

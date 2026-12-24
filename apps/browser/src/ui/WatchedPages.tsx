@@ -32,7 +32,7 @@ const setUpBy = (w: ShownWatch): string => {
 };
 
 interface Act { label: string; icon: IconName; run(): unknown }
-const FIX_ICON: Record<Fix, IconName> = { open: "external", pick: "external", follow: "forward", address: "edit", again: "refresh", settings: "settings", model: "settings" };
+const FIX_ICON: Record<Fix, IconName> = { open: "popout", pick: "popout", follow: "right", address: "edit", again: "refresh", settings: "gear", model: "gear" };
 /** The way out of a trouble that its words name (watch/core/trouble.ts), or nothing when waiting is all there is. */
 function fixOf(w: ShownWatch, open: (w: ShownWatch) => void): Act | undefined {
   const fix = w.problem && troubleOf(w.problem, w.url).fix;

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.habits",
   "name": "Habits",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": {"id": "mini", "name": "Mini"},
   "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on, say in a line how it went or find a time to do it together.",
   "audience": "person",
@@ -766,16 +766,7 @@
               "note"
             ]
           },
-          "undo": {
-            "type": "object",
-            "description": "How to take this change back: one of Habits' own actions and its input, with what it does in a line. Left out when nothing changed.",
-            "properties": {
-              "action": {"type": "string"},
-              "input": {"type": "object", "properties": {"id": {"type": "string"}, "date": {"type": "string"}, "add": {"type": "integer"}}},
-              "title": {"type": "string"}
-            },
-            "required": ["action", "input", "title"]
-          }
+          "undo": {"type": ["object", "null"], "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {"id": {"type": "string"}, "date": {"type": "string"}, "amount": {"type": "integer"}, "add": {"type": "integer"}, "skip": {"type": "boolean"}}}, "title": {"type": "string"}}, "required": ["action", "input", "title"], "description": "How to take this change back: one of Habits' own actions and its input. Null when it was so already."}
         },
         "required": ["habit"]
       },
@@ -867,7 +858,8 @@
               "recent",
               "note"
             ]
-          }
+          },
+          "undo": {"type": ["object", "null"], "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {"id": {"type": "string"}, "date": {"type": "string"}, "amount": {"type": "integer"}, "add": {"type": "integer"}, "skip": {"type": "boolean"}}}, "title": {"type": "string"}}, "required": ["action", "input", "title"], "description": "How to take this change back: one of Habits' own actions and its input. Null when it was so already."}
         },
         "required": ["habit"]
       },
@@ -1303,11 +1295,12 @@
         "title": "Habits today",
         "progress": {"value": 2, "max": 4, "label": "2 left today"},
         "glance": {"text": "2 of 4", "icon": "check"},
+        "days": {"text": "All habits done on 4 days of the last 7, today still open", "from": "2026-12-18", "marks": ["done", "partly", "done", "partly", "done", "done", "today"]},
         "items": [
-          {"title": "Practise the piano", "subtitle": "12 times in a row", "action": {"id": "habits.tick.v1", "label": "Mark done", "icon": "check", "input": {"id": "piano", "done": true}, "done": "Marked done", "undo": {"id": "habits.tick.v1", "input": {"id": "piano", "done": false}}}, "more": [{"id": "habits.skip.v1", "label": "Skip today", "icon": "right", "input": {"id": "piano", "skip": true}, "done": "Skipped today", "undo": {"id": "habits.skip.v1", "input": {"id": "piano", "skip": false}}}]},
-          {"title": "Drink water", "subtitle": "5 of 8 glasses", "action": {"id": "habits.tick.v1", "label": "Add 1", "input": {"id": "water", "add": 1}, "done": "One added", "undo": {"id": "habits.tick.v1", "input": {"id": "water", "add": -1}}}, "more": [{"id": "habits.skip.v1", "label": "Skip today", "icon": "right", "input": {"id": "water", "skip": true}, "done": "Skipped today", "undo": {"id": "habits.skip.v1", "input": {"id": "water", "skip": false}}}]},
-          {"title": "Walk", "subtitle": "5 days in a row", "badge": "Done", "tint": "ok"},
-          {"title": "Read", "badge": "Done", "tint": "ok"}
+          {"title": "Practise the piano", "days": {"text": "4 of 5 days it was due in the last 7, today still open", "from": "2026-12-18", "marks": ["done", "off", "done", "done", "off", "done", "today"]}, "subtitle": "12 in a row", "action": {"id": "habits.tick.v1", "label": "Mark done", "icon": "check", "input": {"id": "piano", "done": true}, "done": "Marked done", "undo": {"id": "habits.tick.v1", "input": {"id": "piano", "done": false}}}, "more": [{"id": "habits.skip.v1", "label": "Skip today", "icon": "right", "input": {"id": "piano", "skip": true}, "done": "Skipped today", "undo": {"id": "habits.skip.v1", "input": {"id": "piano", "skip": false}}}]},
+          {"title": "Drink water", "days": {"text": "4 of the last 7 days, today still open", "from": "2026-12-18", "marks": ["done", "partly", "done", "partly", "done", "done", "partly"]}, "subtitle": "5 of 8", "action": {"id": "habits.tick.v1", "label": "Add 1", "input": {"id": "water", "add": 1}, "done": "One added", "undo": {"id": "habits.tick.v1", "input": {"id": "water", "add": -1}}}, "more": [{"id": "habits.skip.v1", "label": "Skip today", "icon": "right", "input": {"id": "water", "skip": true}, "done": "Skipped today", "undo": {"id": "habits.skip.v1", "input": {"id": "water", "skip": false}}}]},
+          {"title": "Walk", "days": {"text": "6 of the last 7 days", "from": "2026-12-18", "marks": ["done", "missed", "done", "done", "done", "done", "done"]}, "subtitle": "5 in a row", "badge": "Done", "tint": "ok"},
+          {"title": "Read", "days": {"text": "6 of the last 7 days", "from": "2026-12-18", "marks": ["done", "done", "done", "missed", "done", "done", "done"]}, "subtitle": "3 in a row", "badge": "Done", "tint": "ok"}
         ]
       }
     }

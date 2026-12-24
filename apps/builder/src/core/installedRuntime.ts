@@ -393,9 +393,9 @@ export function installedHost(): InstalledHost {
       await ready;
       const context = init?.context, app = init?.app;
       if (!init || !context || typeof context !== "object" || !app || typeof app !== "object" || !("id" in app)) return null;
-      const appId = String(app.id);
+      const appId = String(app.id), version = "version" in app && typeof app.version === "string" ? app.version : undefined;
       return {
-        init: () => ({ context: init?.context as never, appId, collab: init?.collab }),
+        init: () => ({ context: init?.context as never, appId, collab: init?.collab, ...(version ? { version } : {}) }),
         on: (type, cb) => void heard[type]?.push(cb),
         onSharePressed: (cb) => {
           onSharePressed = cb;

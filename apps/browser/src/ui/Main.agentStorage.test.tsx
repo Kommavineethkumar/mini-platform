@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { menuGroupNames, openMenuGroup } from "../test-support/moreMenu";
 
 const posted: Record<string, unknown>[] = [];
 const page = vi.hoisted(() => ({ openMenu: undefined as undefined | ((m: unknown) => void) }));
@@ -48,7 +49,11 @@ const moreButton = () => root.querySelector<HTMLButtonElement>('button[aria-labe
 // (An entry that has a shortcut shows it after its label, so a label is matched by how the entry starts.)
 const menuItem = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"], button')].find((b) => b.textContent?.trim().startsWith(label));
 // Both menus fold their less-used rows (Agent storage among them) behind an in-place "More…" row; open that first.
-const unfold = async () => { await act(async () => { menuItem("More…")?.click(); await settle(); }); };
+// In the Browser's own menu it then waits in the group about the agent, on a page that has one.
+const unfold = async () => {
+  await act(async () => { menuItem("More…")?.click(); await settle(); });
+  if (menuGroupNames().includes("Agent and recipes")) await openMenuGroup("Agent and recipes");
+};
 
 beforeEach(async () => {
   posted.length = 0; handlers.clear(); commands.length = 0; page.openMenu = undefined;
