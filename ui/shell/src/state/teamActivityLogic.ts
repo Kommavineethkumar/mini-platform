@@ -87,6 +87,8 @@ export function changedItems(entries: Iterable<ActivityEntry>, me: string | unde
 
 /** People named under one item; the rest are counted. */
 export const WHO_SHOWN = 3;
+/** The kit's `ago` inside a sentence: "just now", "yesterday". A date keeps its capital. */
+export const agoWords = (said: string): string => said.replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
 export const moreWho = (n: number): string => (n === 1 ? "1 more person" : `${n} more people`);
 
 /**

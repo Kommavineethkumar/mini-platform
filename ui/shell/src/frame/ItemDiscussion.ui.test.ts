@@ -901,7 +901,7 @@ describe("who may only look", () => {
     expect(said()).toEqual(["Hi", "Come in, @Sara"]);
     expect(sheet().textContent).toContain("You can read this discussion but not write in it.");
     expect(sheet().querySelector('textarea[aria-label="Comment"]')).toBeNull();
-    for (const b of ["Resolve", "Hand over…"]) expect(button(b, sheet()), b).toBeUndefined();
+    for (const b of ["Resolve", "Hand to a teammate…"]) expect(button(b, sheet()), b).toBeUndefined();
     expect(discussionPaletteCommands().map((r) => r.name)).toEqual([DISCUSS, COPY_LINK]);
   });
 });
@@ -932,6 +932,7 @@ describe("the list", () => {
     expect(rows().map((r) => must(r.querySelector(".mini-lr-title")).textContent)).toEqual(["Copy", "Budget"]);
     expect(rows()[0].textContent).toContain("With you, from Priya");
     expect(rows()[0].textContent).toContain("2 comments, 2 unread");
+    expect(rows()[1].textContent).toMatch(/, just now/); // the same words for a time as What changed and Home
     await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Resolved"));
     expect(rows().map((r) => must(r.querySelector(".mini-lr-title")).textContent)).toEqual(["Done thing"]);
     await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Open"));
@@ -959,6 +960,17 @@ describe("the list", () => {
     await click(rows()[1]);
     expect(layout.value.items.some((i) => (i.params as { sharedItem?: string })?.sharedItem === "c")).toBe(true);
     expect(said()).toEqual(["Blue it is"]);
+  });
+
+  it("shows the newest thirty decisions, and all of them on a press", async () => {
+    for (let i = 0; i < 32; i++) { const c = talk(`k${i}`, ["Yes"], `Item ${i}`); note(`k${i}`, { conversation: c.id, decided: [decision(`mcnv_d${i}`, 1, "Yes", 1000 + i)] }, `Item ${i}`); }
+    await show();
+    await act(async () => { openDiscussionList(); }); await flush();
+    await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Decisions"));
+    const titles = () => [...sheet().querySelectorAll(".team-list .mini-lr-title")].map((t) => t.textContent);
+    expect([titles().length, titles()[0]]).toEqual([30, "Item 31"]);
+    await click(button("Show all 32", sheet()));
+    expect(titles()).toHaveLength(32);
   });
 
   it("drops an entry a teammate's Mini wrote wrong", async () => {

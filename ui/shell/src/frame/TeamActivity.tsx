@@ -8,8 +8,8 @@ import { api } from "../api/client";
 import { openItemOf } from "../state/itemDiscussions";
 import { appById, connection, toast } from "../state/store";
 import { activityOf, activitySheet, changesIn, closeActivity, loadActivity, lookedAt, seenIn } from "../state/teamActivity";
-import { WHO_SHOWN, moreWho, type ChangedItem } from "../state/teamActivityLogic";
-import { placeName, reachable } from "../state/teamShelf";
+import { WHO_SHOWN, agoWords, moreWho, type ChangedItem } from "../state/teamActivityLogic";
+import { blockedWords, placeName, reachable } from "../state/teamShelf";
 import { focusFrontView } from "./focusReturn";
 import "./teamSheet.css";
 import "./teamActivity.css";
@@ -93,7 +93,7 @@ function List({ items, label, labelledBy }: { items: readonly ChangedItem[]; lab
 
 function Row({ item }: { item: ChangedItem }) {
   const app = appById.value.get(item.app);
-  const blocked = !app ? "Its app is not installed here." : app.enabled !== true ? `${app.manifest.name} is turned off here.` : null;
+  const blocked = blockedWords(app);
   const open = () => {
     if (!blocked && openItemOf({ appId: item.app, key: item.key, viewId: item.view })) { closeActivity(); focusFrontView(); return; }
     toast(`${item.title} cannot be opened. ${blocked ?? "Its app did not open it."}`, { icon: "warn" });
@@ -104,11 +104,9 @@ function Row({ item }: { item: ChangedItem }) {
       sub={<>
         {item.who.slice(0, WHO_SHOWN).map((w, i) => <span key={i}><b class="activity-who">{w.name}</b>{` ${w.did}, `}</span>)}
         {more > 0 && <span>{`${moreWho(more)}, `}</span>}
-        <span class="activity-at">{words(ago(item.at))}</span>
+        <span class="activity-at">{agoWords(ago(item.at))}</span>
         {blocked && <span class="activity-off">{` ${blocked}`}</span>}
       </>}
       onClick={open} />
   );
 }
-/** Inside a sentence: "just now", "yesterday". A date keeps its capital. */
-const words = (at: string): string => at.replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
