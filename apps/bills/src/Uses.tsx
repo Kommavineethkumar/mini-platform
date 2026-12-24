@@ -13,10 +13,10 @@ export function Uses({ users, me, would, can, ask, ago, asked, onAsk, onUse }: {
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       {users.length > 0 ? <ul class="bi-users" role="list">{users.map((u) => <li key={u.id} data-flip-key={u.id}><span>{u.id === me.id ? "You" : u.name}</span><span class="muted">{says(u)}{ago?.(u)}</span></li>)}</ul>
         : <p class="muted">Nobody has said yet.</p>}
+      {asked}
       {can && <fieldset class="bi-use"><legend class="sr-only">{would ? "Would you use it" : "Do you use it"}</legend>
         <Button size="sm" pressed={uses === true} onClick={() => onUse(uses === true ? undefined : true)}>{would ? "I would use it" : "I use it"}</Button>
         <Button size="sm" pressed={uses === false} onClick={() => onUse(uses === false ? undefined : false)}>I don't need it</Button></fieldset>}
-      {asked}
       {onAsk && <p class="bi-ask"><LinkButton size="inline" onClick={onAsk}>Ask everyone if they use it</LinkButton></p>}
     </section>
   );
