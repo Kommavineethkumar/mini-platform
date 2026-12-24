@@ -90,7 +90,7 @@ export function BookingsTab({ data, desk, costs, show, onShown }: { data: TripOu
     {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${menu.booking.title}`} onClose={() => setMenu(null)}>
       <MenuItem icon="edit" onClick={() => { setMenu(null); edit(menu.booking); }}>Edit…</MenuItem>
       {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}
-      {costs && !menu.booking.open && <MenuItem icon="users" onClick={() => { setMenu(null); costs.add(menu.booking); }}>Add its cost…</MenuItem>}
+      {costs && !menu.booking.open && <MenuItem icon="plus" onClick={() => { setMenu(null); costs.add(menu.booking); }}>Add its cost…</MenuItem>}
       <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(menu.booking); }}>Delete</MenuItem>
     </Popover>}
     {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
