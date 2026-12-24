@@ -142,7 +142,7 @@ export class Desk {
     this.place(); // the marks of the place that was left go at once
     if (!c || !scope || scope.kind === "personal") return;
     try {
-      const room = await c.room<m.Value, unknown>(m.ROOM, { validate: m.problemWith });
+      const room = await c.room<m.Value, unknown>(m.ROOM, { validate: m.problemWith, notifySetConfirmation: true });
       if (gen !== this.gen || room.scope.key !== scope.key) { room.close(); return; }
       const raw = await Promise.resolve(mini.kv?.get(SEEN_KEY + encodeURIComponent(scope.key), scope.workspaceId)).catch(() => null);
       if (gen !== this.gen) { room.close(); return; }
