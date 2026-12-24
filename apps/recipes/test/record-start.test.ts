@@ -290,6 +290,14 @@ it("is Recipes' own: nobody can send it or set it up from outside, and the host 
   expect([...t.store.keys()].filter((k) => k.startsWith("record-look:"))).toEqual([]);
 });
 
+it("keeps the answer a record gives when the others are changed in place", async () => {
+  const more = { ...recipe(), inputs: [...recipe().inputs, { name: "day", label: "Day", type: "text", required: true }] } as Recipe;
+  const t = await set("added", {}, more);
+  await t.save({ ...t.routine, inputs: { name: "", day: "Monday" } });
+  const { routine } = await worker["recipes.routine.update.v1"]({ id: "rt_1", inputs: { day: "Friday" } }, { ...t.ctx, actor: { kind: "user" } as never });
+  expect(routine).toMatchObject({ inputs: { day: "Friday" }, eventInputs: { name: "name" }, record: { list: LIST } });
+});
+
 it("starts nothing while all routines are paused, and does not make up for it", async () => {
   const t = await set("added");
   await t.save();

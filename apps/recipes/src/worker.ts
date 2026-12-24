@@ -1033,7 +1033,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
         const { handoff: _h, ...r } = await execute(ctx, recipe, used, { headless: true, tz, allow: routine.allow ?? [], via, routineId: id, mine: personsRoutine(by, !!f.alone || !!runNow?.alone, !!routine.note), ...(f.again ? { again: true } : {}), ...(manual ? {} : { slot }), ...(by !== "you" || event ? { untrusted: true } : {}), ...(routine.notify === "island" || routine.notify === WHEN_NEEDED ? { saysDone: true } : {}), digest: runDigest(found as Recipe), ...(then ? { then } : {}), ...(event && answers ? { event: { ...event, answers } } : {}) });
         rec = r;
       } catch (e) {
-        const why = whyStopped(recipe, { ...factsOf(e), values: routine.inputs ?? {}, given: event ? Object.keys(fillFor(eventOf(routine), recipe.inputs, routine.eventInputs)) : undefined, routine: true });
+        const why = whyStopped(recipe, { ...factsOf(e), values: routine.inputs ?? {}, given: event ? Object.keys(fillFor(waitsOn(routine), recipe.inputs, routine.eventInputs)) : undefined, routine: true });
         rec = { ...skip(why?.say ?? errText(e)), status: "error", error: errText(e), ...(why ? { fail: why.fail } : {}) };
       }
     }
