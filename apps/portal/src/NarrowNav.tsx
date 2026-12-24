@@ -4,7 +4,7 @@
 // drills into its own list. An item with more than one section shows them as tabs under the bar (app.tsx).
 import { Field, Icon, Kbd, ListRow } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { NavId, NavItem } from "./nav";
 import { findPages, type FindHit } from "./navFind";
 import type { SectionId } from "./perms";
@@ -60,6 +60,27 @@ export function NarrowSectionBar({ title, onBack, children }: { title: string; o
       {children}
     </header>
   );
+}
+
+/** Moving between the list and a page replaces the control that was pressed, so focus goes on with the person: into the
+ *  list, on the row they came from (the open page, or Admin), and into a page, on its Back button. Left alone when
+ *  something else has focus, or when nothing of the drill-down had it. `level` is what the pane shows; null when wide. */
+export function useDrillFocus(level: "page" | "list" | "admin" | null): void {
+  const was = useRef(level);
+  const had = useRef(false);
+  // Read before the change is drawn: whether the control about to go has focus.
+  if (was.current !== level && typeof document !== "undefined") had.current = !!document.activeElement?.closest(".portal-topbar, .portal-drill");
+  useLayoutEffect(() => {
+    const from = was.current;
+    was.current = level;
+    if (from === level || !from || !level || !had.current) return;
+    had.current = false;
+    const a = document.activeElement;
+    if (a && a !== document.body) return;
+    const rows = [...document.querySelectorAll<HTMLElement>(".portal-drill .portal-drill-list button")];
+    const row = level === "list" && from === "admin" ? rows[rows.length - 1] : rows.find((r) => r.matches("[aria-current]")) ?? rows[0];
+    (level === "page" ? document.querySelector<HTMLElement>(".portal-drill-back") : row)?.focus();
+  }, [level]);
 }
 
 const rowStyle = (on: boolean) => ({

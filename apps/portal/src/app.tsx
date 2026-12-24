@@ -11,7 +11,7 @@ import { LiveUpdated } from "./LiveUpdated";
 import { ConfirmHost, CopyButton, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
 import { usePremended } from "./premended";
 import { PremendedSectionFailed } from "./premendedCard";
-import { AdminFold, FindPage, NarrowSectionBar, NarrowSectionList } from "./NarrowNav";
+import { AdminFold, FindPage, NarrowSectionBar, NarrowSectionList, useDrillFocus } from "./NarrowNav";
 import { useFold } from "./fold";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
@@ -176,6 +176,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   const groups = drillAdmin
     ? [{ label: "Admin", items: inGroup("admin") }, { label: "Operator", items: inGroup("operator") }].filter((g) => g.items.length)
     : [{ label: s.org.name, items: inGroup("org") }];
+  useDrillFocus(!narrow ? null : !picking ? "page" : drillAdmin ? "admin" : "list");
   const openFromList = (id: NavId) => { setPicking(false); openItem(id); };
   /** Back from a page shows the list it is on: the Admin list for an admin page. */
   const showList = () => { setDrillAdmin(inAdmin); setPicking(true); };
