@@ -122,6 +122,13 @@ describe("action layout", () => {
     expect(l.quick).toEqual([]);
   });
 
+  it("asks first for an action made for an agent, and runs one the app describes at once", () => {
+    const act = (id: string, previewed?: boolean) => ({ id, title: id, sideEffect: "local" as const, handler: "worker" as const, input: { type: "object", properties: { triggerId: { type: "string" } } }, ...(previewed === undefined ? {} : { previewed }) });
+    const l = categorizeActions({ ...NOTES, topbarActions: [], actions: [act("fire", false), act("stop", true), act("older.host")] }, {});
+    expect(l.inputs.map((a) => a.id)).toEqual(["fire"]);
+    expect(l.quick.map((a) => a.id)).toEqual(["stop", "older.host"]);
+  });
+
   it("sets actions that only read apart, unless they are pinned", () => {
     const read = (id: string, title: string, handler: "worker" | "ui") => ({ id, title, sideEffect: "none" as const, handler });
     const app = { ...NOTES, actions: [...NOTES.actions, read("notes.list.v1", "List notes", "worker"), read("notes.open.v1", "Read the open note", "ui"), read("notes.search.open.v1", "Open search", "ui")] };

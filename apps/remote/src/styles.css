@@ -45,10 +45,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb.sub { gap: var(--sp-2); }
 .tb-left, .tb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; }
 .tb-left { max-width: 46%; }
-.tb-scrub { display: flex; align-items: center; gap: var(--sp-15); flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-snap-type: x proximity; padding: 1px var(--sp-05); mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); }
+.tb-scrub { display: flex; align-items: center; gap: var(--sp-15); flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 1px var(--sp-05); mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); }
 .tb-scrub::-webkit-scrollbar { display: none; }
 .tb-scrub.empty { justify-content: center; mask-image: none; }
-.tb-scrub > * { scroll-snap-align: start; }
 
 .tb-pill, .tb-btn {
   display: inline-flex; align-items: center; gap: var(--sp-15); height: var(--touch); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--tb-radius));
