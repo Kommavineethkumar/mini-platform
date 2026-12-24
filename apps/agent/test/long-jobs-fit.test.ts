@@ -227,6 +227,13 @@ describe("making room", () => {
     expect(c.history.length).toBeLessThan(25);
     expect(JSON.stringify(withRecalled(c.history, turn, "NOTES")[0])).toContain("NOTES");
   });
+  it("keeps the lines the person wrote into it, in any chat", async () => {
+    const { p, seen } = reading(40);
+    await new AgentStore(p.store).saveConversation({ ...conv([{ role: "user", content: "Hi" }, { role: "assistant", content: "Hello" }]), tune: { own: ["Answer in French"] } });
+    const r = await runTurn(p, { text: "Read all", conversationId: "c1", options: opts({ maxSteps: 200, contextWindow: 16_000 }) });
+    expect(seen.summaries).toBeGreaterThan(0);
+    expect(JSON.stringify(r.conversation.history)).toContain("- Answer in French (written by the person)");
+  });
   it("is left to the person when they turned it off", async () => {
     const p = new FakePlatform({ actions: [action("files.read.v1")], invoke: () => ({ status: "ok", output: "fact ".repeat(200) }) });
     let reads = 0, summaries = 0;
