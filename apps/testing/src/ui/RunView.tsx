@@ -16,7 +16,6 @@ const whenOf = (at: number): string => new Intl.DateTimeFormat(undefined, { day:
 export function RunView({ m, set, side }: { m: Tests; set: Collection; side: boolean }) {
   const live = m.state.run?.set === set.id ? m.state.run : undefined, res = live?.result, going = !!live && !res, book = m.state.books[set.id] ?? EMPTY_BOOK, past = book.runs[book.runs.length - 1];
   const done = new Map((live?.done ?? []).map((o) => [o.id, o])), facts = new Map((!live ? past?.facts ?? [] : []).map((f) => [f.r, f])), names = set.requests.map((r) => ({ id: r.id, name: labelOf(r) }));
-  const passed = live ? live.done.filter((o) => o.state === "passed").length : past?.passed ?? 0;
   const failed = live?.done.filter((o) => o.state !== "passed" && o.state !== "notrun").length ?? 0;
   const says = going ? `${live.done.length} of ${set.requests.length} done${failed ? `, ${failed} failed` : ""}` : res ? (res.stopped ? `Stopped after ${res.outcomes.length} of ${set.requests.length}. This run is not kept.` : summary(names, res.outcomes)) : past ? `${past.passed} of ${past.total} passed.` : "Not run yet.";
   const said = truth(book.runs, Date.now()), copy = async () => {

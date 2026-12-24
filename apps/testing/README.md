@@ -7,10 +7,10 @@ press. App id `dev.mini.testing`; not a starter app, added from the Library.
 
 | Path | What |
 | --- | --- |
-| `src/core/` | Everything that decides something, with no imports from outside the folder: the request that is sent (`request.ts`, `address.ts`, `values.ts`), curl in and out (`curl.ts`), checks (`checks.ts`, `json.ts`), one request and a whole run (`run.ts`), what is remembered (`history.ts`), files (`file.ts`), storage (`store.ts`), the practice server (`practice.ts`), the widget and the lists (`widgets.ts`) |
+| `src/core/` | Everything that decides something, with no imports from outside the folder: the request that is sent (`request.ts`, `address.ts`, `values.ts`), curl in and out (`curl.ts`), checks (`checks.ts`, `json.ts`), one request and a whole run (`run.ts`), page checks from the Browser (`pages.ts`), a Mini too old to add a saved key (`older.ts`), what is remembered (`history.ts`), files (`file.ts`), storage (`store.ts`), the practice server (`practice.ts`), the widget and the lists (`widgets.ts`) |
 | `src/core/secrets.ts` | What counts as a secret, and the `scrub*` functions that take every one out |
 | `src/model.ts` | The state of the view and what changes it |
-| `src/ui/` | The view. `AnswerJson.tsx` draws a JSON answer behind the props of the kit's `JsonView` |
+| `src/ui/` | The view. `Answer.tsx` draws a JSON answer with the kit's `JsonView`; `NoAnswer.tsx` says why nothing came and what to do next; `PageView.tsx` is a page check; `RunView.tsx` a whole run |
 | `src/worker.ts` | Running a collection without the view, the lists, the widget |
 
 ## Rules this app keeps
@@ -22,6 +22,11 @@ press. App id `dev.mini.testing`; not a starter app, added from the Library.
 - **Answers are never stored.** Runs keep times, statuses and which checks held. A value kept for the next request is in memory.
 - **Nothing is sent that a person did not press.** A request filled in by an action or a link is shown as not saved and waits
   for Send. Agents and other apps may not run, list or read tests (`forPerson` in `worker.ts`).
+- **A saved key is sent or nothing is.** A Mini that does not know `attach` would send the request without the key, so
+  `older.ts` finds that out first, without a server, and refuses.
+- **A page check stays in the Browser.** A collection holds its id and what is typed in its blanks, never its steps. It runs only
+  when a person runs it here; with the Browser's switch off it counts as not run, and the summary says so. A value that looks
+  like a password or key is not handed over.
 - **The tea shop** at `teashop.test` is answered by `practice.ts` inside the app. `.test` names never belong to a real site.
 
 ## Try it
@@ -29,3 +34,7 @@ press. App id `dev.mini.testing`; not a starter app, added from the Library.
     pnpm --filter @mini-app/testing build && node tools/pack-apps.mjs --apps testing
     node tools/e2e/testing.e2e.mjs                       # against the dev host
     node tools/e2e/testing.e2e.mjs --binary <path/mini>  # against the real one
+    node tools/e2e/testing-keys.e2e.mjs --binary <path/mini>   # saved keys, the questions, a server's own certificate
+    node tools/e2e/testing-pages.e2e.mjs --binary <path/mini>  # with page checks from the Browser
+
+The last two need the built shell and a few variables, listed at the top of each file.

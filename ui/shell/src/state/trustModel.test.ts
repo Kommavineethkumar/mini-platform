@@ -703,7 +703,8 @@ describe("one own-network address, or one saved key to one server (net.fetch)", 
 
   it("says what a lasting yes covers, in words", () => {
     const line = (action: string, whereLabel: string, decision: "allow" | "deny" = "allow") => sentenceFor({ decision, who: "Tests", kind: "credential", action, whereLabel });
-    expect(line("cap:vault.send", "api.stripe.com (“Stripe test”)")).toBe("Let Tests send a saved key or password to api.stripe.com (“Stripe test”)");
+    expect(line("cap:vault.send", "api.stripe.com (“Stripe test”)")).toBe("Let Tests send your saved “Stripe test” to api.stripe.com");
+    expect(line("cap:vault.send", "api.stripe.com")).toBe("Let Tests send a saved key or password to api.stripe.com");
     expect(line("cap:net.fetch.local", "10.0.0.5:8080")).toBe("Let Tests reach 10.0.0.5:8080 on your own network");
     expect(line("cap:vault.send", "Anywhere", "deny")).toBe("Never let Tests send a saved key or password");
   });

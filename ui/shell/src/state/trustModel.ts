@@ -1147,7 +1147,10 @@ export function sentenceFor(l: { decision: TrustLine["decision"]; who: string; k
   // One own-network address, or a saved key to one server (net_ask.rs): the place is what the yes is about.
   const at = l.whereLabel === "Anywhere" ? "" : l.whereLabel;
   const can = l.decision === "ask" ? "can " : "";
-  if (l.action === "cap:vault.send") return `${lead} ${l.who} ${can}send a saved key or password${at && ` to ${at}`}`;
+  if (l.action === "cap:vault.send") {
+    const named = /^(\S+) \((“.+”)\)$/u.exec(at);
+    return `${lead} ${l.who} ${can}send ${named ? `your saved ${named[2]} to ${named[1]}` : `a saved key or password${at && ` to ${at}`}`}`;
+  }
   if (l.action === "cap:net.fetch.local") return `${lead} ${l.who} ${can}reach ${at || "addresses"} on your own network`;
   const obj = objectOf(l.action);
   const verb = l.kind === "other" || obj.startsWith("anything") ? (obj.startsWith("anything") ? `do ${obj}` : `use ${obj}`) : `${VERB[l.kind]} (${obj})`;

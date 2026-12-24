@@ -38,7 +38,7 @@ export function PageView({ m, req, page, outcome, narrow }: { m: Tests; req: Req
         {outcome?.state === "blocked" && !sending && <Banner tone="warn" title="Not run.">{outcome.error?.text ?? `${list(outcome.missing ?? [])} ${(outcome.missing?.length ?? 0) === 1 ? "has" : "have"} no value yet. Type one here, or keep one from an answer under that name.`}</Banner>}
       </section>
       <div class="ts-below" data-sending={sending !== undefined ? "" : undefined}>
-        {outcome?.state === "notrun" && !sending ? <NotRun m={m} why={outcome.why ?? ""} /> : outcome?.page ? <PageResult m={m} req={req} outcome={outcome} said={outcome.page.said} steps={outcome.page.steps} />
+        {outcome?.state === "notrun" && !sending ? <NotRun m={m} why={outcome.why ?? ""} /> : outcome?.page ? <PageResult m={m} outcome={outcome} said={outcome.page.said} steps={outcome.page.steps} />
           : <section class="ts-sheet ts-idle" aria-label="Result"><p>Press Run. The Browser opens the page in a tab of its own, does the steps, and what happened is shown here.</p></section>}
       </div>
     </>
@@ -68,8 +68,10 @@ function NotRun({ m, why }: { m: Tests; why: string }) {
 }
 
 const STATE = { passed: "Passed", failed: "Failed", skipped: "Not run" } as const;
-function PageResult({ m, req, outcome, said, steps }: { m: Tests; req: Req; outcome: Outcome; said: string; steps: PageStep[] }) {
+function PageResult({ m, outcome, said, steps }: { m: Tests; outcome: Outcome; said: string; steps: PageStep[] }) {
   const ok = outcome.state === "passed", n = steps.filter((s) => s.state === "passed").length, at = steps.findIndex((s) => s.state === "failed");
+  // The heading has the step already: the sentence says the reason alone.
+  const why = (said || outcome.why || "").replace(/^Failed at step \d+: (.)/, (_, c: string) => c.toUpperCase());
   return (
     <section class="ts-sheet" aria-label="Result">
       <header class="ts-verdict">
@@ -86,7 +88,7 @@ function PageResult({ m, req, outcome, said, steps }: { m: Tests; req: Req; outc
         </section>
       )}
       <div class="ts-came">
-        {!ok && <p class="ts-check-got ts-page-said">{said || outcome.why}</p>}
+        {!ok && <p class="ts-check-got ts-page-said">{why}</p>}
         {steps.length > 0 ? (
           <ol class="ts-page-steps">{steps.map((s, i) => (
             <li key={i} data-tone={s.state === "failed" ? "bad" : undefined}>

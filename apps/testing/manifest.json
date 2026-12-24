@@ -32,7 +32,7 @@
     },
     {
       "id": "testing.run.v1",
-      "title": "Run all in a collection",
+      "title": "Check one collection by name",
       "description": "Sends every request of a saved collection and runs its page checks, top to bottom, and says which passed. For the person only for now; agents and other apps are refused.",
       "input": { "type": "object", "properties": { "collection": { "type": "string", "maxLength": 80, "description": "The collection's name" } }, "required": ["collection"] },
       "output": { "type": "object", "properties": { "message": { "type": "string" }, "ok": { "type": "boolean" }, "passed": { "type": "integer" }, "total": { "type": "integer" }, "requests": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "passed": { "type": "boolean" } }, "required": ["name", "passed"] } } }, "required": ["message", "ok", "passed", "total"] },
@@ -73,7 +73,7 @@
   ],
   "launcher": {
     "commands": [
-      { "id": "run", "title": "Run a set of tests", "subtitle": "Pick a collection and send all its requests", "icon": "play", "keywords": ["api tests", "run all", "collection", "check"], "mode": "screen", "action": "testing.launcher.sets.v1" },
+      { "id": "run", "title": "Run a set of tests", "subtitle": "Pick a collection and run everything in it", "icon": "play", "keywords": ["api tests", "run all", "collection", "check"], "mode": "screen", "action": "testing.launcher.sets.v1" },
       { "id": "new", "title": "New API request", "subtitle": "Paste an address or a curl command", "icon": "send", "keywords": ["http", "rest", "curl", "postman", "api"], "mode": "open", "view": "main", "input": { "new": true }, "arguments": [{ "name": "text", "title": "Address or curl" }] }
     ]
   },

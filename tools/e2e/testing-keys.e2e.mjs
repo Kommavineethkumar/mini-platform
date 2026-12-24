@@ -163,7 +163,7 @@ await check("the key is nowhere: not in an answer, not in storage, not in the pa
 await check("the lasting yeses are in the Trust ledger, in words", async () => {
   await page.getByRole("button", { name: "Settings", exact: true }).first().click();
   await page.getByPlaceholder("Search settings").fill("trust ledger"); await page.getByRole("button", { name: /Trust ledger/ }).first().click();
-  await page.getByText(/send a saved key or password to/).first().waitFor();
+  await page.getByText(/Let Tests send your saved “/).first().waitFor();
   await snap(page, "keys-ledger");
 });
 

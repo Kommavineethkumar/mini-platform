@@ -222,4 +222,5 @@ api.close();
 // A server that is not there is a failed call to the host, which the browser notes by itself.
 // A real host writes the app's `::1` into its content policy without brackets, which the browser notes and leaves out.
 // The Browser says no when it is asked for page checks with its Labs switch off.
-done(t.errors.filter((e) => !/status of (?:409|502)|invalid source: '(?:https|wss):\/\/::1'/.test(e)));
+// Chrome refuses a focus asked for before the first press, now and then, and says so.
+done(t.errors.filter((e) => !/focus-without-user-activation|status of (?:409|502)|invalid source: '(?:https|wss):\/\/::1'/.test(e)));

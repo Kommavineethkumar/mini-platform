@@ -4,7 +4,7 @@ import { Button, Dialog, Field, Icon, IconButton, type JsonMark, type JsonPick, 
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type CheckResult, gotLine, offersFor, sayMs, statusCheck, statusWords, subjectFor, textCheck, timeCheck } from "../core/checks";
-import { getAt, parseJson, placeOf, plainOf, sayPlace } from "../core/json";
+import { getAt, placeOf, plainOf, sayPlace } from "../core/json";
 import type { Outcome } from "../core/run";
 import { secretName } from "../core/secrets";
 import { type Answer, type Check, type Path, type Req, newId } from "../core/types";
