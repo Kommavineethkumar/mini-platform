@@ -208,6 +208,37 @@ describe("a teammate's group", () => {
     await act(async () => { for (const id of [...entries.keys()]) entries.delete(id); tell(); await wait(); });
     expect(inGroup("gben1")).toHaveLength(1);
   });
+
+  it("marks what teammates added to a group since the person last looked into it, and says so on a new tab until the list was seen", async () => {
+    await bens([["pg01", "one"], ["pg02", "two"]], "gmark1");
+    await list();
+    const row = () => need([...document.querySelectorAll<HTMLElement>(".tg-item")].find((x) => x.textContent?.includes("Ferries")), "the group");
+    expect(row().textContent).not.toContain("new");
+    await act(async () => { await open("away"); await wait(); });
+    await bens([["pg03", "three"], ["pg04", "four"]], "gmark1");
+    await act(async () => { await open("n", { url: "mini://newtab" }); await wait(); });
+    expect(root.textContent).toContain("Ben added 2 pages to “Ferries”");
+    await dispatch({ type: "activate", id: "l", now: Date.now() } as never); await act(async () => { await wait(); });
+    expect(row().textContent).toContain("2 new · Ben");
+    await act(async () => { need(row().querySelector<HTMLButtonElement>(".lnk")).click(); await wait(); });
+    const marked = () => [...row().querySelectorAll(".tg-lnk")].filter((x) => x.querySelector(".tg-new")).map((x) => x.querySelector(".ti")?.textContent);
+    expect(marked()).toEqual(["Page pg03", "Page pg04"]);
+    // One that comes while the group stands open is marked with them.
+    await bens([["pg05", "five"]], "gmark1");
+    expect(marked()).toEqual(["Page pg03", "Page pg04", "Page pg05"]);
+    await act(async () => { need(row().querySelector<HTMLButtonElement>(".lnk")).click(); await wait(); });
+    expect(row().textContent).not.toContain("new");
+    await act(async () => { await open("n2", { url: "mini://newtab" }); await wait(); });
+    expect(root.textContent).not.toContain("added");
+  });
+  it("counts a page as seen when it comes to the group among the tabs here", async () => {
+    await bens([["pg01", "one"]], "gmark2");
+    await list();
+    await press("Open Ferries as a tab group");
+    await bens([["pg02", "two"]], "gmark2");
+    await dispatch({ type: "activate", id: "l", now: Date.now() } as never); await act(async () => { await wait(); });
+    expect(document.querySelector(".tg-item .tg-new")).toBeNull();
+  });
 });
 
 describe("the sharer", () => {
