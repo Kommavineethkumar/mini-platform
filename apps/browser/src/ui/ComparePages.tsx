@@ -110,6 +110,7 @@ function Choose({ choices, chosen, reads, work, front, privately, note, onTick, 
         <Button onClick={close}>Cancel</Button>
         <Button kind="primary" disabled={ids.length < MIN_PAGES} onClick={onDone}>{ids.length < MIN_PAGES ? "Compare" : `Compare ${ids.length} pages`}</Button>
       </>}>
+      {like && chosen !== null && <Button size="sm" onClick={() => void openLike()}>{like.by === "group" ? `Open the other ${like.ids.length} in this group to compare` : `Open ${like.ids.length} more from this site to compare`}</Button>}
       <ul ref={list} class="cmp-tabs" aria-label="Your open tabs">
         {choices.map(({ tab, at }) => {
           const read = reads.get(tab.id), title = titleOf(tab), host = displayHost(tab.url), opening = read?.state === "opening";
@@ -127,7 +128,6 @@ function Choose({ choices, chosen, reads, work, front, privately, note, onTick, 
           );
         })}
       </ul>
-      {like && chosen !== null && <Button size="sm" onClick={() => void openLike()}>{like.by === "group" ? `Open the other ${like.ids.length} in this group to compare` : `Open ${like.ids.length} more from this site to compare`}</Button>}
       <p class="cmp-about">{privately ? "Only your private tabs are here. " : tabs.value.tabs.some((t) => t.private) ? "Private tabs are left out. " : ""}Mini reads what the pages say about themselves. Nothing is saved.</p>
     </Dialog>
   );

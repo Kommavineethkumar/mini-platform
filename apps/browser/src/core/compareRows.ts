@@ -1,7 +1,7 @@
 // "Compare these pages": the facts of two to five pages lined up in one table, a row for each fact. Pure. Rows are matched by what the
 // pages call them: case, punctuation and a small list of other names for the same thing. Values are the pages' own words and are never
 // converted, so "1.7 L" beside "1700 ml" reads as two different values, which is what the pages say.
-import type { Fact, FactFrom, PageFacts } from "./compareFacts";
+import type { FactFrom, PageFacts } from "./compareFacts";
 import type { TablePick } from "./tableExport";
 
 export const MIN_PAGES = 2;

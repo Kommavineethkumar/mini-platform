@@ -16,13 +16,13 @@
 .mini-dialog.cmp { --dlg-top: max(calc(5 * var(--dvh)), var(--traffic-clear)); max-height: calc(100 * var(--dvh) - 2 * var(--dlg-top) - var(--bottom-inset)); }
 .mini-dialog.cmp .db { padding-inline: 0; padding-bottom: 0; overflow: hidden; gap: var(--sp-3); }
 .cmp-bar { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); padding-inline: var(--sp-5); }
-.cmp-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: var(--bw) solid var(--hair); }
+.cmp-scroll { isolation: isolate; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: var(--bw) solid var(--hair); }
 .cmp-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .cmp-scroll > table { --cmp-side: 152px; --cmp-col: 160px; width: 100%; min-width: calc(var(--cmp-side) + var(--cmp-n) * var(--cmp-col)); table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--fs-body); line-height: var(--lh); }
 .cmp-scroll :is(th, td) { padding: var(--sp-25) var(--sp-3); border-bottom: var(--bw) solid var(--hair); text-align: start; vertical-align: top; font-weight: var(--fw-regular); overflow-wrap: anywhere; }
-.cmp-scroll tr > :first-child { width: var(--cmp-side); position: sticky; inset-inline-start: 0; z-index: 1; padding-inline-start: var(--sp-5); background: var(--sheet); }
-.cmp-scroll thead th { position: sticky; top: 0; z-index: 2; background: var(--sheet); }
-.cmp-scroll thead th:first-child { z-index: 3; }
+.cmp-scroll tr > :first-child { width: var(--cmp-side); position: sticky; inset-inline-start: 0; z-index: 1; padding-inline-start: var(--sp-5); background: var(--sheet); } /* style-ok: the pinned header and side of this one scrolling box, stacked inside it */
+.cmp-scroll thead th { position: sticky; top: 0; z-index: 2; background: var(--sheet); } /* style-ok: the pinned header and side of this one scrolling box, stacked inside it */
+.cmp-scroll thead th:first-child { z-index: 3; } /* style-ok: the pinned header and side of this one scrolling box, stacked inside it */
 .cmp-corner, .cmp-label { color: var(--muted); font-size: var(--fs-sm); }
 .cmp-scroll tbody th > span:first-child { margin-inline-end: var(--sp-15); }
 .cmp-mark { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
@@ -48,12 +48,13 @@
 .cmp-more .btn { margin-inline-start: calc(var(--sp-2) * -1); }
 @media (max-width: 560px) {
   .cmp-tabs > li { flex-wrap: wrap; }
-  .cmp-tabs > li > .btn { margin-inline-start: calc(16px + var(--sp-25)); }
-  .cmp-off { flex-basis: 70%; }
+  .cmp-tabs > li > .btn { margin-inline-start: calc(var(--sp-4) + var(--sp-25)); }
+  .cmp-tabs .mini-check, .cmp-off { flex-basis: 70%; }
   .cmp-bar { padding-inline: var(--sp-4); }
   .cmp-scroll > table { --cmp-side: 104px; --cmp-col: 136px; }
   .cmp-scroll :is(th, td) { padding: var(--sp-2); }
   .cmp-scroll tr > :first-child { padding-inline-start: var(--sp-4); }
-  .cmp .df .cmp-said { flex-basis: 100%; }
+  :is(.cmp, .cmp-choose) .df .cmp-said { flex-basis: 100%; }
+  .cmp-said:empty { display: none; }
 }
 @media (forced-colors: active) { .cmp-scroll tr[data-differs] th { text-decoration: underline; } }

@@ -144,7 +144,7 @@ function thingsOf(raw: Rec): { things: Rec[]; get: (v: unknown) => unknown } {
   for (const src of list(raw.ld).slice(0, FACT_LIMITS.ldTags)) {
     if (typeof src !== "string" || src.length > FACT_LIMITS.ld) continue;
     // Some sites wrap it the way scripts were once wrapped, or break a line inside a text.
-    const text = src.replace(/^\s*(?:<!--|(?:\/\/|\/\*)?\s*<!\[CDATA\[(?:\s*\*\/)?)/, "").replace(/(?:-->|(?:\/\/|\/\*)?\s*\]\]>(?:\s*\*\/)?)\s*;?\s*$/, "").trim().replace(/[\u0000-\u001f]+/g, " "); // biome-ignore lint/suspicious/noControlCharactersInRegex: a raw line break is what makes these unreadable as JSON.
+    const text = src.replace(/^\s*(?:<!--|(?:\/\/|\/\*)?\s*<!\[CDATA\[(?:\s*\*\/)?)/, "").replace(/(?:-->|(?:\/\/|\/\*)?\s*\]\]>(?:\s*\*\/)?)\s*;?\s*$/, "").trim().replace(/\p{Cc}+/gu, " ");
     try { add(JSON.parse(text), 0); } catch { /* not JSON: the page says nothing here */ }
   }
   add(raw.micro, 0);
