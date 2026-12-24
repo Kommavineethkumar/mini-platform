@@ -33,7 +33,9 @@ import { appLabel, readArrival } from "../core/readAloud";
 import { ReadAloud } from "./Reader";
 import { sendTo } from "./sendTo";
 import { useReader } from "./useReader";
-import { errorCard, isStillHeard, path, said } from "../core/errors";
+import { KeepAs, WriteDown, type TypedDraft } from "./WriteDown";
+import { isLong } from "@mini/sdk/write-down";
+import { errorCard, isStillHeard, needsModel, path, said } from "../core/errors";
 import { isReading } from "../core/reading";
 
 /** "Keep in Notes": Notes' sheet with what was heard, as a transcript; nothing is saved until the person presses Save there. */
@@ -118,6 +120,8 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   /** The draft that an app it was sent to asked to see again. */
   const [backTo, setBackTo] = useState("");
   const reader = useReader(v, host, cfg);
+  /** What is typed on Talk, kept while the person looks elsewhere in Voice. */
+  const [typed, setTyped] = useState<TypedDraft>({ text: "", last: "ask" });
   /** The voice message somebody asked to see: the way back from an app one was sent to. */
   const [showMessage, setShowMessage] = useState<{ id: string } | null>(null);
   const handoffs = useHandoffs();
@@ -244,7 +248,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
         <div class="vask"><Banner role="status" onDismiss={() => setAsked(null)} action={<Button size="sm" onClick={() => setSection("debrief")}>Open the handoff</Button>}>A handoff is waiting. Opening it clears what you are writing here.</Banner></div>
       )}
       {(section === "debrief" || holdDebrief) && <div class="vkeep" hidden={section !== "debrief"}><LazyDebrief handoffs={handoffs} asked={asked} onAsked={() => setAsked(null)} shown={section === "debrief"} onHold={setHoldDebrief} back={backTo} /></div>}
-      {section === "live" && <Live v={v} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onPage={setSection} canRead={reader.hasVoice === true} />}
+      {section === "live" && <Live v={v} typed={typed} setTyped={setTyped} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onPage={setSection} canRead={reader.hasVoice === true} />}
       {section === "read" && <ReadAloud reader={reader} host={host} onVoice={() => openSettings("speaker")} onDownload={() => openSettings("packs")} />}
       {section === "settings" && <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onDone={() => { setFocusRow(null); setSection(back); }} />}
     </main>
@@ -398,7 +402,7 @@ export function TargetSelector({ bots, target, onTarget, pictures }: { bots: Bot
   return <Listbox label="Talk to" value={target} options={options} onChange={onTarget} />;
 }
 
-function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMessage, onTarget, onSettings, onPage, canRead }: { v: VoiceView; host: Host; canRead: boolean; showMessage: { id: string } | null; onPage: (p: Page) => void; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; pictures: Record<string, string>; target: string; onTarget: (id: string) => void; onSettings: (row?: SettingsRow) => void }) {
+function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMessage, onTarget, onSettings, onPage, canRead, typed, setTyped }: { v: VoiceView; host: Host; typed: TypedDraft; setTyped: (d: TypedDraft) => void; canRead: boolean; showMessage: { id: string } | null; onPage: (p: Page) => void; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; pictures: Record<string, string>; target: string; onTarget: (id: string) => void; onSettings: (row?: SettingsRow) => void }) {
   const s = v.state;
   const label = shortcutLabel(cfg.shortcut, platform);
   const down = v.status.state === "down";
@@ -454,7 +458,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
         <Banner tone="warn" role="status" action={<Button size="sm" onClick={() => mini.ui.openView({ app: "core", view: "library" })}>Open Library</Button>}>The Agent app is not installed, so there is nobody to hand your words to.</Banner>
       )}
 
-      {fresh && !setup && agentOk !== false && <p class="lead">Say what you need, and your words go to the Agent. Mini can answer out loud.</p>}
+      {fresh && !setup && agentOk !== false && <p class="lead">Say or type what you need. It goes to the Agent, or you keep it as a note, a task or an event.</p>}
       {!setup && (bots.length > 0 || target !== "") && <TargetSelector bots={bots} pictures={pictures} target={target} onTarget={onTarget} />}
       {setup && <SetupCard host={host} onDownload={() => onSettings("packs")} />}
       {idle && !setup && (
@@ -492,6 +496,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
           <p class={s.soft ? "quote faint" : "quote"} data-mini-region="talk/words" data-mini-region-label="Words heard and spoken">{s.phase === "listening" && s.interim ? <>“{s.interim}”</> : s.phase === "thinking" && s.heard ? <>“{s.heard}”</> : s.text}</p>
           {s.phase === "answering" && s.heard && s.text !== s.heard && <p class="said">You said “{s.heard}”</p>}
           {s.phase === "answering" && s.heard && <div class="btns"><Button size="sm" onClick={() => void openAgent(true)}>Open in Agent</Button></div>}
+          {s.phase === "answering" && !call && s.heard && !isLong(s.heard) && <KeepAs text={s.heard} words={() => wordsOf()} />}
           <div class="hints"><span><Kbd>{label}</Kbd> {s.speaking ? "hold to interrupt" : "hold to talk"}</span><span><Kbd>esc</Kbd> {call ? "hangs up" : "ends"}</span></div>
         </section>
       )}
@@ -514,16 +519,19 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
               {unsent && <Button size="sm" icon="copy" onClick={() => void copyWords(unsentWords || s.heard).then((ok) => mini.ui.toast(ok ? COPIED : COPY_FAILED))}>{COPY_LABEL}</Button>}
               {unsent && <Button size="sm" icon="send" onClick={() => sendWords(unsentWords || s.heard, "")}>Send to…</Button>}
               {(s.error.kind === "mic_missing" || s.error.kind === "no_speech") && <Button size="sm" icon="gear" onClick={() => { void v.call("end"); onSettings("device"); }}>Choose input device</Button>}
-              {s.error.kind === "transcribe" && <Button size="sm" icon="gear" onClick={openModels}>Models</Button>}
+              {(s.error.kind === "transcribe" || needsModel(s.error)) && <Button size="sm" icon="gear" onClick={openModels}>Models</Button>}
               <Button size="sm" kind="ghost" onClick={() => void v.call("end")}>Dismiss</Button>
             </div>
+            {unsent && <KeepAs text={unsentWords || s.heard} />}
           </section>
         )
       )}
 
+      {(idle || s.phase === "error") && <WriteDown draft={typed} setDraft={setTyped} agent={agentOk !== false} who={bot ? who.title : "the Agent"} first={setup || s.error?.kind === "setup"} ask={ask} />}
       {idle && often && agentOk !== false && <OftenAsks often={often} ask={ask} />}
+
       <MessageList show={showMessage} list={messages} call={v.call} busy={!idle && s.phase !== "answering"} saying={s.phase === "answering" && s.speaking ? s.text : ""} />
-      <HistoryList s={{ ...s, history: recent }} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} onSend={(row) => void sendRow(row)} wordsOf={wordsOf} fix={agentOk === false ? undefined : { who: who.title, send: ask }} often={agentOk === false ? undefined : often}
+      <HistoryList s={{ ...s, history: recent }} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} onSend={(row) => void sendRow(row)} keep={(row) => <KeepAs text={row.text} words={() => wordsOf(row.id)} />} wordsOf={wordsOf} fix={agentOk === false ? undefined : { who: who.title, send: ask }} often={agentOk === false ? undefined : often}
         onKeepFix={fixes?.add} chats={chats} onOpenChat={(chat) => void openAgent(false, chat)} onMore={(id) => v.call("more", { id }) as Promise<AskResult | undefined>}
         onRemove={async ({ id, at }) => did(await v.call("forget", { id, at }))} onPutBack={async () => did(await v.call("putBack"))} />
       {fresh && <Starters setup={setup} onPage={onPage} canRead={canRead} />}
