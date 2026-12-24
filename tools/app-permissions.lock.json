@@ -45,8 +45,20 @@
       "storage.person": {}
     }
   },
+  "dev.mini.belongings": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.bills": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.browser": {
-    "version": "1.24.0",
+    "version": "1.24.1",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -119,6 +131,12 @@
     }
   },
   "dev.mini.chores": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.cookbook": {
     "version": "0.1.0",
     "permissions": {
       "storage.kv": {}
@@ -212,8 +230,14 @@
     "version": "1.1.0",
     "permissions": {}
   },
+  "dev.mini.keepintouch": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.moldable": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -371,6 +395,12 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.sharedcosts": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.spending": {
     "version": "0.1.0",
     "permissions": {
@@ -400,7 +430,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.12.0",
+    "version": "1.13.0",
     "permissions": {
       "host.pty": {},
       "shell.sidebar": {
@@ -414,6 +444,12 @@
   "dev.mini.theme-dusk": {
     "version": "0.2.0",
     "permissions": {}
+  },
+  "dev.mini.trips": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
   },
   "dev.mini.vault": {
     "version": "1.5.0",
