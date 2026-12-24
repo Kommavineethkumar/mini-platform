@@ -110,7 +110,7 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
       {menu && at && (menu.days ? (
         <Popover x={menu.x} y={menu.y} width={MENU} label={`Move ${at.text} to`} onClose={() => setMenu(null)}>
           {days.filter((d) => d.day !== at.day).map((d) => <MenuItem key={d.day} sub={`Day ${d.number}`} onClick={ask(() => void move(at, d.day))}>{d.title}</MenuItem>)}
-          {at.day && <MenuItem onClick={ask(() => void move(at, ""))}>Ideas</MenuItem>}
+          {at.day && <MenuItem key="ideas" onClick={ask(() => void move(at, ""))}>Ideas</MenuItem>}
         </Popover>
       ) : (
         <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${at.text}`} onClose={() => setMenu(null)}>

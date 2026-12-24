@@ -31,7 +31,7 @@ import { setKeepClear } from "../../state/keepClear";
 import { connection } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
-import { cardFor, decideRefusal, detailMasked, requestStainHint, type DecideRefusal } from "../../state/trustModel";
+import { cardFor, decideRefusal, detailMasked, requestStainHint, splitOffers, type DecideRefusal } from "../../state/trustModel";
 import { summaryShown } from "../../state/summaryShown";
 import { stainLabOn } from "../../state/stainLab";
 import { StainHint } from "../common/StainHint";
@@ -42,7 +42,7 @@ import { narrowDecisions } from "../../state/refusalWords";
 import { AppIcon, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import "../common/techDetails.css";
-import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, splitDetailRows, FACET_LABEL, filterRequests, installAsk, morePermissionsLabel, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type InstallLine, type LimitChoice, decidedByText } from "./logic";
+import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, plainRowLabel, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, splitDetailRows, FACET_LABEL, filterRequests, installAsk, morePermissionsLabel, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type InstallLine, type LimitChoice, decidedByText } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
@@ -64,7 +64,9 @@ export function RequestsPage(props: PageProps) {
   // none yet, changes nothing.
   const held = useRef<{ read?: ApprovalRequest[]; all: ApprovalRequest[] }>({ all: [] });
   if (list.data && list.data !== held.current.read) {
-    held.current = { read: list.data, all: mergeRequests(held.current.all, list.data, pendingRequests.peek()) };
+    // The shell's own read has every request that waits, the ones past the page's read too: those run out first.
+    const waits = pendingRequests.peek();
+    held.current = { read: list.data, all: mergeRequests([...held.current.all, ...waits], list.data, waits) };
   }
   const all = held.current.all;
   const names = appNames(apps.data);
@@ -318,7 +320,7 @@ function exactTitle(r: ApprovalRequest): string | undefined {
   if (r.capability) { const t = capabilityInfo(r.capability).title; return t && t !== r.capability ? t : undefined; }
   return r.appId ? appById.value.get(r.appId)?.manifest.actions?.find((a) => a.id === r.action)?.title : undefined;
 }
-const detailRow = ([a, b]: [string, string]): [string, ComponentChildren] => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: "var(--fs-sm)" }}>{b}</span>];
+const detailRow = ([a, b]: [string, string], _i: number, rows: [string, string][]): [string, ComponentChildren] => [plainRowLabel(a, rows), <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: "var(--fs-sm)" }}>{b}</span>];
 
 function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string, action?: ToastAction) => void; /** Mounted by the person's own choice: settle into place (kit `.mini-settle-sm`), read once as it mounts. */ settle?: boolean; /** Mounted in the place of the request just answered, read once as it mounts. */ follows?: boolean }) {
   const k = KIND_META[r.kind];
@@ -330,7 +332,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
   // An install request that carries its permission lines shows them in the install review's words, in place of the raw rows.
   const ask = installAsk(r.kind, detailShown);
   const dv = detailView(detailShown);
-  const split = splitDetailRows(dv.rows);
+  const split = splitDetailRows(dv.rows, detailShown);
   const plain = split.plain, technical = [...split.technical, ...(dv.tech ?? [])];
   const nodes = chain(r, names, undefined, exactTitle);
   const site = siteOf(r);
@@ -385,7 +387,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
     // Round two hundred and sixty-five: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line,
     // as the approval card's toast does (frame/decidedLedger.ts); nothing is read until it is pressed.
     const ledger = decidedLedgerAction(r.id, d.decision);
-    onDecided(r.kind === "agent_connect" ? (d.decision === "deny" ? `${actorLabel(r.actor, names)} was not connected` : `${actorLabel(r.actor, names)} is connected`) : d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : d.label === "Fill once" ? "Filled once" : "Allowed once",
+    onDecided(r.kind === "agent_connect" ? (d.decision === "deny" ? `${actorLabel(r.actor, names)} was not connected` : `${actorLabel(r.actor, names)} is connected`) : d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : "Allowed once",
       ledger && { label: ledger.action, run: ledger.onAction });
   };
 
@@ -493,8 +495,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
           {canDecide && r.kind === "question" ? null : canDecide
             ? <div ref={decisionBar} style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end", marginLeft: "auto" }}>{(() => {
                 const all = narrowDecisions(decisionsFor(r.kind, r), refused);
-                const main = all.filter((d) => d.decision === "deny" || d.primary || all.length <= 2);
-                const extra = all.filter((d) => !main.includes(d));
+                const { main, more: extra } = splitOffers(all);
                 const shown = moreWays ? [...extra, ...main] : main;
                 return <>
                   {extra.length > 0 && !moreWays && <Button kind="ghost" expanded={false} disabled={act.busy || held(false)} onClick={() => { moreWaysFocus.current = true; setMoreWays(true); }}>More ways to allow</Button>}

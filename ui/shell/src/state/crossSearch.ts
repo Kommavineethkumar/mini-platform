@@ -50,6 +50,8 @@ export interface CrossHit {
   line?: number;
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
   hay?: string;
+  /** A live session: what it came to, in its app's words (its row's `about`), shown beside the list. */
+  about?: { line?: string; points: readonly string[] };
   facts?: HitFacts;
   /** Found but for a slip in what was typed ("budgte"): the words it was found by. Listed only when nothing has the words themselves. */
   close?: string;
