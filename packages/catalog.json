@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.88.0",
-    "sha256": "c2ac1c7bb8d101eaa1922c1594608155cf9b9d9c1bf5754d3e8eff0aef3eca95",
-    "size": 2492159,
+    "version": "1.89.0",
+    "sha256": "53ad69b2603d2281df61834082b54f8357356a1a7e453b21b1e5239267b7f51b",
+    "size": 3113499,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.88.0",
+      "version": "1.89.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19118,14 +19118,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.85.0",
-    "sha256": "97d132a40f6f72d4ef3ce688d5f09b346900abcb7a6a0b796292131792eb9a9b",
-    "size": 1708343,
+    "version": "1.85.1",
+    "sha256": "28e2dc05b01ad9de385bbe768bcb7c97179a27b54742eb7e7434f1608d3f552e",
+    "size": 1708408,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.85.0",
+      "version": "1.85.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -94015,14 +94015,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.6.1",
-    "sha256": "e0134a70b83a3c629da545686851a7459932253b2be531879db117c87f17b60f",
-    "size": 309732,
+    "version": "0.7.0",
+    "sha256": "a86a059bc4dfba2458ed6f6f25e010ea25e8a6518cbc3da6f39b47b12c22eb68",
+    "size": 310371,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.6.1",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
