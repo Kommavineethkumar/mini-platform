@@ -319,7 +319,7 @@ Added 2026-12-24 (`apps/recipes/src/teamRuns.ts`, `ui/Runners.tsx`). Someone who
 
 Added 2026-12-24 with Voice 2.11.0 (`apps/voice/src/core/teamSay.ts`, `session/sayTeam.ts`, `ui/Said.tsx`). A person speaks or types a message, reads it, and sends it to everyone in the workspace or project; teammates read it or have it read aloud.
 
-- **Words only.** A recording is turned into text on the way every talk with Voice takes, and never reaches the room. The words come back to the box that asked for them, not to the Agent or to Recent, and go only on "Send to the team". What looks like a secret, a number or a contact detail is held back.
+- **Words only.** A recording is turned into text on the way every talk with Voice takes, and never reaches the room. The words come back to the box that asked for them, not to the Agent or to Recent, and go only on "Send to the team". What looks like a secret, a number or a contact detail is held back; since 2.13.0 also in an answer to a handoff.
 - **A room of its own**, `messages` under Voice, beside `handoffs`, so an older Voice goes on reading its handoffs. `t~<writer>~<id>` is `{ v: 1, by, text, to? }` (2,000 characters), `r~<writer>~<id>~<person>` is that person's one answer. Each counts only when the Portal's `by` is the person its key names, and is drawn as text.
 - **`to` is a name somebody typed**, for "For you" on the screen of whoever has that name. It hides nothing: everyone there can read the message, and the dialog says so.
 - **At most 20 for each person.** Sending one more takes that person's oldest away, which the dialog says first, by name. Only the writer takes a message back, with its answers.
