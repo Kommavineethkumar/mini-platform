@@ -195,6 +195,17 @@ Added 2026-12-24. "React" beside a message in Portal's Messages puts one of five
 - A mark is seen as it is made. The event names the message only; the marks are read with the messages' own permission, so an app without it learns nothing of them.
 - There are none where someone in the conversation is on another portal or in another organisation, since they would not see them, and none to put where someone may only read. A portal from before them shows no "React".
 
+### Where you are in a conversation
+
+Added 2026-12-24. Portal's Messages opens a conversation where its new messages start (`apps/portal/src/whereInLog.ts` and `apps/portal/src/sections/PlaceInLog.tsx`).
+
+- A line that says "New" stands over the first message somebody else wrote after what this person had read. When more is new than fits, the conversation opens there and not at its end. The line stays where it is while they read, also once the messages are marked as read.
+- What comes in while the end is in sight gets no line. What comes in while the window is out of sight does, on coming back.
+- Where new messages start further back than what is loaded, "Go to the first new message" loads back to it. No line is drawn until it is known where it belongs, and none in a conversation that was never read.
+- Each day stands over its first message ("Yesterday", "Monday, December 21"), and a message shows the clock only, with the whole date in its tooltip. A conversation of today has no heading.
+- Reading further up, "Newest" goes to the end, and says "2 new messages" when others wrote meanwhile. Nothing moves under the reader.
+- Nothing new is sent or stored: it is the read mark the portal already keeps. A brief (Labs) has its own days and its own line.
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
@@ -351,6 +362,9 @@ Added 2026-12-24 with Voice 2.11.0 (`apps/voice/src/core/teamSay.ts`, `session/s
 - **`to` is a name somebody typed**, for "For you" on the screen of whoever has that name. It hides nothing: everyone there can read the message, and the dialog says so.
 - **At most 20 for each person.** Sending one more takes that person's oldest away, which the dialog says first, by name. Only the writer takes a message back, with its answers.
 - **What was heard stays on the device.** Nobody is told. A message is new for seven days, so someone who joins is not asked to listen to all there was.
+- **"Listen to what is new"** (`core/listenNew.ts`, `ui/useListen.ts`, `ui/Listening.tsx`, 2.14.0) goes through what this person has neither heard nor opened: messages for them, the other messages, then handoffs, each told in a few sentences (who, the title, the summary, the open questions, the tasks nobody has taken). It starts on a press, has Pause, Next and Stop, and stops when a talk with Mini begins. Only what was heard to its end counts as heard. A question that was read can be answered by speaking; the words go on "Share answer".
+- **What is said is teammates' text**, cleaned as on the screen and bounded, with addresses said by their site and code and long ids only mentioned. It goes to the voice (a provider's, where the person chose one, which the screen says) and nowhere else: the session gets an id, so the Agent and Recent see none of it.
+- **What changed** says "sent a message", "answered a message", "shared a handoff", "answered a question", "took a task" and "finished a task". A message is named "A message to the team" there, since its usual name is its first words and would stay after it was taken back.
 - **Answers are entries**, as in a handoff: an app can name an item for Mini's discussion but cannot post to it. The open message is named with `mini.shared.show`, so its discussion, who has it open and handing it on work as everywhere.
 
 ### What comes of a discussion
@@ -406,7 +420,7 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 - **Quiet.** Nothing that fails is said, because the change itself went through. Out of reach, a change is tried again once a minute, ten times.
 - **Privacy.** With "Show teammates what I have open" off nothing is written, by apps or by Mini. Viewers and guests read the list and never write it. A personal workspace, and an app in its personal copy, have none.
 - **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar. Portal shows a project's own on the project's Home, together with what the portal knows of its tasks; it reads the room with `@mini/types/teamActivity`, as the shell does.
-- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes, Creative, Canvas, Belongings, Bills, Recipes and Terminal call `did`; for other apps only Mini's own three show.
+- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes, Creative, Canvas, Belongings, Bills, Recipes, Terminal, Voice and Moldable call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
 
