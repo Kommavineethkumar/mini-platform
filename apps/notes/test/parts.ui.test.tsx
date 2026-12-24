@@ -55,8 +55,10 @@ beforeEach(() => {
   mocks.api.create.mockImplementation(async (text: string) => { const id = `n_${++mocks.n}`; mocks.store.set(id, { id, text, updatedAt: 200 }); return { id, note: row(id) }; });
   mocks.api.remove.mockImplementation(async (id: string) => mocks.store.delete(id));
 });
-// A save that was still on its way belongs to the test that made it.
-afterEach(async () => { render(null, host); await new Promise((r) => setTimeout(r, 30)); });
+// What a test typed is saved 700 ms later, also by an App that is gone: that save belongs to the test that typed.
+let typed = false;
+document.addEventListener("input", () => { typed = true; });
+afterEach(async () => { render(null, host); if (typed) await new Promise((r) => setTimeout(r, 750)); typed = false; });
 
 describe("the switch and the way in", () => {
   it("off: no row in More, nothing kept is read; on: with two headings; a flip shows at once", async () => {
