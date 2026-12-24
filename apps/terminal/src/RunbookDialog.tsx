@@ -4,7 +4,7 @@ import { Button, Dialog, ErrorNote, Field, IconButton, TextArea, useKeepFocus } 
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { NAME_MAX, NOTE_MAX } from "./commandShare";
 import { STEPS_MAX, bookProblem, commandProblem, coverBook, newStep, secretsInBook, tidyBook, type BookDraft, type Step } from "./runbook";
-import { useSecretAsk, useSend } from "./ShareDialog";
+import { rowsOf, useSecretAsk, useSend } from "./ShareDialog";
 import "./teamShare.css";
 
 const words = (d: BookDraft) => JSON.stringify([d.title, d.steps.map((s) => [s.text, s.command])]);
@@ -71,7 +71,7 @@ export function RunbookDialog(p: {
       sub={`Everyone in ${p.team} can read it, put its commands in their own prompt and tick off the steps. No command runs until they press Enter.`}
       footer={leaving
         ? <><span class="sharehint" role="alert">What you wrote is not shared yet.</span><Button kind="danger" onClick={p.onClose}>Throw it away</Button><Button kind="primary" onClick={() => setLeaving(false)}>Keep writing</Button></>
-        : <><Button onClick={close}>Cancel</Button><Button kind="primary" icon={draft.key ? undefined : "share"} busy={busy} disabled={busy || asks} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
+        : <><Button onClick={close}>Cancel</Button><Button kind="primary" icon={draft.key ? undefined : "users"} busy={busy} disabled={busy || asks} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
       <div class="sharebody" ref={box}>
         <Field label="Name" value={draft.title} placeholder="Restart the staging queue" onInput={(title) => change({ ...draft, title })} error={draft.title.trim().length > NAME_MAX ? `Keep the name under ${NAME_MAX} characters.` : undefined} />
         <ol class="bookedit">
@@ -85,8 +85,8 @@ export function RunbookDialog(p: {
                     {draft.steps.length > 1 && <IconButton icon="trash" label={`Remove step ${i + 1}`} onClick={() => change({ ...draft, steps: draft.steps.filter((x) => x !== s) })} />}
                   </span>
                 </div>
-                <TextArea ariaLabel="What to do" placeholder="What to do" rows={1} maxLength={NOTE_MAX} value={s.text} onInput={(text) => edit(s.id, { text })} />
-                <TextArea ariaLabel="Command (optional)" placeholder="Command (optional)" mono rows={1} value={s.command} error={commandProblem(s.command) ?? undefined} onInput={(command) => edit(s.id, { command })} />
+                <TextArea ariaLabel="What to do" placeholder="What to do" rows={rowsOf(s.text)} maxLength={NOTE_MAX} value={s.text} onInput={(text) => edit(s.id, { text })} />
+                <TextArea ariaLabel="Command (optional)" placeholder="Command (optional)" mono rows={rowsOf(s.command)} value={s.command} error={commandProblem(s.command) ?? undefined} onInput={(command) => edit(s.id, { command })} />
               </fieldset>
             </li>
           ))}
