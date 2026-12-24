@@ -1,0 +1,26 @@
+/* "Format the words you choose" (labs): a quiet bar that floats beside the chosen words. */
+.format-bar { position: fixed; z-index: 6; /* style-ok: over the note's text and a table's own bar, under the kit's menus and dialogs */ display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); max-width: calc(100vw - var(--sp-2)); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); animation: mini-fade var(--dur-fast) var(--ease); }
+.format-mark.btn { padding-inline: 0; font-size: var(--fs-body); }
+.format-mark.bold { font-weight: var(--fw-bold, 700); }
+.format-mark.italic { font-style: italic; }
+.format-mark.strike { text-decoration: line-through; }
+.format-mark.btn[aria-pressed="true"] { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2); }
+.format-turn.btn { padding-inline: var(--sp-2) var(--sp-15); gap: var(--sp-1); }
+.format-rule { width: 1px; height: var(--sp-4); margin-inline: var(--sp-05); background: var(--hair2); }
+.format-many { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+
+.format-bar.asks { padding: var(--sp-1); }
+.format-link { display: flex; flex-direction: column; width: min(calc(360px * var(--text-scale)), calc(100vw - var(--sp-6))); }
+/* Over the words the field stays next to them, and what it finds grows away from them. */
+.format-bar.over .format-link { flex-direction: column-reverse; }
+.format-ask { position: relative; display: flex; align-items: center; gap: var(--sp-1); }
+.format-ask .inp { flex: 1; min-width: 0; padding-left: calc(var(--sp-2) + 14px + var(--sp-15)); } /* style-ok: the 14px sign drawn in the field */
+.format-glass { position: absolute; inset: 0 auto 0 var(--sp-2); display: flex; align-items: center; color: var(--faint); pointer-events: none; }
+.format-wrong { margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); color: var(--danger-ink); }
+.format-notes { padding-block: var(--sp-1) 0; }
+.format-bar.over .format-notes { padding-block: 0 var(--sp-1); }
+.format-held { position: fixed; z-index: 4; /* style-ok: over the note's text, under the bar */ pointer-events: none; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+@media (forced-colors: active) {
+  .format-mark.btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .format-held { background: none; outline: 1px solid Highlight; }
+}

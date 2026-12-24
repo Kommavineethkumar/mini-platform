@@ -62,6 +62,7 @@ export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded
 import type { ProjectEnv } from "./projectEnv";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
+import type { PhonePad } from "./phonePad";
 import type { SharedAsk, SharedInfo, SharedItem } from "./sharedItem";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
@@ -283,7 +284,7 @@ export interface WidgetItem {
 export interface WidgetData {
   kind: "metric" | "list" | "chart" | "table" | "markdown" | "progress" | "timeline" | "empty";
   title?: string; subtitle?: string; updatedAt?: number;
-  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"). */
+  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). */
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   /** list, timeline */
   items?: WidgetItem[];
@@ -550,7 +551,7 @@ export interface TrustLine {
   /** `null`: no end date (legacy local rules, org lines, and harness lines, which end with the conversation). */
   expiresAt: number | null;
   /** `disconnect`: a guest's connection, which lasts until the person disconnects it (TRUST-HOST.md Part 5). */
-  endsWith?: "task" | "time" | "session" | "disconnect";
+  endsWith?: "task" | "time" | "session" | "disconnect" | "revoke";
   /** `mcp`: a guest's line (its connection, a pane scope, a yes for an MCP session). */
   via?: "mcp";
   /** The MCP session a guest's line was given in, and when Mini first saw it (TRUST-HOST.md Part 5). */
@@ -1054,6 +1055,10 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
+  // A pad on the paired phone (CONTRACT § 5, "A pad on the phone"): app → shell, what the phone shows while this view presents (`null`:
+  // nothing); shell → app, the button that was pressed. `mini.phone`. An older shell ignores the first.
+  | { mini: 1; type: "phone.show"; pad: PhonePad | null }
+  | { mini: 1; type: "phone.press"; press: string }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.

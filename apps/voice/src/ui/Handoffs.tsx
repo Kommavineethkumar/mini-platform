@@ -65,7 +65,7 @@ export function HandoffList({ v, isNew, said, focusKey, onOpen }: { v: HandoffsV
 
 type Act = (row: string, run: () => Promise<unknown>, done?: string) => Promise<boolean>;
 
-export function HandoffPage({ v, handoff: h, onBack }: { v: HandoffsView; /** Undefined once its author stopped sharing it. */ handoff: TeamHandoff | undefined; onBack: (said?: string) => void }) {
+export function HandoffPage({ v, handoff: h, overDraft, onBack }: { v: HandoffsView; /** Undefined once its author stopped sharing it. */ handoff: TeamHandoff | undefined; /** A draft waits under it: that is where Back goes. */ overDraft?: boolean; onBack: (said?: string) => void }) {
   const root = useRef<HTMLDivElement>(null), card = useRef<HTMLElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -83,9 +83,9 @@ export function HandoffPage({ v, handoff: h, onBack }: { v: HandoffsView; /** Un
     setNote(null); setSaid("");
     try { await run(); setSaid(done); return true; } catch (e) { setNote({ row, text: problem(e) }); return false; }
   };
-  const top = <div><Button class="ho-back" kind="ghost" size="sm" icon="left" onClick={() => onBack()}>All handoffs</Button></div>;
+  const top = <div><Button class="ho-back" kind="ghost" size="sm" icon="left" onClick={() => onBack()}>{overDraft ? "Back to your draft" : "All handoffs"}</Button></div>;
   if (!h || !team) {
-    return <div ref={root} class="ho-page">{top}<Banner role="status">{v.status === "access-removed" ? "You no longer have access to this handoff." : "This handoff is no longer shared."}</Banner></div>;
+    return <div ref={root} class="ho-page">{top}<Banner role="status">{v.status === "access-removed" ? "You no longer have access to this handoff." : v.status === "offline" ? "You are offline, and this handoff is not on this device yet. It shows here when you are back online." : "This handoff is no longer shared."}</Banner></div>;
   }
   const row = { h, team, canWrite: v.canWrite, answers: v.answers, act, note };
   return (
