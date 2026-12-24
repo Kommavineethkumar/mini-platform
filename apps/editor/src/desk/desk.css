@@ -1,0 +1,11 @@
+/* The project's name in front of the tabs (DeskViews.tsx): it stays where it is while the tabs beside it scroll, and while none is open. */
+.ed .desk-row {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  min-height: calc(34px * var(--text-scale));
+  background: linear-gradient(var(--hair), var(--hair)) bottom / 100% var(--bw) no-repeat, var(--wash);
+}
+.ed .desk-row > .mini-project-chip { align-self: center; margin: 0 var(--sp-1) 0 var(--sp-15); }
+.ed.compact .desk-row > .mini-project-chip { max-width: 40%; }
+.ed .desk-row > .tabs { flex: 1 1 auto; min-width: 0; background-color: transparent; border-left: 1px solid var(--hair); }

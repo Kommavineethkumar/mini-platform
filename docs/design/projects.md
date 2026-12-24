@@ -48,6 +48,19 @@ places are the sidebar's rows, which the project already lists. A search still
 looks through everything. The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 
+## Its files and terminals
+
+A Labs switch of its own on top of Projects (`labs.projectdesk`, "A project keeps its files and terminals"), off by default. The shell
+tells the Editor and Terminal which project the person is in (`frame/projectDeskFrames.ts`, `@mini/kit` `projectDesk.ts`).
+
+* **In the Editor** each project has its own row of tabs, and so has everything outside projects. Going in or out changes which one
+  shows: the same files in the same order, the same one in front, at the line it was left, with unsaved edits and Undo. Nothing is
+  closed and nothing asks. A file open in two of them is one text. A project never opened here starts with the open files that are in
+  it. Unsaved files that are put aside still count when Mini asks whether the Editor may be let go, are saved by "Save automatically",
+  and follow a rename. The project's name stands in front of the tabs and leads to the others; a tab whose file is in another project
+  carries that project's tile. With the switch off, or the project deleted, its unsaved files come to the ones outside projects. Which
+  files were open is kept on this device beside the workspace's own list, one entry a project (`apps/editor/src/desk/`, `session.ts`).
+
 ## Environments
 
 A project can say what it needs to be worked on. The idea is Claude Code's cloud environments, where Claude can propose the settings on a
