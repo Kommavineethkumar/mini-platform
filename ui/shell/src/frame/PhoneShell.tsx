@@ -78,7 +78,7 @@ export function PhoneStrip({ steps, shown, away = [] }: { steps: readonly ViewIt
                 e.preventDefault();
                 step(d, true);
               }}>
-              <span class="ps-title">{on ? <><span class="ph-on-name">{name}</span><span class="ph-on-at">{positionLine(name, i, n).slice(name.length)}</span></> : name}</span>
+              <span class="ps-title" dir="auto">{on ? <><span class="ph-on-name">{name}</span><span class="ph-on-at">{positionLine(name, i, n).slice(name.length)}</span></> : name}</span>
             </button>
           );
         })}

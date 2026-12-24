@@ -181,6 +181,13 @@ export function ViewBody({ item }: { item: ViewItem }) {
 // ---------------------------------------------------------------- pane header
 const STATE_WORD: Record<string, string> = { working: "Working", needs: "Needs you", listening: "Listening" };
 
+/** What an app's subtitle adds to the names already beside it: "Editor · README.md" after "Editor / README.md" adds nothing. A
+ *  title's "not saved" dot does not make it another name. */
+export function besideTitle(subtitle: string | undefined, t: { app: string; title: string }): string {
+  const title = t.title.replace(/ •$/, "");
+  return subtitle?.split(" · ").filter((part) => part && part !== t.app && part !== title).join(" · ") ?? "";
+}
+
 /**
  * A view's name: icon, app, its live title, and the app's live subtitle. In a pane it also carries the view's state word
  * and controls; as the top band's breadcrumb (`band`, a lone view) it is the name alone, since the band shows the
@@ -189,8 +196,7 @@ const STATE_WORD: Record<string, string> = { working: "Working", needs: "Needs y
 export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewItem; onPointerDown?: (e: PointerEvent) => void; compact?: boolean; band?: boolean }) {
   const t = itemTitle(item);
   const state = islands.value[item.appId];
-  const live = titles.value[item.id]?.subtitle;
-  const sub = !compact && live && live !== t.app && live !== t.title ? live : "";
+  const sub = compact ? "" : besideTitle(titles.value[item.id]?.subtitle, t);
   const word = !band && !compact && state ? STATE_WORD[state.kind] : undefined;
   // Labs, Ask from where it asked: this pane is not focused and the tab it shows has a permission card waiting (state/askPulse.ts).
   const ask = band ? null : paneAsking(sidebarRows.value, item.id, focused.value?.id);
@@ -201,8 +207,8 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       <span class="ico" aria-hidden="true">
         {item.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={16} fallback={t.icon} />}
       </span>
-      <span class="app" title={longTip(t.app)}>{t.app}</span>
-      {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl" title={longTip(t.title)}>{t.title}</span></>}
+      <span class="app" dir="auto" title={longTip(t.app)}>{t.app}</span>
+      {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl" dir="auto" title={longTip(t.title)}>{t.title}</span></>}
       {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
       <PaneEnvTag compact={compact} />
       {word && <span class="ph-state" data-kind={state?.kind}>{word}</span>}
@@ -1136,7 +1142,7 @@ function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null 
               focusView(next.id);
               requestAnimationFrame(() => document.querySelector<HTMLElement>('.pane-switch [aria-selected="true"]')?.focus());
             }}>
-            <span class="ps-title">{label}</span>
+            <span class="ps-title" dir="auto">{label}</span>
           </button>
         );
       })}

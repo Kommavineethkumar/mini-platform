@@ -30,13 +30,15 @@ button { -webkit-tap-highlight-color: transparent; }
 .topband .ib:is(:hover, [data-active]) { --agent-mark: var(--agent-ink); }
 /* The sidebar button and the title: one group for Liquid Glass's leading capsule (frame/liquid.css), no box here. */
 .tb-lead { display: contents; }
-.tb-sb-slot { display: inline-flex; align-items: center; overflow: hidden; flex: none; }
+/* Clipped only while it folds: at rest that would cut off the button's focus ring. */
+.tb-sb-slot { display: inline-flex; align-items: center; flex: none; }
 /* Fold the gap with the button. Otherwise mounting a zero-width slot still shifts navigation by a gap.
    Keep controls still over the last few pixels where the page rests on its card inset. */
 .topband { --fold: 0; --live-pad: var(--band-pad, var(--sp-15)); }
 .shell:where(.rail, .nosb) .topband { --fold: 1; --live-pad: var(--sp-25); }
 .shell.traffic:where(.rail, .nosb) .topband { --live-pad: 80px; }
 .shell.sb-sliding .tb-sb-slot {
+  overflow: hidden;
   width: calc(var(--icon-hit, 26px) * var(--fold));
   margin-right: calc(var(--lead-gap, var(--sp-15)) * (var(--fold) - 1));
   opacity: var(--fold);
@@ -52,7 +54,8 @@ button { -webkit-tap-highlight-color: transparent; }
   padding-left: var(--live-pad);
 }
 .shell.traffic.sb-sliding > .topband { --closed-pad: 80px; }
-.tb-title { min-width: 0; max-width: 300px; margin-left: var(--sp-1); }
+/* All the band has free left of the centred pill and never more (--tb-title-w, measured in frame/TopBand.tsx; the fallback is for the first paint). */
+.tb-title { min-width: 0; max-width: var(--tb-title-w, max(120px, calc(50% - 260px))); margin-left: var(--sp-1); }
 .tb-title .a { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.2; white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; }
 .tb-title .b { font-size: var(--fs-body); font-weight: var(--fw-regular); color: var(--muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 6; transition: opacity var(--dur-base) var(--ease); }
@@ -60,12 +63,9 @@ button { -webkit-tap-highlight-color: transparent; }
 /* An island with nothing to say rests as a quiet pill (never gone: it is the way into Voice) and wakes when the pointer or the keyboard reaches it (frame/TopBand.tsx islandIdle). */
 .tb-center.idle:not(:focus-within):not(:hover) { opacity: .66; }
 /* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */
-.tb-title.solo { max-width: min(460px, 40vw); display: flex; align-items: center; }
-/* While the centred island is showing something it can be as wide as 520px: the lone view's name yields the room it would run under.
-   The island stops short of the controls at the band's right (--tb-right-w), so it is as far from the left edge: that room is the name's. */
-.topband:has(.tb-center:not(.idle)) .tb-title.solo { max-width: min(460px, 40vw, max(120px, calc(50% - 350px), calc(var(--tb-right-w, 0px) - 90px))); }
+.tb-title.solo { display: flex; align-items: center; }
 /* Declared before the .phead.tb-crumb .app rules below so the lower-specificity selector comes first (the docked strip, frame/BandDock.tsx, is not inside .phead). */
-.band-dock-bar .app { font-weight: var(--fw-semibold); white-space: nowrap; }
+.band-dock-bar .app { font-weight: var(--fw-semibold); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .phead.tb-crumb { display: flex; flex: 0 1 auto; align-items: center; gap: var(--sp-15); min-width: 0; height: auto; padding: 0; background: none; border: 0; font-size: var(--fs-body); cursor: inherit; }
 .phead.tb-crumb .app { color: var(--ink); font-weight: var(--fw-medium); }
 .phead.tb-crumb:has(.ttl) .app { color: var(--muted); font-weight: var(--fw-regular); }
@@ -74,9 +74,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .phead.tb-crumb .sub { font-size: var(--fs-body); font-weight: var(--fw-regular); }
 /* A long title must give way inside its band slot (.tb-title.solo is capped above), not run past it under the island: the crumb shrinks, so the title (.ttl) and subtitle end in an ellipsis. */
 .tb-title.solo > .phead.tb-crumb { flex: 0 1 auto; max-width: 100%; }
-/* In a narrow pane the detail gives way first, then the app and the title: so much sooner that they do not lose the part of a
-   pixel that already draws an ellipsis. */
-.phead .sub { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 99999 auto; }
+/* Where there is little room the detail gives way first, then the title, and the app's name last: each so much sooner than the next
+   that the next does not lose the part of a pixel that already draws an ellipsis. */
+.phead .sub { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 99999999 auto; }
 /* The pane's state word ("Working", "Needs you"): the same meta step as the subtitle, agent ink when it asks for you. */
 .phead .ph-state { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 .phead .ph-state[data-kind="needs"] { color: var(--agent-ink); }
@@ -96,16 +96,18 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Groups are told apart by space, never by a line: 4 px inside a group and 12 px before the next one, so app actions, Inbox,
    the layout buttons (Panes, Layouts, Edit layout) and Controls with the agent read as four groups. */
 .tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: calc(var(--sp-3) - var(--sp-1)); }
+/* A button whose menu is open stays lit while the pointer is in the menu, in the band and in a pane's header alike. */
+:is(.tb-right, .tb-view, .phead) .ib[aria-haspopup][aria-expanded="true"] { background: var(--sel); color: var(--ink); }
 .tb-ctl { position: relative; display: inline-flex; }
 .tb-controls { position: relative; }
 .tb-ctl-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); }
 /* One chip shape on the band (offline, widgets, the status slot): a filled pill without a border and with small medium text.
    Scoped to the band so it wins over each chip's own file (offlineChip.css, topbarActions.css, intents.css), which load later. */
 .topband .tb-chip { border: 0; cursor: default; border-radius: var(--r-pill); background: var(--fill2); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
-.topband .tb-chip:hover { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
+.topband .tb-chip:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
 .tb-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .tb-status .tb-st { border-radius: var(--r-pill); background: var(--fill2); }
-.tb-status .tb-st:hover { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
+.tb-status .tb-st:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
 .tb-right .tb-st { font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 /* Quiet counts (quiet.css): the number sits beside its icon instead of in a badge over it, so the button grows to hold it.
    A needs-you or on-state dot sits in the corner, where the old dots were. */
@@ -176,7 +178,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
 .isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: calc(12.5px * var(--text-scale)); }
-.isl-need .s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Two lines: names that start alike, and what each one wants, are told apart before Review is pressed. */
+.isl-need .s { min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* What is asked keeps a readable width: with three or four answers, or in a narrow window, the last ones go under it. */
 .isl-need-body { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; }
 
@@ -227,11 +230,11 @@ button { -webkit-tap-highlight-color: transparent; }
 .pane { position: relative; background: var(--ground); border-radius: 11px; box-shadow: var(--canvas-shadow); display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; contain: layout style; transition: opacity var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
 .pane[data-focus="1"] { box-shadow: 0 0 0 1px var(--hair3), 0 1px 3px color-mix(in srgb, var(--ink) 6%, transparent); }
 .phead { cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; min-width: 0; }
-/* A long app name gives way like the title does: it ends in an ellipsis and the header's buttons stay in view. */
+/* A long app name gives way when the title already has: it ends in an ellipsis and the header's buttons stay in view. */
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .phead .app { color: var(--ink2); font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .phead .sep { color: var(--muted); }
-.phead .ttl { font-weight: var(--fw-semibold); white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.phead .ttl { font-weight: var(--fw-semibold); white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 9999 auto; }
 .phead .ico { color: var(--ink2); display: flex; }
 .pane .pbody { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .pane .pbody > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }
@@ -287,6 +290,11 @@ button { -webkit-tap-highlight-color: transparent; }
 .panes > .slot-empty[data-join-left][data-join-right] { box-shadow: inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)); }
 .frame-note { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--sp-25); align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: var(--sp-6); background: var(--ground); }
 /* A quiet notice over a page that threw after it loaded (AppFrame `app.error`): the kit's toast card, pinned to the pane's top edge (the bottom is where toasts stack). */
+.frame-fault .ts { white-space: normal; }
+/* In a narrow pane its buttons go under the words instead of squeezing them into a column. */
+.frame-fault { flex-wrap: wrap; row-gap: var(--sp-15); }
+.frame-fault .tt { flex: 1 1 180px; }
+.frame-fault .ta { margin-inline-start: auto; }
 .frame-fault { position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); width: max-content; max-width: calc(100% - var(--sp-6)); }
 /* Pre-mended (STA-11): the frame's three-part card reads left to right and scrolls in a short pane. */
 .frame-note.frame-note-card { text-align: start; color: var(--ink); overflow: auto; justify-content: safe center; }
@@ -482,8 +490,8 @@ button { -webkit-tap-highlight-color: transparent; }
 
 /* ---- single-surface layout modes (X8) ---- */
 .tb-mode { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--hover); color: var(--ink2); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
-.tb-mode:hover { background: var(--press); }
-.tb-mode:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
+.tb-mode:hover { background: var(--press); color: var(--ink); }
+.tb-mode:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .tb-mode .sep { width: 1px; height: 12px; background: var(--hair2); }
 @media (forced-colors: active) { .tb-mode { border: 1px solid ButtonText; } .tb-mode .sep { background: ButtonText; } }
 
@@ -744,6 +752,9 @@ body { overscroll-behavior: none; }
    stage's (--stage-r) and the corners where attached panes face stay square on the 1 px seam. The card gives the elevation, so a
    pane draws no shadow of its own (the focused pane keeps its ring). P is "the card is drawn" (the N list above, reversed). */
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane { border-radius: 0 0 var(--stage-r) var(--stage-r); }
+/* The narrow switcher is a rounded strip, so it stands clear of the card's edges and the band's line instead of ending flush with them. */
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane-switch:not(.phone-strip) { left: var(--sp-1); right: var(--sp-1); top: calc(var(--stage-strip, 0px) + var(--sp-1)); }
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-switch]:not([data-phone]) { top: calc(var(--stage-strip, 0px) + var(--ps-h) + 2 * var(--sp-1)); }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="first"] { border-radius: 0 0 0 var(--stage-r); }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="mid"] { border-radius: 0; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="last"] { border-radius: 0 0 var(--stage-r) 0; }
@@ -751,7 +762,8 @@ body { overscroll-behavior: none; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"] > .pane[data-pos="first"],
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"][data-cols="1"] > .pane:not([data-dock]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"]:not([data-cols="1"]) > .pane[data-dock] { border-bottom-right-radius: 0; }
-:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .slot-empty { border-radius: 0 0 var(--stage-r) var(--stage-r); }
+/* The card's edge and the seams already bound an empty slot: a ring of its own ran beside them as a second line. */
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .slot-empty { border-radius: 0 0 var(--stage-r) var(--stage-r); box-shadow: none; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes:not([data-cols="1"]) > .slot-empty[data-slot="0"] { border-radius: 0 0 0 var(--stage-r); }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-cols="2"] > .slot-empty[data-slot="1"],
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-cols="3"] > .slot-empty[data-slot="2"] { border-radius: 0 0 var(--stage-r) 0; }
@@ -807,18 +819,20 @@ body { overscroll-behavior: none; }
 /* Resume strip (frame/ResumeStrip.tsx): sits in the strip of height --resume-h that .main gives up under the top bar. */
 .main.has-resume { top: calc(var(--band-h) + var(--safe-top) + var(--resume-h, 36px)); }
 /* A view docked under the top bar (frame/BandDock.tsx): the strip takes --bdock-h from the main area, above the panes. */
-.main.has-banddock { top: calc(var(--band-h) + var(--bdock-h)); }
+.main.has-banddock { top: calc(var(--band-h) + var(--safe-top) + var(--bdock-h)); }
 .main.has-banddock.has-resume { top: calc(var(--band-h) + var(--safe-top) + var(--resume-h, 36px) + var(--bdock-h)); }
 /* No z-index: the docked frame is a pane-level host (z 1, frame/layer/geometry.ts) and must draw over the strip's body. */
 .band-dock { position: absolute; left: 0; right: 0; top: calc(-1 * var(--bdock-h)); height: var(--bdock-h); display: flex; flex-direction: column; box-sizing: border-box; background: var(--side); border-bottom: 1px solid var(--hair); }
 .band-dock-bar { flex: none; height: 32px; display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-15) 0 var(--sp-35); color: var(--ink2); font-size: var(--fs-body, 13px); min-width: 0; }
 .band-dock-bar .sep { color: var(--muted); }
-.band-dock-bar .ttl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.band-dock-bar .ib { flex: none; }
+.band-dock-bar .ttl { flex-shrink: 9999; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .band-dock-body { flex: 1; min-height: 0; position: relative; }
 .band-dock-body > .fl-slot { position: absolute; inset: 0; }
 /* The strip's lower edge: a 7px band straddling the border that drags the height (frame/BandDock.tsx). */
 .band-dock-grip { position: absolute; left: 0; right: 0; bottom: -4px; height: 7px; z-index: 60; cursor: row-resize; touch-action: none; }
-.band-dock-grip:hover, .band-dock-grip:focus-visible, .shell.is-resizing .band-dock-grip { background: color-mix(in srgb, var(--accent) 45%, transparent); outline: none; }
+.band-dock-grip:hover, .band-dock-grip:focus-visible, .shell.is-resizing .band-dock-grip { background: color-mix(in srgb, var(--sys-accent) 45%, transparent); outline: none; }
+.band-dock-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .resume-strip { position: absolute; left: 0; right: 0; top: calc(-1 * var(--resume-h, 36px)); height: var(--resume-h, 36px); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-25) 0 var(--sp-35); box-sizing: border-box; background: var(--side); color: var(--ink2); border-bottom: 1px solid var(--hair); font-size: var(--fs-body, 13px); z-index: 4; }
 .resume-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The strip is the stage's top edge: it takes the stage's rounded corner so the two never disagree. */
@@ -975,8 +989,12 @@ img.mini-app-icon[src$="#jelly"] {
   top: calc(var(--band-h) + var(--safe-top)); right: calc(var(--safe-right) + var(--card-gap)); bottom: calc(var(--safe-bottom) + var(--card-gap));
   width: var(--rpw); box-sizing: border-box; border-radius: 0 0 var(--stage-r) 0; border-left: 1px solid var(--hair2, var(--hair)); overflow: visible; }
 .tools-panel .pbody { border-radius: 0 0 var(--stage-r) 0; }
-.tools-head { display: flex; align-items: center; min-width: 0; padding-right: var(--sp-1); }
-.tools-head > .phead { flex: 1; min-width: 0; }
+/* The panel takes the card's corner, so the pane beside it is square there. */
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell.has-tools:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .main .panes :is(.pane[data-pane], .slot-empty[data-slot]) { border-bottom-right-radius: 0; }
+/* One header with the panes beside it: their height, ground and hairline, across the Hide button too. */
+.tools-head { display: flex; flex: none; align-items: center; min-width: 0; min-height: max(36px, var(--hit)); padding-right: var(--sp-15); border-bottom: 1px solid var(--hair); background: color-mix(in srgb, var(--side) 78%, var(--raised)); }
+.tools-head > .phead { flex: 1; min-width: 0; border-bottom: 0; padding-right: 0; }
+.tools-head > .ib { width: var(--hit-sm); height: var(--hit-sm); margin-left: 8px; }
 /* The Hide button borrows the sidebar mark, turned to face the right edge it belongs to. */
 .tools-head > :last-child svg { transform: scaleX(-1); }
 /* The edge that resizes it: a wide, invisible target over the hairline that shows a line on hover, focus and drag. */
