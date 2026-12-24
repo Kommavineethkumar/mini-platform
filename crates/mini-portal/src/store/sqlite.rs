@@ -5565,7 +5565,8 @@ impl SqliteTx<'_> {
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
              n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state, \
              CASE WHEN c.kind='dm' THEN 'direct' WHEN EXISTS(SELECT 1 FROM messages m JOIN messages p ON p.id=m.reply_to \
-               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END, t.due \
+               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END, t.due, \
+             EXISTS(SELECT 1 FROM messages m WHERE m.id=n.message_id AND m.subject='question' AND m.body=n.body) \
              FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
              WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
             params![org, recipient],
@@ -5610,6 +5611,10 @@ impl SqliteTx<'_> {
                     v["messageId"] = r.get::<_, Option<String>>(11)?.into();
                     if let Some(why) = r.get::<_, Option<String>>(19)? {
                         v["why"] = why.into();
+                    }
+                    // A question with answers to pick (sdk/types/itemQuestion.ts), when `body` has all of them.
+                    if r.get::<_, bool>(21)? {
+                        v["question"] = true.into();
                     }
                     v["workspaceId"] = match scope_kind.as_deref() {
                         Some("workspace") => scope_id.clone().into(),

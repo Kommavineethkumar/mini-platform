@@ -8,7 +8,7 @@ import { apps, layout, paletteOpen } from "../state/store";
 import { emptyLayout } from "../state/layout";
 import { labBar, labReel } from "../state/labs";
 import { Palette } from "./Palette";
-import { RecallNarrowHint } from "./RecallClue";
+import { RecallNarrowHint } from "./RecallNarrowHint";
 
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();

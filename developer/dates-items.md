@@ -2,7 +2,7 @@
 
 If your app knows days, a trip, a renewal, a birthday, a due date, Schedule can show them beside the person's events. Your app keeps **owning and storing** its things. Schedule asks, shows a quiet item on the day, and opens it in **your** app when it is pressed. It never keeps, copies or shares them.
 
-Apps that provide today: Trips, Bills, Chores, Keep in touch, Cookbook, Shared costs, Portal and Reader (the dates a person circles in PDFs, a Labs switch). The person picks which apps show under **More > Dates from your apps…** in Schedule (in Labs for now). An app they did not pick is never asked.
+Apps that provide today: Trips, Bills, Chores, Keep in touch, Cookbook, Belongings, Shared costs, Portal and Reader (the dates a person circles in PDFs, a Labs switch). The person picks which apps show under **More > Dates from your apps…** in Schedule (in Labs for now). An app they did not pick is never asked.
 
 It works like [`kept.items`](kept-items.md): you answer one read-only worker action, so your app does not need to be open. The shapes, limits and helpers are in `@mini/sdk/dates` (also exported from `@mini/sdk`).
 

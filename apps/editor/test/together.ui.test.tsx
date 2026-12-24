@@ -18,7 +18,7 @@ import { Team, TeamRoom } from "./fakeTogether";
 const mocks = vi.hoisted(() => ({
   write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), watch: vi.fn(), invoke: vi.fn(),
   settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), context: { workspace: "ws-a" }, kept: new Map<string, unknown>(),
-  collab: undefined as unknown, shown: [] as unknown[], openers: new Set<(key: string) => unknown>(),
+  collab: undefined as unknown, shown: [] as unknown[], openers: new Set<(key: string) => unknown>(), did: vi.fn(),
 }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
@@ -26,7 +26,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   kv: { get: async (k: string) => mocks.kept.get(k) ?? null, set: async (k: string, v: unknown) => { mocks.kept.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { mocks.kept.delete(k); } },
   get settings() { return mocks.settings; },
   get collab() { return mocks.collab; },
-  shared: { show: (item: unknown) => { mocks.shown.push(item); }, onOpen: (fn: (key: string) => unknown) => { mocks.openers.add(fn); return () => { mocks.openers.delete(fn); }; } },
+  shared: { did: mocks.did, show: (item: unknown) => { mocks.shown.push(item); }, onOpen: (fn: (key: string) => unknown) => { mocks.openers.add(fn); return () => { mocks.openers.delete(fn); }; } },
   on: (name: string, fn: (v: unknown) => void) => { const set = mocks.heard.get(name) ?? new Set(); mocks.heard.set(name, set.add(fn)); return () => { set.delete(fn); }; },
 } }));
 
@@ -98,7 +98,7 @@ beforeEach(() => {
   disk = { "plan.txt": PLAN, "other.txt": "first of other\n", ".env": "KEY=abc\n" };
   team = new Team(); mine = []; bens = []; onScope = new Set(); readOnly = false;
   scope = scopeOf("workspace");
-  mocks.shown.length = 0; mocks.openers.clear(); mocks.heard.clear(); mocks.toast.mockClear(); mocks.toastError.mockClear(); mocks.kept.clear(); mocks.context.workspace = "ws-a"; mocks.invoke.mockReset(); mocks.write.mockReset();
+  mocks.shown.length = 0; mocks.did.mockClear(); mocks.openers.clear(); mocks.heard.clear(); mocks.toast.mockClear(); mocks.toastError.mockClear(); mocks.kept.clear(); mocks.context.workspace = "ws-a"; mocks.invoke.mockReset(); mocks.write.mockReset();
   mocks.settings = { labsTogether: true };
   mocks.list.mockImplementation(async () => Object.keys(disk).map((name) => ({ name, kind: "file" })));
   const rel = (p: string) => p.replace(/^.*\//, "");
@@ -140,6 +140,7 @@ describe("starting", () => {
     await until(() => expect(text(bar())).toContain("Editing together. Ben Ito is here."));
     expect(await row()).toEqual([]);
     await until(() => expect(mocks.shown.at(-1)).toMatchObject({ key: `live:${spaceOf()}`, title: "plan.txt, together" }));
+    await until(() => expect(mocks.did.mock.calls).toEqual([["opened it for typing together"]]));
   });
   it("is not offered for a file that holds keys, a draft, or a text that is too large", async () => {
     disk["big.txt"] = "x".repeat(300_000);

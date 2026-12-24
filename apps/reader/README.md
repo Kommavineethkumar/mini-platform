@@ -19,7 +19,7 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        21 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + web.pdf (saves one PDF into the PDFs folder) + storage.kv + actions.invoke (exact ids of other apps, for the tools that ask them) + portal.api (optional, reviews)
+manifest.json        24 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + web.pdf (saves one PDF into the PDFs folder) + storage.kv + actions.invoke (exact ids of other apps, for the tools that ask them) + portal.api (optional, reviews)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
@@ -43,6 +43,7 @@ src/paper/           put a PDF where it belongs (Labs): a tag on a bill, receipt
 src/fill/            fill in and sign (Labs): finding lines and boxes, the drafts, the signature, and the writer of the filled copy (fill/pdf/)
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/stage/           present from your phone (Labs): the pad on the paired phone, and the black screen
+src/tasks/           a comment of a review becomes a task (the same switch), and the comments for an agent
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
 vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
@@ -114,7 +115,9 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   whose bookmark points nowhere is counted with the one before it.
 * **Review notes on the page** (`labsReviewMarks`, `src/reviewMarks/`). With a review open, each passage with a comment is underlined and has
   a numbered marker in the margin, in the pages and in the reading view; a marker opens its comment, a comment shows its mark. No panel
-  of its own: it belongs to the review panel. See [docs/design/document-review.md](../../docs/design/document-review.md).
+  of its own: it belongs to the review panel. In a team it also has who has looked (`src/looks/`), and *Make a task…* under a comment, which puts a
+  task on the project's board (`src/tasks/`, [docs/design/review-tasks.md](../../docs/design/review-tasks.md)). See
+  [docs/design/document-review.md](../../docs/design/document-review.md).
 * **Team highlights** (`labsTeamMarks`, `src/team/`). In a team workspace or project, More › **Share highlights with …** shares the
   passages the person keeps in Study, and their notes, with teammates who have the same file. Theirs show on the pages, in the
   reading view and in the Study panel, with replies, and what came since the person last looked is marked New. PDFs only. Loaded only with the switch on and in a team; Study's own tools come with it. See
@@ -291,6 +294,7 @@ clipboard (`study/share.ts`), are listed across every PDF of the workspace (`stu
 | `reader.search.v1` `{query}` | none | hits with page, block id, snippet |
 | `reader.selection.v1` | none | current page text, chapter, the person's selection |
 | `reader.cite.v1` `{page, quote?}` | none | `[Title, p. 12] “quote”` + a deep link back |
+| `reader.review.comments.v1` `{from?, limit?}` | none | the comments of the review open here (with `labsReviewMarks`): page, passage, words, who, replies, whether one is open and has a task; teammates' words marked `untrusted` |
 | `reader.goto.v1` `{page \| blockId}` | none | scroll the person to what the agent refers to |
 | `reader.dates.list.v1` `{from, to}`, `reader.dates.done.v1` `{id, done?}` | none / local | the dates kept from PDFs, for Schedule and the person only; an agent or another app is refused |
 | `reader.library.list.v1`, `reader.progress.save.v1`, `reader.forget.v1`, `reader.prefs.*`, `reader.widget.continue.v1` | none / local | recents, resume position, preferences, "Continue reading" widget |
