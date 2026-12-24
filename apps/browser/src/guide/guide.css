@@ -50,15 +50,11 @@
 .gd-said[data-kind="problem"] { color: var(--danger-ink); }
 .gd-acts { flex: none; display: flex; align-items: center; gap: var(--sp-2); }
 
-/* "Add as a task…": the steps as the ticks they will be. */
+/* "Add as a task…" (its ticks: ui/TaskTicks.css). */
 .gd-task { display: flex; flex-direction: column; gap: var(--sp-3); overflow-wrap: anywhere; }
 .gd-task-sorry { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
 .gd-task-page { margin: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); }
 .gd-task-far { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.gd-ticks { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
-.gd-ticks li { display: flex; gap: var(--sp-2); }
-.gd-ticks li > span { min-width: 0; }
-.gd-ticks li::before { content: ""; flex: none; box-sizing: border-box; width: 14px; height: 14px; margin-top: var(--icon-top-14); border: 1.5px solid var(--ctl-line); border-radius: var(--r-xs); }
 
 .gd-large { z-index: 1; /* style-ok: over the guide it belongs to */ }
 .gd-large-say { flex: none; display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; padding: var(--sp-25) var(--sp-3); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: wrap; }

@@ -22,6 +22,21 @@ const look = (o: Offer) => [
   o.nearby && "Opens only on your network",
 ].filter(Boolean).join(". ");
 
+/** Pages as the team would get them, each to leave out. Also for the pages of a walkthrough (WalkKept.tsx). */
+export function OfferTicks({ offers, picked, busy, onTick }: { offers: readonly Offer[]; picked: ReadonlySet<string>; busy: boolean; onTick: (url: string, on: boolean) => void }) {
+  return (
+    <fieldset class="tg-pick" aria-label="Pages to share">
+      {offers.map((o) => {
+        const warn = look(o);
+        return <Checkbox key={o.url} checked={picked.has(o.url)} disabled={busy} onChange={(on) => onTick(o.url, on)} label={<span class="tg-ti" dir="auto">{teamPageName(o)}</span>}
+          sub={<><span class="tg-url" title={o.url}>{o.url}</span>{warn && <span class="tg-warn">{warn}</span>}</>} />;
+      })}
+    </fieldset>
+  );
+}
+/** A page whose address may let anybody in, or that likely opens for nobody else, waits for the person to tick it. */
+export const pickedAtFirst = (offers: readonly Offer[]): ReadonlySet<string> => new Set(offers.filter((o) => !o.code && !o.nearby).map((o) => o.url));
+
 function Ask({ groupId }: { groupId: string }) {
   useOcclusion(true, "team-group");
   const { name: place } = teamPlace.value;
@@ -31,8 +46,7 @@ function Ask({ groupId }: { groupId: string }) {
     return { ...unshared(groupId, tabs.peek().tabs, row), shared: !!row, name: row?.name ?? tabs.peek().groups.find((g) => g.id === groupId)?.name ?? "" };
   });
   const [name, setName] = useState(was.name.slice(0, GROUP_NAME_MAX));
-  // A page whose address may let anybody in, or that likely opens for nobody else, waits for the person to tick it.
-  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(was.offers.filter((o) => !o.code && !o.nearby).map((o) => o.url)));
+  const [picked, setPicked] = useState(() => pickedAtFirst(was.offers));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pressed = useRef(false);
@@ -53,13 +67,7 @@ function Ask({ groupId }: { groupId: string }) {
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || !n} onClick={() => void share()}>{n ? `Share ${n} ${n === 1 ? "page" : "pages"}` : "Share"}</Button></>}>
       <div class="tp-ask">
         {!was.shared && <Field label="Name" value={name} onInput={(v) => setName(v.slice(0, GROUP_NAME_MAX))} onEnter={() => void share()} disabled={busy} placeholder="Tab group" />}
-        <fieldset class="tg-pick" aria-label="Pages to share">
-          {was.offers.map((o) => {
-            const warn = look(o);
-            return <Checkbox key={o.url} checked={picked.has(o.url)} disabled={busy} onChange={(on) => tick(o.url, on)} label={<span class="tg-ti" dir="auto">{teamPageName(o)}</span>}
-              sub={<><span class="tg-url" title={o.url}>{o.url}</span>{warn && <span class="tg-warn">{warn}</span>}</>} />;
-          })}
-        </fieldset>
+        <OfferTicks offers={was.offers} picked={picked} busy={busy} onTick={tick} />
         {was.left > 0 && <p class="muted tg-note">{was.left === 1 ? "One tab is left out: its page can’t be opened from another computer." : `${was.left} tabs are left out: their pages can’t be opened from another computer.`}</p>}
         <p class="muted tg-note">Pages you open in this group later stay yours until you share them.</p>
         {error && <ErrorNote error={error} />}

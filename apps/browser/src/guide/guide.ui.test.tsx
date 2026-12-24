@@ -114,7 +114,7 @@ describe("the editor", () => {
     await show({});
     await press("More ways to keep it"); await press("Add as a task…");
     expect(send).not.toHaveBeenCalled(); expect(cap).not.toHaveBeenCalled();
-    expect([...dialog().querySelectorAll(".gd-ticks li > span")].map((x) => x.firstChild?.textContent)).toEqual(["Press “Book”", "Press “Send”"]);
+    expect([...dialog().querySelectorAll(".task-ticks li > span")].map((x) => x.firstChild?.textContent)).toEqual(["Press “Book”", "Press “Send”"]);
     expect(dialog().textContent).toContain("https://hall.example/"); expect(dialog().textContent).toContain("your board"); expect(dialog().textContent).not.toContain("Teammates");
     const title = must(dialog().querySelector<HTMLInputElement>(".inp")), box = must(dialog().querySelector<HTMLInputElement>("input[type=checkbox]"));
     expect(title.value).toBe("How to book a room"); expect(box.checked).toBe(true);

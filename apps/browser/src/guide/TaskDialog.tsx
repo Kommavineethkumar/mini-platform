@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { BusyButton, Button, Checkbox, Dialog, ErrorNote, Field } from "@mini/kit";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { mini } from "../mini";
+import { TaskTicks } from "../ui/TaskTicks";
 import { addAsTask, closeTask, saveToNotes, setTask, taskAsIs, type GuideState } from "./live";
 import { titleOf } from "./out";
 
@@ -39,12 +40,7 @@ export function TaskDialog({ g, task }: { g: GuideState; task: NonNullable<Guide
               : `They are kept in Files on this computer, in its Pictures folder. The task says where.${isTeamWorkspace(at) ? " Teammates see the words and not the pictures." : ""}`} />
         )}
         {plan.page && <p class="gd-task-page"><span class="lbl">Page</span><span dir="auto">{plan.page.title}</span><span class="muted">{plan.page.address}</span></p>}
-        <div>
-          <span class="lbl" id="gd-task-steps">{plan.steps.length === 1 ? "1 step to tick" : `${plan.steps.length} steps to tick`}</span>
-          {plan.steps.length > 0
-            ? <ul class="gd-ticks" aria-labelledby="gd-task-steps">{plan.steps.map((s, i) => <li key={i}><span dir="auto">{s.words}{s.picture && <span class="muted"> (with its picture’s place in Files)</span>}</span></li>)}</ul>
-            : <p class="gd-ask">No step says what to do yet. Write one first.</p>}
-        </div>
+        <TaskTicks id="gd-task-steps" none="No step says what to do yet. Write one first." steps={plan.steps.map((x) => <>{x.words}{x.picture && <span class="muted"> (with its picture’s place in Files)</span>}</>)} />
       </div>
     </Dialog>
   );

@@ -37,6 +37,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   designpick: "Pick part of a page and tell the Agent what to change.",
   pagemarkup: "Picture a page, number what you mean and cover what is private.",
   pageguide: "Do it once on a website and get the steps with pictures.",
+  walknotes: "Save the pages a walkthrough showed as a note, a task or for the team.",
   collectpage: "Save the files and pictures on a page to one folder.",
   practice: "Build and test an action for a website on a safe copy of the page.",
   pagechecks: "Do something on a page once, then have Mini repeat it and say if it still works.",

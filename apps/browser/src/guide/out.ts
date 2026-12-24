@@ -1,14 +1,13 @@
 // Make a how-to guide (Labs, `labsGuide`): what leaves the editor: a note, a task, a page of its own, plain text. Pure: no DOM, no SDK. The words in
 // a step come from a web page and from the person, so nothing in them may turn into markup in either place.
 import { BOARD_NOTES_MAX, BOARD_TITLE_MAX } from "../core/boardTask";
+import { boardLine, line, noteAddress, plainInNote } from "../core/plainWords";
 import { guideAddress, said, TITLE_MAX, type Guide } from "./steps";
 
 export interface GuidePicture { mediaType: "image/png" | "image/jpeg"; data: string; w: number; h: number }
 /** The page the guide began on, for the line that says where it is from. */
 export interface From { url: string; title: string }
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-const line = (s: string) => s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
 export const titleOf = (g: Guide): string => line(g.title).slice(0, TITLE_MAX) || "How to";
 /** Steps that say something or show something, with their pictures (one per step of the guide, null for none). */
 const kept = <P,>(g: Guide, pictures: readonly (P | null)[]) => g.steps.map((s, i) => ({ s, text: line(s.text), picture: pictures[i] ?? null })).filter((x) => x.text || x.picture);
@@ -18,15 +17,6 @@ function parts(text: string, link?: { words: string; url: string }): [string, { 
   return !link || at < 0 || !/^https?:\/\//.test(link.url) ? [text, null, ""] : [text.slice(0, at), link, text.slice(at + link.words.length)];
 }
 
-/**
- * Words as Notes shows them, exactly: Notes has no way to write a mark that means itself, so a word joiner, which nobody sees, goes
- * between the marks that would begin a link, a picture, code, a tag, a to-do or bold text.
- */
-export function plainInNote(s: string): string {
-  const J = "\u2060";
-  return s.replace(/[*_`~#[]/g, (c) => c + J).replace(/\]\(/g, `]${J}(`).replace(/:\/\//g, `:${J}//`);
-}
-const noteAddress = (url: string) => url.replace(/[\s()<>[\]"`\\*_~]/g, (c) => (c === "(" ? "%28" : c === ")" ? "%29" : c === "*" ? "%2A" : c === "_" ? "%5F" : c === "~" ? "%7E" : encodeURIComponent(c)));
 /** The Markdown address of a picture Files kept, the way Notes writes it (apps/notes/src/pictures/model.ts). */
 const pictureLine = (say: string, path: string) => `![${say.replace(/[[\]\r\n]+/g, " ").replace(/\s+/g, " ").trim()}](${path.replace(/[\s%()<>[\]#?"`|]/g, (c) => (c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c)))})`;
 
@@ -56,8 +46,6 @@ export function stepsText(g: Guide): string {
 // ---------------------------------------------------------------- a task
 
 export const TASK_TITLE_MAX = BOARD_TITLE_MAX, TASK_NOTES_MAX = BOARD_NOTES_MAX;
-/** One line for a board, which refuses control characters; what turns the reading direction round, or half a character, has no place in it either. */
-const boardLine = (s: string) => line(s.replace(/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/gu, " "));
 export const taskTitle = (g: Guide, typed: string): string => boardLine(typed.slice(0, TASK_TITLE_MAX)) || titleOf(g);
 export interface TaskNotes {
   /** The page it is for: null when its address says nothing that may travel. */

@@ -18,7 +18,9 @@ import {
   follow, identityFor, inviteCode, newWalkthroughRoomName, openWalkthroughRoom, parseInviteCode, present,
   type Follower, type FollowerView, type Presenter, type WalkthroughInvite, type WalkthroughRoom,
 } from "../walkthroughRoom";
-import { walkthroughActive } from "./walkthroughState";
+import { walkKept, walkKeptOpen, walkNotesOn, walkthroughActive } from "./walkthroughState";
+import { dropKept, keepStep, offerKept, placeNow as walkthroughContext } from "../walkKept";
+import { pagesWords } from "../core/walkKept";
 import { confirmsWalkthroughShareSupport, exactWalkthroughShareStep, savedInviteCandidates, savedPresentationSnapshot, savedShareReceipt,
   savedWalkthroughStatus, walkthroughBinding, walkthroughBindingKey, walkthroughCheckPath, walkthroughResumeStore, walkthroughShareCheckPath, walkthroughShareStore,
   type PendingWalkthroughShare, type SavedPresentationFence, type SavedWalkthrough, type WalkthroughBinding } from "../walkthroughResume";
@@ -34,11 +36,6 @@ const SELECTION_SCRIPT = `(() => {
     ? "" : String(window.getSelection?.() ?? "").trim().slice(0, 4000);
   return { url: window.location.href, highlight };
 })()`;
-
-function walkthroughContext(): string {
-  const ctx = mini.context;
-  return JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project]);
-}
 
 function currentWalkthroughBinding(canPresent = false): WalkthroughBinding | null {
   try {
@@ -109,7 +106,10 @@ interface TeammateSession { role: "teammate"; context: string; invite: Walkthrou
 const session = signal<PresenterSession | TeammateSession | null>(null);
 let unwatchContext: (() => void) | undefined;
 const setSession = (next: PresenterSession | TeammateSession | null) => {
+  // The pages of a walkthrough before this one make room for its own.
+  if (next && !session.value) dropKept();
   session.value = next;
+  if (next) keepShown(next);
   walkthroughActive.value = next !== null;
   if (!next) {
     unwatchContext?.();
@@ -121,6 +121,21 @@ const setSession = (next: PresenterSession | TeammateSession | null) => {
     });
   }
 };
+
+/**
+ * Labs, "Keep what a walkthrough showed" (../walkKept.ts): take in the page that is shared in the room now. For the presenter that is the
+ * room's own entry once Portal has confirmed it, and for a teammate the step they were let in to see. Someone taken off keeps nothing.
+ */
+function keepShown(s: PresenterSession | TeammateSession) {
+  if (!walkNotesOn.peek()) return;
+  if (s.role === "teammate") {
+    if (s.state.access === "revoked") dropKept();
+    else if (s.state.access === "invited" && s.state.step) keepStep(s.state.step, s.context, s.room.presence().find((p) => p.id === s.invite.presenter)?.name ?? "");
+    return;
+  }
+  const e = s.room.get("step");
+  if (e && !e.pending && e.by === s.presenter.self.id && walkthroughProblem("step", e.value) === null) keepStep(e.value as WalkthroughStep, s.context, s.presenter.self.name);
+}
 
 export const walkthroughOn = (): boolean => session.value !== null;
 
@@ -232,10 +247,14 @@ function startFollowing(room: WalkthroughRoom, follower: Follower, context: stri
   return { role: "teammate", context, invite, room, follower, state: follower.state(), stop, nav };
 }
 
-function leave() {
+/** `offer`: the pages that were shown are offered once more after the bar is gone. */
+function leave(offer = true) {
   const s = session.value;
   if (!s) return;
+  // A page Portal confirmed without telling the room's listeners is read here at the latest.
+  keepShown(s);
   setSession(null);
+  if (offer) offerKept(); else dropKept();
   // Each handle closes its own room subscriptions and then the room.
   if (s.role === "teammate") { s.stop(); s.follower.close(); }
   else s.presenter.close();
@@ -1020,6 +1039,12 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
 
 // ---------------------------------------------------------------- bars
 
+/** The pages shown so far, to keep. Nothing before there is one. */
+function KeptButton({ over }: { over?: boolean }) {
+  const n = walkNotesOn.value ? walkKept.value?.pages.length ?? 0 : 0;
+  return n > 0 ? <Button size="sm" haspopup="dialog" onClick={() => { walkKeptOpen.value = true; }}>{over ? "Keep the pages" : `${pagesWords(n)} shown`}</Button> : null;
+}
+
 export function WalkthroughBar() {
   const s = session.value;
   if (!s) return null;
@@ -1047,7 +1072,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
   const ownBinding = currentWalkthroughBinding(true);
   const [queuedEnd, setQueuedEnd] = useState(false);
   const [endRefused, setEndRefused] = useState(false);
-  useEffect(() => presenter.subscribe(() => setTick((t) => t + 1)), [presenter]);
+  useEffect(() => presenter.subscribe(() => { if (session.value === s) keepShown(s); setTick((t) => t + 1); }), [presenter]);
   const tab = activeTab.value;
   const followers = presenter.followers();
   const waiting = presenter.waiting();
@@ -1118,6 +1143,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
       const highlight = typeof selection?.highlight === "string" ? selection.highlight : undefined;
       const problem = await presenter.share({ url: selected.url, title: selected.title, private: !!selected.private }, highlight || undefined)
         .catch((e: Error) => e.message);
+      if (isCurrent()) keepShown(s);
       reportShare(problem ?? `Shared ${hostOf(selected.url) || "this page"}${highlight ? " and the selected text" : ""}.`);
     } finally { sharing.current = false; }
   }
@@ -1179,6 +1205,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
         <Button size="sm" icon="send" disabled={!tab || ending || queuedEnd || endRefused} onClick={() => void share()}>Share this page</Button>
         <Button size="sm" icon="copy" onClick={async () => { if (!isCurrent()) return; const copied = await copyText(s.code, isCurrent); if (!isCurrent()) return; if (copied) mini.ui.toast("Invite code copied"); else mini.ui.toastError("Couldn't copy the invite code"); }}>Copy invite code</Button>
         {ownBinding?.person === presenter.self.id && <Button size="sm" disabled={ending || queuedEnd || endRefused || s.room.status !== "live"} onClick={() => void remember()}>Remember as presenter</Button>}
+        <KeptButton />
         <Button size="sm" disabled={ending || queuedEnd} onClick={() => void end()}>{queuedEnd ? "End queued" : ending ? "Ending…" : "End"}</Button>
       </div>
       {note && <Banner class="br-note" layout="bleed" role="status">{note}</Banner>}
@@ -1284,7 +1311,9 @@ function TeammateBar({ s }: { s: TeammateSession }) {
           {exploring ? "Rejoin presenter" : "Explore on my own"}
         </button>}
         {canFollow && binding && <Button size="sm" disabled={saving} onClick={() => void remember()}>Remember walkthrough</Button>}
-        <Button size="sm" onClick={leave}>{over ? "Close" : "Leave"}</Button>
+        <KeptButton over={over} />
+        {/* The bar that says it has ended is the offer to keep the pages, so closing it is the answer. */}
+        <Button size="sm" onClick={() => leave(!over)}>{over ? "Close" : "Leave"}</Button>
       </div>
       {blocked && !over && (
         <Banner class="br-note" layout="bleed" tone="warn" role="alert"

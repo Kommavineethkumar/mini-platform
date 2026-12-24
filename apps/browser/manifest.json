@@ -4191,6 +4191,13 @@
       "default": false
     },
     {
+      "key": "labsWalkNotes",
+      "type": "boolean",
+      "title": "Labs: Keep what a walkthrough showed",
+      "description": "After a live walkthrough, keep the pages that were shown: as a note, as a task with a page to tick on each line, or on the team's reading list. You see what goes before it goes, and can leave pages out. The list is only in memory until you keep it. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsCollect",
       "type": "boolean",
       "title": "Labs: Save what's on this page",

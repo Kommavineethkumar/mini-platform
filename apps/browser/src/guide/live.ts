@@ -24,7 +24,7 @@ import { activeTab, tabs } from "../state";
 import { activate } from "../tabActions";
 import { wv } from "../webview";
 import { COVERS_SCRIPT, listenScript, pollScript, quietScript, readCovers, readPoll, type Poll, type Press } from "./listen";
-import { BOARD_APP, boardTaskId } from "../core/boardTask";
+import { openMadeTask, sendTask, TASK_ADDED, TASK_WAITS, type MadeTask, type TaskAnswer } from "../core/boardTask";
 import { fileName, noteInput, pageHtml, pictureNameFor, stepsText, TASK_TITLE_MAX, taskNotes, taskTitle, titleOf, type From, type GuidePicture, type TaskNotes } from "./out";
 import { add, addLate, MAX_STEPS, openStep, partAround, pickShot, placeIn, sameWords, shows, suggestTitle, titleHost, wentThere, type Did, type Guide, type ShotFacts, type Step } from "./steps";
 
@@ -47,7 +47,7 @@ export interface GuideState {
   far?: { n: number; of: number };
   problem?: { text: string; bare?: true };
   /** `task`: Board made it, in the place `at`. */
-  done?: { text: string; task?: { id: string; at: string } };
+  done?: { text: string; task?: MadeTask };
   /** The note it was saved as, and what was in it. */
   note?: { id: string; of: Guide };
   /** What was last saved, so leaving does not ask about it. */
@@ -77,7 +77,7 @@ export interface GuideDeps {
   picture(shot: GuideShot, doc: Doc, most: number): Promise<GuidePicture | null>;
   keep(input: KeepInput): Promise<unknown>;
   note(input: ReturnType<typeof noteInput>): Promise<unknown>;
-  task(data: { title: string; notes: string }): Promise<{ ok: boolean; handler?: string | null; output?: unknown; status?: string; error?: { message?: string } }>;
+  task(data: { title: string; notes: string }): Promise<TaskAnswer>;
   /** The account, workspace and project the person is in. */
   place(): string;
   open(view: { app: string; view: string; params: Record<string, unknown> }): void;
@@ -488,24 +488,16 @@ export async function addAsTask(d: GuideDeps = run?.d ?? live): Promise<void> {
   const paths = plan.steps.some((x) => x.picture) ? await keepPictures(s, d) : [];
   if (!paths) return;
   const out = taskNotes(doc, paths, g.from);
-  let r: Awaited<ReturnType<GuideDeps["task"]>>;
-  try { r = await d.task({ title: taskTitle(doc, asked.title), notes: out.notes }); } catch {
-    if (s.mine()) end({ problem: { text: "Mini couldn’t confirm that the task was added. Your guide is still here. Look at your tasks before trying again." } });
-    return;
-  }
+  const r = await sendTask(() => d.task({ title: taskTitle(doc, asked.title), notes: out.notes }));
   if (!s.mine()) return;
-  if (r.ok) {
-    const id = boardTaskId(r);
-    end({ task: undefined, sent: doc, done: { text: out.noRoom ? "Task added. It had no room to say where the pictures are. They are in Files." : "Task added", ...(id ? { task: { id, at } } : {}) } });
-  } else if (r.status === "pending") end({ task: undefined, sent: doc, done: { text: "The task is waiting for your answer in Requests" } });
-  else end(r.status === "cancelled" ? {} : { problem: { text: `${r.error?.message ?? "Couldn’t add the task."} Your guide is still here.` } });
+  if (r.kind === "added") end({ task: undefined, sent: doc, done: { text: out.noRoom ? "Task added. It had no room to say where the pictures are. They are in Files." : TASK_ADDED, ...(r.id ? { task: { id: r.id, at } } : {}) } });
+  else if (r.kind === "pending") end({ task: undefined, sent: doc, done: { text: TASK_WAITS } });
+  else if (r.kind === "cancelled") end({});
+  else end({ problem: { text: `${r.text} Your guide is still here.${r.kind === "unsure" ? " Look at your tasks before trying again." : ""}` } });
 }
 const MOVED_BOARD = "You changed workspace or project, so the task was not added. Look at who sees the board here, then add it.";
-/** "Open the task". Its id means nothing on the board of another workspace. */
-export function openTask(task: { id: string; at: string }, d: GuideDeps = run?.d ?? live): void {
-  if (d.place() !== task.at) { d.say("That task is on the board of another workspace or project. Go back there to open it."); return; }
-  d.open({ app: BOARD_APP, view: "main", params: { task: task.id } });
-}
+/** "Open the task". */
+export const openTask = (task: MadeTask, d: GuideDeps = run?.d ?? live): void => openMadeTask(task, d);
 
 /** "Save as a page": one file with the pictures in it. */
 export async function saveAsPage(d: GuideDeps = run?.d ?? live): Promise<void> {
