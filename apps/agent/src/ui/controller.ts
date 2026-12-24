@@ -79,7 +79,7 @@ import { copyText, setStainClipSource } from "./copy";
 import type { ImportSummary, MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { importWords } from "../core/memory/importText";
 import { pickEasyModel } from "../core/easy-steps";
-import { easyOptions, readSettings, type FollowUpChoice } from "../core/settings";
+import { backupOptions, easyOptions, readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
 import type { LiveBoardOptions } from "../core/liveboard/types";
 import { boardForgetter } from "../core/liveboard/forget";
@@ -901,7 +901,7 @@ export class Controller {
     const mode = conv?.bot && conv.botMode ? stricterMode(chatMode, conv.botMode) : chatMode;
     // The chat's rules, pins and plan come from the open copy; a run in another chat reads its own from storage.
     const full = this.state.conv && (!conversationId || this.state.conv.id === conversationId) ? this.state.conv : undefined;
-    const fallback = (full?.bot && full.botFallbackModel) || this.state.fallbackModel;
+    const backup = backupOptions(full?.bot ? full.botFallbackModel : undefined, this.state.fallbackModel);
     const plan = full?.activePlan?.status === "approved" || full?.activePlan?.status === "executing" ? full.activePlan : undefined;
     const base = {
       mode,
@@ -946,7 +946,7 @@ export class Controller {
       ...(conv?.bot ? {} : { keepPermission: chatMode === cfg.mode ? null : chatMode }),
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
       interactionMode: picked.interactionMode,
-      ...(fallback ? { fallbackModel: fallback } : {}),
+      ...backup,
       // The setup picked for a new chat; its first run keeps it on the chat, and every later run reads it there.
       ...(!conversationId && !this.state.conv && this.state.setup ? { setup: this.state.setup } : {}),
       ...(full?.permissionRules?.length ? { permissionRules: full.permissionRules } : {}),
@@ -4871,6 +4871,22 @@ export class Controller {
     const why = this.turnBlocked(run.conversationId);
     if (why) { this.set({ error: why }); return false; }
     return (await this.send("Continue from where you left off.", { literal: true, attachments: [], ...(run.asked ? { asked: true } : {}) })) === true;
+  }
+
+  /** The run is this view's own, so it hears at once that it should go on with another model. */
+  canGoOnWith(runId: string): boolean { return !!this.sessionByRun(runId)?.running; }
+  /**
+   * The person moves a chat to another model because its own does not answer. The chat stays on it (the model menu shows it),
+   * so the next message does not meet the same trouble. A run at work goes on from where it is; one that failed goes on from
+   * what it had done, or is asked again when that was nothing.
+   */
+  async goOnWith(runId: string, model: string): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.loadRun(runId));
+    if (!run || !this.state.models.some((m) => modelKey(m) === model)) { this.set({ error: "That model is not set up any more. Choose another one." }); return false; }
+    this.setModel(model);
+    const own = this.sessionByRun(runId), to = parseModelKey(model);
+    if (own?.running) { own.useModel({ provider: to.provider, model: to.model! }); return true; }
+    return run.steps.some((s) => s.kind === "tool" && s.status === "ok") ? this.continueRun(runId) : this.retryRun(runId);
   }
 
   /**

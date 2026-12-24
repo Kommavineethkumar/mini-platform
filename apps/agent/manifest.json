@@ -129,7 +129,7 @@
           "botModel": { "type": "string", "maxLength": 200 },
           "botAllowedActions": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 100, "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)." } },
           "persona": { "type": "string", "enum": ["concise", "thorough", "friendly", "skeptical", "custom"], "description": "How the bot writes and how much it checks." },
-          "fallbackModel": { "type": "string", "maxLength": 200, "description": "Model id to switch to when the bot's own model keeps failing." },
+          "fallbackModel": { "type": "string", "maxLength": 200, "description": "Backup model: goes on when the bot's own model is busy or down." },
           "thinking": { "type": "string", "enum": ["off", "on", "hard"] },
           "maxSteps": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Most tool calls in one run of the bot." },
           "tokenBudget": { "type": "integer", "minimum": 0, "maximum": 10000000, "description": "Tokens one run of the bot may use. 0 turns the limit off." },
@@ -452,7 +452,7 @@
           },
           "fallbackModel": {
             "type": "string",
-            "description": "Model id to switch to when the run's model keeps failing. Defaults to the app setting."
+            "description": "Backup model for when the run's model is busy or down. Used only when it is from the same AI service or is the backup chosen in Settings; else that one."
           },
           "handoffDepth": {
             "type": "integer",
@@ -4943,8 +4943,8 @@
     {
       "key": "fallbackModel",
       "type": "string",
-      "title": "Fallback model",
-      "description": "A model id from Settings › Models to switch to when the chosen model keeps failing. Empty: no fallback.",
+      "title": "Backup model",
+      "description": "Goes on by itself when your model is busy, over its limit or down. Your chat is then sent to that model. Empty: Mini waits, and asks you.",
       "default": ""
     },
     {

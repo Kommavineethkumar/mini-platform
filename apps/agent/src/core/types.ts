@@ -63,6 +63,10 @@ export interface CompleteRequest {
   thinking?: Thinking;
   /** Groups requests of one conversation for OpenAI prompt caching (host ignores it elsewhere). */
   promptCacheKey?: string;
+  /** The host says when it waits for a busy service (`waiting` chunks), so the person can be told. */
+  tellWaits?: boolean;
+  /** The host waits at most this long at a time before it tries again: there is another model to turn to. */
+  maxWaitMs?: number;
   /** The project folder a coding agent (Claude Code, Codex) works in for this chat, and whether it may change files there without asking. */
   project?: { folder: string; edit?: boolean };
   stream: true;
@@ -89,7 +93,9 @@ export type ModelChunk =
   | { type: "tool_use"; id?: string; index?: number; name?: string; input?: unknown; inputJson?: string; partialJson?: string }
   | { type: "tool_use_delta"; id?: string; index?: number; partialJson?: string; inputJson?: string }
   | { type: "done"; stopReason?: string; usage?: Partial<Usage> & Record<string, unknown> }
-  | { type: "error"; error?: MiniError | string; message?: string }
+  | { type: "error"; error?: MiniError | string; message?: string; code?: string; detail?: Record<string, unknown> }
+  /** The host waits before it asks the service again. */
+  | { type: "waiting"; reason?: string; waitMs?: number; attempt?: number }
   /** A local agent's report on one of its own tool calls. A later report with the same id carries only what changed. */
   | { type: "agent_tool"; id: string; title?: string; kind?: string; status?: string; text?: string }
   /** A local agent's plan for the turn. Each one replaces the one before it. */
@@ -104,7 +110,20 @@ export interface ModelInfo {
   contextWindow?: number;
   default?: boolean;
   note?: string;
+  /** It answers on the person's own computer or network: what is sent to it goes to no company. */
+  local?: boolean;
+  /** It is reached through the organization's own gateway. */
+  gateway?: boolean;
 }
+
+/**
+ * What is wrong with a model that did not answer: `busy` (no room, or trouble on their side), `limit` (too many requests from
+ * this account), `spent` (no credit, or a spending limit reached), `down` (never reached), `gone` (no such model for this
+ * account), `key` (the key was not accepted).
+ */
+export type ModelTrouble = "busy" | "limit" | "spent" | "down" | "gone" | "key";
+/** A run that waits for its model: since when, and when it asks again. Clock times. */
+export interface ModelWait { model?: string; trouble?: ModelTrouble; since: number; until: number; tries: number }
 
 /** A provider the model picker groups by: one in effect (`available`), or one the person turned on
  * that cannot be used right now, shown disabled with its `reason`. */
@@ -422,6 +441,8 @@ export interface Run {
   attempts?: RunAttempt[];
   /** The model the run falls back to when its own keeps failing. */
   fallbackModel?: string;
+  /** Set while the run waits for a model that is busy or cannot be reached. */
+  modelWait?: ModelWait;
   /** Nothing is written or sent: writes are recorded as what they would have done. */
   dryRun?: boolean;
   /** What started the run when it was not a person: `trigger:<id>`, `webhook`, `heartbeat`, `handoff:<botId>`. */
@@ -856,8 +877,17 @@ export interface RunAttempt {
   error?: string;
   /** The history was compacted before this attempt. */
   compacted?: boolean;
-  /** This attempt used the fallback model. */
+  /** This attempt used the backup model the person chose. */
   fallback?: boolean;
+  /** The person moved the run to this model while the one before did not answer. */
+  asked?: true;
+  /** What was wrong with the model, when that is known, and when it said to come back. */
+  trouble?: ModelTrouble;
+  until?: number;
+  /** The chosen backup was not used, and why. */
+  notUsed?: { model: string; why: import("./backup-model").BackupRefusal };
+  /** Another model took over: it read this many tokens of chat anew, for about this much. */
+  reread?: { tokens: number; usd?: number };
   /** How often this model call has waited for a model that cannot be reached or is busy, this time included. */
   waits?: number;
 }
@@ -908,6 +938,8 @@ export interface RoleSpec {
   mode?: Mode;
   thinking?: Thinking;
   model?: string;
+  /** A bot's own backup model. */
+  fallbackModel?: string;
   maxSteps?: number;
   research?: boolean;
   instructions: string;
@@ -1543,7 +1575,7 @@ export interface RunOptions {
   keepPermission?: Mode | null;
   /** The chat is a worktree thread: work in this folder and branch (the system prompt says so). */
   worktree?: Pick<WorktreeInfo, "path" | "branch" | "base">;
-  /** The model to switch to when the run's own keeps failing. */
+  /** The backup model the person chose, for when the run's own keeps failing (core/backup-model.ts). */
   fallbackModel?: string;
   /** Silence from the model stream, in ms, after which the call is retried: before its first chunk, and between chunks. */
   modelFirstChunkMs?: number;
@@ -1647,6 +1679,9 @@ export interface RunControl {
   hasSteers(): boolean;
   /** A listener fires when a steer message arrives (to stop the model reply at once). Returns the off function. */
   onSteer(fn: () => void): () => void;
+  /** Take the model the person moved this run to while it waited for its own, and hear when they do. */
+  takeModel?(): { provider?: string; model: string } | undefined;
+  onModel?(fn: () => void): () => void;
 }
 
 export interface ParentLink {
