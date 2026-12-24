@@ -148,7 +148,7 @@ export function stepWords(s: Step): string {
     case "event": return `put “${s.title}” on the Schedule ${inDays(s.days)} at ${clock(s.at)}`;
   }
 }
-const listed = (all: readonly string[]): string => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")}${all.length > 2 ? "," : ""} and ${all.at(-1)}`);
+const listed = (all: readonly string[]): string => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")}${all.length > 2 || all.some((a) => a.includes(",")) ? "," : ""} and ${all.at(-1)}`);
 /** "When a task is finished, add a task “Check it” for Priya and put it on the team shelf" */
 export const ruleWords = (r: RuleWords): string => `When ${whenWords(r.when)}, ${listed(r.does.map(stepWords))}`;
 /** The name of a task a rule adds: the team's words, and what it is about. A long name is cut at its end, never the words. */

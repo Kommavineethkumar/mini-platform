@@ -83,7 +83,7 @@ describe("setting a rule", () => {
     expect(portal.writes).toBe(0);
     await click(button("Save rule"));
     expect(kept()).toEqual([{ v: 1, when: { on: "moved", column: { id: "review", name: "Review" } }, does: [{ do: "task", title: "Check it", to: { id: "u_priya", name: "Priya" }, days: 1 }, { do: "shelf" }], on: true, by: ME, pos: 1 }]);
-    expect(list()).toEqual(["When a task is moved to Review, add a task “Check it” for Priya, due the next day and put it on the team shelf"]);
+    expect(list()).toEqual(["When a task is moved to Review, add a task “Check it” for Priya, due the next day, and put it on the team shelf"]);
     expect((document.activeElement as HTMLElement | null)?.tagName).toBe("H3");
     await act(async () => { must(toasts.value.at(-1)?.onAction)(); }); await flush();
     expect(kept()).toEqual([]);

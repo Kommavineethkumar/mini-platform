@@ -8,6 +8,7 @@ import { computed, effect, signal, untracked } from "@preact/signals";
 import { collabScopeKey, type CollabScope, type ContextsTree, type MiniEvent } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { DID_SHELF } from "@mini/types/teamActivity";
+import { RULE_VIA } from "@mini/types/teamRules";
 import { HostError, explain } from "../api/client";
 import { announce } from "./announce";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
@@ -309,7 +310,7 @@ export function rowsOf(scope: CollabScope): ShelfRow[] {
     const blocked = blockedWords(app);
     return {
       id: e.id, key: e.key, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
-      by: `${e.by.id === scope.self?.id ? "you" : e.by.name}${e.via ? ` via ${e.via}` : ""}`, at: e.at, ...(blocked ? { blocked } : {}),
+      by: `${e.by.id === scope.self?.id ? "you" : e.by.name}${e.via === RULE_VIA ? ", by a team rule" : e.via ? ` via ${e.via}` : ""}`, at: e.at, ...(blocked ? { blocked } : {}),
       open: () => {
         if (!blocked && openItemOf({ appId: e.app, key: e.key, viewId: e.view }, scope)) return true;
         toast(`${title} cannot be opened. ${blocked ?? "Its app did not open it."}`, { icon: "warn" });

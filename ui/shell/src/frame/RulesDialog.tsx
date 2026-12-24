@@ -140,7 +140,7 @@ function Did({ scope, runs, busy, onUndo }: { scope: CollabScope; runs: readonly
 
 const WHEN: { value: On; label: string }[] = [
   { value: "done", label: "A task is finished" }, { value: "moved", label: "A task is moved to a column" }, { value: "added", label: "A task is added" }, { value: "given", label: "A task is given to somebody" },
-  { value: "kept", label: "Something is put on the team shelf" }, { value: "handed", label: "Something is handed to somebody" }, { value: "good", label: "Something looks good to somebody" }, { value: "changes", label: "Somebody asks for changes" },
+  { value: "kept", label: "Something is put on the team shelf" }, { value: "handed", label: "Something is handed to somebody" }, { value: "good", label: "Somebody says it looks good" }, { value: "changes", label: "Somebody asks for changes" },
   { value: "decided", label: "Something is decided in a discussion" }, { value: "settled", label: "A discussion is resolved" },
 ];
 const THEN: { value: Do; label: string }[] = [
