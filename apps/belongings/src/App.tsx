@@ -339,7 +339,7 @@ export function App() {
   return (
     <main ref={all} class="mini-root belongings" data-beside={wide && shownPage ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
-      {!list ? (error ? <ErrorNote error={error} /> : <div class="bl-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
+      {!list ? (error ? <EmptyPanel fill kind="error" level={2} title="Your things could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bl-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
         : <div ref={first} class="bl-main">
           {team && <Segmented label="Whose things" value={teamTab ? "team" : "mine"} onChange={(v) => setOnTeam(v === "team")} items={[{ value: "mine", label: "Yours" }, { value: "team", label: <span class="bl-tab">{team}{forMe > 0 && <><Badge>{forMe}</Badge><span class="sr-only"> for you</span></>}</span> }]} />}
           {error && <ErrorNote error={error} />}
@@ -362,7 +362,7 @@ export function App() {
             {/* Nothing found is said by the panel below. */}
             <p class="sr-only" role="status">{narrowed && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "thing" : "things"} found` : ""}</p>
             {shown.length === 0
-              ? <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all things", onClick: () => { setQuery(""); setPlace(""); setFilter(undefined); } }} />
+              ? <EmptyPanel size="compact" icon="search" announce title={query.trim() ? `Nothing fits “${query.trim()}”` : "Nothing fits"} action={{ label: "Show all things", onClick: () => { setQuery(""); setPlace(""); setFilter(undefined); } }} />
               : <ThingList rows={shown} today={today} narrowed={narrowed} version={version} openId={wide ? openId : null} onOpen={(r, keyboard) => openThing(r.id, keyboard)} onBack={(r) => void isBack(r)} />}
             {example && <ExampleLine onRemove={() => void remove(example)} />}
           </>}
