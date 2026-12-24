@@ -209,7 +209,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "gravity",
     name: "Gravity",
-    sentence: "Tabs you visit and stay on gain weight, and the Tabs list can sort by it.",
+    sentence: "The Tabs list can put the tabs you use most first.",
     where: "Sidebar, Tabs list",
     switch: { kind: "core", key: "labs.gravity" },
     place: "sidebar",
