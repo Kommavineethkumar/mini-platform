@@ -60,10 +60,14 @@
         "type": "object",
         "properties": {
           "title": {
-            "type": "string"
+            "type": "string",
+            "title": "What it is for",
+            "description": "The name of the focus block"
           },
           "minutes": {
             "type": "integer",
+            "title": "How many minutes",
+            "description": "How long the block lasts",
             "minimum": 10,
             "maximum": 180
           },
@@ -71,7 +75,9 @@
             "type": "string"
           },
           "category": {
-            "type": "string"
+            "type": "string",
+            "title": "Category",
+            "description": "What it is counted under in Focus"
           },
           "expectedWorkspace": {
             "type": "string"
@@ -462,11 +468,14 @@
         "properties": {
           "days": {
             "type": "integer",
+            "title": "How many days",
+            "description": "How many days back to add up",
             "minimum": 1,
             "maximum": 90
           },
           "asIs": {
             "type": "boolean",
+            "title": "Leave a finished block alone",
             "description": "Only read: a block whose time is up is not ended and counted first."
           },
           "expectedWorkspace": {

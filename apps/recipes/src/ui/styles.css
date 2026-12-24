@@ -233,17 +233,35 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-result.bad { background: var(--danger-wash); color: var(--danger-ink); box-shadow: none; }
 .rc-result.good { background: var(--ok-wash); color: var(--ok-ink); box-shadow: none; }
 
-.rc-edit-row { display: grid; grid-template-columns: 1fr 1fr 110px auto; gap: var(--sp-15); align-items: end; }
-.rc-step-row { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-15); align-items: start; }
+.rc-edit-row { display: grid; grid-template-columns: 1fr 180px auto; gap: var(--sp-15); align-items: end; }
 /* The recipe editor's steps: what each is given, as fields (ui/StepCard.tsx, StepFields.tsx, TokenField.tsx). */
 .rc-steps-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
 .rc-steps-head .cap { flex: 1; }
 .rc-steps-head > [data-add] { display: inline-flex; flex-wrap: wrap; gap: var(--sp-15); }
-.rc-step, .rc-fields { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
-.rc-step + .rc-step { border-top: 1px solid var(--hair2); padding-top: var(--sp-3); margin-top: var(--sp-1); }
+.rc-step-in, .rc-asked, .rc-fields { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.rc-step-in[hidden] { display: none; }
+.rc-step-in { padding: var(--sp-1) 0 var(--sp-3); }
+.rc-step { min-width: 0; }
+.rc-step + .rc-step, .rc-asked + .rc-asked { border-top: 1px solid var(--hair2); }
+.rc-asked + .rc-asked { padding-top: var(--sp-3); margin-top: var(--sp-1); }
+.rc-steps-list { display: flex; flex-direction: column; }
+/* A step's own line: its number, what it does and, under that, what it is given. One is open at a time. */
+.rc-step-top { display: flex; align-items: center; gap: var(--sp-1); }
+.rc-step-h { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row); padding: var(--sp-2) var(--sp-1); border: 0; background: none; color: var(--ink); font: inherit; text-align: start; border-radius: var(--r-md); cursor: default; }
+.rc-step-h:hover { background: var(--hover); }
+.rc-step-h:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.rc-step-h::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.rc-step-h[aria-expanded="true"]::before { transform: rotate(45deg); }
+.rc-step-n { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-step-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rc-step-does { font-weight: var(--fw-medium); }
+.rc-step-does, .rc-step-with { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-step-with { color: var(--muted); font-size: var(--fs-sm); }
+.rc-step-with:empty { display: none; }
+.rc-step-with svg { vertical-align: -1px; margin-inline-end: var(--sp-1); color: var(--warn-ink); }
 .rc-fields { border: 0; margin: 0; padding: 0; }
 .rc-fields:not(.rc-texts):disabled { opacity: var(--op-disabled); }
-.rc-step-acts { display: flex; padding-top: var(--sp-5); }
+.rc-step-acts { display: flex; flex: none; }
 .rc-step :is(button, select, textarea) { scroll-margin-block: var(--sp-10); } /* clear of the sheet's faded edges when focus goes there */
 .rc-step-refs { margin: 0; padding: var(--sp-2) var(--sp-25); list-style: none; border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); }
 .rc-kept { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
@@ -262,12 +280,12 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-tok:focus-within { outline: var(--bw-strong) solid var(--focus-ring); }
 .rc-tok > * { grid-area: 1 / 1; min-width: 0; box-sizing: border-box; margin: 0; padding: var(--sp-15) var(--sp-25); border: 0; font: inherit; font-size: var(--field-fs); line-height: var(--lh-body, 1.45); letter-spacing: var(--track-body); white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; tab-size: 4; text-align: start; }
 .rc-tok > textarea { width: 100%; height: 100%; background: none; color: var(--ink); resize: none; overflow: hidden; outline: none; border-radius: inherit; z-index: 0; }
+.rc-tok > textarea::placeholder { color: var(--faint); }
 .rc-tok-back { color: transparent; pointer-events: none; user-select: none; }
 .rc-tok-back mark { color: transparent; background: var(--sel-strong); border-radius: var(--r-xs); }
 .rc-tok-back mark[data-off] { background: var(--warn-wash); text-decoration: underline dashed var(--warn-ink); }
 .rc-checks { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 220px; overflow: auto; }
 .rc-sub { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.rc-puts { margin-top: calc(-1 * var(--sp-2)); overflow-wrap: anywhere; }
 /* The run mode under a recipe's steps: clear of the last step, its shield set off from the words. */
 .rc-mode { margin-top: var(--sp-2); }
 .rc-mode svg { vertical-align: -1px; margin-right: var(--sp-1); }
@@ -309,7 +327,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   .rc-row > :not(.rc-row-open, .mini-ib) { margin-inline-start: calc(var(--icon-hit) + var(--sp-3)); }
   .rc-row > :not(.rc-row-open, .mini-ib) + .rc-row-acts { margin-inline-start: 0; }
   .rc-row:not(.open, .busy) .rc-row-acts { display: none; }
-  .rc-edit-row { grid-template-columns: 1fr 1fr; }
+  .rc-edit-row { grid-template-columns: 1fr auto; }
+  .rc-edit-row > :first-child { grid-column: 1 / -1; }
 }
 
 @media (prefers-reduced-motion: reduce) { .rc-card, .rc-day, .rc-side .item { transition: none; } }

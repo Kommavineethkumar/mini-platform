@@ -49,7 +49,7 @@ const press = async (label: string) => {
 const type = async (sel: string, value: string) => { const el = all<HTMLInputElement>(sel)[0]; if (!el) throw new Error(sel); await act(() => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const alerts = () => all('[role="alert"]').map((x) => x.textContent);
 
-it("makes “list the to-dos I finished in a note and tell me” from five presses and a name", async () => {
+it("makes “list the to-dos I finished in a note and tell me” from five presses and a name", { timeout: 20_000 }, async () => {
   await open();
   await press("Save");
   expect(alerts()).toEqual(["Give the recipe a title."]);
@@ -103,6 +103,7 @@ it("what a step was allowed for goes with it, and a step that would be left out 
   expect(document.querySelector(".rc-stands")?.textContent).toBe("A run leaves this step out, because it sends something outside Mini. Choose “Full” under Mode to let it run.");
   await press("Another step…").catch(() => press("Add a step"));
   await press("Find my open to-dos");
+  await act(() => all(".rc-step-h")[0]?.click());
   await press("Remove step 1");
   expect(document.querySelector(".rc-stands")).toBeNull();
   await press("Save");

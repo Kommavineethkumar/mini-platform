@@ -14,7 +14,7 @@ export function WhenSwitch({ value, onChange, hand }: { value: WhenKind | "hand"
 export function WhenSwitch({ value, onChange, hand }: { value: WhenKind | "hand"; onChange: (v: never) => void; hand?: true }) {
   return (
     <div>
-      <div class="lbl">When</div>
+      {!hand && <div class="lbl">When</div>}
       <Segmented<WhenKind | "hand"> kind="choice" label="When" value={value} onChange={(v) => onChange(v as never)}
         items={[...(hand ? [{ value: "hand" as const, label: "By hand" }] : []), { value: "schedule", label: "At a time" }, { value: "event", label: "When something happens" }]} />
     </div>

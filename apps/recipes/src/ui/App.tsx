@@ -62,7 +62,7 @@ const TAB_TITLE: Record<Tab, string> = { recipes: "Recipes", routines: "Routines
 export { UNDO };
 type Panel =
   | { kind: "none" }
-  | { kind: "detail"; id: string; inputs?: Record<string, string>; names?: Record<string, string>; /** Several things to run it on. */ picked?: Picked }
+  | { kind: "detail"; id: string; inputs?: Record<string, string>; names?: Record<string, string>; /** Several things to run it on. */ picked?: Picked; /** Said at the top: what did not work when it was saved. */ note?: string }
   /** "Run a recipe on this": what another app has on screen, waiting for a recipe. */
   | { kind: "pick"; thing: ForThing }
   /** "Run a recipe on these": several picked things. */
@@ -442,7 +442,7 @@ export function App() {
       {dryRun && <BarDryRunView run={dryRun.run} />}
       {pendingBot && <div class="rc-wait" role="status">A bot schedule is waiting. Close the current panel to open it.</div>}
       {panel.kind === "detail" && find(panel.id) && (
-        <Detail key={`${panel.id}${panel.picked ? " several" : ""}`} recipe={find(panel.id)!} presetInputs={panel.inputs} picked={panel.picked} onOther={panel.picked && (() => { if (panel.picked) setPanel({ kind: "several", picked: panel.picked }); })} names={panel.names} routines={routinesByRecipe.get(panel.id)} allRoutines={d.routines ?? undefined} onThen={() => setPanel({ kind: "choose", after: panel.id })} onOpenRoutine={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, routineId: r.id })} actions={d.actions} model={model} onRunsChanged={d.refresh} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
+        <Detail key={`${panel.id}${panel.picked ? " several" : ""}`} recipe={find(panel.id)!} presetInputs={panel.inputs} note={panel.note} picked={panel.picked} onOther={panel.picked && (() => { if (panel.picked) setPanel({ kind: "several", picked: panel.picked }); })} names={panel.names} routines={routinesByRecipe.get(panel.id)} allRoutines={d.routines ?? undefined} onThen={() => setPanel({ kind: "choose", after: panel.id })} onOpenRoutine={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, routineId: r.id })} actions={d.actions} model={model} onRunsChanged={d.refresh} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
           team={team} onShared={(key, suggest) => setPanel({ kind: "shared", key, suggest })}
           onShareResult={shareResult} onEdit={() => editRecipe(panel.id)} onOwn={() => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey(), copyOf: panel.id }); }}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
@@ -475,12 +475,19 @@ export function App() {
       )}
       {panel.kind === "result" && team && <ResultSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} team={team} discuss={discuss} onOpen={openShared} onClose={close} />}
       {panel.kind === "edit" && ((!panel.id && !panel.copyOf) || d.recipes) && (
-        <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} copyOf={panel.copyOf ? find(panel.copyOf) : undefined} draft={panel.draft} idea={panel.idea} starter={!!panel.thing || !!panel.picked || panel.starter} actions={d.actions} routines={d.routines ?? []}
+        <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} copyOf={panel.copyOf ? find(panel.copyOf) : undefined} draft={panel.draft} idea={panel.idea} starter={!!panel.thing || !!panel.picked || panel.starter} actions={d.actions} routines={d.routines ?? undefined} recipes={d.recipes ?? undefined} installed={d.installed}
           onHeld={onHeld} asking={asking} onKeep={() => setAsking(false)}
           onDraft={(form) => drafts.changed(panel.key, form && { recipeId: panel.id, ...(panel.copyOf ? { copyOf: panel.copyOf } : {}), form, title: form.title.trim() || (panel.id && find(panel.id)?.title) || "New recipe" })}
           onClose={() => { drafts.drop(panel.key); setAsking(false); close(); }}
           onDeleted={() => { const { id } = panel; if (id) undo.current = () => putBack("recipe", id); drafts.drop(panel.key); void d.refresh(); setPanel(current => current === panel ? { kind: "none" } : current); }}
-          onSaved={(r) => { drafts.drop(panel.key); void d.refresh(); setPanel(current => current === panel ? (panel.thing ? onThing(r, panel.thing) : panel.picked ? onSeveral(r, panel.picked) : { kind: "detail", id: r.id }) : current); }} />
+          onSaved={(r, more) => {
+            drafts.drop(panel.key); void d.refresh();
+            const { back, failed } = more ?? {}, isNew = !panel.id;
+            if (back) undo.current = () => undoSaid(async () => { const said = await back(); if (isNew) setPanel((now) => (now.kind === "detail" && now.id === r.id ? { kind: "none" } : now)); return said; });
+            const note = failed && `The recipe is saved, but it does not run by itself yet. ${failed}`;
+            if (note && panelNow.current !== panel) mini.ui.toastError(note);
+            setPanel(current => current === panel ? { ...(panel.thing ? onThing(r, panel.thing) : panel.picked ? onSeveral(r, panel.picked) : { kind: "detail", id: r.id }), ...(note ? { note } : {}) } as Panel : current);
+          }} />
       )}
       {panel.kind === "heartbeat" && (
         <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true} initialLabel={panel.label} initialPrompt={panel.prompt} initialSchedule={panel.schedule} initialMode={panel.mode}
