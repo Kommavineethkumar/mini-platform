@@ -156,6 +156,7 @@ export function ItemPicker({ taken, onPick, onClose }: { taken: readonly PickedI
   );
   return (
     <Dialog title="Add a task or project" sub="People who can open it see how it stands. Anyone else sees only that something is here." width={480} onClose={onClose}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the buttons inside it; each works by itself */}
       <div ref={list} class="msg-picker" onKeyDown={move}>
         <span class="msg-search"><Icon name="search" size={14} /><input class="inp" type="search" aria-label="Search tasks and projects" placeholder="Search tasks and projects" value={q} onInput={(e) => setQ(e.currentTarget.value)} /></span>
         {group("Tasks", tasks)}

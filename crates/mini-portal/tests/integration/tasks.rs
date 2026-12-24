@@ -792,14 +792,14 @@ fn one_task_says_where_it_stands_to_those_who_can_see_it_only() {
     let (loose, inside) = (make(format!("/workspaces/{}", c.w.eng)), make(format!("/projects/{}", c.w.project)));
 
     let one = p.ok(p.get(&format!("/tasks/{loose}"), &c.lena));
-    assert_eq!(one["task"]["scope"], json!({"workspace": {"id": c.w.eng, "name": "Engineering"}, "project": null}));
-    assert_eq!((&one["task"]["columnName"], &one["task"]["done"]), (&json!("To do"), &json!(false)));
+    assert_eq!(one["standing"]["scope"], json!({"workspace": {"id": c.w.eng, "name": "Engineering"}, "project": null}));
+    assert_eq!((&one["standing"]["columnName"], &one["standing"]["done"]), (&json!("To do"), &json!(false)));
     let one = p.ok(p.get(&format!("/tasks/{inside}"), &c.rahul));
-    assert_eq!(one["task"]["scope"]["project"], json!({"id": c.w.project, "name": "Mini 1.4"}));
+    assert_eq!(one["standing"]["scope"]["project"], json!({"id": c.w.project, "name": "Mini 1.4"}));
 
     p.ok(p.post(&format!("/tasks/{loose}/move"), &c.rahul, json!({"column": "done"})));
     let one = p.ok(p.get(&format!("/tasks/{loose}"), &c.rahul));
-    assert_eq!((&one["task"]["columnName"], &one["task"]["done"]), (&json!("Done"), &json!(true)));
+    assert_eq!((&one["standing"]["columnName"], &one["standing"]["done"]), (&json!("Done"), &json!(true)));
 
     // a link to it sent to someone elsewhere tells them nothing, not even its name
     for id in [&loose, &inside] {
@@ -808,6 +808,25 @@ fn one_task_says_where_it_stands_to_those_who_can_see_it_only() {
         let said = body.to_string();
         assert!(!said.contains("lights") && !said.contains("Engineering") && !said.contains("Mini 1.4"), "{said}");
     }
+}
+
+#[test]
+#[ignore = "requires offline-installed Portal app dependencies and Corepack"]
+fn a_task_in_a_message_on_a_disposable_portal() {
+    let p = start();
+    let c = crew(&p);
+    let made = p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.rahul, json!({"title": "Hang the lights"})));
+    let who = |token: &str| json!({"id": p.ok(p.get("/me", token))["user"]["id"], "token": token});
+    let fixture = json!({
+        "base": p.base, "org": c.w.org, "workspace": c.w.eng, "task": made["task"]["id"],
+        "author": who(&c.rahul), "peer": who(&c.priya), "outsider": who(&c.outsider),
+    });
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/messages-shared.live.test.ts"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_ITEM_PORTAL_FIXTURE", fixture.to_string())
+        .status().unwrap();
+    assert!(status.success());
 }
 
 #[test]

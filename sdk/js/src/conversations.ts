@@ -105,7 +105,7 @@ export function splitItems(body: string): { text: string; items: MessageItem[] }
   const lines = body.split("\n"), items: MessageItem[] = [];
   let end = lines.length;
   while (end > 0 && items.length < MAX_ITEMS) {
-    const [, app, kind, id] = ITEM_LINE.exec(lines[end - 1]!.trimEnd()) ?? [];
+    const [, app, kind, id] = ITEM_LINE.exec((lines[end - 1] ?? "").trimEnd()) ?? [];
     if (!id || app !== ITEM_APP[kind as MessageItem["kind"]]) break;
     items.unshift({ kind: kind as MessageItem["kind"], id });
     end--;

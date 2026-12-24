@@ -94,47 +94,47 @@ describe("reading one", () => {
     await mount();
     w.tasks.set("t1", task("t1", "Fix the login page", { assignee: me, due: "2020-01-02", done: true, columnName: "Shipped" }));
     await changed();
-    expect(cards()[0]!.getAttribute("aria-label")).toBe("Fix the login page. Done. Yours. Launch. Open on the board");
+    expect(cards()[0]?.getAttribute("aria-label")).toBe("Fix the login page. Done. Yours. Launch. Open on the board");
     w.tasks.set("t1", task("t1", "Fix the login page", { blocked: true, assignee: "bot:bea/scout", assigneeLabel: "Scout" }));
     await changed();
-    expect(cards()[0]!.getAttribute("aria-label")).toBe("Fix the login page. Blocked. Scout (bot). Launch. Open on the board");
+    expect(cards()[0]?.getAttribute("aria-label")).toBe("Fix the login page. Blocked. Scout (bot). Launch. Open on the board");
   });
 
   it("says the same to someone without access and when it is gone, and keeps no name it had", async () => {
     await mount();
     w.refuse = new PortalError("forbidden", "You need access to Launch to read Fix the login page.", 403);
     await changed();
-    const refused = cards()[0]!.textContent;
+    const refused = cards()[0]?.textContent;
     expect(refused).toBe("You can’t open this task. It is somewhere you don’t have access to, or it was deleted.");
     expect(root.textContent).not.toMatch(/login page|Launch/);
-    expect(cards()[0]!.closest("button")).toBeNull();
+    expect(cards()[0]?.closest("button")).toBeNull();
     // asking again shows nothing of it while the answer is out
     let answer = () => {};
     w.gate = new Promise<void>((r) => { answer = r; });
     await changed();
-    expect(cards()[0]!.textContent).toBe(refused);
+    expect(cards()[0]?.textContent).toBe(refused);
     w.refuse = null; w.tasks.clear();
     answer(); await settle();
-    expect(cards()[0]!.textContent).toBe(refused);
+    expect(cards()[0]?.textContent).toBe(refused);
   });
 
   it("offers another try when the portal cannot be reached, and keeps what it last knew", async () => {
     w.refuse = new PortalError("offline", "Your portal can’t be reached.", 0);
     await mount();
-    expect(cards()[0]!.textContent).toContain("could not be loaded");
+    expect(cards()[0]?.textContent).toContain("could not be loaded");
     w.refuse = null;
     await click(button("Try again"));
-    expect(cards()[0]!.textContent).toContain("Fix the login page");
+    expect(cards()[0]?.textContent).toContain("Fix the login page");
     w.refuse = new PortalError("offline", "Your portal can’t be reached.", 0);
     await changed();
-    expect(cards()[0]!.textContent).toContain("Fix the login page");
+    expect(cards()[0]?.textContent).toContain("Fix the login page");
   });
 
   it("shows a project in counts, and a message of items alone has no empty bubble", async () => {
     w.messages.d1 = [msg("d1", PROJECT)];
     await mount();
     expect(root.querySelector(".msg-body")).toBeNull();
-    expect(cards()[0]!.getAttribute("aria-label")).toBe("Launch. 1 of 4 done. 1 overdue. 3 open. Open the project");
+    expect(cards()[0]?.getAttribute("aria-label")).toBe("Launch. 1 of 4 done. 1 overdue. 3 open. Open the project");
     await click(cards()[0]);
     expect(go).toHaveBeenCalledWith("projects", { project: "p1" });
     expect(root.querySelector(".msg-row-line")?.textContent).toBe("Bea Lund: Shared a project");
