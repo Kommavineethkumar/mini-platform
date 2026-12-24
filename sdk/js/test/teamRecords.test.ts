@@ -139,6 +139,38 @@ describe("off until someone turns it on", () => {
   });
 });
 
+describe("who uses the shared records", () => {
+  it("names the people who joined and may change them, to each other only, and forgets one who goes back to their own", async () => {
+    const o = office(), sam = await o.person("sam").open(), kim = await o.person("kim").open(), vi1 = await o.person("vi", "viewer").open();
+    expect(sam.people()).toEqual([]);
+    await sam.share({ copy: false }); await settle();
+    expect(kim.people()).toEqual([]);
+    await kim.join(); await vi1.join(); await settle();
+    for (const t of [sam, kim, vi1]) expect(t.people()).toEqual([{ id: "kim", name: "Kim" }, { id: "sam", name: "Sam" }]);
+    await kim.leave(); await settle();
+    expect(kim.people()).toEqual([]);
+    expect(sam.people()).toEqual([{ id: "sam", name: "Sam" }]);
+    // Sharing again asks everyone again, so nobody is named until they join.
+    await kim.join(); await settle(); await sam.stop({}); await settle();
+    await sam.share({ copy: false }); await settle();
+    expect(sam.people().map((p) => p.name)).toEqual(["Sam"]);
+  });
+  it("the app hears of someone new, and opening the app again writes nothing", async () => {
+    const o = office(), sam = o.person("sam"), s = await sam.open();
+    await s.share({ copy: false }); await settle();
+    let heard = 0;
+    s.store("deals").subscribe(() => { heard++; });
+    const kim = await o.person("kim").open();
+    await kim.join(); await settle();
+    expect(heard).toBeGreaterThan(0);
+    const before = sam.host.requests.filter((r) => r.method === "POST").length;
+    s.close();
+    const again = await sam.open(); await settle();
+    expect(again.people().map((p) => p.name)).toEqual(["Kim", "Sam"]);
+    expect(sam.host.requests.filter((r) => r.method === "POST")).toHaveLength(before);
+  });
+});
+
 describe("limits, and changes that could not be sent", () => {
   it("more records than a shared table holds: it says so before anything is sent", async () => {
     const many = Array.from({ length: 2001 }, (_, i) => ({ id: `r${i}`, value: { name: `Deal ${i}` } }));

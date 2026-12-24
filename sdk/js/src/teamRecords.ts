@@ -63,6 +63,8 @@ export interface TeamRecords {
   store(table: string): RecordStore;
   /** Who uses the app here, as the workspace knows them. */
   me(): { id: string; name: string };
+  /** Who uses the shared records and may change them, by name. Nobody while the records are private. */
+  people(): { id: string; name: string }[];
   /** How many private records there are, over every table. */
   countMine(): Promise<number>;
   share(o: { copy: boolean }): Promise<void>;
@@ -104,11 +106,24 @@ const NO_TEAM = "Open this app in a team workspace to share its records.";
 
 interface Sharing { on: boolean; by: { id: string; name: string }; at: number }
 /** What this device remembers about the app in this workspace: enough to open the app offline as it was. */
-interface Remembered { choice?: { round: number; using: "mine" | "team" }; sharing?: Sharing | null; seq?: number; role?: CollabRole; canWrite?: boolean; canManage?: boolean; seen?: true; /** Shared records may be on this device. */ cached?: true }
+interface Remembered { choice?: { round: number; using: "mine" | "team" }; sharing?: Sharing | null; seq?: number; role?: CollabRole; canWrite?: boolean; canManage?: boolean; seen?: true; /** Shared records may be on this device. */ cached?: true; /** Who uses the shared records: their id and name. */ people?: Record<string, string> }
 
 function readSharing(x: unknown): Sharing | null {
   if (!isRecord(x) || typeof x.on !== "boolean" || typeof x.at !== "number" || !isRecord(x.by)) return null;
   return { on: x.on, at: x.at, by: { id: String(x.by.id ?? ""), name: String(x.by.name ?? "").slice(0, 80) } };
+}
+
+/** The people who use the shared records, one entry each beside `sharing`: `p-<id>`. */
+const PERSON = "p-";
+function readPeople(entries: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!isRecord(entries)) return out;
+  for (const [id, e] of Object.entries(entries)) {
+    if (!id.startsWith(PERSON) || !isRecord(e) || e.tomb === true || !isRecord(e.value) || typeof e.value.name !== "string") continue;
+    const name = e.value.name.trim().slice(0, 80);
+    if (name) out[id.slice(PERSON.length)] = name;
+  }
+  return out;
 }
 
 /** The whole workspace, also when the app is open in one of its projects: a table is shared with the workspace. */
@@ -221,8 +236,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const caps = isRecord(r.capabilities) ? r.capabilities : isRecord(doc.capabilities) ? doc.capabilities : null;
     const role = (typeof r.role === "string" ? r.role : s.role) as CollabRole;
     const table = capabilitiesFor(role, "workspace");
+    const were = JSON.stringify(known.people ?? {}), people = readPeople(doc.entries);
     known = {
-      ...known, seen: true, role,
+      ...known, seen: true, role, people,
       sharing: isRecord(entry) && entry.tomb !== true ? readSharing(entry.value) : null,
       seq: isRecord(entry) && entry.tomb !== true && typeof entry.seq === "number" ? entry.seq : 0,
       canWrite: caps ? caps.canWrite === true : table.canWrite,
@@ -230,6 +246,19 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     };
     offline = false; removed = false;
     narrow(s);
+    await remember(s);
+    // An app may offer these names, so it draws again when they change.
+    if (using === "team" && JSON.stringify(people) !== were) for (const subs of tableSubs.values()) call(subs);
+  }
+  /** Be among the people the others see, or not any more. A name that did not arrive is written the next time the app looks. */
+  async function enrol(s: CollabScope, inIt: boolean) {
+    const id = s.self?.id, name = s.self?.name ?? "";
+    if (!id || known.canWrite !== true || offline || (inIt ? !name || known.people?.[id] === name : known.people?.[id] === undefined)) return;
+    const op = inIt ? { op: "set", id: PERSON + id, value: { name } } : { op: "del", id: PERSON + id };
+    try { await request("POST", path(s, CONTROL, "/ops"), { session: `share_${Math.random().toString(36).slice(2)}`, ops: [op] }); }
+    catch { return; }
+    const { [id]: _me, ...others } = known.people ?? {};
+    known = { ...known, people: inIt ? { ...others, [id]: name } : others };
     await remember(s);
   }
   /** Hand the role the Portal gave to the open rooms. */
@@ -344,7 +373,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     call(stateSubs);
     if (was !== using) for (const subs of tableSubs.values()) call(subs);
   }
-  const check = () => step(async () => { if (closed) return; await read(); if (!closed) await settle(); });
+  const check = () => step(async () => { if (closed) return; await read(); if (closed) return; await settle(); if (team && using === "team" && rooms) await enrol(team, true); });
 
   /** The workspace this app is open in: what this device remembers of it. The Portal is asked after, so an app never waits for it to open. */
   async function enter() {
@@ -451,10 +480,12 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     known = { ...known, choice: { round, using: which } };
     await remember(s);
     await settle();
+    await enrol(s, which === "team");
   }
 
   return {
     state, me,
+    people: () => (using === "team" ? Object.entries(known.people ?? {}).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)) : []),
     onState(cb) { stateSubs.add(cb); return () => { stateSubs.delete(cb); }; },
     store,
     async countMine() { return (await Promise.all(tables.map((t) => mine(t).load()))).reduce((n, rows) => n + rows.length, 0); },
@@ -512,6 +543,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       const sharing = known.sharing;
       if (!sharing || !(await write(s, { ...sharing, on: false }))) { await read(); await settle(); throw new Error("Someone else changed this first. Try again."); }
       await settle();
+      // Sharing again asks everyone again: nobody counts as using them until they join.
+      const ops = Object.keys(known.people ?? {}).map((id) => ({ op: "del", id: PERSON + id }));
+      if (ops.length) await request("POST", path(s, CONTROL, "/ops"), { session: `share_${Math.random().toString(36).slice(2)}`, ops }).catch(() => {});
       if (!remove) return;
       try { for (const t of tables) await request("DELETE", path(s, roomName(t))); }
       catch { throw new Error("Sharing is off, but the shared records could not be deleted. Try again."); }
