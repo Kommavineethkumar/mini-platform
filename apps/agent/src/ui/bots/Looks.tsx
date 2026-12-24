@@ -141,7 +141,7 @@ function JobCard({ c, conv, job }: { c: Controller; conv: Conversation; job: Bot
     <section class="look-card look-job" aria-label={`Job: ${job.title}`}>
       <div class="look-job-head"><div><h3 class="look-update-title">{job.title}</h3><div class="muted">{jobLine(job)}</div></div>
         <Button size="sm" kind="ghost" label={`Stop: ${job.title}`} disabled={busy} onClick={() => void save("It could not be stopped", async () => { await c.stopBotJob(conv.id, job.id); toast(c, `${botName(conv)} stopped. What it got ready is still here.`); })}>Stop</Button></div>
-      <Disclosure title="Steps" defaultOpen>
+      <Disclosure title="Steps" defaultOpen={now?.who === "you"}>
         <ol class="look-steps">{job.steps.map((st, i) => {
           const at = st === now;
           return (

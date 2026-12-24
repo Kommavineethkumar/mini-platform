@@ -27,6 +27,7 @@ describe("keeping a job", () => {
     const a = await keep(kv, { title: " Get 500 boxes\nhere ", steps: STEPS, due: "2026-04-02" });
     expect(a).toMatchObject({ title: "Get 500 boxes here", state: "going", due: "2026-04-02", startedAt: NOW });
     expect(jobNow(a)?.text).toBe("Write to both suppliers");
+    expect((await keep(kv, { title: "get 500 boxes here", steps: STEPS })).id).toBe(a.id); // sent twice: still one job
     const b = await keep(kv, { id: a.id, title: a.title, steps: STEPS.map((s, i) => ({ ...s, done: i === 0 })), lookOn: "2026-12-27" }, NOW + 1);
     expect(b).toMatchObject({ id: a.id, startedAt: NOW, updatedAt: NOW + 1, lookOn: "2026-12-27" });
     const c = await keep(kv, { id: a.id, title: a.title, steps: STEPS.map((s) => ({ ...s, done: true })), lookOn: "2026-12-27" }, NOW + 2);

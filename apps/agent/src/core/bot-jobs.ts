@@ -69,7 +69,8 @@ export async function keepJob(kv: KvStore, botId: string, input: unknown, now: n
   let out: KeptJob = { error: "" };
   await updateKvAtomic<unknown>(kv, botJobsKey(botId), (raw) => {
     const list = jobsOf(raw);
-    const cur = typeof i.id === "string" ? list.find((j) => j.id === i.id) : undefined;
+    // the same job sent again without its id is that job, not a second one
+    const cur = typeof i.id === "string" && i.id ? list.find((j) => j.id === i.id) : list.find((j) => j.state === "going" && j.title.toLowerCase() === title.toLowerCase());
     if (i.id !== undefined && i.id !== "" && !cur) { out = { error: "There is no job with that id. Leave id out to start a new one." }; return undefined; }
     if (cur?.state === "stopped") { out = { error: "They stopped this job. Leave it, unless they ask for it again as a new one." }; return undefined; }
     if (!cur && list.filter((j) => j.state === "going").length >= JOB_LIMITS.going) { out = { error: `${JOB_LIMITS.going} jobs are going already. Finish one first, or ask which can stop.` }; return undefined; }

@@ -75,7 +75,7 @@ export const turnWords = (s: Pick<JobStep, "who">): string => (s.who === "you" ?
 export function jobLine(j: BotJob, locale?: string): string {
   const now = jobNow(j);
   const far = `${jobDone(j)} of ${j.steps.length} steps done`;
-  const turn = now?.who === "you" ? "your turn" : now?.who === "wait" ? "waiting" : "";
+  const turn = now?.who === "you" ? "your turn" : now?.who === "wait" ? "waiting" : now ? "working on it" : "";
   return [far, turn, j.due ? `by ${dayWords(j.due, locale)}` : ""].filter(Boolean).join(" · ");
 }
 
