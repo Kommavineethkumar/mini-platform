@@ -378,10 +378,14 @@ export interface BoardViewProps {
 /** How narrow the pane is before the toolbar folds its extra controls into More (and the tools show only their glyphs). With a finger the
  *  buttons are twice as wide, so the bar runs out of room sooner. */
 export const NARROW_BAR = "(max-width: 560px), (pointer: coarse) and (max-width: 760px)";
+/** Below this the selection's actions float at the foot of the board: on the bar they would fold it in two and push the board down. */
+const FLOAT_ACTIONS = "(max-width: 820px), (pointer: coarse) and (max-width: 1100px)";
+/** Below this a frame's own buttons and four faces do not fit on one row together: fewer faces, so picking a frame does not fold the bar. */
+const FEW_FACES_BAR = "(max-width: 1240px)";
 
 /** Whether the pane is narrow (NARROW_BAR), following it as the pane is resized. False where it cannot be told. */
-function useNarrow(ref: RefObject<HTMLElement>): boolean {
-  const query = () => ref.current?.ownerDocument.defaultView?.matchMedia?.(NARROW_BAR) ?? null;
+function useNarrow(ref: RefObject<HTMLElement>, width = NARROW_BAR): boolean {
+  const query = () => ref.current?.ownerDocument.defaultView?.matchMedia?.(width) ?? null;
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const mq = query();
@@ -542,7 +546,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const [allNotes, setAllNotes] = useState(false);
   const keysHelp = useKeyboardHelp(!nav.presenting);
   const barRef = useRef<HTMLElement>(null);
-  const narrow = useNarrow(barRef);
+  const narrow = useNarrow(barRef), faces = useNarrow(barRef, FEW_FACES_BAR) ? (narrow ? 1 : 2) : undefined;
+  const floating = useNarrow(barRef, FLOAT_ACTIONS) || narrow;
   /** Who is here, opened by its own button and by the count after the faces. */
   const [hereOpen, setHereOpen] = useState(false);
   const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
@@ -928,10 +933,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // Undo and Redo; on a narrow one they float at the foot of the board, so the toolbar keeps one row and does not jump.
   const selActions = selection.length > 0 && !nav.presenting ? (
     // A fieldset, so the buttons are one named group ("Selection") for a screen reader, as the sticky's surface strip is.
-    <fieldset class={narrow ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
+    <fieldset class={floating ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
       {hasSel && <IconButton icon="trash" label="Delete" shortcut="Delete" onClick={removeSelection} />}
       {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} loose={tidyScope(store.current, selection).ids.length} onOrder={reorderSelection} onTidy={tidy} onLineUp={p.lineUp ?? null} />}
-      {narrow && canComment && focus && <IconButton icon="chat" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
+      {floating && canComment && focus && <IconButton icon="chat" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
       <IconButton icon="link" label={focus ? "Copy link to this frame" : "Copy link to selection"} onClick={() => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection"))} />
     </fieldset>
   ) : null;
@@ -1006,8 +1011,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         )}
         {/* While the mode is on, its button stays in the bar so it can be turned off in one step; at rest it lives in More. */}
         {canAnnotate && commenting && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed onClick={toggleCommenting} />}
-        {!narrow && selActions}
-        {canComment && focus && !narrow && <Button size="sm" kind="ghost" icon="plus" label={`Comment on ${commentFrameName(focus)}`} title={`Comment on ${commentFrameName(focus)}`} onClick={startComment}><span class="bar-word">Comment</span></Button>}
+        {!floating && selActions}
+        {canComment && focus && !floating && <Button size="sm" kind="ghost" icon="plus" label={`Comment on ${commentFrameName(focus)}`} title={`Comment on ${commentFrameName(focus)}`} onClick={startComment}><span class="bar-word">Comment</span></Button>}
         <span class="group">
           {!narrow && <ZoomMenu zoom={vp.zoom} stirring={zoomStirring} selection={selection.length > 0} onFit={fit} onActual={() => zoomBy(1 / vp.zoom)}
             onSelection={() => nav.goTo(selection)} onIn={() => zoomBy(1.25)} onOut={() => zoomBy(1 / 1.25)} />}
@@ -1027,8 +1032,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {p.boardName}
         <span class="grow" />
         {room && team && (rs.status === "loading" || rs.status === "closed") && <Pill kind={status.kind} dot>{status.text}</Pill>}
-        {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} max={narrow ? 1 : undefined} onOverflow={() => setHereOpen(true)} anchors={chipAnchors.current} />}
-        {team && !doorwayOn && rs.peers.length > 0 && (roll ? <RollCall {...roll} faces={narrow ? 1 : undefined} /> : <PresenceStack peers={rs.peers} max={narrow ? 1 : undefined} onOverflow={() => setHereOpen(true)} />)}
+        {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} max={faces} onOverflow={() => setHereOpen(true)} anchors={chipAnchors.current} />}
+        {team && !doorwayOn && rs.peers.length > 0 && (roll ? <RollCall {...roll} faces={faces} /> : <PresenceStack peers={rs.peers} max={faces} onOverflow={() => setHereOpen(true)} />)}
         {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} open={hereOpen} onOpenChange={setHereOpen} />}
         <BoardMoreMenu daily={moreDaily} menu={{ label: "Command menu", icon: "search", shortcut: hintText(MENU_SHORTCUT), run: nav.openMenu }} rest={moreRest} />
       </header>
@@ -1184,7 +1189,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
               near={(r) => store.current.seen(r)} setTextSize={p.pressMenu?.textSize} />
           )}
-          {narrow && !editing && selActions}
+          {floating && !editing && selActions}
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           <BoardLoading on={!!room && rs.status === "loading"} />
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet. Shapes appear here when someone who can edit adds them.</div>}
