@@ -207,9 +207,9 @@ describe("Mini Relay controls", () => {
     expect(joined()?.closest('[role="status"]')).not.toBeNull();
     expect(joined()?.textContent).toContain("It can look, but not change settings or run actions.");
     expect(root.textContent).not.toContain("#pair=t"); // the link is used up
-    await click("See paired devices");
+    await click("See connected devices");
     expect(root.querySelector('[data-setting="relay-sessions"]')?.classList.contains("set-flash")).toBe(true);
-    await click("Pair another device");
+    await click("Connect another device");
     expect(joined()).toBeNull();
     expect(root.textContent).toContain("#pair=t");
   });

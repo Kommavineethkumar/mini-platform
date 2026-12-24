@@ -61,7 +61,7 @@ export function RelayPairing({ enabled, sessions = 0, toast }: { enabled: boolea
     {/* The link first: making it is what the card is for. What the device may do is said here, and changed under the line below. */}
     <Setting id="relay-pair-link" title="Pairing link"
       sub={!enabled ? "Turn on remote access first." : visible ? "Scan the code, or open the link, on the other device." : `Works once, for five minutes. ${scope === "full" ? "The device can do everything you can do in this Mini." : "The device can look, but not change settings or run actions."}`}
-      control={<Button kind={enabled && !visible && !joined ? "primary" : undefined} disabled={!enabled || action.busy} onClick={() => void create()}>{visible ? "Create a new link" : joined ? "Pair another device" : "Create pairing link"}</Button>} />
+      control={<Button kind={enabled && !visible && !joined ? "primary" : undefined} disabled={!enabled || action.busy} onClick={() => void create()}>{visible ? "Create a new link" : joined ? "Connect another device" : "Create pairing link"}</Button>} />
     {action.error && <div class="set-row"><ErrorNote error={action.error} /></div>}
     {visible && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)" }}>
       {/* The live region says once that the link is ready; the countdown ticks every second beside it, hidden from assistive
@@ -92,7 +92,7 @@ export function RelayPairing({ enabled, sessions = 0, toast }: { enabled: boolea
     {/* Always here, so a screen reader hears it when it fills. */}
     <div role="status">{joined && <Setting id="relay-pair-joined" title={`${joined.label || "Your device"} is connected`}
       sub={joined.scope === "full" ? "It can do everything you can do in this Mini." : "It can look, but not change settings or run actions."}
-      control={<Button onClick={() => focusSetting("relay-sessions", document, { focus: true })}>See paired devices</Button>} />}</div>
+      control={<Button onClick={() => focusSetting("relay-sessions", document, { focus: true })}>See connected devices</Button>} />}</div>
     <MoreOptions name="relay-pair-options" summary="More options · what the device can do, reconnecting" open={scope !== "full" || remember}>
       <Setting id="relay-pair-scope" title="Device access"
         sub={scope === "full" ? "The device can do everything you can do in this Mini." : "The device can look, but not change settings or run actions."}
