@@ -15,12 +15,14 @@ const box = () => {
 };
 const suggest = (c: Awaited<ReturnType<typeof h.setup>>["c"], botId: string, find: string, replace: string) => act(() => { c.set({ studioFix: { botId, find, replace } }); });
 
-it("is typed in, selected and marked unsaved; the bot is not changed until Save, and Restore undoes it", async () => {
+it("is typed in, said and marked unsaved; the bot is not changed until Save, and Restore undoes it", async () => {
   const { c, data, scout } = await h.setup();
   await suggest(c, scout, "brief", "very brief");
   await h.open(c, scout, "builder");
   expect(box().value).toBe("Be very brief");
-  expect(box().value.slice(box().selectionStart, box().selectionEnd)).toBe("very brief");
+  // The cursor is after it, with nothing selected: selected text opens Mini's text menu over the box.
+  expect([box().selectionStart, box().selectionEnd]).toEqual([13, 13]);
+  expect(h.panel("builder").textContent).toContain("Changed in the instructions: “very brief”");
   expect(document.activeElement).toBe(box());
   expect(h.panel("builder").textContent).toContain("Nothing is saved until you press Save.");
   expect(h.unsavedTabs()).toEqual(["Behaviour"]);
