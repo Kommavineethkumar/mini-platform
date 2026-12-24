@@ -114,18 +114,74 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("leave a note for someone in focus", asy
     await cara.press("Take it back");
     await until("one note", () => room.entries().length === 1);
 
+    // Ben finds better words while his waits: it is still one note, his, and Asha's page still says nothing.
+    await ben.press("Change");
+    const field = await until("the words", () => ben.root.querySelector<HTMLInputElement>(".notes-left .note-field input"));
+    field.value = "Tea at five?"; field.dispatchEvent(new Event("input", { bubbles: true }));
+    (await until("Save", () => [...ben.root.querySelectorAll<HTMLButtonElement>(".notes-left button")].find((b) => b.textContent === "Save"))).click();
+    await until("the new words", () => (room.entries()[0]?.value as { text: string }).text === "Tea at five?");
+    expect(room.entries().map((e) => e.by)).toEqual([id("Ben")]);
+    expect(asha.root.textContent).not.toMatch(/Tea at|note/i);
+
     // Asha closes Focus, and her block is stopped from outside: she reads the note the next time she opens it.
     asha.close();
     await t.of("Asha").action("focus.session.cancel.v1");
     const again = await openFocus(asha.mini);
     const got = await until("the note", () => has(again, ".notes-for-me"));
-    expect(got.textContent).toMatch(/^While you were in focusBen Today .*Tea at four\?Done$/);
+    expect(got.textContent).toMatch(/^While you were in focusBen Today .*Tea at five\?Do it nextKeep for laterDoneWhoever wrote a note can see /);
     expect(has(ben, ".notes-left")).not.toBeNull();
     await again.press("Done");
     await until("cleared for both", () => !has(again, ".notes-for-me") && !has(ben, ".notes-left"));
+    // Ben alone reads that she has read it, and what it said is nowhere any more.
+    await until("Ben told", () => has(ben, ".notes-read")?.textContent === "Asha has read your note. OK");
+    expect(room.entries().map((e) => [e.by, e.value])).toEqual([[id("Asha"), { read: id("Ben"), name: "Asha" }]]);
+    for (const p of [again, cara, vic]) expect(has(p, ".notes-read")).toBeNull();
+    await ben.press("OK");
     await until("an empty room", () => room.entries().length === 0);
     room.close();
     for (const p of [again, ben, cara, vic]) p.close();
+  } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 60_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a note is changed and read in the same moment", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP] });
+  try {
+    const open = async (who: string, kind: "writeNow" | "batch") => { const held = heldBack(await t.of(who).mini(APP), kind); return { held: held.state, ...(await openFocus(held.mini)) }; };
+    // Asha runs no block, so what is for her shows at once.
+    const asha = await open("Asha", "batch"), ben = await open("Ben", "writeNow");
+    const his = await t.of("Ben").mini(APP), room = await his.collab.room("focus-notes", { presenceMs: 0 });
+    const id = (who: string) => t.of(who).id, note = `${id("Ben")}:t1`, hers = () => asha.root.querySelector(".notes-for-me")?.textContent ?? "";
+    const leave = (text: string) => room.batch([{ op: "set", id: note, value: { to: id("Asha"), toName: "Asha", name: "Ben", text } }]);
+    await leave("Tea at four?");
+    await until("the note on both pages", () => hers().includes("Tea at four?") && ben.button("Change"));
+    const hold = (p: typeof asha) => { let go = () => {}; p.held.gate = new Promise((ok) => { go = ok; }); return () => { p.held.gate = undefined; go(); }; };
+
+    // His new words are first at the Portal: her press clears nothing, and nobody is told that she has read them.
+    const first = hold(asha);
+    await asha.press("Done");
+    await until("her press on its way", () => asha.held.waiting);
+    await leave("Tea at five?");
+    first();
+    await until("she is told", () => /Ben changed this note just now/.test(hers()) && hers().includes("Tea at five?"));
+    await until("the note alone", () => room.entries().map((e) => e.id).join() === note);
+    expect(ben.root.querySelector(".notes-read")).toBeNull();
+
+    // Her press is first: his words do not bring the note back.
+    const second = hold(ben);
+    await ben.press("Change");
+    const field = await until("the words", () => ben.root.querySelector<HTMLInputElement>(".notes-left .note-field input"));
+    field.value = "Tea at six?"; field.dispatchEvent(new Event("input", { bubbles: true }));
+    (await until("Save", () => [...ben.root.querySelectorAll<HTMLButtonElement>(".notes-left button")].find((b) => b.textContent === "Save"))).click();
+    await until("his press on its way", () => ben.held.waiting);
+    await asha.press("Done");
+    await until("read", () => !hers() && room.entries().map((e) => e.id).join() === `read:${note}`);
+    second();
+    await until("he is told", () => ben.root.querySelector(".notes-left")?.textContent?.includes("Asha has read this note, so it cannot be changed any more."));
+    expect(ben.root.querySelector<HTMLInputElement>(".notes-left .note-field input")?.value).toBe("Tea at six?");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(room.entries().map((e) => e.id)).toEqual([`read:${note}`]);
+    room.close();
+    for (const p of [asha, ben]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);
 
@@ -285,15 +341,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("focus together at a time that repeats",
   } finally { globalThis.Date = Real; vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);
 
-/** This person's `mini`, whose next write to a plan waits for `gate`: two people press before either has heard of the other. */
-function heldBack(mini: Mini) {
+/** This person's `mini`, whose next write of that kind waits for `gate`: two people press before either has heard of the other. */
+function heldBack(mini: Mini, kind: "writeNow" | "batch" = "writeNow") {
   const state: { gate?: Promise<void> | undefined; waiting: boolean } = { waiting: false };
   const over = <T extends object>(on: T, key: keyof T, value: unknown): T => new Proxy(on, { get: (o, k) => (k === key ? value : Reflect.get(o, k)) });
   const room = async (...a: Parameters<Mini["collab"]["room"]>) => {
-    const real = await mini.collab.room(...a), writeNow = real.writeNow;
-    return over(real, "writeNow", async (...w: Parameters<NonNullable<typeof writeNow>>) => {
+    const real = await mini.collab.room(...a), write = real[kind] as ((...w: unknown[]) => Promise<unknown>) | undefined;
+    return over(real, kind, async (...w: unknown[]) => {
       if (state.gate) { state.waiting = true; await state.gate; state.waiting = false; }
-      return writeNow?.(...w);
+      return write?.(...w);
     });
   };
   return { state, mini: over(mini, "collab", over(mini.collab, "room", room)) };

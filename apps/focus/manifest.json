@@ -1033,7 +1033,7 @@
       "key": "labsParkThought",
       "type": "boolean",
       "title": "Labs: Park a thought",
-      "description": "While a focus block runs or is paused, a small field under the timer takes a line you want out of your head and shows only how many wait. Once the block ends, the lines are listed: make one a task on the Team board (assigned to you) or keep it as a note when those apps are installed, copy it, or clear it with an undo. Up to 50 lines of 300 characters, kept on this device for each workspace. Off by default; also in Settings › Labs.",
+      "description": "While a focus block runs or is paused, a small field under the timer takes a line you want out of your head and shows only how many wait. Once the block ends, the lines are listed: make one a task on the Team board (assigned to you) or keep it as a note when those apps are installed, copy it, or clear it with an undo. Up to 50 lines of 300 characters, kept on this device for each workspace. Notes that teammates left you and you keep for later are listed there with this off too. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

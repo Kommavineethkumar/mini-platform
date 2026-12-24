@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hook
 import { timeOfDay } from "./BarDryRun";
 import { ComingUp, PlanDue } from "./FocusTogetherView";
 import { dueRow, type PlanRow } from "./focusTogether";
-import { NoteBox, NotesLeft, type Draft } from "./FocusNotesView";
+import { NoteBox, NotesLeft, NotesRead, type Draft, type Editing } from "./FocusNotesView";
 import { everyone, people, peopleWords, type FocusRow } from "./inFocus";
 import type { FocusNotes } from "./useFocusNotes";
 import type { FocusTogether } from "./useFocusTogether";
@@ -81,6 +81,22 @@ export function InFocusView({ focus, notes, together, began, usual, lengths, act
     else setLost(`Your note for ${n.who} could not be taken back. Try again.`);
   };
 
+  // A note of their own that they are changing: kept in the same way.
+  const [edit, setEdit] = useState<Editing>();
+  const change = async (text: string) => {
+    if (!edit || !notes) return;
+    const { n } = edit;
+    setLost(""); setSaid("");
+    const came = await notes.change(n.id, text), problem = came === "failed" ? "Your change was not saved. Try again." : came === "offline" ? `Mini cannot reach ${place} right now, so your note is as it was. Try again later.` : "";
+    // One that was read in the meantime says so in its own place.
+    if (came === "done") { setEdit((e) => (e?.n.id === n.id ? undefined : e)); setSaid(`Your note for ${n.who} is changed.`); }
+    else setEdit((e) => (e?.n.id === n.id ? { n, text, ...(problem ? { problem } : {}) } : e));
+  };
+  const clearRead = async () => {
+    setLost(""); setSaid("");
+    if (!await notes?.remove(notes.read.flatMap((r) => r.ids))) setLost("That was not saved. Try again.");
+  };
+
   // Someone else's block can end while the keyboard is on its Join: the next stop here takes over. When it left because the
   // person's own block began, the timer card takes it (App).
   const section = useRef<HTMLElement>(null), held = useRef<HTMLElement | null>(null);
@@ -93,7 +109,7 @@ export function InFocusView({ focus, notes, together, began, usual, lengths, act
     if (next) next.focus(); else onLost();
   });
 
-  const left = canJoin && !!notes?.left.length;
+  const left = canJoin && !!(notes?.left.length || notes?.read.length || edit);
   // A plan whose time has come is offered while no block of the person's own runs, here or on another computer.
   const due = together && canJoin && !focus.elsewhere ? dueRow(together.rows, Date.now(), began) : undefined;
   const plans = canJoin && !!together && (!!due || together.coming.length > 0 || together.mayWrite);
@@ -122,7 +138,8 @@ export function InFocusView({ focus, notes, together, began, usual, lengths, act
     </div>}
     {!folded && lines.length < rows.length && <LinkButton tone="muted" onClick={() => setAll(true)}>Show {more} more</LinkButton>}
     {together && <ComingUp together={together} show={canJoin} place={place} usual={usual} lengths={lengths} />}
-    {left && notes && <NotesLeft notes={notes} here={here} place={place} onTakeBack={(n) => void takeBack(n)} />}
+    {left && notes && <NotesLeft notes={notes} here={here} place={place} edit={edit} onEdit={setEdit} onSave={(text) => void change(text)} onTakeBack={(n) => void takeBack(n)} />}
+    {left && notes && <NotesRead notes={notes} onOk={() => void clearRead()} />}
     {notes && <p class="sr-only" role="status">{canJoin ? said : ""}</p>}
     {lost && canJoin && <p role="alert" class="in-focus-note">{lost}</p>}
     {mayShare && <div class="in-focus-share">

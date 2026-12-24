@@ -5,7 +5,7 @@ import { capabilitiesFor } from "@mini/types";
 // biome-ignore lint/suspicious/noExplicitAny: what is in a room is its own page code's to check
 type Value = any;
 type Entry = { id: string; value: Value; seq: number; by: string; at: number };
-type Op = { op: "set"; id: string; value: Value } | { op: "del"; id: string };
+type Op = { op: "set"; id: string; value: Value; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 /** Focus's rooms, each apart: who is in focus, the notes, and the plans. */
 type Name = "in-focus" | "focus-notes" | "focus-plans";
 const roomKey = (key: string, name: string) => (name === "in-focus" ? key : `${key}#${name}`);
@@ -43,7 +43,13 @@ export function createTeam() {
           if (closed) throw new Error("closed");
           if (state.refuse) throw state.refuse;
           if (state.gate) await state.gate;
-          for (const op of ops) { state.writes.push(op); apply(key, op, scope.self?.id ?? "me", me); }
+          // As the Portal does: one that is about another entry than the one there now is refused, and the others are done.
+          let first: Error | undefined;
+          for (const { ifSeq, ...op } of ops) {
+            if (ifSeq !== undefined && at(key).get(op.id)?.seq !== ifSeq) { first ??= new Error("conflict"); continue; }
+            state.writes.push(op); apply(key, op, scope.self?.id ?? "me", me);
+          }
+          if (first) throw first;
         },
         // One write on top of exactly the entry it names. Somebody else's that came first is there by the time it is refused.
         writeNow: async (op: Op & { ifSeq: number }) => {
@@ -71,6 +77,8 @@ export function createTeam() {
     entries: (key = "w:acc/org/ws", name: Name = "in-focus") => [...at(roomKey(key, name)).values()].map((e) => ({ id: e.id, by: e.by, ...e.value })),
     /** Someone else's entry, or a wrong one: `id` defaults to its writer. */
     put: (by: string, value: unknown, id = by, key = "w:acc/org/ws") => apply(key, { op: "set", id, value }, by),
+    /** `by` has read the note `id` that `to` left. */
+    read: (by: string, to: string, id: string, name: string, o: { at?: number } = {}) => apply(roomKey("w:acc/org/ws", "focus-notes"), { op: "set", id: `read:${id}`, value: { read: to, name } }, by, undefined, o.at),
     note: (by: string, to: string, text: string, o: { id?: string; name?: string; toName?: string; at?: number } = {}) =>
       apply(roomKey("w:acc/org/ws", "focus-notes"), { op: "set", id: o.id ?? `${by}:${++seq}`, value: { to, toName: o.toName ?? "", name: o.name ?? "", text } }, by, undefined, o.at),
     /** `who` is in the plan `tag`. */

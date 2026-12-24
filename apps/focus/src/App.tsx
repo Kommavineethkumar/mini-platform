@@ -19,11 +19,13 @@ import { AHEAD_MS, breaksThatFit, nextOf, runsInto } from "./nextEvent";
 import { NextEventLine, RunningEventLine, UNREAD, useDayEvents } from "./NextEventView";
 import { minutesLeft, type PlanRow } from "./focusTogether";
 import { JOIN_MIN, peopleWords, type FocusRow } from "./inFocus";
+import type { Note } from "./focusNotes";
 import { NotesForMe } from "./FocusNotesView";
 import { InFocusView } from "./InFocusView";
 import { NextStepCard, NextStepField, useNextStep } from "./NextStep";
 import { ParkedList, ParkField } from "./ParkThought";
 import { BLOCK_MAX, BLOCK_MIN, extendProblem, MORE_MIN, onceAsked } from "./moreTime";
+import { PARKED_MAX, thoughtOf } from "./parkedThoughts";
 import { PlannedCard, usePlanned, type PlannedStart } from "./PlannedCard";
 import { PresetList } from "./PresetList";
 import { quietTitle, stepped } from "./quietDial";
@@ -504,7 +506,6 @@ export function App() {
   // Labs, each off by default and followed live (labs.ts).
   const [tasksLab = false, parkLab = false, hoursLab = false, nextLab = false, planLab = false, quietLab = false, plannedLab = false, goalLab = false] = useLabs(LABS);
   const taskLink = useTaskLink(draftWorkspace, state?.session);
-  const parked = useParked(parkLab, draftWorkspace);
   const nextStep = useNextStep(nextLab, draftWorkspace, state?.session, title);
   const intentionInput = useRef<HTMLInputElement>(null);
   const plan = useBlockPlan(planLab, draftWorkspace, state?.session);
@@ -513,6 +514,9 @@ export function App() {
   const teamHere = useTeam(draftWorkspace);
   const inFocus = useInFocus(teamHere);
   const notes = useFocusNotes(teamHere);
+  // A teammate's note can be kept there with the lab off too. Then the list shows those alone, under their own heading.
+  const parked = useParked(parkLab || !!notes, draftWorkspace);
+  const listed = parkLab ? parked : { ...parked, thoughts: parked.thoughts.filter(t => t.from), draft: "", unsaved: [] };
   const together = useFocusTogether(teamHere);
   const [tasksMoved, setTasksMoved] = useState(0);
   const blockTodos = useBlockTodos(plannedLab, draftWorkspace, state?.session);
@@ -759,6 +763,16 @@ export function App() {
   const toggle = () => controlTimer(paused ? "resume" : "pause");
   // Offered only while the block may still grow, so the button never answers with a refusal.
   const canExtend = active && typeof state?.session?.durationMin === "number" && extendProblem(MORE_MIN, state.session.durationMin, (state.remainingSeconds ?? 0) * 1000) === null;
+  /** A teammate's note as what the next block is about. */
+  const noteNext = (n: Note) => {
+    intend({ title: n.text });
+    setTimeout(() => intentionInput.current?.focus(), 0);
+    setAnnouncement(`The note from ${n.who} is the intention. ${planning ? "Press Add to plan to line it up." : "Press Start when you are ready."}`);
+  };
+  const keepNote = async (n: Note): Promise<string | undefined> => {
+    if (await parked.putBack(thoughtOf(n, Date.now()))) return undefined;
+    return parked.thoughts.length >= PARKED_MAX ? `${PARKED_MAX} lines are kept already, the most Focus holds. Clear one to make room.` : `The note from ${n.who} could not be kept on this computer. Try again.`;
+  };
   /** "Again" on a recent block: its title becomes the intention, with the length it was set to. The list is
    *  below the timer, often out of sight of it, so the keyboard and the page go to the button that starts it. */
   const setUpAgain = (d: Digest) => {
@@ -890,7 +904,7 @@ export function App() {
   const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history";
   // Notes from others wait until no block of the person's own runs, here or on another computer. Until the timer is read, that is unknown.
   const notesDue = !!state && !active && !!inFocus && !inFocus.elsewhere, notesShown = notesDue ? notes?.got.length ?? 0 : 0;
-  useListMotion(page, [...(notesShown ? ["notes"] : []), ...(inFocus?.mayShare || inFocus?.rows.length || (!active && (notes?.left.length || together?.coming.length)) ? ["in-focus"] : []), ...(hasStats ? ["stats"] : []), ...(goalView && goalAt === "below" ? ["week-goal"] : []), ...(hasRecent ? ["recent"] : [])], { selector: ":scope > .notes-for-me, :scope > .in-focus, :scope > .stats, :scope > .week-goal, :scope > .recent", layout: `${showing}/${planning}/${composing}/${plan.blocks.length}/${inFocus?.rows.length ?? 0}/${notesShown}/${notes?.left.length ?? 0}/${together?.coming.length ?? 0}` });
+  useListMotion(page, [...(notesShown ? ["notes"] : []), ...(inFocus?.mayShare || inFocus?.rows.length || (!active && (notes?.left.length || notes?.read.length || together?.coming.length)) ? ["in-focus"] : []), ...(hasStats ? ["stats"] : []), ...(goalView && goalAt === "below" ? ["week-goal"] : []), ...(hasRecent ? ["recent"] : [])], { selector: ":scope > .notes-for-me, :scope > .in-focus, :scope > .stats, :scope > .week-goal, :scope > .recent:not(.parked)", layout: `${showing}/${planning}/${composing}/${plan.blocks.length}/${inFocus?.rows.length ?? 0}/${notesShown}/${notes?.left.length ?? 0}/${notes?.read.length ?? 0}/${together?.coming.length ?? 0}` });
   const blocks = useRef<HTMLUListElement>(null);
   useListMotion(blocks, recent.map(d => d.id));
 
@@ -1006,8 +1020,8 @@ export function App() {
       {/* Last in the card, at rest and after a block: what can be started, the break and the block's task all come before it. */}
       {state && <SitesRow key={`${draftWorkspace} sites`} lab={sites} state="setup" disabled={starting} />}
     </section>}
-    {inFocus && notes && <NotesForMe key={`notes ${inFocus.at}`} notes={notes} show={notesDue} place={inFocus.place} whenOf={whenShort} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
-    {parkLab && !active && state && draftWorkspace && <ParkedList key={draftWorkspace} parked={parked} workspace={draftWorkspace} project={mini.context?.project} shared={!!mini.context?.org} />}
+    {inFocus && notes && <NotesForMe key={`notes ${inFocus.at}`} notes={notes} show={notesDue} place={inFocus.place} whenOf={whenShort} onNext={noteNext} onKeep={keepNote} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
+    {(parkLab || notes) && !active && state && draftWorkspace && <ParkedList key={draftWorkspace} parked={listed} {...(parkLab ? {} : { title: "Kept for later" })} workspace={draftWorkspace} project={mini.context?.project} shared={!!mini.context?.org} />}
     {inFocus && <InFocusView key={inFocus.at} focus={inFocus} notes={notes} together={together} began={state?.session?.startedAt ? Date.parse(state.session.startedAt) : null} usual={minutes} lengths={presets.map(p => p.minutes)} active={active} canJoin={!!state && !active} onJoin={row => onceConfirmed(() => latest.current.joinIn(row))} onPlan={row => onceConfirmed(() => latest.current.startPlan(row))} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
     {hasStats && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       {today > 0 && <span class="stat"><b><RollingNumber value={today} /></b> {today === 1 ? "block" : "blocks"} completed today</span>}

@@ -455,13 +455,15 @@ body {
 .notes-left { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); }
 .notes-left h3 { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .in-focus li.note-left { display: grid; justify-content: stretch; justify-items: start; gap: var(--sp-05); }
+.note-left > .note-box { justify-self: stretch; }
+.in-focus > .notes-read { font-size: var(--fs-meta); }
 .focus > .notes-for-me { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .notes-for-me h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .notes-got { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
 .note-from { font-weight: var(--fw-medium); color: var(--ink2); }
 .note-when { white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="reduced"]) :is(.in-focus:not(.calm) li, .coming-due, .notes-for-me) { animation: mini-fade var(--dur-base) var(--ease); }
+  :root:not([data-motion="reduced"]) :is(.in-focus:not(.calm) li, .coming-due, .notes-for-me, .notes-read) { animation: mini-fade var(--dur-base) var(--ease); }
 }
 
 /* Focus together at a time: the plan whose time has come, those that are coming, and the form for one (FocusTogetherView.tsx). */
