@@ -82,7 +82,9 @@ it("finds times around my events, shows them dashed, adds them as Only me blocks
   expect(taskRow("t1").textContent).toContain("Due tomorrow");
   expect(button("Other open tasks (1)")?.getAttribute("aria-expanded")).toBe("false");
   expect(need(panel(), "panel").textContent).not.toContain("Asha's task");
+  need(button("Find times"), "Find times").focus();
   await press("Find times");
+  expect(document.activeElement).toBe(button("Add 2 blocks"));
   // 9:15 is open only until Planning at ten; Asha's meeting is not this person's.
   expect(times()).toEqual(["Wed 12 – 1 PM", "Wed 1:15 – 2:15 PM"]);
   expect(ghosts().map((g) => g.getAttribute("aria-label"))).toEqual([
@@ -102,7 +104,7 @@ it("finds times around my events, shows them dashed, adds them as Only me blocks
   ]);
   expect(ghosts()).toHaveLength(0);
   expect(panel()?.textContent).toContain("Added 2 blocks, only on this device.");
-  expect(taskRow("t1").textContent).toContain("Time set aside Wed 12 – 1 PM");
+  expect(taskRow("t1").textContent).toContain("Set aside Wed 12 – 1 PM");
   expect(box("t1").checked).toBe(false);
   await press("Undo");
   expect(written()).toEqual([]);
@@ -244,6 +246,11 @@ it("says when the room refuses, and keeps what was not saved as a proposal", asy
   await press("Add 2 blocks");
   expect(panel()?.textContent).toContain("2 of 2 blocks could not be saved: The disk is full.");
   expect(ghosts()).toHaveLength(2);
+});
+
+it("hears when what it saved is confirmed, so a block just added opens at once", async () => {
+  await start();
+  for (const name of ["schedule", "schedule-private"]) expect(lab.opened.get(name)).toMatchObject({ notifySetConfirmation: true });
 });
 
 it("a task planned in the River counts as having time set aside", async () => {

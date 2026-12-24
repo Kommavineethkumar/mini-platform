@@ -58,6 +58,8 @@ export const lab = {
   /** The actions the apps here offer, and what an intent answers. */
   actions: [] as string[],
   sendIntent: vi.fn(async (_req: unknown): Promise<unknown> => ({ ok: true, handler: null })),
+  /** The options each room was opened with. */
+  opened: new Map<string, Record<string, unknown>>(),
   viewParams: new Set<(p: Record<string, unknown>, h?: { resume: boolean }) => void>(),
   kind: "workspace",
   shared: new FakeRoom({}),
@@ -90,7 +92,8 @@ export const sdkMock = (real: object) => ({
     onViewParams: (cb: (p: Record<string, unknown>, h?: { resume: boolean }) => void) => { lab.viewParams.add(cb); return () => { lab.viewParams.delete(cb); }; },
     intents: { send: (req: unknown) => lab.sendIntent(req) },
     collab: {
-      room: async (name: string) => {
+      room: async (name: string, options?: Record<string, unknown>) => {
+        lab.opened.set(name, options ?? {});
         if (name === "schedule") return lab.shared;
         if (lab.privateError) throw lab.privateError;
         return lab.mine;

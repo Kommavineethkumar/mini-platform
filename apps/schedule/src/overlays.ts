@@ -88,9 +88,8 @@ export function dueMinuteOf(due: string): number | undefined {
  * Returns null when the answer does not have that shape: the source is then unavailable, not empty.
  */
 export function boardOverlays(out: unknown): OverlayItem[] | null {
-  const rows = boardRows(out);
-  return rows && rows.flatMap((t): OverlayItem[] => t.done || !t.due ? []
-    : [{ id: `board:${t.id}`, source: "board", title: t.title, day: t.due, ...(t.dueMinute !== undefined ? { dueMinute: t.dueMinute } : {}), detail: t.column || undefined, open: taskTarget(t.id) }]);
+  return boardRows(out)?.flatMap((t): OverlayItem[] => t.done || !t.due ? []
+    : [{ id: `board:${t.id}`, source: "board", title: t.title, day: t.due, ...(t.dueMinute !== undefined ? { dueMinute: t.dueMinute } : {}), detail: t.column || undefined, open: taskTarget(t.id) }]) ?? null;
 }
 
 /** Where a task opens. */

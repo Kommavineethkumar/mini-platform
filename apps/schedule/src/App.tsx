@@ -339,11 +339,12 @@ export function App() {
       setQueuedGridRoom(undefined);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
       const expectTeam = scopeKind ? scopeKind !== "personal" : isTeamWorkspace(ctx);
-      const openPrivate = () => c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent })
+      // `notifySetConfirmation`: an event just saved is drawn again with its confirmed version, so it can be opened at once.
+      const openPrivate = () => c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent, notifySetConfirmation: true })
         .then((p) => ({ ok: true as const, room: p }), (e) => ({ ok: false as const, error: e }));
       const privatePromise = expectTeam ? openPrivate() : null;
       try {
-        const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent });
+        const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent, notifySetConfirmation: true });
         if (gen !== openGen.current || scheduleContext() !== context) {
           r.close();
           if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
@@ -1259,7 +1260,7 @@ export function App() {
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>}
-        <Button kind="primary" size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
+        <Button kind={fitShown && fit.open ? undefined : "primary"} size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&

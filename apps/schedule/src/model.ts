@@ -121,7 +121,7 @@ export const validEvent = (_id: string, value: unknown): string | null => eventP
 
 const TASK_ID_MAX = 200;
 /** Whether a value can name a Board task: one short line with nothing hidden in it. */
-export const isTaskId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= TASK_ID_MAX && x.trim() === x && !/[\u0000-\u001f\u007f\s]/.test(x);
+export const isTaskId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= TASK_ID_MAX && x.trim() === x && !/[\p{Cc}\s]/u.test(x);
 
 /** The Board task a block was made for, or null. A series is not one task's block: it happens again after the task is done. */
 export const taskIdOf = (e: ScheduleEvent): string | null => ((e.repeat ?? "none") === "none" && isTaskId(e.taskId) ? e.taskId : null);

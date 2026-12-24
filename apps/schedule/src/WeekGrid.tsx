@@ -368,8 +368,8 @@ export function WeekGrid({ days, entries: events, overlays, sharedMilestones, no
             )}
           </span>
           <span class="ev-time">{time}</span>
-          {ghost && size !== "xs" && <span class="ev-meta">Proposed</span>}
-          {task && size !== "xs" && <span class="ev-meta task-said">{task.words}</span>}
+          {ghost && size === "md" && <span class="ev-meta">Proposed</span>}
+          {task && size === "md" && <span class="ev-meta task-said">{task.words}</span>}
           {size === "md" && !ghost && <span class="ev-meta">{status === "live" ? "Live now · " : ""}{v.host.name}{people > 1 ? ` + ${people - 1}` : ""}{marks.length ? ` · ${marks.join(" · ")}` : ""}</span>}
         </button>
         {!locked && !ghost && !b.continuesAfter && (

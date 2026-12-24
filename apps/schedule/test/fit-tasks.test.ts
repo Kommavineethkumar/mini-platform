@@ -17,7 +17,7 @@ const inZone = <T,>(zone: string, run: () => T): T => {
 const at = (d: number, h: number, m = 0) => new Date(2024, 1, d, h, m).getTime();
 const span = (d: number, h1: number, h2: number): Span => ({ start: at(d, 0, h1 * 60), end: at(d, 0, h2 * 60) });
 const task = (id: string, o: Partial<FitTask> = {}): FitTask => ({ id, minutes: 60, ...o });
-const fit = (o: Partial<FitAsk>): Fitted => fitTasks({ tasks: [], busy: [], blocks: [], now: at(5, 7), ...o });
+const plan = (o: Partial<FitAsk>): Fitted => fitTasks({ tasks: [], busy: [], blocks: [], now: at(5, 7), ...o });
 const said = (f: Fitted) => f.placed.map((p) => `${p.taskId}${p.parts > 1 ? `/${p.part}` : ""} ${new Date(p.start).getDate()} ${minuteOfDay(p.start) / 60}-${minuteOfDay(p.end) / 60}`);
 const near = (f: Fitted) => f.short.map((s) => [s.taskId, ...s.near.map((p) => `${new Date(p.start).getDate()} ${minuteOfDay(p.start) / 60}`)]);
 const full = (d: number) => span(d, 8, 18);
@@ -62,68 +62,68 @@ function dice(seed: number) {
 
 describe("placing", () => {
   it("fills the first open times, due first, at quarter hours with ten minutes between blocks", () => {
-    const f = fit({ tasks: [task("later", { due: "2024-02-09" }), task("none"), task("soon", { due: "2024-02-06" })] });
+    const f = plan({ tasks: [task("later", { due: "2024-02-09" }), task("none"), task("soon", { due: "2024-02-06" })] });
     expect(said(f)).toEqual(["soon 5 8-9", "later 5 9.25-10.25", "none 5 10.5-11.5"]);
     expect(f.short).toEqual([]);
   });
 
   it("goes around events, needs no gap beside them, and starts on a quarter hour after an odd end", () => {
-    const f = fit({ busy: [span(5, 8, 9), { start: at(5, 10), end: at(5, 11, 5) }], tasks: [task("a"), task("b")] });
+    const f = plan({ busy: [span(5, 8, 9), { start: at(5, 10), end: at(5, 11, 5) }], tasks: [task("a"), task("b")] });
     expect(said(f)).toEqual(["a 5 9-10", "b 5 11.25-12.25"]);
   });
 
   it("keeps the asked order between equal due dates, and puts a time of day before the end of that day", () => {
-    const f = fit({ tasks: [task("b", { due: "2024-02-07" }), task("a", { due: "2024-02-07" }), task("c", { due: "2024-02-07", dueMinute: 720 })] });
+    const f = plan({ tasks: [task("b", { due: "2024-02-07" }), task("a", { due: "2024-02-07" }), task("c", { due: "2024-02-07", dueMinute: 720 })] });
     expect(said(f).map((x) => x.split(" ")[0])).toEqual(["c", "b", "a"]);
   });
 
   it("puts at most four hours of task blocks on a day, counting the ones already there", () => {
     const there = span(5, 13, 16);
-    const f = fit({ busy: [there], blocks: [there], tasks: [task("a"), task("b")] });
+    const f = plan({ busy: [there], blocks: [there], tasks: [task("a"), task("b")] });
     expect(said(f)).toEqual(["a 5 8-9", "b 6 8-9"]);
-    expect(said(fit({ tasks: [1, 2, 3, 4, 5].map((n) => task(`t${n}`)) })).filter((x) => x.includes(" 5 "))).toHaveLength(4);
+    expect(said(plan({ tasks: [1, 2, 3, 4, 5].map((n) => task(`t${n}`)) })).filter((x) => x.includes(" 5 "))).toHaveLength(4);
   });
 
   it("keeps ten minutes before a block that is there, too", () => {
     const there = span(5, 9, 10);
-    expect(said(fit({ busy: [there], blocks: [there], tasks: [task("a"), task("b", { minutes: 45 })] }))).toEqual(["a 5 10.25-11.25", "b 5 8-8.75"].sort((x, y) => (x.includes("8-") ? -1 : y.includes("8-") ? 1 : 0)));
+    expect(said(plan({ busy: [there], blocks: [there], tasks: [task("a"), task("b", { minutes: 45 })] }))).toEqual(["a 5 10.25-11.25", "b 5 8-8.75"].sort((x, y) => (x.includes("8-") ? -1 : y.includes("8-") ? 1 : 0)));
   });
 
   it("never starts in the past, and rounds up from now", () => {
-    expect(said(fit({ now: at(5, 9, 1), tasks: [task("a")] }))).toEqual(["a 5 9.25-10.25"]);
-    expect(said(fit({ now: at(5, 17, 20), tasks: [task("a")] }))).toEqual(["a 6 8-9"]);
+    expect(said(plan({ now: at(5, 9, 1), tasks: [task("a")] }))).toEqual(["a 5 9.25-10.25"]);
+    expect(said(plan({ now: at(5, 17, 20), tasks: [task("a")] }))).toEqual(["a 6 8-9"]);
   });
 
   it("leaves weekends alone, unless the day was asked for", () => {
-    expect(said(fit({ now: at(9, 17, 30), tasks: [task("a")] }))).toEqual(["a 12 8-9"]);
-    expect(said(fit({ now: at(9, 17, 30), only: at(10, 0), tasks: [task("a")] }))).toEqual(["a 10 8-9"]);
+    expect(said(plan({ now: at(9, 17, 30), tasks: [task("a")] }))).toEqual(["a 12 8-9"]);
+    expect(said(plan({ now: at(9, 17, 30), only: at(10, 0), tasks: [task("a")] }))).toEqual(["a 10 8-9"]);
   });
 
   it("says what does not fit before its date, with the nearest time after it", () => {
-    const f = fit({ busy: [full(5), full(6)], tasks: [task("a", { due: "2024-02-06" }), task("b", { due: "2024-02-07" })] });
+    const f = plan({ busy: [full(5), full(6)], tasks: [task("a", { due: "2024-02-06" }), task("b", { due: "2024-02-07" })] });
     expect(said(f)).toEqual(["b 7 8-9"]);
     expect(near(f)).toEqual([["a", "7 9.25"]]);
     // Due on a Saturday: the time before it is the week, the time after it is Monday.
-    expect(near(fit({ busy: [5, 6, 7, 8, 9].map(full), tasks: [task("a", { due: "2024-02-10" })] }))).toEqual([["a", "12 8"]]);
+    expect(near(plan({ busy: [5, 6, 7, 8, 9].map(full), tasks: [task("a", { due: "2024-02-10" })] }))).toEqual([["a", "12 8"]]);
   });
 
   it("gives a task due earlier today, or before today, the first open time", () => {
     const now = at(5, 11);
-    expect(said(fit({ now, tasks: [task("later", { due: "2024-02-05" }), task("nine", { due: "2024-02-05", dueMinute: 540 }), task("old", { due: "2024-01-30" })] })))
+    expect(said(plan({ now, tasks: [task("later", { due: "2024-02-05" }), task("nine", { due: "2024-02-05", dueMinute: 540 }), task("old", { due: "2024-01-30" })] })))
       .toEqual(["old 5 11-12", "nine 5 12.25-13.25", "later 5 13.5-14.5"]);
     // Due today with the working day over: there is no time before its date is out.
-    expect(near(fit({ now: at(5, 18, 5), tasks: [task("a", { due: "2024-02-05" })] }))).toEqual([["a", "6 8"]]);
+    expect(near(plan({ now: at(5, 18, 5), tasks: [task("a", { due: "2024-02-05" })] }))).toEqual([["a", "6 8"]]);
   });
 
   it("ends a task by its time of day", () => {
-    expect(near(fit({ now: at(5, 9), tasks: [task("a", { due: "2024-02-05", dueMinute: 585 })] }))).toEqual([["a", "5 9.75"]]);
-    expect(said(fit({ now: at(5, 9), tasks: [task("a", { due: "2024-02-05", dueMinute: 600 })] }))).toEqual(["a 5 9-10"]);
+    expect(near(plan({ now: at(5, 9), tasks: [task("a", { due: "2024-02-05", dueMinute: 585 })] }))).toEqual([["a", "5 9.75"]]);
+    expect(said(plan({ now: at(5, 9), tasks: [task("a", { due: "2024-02-05", dueMinute: 600 })] }))).toEqual(["a 5 9-10"]);
   });
 
   it("looks in the week shown first, and before it when the task needs that", () => {
     const from = at(12, 0);
-    expect(said(fit({ from, tasks: [task("none"), task("next", { due: "2024-02-14" }), task("sooner", { due: "2024-02-08" })] }))).toEqual(["sooner 5 8-9", "next 12 8-9", "none 12 9.25-10.25"]);
-    expect(said(fit({ from, busy: [full(12), full(13)], tasks: [task("next", { due: "2024-02-13" })] }))).toEqual(["next 5 8-9"]);
+    expect(said(plan({ from, tasks: [task("none"), task("next", { due: "2024-02-14" }), task("sooner", { due: "2024-02-08" })] }))).toEqual(["sooner 5 8-9", "next 12 8-9", "none 12 9.25-10.25"]);
+    expect(said(plan({ from, busy: [full(12), full(13)], tasks: [task("next", { due: "2024-02-13" })] }))).toEqual(["next 5 8-9"]);
   });
 });
 
@@ -131,48 +131,48 @@ describe("splitting", () => {
   /** Open from 9 to 10 on Monday and from 14 to 15 on Tuesday, nothing else before Wednesday. */
   const gaps = [span(5, 8, 9), span(5, 10, 18), span(6, 8, 14), span(6, 15, 18)];
   it("splits in two only what no open time holds whole", () => {
-    expect(said(fit({ busy: gaps, tasks: [task("long", { minutes: 120, due: "2024-02-06" })] }))).toEqual(["long/1 5 9-10", "long/2 6 14-15"]);
-    expect(said(fit({ busy: gaps, tasks: [task("hour", { due: "2024-02-06" })] }))).toEqual(["hour 5 9-10"]);
-    expect(said(fit({ busy: gaps, tasks: [task("long", { minutes: 120 })] }))).toEqual(["long 7 8-10"]);
+    expect(said(plan({ busy: gaps, tasks: [task("long", { minutes: 120, due: "2024-02-06" })] }))).toEqual(["long/1 5 9-10", "long/2 6 14-15"]);
+    expect(said(plan({ busy: gaps, tasks: [task("hour", { due: "2024-02-06" })] }))).toEqual(["hour 5 9-10"]);
+    expect(said(plan({ busy: gaps, tasks: [task("long", { minutes: 120 })] }))).toEqual(["long 7 8-10"]);
   });
   it("never makes a piece under half an hour, nor three", () => {
     const thirds = [span(5, 8, 9), span(5, 9.75, 11), span(5, 11.75, 14), span(5, 14.75, 18), full(6)];
     // Three open times of 45 minutes hold 90 minutes in two, and not two hours.
-    expect(said(fit({ busy: thirds, tasks: [task("a", { minutes: 90, due: "2024-02-06" })] }))).toEqual(["a/1 5 9-9.75", "a/2 5 11-11.75"]);
-    expect(near(fit({ busy: thirds, tasks: [task("a", { minutes: 120, due: "2024-02-06" })] }))).toEqual([["a", "7 8"]]);
+    expect(said(plan({ busy: thirds, tasks: [task("a", { minutes: 90, due: "2024-02-06" })] }))).toEqual(["a/1 5 9-9.75", "a/2 5 11-11.75"]);
+    expect(near(plan({ busy: thirds, tasks: [task("a", { minutes: 120, due: "2024-02-06" })] }))).toEqual([["a", "7 8"]]);
     // 45 minutes cannot be two halves of 30.
     const small = [span(5, 8, 9), span(5, 9.5, 11), span(5, 11.5, 18), full(6)];
-    expect(near(fit({ busy: small, tasks: [task("a", { minutes: 45, due: "2024-02-06" })] }))).toEqual([["a", "7 8"]]);
-    expect(said(fit({ busy: small, tasks: [task("a", { minutes: 60, due: "2024-02-06" })] }))).toEqual(["a/1 5 9-9.5", "a/2 5 11-11.5"]);
+    expect(near(plan({ busy: small, tasks: [task("a", { minutes: 45, due: "2024-02-06" })] }))).toEqual([["a", "7 8"]]);
+    expect(said(plan({ busy: small, tasks: [task("a", { minutes: 60, due: "2024-02-06" })] }))).toEqual(["a/1 5 9-9.5", "a/2 5 11-11.5"]);
   });
   it("shortens the first piece when the rest would otherwise be too small for its place", () => {
     // 75 minutes open, then 45: ninety minutes go in as 60 and 30, not 75 and 15.
     const busy = [span(5, 8, 9), span(5, 10.25, 12), span(5, 12.75, 18), full(6)];
-    expect(said(fit({ busy, tasks: [task("a", { minutes: 90, due: "2024-02-06" })] }))).toEqual(["a/1 5 9-10", "a/2 5 12-12.5"]);
+    expect(said(plan({ busy, tasks: [task("a", { minutes: 90, due: "2024-02-06" })] }))).toEqual(["a/1 5 9-10", "a/2 5 12-12.5"]);
   });
   it("splits over two days when only the four hours a day stand in the way", () => {
     const there = span(5, 8, 11);
-    expect(said(fit({ busy: [there, full(6)], blocks: [there], tasks: [task("a", { minutes: 120, due: "2024-02-06" })] }))).toEqual([]);
+    expect(said(plan({ busy: [there, full(6)], blocks: [there], tasks: [task("a", { minutes: 120, due: "2024-02-06" })] }))).toEqual([]);
     const both = [span(5, 8, 11), span(6, 8, 11)];
-    expect(said(fit({ busy: both, blocks: both, tasks: [task("a", { minutes: 120, due: "2024-02-06" })] }))).toEqual(["a/1 5 11.25-12.25", "a/2 6 11.25-12.25"]);
+    expect(said(plan({ busy: both, blocks: both, tasks: [task("a", { minutes: 120, due: "2024-02-06" })] }))).toEqual(["a/1 5 11.25-12.25", "a/2 6 11.25-12.25"]);
   });
 });
 
 describe("a day that was asked for", () => {
   it("puts tasks on that day only, whatever their dates, and offers the nearest time after it", () => {
-    const f = fit({ only: at(7, 0), tasks: [task("a", { due: "2024-02-05" }), task("b"), task("c", { minutes: 120 }), task("d", { minutes: 30 })] });
+    const f = plan({ only: at(7, 0), tasks: [task("a", { due: "2024-02-05" }), task("b"), task("c", { minutes: 120 }), task("d", { minutes: 30 })] });
     expect(said(f)).toEqual(["a 7 8-9", "b 7 9.25-10.25", "c 7 10.5-12.5"]);
     expect(near(f)).toEqual([["d", "8 8"]]);
   });
   it("offers the next working day when today's is over", () => {
-    expect(near(fit({ now: at(9, 19), only: at(9, 0), tasks: [task("a")] }))).toEqual([["a", "12 8"]]);
+    expect(near(plan({ now: at(9, 19), only: at(9, 0), tasks: [task("a")] }))).toEqual([["a", "12 8"]]);
   });
 });
 
 describe("large and odd weeks", () => {
   it("has no room at all: everything comes back, and nothing is offered past the days that were read", () => {
     const busy = [{ start: at(1, 0), end: addDays(at(5, 0), FIT_DAYS + 30) }];
-    const f = fit({ busy, tasks: [task("a", { due: "2024-02-07" }), task("b"), task("c", { due: "2024-01-01" })] });
+    const f = plan({ busy, tasks: [task("a", { due: "2024-02-07" }), task("b"), task("c", { due: "2024-01-01" })] });
     expect(f).toEqual({ placed: [], short: [{ taskId: "c", near: [] }, { taskId: "a", near: [] }, { taskId: "b", near: [] }] });
     expect(fitRange(at(5, 9), at(12, 0))).toEqual({ start: at(5, 0), end: addDays(at(12, 0), FIT_DAYS + 1) });
   });

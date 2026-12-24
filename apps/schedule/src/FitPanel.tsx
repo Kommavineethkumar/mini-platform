@@ -2,7 +2,7 @@
 // what a task's block offers in the event dialog. What it all means is in useFitTasks.ts.
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, Disclosure, Icon, IconButton, LinkButton, MenuItem, Popover, Select, Sheet, Spinner } from "@mini/kit";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LENGTHS } from "./fitTasks";
 import { shortLength } from "./lengths";
 import { MINUTE, taskIdOf, type ScheduleEvent } from "./model";
@@ -60,7 +60,7 @@ function TaskRow({ fit, task, now, hour12 }: Common & { task: BoardTask }) {
       <div class="fit-row">
         <Checkbox checked={fit.ticked(task.id)} disabled={fit.writing} onChange={(v) => fit.tick(task.id, v)}
           label={<span class="fit-title" title={task.title}>{task.title}</span>}
-          sub={<span class="fit-sub">{due && <span class={due.startsWith("Was") ? "fit-late" : undefined}>{due}</span>}{aside.length > 0 && <span class="fit-aside"><Icon name="clock" size={11} />Time set aside {timesSaid(aside, now, hour12)}</span>}</span>} />
+          sub={<span class="fit-sub">{due && <span class={due.startsWith("Was") ? "fit-late" : undefined}>{due}</span>}{aside.length > 0 && <span class="fit-aside"><Icon name="clock" size={11} />Set aside {timesSaid(aside, now, hour12)}</span>}</span>} />
         <Select ariaLabel={`Length of ${task.title}`} width={104} value={String(minutes)} options={options} disabled={fit.writing} onChange={(v) => fit.setLength(task.id, Number(v))} />
       </div>
       {mine.length > 0 && <div class="fit-times">
@@ -104,7 +104,7 @@ function Slipped({ fit, now, hour12 }: Common) {
 function Receipts({ fit }: { fit: Fit }) {
   return (
     <div class="fit-said">
-      <span role="status">{[fit.receipt?.said, fit.note].filter(Boolean).join(" ")}</span>
+      <span class="fit-words" role="status">{[fit.receipt?.said, fit.note].filter(Boolean).join(" ")}</span>
       {fit.receipt && <Button size="sm" disabled={fit.writing} onClick={fit.undo}>Undo</Button>}
     </div>
   );
@@ -129,7 +129,7 @@ function Body({ fit, now, hour12, goesBy, thisWeek }: Common & { goesBy: string;
     <>
       <Slipped fit={fit} now={now} hour12={hour12} />
       {fit.freeable.length > 0 && <section class="fit-free" aria-label="Done already">
-        <span>Done already: {[...new Set(fit.freeable.map((b) => b.value.title))].slice(0, 2).join(", ")}{new Set(fit.freeable.map((b) => b.taskId)).size > 2 ? " and more" : ""}</span>
+        <span class="fit-words">Done already: {[...new Set(fit.freeable.map((b) => b.value.title))].slice(0, 2).join(", ")}{new Set(fit.freeable.map((b) => b.taskId)).size > 2 ? " and more" : ""}</span>
         <Button size="sm" disabled={fit.writing} onClick={fit.free}>Free up {fit.freeable.length} {fit.freeable.length === 1 ? "block" : "blocks"}</Button>
       </section>}
       {nothing ? <p class="fit-by" role="status">{fit.asked ? "These tasks are finished on the Board, so there is nothing to place."
@@ -159,9 +159,12 @@ function Foot({ fit }: { fit: Fit }) {
   // The button that was pressed goes with what it found; focus follows to the one that is next, never to nothing.
   const box = useRef<HTMLDivElement>(null);
   const was = useRef(found);
-  useEffect(() => {
+  // Before the app's own rescue of a lost focus (keepFocus.ts), which would take it out of the panel.
+  useLayoutEffect(() => {
     if (was.current === found) return;
     was.current = found;
+    // The first dashed block comes into sight when the hours shown are other ones.
+    if (found) document.querySelector<HTMLElement>(".schedule-app .ev.proposed")?.scrollIntoView?.({ block: "nearest" });
     if (document.activeElement === document.body || document.activeElement === null) box.current?.querySelector<HTMLElement>(".fit-do button:not([disabled])")?.focus({ preventScroll: true });
   }, [found]);
   return (
@@ -192,7 +195,6 @@ export function FitPanel({ fit, now, hour12, narrow, week, goesBy, onClose }: Fi
   const body = <Body fit={fit} now={now} hour12={hour12} goesBy={goesBy} thisWeek={isThisWeek(week, now)} />;
   if (narrow) return <Sheet title="Fit my tasks" sub={SUB} width={SHEET_WIDTH} scrim onClose={onClose} footer={<Foot fit={fit} />}><div class="fit-body">{body}</div></Sheet>;
   return (
-    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: Escape closes the panel from any of its own controls
     <aside ref={panel} class="fit-panel" tabIndex={-1} aria-labelledby={heading} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}>
       <header class="fit-head"><div><h2 id={heading}>Fit my tasks</h2><p>{SUB}</p></div><IconButton icon="x" label="Close" onClick={onClose} /></header>
       <div class="fit-body fit-scroll">{body}</div>
