@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Away, awayId, awayOf, awayTimes, checkRoom, DONES_KEPT, doneId, doneOps, entryProblem, factsBack, factsId, goneOps, handFor, handId, keyOf, lastText, mayThank, namesText, readShared, SHARED_MAX, thanksForMe, thanksId, turnId, turnText, type FactsValue, type SharedEntry, type SharedValue } from "../src/shared";
+import { type Away, awayId, awayOf, awayTimes, checkRoom, DONES_KEPT, doneId, doneOps, entryProblem, factsBack, factsId, goneOps, handFor, handId, keyOf, lastText, mayThank, namesText, partners, partsId, partsText, readParts, readShared, SHARED_MAX, thanksForMe, thanksId, turnId, turnText, type FactsValue, type SharedEntry, type SharedValue } from "../src/shared";
 
 const TODAY = "2026-12-24", C = "bins1";
 const facts = (more: Partial<FactsValue> = {}): FactsValue => ({ v: 1, name: "Take out the bins", every: 1, unit: "week", log: [], ...more });
@@ -152,6 +152,46 @@ describe("being away", () => {
     expect(tried("", "2026-12-28")).toThrow("comes after the day you leave");
     expect([[week], [], [{ from: "2026-12-28", until: "2026-12-20" }], [{ from: "soon", until: "2026-12-20" }], "x"].map((times) => entryProblem(awayId("acc:7"), { name: "Asha", times }))).toEqual([null, null, "times", "times", "times"]);
     expect(keyOf("a:")).toBeNull();
+  });
+});
+
+describe("parts", () => {
+  const kitchen = facts({ parts: ["Counters", "Floor", "Bin"] }), T = "2026-12-20";
+  const ticks = (who: string, round: string, ...parts: string[]) => entry(partsId(C, who), { name: who, round, parts }, who);
+  it("takes only the entries it writes itself", () => {
+    expect(entryProblem(factsId(C), kitchen)).toBeNull();
+    expect(entryProblem(factsId(C), { ...kitchen, parts: null })).toBeNull();
+    expect(entryProblem(partsId(C, "acc:7"), { name: "Asha", round: "", parts: ["Floor"] })).toBeNull();
+    expect(entryProblem(doneId(C, T, "Ben"), { name: "Ben", with: [{ id: "Asha", name: "Asha" }] })).toBeNull();
+    for (const parts of ["Floor", [1], ["x".repeat(61)], Array.from({ length: 13 }, String)]) {
+      expect(entryProblem(factsId(C), facts({ parts: parts as string[] }))).toBe("not a chore");
+      expect(entryProblem(partsId(C, "Asha"), { name: "Asha", round: "", parts })).toBe("parts");
+    }
+    expect(entryProblem(partsId(C, "Asha"), { name: "Asha", parts: [] })).toBe("parts");
+    expect(entryProblem(doneId(C, T, "Ben"), { name: "Ben", with: ["Asha"] })).toBe("with");
+  });
+  it("say who did which, for this time only", () => {
+    const room = [did("Cara", T), ticks("Asha", T, "Floor", "Gone since"), ticks("Ben", T, "Floor", "Bin"), entry(partsId(C, "Dev"), { name: "Dev", round: T, parts: ["Counters"] }, "Ben")];
+    const c = one(room, kitchen);
+    expect(c.parts.map((p) => [p.name, p.by.map((x) => x.id)])).toEqual([["Counters", []], ["Floor", ["Asha", "Ben"]], ["Bin", ["Ben"]]]);
+    expect([partsText(c), partners(c, "Ben").map((p) => p.id)]).toEqual(["2 of 3 parts done", ["Asha"]]);
+    expect(partsText(one([...room, ticks("Cara", T, "Counters")], kitchen))).toBe("All parts done");
+    const after = one([...room, did("Asha", "2026-12-23")], kitchen);
+    expect([after.parts.flatMap((p) => p.by), partsText(after)]).toEqual([[], undefined]);
+    expect([one(room).parts, partsText(one(room))]).toEqual([[], undefined]);
+  });
+  it("count as a turn for whoever did one, just before whoever finished it", () => {
+    const turns = [takes("Asha", 1), takes("Ben", 2), takes("Cara", 3)], ben = { id: "Ben", name: "Ben" };
+    const c = one([...turns, did("Cara", "2026-12-13"), entry(doneId(C, T, "Asha"), { name: "Asha", with: [ben] }, "Asha")], kitchen);
+    expect(c.line.map((p) => p.id)).toEqual(["Cara", "Ben", "Asha"]);
+    expect(c.history[0]).toMatchObject({ by: { id: "Asha" }, with: [ben] });
+    expect(lastText(c, "Ben")).toBe("last done 20 Dec by Asha and you");
+  });
+  it("are read from lines, once each, and refused when there are too many or one is too long", () => {
+    expect(readParts(" - Counters\n\n* Mop   the floor\ncounters\nBin ")).toEqual(["Counters", "Mop the floor", "Bin"]);
+    expect(readParts(" \n")).toEqual([]);
+    expect(() => readParts("x".repeat(61))).toThrow("A part can be 60 letters long at most. Shorten “xxxxxxxxxxxxxxxxxxxx…”.");
+    expect(() => readParts(Array.from({ length: 13 }, (_, i) => `Part ${i}`).join("\n"))).toThrow("A chore can have 12 parts at most. Put some of them together.");
   });
 });
 
