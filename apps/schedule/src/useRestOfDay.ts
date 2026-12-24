@@ -186,13 +186,13 @@ export function useRestOfDay(a: RestArgs): RestOfDay {
   const slipped = useMemo(() => new Set(slippedBlocks(blocks, tasks, now).map((b) => b.id)), [blocks, tasks, now]);
 
   const open4 = planned.filter((b) => !done.has(b.id));
-  const focusOn = running ? blockOfRunning(open4.filter((b) => b.start <= now), tasksOf, running) : undefined;
+  const focusOn = running ? blockOfRunning(open4, tasksOf, running) : undefined;
   /** What Focus says is on, as `layOut` takes it. */
   const named = running ? focusOn?.id ?? null : undefined;
 
   const groupOf = (b: Mine): Group | null => {
     if (done.has(b.id)) return b.start > now ? "done" : null; // On now and finished: nothing of it is left, and it is in nobody's way.
-    if (b.id === named) return "rest";
+    if (b.id === named) return "rest"; // Focus is on it still, or already.
     if (b.end > now) return b.kind === "own" ? "own" : "rest";
     return slipped.has(b.id) ? "earlier" : null;
   };

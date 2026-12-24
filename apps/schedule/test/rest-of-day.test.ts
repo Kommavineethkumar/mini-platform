@@ -97,6 +97,15 @@ describe("the rest of the day, later", () => {
     expect(lay({ now: at(15, 40), later: 60, blocks: [block("a", at(15), at(16)), block("b", at(16), at(17, 30)), block("c", at(17, 30), at(18))] }))
       .toEqual(["a 15:00-17:00", "c 17:30-18:00", "b none"]);
   });
+  it("keeps the order while everything fits, and lets a short block take a gap only when that makes room today", () => {
+    const blocks = [block("a", at(10, 20), at(11)), block("b", at(11), at(12)), block("c", at(13, 15), at(14)), block("d", at(14), at(15, 30)), block("e", at(16, 45), at(18))];
+    const stay = [fixed("Design review", at(12), at(12, 45)), fixed("Dentist", at(15, 45), at(16, 30))], now = at(10, 40);
+    expect(lay({ now, later: 15, blocks, fixed: stay })).toEqual(["a 10:20-11:15", "c 11:15-12:00", "b 12:45-13:45", "d 14:00-15:30", "e 16:45-18:00"]);
+    expect(layOut({ now, later: 15, blocks, fixed: stay }).find((p) => p.block.id === "c")?.before).toBe("b");
+    expect(lay({ now, later: 15, blocks: blocks.slice(0, 4), fixed: stay })).toEqual(["a 10:20-11:15", "b 12:45-13:45", "c 13:55-14:40", "d 16:30-18:00"]);
+    // Something of the person's own that they ticked is not brought forward.
+    expect(lay({ now, later: 15, blocks: blocks.map((b) => (b.id === "c" ? { ...b, kind: "own" as const } : b)), fixed: stay })).toContain("e none");
+  });
   it("lets a block that was planned in the evening go on in the evening, but not past midnight", () => {
     expect(lay({ now: at(20, 10), blocks: [block("a", at(20), at(21)), block("b", at(21), at(22))] })).toEqual(["a 20:00-21:30", "b 21:30-22:30"]);
     expect(lay({ now: at(23, 10), later: 60, blocks: [block("a", at(23), at(23, 30)), block("b", at(23, 30), at(23, 50))] })).toEqual(["a 23:00-00:00", "b none"]);
@@ -139,6 +148,12 @@ describe("another time for one block", () => {
   it("gives two blocks two times", () => {
     expect(findAnother({ blocks: [block("a", at(10), at(11)), block("b", at(11), at(12))], fixed: [fixed("Workshop", at(10), at(12))], now: at(9, 30) }).map((p) => said(p.to))).toEqual(["12:00-13:00", "13:00-14:00"]);
   });
+});
+
+it("gives the longest the first choice when that finds room for more of them today", () => {
+  const found = findAnother({ blocks: [block("a", at(13, 15), at(14)), block("b", at(14), at(15, 30))], now: at(10, 20),
+    fixed: [fixed("x", at(10), at(12, 45)), fixed("Supplier call", at(13, 30), at(14, 15)), fixed("Dentist", at(15, 45), at(18))] });
+  expect(found.map((p) => `${p.block.id} ${said(p.to)}`)).toEqual(["a 12:45-13:30", "b 14:15-15:45"]);
 });
 
 it("finds the next open time from tomorrow, over the weekend too", () => {

@@ -1869,8 +1869,9 @@ export function App() {
   };
   /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */
   const stripActs = (o: Occurrence) => {
-    const toJoin = (o.value.link || o.value.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />;
-    if (restShown && !restLine && rest.isOn(o)) return <span class="card-acts">{toJoin}<Button size="sm" kind="ghost" haspopup="dialog" onClick={rest.start}>Running late…</Button></span>;
+    const joins = (o.value.link || o.value.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />;
+    // On a block that is on now ("Move the rest of the day", Labs), unless the line above the grid speaks of the day already.
+    const toJoin = restShown && !restLine && rest.isOn(o) ? <>{joins}<Button size="sm" kind="ghost" icon="history" haspopup="dialog" onClick={rest.start}>Running late…</Button></> : joins;
     const s = offersNotes(o) && stored.find((e) => e.private === o.private && e.id === o.eventId), use = s ? notesUse(s, o.day) : undefined;
     return use ? <StripNotes key={use.meeting.key} title={o.value.title} join={toJoin} {...use} /> : toJoin && <span class="card-acts">{toJoin}</span>;
   };
@@ -2168,7 +2169,8 @@ export function App() {
             search={q}
             days={days}
             entries={restOpen ? shown.filter((o) => !rest.was.has(o.id)) : shown}
-            overlays={overlays}
+            /* The block Focus is on is drawn as it would go on; its running time beside that would be the same thing twice. */
+            overlays={restOpen ? overlays.filter((i) => i.id !== "focus:running") : overlays}
             marks={marks}
             onOpenMark={openQuestion}
             sharedMilestones={portfolio.milestones}

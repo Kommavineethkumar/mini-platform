@@ -266,6 +266,13 @@ describe("the line", () => {
     // Budget sheet no longer fits before Design review.
     expect(words("budget")).toBe("1 – 2 PM was 11 AM");
   });
+  it("counts a block that Focus started early as the one that is on", async () => {
+    focus = session("Budget sheet", on(7, 11, 50));
+    await start();
+    expect(line()).toBeNull();
+    await running();
+    expect(words("budget")).toBe("Goes on until 12 PM“Design review” starts then. 30 min after it stay open, to finish.");
+  });
   it("is quiet for the rest of the day about what was hidden, after a restart too, and still speaks of something else", async () => {
     const landed = row("review", { title: "Design review", host: asha, attendees: [me], start: on(7, 11, 30), end: on(7, 12, 30) });
     lab.shared.rows = [landed];

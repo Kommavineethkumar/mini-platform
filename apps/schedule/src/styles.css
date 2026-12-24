@@ -786,18 +786,21 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .fit-do { display: flex; gap: var(--sp-15); }
 
 /* ---------------------------------------------------------------- move the rest of the day (Labs: labsRestOfDay), in the same place */
+/* Beside a panel the days are narrow: the date stays readable, and how many events there are is in sight below it. */
+.schedule-app .grid-side:has(> .fit-panel) .day-count { display: none; }
 /* The line's own close is at its end, past the words it is about. */
 .schedule-app .rest-line .mini-ib { margin-inline-start: auto; }
 /* Where a block was, under the dashed one: a trace of its shape, with nothing to read or press. */
 .schedule-app .ev-was { position: absolute; left: 1px; right: var(--sp-05); box-sizing: border-box; border-radius: var(--r-sm); background: repeating-linear-gradient(135deg, var(--hair) 0 1px, transparent 1px 6px); box-shadow: inset 0 0 0 1px var(--hair); pointer-events: none; }
 .schedule-app .rest-step { display: flex; flex-direction: column; gap: var(--sp-15); }
-.schedule-app .rest-step .mini-seg, .rest-short .mini-seg { align-self: flex-start; max-width: 100%; font-variant-numeric: tabular-nums; }
+.schedule-app .rest-step .mini-seg, .fit-foot .rest-short .mini-seg { align-self: flex-start; max-width: 100%; font-variant-numeric: tabular-nums; }
 .schedule-app .rest-body .rest-about { margin: calc(-1 * var(--sp-1)) 0 var(--sp-15); }
 .schedule-app .rest-to { color: var(--ink); font-weight: var(--fw-semibold); }
 .schedule-app .rest-was { margin-inline-start: var(--sp-1); }
 .schedule-app .rest-warn { display: flex; align-items: center; gap: var(--sp-1); color: var(--warn-ink); }
 .schedule-app .rest-warn svg { flex: none; }
-.schedule-app .rest-short { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); overflow-wrap: anywhere; }
+.schedule-app .rest-short { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); overflow-wrap: anywhere; }
+.schedule-app .rest-short p { margin: 0; color: var(--ink); font-size: var(--fs-sm); }
 /* The rest of the day as two lanes, above as it was planned and below as it would be; what stays goes through both. */
 .schedule-app .rest-track { position: relative; height: 52px; border-block: 1px solid var(--hair); overflow: hidden; }
 .schedule-app .rest-track > span { position: absolute; box-sizing: border-box; min-width: 3px; }

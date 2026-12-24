@@ -12,6 +12,7 @@
 //  - never before now, never over anything that takes this person's time, and never cut in two;
 //  - in the order it was planned in, each as long as it was, and only as far as it has to: a break is used up before the next
 //    block is touched, and one that has to move keeps at most ten minutes of it;
+//  - the order gives way only when something would otherwise not fit today: then a later block may take a gap one before it is too long for;
 //  - within the working day, or before midnight for a block that was planned outside it.
 // What has no place left today is named, and the person says once for all of it: the next open time from tomorrow, or as it is.
 import { thingsOf } from "./about";
@@ -89,6 +90,8 @@ export interface Placed {
   goesOn?: true;
   /** It is on now, and this is why it cannot go on for as long as asked. `open`: the minutes left open after that, to finish in. */
   stops?: { for: string; open: number };
+  /** It goes before this one, which was planned first: it fits in the time that one is too long for. */
+  before?: string;
 }
 
 export interface LayAsk {
@@ -129,14 +132,25 @@ export function onNow(blocks: Mine[], now: number, on?: string | null): Mine | u
   return blocks.filter((b) => b.start <= now && b.end > now).pop();
 }
 
+/** How many have no room today. */
+const left = (all: Placed[]): number => all.filter((p) => p.to === null).length;
+
 /** The rest of the day, later. What it was before, and what must not move, are only read. */
-export function layOut({ blocks, fixed, now, later, on: named }: LayAsk): Placed[] {
+export function layOut(o: LayAsk): Placed[] {
+  const inOrder = place(o, false);
+  if (left(inOrder) === 0) return inOrder;
+  const filled = place(o, true);
+  return left(filled) < left(inOrder) ? filled : inOrder;
+}
+
+function place({ blocks, fixed, now, later, on: named }: LayAsk, fill: boolean): Placed[] {
   const day = startOfDay(now), midnight = addDays(day, 1);
   const on = onNow(blocks, now, named);
   const queue = [...(on ? [on] : []), ...blocks.filter((b) => b !== on)];
   const out: Placed[] = [];
   let at = now, before: Mine | undefined;
-  for (const [i, b] of queue.entries()) {
+  while (queue.length > 0) {
+    const b = queue.shift() as Mine, first = out.length === 0;
     if (b === on && later !== "now") {
       // What is on goes on: the time it has had is not written over, and what cannot be done before something else starts is left open after it.
       const wanted = later * MINUTE;
@@ -149,11 +163,23 @@ export function layOut({ blocks, fixed, now, later, on: named }: LayAsk): Placed
       continue;
     }
     const gap = before ? Math.min(BREAK_LEAST * MINUTE, Math.max(0, b.start - before.end)) : 0;
-    const first = i === 0;
     const from = first ? (later === "now" ? now : Math.max(now, b.start + later * MINUTE)) : b.start >= at ? b.start : at + gap;
     // Where it is already, and nothing in the way: it is not touched, not even to stand on five minutes.
     const stays = from === b.start && !overWhat(b, fixed);
     const to = stays ? { start: b.start, end: b.end } : firstFree(fiveFrom(from), lengthOf(b), fixed, latest(b, day));
+    if (fill && !stays && !first) {
+      const start = fiveFrom(from), stop = fixed.find((f) => f.end > start && f.start < start + lengthOf(b));
+      const i = stop ? queue.findIndex((q) => q.kind !== "own" && start + lengthOf(q) <= stop.start) : -1;
+      const [short] = i < 0 ? [] : queue.splice(i, 1);
+      if (short) {
+        out.push({ block: short, to: { start, end: start + lengthOf(short) }, before: b.title });
+        at = start + lengthOf(short);
+        // Only what follows it in time has a break to keep.
+        before = undefined;
+        queue.unshift(b);
+        continue;
+      }
+    }
     out.push({ block: b, to });
     if (to) { at = to.end; before = b; }
   }
@@ -162,14 +188,22 @@ export function layOut({ blocks, fixed, now, later, on: named }: LayAsk): Placed
 
 /** Another time today for blocks something landed on: after where each was if there is room, else sooner. Everything else stays, the other blocks too. */
 export function findAnother({ blocks, fixed, now }: Pick<LayAsk, "blocks" | "fixed" | "now">): Placed[] {
-  const day = startOfDay(now), taken = [...fixed];
-  return blocks.map((b) => {
-    const until = latest(b, day), length = lengthOf(b);
-    const free = (from: number) => firstFree(fiveFrom(from), length, taken, until);
-    const to = free(Math.max(now, b.start)) ?? (b.start > now ? free(now) : null);
-    if (to) { taken.push({ ...to, id: b.id, title: b.title }); taken.sort((x, y) => x.start - y.start); }
-    return { block: b, to };
-  });
+  const day = startOfDay(now);
+  const find = (order: Mine[]): Placed[] => {
+    const taken = [...fixed], found = new Map<Mine, Span | null>();
+    for (const b of order) {
+      const free = (from: number) => firstFree(fiveFrom(from), lengthOf(b), taken, latest(b, day));
+      const to = free(Math.max(now, b.start)) ?? (b.start > now ? free(now) : null);
+      if (to) { taken.push({ ...to, id: b.id, title: b.title }); taken.sort((x, y) => x.start - y.start); }
+      found.set(b, to);
+    }
+    return blocks.map((b) => ({ block: b, to: found.get(b) ?? null }));
+  };
+  const inOrder = find(blocks);
+  if (inOrder.every((p) => p.to)) return inOrder;
+  // The longest has the fewest places to go: given the first choice, it may leave room for the others.
+  const byLength = find([...blocks].sort((x, y) => lengthOf(y) - lengthOf(x)));
+  return left(byLength) < left(inOrder) ? byLength : inOrder;
 }
 
 /** The next open time from tomorrow on for each block with no room today, by the block's id. `busy` and `blocks` hold the days ahead without what is moving. */
