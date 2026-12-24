@@ -34,6 +34,10 @@ A task with an `open` line is something Mini does not manage yet. It counts as n
 
 To add one about one or two apps, write it in `tasks.ts`: what the person says, what is in their Mini, what the script does, and checks on the result. Check the state in `World`, never one exact way of getting there, so that the task also holds for a real model. A player that only answers "Done" has to fail it (`tasks.test.ts` tries that on all of them). If the task needs an action that `world.ts` does not play yet, add it there; an unknown one answers "not available" rather than a false success, and add the call to `stand-ins.test.ts`, which asks the real app the same and fails when the two do not agree.
 
+### A whole day
+
+`day/day.test.ts` is one person's Thursday in one Mini, from planning the day to a long chat in the evening: a meeting moves, a receipt goes into three apps, a trip changes and is put back whole, the chat goes back and forth again, a rule and a private appointment hold, a model goes down halfway, Mini closes in the middle of a job. It runs the Agent's own view controller (`day/mini.ts`) over the apps' real code, one part after another on what the part before left, and reads the apps back after each. Add a part when a feature could get in another's way; a feature alone belongs in its own test. `day/back-and-forth.test.ts` holds every app's ways back: several changes to one thing are taken back newest first, made again and taken back once more. An app that gains a way back gets a line there. Both together take about 20 seconds.
+
 ### Jobs across apps
 
 `tasks/jobs/` holds jobs that go through three apps or more: a trip with its costs and its day on the calendar, the week ahead from four apps, a receipt that belongs in two, an app that is down halfway, a change whose answer got lost, two people with one name, a file that gives orders in the middle of a job, a wrong amount put right in three apps, a no to one of four steps.
