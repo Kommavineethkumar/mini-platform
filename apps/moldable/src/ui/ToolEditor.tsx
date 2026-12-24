@@ -46,8 +46,8 @@ export function ToolEditor({ tool, session, inspect, talk, team, onDuplicate, on
           {(close) => (
             <>
               <MenuItem icon="copy" onClick={() => { close(); onDuplicate(); }}>Duplicate</MenuItem>
-              {team?.onShare && <MenuItem icon="users" onClick={() => { close(); team.onShare?.(); }}>Share with {team.name}…</MenuItem>}
-              {team?.onStop && <MenuItem icon="users" onClick={() => { close(); team.onStop?.(); }}>Stop sharing…</MenuItem>}
+              {team?.onShare && <MenuItem icon="share" onClick={() => { close(); team.onShare?.(); }}>Share with {team.name}…</MenuItem>}
+              {team?.onStop && <MenuItem icon="lock" onClick={() => { close(); team.onStop?.(); }}>Stop sharing…</MenuItem>}
               <MenuSep />
               <MenuItem icon="trash" danger onClick={() => { close(); onDelete(); }}>Delete view</MenuItem>
             </>

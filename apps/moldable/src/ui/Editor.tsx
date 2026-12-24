@@ -31,7 +31,7 @@ export function Editor({ value, onChange, errorLine, onRun, readOnly }: Props) {
     <div class="mo-editor">
       <div ref={gutter} class="mo-editor-gutter" aria-hidden="true">
         {value.split("\n").map((_, i) => (
-          <div class={i + 1 === errorLine ? "err" : undefined}>{i + 1 === errorLine ? <Icon name="warn" size={11} /> : null}{i + 1}</div>
+          <div class={i + 1 === errorLine ? "err" : undefined}>{i + 1 === errorLine ? <Icon name="warn" size={12} /> : null}{i + 1}</div>
         ))}
       </div>
       <textarea ref={area} class="mo-editor-input" aria-label="Script" aria-description={readOnly ? undefined : "Tab inserts spaces. Press Escape, then Tab, to leave the editor."} readOnly={readOnly}

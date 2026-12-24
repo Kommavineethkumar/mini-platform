@@ -129,7 +129,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
                 {asTable && <MenuItem icon="copy" onClick={() => { close(); void copyTable(); }}>Copy as a table</MenuItem>}
                 {chart && <MenuItem icon="image" onClick={() => { close(); void picture(chart, "copy"); }}>Copy as a picture</MenuItem>}
                 {chart && <MenuItem icon="download" onClick={() => { close(); void picture(chart, "save"); }}>Save as a picture</MenuItem>}
-                {count > 1 && <MenuItem icon="columns" onClick={() => { close(); onCloseOthers(); }}>Close other panes</MenuItem>}
+                {count > 1 && <MenuItem icon="x" onClick={() => { close(); onCloseOthers(); }}>Close other panes</MenuItem>}
               </>
             ); }}
           </MenuButton>
