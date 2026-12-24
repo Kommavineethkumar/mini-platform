@@ -30,6 +30,7 @@ it("counts the files, new ones too, and the command sets them aside and then cha
 it("says nothing of other failures, and adds nothing to a command it can't read whole", () => {
   const lines = ["error: Your local changes to the following files would be overwritten by checkout:", "        a.ts", "Please commit your changes or stash them before you switch branches.", "Aborting"];
   expect(switchRefused("git switch x; rm -r y", lines, true)).toEqual({ words: "Your changes to 1 file would be lost, so git did not switch", command: "git stash push --include-untracked" });
+  expect(switchRefused("git fetch && git switch x", lines, true)?.command).toBe("git stash push --include-untracked");
   expect(switchRefused("git switch x", lines, false)?.command).toBe("git stash push --include-untracked");
   expect(switchRefused("git switch x", ["fatal: invalid reference: x"], true)).toBeNull();
   expect(switchRefused("npm test", lines, true)).toBeNull(); expect(switchRefused(null, lines, true)).toBeNull();

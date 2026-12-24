@@ -10,7 +10,7 @@ const HEAD = /^error: (?:Your local changes to the following files|The following
 
 /** What to say and do about it; null when it ended for another reason. `both`: the shell takes `&&`. */
 export function switchRefused(command: string | null, lines: readonly string[], both: boolean): Refused | null {
-  if (!command || !/^git\s+(?:switch|checkout)\s/.test(command)) return null;
+  if (!command || !/\bgit\s+(?:switch|checkout)\s/.test(command)) return null;
   const files = new Set<string>();
   let said = false, inList = false;
   for (const l of lines) {
