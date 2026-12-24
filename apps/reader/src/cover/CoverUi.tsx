@@ -88,13 +88,15 @@ function CoverList({ desk, narrow, onClose }: { desk: CoverDesk; narrow: boolean
 }
 
 const SHORT = 40;
+/** "email addresses" in the middle of a sentence, but "IBANs" as it is. */
+const inLine = (s: string) => (/^.\p{Lu}/u.test(s) ? s : s[0]?.toLowerCase() + s.slice(1));
 function KindItem({ desk, row, open, onOpen, go }: { desk: CoverDesk; row: KindRow; open: boolean; onOpen(): void; go(m: Mention): void }) {
   const { kind, all, left } = row, name = KIND_NAMES[kind][all.length === 1 ? 0 : 1], [more, setMore] = useState(false), light = () => desk.light(desk.open(all)), off = () => desk.light([]);
   return (
     <li class="cover-kind" data-open={open ? "" : undefined}>
       <div class="cover-row" onPointerEnter={light} onPointerLeave={off}>
         <button type="button" class="cover-what" aria-expanded={open} onClick={onOpen} onFocus={light} onBlur={off}><Icon name={open ? "down" : "right"} size={12} /><span><b>{name}</b><span class="cover-eg">{[...new Set(all.map((f) => f.text))].slice(0, 3).join(", ")}</span></span></button>
-        {left ? <Button size="sm" label={`Cover ${left} ${KIND_NAMES[kind][left === 1 ? 0 : 1].toLowerCase()}`} onClick={() => desk.coverKind(kind)}>Cover {left}</Button>
+        {left ? <Button size="sm" label={`Cover ${left} ${inLine(KIND_NAMES[kind][left === 1 ? 0 : 1])}`} onClick={() => desk.coverKind(kind)}>Cover {left}</Button>
           : <Button size="sm" kind="ghost" icon="check" label={`${name}: covered. Uncover`} title="Uncover" onClick={() => desk.uncoverKind(kind)}>Covered</Button>}
       </div>
       {open && <ul class="cover-each">{all.slice(0, more ? 2000 : SHORT).map((f, i) => { const on = desk.isUnder(f.page, f.glyphs); return (

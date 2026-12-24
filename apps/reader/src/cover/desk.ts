@@ -4,7 +4,7 @@ import { barsFor, changed, groups, hides, partBars, onPage, redone, START, undon
 import { findOn, KINDS, mentions, namesIn, spread, type Found, type Kind } from "./finders";
 import type { Glyph, Rect } from "./glyphs";
 import { needle, otherWays } from "./match";
-import { type PageWords, type Word } from "./page";
+import type { PageWords, Word } from "./page";
 
 export interface DeskDeps {
   pages: number;

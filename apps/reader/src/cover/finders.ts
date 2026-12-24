@@ -173,7 +173,7 @@ export function namesIn(pages: readonly PageWords[], most = 4): { name: string; 
   const put = (n: string | undefined) => { const name = n?.replace(/\s+/g, " ").trim(); if (name && !JUST_TITLE.test(name) && !NO_NAME.test(name) && name.length <= 60) { const k = folded(name).solid; if (k.length > 3 && !known.has(k)) known.set(k, name); } };
   for (const p of pages) for (const run of p.rows) {
     for (const m of run.text.matchAll(LABEL)) put(NAMED.exec(run.text.slice(m.index + m[0].length))?.[1]);
-    const sentence = run.text.replace(new RegExp(`\\b(Mrs?|Ms|Mx|Miss|Dr|Prof|Herrn?|Frau|Mme|Madame|Monsieur|Sra?|Sig)\\b\\.?`, "gu"), (t) => t.toLowerCase());
+    const sentence = run.text.replace(/\b(Mrs?|Ms|Mx|Miss|Dr|Prof|Herrn?|Frau|Mme|Madame|Monsieur|Sra?|Sig)\b\.?/gu, (t) => t.toLowerCase());
     for (const m of sentence.matchAll(TITLED)) put(m[1]);
   }
   const names = [...known.values()].flatMap((name) => { const look = needle(name); return look ? [{ name, look }] : []; });

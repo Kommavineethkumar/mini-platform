@@ -4,7 +4,7 @@ import { barsFor, coversKit, groups, leftOn, pageList, partBars } from "./cover-
 import { findOn, ibanHolds, luhn, mentions, namesIn, spread } from "../src/cover/finders";
 import { glyphsOf, OVER } from "../src/cover/glyphs";
 import { folded, hits, needle, otherWays } from "../src/cover/match";
-import { pageOf } from "./cover-kit";
+import { must, pageOf } from "./cover-kit";
 
 const at = (text: string, name: string) => { const l = needle(name); return l ? hits(folded(text), l).map((h) => text.slice(h.from, h.to)) : []; };
 const kinds = (...lines: string[]) => findOn(pageOf(lines.map((l, i) => [l, 50, 100 + i * 14]))).map((f) => `${f.kind}: ${f.text}`);
@@ -35,9 +35,9 @@ describe("the words of a page", () => {
     expect(p.rows.map((r) => r.text)).toEqual(["Zoë Łukasz paid", "Rent 1,150.00"]);
   });
   it("finds a name that breaks at the end of a line of its own column, and covers both parts", () => {
-    const p = pageOf([["signed by Zoë", 50, 100], ["Other column", 300, 100], ["Łukasz today", 50, 113], ["goes on", 300, 113]]), found = mentions(p, needle("Zoë Łukasz")!);
+    const p = pageOf([["signed by Zoë", 50, 100], ["Other column", 300, 100], ["Łukasz today", 50, 113], ["goes on", 300, 113]]), found = mentions(p, must(needle("Zoë Łukasz")));
     expect(found).toHaveLength(1);
-    const bars = barsFor(p, found[0]!.glyphs);
+    const bars = barsFor(p, must(found[0]).glyphs);
     expect(bars).toHaveLength(2);
     expect(leftOn(p, bars).map((w) => w.text)).toEqual(["signed", "by", "Other", "column", "today", "goes", "on"]);
   });
@@ -45,7 +45,7 @@ describe("the words of a page", () => {
     const glyph = (unicode: string, isSpace: boolean) => ({ unicode, isSpace, width: 500, fontChar: unicode }), ops = { fnArray: [31, 37, 42, 44, 32], argsArray: [null, ["g_f1", 10], [1, 0, 0, 1, 50, 700], [[glyph("T", false), glyph("o", false), glyph("m", true), -500, glyph("\u00a0", false), glyph("a", false)]], null] };
     const { glyphs } = glyphsOf(ops, [1, 0, 0, -1, 0, 842], { width: 595, height: 842 }, () => ({ ascent: 0.9, descent: -0.2 }));
     expect(glyphs.map((g) => [g.ch, g.space, Math.round(g.x)])).toEqual([["T", false, 50], ["o", false, 55], ["m", false, 60], ["\u00a0", true, 70], ["a", false, 75]]);
-    expect(glyphs[0]!.y).toBeCloseTo(142 - OVER * 10, 1);
+    expect(must(glyphs[0]).y).toBeCloseTo(142 - OVER * 10, 1);
   });
   it("leaves out letters on a layer that is switched off", () => {
     const g = { unicode: "x", width: 500 }, ops = { fnArray: [37, 70, 44, 71, 44], argsArray: [["f", 10], ["OC", { id: "l" }], [[g]], null, [[g]]] };
@@ -55,9 +55,9 @@ describe("the words of a page", () => {
 
 describe("bars", () => {
   it("reach into the space beside a word, never onto the next one", () => {
-    const p = pageOf([["Ask Zoë Łukasz about it", 50, 100]]), [bar] = barsFor(p, mentions(p, needle("Zoë Łukasz")!)[0]!.glyphs);
-    expect(bar!.x).toBeLessThan(70); expect(bar!.x).toBeGreaterThan(65);
-    expect(bar!.x + bar!.w).toBeGreaterThan(120); expect(bar!.x + bar!.w).toBeLessThan(125);
+    const p = pageOf([["Ask Zoë Łukasz about it", 50, 100]]), [bar] = barsFor(p, mentions(p, must(needle("Zoë Łukasz")))[0]?.glyphs ?? []), at0 = must(bar);
+    expect(at0.x).toBeLessThan(70); expect(at0.x).toBeGreaterThan(65);
+    expect(at0.x + at0.w).toBeGreaterThan(120); expect(at0.x + at0.w).toBeLessThan(125);
   });
   it("take the whole of a word that a part of a page cuts through", () => {
     const p = pageOf([["The boiler is checked", 50, 100]]), bars = partBars(p, { x: 72, y: 90, w: 12, h: 6 });
@@ -65,7 +65,7 @@ describe("bars", () => {
     expect(leftOn(p, bars).map((w) => w.text)).toEqual(["The", "is", "checked"]);
   });
   it("one covered letter takes its whole word out of the copy's text", () => { const p = pageOf([["Zoë Łukasz", 50, 100]]); expect(leftOn(p, [{ x: 71, y: 88, w: 4, h: 14 }]).map((w) => w.text)).toEqual(["Zoë"]); });
-  it("a line close above or below stays", () => { const p = pageOf([["one", 50, 100], ["two", 50, 110]]); expect(leftOn(p, barsFor(p, p.words[0]!.glyphs)).map((w) => w.text)).toEqual(["two"]); });
+  it("a line close above or below stays", () => { const p = pageOf([["one", 50, 100], ["two", 50, 110]]); expect(leftOn(p, barsFor(p, must(p.words[0]).glyphs)).map((w) => w.text)).toEqual(["two"]); });
   it("are listed once for the same words", () => { expect(groups([coversKit("Zoë Łukasz", 1), coversKit("ZOE LUKASZ", 3)]).map((g) => g.covers.length)).toEqual([2]); expect(pageList([5, 2, 3, 4, 9])).toBe("2 to 5 and 9"); });
 });
 

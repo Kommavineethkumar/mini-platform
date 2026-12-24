@@ -34,3 +34,5 @@ export const HELV = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encodi
 /** One page with this program; objects 1 to 4 are the catalog, the list, the page and its program, 5 the font, then `more`. */
 export const onePage = (program: string, more: Body[] = [], page = "", catalog = "", resources = "", o: Parameters<typeof pdfOf>[1] = {}): Uint8Array =>
   pdfOf([`<< /Type /Catalog /Pages 2 0 R ${catalog} >>`, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> ${resources} >> ${page} >>`, stream("", program), HELV, ...more], o);
+/** The thing itself; a test that has none has failed. */
+export function must<T>(v: T | null | undefined): T { if (v === null || v === undefined) throw new Error("nothing there"); return v; }

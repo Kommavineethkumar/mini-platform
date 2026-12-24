@@ -12,17 +12,17 @@ import { plainJpeg } from "../src/cover/pdf/copy";
 import { blank, fewColours, solid } from "../src/cover/pack";
 import { readWords } from "../src/cover/read";
 import { Stream } from "../../files/src/pdfpages/pdf/objects";
-import { HELV, onePage, pdfOf, stream, type Body } from "./cover-kit";
+import { HELV, must, onePage, pdfOf, stream, type Body } from "./cover-kit";
 import { openBytes } from "./pdf-node";
 
-const ann = needle("Hanna Berg")!;
+const ann = must(needle("Hanna Berg"));
 const studio = (o: { unseen?: (w: Word) => boolean; flat?: boolean } = {}): Studio => ({
   picture: async (p) => ({ w: p.width, h: p.height, unseen: new Set(p.words.filter(o.unseen ?? (() => false))), picture: { w: 2, h: 2, bytes: Uint8Array.of(0, 0, 0, 0), jpeg: false, colours: Uint8Array.of(255, 255, 255) } }),
   unseen: async (p) => new Set(p.words.filter(o.unseen ?? (() => false))),
   reopen: async (b) => { const d = await openBytes(b); return { pages: d.numPages, words: (n) => readWords(d, n), flat: async () => o.flat !== false, close: () => {} }; },
 });
 async function pagesOf(bytes: Uint8Array): Promise<PageWords[]> { const d = await openBytes(bytes), out: PageWords[] = []; for (let n = 1; n <= d.numPages; n++) out.push(await readWords(d, n)); return out; }
-const everywhere = (pages: PageWords[], name: string): Cover[] => pages.flatMap((p) => mentions(p, needle(name)!).map((m, i) => ({ id: `${p.page}.${i}`, page: p.page, how: "name" as const, text: m.text, rects: barsFor(p, m.glyphs) })));
+const everywhere = (pages: PageWords[], name: string): Cover[] => pages.flatMap((p) => mentions(p, must(needle(name))).map((m, i) => ({ id: `${p.page}.${i}`, page: p.page, how: "name" as const, text: m.text, rects: barsFor(p, m.glyphs) })));
 async function make(bytes: Uint8Array, name: string, more: Partial<Job> = {}): Promise<{ made: Made; words: string[] }> {
   const pages = await pagesOf(bytes), made = await makeCopy({ pages, covers: everywhere(pages, name), bytes, chapters: [], studio: studio(), step: () => {}, stop: () => false, ...more });
   return { made, words: (await pagesOf(made.bytes)).map((p) => p.words.map((w) => w.text).join(" ")) };
@@ -115,7 +115,7 @@ it("tells what can be seen from what cannot, and packs few colours without loss"
   expect(blank(page, w, h, box, 1)).toBe(false);
   for (let y = 2; y < 12; y++) for (let x = 2; x < 12; x++) page.set([0, 0, 0], (y * w + x) * 4);
   expect([solid(page, w, h, box, 1), solid(page, w, h, { x: 2, y: 2, w: 16, h: 10 }, 1)]).toEqual([true, false]);
-  const few = fewColours(page)!;
+  const few = must(fewColours(page));
   expect([...few.colours.subarray((few.points[0] as number) * 3, (few.points[0] as number) * 3 + 3)]).toEqual([255, 255, 255]);
   let seed = 7;
   const photo = new Uint8ClampedArray(64 * 64 * 4).map(() => { seed = (seed * 48271) % 2147483647; return seed & 255; });

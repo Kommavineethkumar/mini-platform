@@ -58,7 +58,7 @@ export function CoverPage({ desk, box, rotation }: { desk: CoverDesk; box: PageB
   return (
     <div ref={root} class="cover-page" data-peek={desk.peek ? "" : undefined} style={{ left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` }}>
       <div ref={sheet} class="cover-sheet" style={{ width: `${W}px`, height: `${H}px`, transform: turn }}>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: the page itself, to press and drag over; from the keyboard, names are typed into the list and a part is added from the bar's menu. */}
+        {/* The page itself, to press and drag over; from the keyboard, names are typed into the list and a part is added from the bar's menu. */}
         <div class="cover-paper" data-words={over || drag?.word ? "" : undefined}
           onPointerDown={(e) => { if (e.button !== 0) return; e.stopPropagation(); e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); const p = point(e); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* a pointer that is gone already */ } setDrag({ from: p, to: p, word: e.shiftKey ? null : desk.wordAt(n, p.x, p.y), moved: false }); }}
           onPointerMove={(e) => { const p = point(e); if (drag) setDrag({ ...drag, to: p, moved: drag.moved || Math.hypot(p.x - drag.from.x, p.y - drag.from.y) * k > 4 }); else { const w = !!desk.wordAt(n, p.x, p.y); if (w !== over) setOver(w); } }}

@@ -5,9 +5,9 @@ import { deflateSync } from "node:zlib";
 import { needle } from "../src/cover/match";
 import { leaksIn } from "../src/cover/pdf/check";
 import { letterOf } from "../src/cover/pdf/content";
-import { onePage, stream, type Body } from "./cover-kit";
+import { must, onePage, stream, type Body } from "./cover-kit";
 
-const zoe = needle("Zoë Łukasz")!, ann = needle("Hanna Berg")!, acc = needle("41778830")!;
+const zoe = must(needle("Zoë Łukasz")), ann = must(needle("Hanna Berg")), acc = must(needle("41778830"));
 /** Where it was found; the same bytes seen once more as they lie are left out. */
 const where = (b: Uint8Array, look = ann) => { const all = [...new Set(leaksIn(b, [look]).map((l) => l.where))].sort(), read = all.filter((w) => w === "text" || w === "string" || w === "name"); return read.length ? read : all; };
 const utf16 = (s: string) => `<FEFF${[...s].map((c) => c.charCodeAt(0).toString(16).padStart(4, "0")).join("")}>`;

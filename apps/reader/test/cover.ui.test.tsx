@@ -15,7 +15,7 @@ import type { CoverSave, Ready } from "../src/cover/open";
 import { SaveSheet } from "../src/cover/SaveSheet";
 import { useCover, type CoverApi } from "../src/cover/useCover";
 import type { DocState, ReaderSession } from "../src/session";
-import { pageOf } from "./cover-kit";
+import { must, pageOf } from "./cover-kit";
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -24,7 +24,7 @@ afterEach(() => { act(() => render(null, host)); h.settings = {}; h.opened = 0; 
 const session = { state: { path: "Flat/Statement.pdf", name: "Statement.pdf", page: 1, generation: 1, status: "ready" }, doc: { numPages: 2 } } as unknown as ReaderSession;
 const PAGES = [pageOf([["Account name Zoë Łukasz", 50, 100], ["Account number 41778830", 50, 130], ["zoe@post.example", 50, 160]]), pageOf([["Dear Ms Łukasz, for Zoë", 50, 100], ["Łukasz and others", 50, 113], ["Rent £40.00", 50, 200]], 2)];
 async function show(said: string[] = [], shown: number[] = []) {
-  const desk = new CoverDesk({ pages: 2, read: async (n) => PAGES[n - 1]!, say: (t) => said.push(t), show: (n) => shown.push(n) });
+  const desk = new CoverDesk({ pages: 2, read: async (n) => must(PAGES[n - 1]), say: (t) => said.push(t), show: (n) => shown.push(n) });
   await act(async () => { render(<>{[1, 2].map((n) => <CoverPage key={n} desk={desk} rotation={0} box={{ page: n, row: 0, x: 0, y: 0, w: 595, h: 842, scale: 1 }} />)}<CoverUi desk={desk} session={session} page={() => 1} narrow={false} crowded={false} onClose={() => {}} /></>, host); });
   await act(async () => { await desk.readAll(); });
   await settle(5);
@@ -72,20 +72,20 @@ describe("covering", () => {
     expect(desk.covers).toEqual([]);
   });
   it("a word picked on the page can be covered in every other place, moved to and taken off by keyboard", async () => {
-    const shown: number[] = [], desk = await show([], shown), word = PAGES[0]!.words.find((w) => w.text === "Łukasz")!;
+    const shown: number[] = [], desk = await show([], shown), word = must(PAGES[0]?.words.find((w) => w.text === "Łukasz"));
     await act(() => desk.coverWords(1, [word])); await settle();
     await press(by("Cover the 2 others too"));
     expect(desk.covers.map((c) => c.page)).toEqual([1, 2, 2]);
     await press(all(".cover-row .cover-what").find((b) => b.textContent?.includes("Łukasz")));
     expect(shown).toEqual([1]);
-    const bar = document.querySelector<HTMLElement>("[data-cover]")!;
+    const bar = must(document.querySelector<HTMLElement>("[data-cover]"));
     await act(() => { bar.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
     expect(desk.covers).toHaveLength(2);
   });
   it("a part of the page moves and grows with the arrow keys, and asks before it is all forgotten", async () => {
     const desk = await show();
     await act(() => desk.coverArea(1, { x: 300, y: 300, w: 60, h: 40 })); await settle();
-    const bar = document.querySelector<HTMLElement>("[data-area]")!;
+    const bar = must(document.querySelector<HTMLElement>("[data-area]"));
     await act(() => { bar.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); bar.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true })); });
     expect(desk.covers[0]?.rects[0]).toEqual({ x: 306, y: 300, w: 60, h: 46 });
     await press(by("More for covering")); await press(all("[role=menuitem]").find((b) => b.textContent?.includes("Stop covering")));
@@ -97,7 +97,7 @@ describe("covering", () => {
 describe("the last step", () => {
   const ready = (o: Partial<Ready> = {}): Ready => ({ bytes: new Uint8Array(4), pictures: [1, 2], also: [2], buried: [], still: [], chaptersGone: 0, looks: [], name: "Statement (covered).pdf", renamed: false, left: ["the title, author and other file details", "one comment"], large: false, ...o });
   async function sheet(o: Partial<CoverSave>) {
-    const desk = new CoverDesk({ pages: 2, read: async (n) => PAGES[n - 1]!, say: () => {}, show: () => {} });
+    const desk = new CoverDesk({ pages: 2, read: async (n) => must(PAGES[n - 1]), say: () => {}, show: () => {} });
     await desk.readAll(); desk.coverKind("email"); desk.coverKind("account");
     const save = vi.fn(async (_c: Ready, name: string) => ({ name, path: `Flat/${name}` })), to: CoverSave = { folder: "Flat", locked: false, make: async () => ready(), tells: () => undefined, save, open: () => {}, ...o };
     await act(async () => { render(<SaveSheet desk={desk} to={to} onClose={() => {}} onDone={() => {}} />, host); });

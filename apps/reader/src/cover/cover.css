@@ -14,9 +14,9 @@
 .cover-bar[data-area] { cursor: move; touch-action: none; }
 .cover-bar:is(:focus-visible, [aria-pressed="true"]) { z-index: 1; box-shadow: 0 0 0 2px var(--page-bg), 0 0 0 4px var(--link-read); /* style-ok: the ring in the page's own link colour, so it holds in every reading mode */ }
 .cover-page[data-peek] .cover-bar { background: color-mix(in srgb, var(--ink-read) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink-read) 55%, transparent); }
-.cover-page[data-peek] .cover-bar:is(:focus-visible, [aria-pressed="true"]) { box-shadow: 0 0 0 2px var(--link-read); }
-.cover-corner { position: absolute; z-index: 2; width: 14px; height: 14px; margin: -7px 0 0 -7px; box-sizing: border-box; border: 2px solid var(--page-bg); border-radius: var(--r-round); background: var(--link-read); cursor: nwse-resize; touch-action: none; }
-.cover-beside { position: absolute; z-index: 3; display: flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); transform: translateY(calc(-100% - 8px)); white-space: nowrap; }
+.cover-page[data-peek] .cover-bar:is(:focus-visible, [aria-pressed="true"]) { box-shadow: 0 0 0 2px var(--link-read); /* style-ok: the ring in the page's own link colour */ }
+.cover-corner { position: absolute; z-index: 2; width: 14px; height: 14px; transform: translate(-50%, -50%); box-sizing: border-box; border: 2px solid var(--page-bg); border-radius: var(--r-round); background: var(--link-read); cursor: nwse-resize; touch-action: none; /* style-ok: above the bar it belongs to, inside the page's own layer */ }
+.cover-beside { position: absolute; z-index: 3; display: flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); transform: translateY(calc(-100% - 8px)); white-space: nowrap; /* style-ok: above the bars, inside the page's own layer */ }
 .cover-beside[data-below] { transform: translateY(8px); }
 .cover-beside[data-end] { transform: translate(-100%, calc(-100% - 8px)); }
 .cover-beside[data-end][data-below] { transform: translate(-100%, 8px); }
@@ -68,9 +68,9 @@
 .cover-checked, .cover-warn, .cover-making, .cover-file { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-sm); line-height: 1.45; }
 .cover-checked, .cover-warn { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); }
 .cover-checked { background: var(--ok-wash); }
-.cover-checked > svg { flex: none; margin-top: 2px; color: var(--ok-ink); }
+.cover-checked > svg { flex: none; margin-top: var(--icon-top-14); color: var(--ok-ink); }
 .cover-warn { background: var(--warn-wash); }
-.cover-warn > svg, .cover-facts svg { flex: none; margin-top: 2px; }
+.cover-warn > svg, .cover-facts svg { flex: none; margin-top: var(--icon-top-14); }
 .cover-warn span { overflow-wrap: anywhere; }
 .cover-making { align-items: center; padding: var(--sp-3) 0; }
 .cover-file b { display: block; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
@@ -88,7 +88,7 @@
 /* A bar is drawn across its words as a marker would, and the words are gone when it is through. */
 @keyframes cover-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -6px 0 0); } }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="reduced"]) .cover-bar:not([data-area], :focus-visible, [aria-pressed="true"]) { animation: cover-draw 0.22s var(--ease); }
+  :root:not([data-motion="reduced"]) .cover-bar:not([data-area], :focus-visible, [aria-pressed="true"]) { animation: cover-draw var(--dur-base) var(--ease); }
   :root:not([data-motion="reduced"]) .cover-tools { animation: jump-back-in var(--dur-base) var(--ease) both; }
 }
 @media (forced-colors: active) { .cover-tools, .cover-beside { border: var(--bw) solid CanvasText; } .cover-bar { background: CanvasText; forced-color-adjust: none; } .cover-page[data-peek] .cover-bar { background: transparent; border: 1px solid CanvasText; } }
