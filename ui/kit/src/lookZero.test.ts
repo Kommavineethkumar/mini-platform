@@ -187,6 +187,9 @@ const ADDED_RULES: readonly string[] = [
   `@media (forced-colors: none){:where([dir="rtl"] details > summary){--fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.75 2 3.25 5.5 6.75 9'/%3E%3C/svg%3E");}}`,
   `@media (forced-colors: none){:where(details[open] > summary){--fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 3.75 5 7.25 8.5 3.75'/%3E%3C/svg%3E");}}`,
   `@media (forced-colors: none){:where(details > summary)::-webkit-details-marker{width: 10px;height: 10px;color: transparent;background: var(--muted);-webkit-mask: var(--fold-arrow) center / contain no-repeat;mask: var(--fold-arrow) center / contain no-repeat;}}`,
+  // An app's long action leaves its row's title, and an empty widget's words, room to be read (widgets.css).
+  ".wv-empty > .wv-empty-t{flex-basis: calc(var(--sp-10) * 2.5);}",
+  ".wv-li > :is(.wv-act, .wv-act-t){max-width: 50%;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
