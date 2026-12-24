@@ -619,7 +619,7 @@ A question in an item's discussion belongs to that item. A poll is for everybody
 * **Where it lives.** The core room `asked`: `poll:<id>:<who asks>` holds the question, `pick:<id>:<who picked>` one person's answers. Both count only when the Portal's stamp of who wrote them is the person the id names (`sdk/types/teamPolls.ts`).
 * **An answer is for the words it was given to.** A pick names a short form of the question and its answers, so words changed afterwards never turn somebody's answer into another.
 * **It ends.** A new poll closes at the furthest time offered, a week at most, unless whoever asks picks another or "When I close it"; then it is 30 days, as for any question. Whoever asked can close it, open it again and take it out, each with Undo.
-* **Five at one time.** What closed can be read for 30 days, and is cleared when somebody asks the next one.
+* **Five at one time.** What closed can be read for 30 days, and is cleared when somebody asks the next one. Answers of a poll that was taken out wait until they are 30 days old, so that Undo brings all of it back.
 * **View only.** A viewer or guest reads what others picked, and the poll says that only people who can make changes here can answer.
 
 ### A look back
@@ -632,7 +632,7 @@ Added 2026-12-24. When a piece of work is done, a look back asks everybody in th
 * **On Home** a row says who asks and how many wrote, and what came of a closed one until "Got it" (`frame/HomeLookBacks.tsx`). While Mini is open elsewhere a teammate's new one is one quiet line with "Write". Nothing of it shows while Mini is locked or the person is presenting.
 * **Names show, and the screen says so,** for the same reason as in a poll: "Everyone in Design sees who wrote what."
 * **Where it lives.** The core room `asked`: `look:<id>:<who asks>`, `note:<look>:<who wrote>:<id>`, `too:<look>:<who agrees>` and `next:<look>:<who made it>:<id>` (`sdk/types/lookBacks.ts`). Each counts only when the Portal's stamp of who wrote it is the person the id names.
-* **Limits.** Three open at one time, 15 notes for one person, 300 characters for a note, 30 days open at most, and the last eight are kept.
+* **Limits.** Three open at one time, 15 notes for one person, 300 characters for a note, 30 days open at most, and the last eight are kept. What people wrote in one that was taken out waits until it is 30 days old, so that Undo brings all of it back.
 * **View only.** A viewer or guest reads all of it, and it says that only people who can make changes here can write.
 
 The room is kept live by `state/askedRoom.ts` for as long as the window shows the place, with one small read when it comes up.

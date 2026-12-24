@@ -86,10 +86,15 @@ export function pollsOf(entries: Iterable<CoreEntry>, now: number): Polls {
 }
 
 const del = (e: { id: string; seq: number }): CoreOp => ({ op: "del", id: e.id, ifSeq: e.seq });
-/** What goes when somebody asks: polls nobody reads any more, picks of polls that are not there, and what is neither. */
+/**
+ * What goes when somebody asks: polls nobody reads any more with their picks, and what is neither. Picks of a poll that is not there
+ * wait until none can be of an open one: whoever took it out may be about to undo that.
+ */
 export function tidyPolls(entries: Iterable<CoreEntry>, now: number): CoreOp[] {
   const all = [...entries].filter((e) => isPollEntry(e.id)), { open, over } = pollsOf(all, now), kept = [...open, ...over], keys = new Set(kept.map((c) => c.poll.key)), ids = new Set(kept.map((c) => c.poll.id));
-  return all.filter((e) => (isPick(e) ? !ids.has(e.id.split(":")[1]) : !keys.has(e.id))).map(del);
+  const there = new Set(all.flatMap((e) => (isPick(e) ? [] : [e.id.split(":")[1]])));
+  const goes = (e: CoreEntry, id: string) => !ids.has(id) && (there.has(id) || parsePickSlot(e).kind === "unusable" || now - e.at >= OPEN_MS);
+  return all.filter((e) => (isPick(e) ? goes(e, e.id.split(":")[1]) : !keys.has(e.id))).map(del);
 }
 /** What came after a poll closed and never counted: it goes before the poll is opened again, or it would count then. */
 export function lateWith(p: Poll, entries: Iterable<CoreEntry>, now: number): CoreOp[] {

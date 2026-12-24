@@ -129,8 +129,13 @@ export const lastTime = (all: { open: readonly Looked[]; over: readonly Looked[]
   [...all.over, ...all.open].filter((x) => x.look.id !== l.look.id && x.next.length > 0 && x.look.asked < l.look.asked).sort((a, b) => b.look.asked - a.look.asked)[0] ?? null;
 
 const del = (e: { id: string; seq: number }): CoreOp => ({ op: "del", id: e.id, ifSeq: e.seq });
-/** What goes when somebody starts the next one: those nobody can read any more, and what belongs to none. */
+/**
+ * What goes when somebody starts the next one: those nobody can read any more, with what belongs to them. What belongs to none waits
+ * until it can be of no open one: whoever took that one out may be about to undo it.
+ */
 export function tidyLooks(entries: Iterable<CoreEntry>, now: number): CoreOp[] {
   const all = [...entries].filter((e) => isLookEntry(e.id)), { open, over } = looksOf(all, now), kept = [...open, ...over], keys = new Set(kept.map((l) => l.look.key)), ids = new Set(kept.map((l) => l.look.id));
-  return all.filter((e) => (e.id.startsWith("look:") ? !keys.has(e.id) : !ids.has(e.id.split(":")[1]))).map(del);
+  const there = new Set(all.flatMap((e) => (e.id.startsWith("look:") ? [e.id.split(":")[1]] : [])));
+  const goes = (e: CoreEntry, id: string) => !ids.has(id) && (there.has(id) || now - e.at >= LOOK_OPEN_MS);
+  return all.filter((e) => (e.id.startsWith("look:") ? !keys.has(e.id) : goes(e, e.id.split(":")[1]))).map(del);
 }

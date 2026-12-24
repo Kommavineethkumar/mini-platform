@@ -55,7 +55,10 @@ function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
     setBusy(true); setError(undefined);
     try { await what(); } catch (e) { if (live.current) setError((e as Error).message); else toast((e as Error).message, { icon: "warn" }); } finally { if (live.current) setBusy(false); }
   };
-  const l = "id" in view ? [...(all?.open ?? []), ...(all?.over ?? [])].find((x) => x.look.id === view.id) : undefined;
+  const there = "id" in view ? [...(all?.open ?? []), ...(all?.over ?? [])].find((x) => x.look.id === view.id) : undefined, had = useRef(there);
+  if (there) had.current = there;
+  // What somebody is writing stays up when a teammate closes the look back or takes it out: sending it says what happened.
+  const writing = view.at === "words" || view.at === "task" || (view.at === "write" && hasDraft(scope, view.id)), l = there ?? (writing && all && had.current?.look.id === view.id ? had.current : undefined);
 
   // The tasks as the board has them: read when there are any, and again when one moves.
   const tasks = (all ? [...all.open, ...all.over] : []).flatMap((x) => x.next.map((n) => n.task)).join(" ");
@@ -67,7 +70,7 @@ function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
 
   const shut = busy ? undefined : closeLooks, parts = { scope, busy, act, show, error, box, shut };
   if (view.at === "start" && may) return <Start {...parts} words={how.start ?? ""} place={place} />;
-  if (view.at === "write" && l && may && l.open) return <Write {...parts} l={l} step={view.step} place={place} />;
+  if (view.at === "write" && l && may && (l.open || writing)) return <Write {...parts} l={l} over={!there?.open} step={view.step} place={place} />;
   if (view.at === "words" && l && may) return <Words {...parts} l={l} note={view.note} />;
   if (view.at === "task" && l && may) return <NextForm {...parts} l={l} note={view.note} place={place} />;
 
@@ -141,7 +144,7 @@ function Start({ scope, busy, act, show, error, box, shut, words, place }: Parts
 
 // ------------------------------------------------------------------ writing one's own
 
-function Write({ scope, busy, act, show, error, box, shut, l, step, place }: Parts & { l: Looked; step: number; place: string }) {
+function Write({ scope, busy, act, show, error, box, shut, l, over: ended, step, place }: Parts & { l: Looked; /** It was closed or taken out meanwhile. */ over: boolean; step: number; place: string }) {
   const id = l.look.id, part = PARTS[step], w = PART_WORDS[part], last = step === PARTS.length - 1;
   const [draft, setDraft] = useState(() => draftOf(scope, id)), n = draftLines(draft), mine = l.notes.filter((x) => x.by === scope.self?.id).length, over = mine + n > NOTES_MAX;
   const change = (text: string) => { const next = { ...draft, text: { ...draft.text, [part]: text } }; setDraft(next); keepDraft(scope, id, next); };
@@ -162,7 +165,7 @@ function Write({ scope, busy, act, show, error, box, shut, l, step, place }: Par
       <div ref={box} class="look-form" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); on(); } }}>
         <StepsBar done={step} current={step} total={PARTS.length} label={`Question ${step + 1} of ${PARTS.length}`} />
         <TextArea key={part} ariaLabel={w.ask} rows={6} value={draft.text[part]} disabled={busy} placeholder={w.hint} hint="One thing on each line. Leave it empty if nothing comes to mind." onInput={change} />
-        <p class="look-line" role="status">{over ? `${NOTES_MAX} lines are the most for one person. Take ${some(mine + n - NOTES_MAX, "line")} out.` : last ? `Everyone in ${place} sees who wrote what.` : "Nobody sees this until you share it."}</p>
+        <p class="look-line" role="status">{ended ? "This look back was closed or taken out while you were writing. Copy what you want to keep." : over ? `${NOTES_MAX} lines are the most for one person. Take ${some(mine + n - NOTES_MAX, "line")} out.` : last ? `Everyone in ${place} sees who wrote what.` : "Nobody sees this until you share it."}</p>
         <ErrorNote error={error} />
       </div>
     </Dialog>

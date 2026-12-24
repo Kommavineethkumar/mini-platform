@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { KEEP_MS, countPoll, lateWith, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Poll } from "@mini/types/teamPolls";
-import { parsePickSlot, winnerOf } from "@mini/types/itemQuestion";
+import { OPEN_MS, parsePickSlot, winnerOf } from "@mini/types/itemQuestion";
 
 const T = 1_800_000_000_000, HOUR = 3_600_000;
 let seq = 0;
@@ -63,5 +63,10 @@ describe("what goes", () => {
     const old = asked("old", "u_priya", { closed: { people: 1 } }), oldPick = pick(of(old), "u_leo", [0]), now = T + KEEP_MS + HOUR;
     const fresh = asked("new", "u_leo", {}, now), freshPick = pick(of(fresh), "u_ana", [0], now), other = entry("look:x:u_priya", "u_priya", { v: 1 }), left = entry("pick:none:u_leo", "u_leo", {}), junk = entry("poll:junk:u_leo", "u_leo", 3);
     expect(tidyPolls([old, oldPick, fresh, freshPick, other, left, junk], now).map((o) => o.id)).toEqual([old.id, oldPick.id, left.id, junk.id]);
+  });
+  it("leaves the answers of a poll that was just taken out, so that it can be put back", () => {
+    const out = pick(of(asked("out")), "u_leo", [0]), other = asked("new", "u_leo");
+    expect(tidyPolls([out, other], T + HOUR)).toEqual([]);
+    expect(tidyPolls([out, other], T + OPEN_MS + 1).map((o) => o.id)).toEqual([out.id]);
   });
 });

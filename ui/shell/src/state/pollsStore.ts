@@ -5,7 +5,7 @@ import type { CollabScope } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { cleanAnswer, myPicks, readyQuestion, withMine } from "@mini/types/itemQuestion";
 import { POLLS_MAX, lateWith, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Counted, type Poll, type Polls } from "@mini/types/teamPolls";
-import { askedNews, askedRoom, nameIn, readAskedAgain, withName, writeAsked, type AskedRoom } from "./askedRoom";
+import { askedNews, askedNow, askedRoom, nameIn, pressedOn, withName, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
@@ -71,12 +71,14 @@ export const YES_NO = ["Yes", "No"];
 
 const AWAY = "Mini cannot reach your team right now. Try again when you are connected.";
 const MOVED = "This poll was changed in another window. Look at it again, then try once more.";
+const GONE = "This poll is not here any more.";
+const OVER = "This poll is closed, so it takes no more answers.";
 async function fresh(scope: CollabScope): Promise<ReadonlyMap<string, CoreEntry>> {
-  await readAskedAgain(scope);
-  const r = askedRoom.peek();
-  if (r?.scope.key !== scope.key || r.status !== "ready") throw new NotKept(AWAY);
-  return r.entries;
+  const entries = await askedNow(scope);
+  if (!entries) throw new NotKept(AWAY);
+  return entries;
 }
+const isOf = (all: Iterable<CoreEntry>, key: string, t: number): Counted | undefined => { const p = pollsOf(all, t); return [...p.open, ...p.over].find((c) => c.poll.key === key); };
 /** Ask everybody here. Gives the key of the poll. Throws `NotKept` with the reason. */
 export async function askPoll(scope: CollabScope, d: Pick<PollDraft, "text" | "answers" | "several">, name: string, until?: number): Promise<string> {
   const ready = readyQuestion(d.text, d.answers.map(cleanAnswer), d.several), me = scope.self?.id;
@@ -93,21 +95,38 @@ export async function askPoll(scope: CollabScope, d: Pick<PollDraft, "text" | "a
 }
 
 const sending = new Map<string, Promise<string | null>>(), wanted = new Map<string, readonly number[]>();
-/** Pick these answers in place of what was picked before; none takes it back. Quick presses end as the last one. Null when done, else why not. */
+/** Another window of the person may write in the same moment. After this many times something else is wrong. */
+const TRIES = 5;
+/**
+ * Pick these answers in place of what was picked before; none takes it back. Quick presses end as the last one, and where several can
+ * be picked, what another window of the person pressed stays. Null when done, else why not.
+ */
 export function answerPoll(scope: CollabScope, poll: Poll, to: readonly number[]): Promise<string | null> {
   const me = scope.self?.id;
   if (!me) return Promise.resolve(AWAY);
   setMaking(poll.key, to); wanted.set(poll.key, to);
   const under = sending.get(poll.key);
   if (under) return under;
+  const id = pollPickId(poll, me), here = askedRoom.peek(), mineIn = (all: Iterable<CoreEntry>) => { const c = isOf(all, poll.key, Date.now()); return { c, picks: c ? myPicks(c.tally, me) : [] }; };
+  let was: readonly number[] = here?.scope.key === scope.key ? mineIn(here.entries.values()).picks : [];
   const run = (async () => {
     try {
-      for (;;) {
+      for (let tries = 0; tries < TRIES;) {
         const want = wanted.get(poll.key);
         if (!want) return null;
-        if (!(await writeAsked(scope, [{ op: "set", id: pollPickId(poll, me), value: pollPickValue(poll, want) }])).size) return AWAY;
-        if (wanted.get(poll.key) === want) return null;
+        // An answer written over one that counted would take that one along, so a poll that has closed is left alone.
+        const entries = await fresh(scope), { c, picks } = mineIn(entries.values());
+        if (!c?.tally.open) return c ? OVER : GONE;
+        const to = poll.question.several ? pressedOn(was, want, picks).sort((a, b) => a - b) : want;
+        if (!(await writeAsked(scope, [{ op: "set", id, value: pollPickValue(poll, to), ifSeq: entries.get(id)?.seq ?? 0 }])).size) { tries++; continue; }
+        was = want;
+        if (wanted.get(poll.key) !== want) continue;
+        // Whether it got in before a closing shows only afterwards.
+        const now = await askedNow(scope).catch(() => null), then = now && mineIn(now.values());
+        if (wanted.get(poll.key) !== want) continue;
+        return then?.c && !then.c.tally.open && String(then.picks) !== String(to) ? OVER : null;
       }
+      return MOVED;
     } catch (e) { return whyNotKept(e, scope).message; } finally { sending.delete(poll.key); wanted.delete(poll.key); setMaking(poll.key, null); }
   })();
   sending.set(poll.key, run);
@@ -118,12 +137,11 @@ export function answerPoll(scope: CollabScope, poll: Poll, to: readonly number[]
 async function change(scope: CollabScope, key: string, to: (poll: Poll, entries: ReadonlyMap<string, CoreEntry>) => Promise<unknown>): Promise<void> {
   try {
     const entries = await fresh(scope), e = entries.get(key), poll = e && parsePoll(e);
-    if (!poll || poll.by !== scope.self?.id) throw new NotKept("This poll is not here any more.");
+    if (!poll || poll.by !== scope.self?.id) throw new NotKept(GONE);
     const value = await to(poll, entries);
     if (!(await writeAsked(scope, [value === null ? { op: "del", id: key, ifSeq: poll.seq } : { op: "set", id: key, value, ifSeq: poll.seq }])).size) throw new NotKept(MOVED);
   } catch (e) { throw whyNotKept(e, scope); }
 }
-const isOf = (all: Iterable<CoreEntry>, key: string, t: number): Counted | undefined => { const p = pollsOf(all, t); return [...p.open, ...p.over].find((c) => c.poll.key === key); };
 export const closePoll = (scope: CollabScope, key: string): Promise<void> => change(scope, key, async (p, entries) => {
   // What does not count goes first, so that the number it closes with is the number that stays.
   await writeAsked(scope, lateWith(p, entries.values(), Date.now())).catch(() => {});

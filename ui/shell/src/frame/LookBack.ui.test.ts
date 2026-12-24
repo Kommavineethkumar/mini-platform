@@ -151,6 +151,35 @@ describe("writing", () => {
     await click(button("Go on writing"));
     expect(dialog()?.querySelector("textarea")?.value).toBe("On time");
   });
+  it("keeps what is being written up when a teammate closes the look back or takes it out", async () => {
+    looks("a");
+    await enter(); await open({ at: "a", write: true });
+    await type("textarea", "On time");
+    await heard(looks("a", "u_asha", { closed: Date.now() }));
+    expect([title(), dialog()?.querySelector("textarea")?.value, dialog()?.textContent?.includes("Copy what you want to keep.")]).toEqual(["What went well?", "On time", true]);
+    await heard(looks("a"));
+    expect(dialog()?.textContent).not.toContain("Copy what you want to keep.");
+    const key = lookKey("a", "u_asha"); delete portal.room[key];
+    await heard({ op: "del", id: key, seq: ++portal.seq });
+    expect([title(), dialog()?.querySelector("textarea")?.value]).toEqual(["What went well?", "On time"]);
+    await click(button("Next")); await click(button("Next")); await click(button("Share with everyone"));
+    expect(dialog()?.querySelector("[role=alert], .mini-error")?.textContent ?? dialog()?.textContent).toContain("This look back is not here any more.");
+    // Put back, the same words go in.
+    await heard(looks("a")); await click(button("Share with everyone"));
+    expect([title(), notes("well")]).toEqual(["Launch a", ["On time"]]);
+    // With nothing typed there is nothing to keep up.
+    await click(button("Write more")); await heard(looks("a", "u_asha", { closed: Date.now() }));
+    expect(title()).toBe("Launch a");
+  });
+  it("keeps other words for a note up when the look back is taken out", async () => {
+    looks("a"); wrote("a", "u_me", "1", "On time");
+    await enter(); await open({ at: "a" });
+    await menu("On time", "Change…"); await type("textarea", "One day early");
+    const key = lookKey("a", "u_asha"); delete portal.room[key];
+    await heard({ op: "del", id: key, seq: ++portal.seq });
+    await click(button("Save"));
+    expect([dialog()?.querySelector("textarea")?.value, dialog()?.textContent?.includes("This look back is not here any more.")]).toEqual(["One day early", true]);
+  });
   it("has nothing to share without words, and says when there are too many", async () => {
     looks("a");
     await enter(); await open({ at: "a", write: true });

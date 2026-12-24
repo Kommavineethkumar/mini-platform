@@ -45,6 +45,17 @@ export function loadAsked(scope: CollabScope): Promise<void> {
 }
 /** Something changed that a read under way may have missed: read once more after it. */
 export const readAskedAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.then(() => loadAsked(scope)) ?? loadAsked(scope);
+/** The room as it is on the Portal now, or null when that cannot be read. Also of a place the person has left since, for its Undo. */
+export async function askedNow(scope: CollabScope): Promise<ReadonlyMap<string, CoreEntry> | null> {
+  if (askedRoom.peek()?.scope.key === scope.key) await readAskedAgain(scope);
+  const r = askedRoom.peek();
+  if (r?.scope.key === scope.key) return r.status === "ready" ? r.entries : null;
+  const doc = await readCoreRoom(scope, "asked");
+  return doc && new Map(doc.entries.map((e) => [e.id, e]));
+}
+/** What a person pressed (`from` became `to`) on what stands there now: another window of theirs may have pressed something else. */
+export const pressedOn = <T>(from: readonly T[], to: readonly T[], now: readonly T[]): T[] =>
+  [...now.filter((x) => to.includes(x) || !from.includes(x)), ...to.filter((x) => !from.includes(x) && !now.includes(x))];
 
 /** Told of what teammates just wrote, not of what a read brought: those entries may be days old. */
 export const askedNews = new Set<(scope: CollabScope, entries: readonly CoreEntry[]) => void>();
