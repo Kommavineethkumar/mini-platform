@@ -10,7 +10,7 @@ import { FakeHost } from "./host";
 
 const URL = "https://bank.example/rates?day=today", WHEN = "2026-12-24 16:58", LATER = "2026-12-25 08:00";
 const RATES = { columns: ["Currency", "Rate", "Name"], rows: [["USD", "1.0923", "US dollar"], ["GBP", "0.8301", "Pound, sterling"], ["JPY", "171.42", "Yen"], ["CHF", "0.9312", "Franc"], ["INR", "97.10", "Rupee"]] };
-const rates = (f: (rows: string[][]) => string[][] | void) => { const rows = RATES.rows.map((r) => [...r]); return { ...RATES, rows: f(rows) ?? rows }; };
+const rates = (f: ((rows: string[][]) => string[][]) | ((rows: string[][]) => void)) => { const rows = RATES.rows.map((r) => [...r]); return { ...RATES, rows: f(rows) ?? rows }; };
 function setup(kv: Record<string, unknown> = {}) {
   const host = new FakeHost(), h = createTestHost({ manifest, kv, actor: { kind: "app", appId: "dev.mini.browser" }, caps: { "host.fs": (op: string, a: Record<string, unknown>) => host.fs(op, a) } });
   const run = (action: string, input: unknown, who?: object): Promise<any> => h.run(worker, action as never, input as never, who as never) as Promise<any>;

@@ -59,7 +59,6 @@ vi.mock("../api/client", async (orig) => {
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 
 const env = usePaletteRecallEnv();
-const { field } = env;
 beforeEach(() => { resetMockApi(); });
 describe("Palette · app preview", () => {
   const FILES = "dev.mini.files", NOTES = "dev.mini.notes";
@@ -80,7 +79,7 @@ describe("Palette · app preview", () => {
   const HOST_ACTIONS = [CREATE, BROKEN, REVEAL];
   const { invoke } = ({ invoke: vi.fn(async () => ({ status: "ok" })) });
 
-  let els: HTMLElement[] = [];
+  const els: HTMLElement[] = [];
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
   const input = () => env.root.querySelector<HTMLInputElement>(".pal-head input")!;
   const selected = () => env.root.querySelector<HTMLElement>(".pal-item[aria-selected='true']");
@@ -118,9 +117,6 @@ describe("Palette · app preview", () => {
     Object.assign(mockApi, {
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "", invoke,
     });
-  });
-
-  beforeEach(() => {
     apps.value = []; layout.value = emptyLayout(); focusedId.value = null;
     winW.value = 1400; winH.value = 900;
     labBar.value = true;
@@ -249,8 +245,8 @@ describe("Palette · pane fill", () => {
   const lastAsk = (w: { postMessage: ReturnType<typeof vi.fn> }) => must(fillAsks(w).at(-1), "fill ask");
   const say = (source: Window, data: Record<string, unknown>) => act(() => { window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, ...data }, source: source as unknown as MessageEventSource, origin: "null" })); });
 
-  let els: HTMLElement[] = [];
-  let offs: (() => void)[] = [];
+  const els: HTMLElement[] = [];
+  const offs: (() => void)[] = [];
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
   const input = () => env.root.querySelector(".pal-head input") as HTMLInputElement;
   const selected = () => env.root.querySelector<HTMLElement>(".pal-item[aria-selected='true']");
@@ -297,9 +293,6 @@ describe("Palette · pane fill", () => {
     Object.assign(mockApi, {
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "", invoke,
     });
-  });
-
-  beforeEach(() => {
     apps.value = []; layout.value = emptyLayout(); focusedId.value = null;
     winW.value = 1400; winH.value = 900;
     labBar.value = true;
@@ -630,8 +623,8 @@ describe("Palette · pane preview", () => {
   const lastAsk = (w: { postMessage: ReturnType<typeof vi.fn> }) => must(dryRuns(w).filter((m) => m.type === "bar.preview").at(-1), "dry-run ask");
   const say = (source: Window, data: Record<string, unknown>) => act(() => { window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, ...data }, source: source as unknown as MessageEventSource, origin: "null" })); });
 
-  let els: HTMLElement[] = [];
-  let offs: (() => void)[] = [];
+  const els: HTMLElement[] = [];
+  const offs: (() => void)[] = [];
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
   const input = () => env.root.querySelector(".pal-head input") as HTMLInputElement;
   const selected = () => env.root.querySelector<HTMLElement>(".pal-item[aria-selected='true']");
@@ -677,9 +670,6 @@ describe("Palette · pane preview", () => {
     Object.assign(mockApi, {
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "", invoke,
     });
-  });
-
-  beforeEach(() => {
     apps.value = []; layout.value = emptyLayout(); focusedId.value = null;
     winW.value = 1400; winH.value = 900;
     labBar.value = true;
@@ -952,9 +942,6 @@ describe("Palette · preview", () => {
     Object.assign(mockApi, {
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "", invoke,
     });
-  });
-
-  beforeEach(() => {
     apps.value = []; layout.value = emptyLayout(); focusedId.value = null;
     winW.value = 1400; winH.value = 900;
     labBar.value = true;
@@ -1086,8 +1073,8 @@ describe("Palette · words", () => {
   const posted = (w: { postMessage: ReturnType<typeof vi.fn> }, type: string) => w.postMessage.mock.calls.map(([m]) => m as Posted).filter((m) => m.type === type);
   const say = (source: Window, data: Record<string, unknown>) => act(() => { window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, ...data }, source: source as unknown as MessageEventSource, origin: "null" })); });
 
-  let els: HTMLElement[] = [];
-  let offs: (() => void)[] = [];
+  const els: HTMLElement[] = [];
+  const offs: (() => void)[] = [];
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
   const input = () => env.root.querySelector(".pal-head input") as HTMLInputElement;
   const selected = () => env.root.querySelector<HTMLElement>(".pal-item[aria-selected='true']");
@@ -1128,9 +1115,6 @@ describe("Palette · words", () => {
     Object.assign(mockApi, {
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "", invoke,
     });
-  });
-
-  beforeEach(() => {
     apps.value = []; layout.value = emptyLayout(); focusedId.value = null;
     winW.value = 1400; winH.value = 900;
     labBar.value = true;
@@ -1251,8 +1235,8 @@ describe("Palette · words both", () => {
   const fakeWin = () => ({ postMessage: vi.fn() }) as unknown as Window & { postMessage: ReturnType<typeof vi.fn> };
   const posted = (w: { postMessage: ReturnType<typeof vi.fn> }, type: string) => w.postMessage.mock.calls.map(([m]) => m as Posted).filter((m) => m.type === type);
 
-  let els: HTMLElement[] = [];
-  let offs: (() => void)[] = [];
+  const els: HTMLElement[] = [];
+  const offs: (() => void)[] = [];
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
   const input = () => env.root.querySelector(".pal-head input") as HTMLInputElement;
   const selected = () => env.root.querySelector<HTMLElement>(".pal-item[aria-selected='true']");
@@ -1293,9 +1277,6 @@ describe("Palette · words both", () => {
     Object.assign(mockApi, {
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "", invoke,
     });
-  });
-
-  beforeEach(() => {
     apps.value = []; layout.value = emptyLayout(); focusedId.value = null;
     winW.value = 1400; winH.value = 900;
     labBar.value = true;
@@ -1416,8 +1397,8 @@ describe("Palette · words numbers", () => {
   const fakeWin = () => ({ postMessage: vi.fn() }) as unknown as Window & { postMessage: ReturnType<typeof vi.fn> };
   const posted = (w: { postMessage: ReturnType<typeof vi.fn> }, type: string) => w.postMessage.mock.calls.map(([m]) => m as Posted).filter((m) => m.type === type);
 
-  let els: HTMLElement[] = [];
-  let offs: (() => void)[] = [];
+  const els: HTMLElement[] = [];
+  const offs: (() => void)[] = [];
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
   const input = () => env.root.querySelector(".pal-head input") as HTMLInputElement;
   const selected = () => env.root.querySelector<HTMLElement>(".pal-item[aria-selected='true']");
@@ -1458,9 +1439,6 @@ describe("Palette · words numbers", () => {
     Object.assign(mockApi, {
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "", invoke,
     });
-  });
-
-  beforeEach(() => {
     apps.value = []; layout.value = emptyLayout(); focusedId.value = null;
     winW.value = 1400; winH.value = 900;
     labBar.value = true;
@@ -1550,7 +1528,7 @@ describe("Palette · why", () => {
   const NAMES: Record<string, string> = { [FILES]: "Files", [NOTES]: "Notes" };
   const HOST_ACTIONS = Object.entries(ACTIONS).flatMap(([appId, list]) => list.map(([id, title]) => ({ id, title, sideEffect: "none", handler: "worker", appId, appName: NAMES[appId] })));
 
-  let paneEls: HTMLElement[] = [];
+  const paneEls: HTMLElement[] = [];
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
   const sections = () => [...env.root.querySelectorAll(".pal-sec")].map((s) => s.textContent);
   const rows = () => [...env.root.querySelectorAll(".pal-item .tl .a")].map((s) => s.textContent);
@@ -1591,9 +1569,6 @@ describe("Palette · why", () => {
     Object.assign(mockApi, {
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     apps.value = [];
     layout.value = emptyLayout();
     focusedId.value = null;
