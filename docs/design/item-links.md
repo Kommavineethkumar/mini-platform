@@ -85,7 +85,7 @@ Any `mini://open?app=…&item=…` link in a note does too.
 | Board | Tasks: the person's own, or a team's | |
 | Canvas | Boards | All of them |
 | Reader, Articles | Documents, saved articles | All of them |
-| Tables | Tables, also a team's | A team's |
+| Tables | The tables a team shares, not files on this computer | All of them |
 | Habits, Flashcards, Recipes | Habits, decks, recipes with their routines and results, also a team's | A team's |
 | Shared costs | Groups, and costs of the person's own groups | |
 | Spending, Invoices, Countdowns, Vehicles, Workouts, Keep in touch | The person's own | |
