@@ -112,7 +112,7 @@ describe("first run", () => {
   it("takes a circle of one's own, a rhythm and other dates", async () => {
     await mount();
     await press("Add person"); await type("Name", "Bo");
-    await press("New circle"); await key(await type("Name of the new circle", "Choir"), "Enter");
+    await press("New group"); await key(await type("Name of the new group", "Choir"), "Enter");
     expect(button("Choir").getAttribute("aria-pressed")).toBe("true");
     await pick("How often you want to talk", "month"); await type("Last talked (optional)", "2026-11-01");
     await press("More details"); await press("Add a date");
@@ -300,7 +300,7 @@ describe("files", () => {
     await press("More"); await press("Import contacts…");
     await file("c.vcf", vcf(["Zoë", "1990-01-02"], ["ann", "1980-05-05"], ["Bo"]));
     expect(ticks()).toEqual([["annAlready here · 5 May 1980", false], ["Bo", false], ["Zoë2 January 1990", true]]);
-    await pick("Put them in a circle", "Friends");
+    await pick("Put them in a group", "Friends");
     await press("Add 1 person");
     expect(group("Everyone")).toMatch(/Ann.*Zoë/);
     expect(group("Everyone")).not.toContain("Bo");

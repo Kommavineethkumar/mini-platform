@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.15.0",
+  "version": "0.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2842,7 +2842,7 @@
     {
       "id": "belongings.remind.v1",
       "title": "Morning reminder",
-      "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked. Nobody else can call it.",
+      "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked or needs its regular care. Nobody else can call it.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2946,9 +2946,58 @@
                   "type": "string",
                   "description": "“You” for the person"
                 },
+                "askedBack": {
+                  "type": "object",
+                  "description": "Only when whoever looks after it asks whoever has it to bring it back",
+                  "properties": {
+                    "askedBy": {
+                      "type": "string",
+                      "description": "“You” for the person"
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "The last day it is wanted, YYYY-MM-DD"
+                    }
+                  },
+                  "required": [
+                    "askedBy",
+                    "by"
+                  ]
+                },
                 "needsSomeoneToLookAfterIt": {
                   "type": "boolean",
                   "description": "Only when whoever looks after it wants somebody else to: any teammate who may change the list can take that over"
+                },
+                "regularCare": {
+                  "type": "object",
+                  "description": "What it needs every so often",
+                  "properties": {
+                    "what": {
+                      "type": "string"
+                    },
+                    "every": {
+                      "type": "string",
+                      "description": "Like “every 3 months”"
+                    },
+                    "lastDone": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    },
+                    "lastDoneBy": {
+                      "type": "string",
+                      "description": "“You” for the person; left out when nobody said who did it"
+                    },
+                    "dueOn": {
+                      "type": "string",
+                      "description": "The day it is due next, or was due, YYYY-MM-DD"
+                    }
+                  },
+                  "required": [
+                    "what",
+                    "every",
+                    "lastDone",
+                    "dueOn"
+                  ]
                 },
                 "askFirst": {
                   "type": "boolean",
@@ -3221,7 +3270,7 @@
       "key": "remind",
       "type": "boolean",
       "title": "Remind me in the morning",
-      "description": "One short notice on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. Only while Mini is open. After a change here, open Belongings once.",
+      "description": "One short notice on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed, booked or due for its regular care. Only while Mini is open. After a change here, open Belongings once.",
       "default": false
     },
     {

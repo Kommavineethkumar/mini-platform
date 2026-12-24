@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.people",
   "name": "People",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1214,6 +1214,7 @@
       "reason": "Show your meetings, notes, tasks and last talk with a person on their page, and when you press for it: add them to Keep in touch, note a talk there or take that back, or bring people in from it",
       "actions": [
         "schedule.events.list.v1",
+        "schedule.with.person.v1",
         "notes.search.v1",
         "notes.get.v1",
         "teamboard.tasks.list.v1",

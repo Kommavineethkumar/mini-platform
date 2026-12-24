@@ -18,15 +18,17 @@ import { CurrencyDialog } from "./CurrencyDialog";
 import { ImportBills } from "./ImportBills";
 import { MonthsView } from "./MonthsView";
 import { localDay } from "./days";
+import { sameKeeper } from "./keeper";
 import { Figures, useBeside, useShown } from "./motion";
 import { asText, averageText, type BillOut, billsWord, type Decision, nextText, type PastPayment, type Say, toComeText } from "./outlook";
 import { type PaymentChange, PaymentDialog } from "./PaymentDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { type Starter, STARTERS } from "./starters";
+import { StepBackDialog } from "./StepBackDialog";
 import { TeamDialog } from "./TeamDialog";
 import { TeamHead, TeamList } from "./TeamList";
 import { TeamPage } from "./TeamPage";
-import { needsMe, type Row, subKey, type Told } from "./teamSubs";
+import { isLong, needsMe, type Row, subKey, type Told } from "./teamSubs";
 import { asksMe, type WishRow } from "./wishes";
 import { WishPage } from "./WishPage";
 import { bills, explain, useBills, useWide } from "./useBills";
@@ -40,7 +42,7 @@ const TITLE = "Bills";
 const TOAST_MS = 8000;
 
 type Tab = "list" | "months" | "costs" | "team";
-type Open = { kind: "add"; starter?: Starter } | { kind: "edit"; bill: BillOut } | { kind: "payment"; bill: BillOut; payment: PastPayment; paying?: boolean } | { kind: "currency" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "remind" } | { kind: "tell"; bill?: BillOut } | { kind: "retell"; row: Row } | { kind: "wish"; row: WishRow; start?: boolean };
+type Open = { kind: "add"; starter?: Starter } | { kind: "edit"; bill: BillOut } | { kind: "payment"; bill: BillOut; payment: PastPayment; paying?: boolean } | { kind: "currency" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "remind" } | { kind: "tell"; bill?: BillOut } | { kind: "retell"; row: Row } | { kind: "stepBack"; rows: Row[] } | { kind: "wish"; row: WishRow; start?: boolean };
 /** `of`: the bill it is about. `holds`: that bill keeps its place in the list while the message shows. */
 type Message = StackToast & { of?: string; holds?: boolean };
 
@@ -231,18 +233,22 @@ export function App() {
   const openTeams = (key: string) => { setOpenId(null); setTab("team"); setSubOpen(key); };
   const quick = (work: () => Promise<Back>, words: string, sub?: string) => void attempt(async () => told(words, await work(), { sub }));
   const nobody = "Bills cancels nothing itself.";
+  const sought = (all: readonly Row[]) => `${team} sees that ${all.length === 1 ? `it needs someone: ${all[0]?.sub.name}` : `${all.length} subscriptions need someone`}`;
   const onSub = {
     onOpen: setSubOpen, onAdd: () => setDialog({ kind: "tell" }),
-    onKeep: (r: Row) => quick(() => subs.keep(r), `${team} keeps ${r.sub.name}`, r.where === "decide" ? "Bills asks again before it renews after that." : undefined),
+    onKeep: (r: Row) => quick(() => subs.keep(r), `${team} keeps ${r.sub.name}`, r.where === "decide" && isLong(r.sub) ? "Bills asks again before it renews after that." : undefined),
     onPlan: (r: Row) => quick(() => subs.planCancel(r), `To be cancelled: ${r.sub.name}`, nobody),
     onCancelled: (r: Row) => quick(() => subs.cancelled(r), `Moved to Cancelled: ${r.sub.name}`, "The company is not told."),
     onWould: (w: WishRow) => void attempt(() => subs.use(w, true)),
     onUse: (r: { key: string }, uses: boolean | undefined) => void attempt(() => subs.use(r, uses)),
+    onLookAfter: (r: Row) => quick(() => subs.lookAfter(r), `You look after ${r.sub.name}`),
   };
   const onSubPage = {
     onResume: (r: Row) => quick(() => subs.resume(r), `In use again: ${r.sub.name}`),
     onAsk: (r: Row, on: boolean) => quick(() => subs.question(r, on), `${on ? "Asked everyone" : "No longer asked"}: ${r.sub.name}`, on ? "Those who said so lately are not asked again." : undefined),
-    onLookAfter: (r: Row) => quick(() => subs.lookAfter(r), `You look after ${r.sub.name}`),
+    // With others of the same person's, they are asked for together.
+    onOffer: (r: Row) => { const rows = sameKeeper(subs.rows, r, me); if (rows.length > 1) setDialog({ kind: "stepBack", rows }); else quick(() => subs.offer(rows), sought(rows)); },
+    onEndOffer: (r: Row) => quick(() => subs.endOffer(r), `No longer asked: ${r.sub.name}`),
     onEdit: (r: Row) => setDialog({ kind: "retell", row: r }),
     onStop: (r: Row) => quick(async () => { const back = await subs.stop(r); setSubOpen(null); return back; }, `Off ${team}'s list: ${r.sub.name}`),
   };
@@ -360,6 +366,7 @@ export function App() {
       {dialog?.kind === "remind" && <RemindDialog was={reminder} onClose={() => setDialog(null)} onSave={async (r) => { await setReminder(r); setDialog(null); say(r.on ? `Reminder on, at ${clock(r.at)}` : "Reminder off"); }} />}
       {dialog?.kind === "tell" && list && team && <TeamDialog team={team} bill={dialog.bill} currency={list.currency.code} today={today} onSave={(t, asks) => (asks ? askFor(t) : shareSub(t, dialog.bill))} onClose={() => setDialog(null)} />}
       {dialog?.kind === "wish" && list && team && <TeamDialog team={team} wish={dialog.row.wish} start={dialog.start} currency={list.currency.code} today={today} onSave={(t) => saveWish(t, dialog.row, dialog.start)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "stepBack" && team && <StepBackDialog team={team} rows={dialog.rows} me={me} onSave={async (all) => { const back = await subs.offer(all); setDialog(null); told(sought(all), back); }} onClose={() => setDialog(null)} />}
       {dialog?.kind === "retell" && list && team && <TeamDialog team={team} row={dialog.row} currency={list.currency.code} today={today} onSave={(t) => changeSub(t, dialog.row)} onClose={() => setDialog(null)} />}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>

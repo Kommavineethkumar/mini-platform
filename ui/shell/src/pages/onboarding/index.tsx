@@ -246,7 +246,6 @@ export function OnboardingPage(props: PageProps) {
           <fieldset key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
             {step === "welcome" && <Welcome {...ctx} next={() => begin()} onPath={begin} onQuick={quickStart} onLook={setLooking} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
-            {step === "team" && <Team {...ctx} value={start} onChange={(value) => { if (value !== start) { setConnectedAccount(undefined); setJoinedDestination(undefined); } setStart(value); }} />}
             {step === "engine" && <BrowserEngine {...ctx} />}
             {step === "apps" && <Apps {...ctx} picked={picked} onPick={setPicked} />}
             {step === "model" && <ModelStep {...ctx} />}
@@ -268,9 +267,9 @@ export interface Ctx { start: Start; next: () => void; back: () => void; toast: 
 
 /** Names of the steps, by path: the same step reads differently when you are joining a portal or setting one up. */
 const STEP_NAMES: Record<Start, Partial<Record<Step, string>>> = {
-  me: { workspace: "Workspace", team: "Team", engine: "Browser", apps: "Apps", model: "Model" },
-  org: { workspace: "Workspace", team: "Team", account: "Join portal", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
-  portal: { workspace: "Workspace", team: "Team", portal: "Set up portal", account: "Your account", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
+  me: { workspace: "Workspace", engine: "Browser", apps: "Apps", model: "Model" },
+  org: { workspace: "Workspace", account: "Join portal", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
+  portal: { workspace: "Workspace", portal: "Set up portal", account: "Your account", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
 };
 
 /** The named steps of the chosen path, after Welcome (none for Quick start). Progress is still `mini.onboarding.progress`. */
@@ -405,47 +404,6 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => v
 
 /** Where each step shows up in the locked sidebar. */
 const SidebarNote = ({ children }: { children: any }) => <div class="onb-note onb-watch"><Icon name="sidebar" size={13} />{children}</div>;
-
-// ------------------------------------------------------------------ team: stay personal, join a portal, or start one
-const MODES: { v: Start; icon: string; title: string; sub: string }[] = [
-  { v: "me", icon: "user", title: "Just me for now", sub: "Keep to your personal workspace. You can join a team later in Settings › Accounts." },
-  { v: "org", icon: "org", title: "Join my organisation", sub: "Use an invite, a link or your work email." },
-  { v: "portal", icon: "server", title: "Set up a team portal", sub: "Start one on this computer in one click, or on your own server." },
-];
-
-function Team(c: Ctx & { value: Start; onChange: (s: Start) => void }) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  /** Arrow keys move the choice, like any radio group. */
-  const onKey = (e: KeyboardEvent, i: number) => {
-    const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-    if (!d) return;
-    e.preventDefault();
-    const n = (i + d + MODES.length) % MODES.length;
-    c.onChange(MODES[n]!.v);
-    refs.current[n]?.focus();
-  };
-  return (
-    <Frame title="Working with a team?" sub="A team lives in a portal. Join one, start one, or skip this. Your personal workspace stays." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={c.next}>Continue<Icon name="right" size={13} /></Button></>}>
-      <div class="onb-modes" role="radiogroup" aria-label="Working with a team">
-        {MODES.map((m, i) => {
-          const on = c.value === m.v;
-          return (
-            <div class={`onb-mode-card${on ? " on" : ""}`} data-mode={m.v}>
-              <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} class="onb-mode-hit onb-press" ref={(el) => { refs.current[i] = el; }}
-                onClick={() => c.onChange(m.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i)}>
-                <span class="onb-tile" aria-hidden="true"><Icon name={m.icon} size={16} /></span>
-                <span class="onb-mode-tx"><b>{m.title}</b><span class="muted onb-desc">{m.sub}</span></span>
-                <span class="onb-pick" aria-hidden="true"><Icon name="check" size={12} stroke={2} /></span>
-              </button>
-            </div>
-          );
-        })}
-      </div>
-      <SidebarNote>A team you join appears in the workspace menu at the top of the sidebar, next to your personal workspace.</SidebarNote>
-    </Frame>
-  );
-}
 
 // ------------------------------------------------------------------ workspace name (previewed in the sidebar as it is typed)
 function Workspace(c: Ctx & { name: string; onName: (v: string) => void }) {

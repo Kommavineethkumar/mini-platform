@@ -240,7 +240,7 @@ export function App() {
             </header>
             {(people.length >= SEARCH_FROM || query || circles.length > 1) && <div class="kt-filters">
               {(people.length >= SEARCH_FROM || query) && <Field ariaLabel="Search people and notes" type="search" icon="search" placeholder="Search people and notes" value={query} onInput={setQuery} />}
-              {circles.length > 1 && <ChipGroup label="Show one circle">
+              {circles.length > 1 && <ChipGroup label="Show one group">
                 {chips.map((c) => <Chip key={c.name} pressed={c.name === here} onClick={() => setCircle(c.name === here ? "" : c.name)}>{c.name}</Chip>)}
                 {chips.length < circles.length && <Chip onClick={() => setAllCircles(true)}>{`${circles.length - chips.length} more`}</Chip>}
               </ChipGroup>}

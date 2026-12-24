@@ -24,6 +24,8 @@
     "./text": "./src/text.ts",
     "./unzip": "./src/unzip.ts",
     "./zip": "./src/zip.ts",
+    "./bigZip": "./src/bigZip.ts",
+    "./jsonItems": "./src/jsonItems.ts",
     "./often": "./src/often.ts",
     "./save": "./src/save.ts",
     "./drop": "./src/drop.tsx",

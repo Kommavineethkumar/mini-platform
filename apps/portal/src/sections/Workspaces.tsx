@@ -332,8 +332,8 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
     <Async res={visible} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No projects in this workspace yet.</div>}>
       {(items) => (
         <Rows keys={items.map((p) => p.id)} class="portal-list" role="list" aria-label={`Projects in ${workspaceName}`}>
-          {items.map((p) => (
-            <li key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "9px 0", borderTop: "1px solid var(--hair)", flexWrap: "wrap" }}>
+          {items.map((p, i) => (
+            <li key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "9px 0", borderTop: i ? "1px solid var(--hair)" : undefined, flexWrap: "wrap" }}>
               <Tile icon="folder" size={26} />
               <div style={{ flex: "1 1 120px", minWidth: 0 }}>
                 <div class="ell" title={`Short name used in links: ${p.slug}`} style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>

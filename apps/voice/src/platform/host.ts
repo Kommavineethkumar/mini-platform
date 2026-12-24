@@ -188,7 +188,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       browser: browserTts,
       fetchClip: async (text, o) => {
         const r = await mini.cap<{ audio: string; mime: string }>("model", "speak", { text, provider: o.provider, speed: o.speed });
-        if (!r?.audio) throw new Error("The voice provider sent no audio.");
+        if (!r?.audio) throw new Error("The voice service sent no audio.");
         return r;
       },
       play: createPlayer(),

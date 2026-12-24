@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.17.0",
+  "version": "0.20.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -256,6 +256,10 @@
                   "type": "string",
                   "description": "Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away"
                 },
+                "onItNow": {
+                  "type": "string",
+                  "description": "Who has begun with it today, “You” for the person, so nobody else needs to"
+                },
                 "asksForHand": {
                   "type": "object",
                   "description": "Whoever has the turn asks someone else to do it this time, and nobody has offered yet",
@@ -275,6 +279,27 @@
                 "doneFor": {
                   "type": "string",
                   "description": "Who asked, when “turn” does it for them this time"
+                },
+                "notesForNext": {
+                  "type": "array",
+                  "description": "What people left for whoever does it next",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "Who wrote it, “You” for the person"
+                      },
+                      "note": {
+                        "type": "string",
+                        "description": "Their own words"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "note"
+                    ]
+                  }
                 },
                 "takeTurns": {
                   "type": "array",

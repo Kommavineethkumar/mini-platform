@@ -26,7 +26,7 @@ import { goalNow, type Group, isOver, meetsNow, names, newsOf, type Person, same
 import { AwayDialog, EndDialog, GoalDialog, KeepDialog, SayDialog, TogetherPart } from "./TogetherView";
 import { type Followed, followedText } from "./follow";
 import { useFollow } from "./useFollow";
-import { useTogether } from "./useTogether";
+import { type Together, useTogether } from "./useTogether";
 import { explain, useHabits } from "./useHabits";
 
 type Page = { at: "today" } | { at: "stopped" } | { at: "habit"; id: string; back: "today" | "stopped" };
@@ -164,6 +164,7 @@ export function App() {
     focus.current = null;
     if (await run("habits.order.v1", { ids })) { await load(); focus.current = { id: h.id, on: ".mini-ib[aria-haspopup]" }; setSaid(`${h.name} moved ${by < 0 ? "up" : "down"}, now ${beside.indexOf(h) + by + 1} of ${beside.length}.`); }
   }
+  const toJoin = (name: string) => together?.groups.find((g) => !together.habitOf(g.id) && g.habit.name.toLowerCase() === name.toLowerCase());
   const commands: Record<Command, (h: HabitView) => unknown> = {
     amount: (h) => setCounting({ habit: h, date: lists?.date ?? "", was: h.today.amount }),
     edit: (h) => setForm(h),
@@ -177,7 +178,7 @@ export function App() {
     restart: async (h) => { if (await update(h, { stopped: false })) { await load(); setSaid(`${h.name} is tracked again.`); } },
     delete: async (h) => { if (await run("habits.delete.v1", { id: h.id })) { if (page.at === "habit") go({ at: page.back }); await load(); toast(`${h.name} deleted.`, () => run("habits.restore.v1", { id: h.id })); } },
     // One that others keep here by the same name is joined, not shared a second time.
-    keep: (h) => setKeeping({ habit: h, group: together?.groups.find((g) => !together.habitOf(g.id) && g.habit.name.toLowerCase() === h.name.toLowerCase()) }),
+    keep: (h) => setKeeping({ habit: h, group: toJoin(h.name) }),
     away: () => setLeaving(true),
     goal: (h) => setAiming(together?.of.get(h.id)?.group?.id ?? null),
     end: (h) => setEnding(together?.of.get(h.id)?.group?.id ?? null),
@@ -204,12 +205,16 @@ export function App() {
       added = true;
     } else if (habit?.status === "stopped") await send("habits.update.v1", { id: habit.id, stopped: false });
     if (!habit) return;
-    const own = habit, link = await together.keep(own, group?.id);
+    await share(together, habit, group, added);
+    setKeeping(null);
+    if (group) focus.current = { id: habit.id, on: ".habit-open" };
+  }
+  /** `added`: it is a new one, which Undo takes away too. */
+  async function share(t: Together, own: HabitView, group: Group | undefined, added: boolean) {
+    const link = await t.keep(own, group?.id);
     tellTeam(link.id, group ? "joined in" : "shared it", group);
     await load();
-    setKeeping(null);
-    if (group) focus.current = { id: own.id, on: ".habit-open" };
-    toast(group ? `You keep ${own.name} too.` : `${own.name} is kept together in ${together.place}.`, async () => { await together.leave(link); if (added) await run("habits.delete.v1", { id: own.id }); });
+    toast(group ? `You keep ${own.name} too.` : `${own.name} is kept together in ${t.place}.`, async () => { await t.leave(link); if (added) await run("habits.delete.v1", { id: own.id }); });
   }
   const onKeep = (group: Group) => setKeeping({ group, habit: sameName(all, group.habit.name) });
   async function cheer(group: Group, person: Person) {
@@ -293,7 +298,7 @@ export function App() {
     const skipped = (await Promise.all(left.map((h) => change("habits.skip.v1", { id: h.id, date: lists?.date })))).filter((h) => h !== null);
     if (skipped.length) toast(`Skipped ${skipped.length} for today. Your runs stay as they are.`, () => Promise.all(skipped.map((h) => run("habits.skip.v1", { id: h.id, date: lists?.date, skip: false }))));
   }
-  async function save(details: Details): Promise<string> {
+  async function save(details: Details, withOthers: boolean): Promise<string> {
     const at = form === "new" ? null : form;
     try {
       const { habit } = at ? await send("habits.update.v1", { id: at.id, ...details }) : await send("habits.add.v1", details);
@@ -301,11 +306,14 @@ export function App() {
       setForm(null);
       if (!at) focus.current = { id: habit.id, on: ".habit-open" };
       setSaid(at ? `${habit.name} saved.` : `${habit.name} added.`);
+      if (withOthers && together) await share(together, habit, toJoin(habit.name), true).catch(() => toast(`${habit.name} is added, and only yours for now. “Keep it together” in its menu tries again.`));
       // What was done earlier today counts too.
       if (habit.ticksWith) void look().then((ticked) => { if (ticked.length) onFollowed(ticked); }, () => {});
       return "";
     } catch (e) { return explain(e); }
   }
+  /** "Ben and Cy keep one of that name", for a habit that others keep here and the person does not. */
+  const whose = (name: string) => { const who = toJoin(name)?.people.map((p) => p.name) ?? []; return who.length ? `${names(who)} ${who.length === 1 ? "keeps" : "keep"} one of that name` : ""; };
   async function start(name: string) { const out = await run("habits.add.v1", { name }); if (out) { await load(); setSaid(`${name} added, every day.`); } }
 
   return (
@@ -334,7 +342,7 @@ export function App() {
         </div>
         <p class="sr-only" role="status">{said}</p>
       </main>
-      {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} today={lists?.date ?? ""} save={save} onClose={() => { clearError(); setForm(null); }} />}
+      {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} today={lists?.date ?? ""} save={save} team={form === "new" && together?.mayKeep ? { place: together.place, whose } : undefined} onClose={() => { clearError(); setForm(null); }} />}
       {importing && <ImportHabits brought={importing.brought} send={send} onClose={() => setImporting(null)} onFail={failed} onDone={async (message, undo) => {
         await load();
         // What stayed because it was changed since is said after an undo too.

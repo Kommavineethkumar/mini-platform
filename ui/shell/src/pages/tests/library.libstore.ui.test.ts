@@ -161,6 +161,13 @@ describe("Updates tab (LIB-07)", () => {
     expect(document.body.querySelector('[data-testid="update-all-note"]')?.textContent).toContain("Meeting Notes asks for more access");
   });
 
+  it("a long access label shortens in its row instead of widening the page", () => {
+    mount([entry({ ...more, permissionsAdded: [{ id: "x.long", label: "Read your team chats, mentions and mail as you, and send them for you", change: "wider" }] })]);
+    const words = [...document.body.querySelectorAll<HTMLElement>(".lib-upd-adds span")].find((x) => !x.children.length);
+    expect(words?.textContent).toBe("+ Read your team chats, mentions and mail as you, and send them for you (wider)");
+    expect(words?.style.textOverflow).toBe("ellipsis");
+  });
+
   it("one update has one button, its own; two bring Update all", () => {
     const names = () => [...document.body.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
     mount([safe]);

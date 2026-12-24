@@ -4,7 +4,7 @@ import type { CollabScope } from "@mini/sdk";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, withFields, type ChoreFields, type PutOffBy } from "./core";
 import {
-  awayId, awayOf, awayTimes, checkRoom, doneId, doneOps, entryProblem, factsBack, factsId, factsOf, goneOps, handId, keyOf, myName, partners, partsId, readParts, readShared, ROOM, thanksId, turnId,
+  awayId, awayOf, awayTimes, checkRoom, doneId, doneOps, entryProblem, factsBack, factsId, factsOf, goneOps, handId, keyOf, myName, noteId, onItId, partners, partsId, readParts, readShared, ROOM, thanksId, turnId, unknownOf,
   type Away, type AwayValue, type DoneValue, type FactsValue, type PartsValue, type Person, type SharedChore, type SharedEntry, type SharedOp, type SharedValue, type TurnValue,
 } from "./shared";
 import { told } from "./told";
@@ -33,7 +33,7 @@ export interface Shared {
   add(fields: SharedFields & { lastDone?: unknown }, past?: { days: readonly string[]; putOff?: string }): Promise<{ id: string; name: string; back: Back }>;
   /** Several in one go: all of them or none. */
   addMany(all: readonly ChoreFields[]): Promise<{ ids: string[]; back: Back }>;
-  /** Changes the fields given, and leaves the others as they are now. */
+  /** Changes the fields given, and leaves the others as they are now. `c` is the chore as the person saw it when they began: a field that somebody else changed since is not written over. */
   edit(c: SharedChore, fields: SharedFields): Promise<Back>;
   putOff(c: SharedChore, by: PutOffBy | { to: string } | null): Promise<Back>;
   done(c: SharedChore, day?: string, note?: string): Promise<Back>;
@@ -48,11 +48,15 @@ export interface Shared {
   askForHand(c: SharedChore, note: string | null): Promise<Back>;
   /** Does it this time for whoever asked, or after all not. */
   help(c: SharedChore, yes: boolean): Promise<Back>;
+  /** Says that this person is doing it now, or after all not. */
+  onIt(c: SharedChore, yes: boolean): Promise<Back>;
   /** The days this person is away, now or soon. */
   away?: Away;
   /** This person takes turns on something here. */
   takesTurns: boolean;
   setAway(to: Away | null): Promise<Back>;
+  /** Leaves a note for whoever does it next, or takes this person's own away. */
+  leaveNote(c: SharedChore, note: string | null): Promise<Back>;
   thank(c: SharedChore, day: string): Promise<Back>;
   takeOff(c: SharedChore): Promise<Back>;
   bringBack(id: string): Promise<void>;
@@ -106,9 +110,9 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
     return () => run([{ op: "set", id, value: was }]);
   };
   /** Changes what the chore is. The base lets the Portal keep what someone else changed beside it. */
-  const change = async (id: string, make: (f: FactsValue) => FactsValue): Promise<Back> => {
-    const at = factsId(id), base = now(at) as FactsValue | undefined;
-    if (!base) throw problem("That chore is not shared any more.", "not_found");
+  const change = async (id: string, make: (f: FactsValue) => FactsValue, seen?: FactsValue): Promise<Back> => {
+    const at = factsId(id), cur = now(at) as FactsValue | undefined, base = seen ?? cur;
+    if (!cur || !base) throw problem("That chore is not shared any more.", "not_found");
     const value = make(base);
     await run([{ op: "set", id: at, value, base }]);
     return async () => { const cur = now(at) as FactsValue | undefined; if (cur) await run([{ op: "set", id: at, value: factsBack(base, value, cur), base: cur }]); };
@@ -145,7 +149,7 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
     edit: async (c, fields) => {
       const next = withFields(c.chore, fields), typed = fields.parts === undefined ? undefined : readParts(fields.parts);
       taken(next.name, c.chore.id);
-      const back = await change(c.chore.id, ({ log, putOff, gone: g, parts: had }) => ({ ...factsOf(next), log, ...((typed ?? had)?.length ? { parts: typed ?? had } : {}), ...(putOff ? { putOff } : {}), ...(g ? { gone: g } : {}) }));
+      const back = await change(c.chore.id, (f) => { const had = typed ?? f.parts; return { ...unknownOf(f), ...factsOf(next), log: f.log, ...(had?.length ? { parts: had } : {}), ...(f.putOff ? { putOff: f.putOff } : {}), ...(f.gone ? { gone: f.gone } : {}) }; }, c.facts);
       told(c.chore.id, "changed it", "changed a chore");
       return back;
     },
@@ -158,20 +162,27 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
     done: async (c, day = today, words = "") => {
       const note = parseNote(words), on = parsePast(day, today), id = doneId(c.chore.id, on, me.id), was = now(id);
       // Done on a day before the last one: the parts ticked since are not of that time.
-      await run(doneOps(entries, c.chore.id, on, me, note || noteOf(c, on), on > c.round ? partners(c, me.id) : (was as DoneValue | undefined)?.with));
+      await run(doneOps(entries, c.chore.id, on, me, note || noteOf(c, on), on === today || on > c.round ? partners(c, me.id) : (was as DoneValue | undefined)?.with));
       told(c.chore.id, "did it", "did a chore");
       return () => run([was === undefined ? { op: "del", id } : { op: "set", id, value: was }]);
     },
     tick: async (c, part, yes) => {
       const id = partsId(c.chore.id, me.id), was = now(id) as PartsValue | undefined;
       // The page may be a moment behind, and the last part is only the last if the others are still ticked.
-      const at = (room && readShared(room.entries() as SharedEntry[], me.id, today).find((x) => x.chore.id === c.chore.id)) || c;
+      const newest = () => room && readShared(room.entries() as SharedEntry[], me.id, today).find((x) => x.chore.id === c.chore.id);
+      let at = newest() || c;
       const mine = at.parts.filter((p) => (p.name === part ? yes : p.by.some((x) => x.id === me.id))).map((p) => p.name);
       const value: PartsValue = { name: me.name, round: at.round, parts: mine };
       if (!yes || !at.parts.every((p) => p.by.length || mine.includes(p.name))) {
         if (mine.length) await put(id, value); else await take(id);
-        if (yes) told(c.chore.id, "did a part of it", "did a part of a chore");
-        return undefined;
+        if (!yes) return undefined;
+        // Two people may tick the last two parts at once, each before they saw the other's. Whoever's tick came last finishes it for both.
+        const seen = newest(), last = room?.entries().filter((e) => { const k = keyOf(e.id); return k?.kind === "p" && k.chore === c.chore.id; }).sort((a, b) => b.seq - a.seq)[0];
+        if (seen?.round !== at.round || last?.id !== id || !seen.parts.every((p) => p.by.length)) {
+          told(c.chore.id, "did a part of it", "did a part of a chore");
+          return undefined;
+        }
+        at = seen;
       }
       const doneAt = doneId(c.chore.id, today, me.id), had = now(doneAt);
       await run([{ op: "set", id, value }, ...doneOps(entries, c.chore.id, today, me, noteOf(c, today), partners(at, me.id))]);
@@ -217,6 +228,25 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       if (!at?.asks) throw problem(at?.helps ? `${at.turn?.name} does it already.` : "Nobody asks for a hand with this any more.", "conflict");
       const back = await put(id, { name: me.name, for: at.asks.by.id, round: at.round });
       told(c.chore.id, "does it this time", "does a chore for someone");
+      return back;
+    },
+    onIt: async (c, yes) => {
+      const id = onItId(c.chore.id, me.id);
+      if (!yes) return take(id);
+      // The page may be a moment behind: someone else has begun.
+      const at = (room && readShared(room.entries() as SharedEntry[], me.id, today).find((x) => x.chore.id === c.chore.id)) || c;
+      if (at.on && at.on.id !== me.id) throw problem(`${at.on.name} is on it already.`, "conflict");
+      const back = await put(id, { name: me.name, day: today, round: at.round });
+      told(c.chore.id, "is on it", "is on a chore");
+      return back;
+    },
+    leaveNote: async (c, words) => {
+      const id = noteId(c.chore.id, me.id);
+      if (words === null) return take(id);
+      const note = parseNote(words);
+      if (!note) throw problem("Write what the next person should know.");
+      const back = await put(id, { name: me.name, day: today, note });
+      told(c.chore.id, "left a note for next time", "left a note on a chore");
       return back;
     },
     thank: (c, day) => put(thanksId(c.chore.id, day, me.id), { name: me.name }),

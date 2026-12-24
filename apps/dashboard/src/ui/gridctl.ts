@@ -54,6 +54,8 @@ export class GridCtl {
   private rects = new Map<string, Rect>();
   private ro: ResizeObserver | null = null;
   private quiet = 0;
+  private rowH = rowHeight();
+  private scaleMo: MutationObserver | null = null;
   /** Tiles with nothing in them but the line that says so: they take one row (Grid.tsx). None while editing, where a tile shows its own size. */
   private rest: ReadonlySet<string> = new Set();
   setRest(rest: ReadonlySet<string>): void { this.rest = rest; }
