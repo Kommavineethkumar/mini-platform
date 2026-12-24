@@ -9,6 +9,7 @@ import { appById, toast } from "../state/store";
 import { chooserTitle, copyable, filterHandlers, intentPress, linkAddress, linkKind, pickIndex, sentPreview, summarize, type SentPreview } from "../state/intents";
 import type { PreviewLine } from "../state/intentPreview";
 import { MOST_PLACES, togglePlace } from "../state/sendSeveral";
+import { onlyYou } from "../state/projectsStore";
 import { type Ask, nextAsk } from "./intentAsk";
 import { useIconLayers } from "./launcher/tileIcon";
 
@@ -75,8 +76,8 @@ export function IntentDialog({ ask }: { ask: Ask }) {
   const shown = filterHandlers(ask.handlers, q);
   const at = Math.min(sel, shown.length - 1);
   const cur = shown[at];
-  const title = chooserTitle(ask.intent, ask.choose), sends = title === chooserTitle("share.text", true);
-  const canPick = sends && ask.choose && ask.handlers.length > 1, full = (picked?.length ?? 0) >= MOST_PLACES;
+  const verb = chooserTitle(ask.intent, ask.choose), sends = verb === chooserTitle("share.text", true), title = ask.there ? `${verb} in ${ask.there}` : verb;
+  const canPick = sends && ask.choose && !ask.there && ask.handlers.length > 1, full = (picked?.length ?? 0) >= MOST_PLACES;
   const press = (h: IntentHandler, e?: MouseEvent) => {
     const add = canPick && !!e && (e.metaKey || e.ctrlKey);
     if (picked || add) { setPicked(togglePlace(picked ?? [], h.id)); setSel(Math.max(0, shown.indexOf(h))); find.current?.focus(); }
@@ -85,6 +86,8 @@ export function IntentDialog({ ask }: { ask: Ask }) {
   const places = (picked ?? []).flatMap((id) => ask.handlers.find((h) => h.id === id) ?? []);
   /** What the button and Return do: send to the ones picked, else to the row in hand (or pick it, when several are being picked). */
   const go = () => { if (places.length) settle(places); else if (cur) press(cur); };
+  /** The ask goes on in the place chooser, so this window going away answers nothing. */
+  const another = () => { settled.current = true; ask.elsewhere?.(); };
   const search = (text: string) => { setQ(text); setSel(0); };
   const move = (i: number) => {
     find.current?.focus();
@@ -152,12 +155,13 @@ export function IntentDialog({ ask }: { ask: Ask }) {
             </button>,
           ])}
         </div>
-        <div class="ic-none" role="status">{shown.length ? "" : `No app here matches “${q.trim()}”.`}</div>
-        <div class="ic-foot">
+        <div class="ic-none" role="status">{shown.length ? "" : `No app ${ask.there ? "there" : "here"} matches “${q.trim()}”.`}</div>
+        <div class={ask.elsewhere ? "ic-foot wraps" : "ic-foot"}>
           {/* "Send to…" asks every time, whatever was remembered, so there is nothing to offer there. */}
           {/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is a button, which a press on the words turns too */}
           {!ask.everyTime && !(ask.choose && sends) && <label class="ic-always"><Toggle on={always} onChange={setAlways} label={`Always use this for ${ask.doing}`} />{`Always use this for ${ask.doing}`}</label>}
           {canPick && <Button size="sm" kind="ghost" pressed={!!picked} title={`Send it to up to ${MOST_PLACES} apps at once`} onClick={() => { setPicked(picked ? null : []); find.current?.focus(); }}>Pick several</Button>}
+          {ask.elsewhere && !picked && onlyYou.value && <Button size="sm" kind="ghost" onClick={another}>Another project…</Button>}
           <span class="ic-count" role="status">{picked && full ? `${MOST_PLACES} is the most` : ""}</span>
           <Button size="sm" onClick={() => finish(null)}>Cancel</Button>
           <Button size="sm" kind="primary" disabled={picked ? !places.length : !cur} onClick={go}>{places.length > 1 ? `Send to ${places.length}` : intentPress(ask.intent, (picked ? places[0] : cur)?.kind)}</Button>

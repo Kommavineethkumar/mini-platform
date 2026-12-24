@@ -94,6 +94,14 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 
 **The launcher to any app** ("Send to…" on a found note, task, event or chat; `ui/shell/src/frame/palette/sendTo.ts`): beside what `sendContent.ts` reads, `back`, what opens the row again in its own app (`wayBack`), so the app that gets it can say where it is from and open it again. With the lab `labs.wentto` on, the shell remembers on this device which app it went to (`state/wentTo.ts`): the two app ids, a hash of the ids, the kind of thing made and the plain ids that open it. Never a title, a text, an address or a file name; nothing for a send without `back`, while presenting or while locked. An app that asks (`mini.links.of`) hears only of what it sent itself. Tests: `ui/shell/src/state/wentTo.ui.test.ts`, `ui/shell/src/frame/wentToOpen.ui.test.ts`, `sdk/js/test/links.test.ts`.
 
+**Any app to an app in another project** ("Another project…" in the "Send to…" window; Labs `labs.sendplace`, off by default; `ui/shell/src/state/sendElsewhere.ts`, `ui/shell/src/frame/sendElsewhere.ts`, CONTRACT § 3.8 "To another project"): view params `{ intent, data, from }`, opened by the shell in the place the person chose:
+
+| Intent | What crosses | Stays behind | Test |
+|---|---|---|---|
+| `share.text` | `{ title?, text }` | `back`, `url`, sources and every id | `ui/shell/src/state/sendElsewhere.test.ts` (the exact keys), `ui/shell/src/frame/sendElsewhere.ui.test.ts` (each step, who is offered what, what the sender hears) |
+| `share.url` | `{ title?, url, excerpt? }`, `http` and `https` only | the same | the same |
+| `create.event` | `{ title, notes?, start?, end? }` | the same, `url` among them | the same |
+
 **Browser research packet** (to a Portal project): `type`, `version`, `title`, `revision`, `entries[]` of `{ url, title, note?, excerpt? ... }`; private pages are left out and only named in a left-out list by site.
 
 ## Private state

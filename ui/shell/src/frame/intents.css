@@ -56,6 +56,8 @@
 .ic-row[aria-disabled="true"] :is(.ic-icon, .ic-text, .ic-pick) { opacity: var(--op-disabled); }
 .ic-count { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .ic-foot { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-25) 0 0; border-top: 1px solid var(--hair); }
+/* With "Another project…" too there may be more buttons than a phone is wide. */
+.ic-foot.wraps { flex-wrap: wrap; }
 .ic-always { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); cursor: default; }
 .ic-what { color: var(--ink2); }
 
