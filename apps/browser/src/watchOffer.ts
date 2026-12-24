@@ -14,7 +14,7 @@ import { snapshotKey } from "./core/lookAgain";
 import { KV, type Tab } from "./core/types";
 import { checksOf, mayAskWatch, mayWatchOffer, watchAsked, watchRefused, whyWatch } from "./core/watchOffer";
 import { parseWatchPage, watchPageScript } from "./core/watchOfferPage";
-import { quietToast } from "./live";
+import { createLinkNotice, type LinkNoticeAction } from "./linkNotice";
 import { loadNeverList } from "./lookAgain";
 import { loginOffer } from "./loginOffer";
 import { mini } from "./mini";
@@ -146,6 +146,13 @@ export function offerWatches(w: PageWatcher): () => void {
 
 // ---------------------------------------------------------------- the answers
 
+let notice: ReturnType<typeof createLinkNotice> | undefined;
+/** On Mini's own toast: a page in the desktop app lies over what the Browser draws there. The button's label must be one no other notice uses. */
+export function sayWatch(text: string, action?: LinkNoticeAction): void {
+  notice ??= createLinkNotice({ toast: (t, a) => mini.ui.toast(t, a), on: (fn) => mini.on("command", fn) });
+  notice.say(text, action);
+}
+
 const take = (): WatchOfferNow | null => { const o = watchOffer.peek(); watchOffer.value = null; return o; };
 /** "Tell me": the page is watched from here on. */
 export function takeWatchOffer(): void {
@@ -163,6 +170,6 @@ export const setWatchOffersOn = (on: boolean): Promise<boolean> => change((s) =>
 /** "Stop offering": all of them, at once. The toast can take it back. */
 export async function stopWatchOffers(): Promise<void> {
   take();
-  if (await setWatchOffersOn(false)) quietToast("Mini won't offer to watch pages anymore", { label: "Undo", run: () => { void setWatchOffersOn(true); } });
+  if (await setWatchOffersOn(false)) sayWatch("Mini won't offer to watch pages anymore.", { label: "Keep offering", run: () => { void setWatchOffersOn(true); } });
   else mini.ui.toastError("That couldn't be saved. Try again.");
 }

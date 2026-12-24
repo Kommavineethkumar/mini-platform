@@ -14,7 +14,7 @@ One line under the page, in the place where Mini's other offers show, a few seco
 | The page says it is not open yet | Not open yet. Want to know when it is? |
 | They keep coming back to check | Checking back here? Mini can look for you and tell you what changed. |
 
-Three answers, one press each. **Tell me** starts the watch, with nothing more to fill in, and a toast says what Mini waits for, with Undo. The x, **Not for this page**, is for good. **Stop offering** turns all such offers off, and the toast can undo it.
+Three answers, one press each. **Tell me** starts the watch, with nothing more to fill in, and a notice says what Mini waits for, with **Stop watching**. The x, **Not for this page**, is for good. **Stop offering** turns all such offers off, and its notice has **Keep offering**.
 
 The line never says how often somebody was here. Resting the pointer on it says why it is there and that nothing was sent.
 

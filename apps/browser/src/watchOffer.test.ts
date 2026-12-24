@@ -13,15 +13,15 @@ let store: Record<string, unknown> = {}, never: string[] = [], broken = false;
 const SOLD = { kind: "thing", waiting: "soldout", signIn: false, signedIn: false, busy: false }, PLAIN = { ...SOLD, kind: "plain", waiting: null };
 let said: unknown = SOLD;
 const evalIn = vi.fn(async (_id: string, _script: string) => said);
-const quietToast = vi.fn<(text: string, action?: { label: string; run: () => void }) => void>(), toastError = vi.fn();
+const toast = vi.fn<(text: string, action?: string) => void>(), toastError = vi.fn();
+let pressed: (cmd: { name: string; args?: unknown }) => void = () => {};
 const context = { workspace: "w1" };
-vi.mock("./mini", () => ({ mini: { context, ui: { toastError }, kv: {
+vi.mock("./mini", () => ({ mini: { context, ui: { toast, toastError }, on: (_: string, fn: typeof pressed) => { pressed = fn; return () => {}; }, kv: {
   get: async (k: string) => { if (broken) throw new Error("no"); return structuredClone(store[k]) ?? null; },
   set: async (k: string, v: unknown) => { store[k] = structuredClone(v); },
 } } }));
 vi.mock("./state", () => ({ activeTab, history }));
 vi.mock("./pages", () => ({ evalIn, pages, visible, cover }));
-vi.mock("./live", () => ({ quietToast }));
 vi.mock("./lookAgain", () => ({ loadNeverList: async () => never }));
 vi.mock("./loginOffer", () => ({ loginOffer }));
 vi.mock("./tabsNoteOffer", () => ({ tabsNoteOffer }));
@@ -122,17 +122,18 @@ describe("the answers", () => {
     expect(await considerWatch(NOW + DAY - 1)).toBe(false);
     expect(await considerWatch(NOW + DAY)).toBe(true);
   });
-  it("Stop offering turns all of them off in one press, and Undo brings them back", async () => {
+  it("Stop offering turns all of them off in one press, and the toast brings them back", async () => {
     await offer(); await stopWatchOffers();
     expect(watchOffer.value).toBeNull(); expect(watchOffersOn.value).toBe(false);
     go("https://shop.example/chair"); expect(await considerWatch(NOW + 400 * DAY)).toBe(false);
-    quietToast.mock.calls[0]?.[1]?.run(); await settle();
+    expect(toast.mock.calls[0]?.[1]).toBe("Keep offering");
+    pressed({ name: "toast.action", args: { action: "Keep offering" } }); await settle();
     expect(watchOffersOn.value).toBe(true);
     expect(await considerWatch(NOW + 400 * DAY)).toBe(true);
   });
   it("says so when that could not be saved", async () => {
     await offer(); broken = true; await stopWatchOffers();
-    expect(toastError).toHaveBeenCalledTimes(1); expect(quietToast).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledTimes(1); expect(toast).not.toHaveBeenCalled();
     broken = false; expect(await setWatchOffersOn(true)).toBe(true);
   });
 });
