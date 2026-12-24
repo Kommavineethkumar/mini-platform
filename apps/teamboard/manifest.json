@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -409,6 +409,21 @@
           "linked": {
             "type": "boolean",
             "description": "Only when work was given: whether the task keeps the link. The task is made either way."
+          },
+          "undo": {
+            "type": "object",
+            "description": "On a personal board: how to take the task away again, one of Board's own actions and its input.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
@@ -651,6 +666,11 @@
           "id": {
             "type": "string",
             "description": "Task id from the list action"
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Leave the task alone if it changed after this time (an undo's guard)"
           }
         },
         "required": [

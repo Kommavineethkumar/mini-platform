@@ -9,9 +9,11 @@ export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "goBack" | "toggleView" | "cycleMode" | "toggleHdr"
   | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape"
   | "present" | "bookmark" | "properties" | "print" | "saveCopy" | "shortcuts";
+/** A key that is not a command of the Reader's own: it works while presenting, with its lab on (stage/). */
+export type BindingId = CommandId | "blackScreen";
 export type KeyGroup = "Navigate" | "View" | "Find" | "Tools";
-export interface KeyBinding {
-  id: CommandId;
+export interface KeyBinding<Id extends BindingId = CommandId> {
+  id: Id;
   keys: string[];
   label: string;
   group: KeyGroup;
@@ -54,6 +56,10 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "shortcuts", keys: ["?"], label: "Keyboard shortcuts", group: "Tools", noDocument: true },
   { id: "escape", keys: ["Escape"], label: "Close the open menu, find bar or sidebar", group: "Tools", noDocument: true },
 ];
+
+/** Labs, `labsPhonePresent`. Kept out of the table above, which is always live; the shortcuts sheet lists it while the lab is on. */
+export const BLACK_SCREEN: KeyBinding<"blackScreen"> = { id: "blackScreen", keys: ["b"], label: "Black screen while presenting", group: "View" };
+const keysOf = (id: BindingId): string[] => (id === BLACK_SCREEN.id ? BLACK_SCREEN : BINDINGS.find((x) => x.id === id))?.keys ?? [];
 
 interface Parsed { mod: boolean; shift: boolean; alt: boolean; key: string }
 
@@ -103,8 +109,8 @@ export function ariaKeys(id: CommandId): string {
 
 /** A command's keys as the platform writes them (⌘F on Apple devices, Ctrl+F elsewhere): the shortcuts sheet's and the
  *  toolbar tooltips' one source. */
-export function shownKeys(id: CommandId, platform?: PlatformKind): string[] {
-  return (BINDINGS.find((x) => x.id === id)?.keys ?? []).map((spec) => formatShortcut(spec, platform));
+export function shownKeys(id: BindingId, platform?: PlatformKind): string[] {
+  return keysOf(id).map((spec) => formatShortcut(spec, platform));
 }
 
 // Keys a screen reader would say badly or not at all as written, in words.
@@ -116,9 +122,9 @@ const SPOKEN: Record<string, string> = {
 
 /** The keys of a command in words a screen reader can say, in table order: "Shift R", "Right arrow", "Command F".
  *  One entry per entry of `shownKeys(id, platform)`; the sheet hides the drawn keys and reads these instead. */
-export function spokenKeys(id: CommandId, platform: PlatformKind = platformKind()): string[] {
+export function spokenKeys(id: BindingId, platform: PlatformKind = platformKind()): string[] {
   const apple = isApplePlatform(platform);
-  return (BINDINGS.find((x) => x.id === id)?.keys ?? []).map((spec) => {
+  return keysOf(id).map((spec) => {
     const s = parse(spec);
     const key = SPOKEN[s.key] ?? (s.key.length === 1 ? s.key.toUpperCase() : s.key);
     const mods = [s.mod && (apple ? "Command" : "Control"), s.alt && (apple ? "Option" : "Alt"), s.shift && "Shift"];
@@ -135,15 +141,15 @@ export const VIEW_NAME: Record<NonNullable<KeyBinding["view"]>, string> = { page
  * "Ctrl+F", "→") or says it ("Command F", "Right arrow", "question mark"). Case is ignored. A word of one character is a key,
  * not the start of a word: it must be a whole word or key there, so "p" finds what P does (Previous page, Print, Present)
  * and not every label with a p in it, and "command i" finds Properties alone. A binding with no keys is never on the sheet,
- * so never found; an empty query keeps every binding that has keys.
+ * so never found; an empty query keeps every binding that has keys. `labs`: bindings of labs that are on, after the table's.
  */
-export function findBindings(query: string, platform: PlatformKind = platformKind()): KeyBinding[] {
+export function findBindings<Id extends BindingId = CommandId>(query: string, platform: PlatformKind = platformKind(), labs: readonly KeyBinding<Id>[] = []): KeyBinding<Id | CommandId>[] {
   const words = query.trim().toLowerCase()
     .replace(/\bctrl\b/g, "control").replace(/\bcmd\b/g, "command")
     .replace(/\b(control|command|alt|option|shift)\s*\+\s*/g, "$1+")
     .replace(/([⌘⌃⌥⇧])\s+/g, "$1")
     .split(/\s+/).filter(Boolean);
-  return BINDINGS.filter((b) => {
+  return [...BINDINGS, ...labs].filter((b) => {
     if (!b.keys.length) return false;
     if (!words.length) return true;
     const spoken = spokenKeys(b.id, platform);

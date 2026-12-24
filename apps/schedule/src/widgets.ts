@@ -10,6 +10,7 @@ import { KIND_ICON, KIND_LABEL, MINUTE, addDays, daysBetween, eventProblem, expa
 import { JOIN_ACTION, pickJoinable } from "./joinAction";
 import { islandsWords, nextIslands } from "./river";
 import { PLACEHOLDER, TYPE_ACTION } from "./typedLine";
+import { isWholeDays } from "./wholeDays";
 
 export const APP_ID = "dev.mini.schedule";
 /** Entries read per room: more than this and the rest are not looked at, so one refresh stays cheap. */
@@ -201,7 +202,8 @@ const openEvent = (o: Occurrence) => ({ app: APP_ID, view: "main", params: { eve
  * carries no title either.
  */
 export function nextWidget(events: Stored[], now = Date.now()): ScheduleWidget {
-  const occurrences = expandEvents(events, { start: now, end: addDays(startOfDay(now), LOOKAHEAD_DAYS) });
+  // Whole days have a card of their own (daysUntil.ts); here one would stand at midnight and read "Live now" all day.
+  const occurrences = expandEvents(events, { start: now, end: addDays(startOfDay(now), LOOKAHEAD_DAYS) }).filter((o) => !isWholeDays(o.value));
   const next = upNext(occurrences, now, MAX_ROWS);
   if (!next.length) return { kind: "empty", title: "Up next", updatedAt: now, empty: { text: "Nothing coming up." }, add: ADD, glance: glanceOf(undefined, now) };
   return {

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.39.0",
+  "version": "0.41.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -609,6 +609,21 @@
           "version": {
             "type": "number"
           },
+          "undo": {
+            "type": "object",
+            "description": "For the person who asked: how to take this event back, one of Schedule's own actions and its input.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "message": {
             "type": "string"
           }
@@ -661,6 +676,9 @@
           "reminders": {
             "type": "string"
           },
+          "version": {
+            "type": "number"
+          },
           "message": {
             "type": "string"
           }
@@ -674,8 +692,8 @@
     },
     {
       "id": "schedule.event.undo.v1",
-      "title": "Take back an event an app just added",
-      "description": "Takes back the one Only me event the asking app added for one of its own tasks, only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
+      "title": "Take back an event that was just added",
+      "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
       "input": {
         "type": "object",
         "properties": {
