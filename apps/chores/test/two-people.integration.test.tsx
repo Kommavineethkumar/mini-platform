@@ -57,6 +57,18 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
     await asha.press("Say thanks to Ben");
     await ben.says("Asha said thank you");
 
+    // It is Asha's turn; she asks for a hand, and Ben does it this time.
+    await asha.press("Ask for a hand");
+    (await until("the button to ask", () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Ask"))).click();
+    for (const p of [ben, vic]) await p.says("Asha asks for a hand");
+    expect(vic.button("I’ll do it")).toBeUndefined();
+    await ben.press("I’ll do it");
+    await asha.says("Ben does it for you");
+    await vic.says("Ben does it for Asha");
+    await ben.press("I can’t after all");
+    await asha.press("Never mind");
+    await vic.says("Asha's turn");
+
     // Asha goes away: the turn is Ben's for everyone, and hers again once she is back.
     asha.button("Close")?.click();
     await asha.press("More");

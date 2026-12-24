@@ -55,6 +55,13 @@ it("fills in the event form from a typed line, and saves nothing by itself", asy
   expect([readsEnglish("en-GB"), readsEnglish("de"), readsEnglish(undefined)]).toEqual([true, false, false]);
 });
 
+it("says when what was typed will repeat", async () => {
+  await start();
+  const field = need(root.querySelector<HTMLInputElement>('[aria-label="Type an event"]'), "line");
+  await act(async () => { field.value = "Standup every Monday 10am"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(line()?.textContent).toMatch(/Opens as Mon.*Every week/);
+});
+
 it("shows the blocks on the week, adds them only for this person, and takes them all back with one Undo", async () => {
   await start();
   await press("Block out my week");
