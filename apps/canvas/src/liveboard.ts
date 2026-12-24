@@ -218,7 +218,11 @@ export const taskOfKey = (key: string): string | null => (key.startsWith("t:") ?
 export const isTaskEntry = (v: unknown): v is TaskEntry => isObj(v) && v.kind === "task";
 export const isOutsideEntry = (v: unknown): v is OutsideEntry => isObj(v) && v.kind === "outside";
 /** A teammate's Canvas may have written it: only a description that the kit finds sound is drawn from. */
-export const isDescription = (v: unknown): boolean => isObj(v) && check({ title: "Board", ...unmade(v) }).length === 0;
+export const isDescription = (v: unknown): boolean => {
+  if (!isObj(v)) return false;
+  const { kit: _look, ...said } = unmade(v); // its look is asked in validPicture; an agent does not describe it
+  return check({ title: "Board", ...said }, undefined, Array.isArray(v.objects) ? v.objects : []).length === 0 && validPicture(v) === null;
+};
 export const isFocusEntry = (v: unknown): v is FocusEntry => isObj(v) && v.kind === "focus";
 
 const isWrote = (v: unknown): v is Wrote => Array.isArray(v) && v.length >= 3 && v.length <= 4 && isShapeId(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);

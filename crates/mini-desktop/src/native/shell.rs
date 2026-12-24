@@ -25,6 +25,7 @@ impl Native {
         vbox.pack_start(&overlay, true, true, 0);
         overlay.show();
         let view = builder.build_gtk(&overlay)?;
+        crate::gtk_compositing::guard(&view);
         crate::gtk_window::enable_spell_checking(&view);
         // Diagnostics: MINI_WEBVIEW_CONSOLE=1 prints the shell's and app frames' console to stdout.
         if std::env::var("MINI_WEBVIEW_CONSOLE").is_ok_and(|v| v == "1") {
