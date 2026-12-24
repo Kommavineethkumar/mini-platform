@@ -43,6 +43,8 @@ const idOf = (v: unknown): string => {
   return v;
 };
 
+export const conversationById = (ctx: WorkerCtx, at: Place, id: unknown): Promise<MailItem> => conversationAt(ctx, at, userAddress(at.me.id) as Address, idOf(id));
+
 export async function teamMessages(ctx: WorkerCtx, input: { with?: unknown; conversation?: unknown; limit?: unknown; before?: unknown }): Promise<TeamMessages> {
   const one = input.with !== undefined || input.conversation !== undefined, limit = bounded(input.limit, one ? 20 : 10, 1, one ? 100 : 20);
   if (input.with !== undefined && input.conversation !== undefined) throw coded("invalid_input", "Give with or conversation, not both.");
