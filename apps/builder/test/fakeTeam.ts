@@ -9,7 +9,7 @@ interface Options { validate?: (id: string, v: unknown) => string | null }
 export function fakeTeam() {
   const rooms = new Map<string, Map<string, CollabEntry<unknown>>>(), hear = new Map<string, Set<() => void>>();
   let at = 1000;
-  const of = (name: string) => { let r = rooms.get(name); if (!r) rooms.set(name, (r = new Map())); return r; };
+  const of = (name: string) => { const r = rooms.get(name) ?? new Map<string, CollabEntry<unknown>>(); rooms.set(name, r); return r; };
   const state = { status: "live", refuse: undefined as string | undefined };
   /** An entry written past Builder, as a changed copy of it could. */
   const put = (room: string, id: string, by: string, value: unknown) => { at += 1000; of(room).set(id, { id, value: structuredClone(value), by, seq: at, at }); for (const f of hear.get(room) ?? []) f(); };
@@ -23,7 +23,7 @@ export function fakeTeam() {
         if (state.refuse) throw Object.assign(new Error("raw"), { code: state.refuse });
         for (const op of ops) {
           if (op.op === "del") of(room).delete(op.id);
-          else { const no = o.validate?.(op.id, op.value); if (no) throw Object.assign(new Error(no), { code: "collab_invalid" }); of(room).set(op.id, { id: op.id, value: structuredClone(op.value), by: id, seq: ++at, at: (at += 1000) }); }
+          else { const no = o.validate?.(op.id, op.value); if (no) throw Object.assign(new Error(no), { code: "collab_invalid" }); at += 1000; of(room).set(op.id, { id: op.id, value: structuredClone(op.value), by: id, seq: at, at }); }
         }
         for (const f of hear.get(room) ?? []) f();
       });
@@ -31,7 +31,7 @@ export function fakeTeam() {
       return {
         capabilities: { canWrite }, get status() { return state.status; }, batch, entries: () => [...of(room).values()].filter(seen), get: (key: string) => seen(of(room).get(key)),
         update: (key: string, value: unknown) => batch([{ op: "set", id: key, value }]), remove: (key: string) => batch([{ op: "del", id: key }]),
-        subscribe: (type: string, f: () => void) => { if (type !== "change") return () => {}; let s = hear.get(room); if (!s) hear.set(room, (s = new Set())); s.add(f); return () => { s.delete(f); }; }, close: vi.fn(),
+        subscribe: (type: string, f: () => void) => { if (type !== "change") return () => {}; const s = hear.get(room) ?? new Set<() => void>(); hear.set(room, s); s.add(f); return () => { s.delete(f); }; }, close: vi.fn(),
       };
     });
     return { scope: () => scope, room: open } as unknown as Pick<MiniCollab, "scope" | "room"> & { room: typeof open };

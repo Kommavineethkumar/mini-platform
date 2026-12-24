@@ -248,7 +248,8 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
           const text = parts.map((p) => p?.value.t ?? "").join("");
           return (await snapshotSha(text)) === c.sum ? readPage(text) : undefined;
         };
-        const found = (await whole()) ?? (await loaded(page), await whole());
+        let found = await whole();
+        if (!found) { await loaded(page); found = await whole(); }
         if (found) return found;
       } finally { page.close(); }
       throw new Error(room.status === "offline" ? "You're offline, and this app isn't on this device yet." : "This app didn't arrive whole. Try again in a moment.");
