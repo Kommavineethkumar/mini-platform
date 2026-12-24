@@ -21,7 +21,7 @@ import { contexts, reviewRequestId } from "../state/store";
 import { openAnswer } from "../state/inboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
 import { InboxAccess } from "./InboxAccess";
-import { InboxAnswer, InboxPicks, InboxSaid, answerState, answerable, saysWhoSees } from "./InboxAnswer";
+import { InboxAnswer, offersAnswer, InboxPicks, InboxSaid, answerState, answerable, saysWhoSees } from "./InboxAnswer";
 import { MoreButton, MoreChoices, closeMore, toggleMore } from "./InboxMore";
 import { MutedGroup } from "./InboxMuted";
 import { GivenGroup } from "./InboxGiven";
@@ -271,7 +271,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                     <li key={v.id} data-flip-key={v.item.key} class={`inbox-row inbox-work${v.unread ? " unread" : ""}`} data-rest-scope="" data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label} aria-keyshortcuts={`Enter${v.unread ? " M" : ""}${canReply(v.item.key) ? " R" : ""} S`} onClick={onRow(() => openInboxItem(v.item.key))}>
                       <span class="inbox-lead" aria-hidden="true"><Avatar name={v.who} size={28} />{v.unread && <span class="inbox-dot" />}</span>
                       <div class="inbox-text">
-                        <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}>{v.who} {v.what}</div>
+                        <div class="inbox-line" title={`${v.by} ${v.what} ${v.title}`}>{v.by} {v.what}</div>
                         <div class="inbox-title" title={v.title}>{listed(v.title)}</div>
                         <InboxSaid it={v.item} said={v.said} fresh={v.unread} />
                         <InboxPicks it={v.item} who={v.who} fresh={v.unread} says={says.has(v.item.key)} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
@@ -284,8 +284,9 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                       </div>
                       <div class="inbox-actions">
                         <MoreButton it={v.item} title={v.title} />
-                        {v.unread && <IconButton icon="check" label="Mark read" size={15} onClick={() => triage(v.item.key)} />}
-                        <Button size="sm" label={v.openLabel} title={v.openLabel} onClick={() => openInboxItem(v.item.key)}>Open</Button>
+                        {v.unread && <span data-rest="hover"><IconButton icon="check" label="Mark read" size={15} onClick={() => triage(v.item.key)} /></span>}
+                        {/* The row itself opens it: the button waits for the pointer or the keys, except where a new row offers nothing else. */}
+                        <span data-rest={v.unread && !offersAnswer(v.item) ? undefined : "hover"}><Button size="sm" label={v.openLabel} title={v.openLabel} onClick={() => openInboxItem(v.item.key)}>Open</Button></span>
                       </div>
                     </li>
                   ))}

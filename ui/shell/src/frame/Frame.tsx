@@ -23,6 +23,7 @@ import { wireReceiptNote } from "../state/receiptNote";
 import { wireMise } from "../state/miseStore";
 import { wireClipKeep } from "../state/clipKeepStore";
 import { wireUnsent } from "../state/unsent";
+import { wireWaitingComments } from "../state/waitingComments";
 import { wireSayItRun } from "./sayItRun";
 import { wireRecdo } from "../state/recdoStore";
 import { wireDeskTab } from "../state/deskTabStore";
@@ -30,12 +31,14 @@ import { wireCueSheet } from "../state/cueSheetStore";
 import { wireCallAgent } from "./callAgent";
 import { wirePremendedPortal } from "./premendedPortal";
 import { wireClosedTabsBrowser } from "./closedTabsBrowser";
+import { wireOpenLinksApps } from "./openLinksApps";
 import { wireSitesWait } from "./sitesWait";
 import { wireSiteCardsBrowser } from "./siteCardsBrowser";
 import { wireFileCarry } from "../state/fileCarry";
 import { wirePiecesBrowser } from "./piecesBrowser";
 import { wireCarryBuilder } from "./carryBuilder";
 import { wirePlayerLab } from "../state/playerLab";
+import { wireProjectDeskFrames } from "./projectDeskFrames";
 import { wirePlaceCopy } from "./placeCopyFrames";
 import { wireProjectFrames } from "./projectFrames";
 import { wireWorkspaceNamesFrames } from "./workspaceNamesFrames";
@@ -43,6 +46,7 @@ import { wireProjectEnvFrames } from "./projectEnvFrames";
 import { wireProjectKeepFrames } from "./projectKeepFrames";
 import { wireProjectNamesFrames } from "./projectNamesFrames";
 import { wireProjectPickFrames } from "./projectPickFrames";
+import { wireProjectSessionFrames } from "./projectSessionFrames";
 import { wireContactPickFrames } from "./contactPickFrames";
 import { wireOtherScheduleFrames } from "./otherScheduleFrames";
 import { wireTouchPortal } from "./touchPortal";
@@ -70,12 +74,13 @@ import { wireBaton } from "../state/baton";
 import { ChromeSeam } from "./ChromeSeam";
 import { currentPeekEdge, edgeRevealOn, sidebarPeeking } from "../state/sidebarPeek";
 import { PEEK_DELAY_MS } from "../state/sidebarPeekModel";
+import { setupIsIn } from "../state/setupDraft";
 import { effect } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { Button, useExit } from "@mini/kit";
 import { columns, sidePanelOf } from "../state/layout";
 import {
-  apps, dragging, skipOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
+  apps, dragging, finishOnboarding, skipOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
   setMode, shortcutsOpen, sidebarHidden, sidebarSheet, sidebarTint, sidebarToggleStyle, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice, firstRunFocusAgent,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
@@ -96,7 +101,6 @@ import "./native.css";
 import "./liquid.css";
 import { resolvePage } from "../state/pages";
 import { Overlays } from "./FrameOverlays";
-import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
 import { launcherOpen, toggleLauncher } from "../state/launcher";
 import { isLabKey, isShellKey, shellKeyOf, type ShellKey } from "@mini/types/shellKeys";
@@ -156,6 +160,7 @@ import { FirstHintMount } from "./FirstHint";
 import { fastUse, wireFirstHints } from "../state/firstHints";
 import { wireFirstWeek } from "../state/firstWeek";
 import { wireMoments } from "../state/moments";
+import { wireNextSteps } from "./nextSteps";
 import { runMoment } from "./momentActions";
 import { USEFUL_STEPS } from "./firstWeekSteps";
 import { labMoving } from "../state/labSignals";
@@ -397,10 +402,11 @@ export function Frame() {
   // Narrow window (flow SHL-30): a sheet opened under 800 px is put away when the sidebar comes back to the side.
   useEffect(() => wireNarrowSheet(), []);
   useEffect(() => wireSitesWait(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireLayoutRecall(); wireShortcuts(); wireGestures(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireSiteCardsBrowser(); wireFileCarry(); wirePiecesBrowser(); wirePlayerLab(); wireProjectFrames(); wireWorkspaceNamesFrames(); wireProjectEnvFrames(); wireOtherScheduleFrames(); wireTouchPortal(); wireKinNotes(); wireMakeApp(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady, USEFUL_STEPS); wireMoments(runMoment); wireProjectNamesFrames(); wireProjectPickFrames(); wireProjectKeepFrames(); wireCarryBuilder(); wireContactPickFrames(); wirePlaceCopy(); wireClipKeep(); wireUnsent(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireLayoutRecall(); wireShortcuts(); wireGestures(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireOpenLinksApps(); wireSiteCardsBrowser(); wireFileCarry(); wirePiecesBrowser(); wirePlayerLab(); wireProjectFrames(); wireWorkspaceNamesFrames(); wireProjectEnvFrames(); wireOtherScheduleFrames(); wireTouchPortal(); wireKinNotes(); wireMakeApp(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady, USEFUL_STEPS); wireMoments(runMoment); wireProjectNamesFrames(); wireProjectDeskFrames(); wireProjectSessionFrames(); wireProjectPickFrames(); wireProjectKeepFrames(); wireCarryBuilder(); wireContactPickFrames(); wirePlaceCopy(); wireClipKeep(); wireUnsent(); wireWaitingComments(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
+  useEffect(() => whenIdle(wireNextSteps), []);
   const lm = layoutMode.value;
   // A full-window core page (Themes) stands over the shell; drawn into the class so a re-render never drops it.
   const themesCover = layoutState.value.items.some((i) => i.appId === "core" && i.viewId === "themes");
@@ -648,7 +654,8 @@ const StaticShellLayers = memo(function StaticShellLayers() {
 });
 
 /** First run: the real shell, with the onboarding core page (shell-pages) where the panes go. The sidebar is the real
- *  one, in full and locked: it shows what setup has chosen (state/setupDraft.ts) and takes no input. A bare band keeps
+ *  one, in full and locked: it shows what setup has chosen (state/setupDraft.ts) and takes no input until the last screen has
+ *  its apps in. Something opened there then, or from the command bar, is what the person wants: it ends setup. A bare band keeps
  *  what the window itself needs: dragging, the caption buttons Windows does not draw, and the escape hatch.
  *  Under Liquid Glass the page and the escape hatch are glass like the stage and the band's capsule they stand in for,
  *  so their text gets the same legibility floor (glassBridge.ts) instead of sitting on the bare wallpaper. */
@@ -656,6 +663,11 @@ export function Gate() {
   // Setup reads lab switches too (the one-sentence setup, the look picker), and when it is what Mini starts on,
   // Frame has never been on screen to follow them.
   useEffect(() => { wireLabs(); }, []);
+  // Counted from the moment the sidebar can be used: joining an organisation on the way here brings a layout of its own.
+  const isIn = setupIsIn.value;
+  const before = useMemo(() => (isIn ? new Set(layout.peek().items.map((i) => i.id)) : null), [isIn]);
+  const opened = !!before && layout.value.items.some((i) => !before.has(i.id));
+  useEffect(() => { if (opened) { finishOnboarding(); focusFrontView(); } }, [opened]);
   return (
     <div class={`shell setup${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
       style={{ "--sbw": `${sidebarWidth.value}px` }}>

@@ -53,7 +53,7 @@ export function createTts(win: Window = window): Tts | null {
       const next = (i: number) => {
         if (mine !== token) return;
         if (i >= parts.length) return end("end");
-        const u = new Utterance(parts[i]!);
+        const u = new Utterance(parts[i]);
         if (voice) { u.voice = voice; u.lang = voice.lang; } else if (o.lang) u.lang = o.lang;
         u.rate = o.rate;
         if (i === 0 && o.onStart) u.onstart = () => { if (mine === token) o.onStart?.(); };

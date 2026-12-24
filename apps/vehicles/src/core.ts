@@ -1,6 +1,6 @@
 // What Car and bike knows and works out: vehicles, fill-ups, work done, and papers that run out. Pure.
 // Two rules hold everywhere: a number is kept exactly as it was typed, and a figure that cannot be known is left out.
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { addDays, dateText, daysBetween, isDay } from "./days";
 import { fromDecimal, plainMoney, toDecimal } from "./money";
 
@@ -23,7 +23,7 @@ export const NOTE_MAX = 1000;
 export const VEHICLES_MAX = 30;
 /** One read of the storage brings this many. */
 export const ENTRIES_MAX = 2000;
-const NUMBER_MAX = 10_000_000;
+export const NUMBER_MAX = 10_000_000;
 const SOON_DAYS = 30;
 const SOON_DISTANCE = 1000;
 

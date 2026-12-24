@@ -1,6 +1,6 @@
 // A data file the person opens in Play, as a value a script can use: a CSV becomes a list of records, JSON what it holds.
 
-export const DATA_ACCEPT = ".csv,.tsv,.json,.jsonl,.ndjson,.txt,text/csv,application/json";
+export const DATA_ACCEPT = ".csv,.tsv,.xlsx,.xlsm,.xls,.json,.jsonl,.ndjson,.txt,text/csv,application/json";
 export const DATA_MAX_BYTES = 20 * 1024 * 1024;
 
 /** The fields of every line. A quoted field may hold the separator, line breaks and doubled quotes. */
@@ -9,7 +9,7 @@ export function csvFields(text: string, separator: string): string[][] {
   let row: string[] = [], field = "", quoted = false, i = 0;
   const endRow = () => { row.push(field); field = ""; if (row.length > 1 || row[0]) out.push(row); row = []; };
   for (; i < text.length; i++) {
-    const c = text[i]!;
+    const c = text[i];
     if (quoted) {
       if (c !== '"') field += c;
       else if (text[i + 1] === '"') { field += '"'; i++; }
@@ -77,12 +77,12 @@ export function pastedTable(text: string, before = ""): Record<string, unknown>[
   if (!text.includes("\t")) return null;
   const rows = csvFields(text, "\t"), width = rows[0]?.length ?? 0;
   if (rows.length < 2 || width < 2) return null;
-  if (rows.some((r) => r.length !== width || CODE.test(r[0]!)) || rows.every((r) => !r[0]!.trim())) return null;
-  const named = rows[0]!.every((c) => c.trim() && typeof cellValue(c.trim()) === "string");
+  if (rows.some((r) => r.length !== width || CODE.test(r[0])) || rows.every((r) => !r[0].trim())) return null;
+  const named = rows[0].every((c) => c.trim() && typeof cellValue(c.trim()) === "string");
   return records(named ? rows : [[], ...rows]);
 }
 
-const WORKBOOK = new Set(["xlsx", "xlsm", "xlsb", "xls", "ods", "numbers"]);
+const OTHER_SHEETS = new Set(["ods", "numbers"]);
 /** A ZIP (which many kinds of document are), a PDF, and what holds the byte that no text has. */
 const isText = (body: string): boolean => !body.startsWith("PK\u0003\u0004") && !body.startsWith("%PDF-") && !body.includes("\u0000");
 
@@ -91,8 +91,8 @@ export function readData(name: string, text: string): unknown {
   const kind = /\.([a-z]+)$/i.exec(name)?.[1]?.toLowerCase();
   const body = text.replace(/^\uFEFF/, "");
   if (!body.trim()) throw new Error("The file is empty.");
-  if (WORKBOOK.has(kind ?? "")) throw new Error("It is a spreadsheet, and Play reads text. Save it as CSV and open that, or copy its cells and paste them here.");
-  if (!isText(body)) throw new Error("It is not a text file. Play opens CSV, JSON and text files.");
+  if (OTHER_SHEETS.has(kind ?? "")) throw new Error("Play can’t read this kind of spreadsheet. Save it as .xlsx or CSV and open that, or copy its cells and paste them here.");
+  if (!isText(body)) throw new Error("It is not a text file. Play opens CSV, Excel, JSON and text files.");
   if (kind === "json") { try { return JSON.parse(body); } catch { throw new Error("The file is not valid JSON."); } }
   if (kind === "jsonl" || kind === "ndjson") {
     return body.split(/\r?\n/).flatMap((line, i) => {
@@ -104,12 +104,19 @@ export function readData(name: string, text: string): unknown {
   return parseCsv(body);
 }
 
+/** Whether the name is of a workbook, which @mini/bring/sheet turns into CSV text first. */
+export const isWorkbook = (name: string): boolean => /\.xls[xmb]?$/i.test(name);
+
+/** What Play says of an opened file: with several sheets, which one it is. */
+export const openedLine = (file: string, book?: { sheet: string; others: number }): string =>
+  `${book?.others ? `The sheet “${book.sheet}” of ${file} is open, not its ${book.others === 1 ? "other one" : `${book.others} others`}.` : `${file} is open.`} Scripts can use it as`;
+
 const RESERVED = new Set("break case catch class const continue default delete do else export extends false finally for function if import in instanceof let new null of return static super switch this throw true try typeof undefined var void while with yield async await".split(" "));
 
 /** A script's name for the file: "Orders 2026.csv" is `orders2026`. */
 export function variableFor(name: string, taken: (n: string) => boolean = () => false): string {
   const words = name.replace(/\.[a-z]+$/i, "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").split(/[^a-zA-Z0-9]+/).filter(Boolean);
-  const joined = words.map((w, i) => (i ? w[0]!.toUpperCase() + w.slice(1) : /^[A-Z]+$/.test(w) ? w.toLowerCase() : w[0]!.toLowerCase() + w.slice(1))).join("");
+  const joined = words.map((w, i) => (i ? w[0].toUpperCase() + w.slice(1) : /^[A-Z]+$/.test(w) ? w.toLowerCase() : w[0].toLowerCase() + w.slice(1))).join("");
   const id = !joined ? "data" : /^\d/.test(joined) ? `data${joined}` : joined;
   return RESERVED.has(id) || taken(id) ? `${id}Data` : id;
 }

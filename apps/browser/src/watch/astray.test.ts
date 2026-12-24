@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { READ_SCRIPT } from "./core/page";
 import { NEVER_KV_KEY } from "../core/lookAgain";
 import { loadPage } from "./load";
-import { watchActions, type Ctx } from "./worker";
+import { blockedFor, watchActions, type Ctx } from "./worker";
 
 // Where a page leads: a redirect, or its own script, to a site the organisation blocks or to the person's own network.
 const PAGE = "https://shop.example/a", TEXT = `${"The hall is open every evening this week.\n".repeat(20)}Sold out`;
@@ -37,6 +37,48 @@ describe("a page that leads elsewhere", () => {
   });
   it("is read as before when it stays on the public web", async () => {
     expect(await loadPage(mini({}, "https://shop.example/b"), PAGE, { blocked })).toMatchObject({ ok: true, reading: { url: "https://shop.example/b" } });
+  });
+});
+
+describe("a page opened out of sight", () => {
+  /** An engine that keeps the page where it was: it reads as the shell its script left, and `list` says why. */
+  function heldBack(stayedOut: string | undefined, text = "") {
+    const opened: any[] = [];
+    const cap = vi.fn(async (capability: string, op: string, args: any = {}): Promise<any> => {
+      switch (`${capability}/${op}`) {
+        case "net.fetch/request": return { status: 200, url: args.url, headers: { "content-type": "text/html" }, size: 10, body: "<div id=root></div>" };
+        case "host.webview/create": opened.push(args); return { id: "wv_1" };
+        case "host.webview/list": return { webviews: [{ id: "wv_0", stayedOut: "site" }, { id: "wv_1", ...(stayedOut ? { stayedOut } : {}) }] };
+        case "host.webview/eval": return { result: args.script === READ_SCRIPT ? { ready: "complete", bytes: 1, url: PAGE, title: "Shop", text, extra: [], data: [], password: false } : null };
+        case "storage.kv/get": return { value: null };
+        default: return {};
+      }
+    });
+    return { cap, opened };
+  }
+  it("tells the engine where it may not go: the person's own network and the organisation's list", async () => {
+    const m = heldBack(undefined, TEXT), no = blockedFor({ policy: { browser: { blockedDomains: ["Blocked.example/x", "*.worse.example"] } } }, { kind: "person" });
+    expect(await loadPage(m, PAGE, { blocked: no })).toMatchObject({ ok: true });
+    expect(m.opened[0].stayOut).toEqual({ ownNetwork: true, sites: ["blocked.example", "*.worse.example"] });
+  });
+  it("of a watch an agent set up may go only where the organisation lets an agent act, and a person's anywhere", async () => {
+    const policy = { browser: { httpsOnly: true }, agent: { domains: ["shop.example", "*.docs.example"] } };
+    for (const [kind, held] of [["agent", { only: ["shop.example", "*.docs.example"], httpsOnly: true }], ["person", { httpsOnly: true }]] as const) {
+      const m = heldBack(undefined, TEXT); await loadPage(m, PAGE, { blocked: blockedFor({ policy }, { kind }) });
+      expect(m.opened[0].stayOut).toEqual({ ownNetwork: true, ...held });
+    }
+  });
+  it.each([["site", "blocked"], ["ownNetwork", "not_public"], [undefined, "empty"]])("that was kept from an address (%s) and shows nothing says why: %s", async (why, problem) => {
+    expect(await loadPage(heldBack(why), PAGE)).toMatchObject({ ok: false, problem });
+  });
+  it("whose own connection was refused never answers, and is not waited for until its time is up", async () => {
+    const m = heldBack("ownNetwork"), cap = m.cap, from = Date.now();
+    const deaf = vi.fn(async (c: string, op: string, args: any) => (op === "eval" ? { result: null } : cap(c, op, args)));
+    expect(await loadPage({ cap: deaf }, PAGE)).toMatchObject({ ok: false, problem: "not_public" });
+    expect(Date.now() - from).toBeLessThan(4_000);
+  });
+  it("is read as it stands when it has something to say all the same", async () => {
+    expect(await loadPage(heldBack("ownNetwork", TEXT), PAGE)).toMatchObject({ ok: true, reading: { url: PAGE } });
   });
 });
 

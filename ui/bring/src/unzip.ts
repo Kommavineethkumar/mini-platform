@@ -33,8 +33,9 @@ export interface ZipContents {
   unsafe: number;
 }
 
-const damaged = (): FileRefusal => new FileRefusal("This file is damaged, so it could not be opened.", "damaged");
-const packing = (): FileRefusal => new FileRefusal("This file is packed in a way Mini can't read. Unpack it first, then choose the files inside.", "packing");
+/** Why a ZIP was not opened, in the words bigZip.ts uses too. */
+export const damaged = (): FileRefusal => new FileRefusal("This file is damaged, so it could not be opened.", "damaged");
+export const packing = (): FileRefusal => new FileRefusal("This file is packed in a way Mini can't read. Unpack it first, then choose the files inside.", "packing");
 
 /** A path in the archive as a path to show and match on, or null when it is not a safe one. */
 export function safePath(raw: string): string | null {

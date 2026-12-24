@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// Only the Browser keeps downloads: other apps that show pages were never given a way to write in the workspace's folder.
-const BROWSER: &str = "dev.mini.browser";
+const BROWSER: &str = mini_contract::app_ids::BROWSER;
 /// This many finished downloads, and as many running ones, are remembered; the oldest go first.
 const MAX: usize = 200;
 /// Copies remembered per download, newest last.

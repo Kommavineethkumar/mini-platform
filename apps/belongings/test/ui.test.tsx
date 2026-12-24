@@ -231,6 +231,9 @@ describe("the list", () => {
     await type("Search your things", "tv");
     expect(rows("Sold or gone")).toHaveLength(1);
     await type("Search your things", "piano");
+    await press("Add “piano”");
+    expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("piano");
+    await press("Cancel");
     await press("Show all things");
     expect(rows()).toHaveLength(7);
     await press("Lent out");
@@ -449,15 +452,15 @@ describe("the morning reminder", () => {
     await mount();
     expect(shell.schedule).toEqual([]);
     await menu();
-    const box = top()?.querySelector<HTMLInputElement>("input[type=checkbox]");
-    expect(box?.checked).toBe(false); expect(top()?.textContent).toContain("Only while Mini is open.");
+    const box = top()?.querySelector<HTMLElement>("[role=switch]");
+    expect(box?.getAttribute("aria-checked")).toBe("false"); expect(top()?.textContent).toContain("Only while Mini is open.");
     await act(async () => { box?.click(); });
-    await type("At", "08:15"); await press("Save");
+    await type("Time", "08:15"); await press("Save");
     expect(shell.settings).toEqual({ remind: true, remindAt: "08:15" });
     expect(sets()).toEqual([{ id: "morning", action: "belongings.remind.v1", daily: "08:15", enabled: true, label: "Morning reminder", tzOffsetMinutes: offset }]);
     expect(text()).toMatch(/Reminder on, at 0?8:15/);
     await menu();
-    await act(async () => { top()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.click(); }); await press("Save");
+    await act(async () => { top()?.querySelector<HTMLElement>("[role=switch]")?.click(); }); await press("Save");
     expect(shell.schedule.at(-1)).toEqual({ op: "remove", args: { id: "morning" } }); expect(shell.settings).toMatchObject({ remind: false });
   });
   it("is set again after a clock change, and left alone otherwise", async () => {
@@ -472,7 +475,7 @@ describe("the morning reminder", () => {
   it("stays as it was, and says why, when Mini refuses", async () => {
     await run("belongings.add.v1", { name: "Boots" });
     await mount(); await menu();
-    await act(async () => { top()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.click(); });
+    await act(async () => { top()?.querySelector<HTMLElement>("[role=switch]")?.click(); });
     shell.refuse = "Mini did not allow it."; await press("Save");
     expect(top()?.textContent).toContain("Mini did not allow it."); expect(shell.settings).toEqual({});
   });

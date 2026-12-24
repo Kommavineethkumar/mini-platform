@@ -29,6 +29,7 @@ import type { TextJoinInput, TextJoinOutput, TextLinesInput, TextLinesOutput } f
 import { TEXT_FIND, type TextFindInput, type TextFindOutput, saysOfDocument } from "./readInside";
 import { type AfterRef, afterWords } from "./chainWords";
 import { EVENTS, eventLabel } from "./events";
+import type { RecordStart } from "./recordStart";
 import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach";
 import type { Asked } from "./asking";
 import { didWithout, plainWhy } from "./whyFailed";
@@ -188,6 +189,8 @@ export interface Routine {
   triggerOnEvent?: string;
   /** With `triggerOnEvent` `recipes.recipe.finished`: which recipe or routine it runs after (chain.ts). */
   after?: AfterRef;
+  /** With `triggerOnEvent` `recipes.record.changed`: what it waits for in an app the person made (recordStart.ts). */
+  record?: RecordStart;
   /** With `triggerOnEvent` `browser.page.changed`: only this one of the pages the person watches (pageChange.ts). Absent: any of theirs. */
   watch?: WatchRef;
   /** Answers taken from what happened, for a run its event starts: the input's name and the payload's key (events.ts). */
@@ -327,7 +330,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", day: "event-day:", next: "event-turn:", appTold: "event-told:", appMisses: "event-misses:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", day: "event-day:", next: "event-turn:", appTold: "event-told:", appMisses: "event-misses:", recordLook: "record-look:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -378,7 +381,12 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.testing": { name: "Tests", icon: "box" },
   "dev.mini.vault": { name: "Vault", icon: "box" },
 };
-export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
+/** The names of the apps that are here and not in the list above, as the host says them (`nameApps`). */
+const NAMED = new Map<string, string>();
+export function nameApps(actions: readonly { appId?: unknown; appName?: unknown }[]): void {
+  for (const a of actions) if (typeof a.appId === "string" && typeof a.appName === "string" && a.appName.trim() && !APP_INFO[a.appId]) NAMED.set(a.appId, a.appName.replace(/\s+/g, " ").trim().slice(0, 40));
+}
+export const appInfo = (id: string) => APP_INFO[id] ?? (NAMED.has(id) ? { name: NAMED.get(id) as string, icon: "box" } : undefined) ?? { name: id.split(".").pop() ?? id, icon: "box" };
 
 export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
   read: { label: "Read", sub: "Only reads; changes nothing." },
@@ -747,7 +755,7 @@ export function dateVars(now: number, tz: number): Record<string, string> {
   const p = localParts(now, tz);
   const [dayStart, dayEnd] = dayRange("today", now, tz);
   return {
-    today: ymd(p), yesterday: ymd(localParts(now - DAY_MS, tz)), now: `${ymd(p)} ${pad(p.h)}:${pad(p.min)}`, time: `${pad(p.h)}:${pad(p.min)}`, weekday: DAYS[p.wd]!, nowMs: String(now), weekAgoMs: String(now - 7 * DAY_MS),
+    today: ymd(p), yesterday: ymd(localParts(now - DAY_MS, tz)), now: `${ymd(p)} ${pad(p.h)}:${pad(p.min)}`, time: `${pad(p.h)}:${pad(p.min)}`, weekday: DAYS[p.wd], nowMs: String(now), weekAgoMs: String(now - 7 * DAY_MS),
     date: spelled(p), tomorrowDate: spelled(localParts(now + DAY_MS, tz)),
     tomorrow: ymd(localParts(now + DAY_MS, tz)), weekAgo: ymd(localParts(now - 7 * DAY_MS, tz)), weekAhead: ymd(localParts(now + 6 * DAY_MS, tz)), monthAgo: ymd(localParts(now - 30 * DAY_MS, tz)), monthAgoMs: String(now - 30 * DAY_MS),
     // The day and the week (Monday to Sunday) as they are where the person is; each ends where the next one starts.
@@ -896,7 +904,7 @@ export function digestActivity(rows: ActivityRow[], from: number, to: number, tz
   const by = new Map<string, ActivityRow[]>();
   let count = 0;
   for (let i = 0; i < rows.length; i++) {
-    const r = rows[i]!;
+    const r = rows[i];
     if (r.at < from || r.at >= to || UPKEEP.test(r.kind) || r.appId === APP_ID || (r.action && looks(r.action))) continue;
     count++;
     const k = r.appId ?? "dev.mini.platform";
@@ -908,13 +916,13 @@ export function digestActivity(rows: ActivityRow[], from: number, to: number, tz
   const lines: string[] = [];
   const entries = [...by.entries()].sort((a, b) => b[1].length - a[1].length);
   for (let e = 0; e < entries.length; e++) {
-    const [app, list] = entries[e]!;
+    const [app, list] = entries[e];
     list.sort((a, b) => a.at - b.at);
     lines.push(`- ${appInfo(app).name}: ${list.length} ${list.length === 1 ? "event" : "events"}`);
     const seen = new Set<string>();
     let picked = 0;
     for (let i = 0; i < list.length && picked < 6; i++) {
-      const r = list[i]!;
+      const r = list[i];
       const said = happened(r);
       if (seen.has(said)) continue;
       seen.add(said);
@@ -969,7 +977,7 @@ export function parseSchedulePreset(hint?: string): ScheduleForm | undefined {
   // "<days> [at] <time>", or a time alone ("8:30am", "at 9"): every day.
   const m = /^(?:(.*?) )??(at )?(\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|a\.m\.|p\.m\.))?)$/.exec(s);
   if (!m) return undefined;
-  const at = clockOf(m[3]!, !!m[2]);
+  const at = clockOf(m[3], !!m[2]);
   if (!at) return undefined;
   const head = (m[1] ?? "").trim();
   if (!head || /^(daily|every day|each day|everyday)$/.test(head)) return ok({ kind: "daily", at });
@@ -1047,7 +1055,7 @@ export function zonedParts(ms: number, zone: string) {
   let y = 0, m = 0, d = 0, h = 0, min = 0, s = 0;
   const parts = f.formatToParts(ms);
   for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]!;
+    const part = parts[i];
     switch (part.type) {
       case "year": y = Number(part.value); break;
       case "month": m = Number(part.value); break;
@@ -1198,7 +1206,7 @@ export function scheduleArgs(f: ScheduleForm): Record<string, unknown> {
 export const hostOn = (r: Pick<Routine, "enabled" | "schedule">): boolean => r.enabled && r.schedule.kind !== "event";
 
 /** When a routine runs, in words: its times, "Runs when a page is bookmarked", or both. */
-export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when" | "watch">): string {
+export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when" | "watch" | "record">): string {
   const when = waitWords(r), after = afterWords(r).replace(/^A/, "a");
   if (after) return r.schedule.kind === "event" ? `Runs ${after}` : `${describeSchedule(r.schedule)}, and ${after}`;
   if (r.schedule.kind === "event") return when ? `Runs when ${when}` : "Waits for something to happen";
@@ -1216,7 +1224,7 @@ export function describeSchedule(f: ScheduleForm): string {
     case "cron": return `Cron ${f.cron}`;
     default: {
       const d = scheduleDays(f);
-      if (d.length === 1) return `${DAYS[d[0]!]}s ${f.at}`;
+      if (d.length === 1) return `${DAYS[d[0]]}s ${f.at}`;
       return `${d.map((x) => DAY_SHORT[x]).join(", ")} ${f.at}`;
     }
   }

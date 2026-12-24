@@ -67,7 +67,7 @@ export function parseDataUrl(url: unknown, quick = false): ImageData | undefined
   const m = DATA_URL_RE.exec(url);
   if (!m) return undefined;
   const data = clean(url.slice(m[0].length), quick);
-  const mediaType = normType(m[1]!);
+  const mediaType = normType(m[1]);
   return isImageType(mediaType) && validB64(data, quick) ? { mediaType, data } : undefined;
 }
 

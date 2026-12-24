@@ -127,9 +127,9 @@ describe("Bot Studio: older version's dead letters", () => {
     data.set("bot-dlq", [dl("dlq_old", id)]);
     await open(c, id);
     const [row] = rows("Undelivered runs");
-    expect(row!.dataset.legacy).toBe("true");
-    expect(row!.textContent).toContain("Older version");
-    expect(row!.textContent).toContain("Read only");
+    expect(row.dataset.legacy).toBe("true");
+    expect(row.textContent).toContain("Older version");
+    expect(row.textContent).toContain("Read only");
     expect(btn("Retry now", row)).toBeUndefined();
     expect(btn("Discard", row)).toBeUndefined();
 
@@ -146,9 +146,9 @@ describe("Bot Studio: older version's dead letters", () => {
     expect((data.get(K.botDlq) as DeadLetterEntry[]).map((e) => e.id)).toEqual(["dlq_old"]);
     // Now it is this version's: actionable, and the import panel is gone.
     const [after] = rows("Undelivered runs");
-    expect(after!.dataset.legacy).toBeUndefined();
-    expect(btn("Retry now", after!)).toBeTruthy();
-    expect(btn("Discard", after!)).toBeTruthy();
+    expect(after.dataset.legacy).toBeUndefined();
+    expect(btn("Retry now", after)).toBeTruthy();
+    expect(btn("Discard", after)).toBeTruthy();
     expect(card("Undelivered runs").textContent).toContain("Imported 1.");
     expect(root.querySelector('[aria-label="Import older undelivered runs"]')).toBeNull();
   });
@@ -195,13 +195,13 @@ describe("Bot Studio: held trigger keys", () => {
     ]);
     await open(c, id);
     expect(rows("Held trigger keys").map((r) => r.dataset.key)).toEqual(["evt_orphan", "evt_fresh"]);
-    expect(rows("Held trigger keys")[0]!.textContent).toContain("its firing has not started a run");
+    expect(rows("Held trigger keys")[0].textContent).toContain("its firing has not started a run");
 
-    await click(btn("Recover", rows("Held trigger keys")[1]!));
+    await click(btn("Recover", rows("Held trigger keys")[1]));
     expect(card("Held trigger keys").textContent).toContain("may still be starting");
     expect(rows("Held trigger keys")).toHaveLength(2);
 
-    await click(btn("Recover", rows("Held trigger keys")[0]!));
+    await click(btn("Recover", rows("Held trigger keys")[0]));
     expect(card("Held trigger keys").textContent).toContain("Given back: nothing ran");
     expect(rows("Held trigger keys").map((r) => r.dataset.key)).toEqual(["evt_fresh"]);
   });
@@ -211,17 +211,17 @@ describe("Bot Studio: held trigger keys", () => {
     data.set(K.botIdem(id), [{ key: "evt_ran", at: old(), fireId: "fire_r", runId: "run_gone", source: "webhook" }]);
     await open(c, id);
     const spy = vi.spyOn(c, "recoverHeldKey");
-    await click(btn("Recover", rows("Held trigger keys")[0]!));
+    await click(btn("Recover", rows("Held trigger keys")[0]));
     expect(spy).toHaveBeenLastCalledWith(id, "evt_ran", undefined);
     expect(card("Held trigger keys").textContent).toContain("what it did is unknown");
     // Marked unknown in storage, and the row now asks for the decision.
-    expect((data.get(K.botIdem(id)) as { unknownSince?: number }[])[0]!.unknownSince).toEqual(expect.any(Number));
-    const row = rows("Held trigger keys")[0]!;
+    expect((data.get(K.botIdem(id)) as { unknownSince?: number }[])[0].unknownSince).toEqual(expect.any(Number));
+    const row = rows("Held trigger keys")[0];
     expect(btn("Recover", row)).toBeUndefined();
     expect(btn("It ran", row)!.disabled).toBe(true);
     expect(btn("Let it run again", row)!.disabled).toBe(true);
     await tick(row.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
-    await click(btn("It ran", rows("Held trigger keys")[0]!));
+    await click(btn("It ran", rows("Held trigger keys")[0]));
     expect(spy).toHaveBeenLastCalledWith(id, "evt_ran", "ran", expect.any(String));
     expect(card("Held trigger keys").textContent).toContain("Kept as fired");
     expect(rows("Held trigger keys")).toHaveLength(0);
@@ -233,7 +233,7 @@ describe("Bot Studio: held trigger keys", () => {
     const original = { key: "same-event", at: old(), fireId: "first-firing", runId: "first-run", source: "webhook", unknownSince: old() + 10 };
     data.set(K.botIdem(id), [original]);
     await open(c, id);
-    const first = rows("Held trigger keys")[0]!;
+    const first = rows("Held trigger keys")[0];
     await tick(first.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
     const decision = btn(action, first);
     expect(decision?.disabled).toBe(false);
@@ -242,7 +242,7 @@ describe("Bot Studio: held trigger keys", () => {
     await click(decision);
     expect(data.get(K.botIdem(id))).toEqual([replacement]);
     expect(card("Held trigger keys").textContent).toContain("This firing changed.");
-    const refreshed = rows("Held trigger keys")[0]!;
+    const refreshed = rows("Held trigger keys")[0];
     expect(refreshed.textContent).toContain("what its firing did is unknown");
     expect(refreshed.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
     expect(btn(action, refreshed)?.disabled).toBe(true);
@@ -253,7 +253,7 @@ describe("Bot Studio: held trigger keys", () => {
     data.set(K.botIdem(id), [{ key: "evt_held", at: old(), fireId: "fire_h", runId: "run_live", source: "webhook" }]);
     data.set(K.lock(id), { id: "run_live", at: Date.now() });
     await open(c, id);
-    await click(btn("Recover", rows("Held trigger keys")[0]!));
+    await click(btn("Recover", rows("Held trigger keys")[0]));
     expect(card("Held trigger keys").textContent).toContain("Recover the bot first");
     expect((data.get(K.botIdem(id)) as { unknownSince?: number }[])[0]).not.toHaveProperty("unknownSince");
   });

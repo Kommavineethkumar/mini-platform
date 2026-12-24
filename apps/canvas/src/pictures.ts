@@ -8,7 +8,7 @@ import { isSmallPicture, PICTURE_KEPT, pictureName, type SmallPicture } from "@m
 import type { SourceRef } from "@mini/sdk";
 import type { CopiedShapes } from "./boardClipboard";
 import { between } from "./fractional";
-import { isBox, type BoxShape, type Doc, type Rect, type Shape, type ShapeId } from "./model";
+import { isOutlined, type BoxShape, type Doc, type Rect, type Shape, type ShapeId } from "./model";
 
 export const PICTURE_KIND = "rect";
 /** The strip under a picture that holds its caption, and how large the caption is. */
@@ -23,7 +23,7 @@ const CAPTION_MAX = 120;
 const read = new WeakMap<object, SmallPicture | null>();
 /** The picture a shape carries, or null. */
 export function pictureOf(s: Shape | undefined): SmallPicture | null {
-  if (!isBox(s) || s.kind !== PICTURE_KIND || !s.picture || typeof s.picture !== "object") return null;
+  if (!isOutlined(s) || !s.picture || typeof s.picture !== "object") return null;
   const known = read.get(s.picture);
   if (known !== undefined) return known;
   const p = isSmallPicture(s.picture, PICTURE_KEPT) ? s.picture : null;

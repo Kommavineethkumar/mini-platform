@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini, parseIntentBack, type WorkOutline, type WorkScreen } from "@mini/sdk";
 import { frameHidden, keepTrail, readSent, sentId, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
-import { FREE_VOTES, LANES, listedFields, listSessions, newSessionId, parseParams, RULES_ID, sameSession, sessionProblem, SESSIONS_ROOM, validSession, type Item, type Kind, type Opening, type SessionInfo } from "./model";
+import { FREE_VOTES, LANES, listedFields, listSessions, newSessionId, parseParams, remixedFrom, RULES_ID, sameSession, sessionProblem, SESSIONS_ROOM, validSession, type Item, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, APPS_PATH, readBegin, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type Begin, type SessionArrival } from "./handoff";
 import { paneRelay } from "./panes";
 import { StartOffer } from "./StartOffer";
@@ -31,7 +31,8 @@ import { backArrived, sessionArrived, sessionScreen } from "./trailArrive";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
-import { Session, type Carried } from "./Session";
+import { Session } from "./later";
+import type { Carried } from "./Session";
 import { carriedCards, hasCarry, readCarry, type Carry } from "./carry";
 import { CarrySheet, type CarryPress } from "./CarrySheet";
 import { copyTargets, inSession } from "./copyCards";
@@ -80,6 +81,8 @@ function unfinishedKv(): UnfinishedKv | undefined {
 
 export function App() {
   const [open, setOpen] = useState<ScopedOpening | null>(null);
+  // The session's code (later.ts) is read while the words kept on this device are, not after them.
+  useLayoutEffect(() => { if (open) Session.ready().catch(() => { /* the session says so, with a button to try again */ }); }, [open]);
   // Keep the room calm (calm.ts): the session this person was asked to step out of, or found closed to new people. The
   // session closes (so they leave the room's presence) and a calm screen says why, with the way back and a way to try again.
   const [away, setAway] = useState<{ session: string; why: Away } | null>(null);
@@ -396,8 +399,8 @@ export function App() {
     const rest = listedFields(sent.opening);
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
     // The talk and the review travel with the board (talkAgain.ts, reviewFollows.ts): a listing's keys and app stay with it.
-    const talk = talkKeyOf(have), review = reviewSketchOf(have), made = listedMadeOf(have);
-    room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now(), ...(talk ? { talk } : {}), ...(review ? { review } : {}), ...(made ? { made: { project: made } } : {}) }).catch(() => undefined);
+    const talk = talkKeyOf(have), review = reviewSketchOf(have), made = listedMadeOf(have), from = remixedFrom(have);
+    room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now(), ...(talk ? { talk } : {}), ...(review ? { review } : {}), ...(made ? { made: { project: made } } : {}), ...(from ? { from } : {}) }).catch(() => undefined);
   }, [sent, index.room, list.status, list.readOnly]);
 
   // Words left in a session that has gone from the list go too. Undo of a removal has its time: this looks once, on opening.
@@ -715,7 +718,7 @@ export function App() {
     if (!room || !open || room.scope.key !== open.scope || mini.collab.scope().key !== open.scope || list.readOnly) throw new Error("This workspace's sessions cannot be written here.");
     const session = newSessionId(Date.now(), Math.random());
     await writeRemixCards(mini.collab, session, r.cards);
-    await room.update(session, { title: r.title, kind: r.kind, by: room.scope.self ?? ME, at: Date.now(), from: r.from });
+    await room.update(session, { title: r.title, kind: r.kind, by: { ...(room.scope.self ?? ME), from: r.from }, at: Date.now(), from: r.from });
     setOpen({ opening: { session, title: r.title, kind: r.kind }, scope: room.scope.key, remixed: true });
   }, [index.room, open, list.readOnly]);
   const openRemix = useCallback((session: string) => {

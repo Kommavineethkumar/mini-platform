@@ -35,10 +35,10 @@ describe("what a person may run here", () => {
   it("leaves out every team write for a guest, and keeps what is read and what is their own", () => {
     at({ org: "guest" });
     const ids = left();
-    for (const id of [TASK, "teamboard.task.update.v1", "teamboard.task.comment.v1", SEND, STATUS, ASK]) expect(ids).not.toContain(id);
+    for (const id of [TASK, "teamboard.task.update.v1", "teamboard.task.comment.v1", "teamboard.request.send.v1", "teamboard.launcher.forms.v1", SEND, STATUS, ASK]) expect(ids).not.toContain(id);
     for (const id of ["notes.create.v1", "notes.todo.add.v1", "schedule.event.create.v1", "teamboard.tasks.list.v1", "platform.team.items.v1", "platform.team.search.v1", CHECKIN]) expect(ids).toContain(id);
-    // Nothing that only reads is ever left out.
-    expect(all.filter((a) => a.sideEffect === "none" && !ids.includes(a.id))).toEqual([]);
+    // Nothing that only reads is ever left out, but for the forms to pick one from: picking one is the start of a request.
+    expect(all.filter((a) => a.sideEffect === "none" && !ids.includes(a.id)).map((a) => a.id)).toEqual(["teamboard.launcher.forms.v1"]);
     // A new way to write to the team needs a place in one of the lists.
     expect(all.filter((a) => a.id.startsWith("platform.team.") && a.sideEffect !== "none").map((a) => a.id).filter((id) => ids.includes(id))).toEqual([]);
   });
