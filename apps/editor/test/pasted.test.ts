@@ -35,6 +35,16 @@ describe("which files a pasted text names", () => {
     expect(rows("ONLY.TS:4")).toEqual(["apps/api/src/Only.ts:4"]);
     expect(rows("Only.ts:4")).toEqual(["apps/api/src/Only.ts:4"]);
   });
+  it("in a folder with several projects: the package it was printed in, else the same path in each, to choose from", () => {
+    const files = ["web/package.json", "web/src/cart.ts", "web/test/a.test.ts", "api/package.json", "api/src/cart.ts", "docs/package.json"];
+    expect(rows("src/cart.ts:4", { folder: "web/test" }, files)).toEqual(["web/src/cart.ts:4"]);
+    expect(rows("cart.ts:4", { folder: "web" }, files)).toEqual(["web/src/cart.ts:4"]);
+    const h = here("src/cart.ts:4", undefined, files);
+    expect(h.list.map((p) => p.file)).toEqual(["api/src/cart.ts", "web/src/cart.ts"]);
+    expect([h.others.size, notes(h)]).toEqual([0, ["More than one project here has a file with this path, so each is listed."]]);
+    // One project with the same name twice: the nearest to the top, as ever.
+    expect(rows("cart.ts:4", undefined, ["package.json", "src/cart.ts", "lib/x/cart.ts"])).toEqual(["src/cart.ts:4"]);
+  });
   it("counts packages and says when nothing is here", () => {
     expect(notes(here("Error: x\n    at a (/w/src/cart.ts:1:1)\n    at b (/w/node_modules/z/i.js:1:1)"))[0]).toBe("1 more in packages.");
     expect(noneWords(here("nope.py:3"))).toBe("None of the files it names is in this folder.");

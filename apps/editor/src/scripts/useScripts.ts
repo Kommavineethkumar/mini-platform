@@ -97,6 +97,7 @@ export function useScripts(view: RefObject<EditorView>, active: RefObject<string
     return runs(r) ? `Run ${what}` : `Put ${what} in Terminal`;
   };
   // A script's command is short and its own words; a test's is long, and its name says which one it is.
-  const sub = (r: RunLine) => { const is = r.what === "script" ? r.command : r.name.length > 60 ? `${r.name.slice(0, 59)}…` : r.name; return runs(r) ? is : `${is}, to run with Enter`; };
+  // With the folder of its package in front when that is not the workspace folder: "cart: adds up".
+  const sub = (r: RunLine) => { const what = r.what === "script" ? r.command : r.name.length > 60 ? `${r.name.slice(0, 59)}…` : r.name, is = r.folder ? `${basename(r.folder)}: ${what}` : what; return runs(r) ? is : `${is}, to run with Enter`; };
   return { atCaret, runs, words, sub, start };
 }

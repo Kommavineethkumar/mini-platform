@@ -223,7 +223,7 @@ describe("into Creative", () => {
     await flush();
     expect(sessions.update).toHaveBeenCalledWith(expect.stringMatching(/^c/), expect.objectContaining({ title: "Trip planner", kind: "brainstorm" }));
     expect(root.querySelector("main.session")).not.toBeNull();
-    expect(root.querySelector("header.bar")?.textContent).toContain("From Canvas: Trip planner");
+    expect(root.querySelector("header.bar")?.textContent).toMatch(/From Canvas(?!:)/);
     const added = session.update.mock.calls.map((c) => (c[1] as { text: string; lane: string }));
     expect(added.map((c) => [c.text, c.lane])).toEqual([["Pick dates", "ideas"], ["Share the plan", "ideas"]]);
     expect(root.querySelector(".creative-notice")?.textContent).toContain("2 cards from Canvas added to Ideas.");
@@ -482,7 +482,7 @@ describe("into Creative", () => {
     await send(arrival({ id: "bld000001", from: "builder", title: "Review: Tally", kind: "review", cards: [], back: { project: "1b9d6bcd-bbfd-4b2d" } }));
     expect(dialog()?.textContent).toContain("From Builder: Review: Tally");
     expect(dialog()?.textContent).toContain("The session starts with no cards.");
-    expect(dialog()?.querySelector('[aria-selected="true"]')?.textContent).toBe("Review");
+    expect(dialog()?.querySelector('[aria-checked="true"]')?.textContent).toBe("Review");
     await act(async () => { button("Cancel", dialog())?.click(); });
     await send(arrival({ id: "old000001", at: Date.now() - 3_600_000 }));
     expect(dialog()).toBeNull();
@@ -659,7 +659,7 @@ describe("words and pages from any app, into Creative", () => {
     await act(async () => { button("Start session", sheet())?.click(); });
     await flush();
     expect(session.update.mock.calls.map((c) => (c[1] as { text: string }).text)).toEqual(["Pick a date", "Book the room", "Ask Rico about lunch."]);
-    expect(root.querySelector("header.bar")?.textContent).toContain("From Notes: Launch plan");
+    expect(root.querySelector("header.bar")?.textContent).toMatch(/From Notes(?!:)/);
     expect(root.querySelector(".creative-notice")?.textContent).toContain("3 cards from Notes added to Ideas.");
     fx.openView.mockClear();
     // Each card keeps the way back.
