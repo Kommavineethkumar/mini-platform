@@ -16,6 +16,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A tool tab: its glyph and its name. On a narrow pane the name is kept for screen readers and the tooltip only. */
 .canvas-app .tool-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .canvas-app .tool-ico { flex: none; }
+/* A pane between phone and full width: the tabs show their glyphs only, so picking a shape never folds the bar in two and pushes the board down. */
+@media (max-width: 1080px) { .canvas-app .bar .tool-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+/* The shape menu's glyph stands in the row's empty icon place. */
+.shape-pick { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.mi:has(> .t > .shape-pick) > .mi-ic:empty { display: none; }
+.shape-pick .tool-ico, .canvas-app .layers .tool-ico { color: var(--muted); }
 .canvas-app .bar[data-narrow] .tool-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .canvas-app .cap-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--warn-wash); color: var(--ink2); font-size: var(--fs-sm); }
 /* The notes under the toolbar share one slot; the rest wait behind a quiet "Show N more notes". */
@@ -43,6 +49,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; }
 .canvas-app canvas { display: block; width: 100%; height: 100%; cursor: default; }
 .canvas-app canvas:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* A press on the board says where the person is: the ring round the whole board steps back until focus next arrives by keyboard. */
+.canvas-app canvas[data-pressed]:focus-visible { outline: none; }
 /* Every tool that draws (each kind of shape, and the connector) shows a crosshair; text shows the text cursor. The
    crosshair rule is kept as specific as one tool's rule, so the annotate cursor further down still wins over it. */
 .canvas-app:not([data-readonly])[data-tool]:not(:where([data-tool="select"], [data-tool="text"])) canvas { cursor: crosshair; }
@@ -60,7 +68,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .first-run-title { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .canvas-app .first-run-step { color: var(--muted); font-size: var(--fs-sm); }
 .canvas-app .first-run-go { margin-top: var(--sp-1); }
-.canvas-app .first-run p.first-run-keys { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-05) var(--sp-1); margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); opacity: .8; }
+.canvas-app .first-run p.first-run-keys { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-1) var(--sp-4); margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
 /* Starter layouts (FirstRun.tsx): four cards, each a sketch in the chrome's greys and a name. */
 .canvas-app .starter-row, .canvas-starters .starter-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); width: 100%; margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
 .canvas-starters .starter-row { margin: 0; }
@@ -76,8 +84,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .starter-sketch .sk-arrow { fill: none; stroke: var(--muted); stroke-width: 1.2; }
 .starter-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 @media (max-width: 560px) { .canvas-app .starter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.canvas-app .first-run-key { display: inline-flex; align-items: center; gap: var(--sp-05); white-space: nowrap; }
-.canvas-app .first-run-dot { color: var(--hair3); }
+.canvas-app .first-run-key { display: inline-flex; align-items: center; gap: var(--sp-15); white-space: nowrap; }
 
 .canvas-app .text-edit { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden; background: transparent; color: var(--ink); font-family: var(--font); line-height: 1.3; outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* Entering text edit: the editor eases in over the shape instead of popping, so the hand-off from board to field does not blink.
@@ -95,14 +102,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* How many shapes the board has, beside the Layers title. */
 .canvas-app .layers-total { margin-left: var(--sp-15); font-weight: 400; vertical-align: 1px; }
 /* Find a layer: the search above the list, and how many rows it keeps. */
-.canvas-app .layers-find { flex: none; padding: 0 var(--sp-2) var(--sp-1); }
+.canvas-app .layers-find { flex: none; padding: var(--sp-2) var(--sp-2) var(--sp-1); }
 .canvas-app .layers-find .inp { border-radius: var(--r-pill); }
 .canvas-app .layers-find-count { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
 /* A panel with nothing in it yet (the kit's empty state): one plain sentence and where to go next, in the middle of the space. */
 .canvas-app .panel-empty { display: block; padding: var(--sp-6) var(--sp-3); }
 .canvas-app .panel-empty .mini-empty { animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .layers { flex: 1; min-height: 0; margin: 0; padding: var(--sp-15) 0; overflow: auto; list-style: none; }
-.canvas-app .layers button { display: block; width: calc(100% - 8px); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-app .layers button { display: flex; align-items: center; gap: var(--sp-2); width: calc(100% - 8px); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
+.canvas-app .layer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-app .layers button:hover { background: var(--c-row-hov-c, var(--hover)); }
 .canvas-app .layers button[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .canvas-app .layers button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -426,6 +434,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes canvas-sheet-in { from { opacity: 0; transform: translateY(100%); } to { opacity: 1; transform: none; } }
 @keyframes canvas-sheet-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(100%); } }
 @media (max-width: 560px) {
+  /* Never scrolled: bringing a row into view while the sheet is still sliding up from under the edge would carry the whole app, toolbar and all, up with it. */
+  .canvas-app .main { overflow: clip; }
   .canvas-app .layers-pane, .canvas-app .chat.feedback { position: absolute; inset: auto 0 0 0; width: auto; max-width: none; max-height: 70%; border-left: 0; border-top: 1px solid var(--hair); border-radius: var(--r-xl) var(--r-xl) 0 0; box-shadow: var(--pop-shadow); animation-name: canvas-sheet-in; z-index: 6; } /* style-ok: the narrow chat's layer (6), over the board's markers and colour bar, under the notices (10) */
   .canvas-app .layers-pane { padding-bottom: var(--safe-bottom, 0px); }
   .canvas-app .chat.feedback { height: 70%; }
