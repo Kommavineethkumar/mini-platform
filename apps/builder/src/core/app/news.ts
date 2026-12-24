@@ -134,7 +134,17 @@ export async function newsLine(win: Window & typeof globalThis, cfg: NewsConfig,
   const watch = new win.MutationObserver(place);
   ok.addEventListener("click", () => {
     watch.disconnect();
+    // The button goes away under the keyboard: it goes on from the page the line was on, and the next Tab is the app's first control.
+    const page = doc.activeElement === holder ? holder.parentElement : null;
     holder.remove();
+    if (page) {
+      if (!page.hasAttribute("tabindex")) {
+        page.setAttribute("tabindex", "-1");
+        page.style.outline = "none";
+        page.addEventListener("blur", () => { page.removeAttribute("tabindex"); page.style.outline = ""; }, { once: true });
+      }
+      page.focus({ preventScroll: true });
+    }
     // Not kept (Mini is away): it is there again the next time, which is better than never.
     void read().catch(() => undefined);
   });

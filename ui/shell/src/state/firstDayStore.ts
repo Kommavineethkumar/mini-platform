@@ -96,16 +96,16 @@ export const helpSheet = signal<{ scope: CollabScope; to?: string; /** They have
 export function openHelp(to?: string, scope = activeTeamScope.peek(), next = false): void { if (scope?.self && scope.capabilities.canWrite) helpSheet.value = { scope, ...(to ? { to } : {}), ...(next ? { next } : {}) }; }
 export const closeHelp = (): void => { helpSheet.value = null; };
 
-export interface FirstDay { members: Member[]; board: OnBoard; hellos: Hello[]; /** Tasks a teammate keeps for somebody who is not here yet, and for whom. */ kept: Map<string, string>; events: CoreEntry[]; busy: CoreEntry[] }
+export interface FirstDay { members: Member[]; board: OnBoard; hellos: Hello[]; /** Tasks a teammate keeps for somebody who is not here yet, and for whom. */ kept: Map<string, string>; events: CoreEntry[]; busy: CoreEntry[]; /** The busy times could not be read. */ missing: boolean }
 /** What the dialog needs to know. Reads only. */
 export async function readFirstDay(scope: CollabScope): Promise<FirstDay> {
-  const meets = starterAppHere(STARTER_APPS.event.id), app = STARTER_APPS.event.id;
+  const meets = starterAppHere(STARTER_APPS.event.id);
   const people = peopleOf(scope, scope.self?.id ?? "");
-  const [members, board, { hellos, kept }, events, busy] = await Promise.all([
+  const [members, board, { hellos, kept }, times] = await Promise.all([
     people, get(scope, `${placePath(scope)}/board`), people.then((p) => readLeft(scope, p)),
-    meets ? readTeamRoom(scope, app, "schedule") : [], meets ? readTeamRoom(scope, app, "schedule-busy").catch(() => []) : [],
+    meets ? readTimes(scope) : { events: [], busy: [], missing: false },
   ]);
-  return { members, board: parseBoard(board), hellos, kept, events, busy };
+  return { members, board: parseBoard(board), hellos, kept, ...times };
 }
 
 /** Why it was not done, in words. */
@@ -126,11 +126,14 @@ export async function putEvent(scope: CollabScope, value: unknown): Promise<{ id
 /** False when somebody has changed it since. */
 export const dropEvent = async (scope: CollabScope, event: { id: string; seq: number }): Promise<boolean> =>
   (await write(scope, { op: "del", id: event.id, ifSeq: event.seq })) !== null || !(await readTeamRoom(scope, STARTER_APPS.event.id, "schedule")).some((e) => e.id === event.id);
-/** What stands in the way of a time: the place's events and the busy times people share there. */
-export const readTimes = async (scope: CollabScope): Promise<{ events: CoreEntry[]; busy: CoreEntry[] }> => {
-  const [events, busy] = await Promise.all([readTeamRoom(scope, STARTER_APPS.event.id, "schedule"), readTeamRoom(scope, STARTER_APPS.event.id, "schedule-busy").catch(() => [])]);
-  return { events, busy };
+/** What stands in the way of a time: the place's events and the busy times people share there. `missing`: those could not be read. */
+export interface TimesRead { events: CoreEntry[]; busy: CoreEntry[]; missing: boolean }
+export const readTimes = async (scope: CollabScope): Promise<TimesRead> => {
+  const [events, busy] = await Promise.all([readTeamRoom(scope, STARTER_APPS.event.id, "schedule"), readTeamRoom(scope, STARTER_APPS.event.id, "schedule-busy").catch(() => null)]);
+  return { events, busy: busy ?? [], missing: !busy };
 };
+/** The same once more, right before somebody is invited: busy times that cannot be read now are taken as they were a moment ago. */
+export const readTimesAgain = async (scope: CollabScope, was: TimesRead): Promise<TimesRead> => { const now = await readTimes(scope); return now.missing && !was.missing ? { ...was, events: now.events } : now; };
 const nobody = { assignee: null, assigneeLabel: null };
 
 /** Give the task, set the event and leave the hello. Throws `NotDone` with the reason, and then nothing is left of it. */

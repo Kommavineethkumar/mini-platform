@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // A task from a sticky on a team board, and where it stands (MakeTask.tsx, TaskMark.tsx): the whole Canvas for two people over one
-// room, with the Board app played by a few lines. Making one once under a race is in boardTasks.test.ts and two-people.
+// room, with the Board app played by a few lines. Also the marks of what was added to a task that was there already (linkedTasks.ts). Making one once under a race is in boardTasks.test.ts and two-people.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -23,6 +23,7 @@ vi.mock("@mini/sdk", async (actual) => {
 });
 import { App } from "../src/App";
 import { TASKS_ROOM } from "../src/boardTasks";
+import { readLinked, useLinkedTasks } from "../src/linkedTasks";
 import type { ShapeId } from "../src/model";
 import { menuRows, rowLabel } from "./fixtures/boardMenus";
 import { fakeCollab, relay, teamScope } from "./teamNet";
@@ -34,9 +35,10 @@ HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, { get: (_t, k) => 
 globalThis.ResizeObserver = class { constructor(private cb: () => void) {} observe() { this.cb(); } disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 
 interface Task { id: string; title: string; notes?: string; columnId: string; assignee: string | null; due?: string }
-let tasks: Task[], installed: boolean, fail: Record<string, Error>, net: ReturnType<typeof relay>;
+interface Linked { back: { go?: string; board?: string }; task: { id: string; title: string; column: string; done: boolean; assignee?: string } }
+let linked: Linked[] | null, tasks: Task[], installed: boolean, fail: Record<string, Error>, net: ReturnType<typeof relay>;
 const PEOPLE = [{ id: "usr_asha", name: "Asha" }, { id: "usr_ben", name: "Ben", email: "ben@a.co" }];
-const LIST = "teamboard.tasks.list.v1", CREATE = "teamboard.task.create.v1", WHO = "teamboard.project.people.v1";
+const LINKED = "teamboard.work.linked.v1", LIST = "teamboard.tasks.list.v1", CREATE = "teamboard.task.create.v1", WHO = "teamboard.project.people.v1";
 const reads = () => mocks.call.mock.calls.filter(([a]) => a === LIST).length;
 const CONTEXT = { account: "acc_1", org: "org_1", workspace: "ws_1" };
 
@@ -89,15 +91,16 @@ const link = (shape: string, over: object = {}) => ({ kind: "task", shape, title
 const keepLink = (shape: string, over: object = {}, by = "usr_ben") => net.room(TASKS_ROOM).entries.set(`canvas:${shape}`, { value: link(shape, over), seq: 1, by });
 
 beforeEach(() => {
-  net = relay(); tasks = []; installed = true; fail = {};
+  net = relay(); tasks = []; linked = null; installed = true; fail = {};
   net.entries.set("s:1", { value: sticky(0, "Fix login\nOnly on Safari"), seq: 1, by: "usr_asha" });
   net.entries.set("s:2", { value: sticky(200, ""), seq: 2, by: "usr_asha" });
   mocks.visible = true; mocks.active.clear();
   mocks.openView.mockReset(); mocks.toast.mockReset();
-  mocks.cap.mockReset().mockImplementation(async () => ({ actions: installed ? [{ id: LIST }, { id: CREATE }, { id: WHO }] : [] }));
+  mocks.cap.mockReset().mockImplementation(async () => ({ actions: installed ? [{ id: LIST }, { id: CREATE }, { id: WHO }, ...(linked ? [{ id: LINKED }] : [])] : [] }));
   mocks.call.mockReset().mockImplementation(async (action: string, input: { title: string; assignee?: string; notes?: string; due?: string }) => {
     const e = fail[action];
     if (e) throw e;
+    if (action === LINKED) return { links: linked, total: linked?.length };
     if (action === WHO) return { people: PEOPLE };
     if (action === CREATE) {
       const t: Task = { id: `tsk_${tasks.length + 1}`, columnId: "todo", ...input, assignee: PEOPLE.find((p) => `user:${p.id}` === input.assignee)?.name ?? null };
@@ -260,4 +263,80 @@ it("puts only the marks near the view in the page", async () => {
   expect(asha.marks().length).toBeLessThan(20);
   // The ones that were there when the board opened do not move.
   expect(asha.el.querySelector(".task-mark[data-arriving]")).toBeNull();
+}, 20_000);
+
+const onTask = (go: string | undefined, id: string, over: Partial<Linked["task"]> = {}): Linked => ({ back: go ? { go } : {}, task: { id, title: `Task ${id}`, column: "Doing", done: false, assignee: "Ben", ...over } });
+const linkedReads = () => mocks.call.mock.calls.filter(([a]) => a === LINKED).length;
+
+it("marks what was added to a task for everyone on the board, one who may only look too, and opens the task", async () => {
+  linked = [onTask("s:2", "tsk_7"), onTask(undefined, "tsk_8"), onTask("s:77", "tsk_9")];
+  const asha = await person("usr_asha", "Asha"), vic = await person("usr_vic", "Vic", "viewer");
+  // The link to the whole board and the one to a shape that is gone are on no shape.
+  for (const who of [asha, vic]) await eventually(() => expect(who.words()).toEqual(["Ben · Doing"]));
+  expect(vic.el.querySelector(".task-pins .pin-at")?.getAttribute("data-shape")).toBe("s:2");
+  expect(mocks.call).toHaveBeenCalledWith(LINKED, { from: "canvas" }, expect.objectContaining({ context: CONTEXT }));
+  expect(vic.marks()[0]?.getAttribute("aria-label")).toBe("Task: Task tsk_7. Ben has it, in Doing. Open it on the Board");
+  await act(async () => { vic.marks()[0]?.click(); });
+  expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_7" } });
+}, 20_000);
+
+it("says how many tasks a shape is on and lists them, and a task that was also made from it once", async () => {
+  keepLink("s:1");
+  tasks.push({ id: "tsk_1", title: "Fix login", columnId: "todo", assignee: null });
+  linked = [onTask("s:1", "tsk_1")];
+  const asha = await person("usr_asha", "Asha");
+  await eventually(() => expect(asha.words()).toEqual(["To do"]));
+  asha.close(); opened.pop();
+  linked = [onTask("s:1", "tsk_1"), onTask("s:1", "tsk_7", { title: "Tell support" })];
+  const ben = await person("usr_ben", "Ben");
+  await eventually(() => expect(ben.words()).toEqual(["2 tasks"]));
+  const mark = ben.marks()[0] as HTMLButtonElement;
+  expect([mark.getAttribute("aria-label"), mark.getAttribute("aria-expanded")]).toEqual(["2 tasks. Show them", "false"]);
+  await act(async () => { mark.click(); });
+  await tick();
+  const rows = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
+  expect(rows.map((r) => r.textContent)).toEqual(["Fix login, To do", "Tell support, Ben · Doing"]);
+  expect(mark.getAttribute("aria-expanded")).toBe("true");
+  expect(mocks.openView).not.toHaveBeenCalled();
+  await act(async () => { rows[1]?.click(); });
+  expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ params: { task: "tsk_7" } }));
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+}, 20_000);
+
+it("shows the mark when the person comes back from adding the shape to a task", async () => {
+  linked = [];
+  const asha = await person("usr_asha", "Asha");
+  await eventually(() => expect(linkedReads()).toBe(1));
+  expect(asha.marks()).toEqual([]);
+  linked = [onTask("s:2", "tsk_7")];
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5000);
+  try {
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await eventually(() => expect(asha.words()).toEqual(["Ben · Doing"]));
+  } finally { clock.mockRestore(); }
+}, 20_000);
+
+it("asks an older Board nothing, and is as it was when the Board refuses or answers something else", async () => {
+  const asha = await person("usr_asha", "Asha");
+  expect([linkedReads(), asha.marks().length]).toEqual([0, 0]);
+  asha.close(); opened.pop();
+  keepLink("s:1");
+  tasks.push({ id: "tsk_1", title: "Fix login", columnId: "todo", assignee: "Ben" });
+  linked = [onTask("s:2", "tsk_7")];
+  fail[LINKED] = Object.assign(new Error("no"), { code: "forbidden" });
+  const ben = await person("usr_ben", "Ben");
+  await eventually(() => expect(ben.words()).toEqual(["Ben · To do"]));
+  expect(linkedReads()).toBe(1);
+  expect(readLinked({ tasks: [] })).toBeNull();
+  expect(readLinked({ links: [null, { back: { go: "../x" }, task: { id: "a" } }, { back: { go: "s:1" } }, { back: { go: "s:1,s:2" }, task: { id: "a", title: "A" } }, { back: { go: "s:1" }, task: { id: "a", title: "A" } }] }))
+    .toEqual(new Map(["s:1", "s:2"].map((id) => [id, [{ id: "a", title: "A", column: "", done: false }]])));
+}, 20_000);
+
+it("asks about another of the team's boards by its name", async () => {
+  linked = [];
+  const TEAM = "canvas.team.abcdef", el = document.createElement("div");
+  const Probe = () => { useLinkedTasks(CONTEXT, TEAM); return null; };
+  await act(async () => { render(<Probe />, el); });
+  await eventually(() => expect(mocks.call).toHaveBeenCalledWith(LINKED, { from: "canvas", board: TEAM }, expect.objectContaining({ context: CONTEXT })));
+  render(null, el);
 }, 20_000);

@@ -9,7 +9,7 @@ import { act } from "preact/test-utils";
 const store = vi.hoisted(() => ({ focusView: vi.fn(), deliverParams: vi.fn(), toast: vi.fn() }));
 vi.mock("../state/store", async () => {
   const { signal } = await import("@preact/signals");
-  return { ...store, appById: signal(new Map()) };
+  return { ...store, appById: signal(new Map()), activeWorkspaceId: signal(undefined) };
 });
 vi.mock("./focusReturn", () => ({ focusFrontView: vi.fn() }));
 vi.mock("../api/client", async (orig) => {

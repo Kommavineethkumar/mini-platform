@@ -1076,8 +1076,10 @@ export function App() {
                   {/* The small picture is not enough to tell a note from a login of the same name. */}
                   <small>{item.kind !== "login" && <span class="item-kind">{kindLabel(item.kind)}{(item.site || item.username) && " · "}</span>}{item.site ? siteLabel(item.site) : item.username || (item.kind === "login" ? kindLabel(item.kind) : "")}</small>
                 </span>
-                {reused.has(item.id) && <Chip size="sm" tone="warn" icon="warn">Reused password</Chip>}
-                {item.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}
+                {(reused.has(item.id) || item.hasTotp) && <span class="item-marks">
+                  {reused.has(item.id) && <Chip size="sm" tone="warn" icon="warn">Reused password</Chip>}
+                  {item.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}
+                </span>}
                 <Icon name="right" size={14} />
               </button>
             </li>)}
