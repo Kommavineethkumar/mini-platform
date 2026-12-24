@@ -26,7 +26,9 @@ shortcuts` are at the foot of the page. An app this Mini has installed says `In 
 In a workspace or project, `Shown in <its name>` under that lists the apps that people there are making and want a look at: try one,
 comment on it or on a part of it (each such part has a numbered mark, as its comment has), reply to a comment, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one
 there, where its maker can ask for all open comments at once and say which of them a new version answers,
-and in a copy `Suggest to <maker>…` gives them your version to try and use.
+and in a copy `Suggest to <maker>…` gives them your version to try and use. `I'll do this` under a comment opens your copy with that
+comment in the box, and tells everyone that you do it.
+`Suggest other words`, for a part that you select, shows them in the app while you type; the maker presses `Use these words` and they are in.
 When they show a newer version, your copy says so and can take it in together with what you changed.
 `Asked for in <its name>` has what people there need an app for: ask for one, say that you want it too, or press `Make this` to
 start from those words. While you describe an app, a line under the box says when someone there already shows one like it or asked for one.

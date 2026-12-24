@@ -1,0 +1,114 @@
+/* Huddle (Labs, huddle.ts and HuddleLayer.tsx). The dock sits at the foot of the board on the end side, opposite the wave tray;
+   the rings on cards take no pointer. Durations come from the kit's motion tokens, so Mini's own Reduce Motion setting and
+   the system's both reach them. */
+
+/* ---------------------------------------------------------------- the dock */
+
+.creative-app .huddle { position: fixed; inset-inline-end: var(--sp-4); bottom: var(--sp-4); z-index: 3; display: grid; grid-template-columns: auto auto; align-items: center; column-gap: var(--sp-2); row-gap: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-2xl); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow, none); max-width: min(420px, calc(100vw - var(--sp-8))); animation: huddle-in var(--dur-slow) var(--ease-pop, var(--ease)) both; } /* style-ok: the dock sits over the board, below dialogs and menus, like the wave tray */
+.creative-app .huddle.invite { padding-inline-start: var(--sp-1); }
+
+/* Faces: a short overlapping row in the order people came, each ringed in their own colour. */
+.creative-app .huddle-faces { display: flex; align-items: center; margin: 0; padding: 0 0 0 var(--sp-05); list-style: none; }
+.creative-app .huddle-face, .creative-app .huddle-more { position: relative; display: grid; place-items: center; width: 28px; height: 28px; margin-inline-start: -6px; transition: transform var(--dur-layout) var(--ease-pop, var(--ease)), margin var(--dur-layout) var(--ease); } /* style-ok: faces overlap by a fixed sliver, like a stack of chips */
+.creative-app .huddle-face:first-child { margin-inline-start: 0; }
+.creative-app .huddle-chip { position: relative; z-index: 1; display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--r-round); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent, var(--ground))); font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .02em; box-shadow: 0 0 0 2px var(--raised); transition: box-shadow var(--dur-base) var(--ease); } /* style-ok: z-index inside the face only, the chip over its own ripples; the shadow is a ring that parts overlapping faces */
+.creative-app .huddle-more { border-radius: var(--r-round); background: var(--wash); color: var(--muted); font-size: var(--fs-micro); font-weight: var(--fw-semibold); box-shadow: 0 0 0 2px var(--raised); } /* style-ok: a ring that parts overlapping faces, not an elevation shadow */
+.creative-app .huddle-face[data-me] .huddle-chip { box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px color-mix(in oklab, var(--peer, var(--accent)) 55%, transparent); } /* style-ok: a second thin ring marks your own face */
+
+/* Muted: the face greys a little and wears a slashed microphone. */
+.creative-app .huddle-face[data-muted] .huddle-chip { filter: saturate(.35); opacity: .82; }
+.creative-app .huddle-muted { position: absolute; z-index: 2; inset-inline-end: -3px; bottom: -3px; display: grid; place-items: center; width: 14px; height: 14px; border-radius: var(--r-round); background: var(--raised); color: var(--danger); box-shadow: 0 0 0 1px var(--hair2); } /* style-ok: z-index inside the face only, the badge over the chip; the shadow is a hairline edge */
+.creative-app .huddle-muted::after, .creative-app .huddle-slash { content: ""; position: absolute; width: 140%; height: 1.5px; border-radius: 1px; background: currentColor; transform: rotate(-45deg); box-shadow: 0 0 0 1px var(--raised); } /* style-ok: the slash keeps a gap from the microphone it crosses */
+
+/* Talking: the face lifts out of the row, rings ripple out of it like a voice, and its ring breathes. */
+.creative-app .huddle-ripples { position: absolute; inset: 0; pointer-events: none; }
+.creative-app .huddle-ripples > i { position: absolute; inset: 0; border-radius: var(--r-round); border: 2px solid var(--peer, var(--accent)); opacity: 0; }
+.creative-app .huddle-face[data-talking] { z-index: 2; margin-inline: 2px; transform: translateY(-5px) scale(1.18); } /* style-ok: z-index inside the row only, the talking face over its neighbours */
+.creative-app .huddle-face[data-talking]:first-child { margin-inline-start: 0; }
+.creative-app .huddle-face[data-talking] .huddle-chip { animation: huddle-breathe var(--dur-loop) var(--ease-in-out) infinite; }
+.creative-app .huddle-face[data-talking] .huddle-ripples > i { animation: huddle-ripple var(--dur-loop) var(--ease-exit, ease-out) infinite; }
+.creative-app .huddle-face[data-talking] .huddle-ripples > i:nth-child(2) { animation-delay: calc(var(--dur-loop) / 3); }
+.creative-app .huddle-face[data-talking] .huddle-ripples > i:nth-child(3) { animation-delay: calc(var(--dur-loop) * 2 / 3); }
+@keyframes huddle-ripple { 0% { opacity: .7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.9); } }
+@keyframes huddle-breathe {
+  0%, 100% { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px color-mix(in oklab, var(--peer, var(--accent)) 70%, transparent); } /* style-ok: a ring in the person's colour that breathes, not an elevation shadow */
+  50% { box-shadow: 0 0 0 2px var(--raised), 0 0 0 6px color-mix(in oklab, var(--peer, var(--accent)) 35%, transparent); } /* style-ok: a ring in the person's colour that breathes, not an elevation shadow */
+}
+@keyframes huddle-in { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
+
+/* ---------------------------------------------------------------- my controls */
+
+.creative-app .huddle-acts { display: flex; align-items: center; gap: var(--sp-05); }
+.creative-app .huddle-talk, .creative-app .huddle-join { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 30px; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: pointer; user-select: none; touch-action: none; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--t-press, var(--dur-fast)) var(--e-press, var(--ease)); }
+.creative-app .huddle-talk:hover, .creative-app .huddle-join:hover { background: color-mix(in oklab, var(--accent) 12%, var(--ground)); }
+.creative-app .huddle-join { background: var(--accent); border-color: transparent; color: var(--on-accent, var(--ground)); }
+.creative-app .huddle-join:hover { background: color-mix(in oklab, var(--accent) 88%, var(--ink)); }
+/* Held: the button fills with my colour and sinks a little, like a key held down. */
+.creative-app .huddle-talk[aria-pressed="true"] { border-color: transparent; background: var(--accent); color: var(--on-accent, var(--ground)); transform: scale(.97); }
+.creative-app .huddle-talk[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; }
+.creative-app .huddle-icon { position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r-round); background: transparent; color: var(--muted); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.creative-app .huddle-icon:hover { background: var(--wash); color: var(--ink); }
+.creative-app .huddle-icon[aria-pressed="true"] { color: var(--danger); background: var(--danger-wash, var(--wash)); }
+.creative-app .huddle-talk:focus-visible, .creative-app .huddle-join:focus-visible, .creative-app .huddle-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.creative-app .huddle-invite { padding-inline: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* One caption under the bar: who is talking, and about which card. A note in muted ink when nobody is. */
+.creative-app .huddle-caption { grid-column: 1 / -1; justify-self: end; max-width: 100%; margin: 0; padding: 0 var(--sp-15) var(--sp-05); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-tight); animation: huddle-say var(--dur-enter) var(--ease) both; }
+.creative-app .huddle-caption[data-note] { color: var(--muted); font-weight: var(--fw-regular); }
+@keyframes huddle-say { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+/* ---------------------------------------------------------------- rings on the cards being talked about */
+
+.creative-app .huddle-halos { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: visible; } /* style-ok: local stacking, the rings sit over the cards of these lanes and nothing else */
+.creative-app .huddle-halo { position: absolute; left: 0; top: 0; border-radius: var(--c-card-r, var(--r-sm)); box-shadow: 0 0 0 2px var(--peer, var(--accent)), 0 0 0 6px color-mix(in oklab, var(--peer, var(--accent)) 18%, transparent); transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease), height var(--dur-layout) var(--ease); animation: huddle-halo-in var(--dur-enter) var(--ease-pop, var(--ease)) both, huddle-halo-voice var(--dur-loop) var(--ease-in-out) var(--dur-enter) infinite; } /* style-ok: a ring in the talker's colour around the card, not an elevation shadow */
+.creative-app .huddle-halo-who { position: absolute; inset-inline-start: var(--sp-1); top: 0; display: inline-flex; align-items: center; gap: var(--sp-05); padding: 1px var(--sp-1); border-radius: var(--r-pill); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent, var(--ground))); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-tight); white-space: nowrap; transform: translateY(-60%); }
+@keyframes huddle-halo-in { from { opacity: 0; } to { opacity: 1; } }
+/* The ring swells and settles with the rhythm of the ripples on the face, so the card and the voice read as one. */
+@keyframes huddle-halo-voice {
+  0%, 100% { box-shadow: 0 0 0 2px var(--peer, var(--accent)), 0 0 0 6px color-mix(in oklab, var(--peer, var(--accent)) 18%, transparent); } /* style-ok: a ring in the person's colour that breathes, not an elevation shadow */
+  50% { box-shadow: 0 0 0 2px var(--peer, var(--accent)), 0 0 0 10px color-mix(in oklab, var(--peer, var(--accent)) 8%, transparent); } /* style-ok: a ring in the person's colour that breathes, not an elevation shadow */
+}
+
+/* The voice: behind a talking face, and a face being heard, a soft disc in their colour swells with how loud they are
+   (--lv, 0 to 1, from the microphone or from the clip as it plays), so the rings move with the voice, not a clock. */
+.creative-app .huddle-face::before { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--peer, var(--accent)); opacity: 0; transform: scale(1); transition: transform 90ms linear, opacity var(--dur-fast) var(--ease); pointer-events: none; } /* style-ok: the voice disc follows the level a frame at a time; a token duration would lag the voice */
+.creative-app .huddle-face[data-talking]::before, .creative-app .huddle-face[data-heard]::before { opacity: calc(.12 + var(--lv, 0) * .38); transform: scale(calc(1.05 + var(--lv, 0) * .75)); }
+/* Being heard: the face rises a little and its ring breathes while the clip plays. */
+.creative-app .huddle-face[data-heard] { z-index: 2; transform: translateY(-3px) scale(1.1); } /* style-ok: z-index inside the row only, the face being heard over its neighbours */
+.creative-app .huddle-face[data-heard] .huddle-chip { animation: huddle-breathe var(--dur-loop) var(--ease-in-out) infinite; }
+.creative-app .huddle-caption[data-heard] { color: var(--muted); }
+
+/* A clip waiting for a press, and the press that lets Creative use the microphone. */
+.creative-app .huddle-caption:has(.huddle-play) { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; justify-content: flex-end; }
+.creative-app .huddle-play { display: inline-flex; align-items: center; gap: var(--sp-05); min-height: 24px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent, var(--ground)); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.creative-app .huddle-play:hover { background: color-mix(in oklab, var(--accent) 88%, var(--ink)); }
+.creative-app .huddle-play:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.creative-app .huddle-wait { color: var(--ink); font-weight: var(--fw-regular); }
+
+/* ---------------------------------------------------------------- reduced motion: nothing ripples or lifts */
+
+.creative-app .huddle[data-still] .huddle-face[data-talking] { transform: none; }
+.creative-app .huddle[data-still] .huddle-face[data-talking] .huddle-chip { box-shadow: 0 0 0 2px var(--raised), 0 0 0 5px var(--peer, var(--accent)); } /* style-ok: a thick still ring stands in for the ripples */
+.creative-app .huddle[data-still] .huddle-ripples { display: none; }
+.creative-app .huddle[data-still] .huddle-face[data-heard] { transform: none; }
+.creative-app .huddle[data-still] .huddle-face[data-heard] .huddle-chip { animation: none; box-shadow: 0 0 0 2px var(--raised), 0 0 0 5px var(--peer, var(--accent)); } /* style-ok: a thick still ring stands in for the breathing */
+.creative-app .huddle[data-still] .huddle-face::before { transition: none; transform: scale(1.3); }
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .huddle, .creative-app .huddle-caption, .creative-app .huddle-face[data-talking] .huddle-chip,
+  .creative-app .huddle-face[data-talking] .huddle-ripples > i, .creative-app .huddle-halo { animation: none; }
+  .creative-app .huddle-face, .creative-app .huddle-halo { transition: none; }
+}
+:root[data-motion="reduced"] .creative-app .huddle, :root[data-motion="reduced"] .creative-app .huddle-caption,
+:root[data-motion="reduced"] .creative-app .huddle-face[data-talking] .huddle-chip,
+:root[data-motion="reduced"] .creative-app .huddle-face[data-talking] .huddle-ripples > i,
+:root[data-motion="reduced"] .creative-app .huddle-halo { animation: none; }
+:root[data-motion="reduced"] .creative-app .huddle-face, :root[data-motion="reduced"] .creative-app .huddle-halo { transition: none; }
+
+/* High contrast: the colour washes go, so faces, rings and tags keep an edge and the talker keeps a thick ring. */
+@media (forced-colors: active) {
+  .creative-app .huddle-chip, .creative-app .huddle-halo-who, .creative-app .huddle-muted { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+  .creative-app .huddle-face[data-talking] .huddle-chip, .creative-app .huddle-face[data-heard] .huddle-chip { border-width: 3px; border-color: Highlight; }
+  .creative-app .huddle-face::before { display: none; }
+  .creative-app .huddle-play { forced-color-adjust: none; border: 1px solid ButtonText; background: ButtonFace; color: ButtonText; }
+  .creative-app .huddle-halo { box-shadow: none; outline: 3px solid Highlight; animation: none; }
+}

@@ -16,7 +16,7 @@ import { OriginLine } from "./OriginLine";
 import type { AppHere, Origin } from "./origin";
 import { escapeIsDialogs } from "./TalkView";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
-import { KINDS, KIND_ICON, KIND_LABEL, DAY_MINUTES, LIMITS, MINUTE, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, type Person, type ScheduleEvent, type Span } from "./model";
+import { KINDS, KIND_ICON, KIND_LABEL, DAY_MINUTES, LIMITS, MINUTE, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, startOfDay, type Person, type ScheduleEvent, type Span } from "./model";
 
 export type SavedTiming = { before: Span; after: Span } | "unavailable";
 /** Which dates of a series a change or a delete is about. */
@@ -85,6 +85,8 @@ export interface EventDialogProps {
   finder?: ((value: ScheduleEvent, pick: (span: Span) => void, series: boolean) => ComponentChildren) | undefined;
   /** "Second clock" (Labs): the chosen time, in words, in another zone. */
   elsewhere?: ((span: Span) => string) | undefined;
+  /** What the person has in their other workspaces at that time (Labs, AwayEvents.tsx). For a whole series, the date that was opened. Only drawn. */
+  alsoThen?: ((value: ScheduleEvent, at: Span) => ComponentChildren) | undefined;
   /** "End a little early" (Labs): the new event in `initial` was made shorter by this much. Left out while the lab is off. */
   early?: EndEarly | undefined;
   /** "Type an event" (Labs): the draft before what was typed was put into it, so closing asks about that as about anything typed here. */
@@ -105,7 +107,7 @@ export interface EventDialogProps {
   doing?: Doing | undefined;
   /** The words it was filled in from name several days: how many, and the list of them as events of their own. */
   several?: { days: number; open: () => void } | undefined;
-  /** It was filled in from what another app sent, so its notes stand by the times and not under More options. */
+  /** It was filled in from what another app sent, or from the meeting it follows, so its notes stand by the times and not under More options. */
   sent?: boolean;
   /** What it was made from can go beside a meeting that is there already ("Have things ready", Labs): asks which, with the form as it is. */
   onReadyThere?: ((draft: Draft) => void) | undefined;
@@ -148,7 +150,7 @@ const hasExtras = (d: Draft, notesInSight = false): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || (!notesInSight && !!d.notes.trim());
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, bring, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onSend }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, bring, onlyMeNote, finder, elsewhere, alsoThen, early, blank, notesFor, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onSend }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -456,6 +458,12 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
   </span>;
   // What was read from the text is said while the form still holds it.
   const stillSaid = said && draft.date === initial.date && draft.start === initial.start && draft.end === initial.end ? said : undefined;
+  // A whole series is looked at on the date that was opened, at the time the form gives it.
+  const seenAt = (v: ScheduleEvent): Span => {
+    const away = series && !oneDate && !later && whole && occurrenceAt ? daysBetween(whole.start, occurrenceAt.start) : 0;
+    const start = away ? atMinute(addDays(startOfDay(v.start), away), minuteOfDay(v.start)) : v.start;
+    return { start, end: start + (v.end - v.start) };
+  };
 
   const notesField = (rows: number) => <TextArea label="Notes" value={draft.notes} onInput={(notes) => patch({ notes })} rows={rows} maxLength={LIMITS.notes} disabled={readOnly} placeholder="Agenda, what to bring, what to read first" />;
   const notesId = useId(), timesId = useId(), askId = useId();
@@ -565,6 +573,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
           {stillSaid && <p class="when-said">{stillSaid}</p>}
           {several && <p class="when-said ask-times">These words name {several.days} days. <button type="button" onClick={several.open}>Add them as {several.days} events</button></p>}
           {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
+          {when && value && alsoThen?.(value, seenAt(value))}
           {ending.note}
           {mode === "edit" && (doing?.stands || focusSaid) && <p class="when-said ask-times" role="status">{focusSaid || <>
             {doing?.stands}{doing?.next && <> {doing.next.said && `${doing.next.said} `}<button type="button" onClick={doing.next.run}>{doing.next.press}</button></>}

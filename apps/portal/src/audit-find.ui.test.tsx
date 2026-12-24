@@ -158,8 +158,8 @@ it("puts what an event was about under what was done in a pane too narrow for bo
     await open();
     await vi.waitFor(() => expect(root.querySelectorAll("thead th")).toHaveLength(4));
     const cells = [...root.querySelectorAll("tbody tr:first-child td")];
-    expect(cells[2]?.textContent).toBe("Removed a memberSara Okafor");
-    expect(cells[2]?.querySelector(".adm-about")?.textContent).toBe("Sara Okafor");
+    expect(cells[2]?.textContent).toMatch(/^Removed a member.*Sara Okafor$/);
+    expect(cells[2]?.querySelector(".adm-about")?.textContent).toMatch(/Sara Okafor$/);
   } finally { box.mockRestore(); }
 });
 
@@ -215,4 +215,22 @@ it("keeps the page's height while a changed filter loads", async () => {
     await vi.waitFor(() => expect(rows()).toHaveLength(3));
     expect(root.querySelector('[style*="min-height: 420px"]')).toBeNull();
   } finally { height.mockRestore(); }
+});
+
+it("a person an event was about shows with their picture, and pressing a name leaves only what they did", async () => {
+  world.list.mockResolvedValue([...log, { ...event("a4", "task.create", "task", "tsk_1", { title: "Plan the launch" }), actorKind: "user", actorUserId: "usr_gone", actor: { id: "usr_gone", name: "Lena Ruiz" } }]);
+  await act(async () => { render(<Audit />, root); });
+  await vi.waitFor(() => expect(rows()).toHaveLength(4));
+  const name = (who: string) => [...root.querySelectorAll<HTMLButtonElement>("tbody button")].find((b) => b.getAttribute("aria-label") === `Show only what ${who} did`);
+  // The member who was removed, and the one who was added to a workspace.
+  expect(name("Sara Okafor")?.textContent).toContain("Sara Okafor");
+  expect(name("Kofi Mensah")?.closest("td")?.textContent).toContain("· Design");
+  await act(async () => { name("Lena Ruiz")?.click(); });
+  await vi.waitFor(() => expect(world.list).toHaveBeenLastCalledWith("org", expect.objectContaining({ actor: "usr_gone" })));
+  // It pressed the name, not the row, and someone who left is still named in the sentence.
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(root.querySelector(".portal-sentence")?.textContent).toContain("Lena Ruiz");
+  // The name that is already chosen is not a button.
+  await vi.waitFor(() => expect(rows().some((r) => r.includes("Lena Ruiz"))).toBe(true));
+  expect(name("Lena Ruiz")).toBeUndefined();
 });

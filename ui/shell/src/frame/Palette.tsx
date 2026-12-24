@@ -697,7 +697,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // First week: which step, if any, to suggest. Not in a window of its own, which never shows the group.
   useEffect(() => { if (!standalone) void refreshWeek(); }, [standalone]);
   // Creative's sessions are found among the sidebar's rows. Where this window does not follow those (the floating launcher), they
-  // are read as it is shown, and what is typed by then is looked for once more. Nothing is read while Creative is off.
+  // are read as it is shown, and what is typed by then is looked for once more, by name and by when. Nothing is read while Creative is off.
   const [rowsRead, setRowsRead] = useState(0);
   const readRows = !locked && liveAppOn((id) => appById.value.get(id)?.enabled === true);
   useEffect(() => {
@@ -735,7 +735,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const glance = useGlance({ on: scope === "all" && !only && !locked && !scopedOn && !reelFocus, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, before: () => { follow.current ??= searchSelection.current; } });
   // "notes from last week", "done yesterday", "my tasks": things found by when, not by name (palette/byTime.ts).
   const everything = scope === "all" && !only && !locked && !scopedOn && !reelFocus;
-  const byTime = useByTime({ on: everything, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected, make: crossItems, type: (words) => { setQ(words); setSel(0); input.current?.focus(); } });
+  const byTime = useByTime({ on: everything, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected, make: crossItems, sessions: readRows ? { rows: searchRows, read: rowsRead } : null, type: (words) => { setQ(words); setSel(0); input.current?.focus(); } });
   // What apps find among their own things, for those the person lets see what is typed (picker/appThings.ts).
   const searches = useMemo(() => appSearches(offeredHere(apps.value, (x) => x.id, needsComputerApp, phoneMode.value), actions, custom), [apps.value, actions, custom, phoneMode.value]);
   const things = useAppThings({ on: everything && !showsLock(protection.value), q, searches, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected });
