@@ -47,14 +47,30 @@ struct Beside {
 }
 
 /// The first bytes and the size of a file beside the database, when it is a file (a link there is not followed) with something
-/// in it that SQLite would read.
-fn read_beside(path: &Path, real: impl Fn(&[u8; 32]) -> bool) -> Option<Beside> {
-    let md = std::fs::symlink_metadata(path).ok().filter(|md| md.is_file() && md.len() >= 32)?;
+/// in it that SQLite would read. One that is there and may not be read is an error: the newest rows would be missing unsaid.
+fn read_beside(path: &Path, real: impl Fn(&[u8; 32]) -> bool) -> MiniResult<Option<Beside>> {
+    let Some(md) = std::fs::symlink_metadata(path)
+        .ok()
+        .filter(|md| md.is_file() && md.len() >= 32)
+    else {
+        return Ok(None);
+    };
     let mut head = [0u8; 32];
-    std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    match std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Err(io_err(e, "file"))
+        }
+        // Gone or emptied since: as if it had not been there.
+        Err(_) => return Ok(None),
+    }
     let mut salt = [0u8; 12];
     salt.copy_from_slice(&head[12..24]);
-    real(&head).then_some(Beside { size: md.len(), time: md.modified().ok(), salt })
+    Ok(real(&head).then_some(Beside {
+        size: md.len(),
+        time: md.modified().ok(),
+        salt,
+    }))
 }
 
 fn state_of(path: &Path) -> MiniResult<State> {
@@ -63,7 +79,9 @@ fn state_of(path: &Path) -> MiniResult<State> {
         return Err(MiniError::invalid("that path is not a file"));
     }
     let mut head = Vec::with_capacity(4096);
-    std::fs::File::open(path).and_then(|f| f.take(4096).read_to_end(&mut head)).map_err(|e| io_err(e, "file"))?;
+    std::fs::File::open(path)
+        .and_then(|f| f.take(4096).read_to_end(&mut head))
+        .map_err(|e| io_err(e, "file"))?;
     if md.len() > 0 && !head.starts_with(MAGIC) {
         return Err(not_a_database(&head, md.len()));
     }
@@ -71,18 +89,34 @@ fn state_of(path: &Path) -> MiniResult<State> {
     if let Some(c) = head.get(24..28) {
         counter.copy_from_slice(c);
     }
-    let wal = read_beside(&beside(path, "-wal"), |h| h[..3] == [0x37, 0x7f, 0x06] && (h[3] == 0x82 || h[3] == 0x83));
-    let journal = read_beside(&beside(path, "-journal"), |h| h[..8] == JOURNAL_MAGIC);
-    Ok(State { size: md.len(), time: md.modified().ok(), counter, wal, journal })
+    let wal = read_beside(&beside(path, "-wal"), |h| {
+        h[..3] == [0x37, 0x7f, 0x06] && (h[3] == 0x82 || h[3] == 0x83)
+    })?;
+    let journal = read_beside(&beside(path, "-journal"), |h| h[..8] == JOURNAL_MAGIC)?;
+    Ok(State {
+        size: md.len(),
+        time: md.modified().ok(),
+        counter,
+        wal,
+        journal,
+    })
 }
 
 /// An encrypted database has no heading: every byte of it looks like chance, and it is still made of whole pages.
 fn not_a_database(head: &[u8], size: u64) -> MiniError {
     let kinds = head.iter().collect::<HashSet<_>>().len();
     if head.len() >= 1024 && size.is_multiple_of(512) && kinds > 240 {
-        return trouble(ErrorCode::InvalidInput, "encrypted", "This looks like an encrypted database. Mini cannot read it without its key.");
+        return trouble(
+            ErrorCode::InvalidInput,
+            "encrypted",
+            "This looks like an encrypted database. Mini cannot read it without its key.",
+        );
     }
-    trouble(ErrorCode::InvalidInput, "not_a_database", "This file is not a SQLite database.")
+    trouble(
+        ErrorCode::InvalidInput,
+        "not_a_database",
+        "This file is not a SQLite database.",
+    )
 }
 
 impl State {
@@ -90,9 +124,21 @@ impl State {
         self.wal.is_none() && self.journal.is_none()
     }
     fn stamp(&self) -> String {
-        let ms = |t: Option<SystemTime>| t.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
-        let wal = self.wal.as_ref().map(|w| format!("-{:x}-{:x}", w.size, ms(w.time))).unwrap_or_default();
-        format!("{:x}-{:x}-{:x}{wal}", self.size, ms(self.time), u32::from_be_bytes(self.counter))
+        let ms = |t: Option<SystemTime>| {
+            t.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos())
+        };
+        let wal = self
+            .wal
+            .as_ref()
+            .map(|w| format!("-{:x}-{:x}", w.size, ms(w.time)))
+            .unwrap_or_default();
+        format!(
+            "{:x}-{:x}-{:x}{wal}",
+            self.size,
+            ms(self.time),
+            u32::from_be_bytes(self.counter)
+        )
     }
 }
 
@@ -100,23 +146,43 @@ impl State {
 fn address(path: &Path) -> String {
     let plain = start_folder(path.to_path_buf());
     let text = plain.to_string_lossy();
-    let text = if cfg!(windows) { format!("/{}", text.replace('\\', "/")) } else { text.into_owned() };
+    let text = if cfg!(windows) {
+        format!("/{}", text.replace('\\', "/"))
+    } else {
+        text.into_owned()
+    };
     let mut out = String::from("file:");
     #[cfg(unix)]
-    let bytes = { use std::os::unix::ffi::OsStrExt; let _ = &text; plain.as_os_str().as_bytes().to_vec() };
+    let bytes = {
+        use std::os::unix::ffi::OsStrExt;
+        let _ = &text;
+        plain.as_os_str().as_bytes().to_vec()
+    };
     #[cfg(not(unix))]
     let bytes = text.into_bytes();
     for b in bytes {
-        if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'-' | b'_' | b':') { out.push(b as char) } else { out.push_str(&format!("%{b:02X}")) }
+        if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'-' | b'_' | b':') {
+            out.push(b as char)
+        } else {
+            out.push_str(&format!("%{b:02X}"))
+        }
     }
     out + "?mode=ro&immutable=1"
 }
 
 fn open_still(path: &Path, state: &State) -> MiniResult<Look> {
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
+        | OpenFlags::SQLITE_OPEN_URI
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(address(path), flags).map_err(file_error)?;
     harden(&conn).map_err(file_error)?;
-    Look::new(conn, state.stamp(), state.size, state.wal.is_some()).map_err(file_error)
+    Look::new(
+        conn,
+        state.stamp(),
+        state.size + state.wal.as_ref().map_or(0, |w| w.size),
+        state.wal.is_some(),
+    )
+    .map_err(file_error)
 }
 
 // ---------------------------------------------------------------------------------------------- copies
@@ -170,13 +236,23 @@ fn copy_once(path: &Path, to: &Path) -> MiniResult<Option<State>> {
     let bring = |end: &str| -> MiniResult<()> {
         let (from, to) = (beside(path, end), beside(to, end));
         let _ = std::fs::remove_file(&to);
-        std::fs::copy(&from, &to).map_err(|e| if e.kind() == std::io::ErrorKind::StorageFull { full() } else { io_err(e, "file") })?;
+        std::fs::copy(&from, &to).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::StorageFull {
+                full()
+            } else {
+                io_err(e, "file")
+            }
+        })?;
         #[cfg(unix)]
-        std::fs::set_permissions(&to, std::os::unix::fs::PermissionsExt::from_mode(0o600)).map_err(|e| io_err(e, "file"))?;
+        std::fs::set_permissions(&to, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+            .map_err(|e| io_err(e, "file"))?;
         Ok(())
     };
     bring("")?;
-    for (end, there) in [("-wal", before.wal.is_some()), ("-journal", before.journal.is_some())] {
+    for (end, there) in [
+        ("-wal", before.wal.is_some()),
+        ("-journal", before.journal.is_some()),
+    ] {
         let _ = std::fs::remove_file(beside(to, end));
         // Gone again since it was seen: the look afterwards says so too.
         if there && bring(end).is_err() {
@@ -185,18 +261,33 @@ fn copy_once(path: &Path, to: &Path) -> MiniResult<Option<State>> {
     }
     let after = state_of(path)?;
     let whole = match (&before.wal, &after.wal) {
-        (Some(a), Some(b)) => a.salt == b.salt && b.size >= a.size && before.journal.is_none() && after.journal.is_none(),
+        (Some(a), Some(b)) => {
+            a.salt == b.salt
+                && b.size >= a.size
+                && before.journal.is_none()
+                && after.journal.is_none()
+        }
         _ => before == after,
     };
     Ok(whole.then_some(before))
 }
 
 fn full() -> MiniError {
-    trouble(ErrorCode::Internal, "disk_full", "There is not enough free space on this computer to read this database while it is in use.")
+    trouble(
+        ErrorCode::Internal,
+        "disk_full",
+        "There is not enough free space on this computer to read this database while it is in use.",
+    )
 }
 
 fn copy(path: &Path, copies: &Copies) -> MiniResult<Copy> {
-    let folder = Folder::new(&copies.dir).map_err(|e| if e.kind() == std::io::ErrorKind::StorageFull { full() } else { io_err(e, "folder") })?;
+    let folder = Folder::new(&copies.dir).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::StorageFull {
+            full()
+        } else {
+            io_err(e, "folder")
+        }
+    })?;
     let to = folder.0.join("copy.db");
     let mut state = None;
     for wait in [0, 30, 60, 120, 250, 500] {
@@ -209,15 +300,31 @@ fn copy(path: &Path, copies: &Copies) -> MiniResult<Copy> {
     let state = state.ok_or_else(busy)?;
     if !state.at_rest() {
         // Take the pieces beside it into the file. This writes, to Mini's own copy.
-        let conn = Connection::open_with_flags(&to, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(file_error)?;
+        let conn = Connection::open_with_flags(
+            &to,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(file_error)?;
         conn.busy_timeout(Duration::ZERO).map_err(file_error)?;
-        conn.execute_batch("PRAGMA synchronous=OFF; PRAGMA locking_mode=EXCLUSIVE;").map_err(file_error)?;
-        conn.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get::<_, String>(0)).map_err(file_error)?;
+        conn.execute_batch("PRAGMA synchronous=OFF; PRAGMA locking_mode=EXCLUSIVE;")
+            .map_err(file_error)?;
+        conn.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get::<_, String>(0))
+            .map_err(file_error)?;
         conn.close().map_err(|(_, e)| file_error(e))?;
     }
     let look = open_still(&to, &state)?;
-    let folder = if cfg!(unix) { drop(folder); None } else { Some(folder) };
-    Ok(Copy { look: Mutex::new(look), state, used: Mutex::new(Instant::now()), _folder: folder })
+    let folder = if cfg!(unix) {
+        drop(folder);
+        None
+    } else {
+        Some(folder)
+    };
+    Ok(Copy {
+        look: Mutex::new(look),
+        state,
+        used: Mutex::new(Instant::now()),
+        _folder: folder,
+    })
 }
 
 fn kept() -> MutexGuardOf<PathBuf, Arc<Copy>> {
@@ -233,19 +340,32 @@ pub fn prune() {
     // Taken out under the lock and closed after it: closing may delete a large file.
     let old: Vec<Arc<Copy>> = {
         let mut all = kept();
-        let gone: Vec<PathBuf> = all.iter().filter(|(_, c)| lock(&c.used).elapsed() >= KEEP).map(|(p, _)| p.clone()).collect();
+        let gone: Vec<PathBuf> = all
+            .iter()
+            .filter(|(_, c)| lock(&c.used).elapsed() >= KEEP)
+            .map(|(p, _)| p.clone())
+            .collect();
         gone.iter().filter_map(|p| all.remove(p)).collect()
     };
     let ended: Vec<Arc<Mark>> = {
         let mut all = marks();
-        let gone: Vec<String> = all.iter().filter(|(_, m)| lock(&m.copy.used).elapsed() >= MARK_KEEP).map(|(id, _)| id.clone()).collect();
+        let gone: Vec<String> = all
+            .iter()
+            .filter(|(_, m)| lock(&m.copy.used).elapsed() >= MARK_KEEP)
+            .map(|(id, _)| id.clone())
+            .collect();
         gone.iter().filter_map(|id| all.remove(id)).collect()
     };
     drop((old, ended));
 }
 
 /// Ask `f` about the file as it is now. `f` may be asked twice, when the file changed under it.
-pub fn with(path: &Path, copies: &Copies, limit: Duration, f: impl Fn(&Look) -> MiniResult<Value>) -> MiniResult<Value> {
+pub fn with(
+    path: &Path,
+    copies: &Copies,
+    limit: Duration,
+    f: impl Fn(&Look) -> MiniResult<Value>,
+) -> MiniResult<Value> {
     prune();
     let end = Instant::now() + limit;
     let left = || end.saturating_duration_since(Instant::now());
@@ -309,7 +429,10 @@ fn marks() -> MutexGuardOf<String, Arc<Mark>> {
 pub fn mark(path: &Path, copies: &Copies) -> MiniResult<Value> {
     prune();
     let copy = copy(path, copies)?;
-    let (stamp, at) = (lock(&copy.look).stamp.clone(), ms(Ok(SystemTime::now())).unwrap_or(0));
+    let (stamp, at) = (
+        lock(&copy.look).stamp.clone(),
+        ms(Ok(SystemTime::now())).unwrap_or(0),
+    );
     let id = format!("dbm_{}", hex::encode(rand::random::<[u8; 12]>()));
     let mut old = Vec::new();
     let mut all = marks();
@@ -318,16 +441,36 @@ pub fn mark(path: &Path, copies: &Copies) -> MiniResult<Value> {
         if own.clone().count() < MARKS_EACH {
             break;
         }
-        let Some(oldest) = own.min_by_key(|(_, m)| m.at).map(|(id, _)| id.clone()) else { break };
+        let Some(oldest) = own.min_by_key(|(_, m)| m.at).map(|(id, _)| id.clone()) else {
+            break;
+        };
         old.extend(all.remove(&oldest));
     }
-    all.insert(id.clone(), Arc::new(Mark { owner: copies.owner.clone(), path: path.to_path_buf(), copy, at }));
+    all.insert(
+        id.clone(),
+        Arc::new(Mark {
+            owner: copies.owner.clone(),
+            path: path.to_path_buf(),
+            copy,
+            at,
+        }),
+    );
     drop(all);
     Ok(json!({ "markId": id, "at": at, "stamp": stamp }))
 }
 
 pub fn marked(owner: &str, id: &str, path: &Path) -> MiniResult<Arc<Mark>> {
-    marks().get(id).filter(|m| m.owner == owner && m.path == path).cloned().ok_or_else(|| trouble(ErrorCode::NotFound, "no_mark", "Mini no longer has the earlier state of this database. Press Start again."))
+    marks()
+        .get(id)
+        .filter(|m| m.owner == owner && m.path == path)
+        .cloned()
+        .ok_or_else(|| {
+            trouble(
+                ErrorCode::NotFound,
+                "no_mark",
+                "Mini no longer has the earlier state of this database. Press Start again.",
+            )
+        })
 }
 
 pub fn forget(owner: &str, id: &str) -> bool {

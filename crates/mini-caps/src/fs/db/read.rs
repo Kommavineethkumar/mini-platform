@@ -33,7 +33,11 @@ pub fn plain(v: ValueRef<'_>, clip: usize, pictures: &mut usize) -> Value {
         ValueRef::Real(n) => json!({ "real": if n > 0.0 { "Infinity" } else { "-Infinity" } }),
         ValueRef::Text(t) => {
             let (text, whole) = clipped(t, clip);
-            if whole { json!(text) } else { json!({ "text": text, "size": t.len() }) }
+            if whole {
+                json!(text)
+            } else {
+                json!({ "text": text, "size": t.len() })
+            }
         }
         ValueRef::Blob(b) => {
             let mut out = json!({ "blob": b.len() });
@@ -82,8 +86,17 @@ fn bound(v: &Value) -> MiniResult<Bound> {
     let bad = || MiniError::invalid("`value` must be a text, a number or {int}");
     Ok(Bound(match v {
         Value::String(s) => V::Text(s.clone()),
-        Value::Number(n) => n.as_i64().map(V::Integer).or_else(|| n.as_f64().map(V::Real)).ok_or_else(bad)?,
-        Value::Object(o) => V::Integer(o.get("int").and_then(Value::as_str).and_then(|s| s.parse().ok()).ok_or_else(bad)?),
+        Value::Number(n) => n
+            .as_i64()
+            .map(V::Integer)
+            .or_else(|| n.as_f64().map(V::Real))
+            .ok_or_else(bad)?,
+        Value::Object(o) => V::Integer(
+            o.get("int")
+                .and_then(Value::as_str)
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(bad)?,
+        ),
         _ => return Err(bad()),
     }))
 }
@@ -91,9 +104,14 @@ fn bound(v: &Value) -> MiniResult<Bound> {
 /// `%text%` for LIKE, with the person's own `%` and `_` meaning themselves.
 fn like(text: &str) -> MiniResult<Bound> {
     if text.chars().count() > 200 {
-        return Err(MiniError::invalid("the text to find is longer than 200 characters"));
+        return Err(MiniError::invalid(
+            "the text to find is longer than 200 characters",
+        ));
     }
-    let safe = text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    let safe = text
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
     Ok(Bound(rusqlite::types::Value::Text(format!("%{safe}%"))))
 }
 
@@ -102,37 +120,81 @@ fn conditions(table: &Table, args: &Value) -> MiniResult<(String, Vec<Bound>)> {
     let (mut parts, mut values) = (Vec::new(), Vec::new());
     if let Some(text) = opt_str(args, "find").filter(|t| !t.is_empty()) {
         values.push(like(text)?);
-        let any: Vec<String> = table.columns.iter().take(MAX_COLUMNS).map(|c| { let c = quoted(&c.name); format!("(typeof({c}) <> 'blob' AND {c} LIKE ?1 ESCAPE '\\')") }).collect();
-        if !any.is_empty() { parts.push(format!("({})", grouped(&any))) }
+        let any: Vec<String> = table
+            .columns
+            .iter()
+            .take(MAX_COLUMNS)
+            .map(|c| {
+                let c = quoted(&c.name);
+                format!("(typeof({c}) <> 'blob' AND {c} LIKE ?1 ESCAPE '\\')")
+            })
+            .collect();
+        if !any.is_empty() {
+            parts.push(format!("({})", grouped(&any)))
+        }
+    }
+    if let Some(key) = args.get("key").filter(|k| !k.is_null()) {
+        parts.extend(this_row(table, key, &mut values)?);
     }
     let list = match args.get("where") {
         None | Some(Value::Null) => &[][..],
         Some(Value::Array(a)) if a.len() <= 20 => a,
-        Some(_) => return Err(MiniError::invalid("`where` must be a list of at most 20 conditions")),
+        Some(_) => {
+            return Err(MiniError::invalid(
+                "`where` must be a list of at most 20 conditions",
+            ))
+        }
     };
     for c in list {
         let name = quoted(&table.columns[table.column(arg_str(c, "column")?)?].name);
         let value = c.get("value").unwrap_or(&Value::Null);
-        let mut with = |sql: &str, v: Bound| { values.push(v); parts.push(sql.replace('@', &name).replace('?', &format!("?{}", values.len()))) };
+        let mut with = |sql: &str, v: Bound| {
+            values.push(v);
+            parts.push(
+                sql.replace('@', &name)
+                    .replace('?', &format!("?{}", values.len())),
+            )
+        };
         match arg_str(c, "is")? {
             "equals" => with("@ = ?", bound(value)?),
             "not" => with("@ IS NOT ?", bound(value)?),
             "over" => with("@ > ?", bound(value)?),
             "under" => with("@ < ?", bound(value)?),
-            "has" => with("(typeof(@) <> 'blob' AND @ LIKE ? ESCAPE '\\')", like(value.as_str().ok_or_else(|| MiniError::invalid("`value` must be a text"))?)?),
+            "has" => with(
+                "(typeof(@) <> 'blob' AND @ LIKE ? ESCAPE '\\')",
+                like(
+                    value
+                        .as_str()
+                        .ok_or_else(|| MiniError::invalid("`value` must be a text"))?,
+                )?,
+            ),
             "empty" => parts.push(format!("({name} IS NULL OR {name} = '')")),
             "filled" => parts.push(format!("({name} IS NOT NULL AND {name} <> '')")),
-            _ => return Err(MiniError::invalid("`is` must be equals, not, has, over, under, empty or filled")),
+            _ => {
+                return Err(MiniError::invalid(
+                    "`is` must be equals, not, has, over, under, empty or filled",
+                ))
+            }
         }
     }
-    Ok((if parts.is_empty() { String::new() } else { format!(" WHERE {}", parts.join(" AND ")) }, values))
+    Ok((
+        if parts.is_empty() {
+            String::new()
+        } else {
+            format!(" WHERE {}", parts.join(" AND "))
+        },
+        values,
+    ))
 }
 
 /// Many conditions joined by OR, as a tree and not a chain: SQLite limits how deep an expression goes.
 fn grouped(parts: &[String]) -> String {
     match parts {
         [one] => one.clone(),
-        _ => { let (a, b) = parts.split_at(parts.len() / 2); format!("({} OR {})", grouped(a), grouped(b)) }
+        _ => {
+            let (a, b) = parts.split_at(parts.len() / 2);
+            format!("({} OR {})", grouped(a), grouped(b))
+        }
     }
 }
 
@@ -147,7 +209,13 @@ fn shown(table: &Table) -> Vec<String> {
     }).collect()
 }
 /// Cells of a row selected by [`shown`], from column `from` on.
-fn cells(row: &rusqlite::Row<'_>, from: usize, columns: usize, clip: usize, pictures: &mut usize) -> rusqlite::Result<Vec<Value>> {
+fn cells(
+    row: &rusqlite::Row<'_>,
+    from: usize,
+    columns: usize,
+    clip: usize,
+    pictures: &mut usize,
+) -> rusqlite::Result<Vec<Value>> {
     (0..columns).map(|i| {
         let large: Option<String> = row.get(from + i * 2 + 1)?;
         Ok(match large.as_deref() {
@@ -159,7 +227,10 @@ fn cells(row: &rusqlite::Row<'_>, from: usize, columns: usize, clip: usize, pict
 }
 
 fn page(args: &Value) -> MiniResult<(u64, u64)> {
-    Ok((opt_u64(args, "limit")?.unwrap_or(100).min(MAX_ROWS), opt_u64(args, "offset")?.unwrap_or(0).min(MAX_SKIP)))
+    Ok((
+        opt_u64(args, "limit")?.unwrap_or(100).min(MAX_ROWS),
+        opt_u64(args, "offset")?.unwrap_or(0).min(MAX_SKIP),
+    ))
 }
 fn clip_for(rows: u64, columns: usize) -> usize {
     (PAGE / (rows.max(1) as usize * columns.max(1))).clamp(60, CLIP)
@@ -169,7 +240,9 @@ fn clip_for(rows: u64, columns: usize) -> usize {
 pub fn key_of(row: &rusqlite::Row<'_>, key: &Key) -> rusqlite::Result<Value> {
     Ok(match key {
         Key::Rowid(_) => json!({ "row": row.get::<_, i64>(0)?.to_string() }),
-        Key::Columns(c) => json!({ "key": (0..c.len()).map(|i| Ok(plain(row.get_ref(i)?, 4_000, &mut 0))).collect::<rusqlite::Result<Vec<_>>>()? }),
+        Key::Columns(c) => {
+            json!({ "key": (0..c.len()).map(|i| Ok(plain(row.get_ref(i)?, 4_000, &mut 0))).collect::<rusqlite::Result<Vec<_>>>()? })
+        }
         Key::None => Value::Null,
     })
 }
@@ -189,12 +262,24 @@ pub fn rows(look: &Look, args: &Value) -> MiniResult<Value> {
     let (key, from) = (table.key(), quoted(&table.name));
     let sort = match args.get("sort") {
         None | Some(Value::Null) => None,
-        Some(s) => Some(format!("{}{}", quoted(&table.columns[table.column(arg_str(s, "column")?)?].name), if opt_bool(s, "down").unwrap_or(false) { " DESC" } else { "" })),
+        Some(s) => Some(format!(
+            "{}{}",
+            quoted(&table.columns[table.column(arg_str(s, "column")?)?].name),
+            if opt_bool(s, "down").unwrap_or(false) {
+                " DESC"
+            } else {
+                ""
+            }
+        )),
     };
     let keys = key_columns(&table, &key);
     // The key last, so that rows with the same value keep their places from one page to the next.
     let order: Vec<String> = sort.iter().cloned().chain(keys.iter().cloned()).collect();
-    let order = if order.is_empty() { String::new() } else { format!(" ORDER BY {}", order.join(", ")) };
+    let order = if order.is_empty() {
+        String::new()
+    } else {
+        format!(" ORDER BY {}", order.join(", "))
+    };
     let columns = table.columns.len().min(MAX_COLUMNS);
     let (clip, mut pictures) = (clip_for(limit, columns), PICTURES);
     let (mut out, mut out_keys) = (Vec::new(), Vec::new());
@@ -204,17 +289,31 @@ pub fn rows(look: &Look, args: &Value) -> MiniResult<Value> {
         if let Key::Rowid(rowid) = key {
             // The row numbers first: sorting then carries numbers around, and not whole rows with everything in them.
             let numbers: Vec<i64> = conn
-                .prepare(&format!("SELECT {rowid} FROM main.{from}{filter}{order} LIMIT {limit} OFFSET {offset}"))
+                .prepare(&format!(
+                    "SELECT {rowid} FROM main.{from}{filter}{order} LIMIT {limit} OFFSET {offset}"
+                ))
                 .and_then(|mut st| st.query_map(params, |r| r.get(0))?.collect())
                 .map_err(file_error)?;
-            let mut one = conn.prepare(&format!("SELECT {select} FROM main.{from} WHERE {rowid} = ?1")).map_err(file_error)?;
+            let mut one = conn
+                .prepare(&format!(
+                    "SELECT {select} FROM main.{from} WHERE {rowid} = ?1"
+                ))
+                .map_err(file_error)?;
             for n in numbers {
-                let (k, c) = one.query_row([n], |r| Ok((key_of(r, &key)?, cells(r, 1, columns, clip, &mut pictures)?))).map_err(file_error)?;
+                let (k, c) = one
+                    .query_row([n], |r| {
+                        Ok((key_of(r, &key)?, cells(r, 1, columns, clip, &mut pictures)?))
+                    })
+                    .map_err(file_error)?;
                 out_keys.push(k);
                 out.push(c);
             }
         } else {
-            let mut all = conn.prepare(&format!("SELECT {select} FROM main.{from}{filter}{order} LIMIT {limit} OFFSET {offset}")).map_err(file_error)?;
+            let mut all = conn
+                .prepare(&format!(
+                    "SELECT {select} FROM main.{from}{filter}{order} LIMIT {limit} OFFSET {offset}"
+                ))
+                .map_err(file_error)?;
             let mut got = all.query(params).map_err(file_error)?;
             while let Some(r) = got.next().map_err(file_error)? {
                 out_keys.push(key_of(r, &key).map_err(file_error)?);
@@ -223,32 +322,89 @@ pub fn rows(look: &Look, args: &Value) -> MiniResult<Value> {
         }
     }
     let mut answer = Map::from_iter([
-        ("columns".to_string(), json!(table.columns.iter().take(MAX_COLUMNS).map(|c| &c.name).collect::<Vec<_>>())),
+        (
+            "columns".to_string(),
+            json!(table
+                .columns
+                .iter()
+                .take(MAX_COLUMNS)
+                .map(|c| &c.name)
+                .collect::<Vec<_>>()),
+        ),
         ("rows".to_string(), json!(out)),
     ]);
-    if key != Key::None { answer.insert("keys".into(), json!(out_keys)); }
+    if key != Key::None {
+        answer.insert("keys".into(), json!(out_keys));
+    }
     if opt_bool(args, "count").unwrap_or(false) {
-        let total = look.briefly(COUNTING, || conn.query_row(&format!("SELECT count(*) FROM main.{from}{filter}"), params_from_iter(values.iter()), |r| r.get::<_, i64>(0))).map_err(file_error)?;
+        let total = look
+            .briefly(COUNTING, || {
+                conn.query_row(
+                    &format!("SELECT count(*) FROM main.{from}{filter}"),
+                    params_from_iter(values.iter()),
+                    |r| r.get::<_, i64>(0),
+                )
+            })
+            .map_err(file_error)?;
         answer.insert("total".into(), json!(total));
     }
     Ok(Value::Object(answer))
 }
 
+/// The conditions that pick the row a key names; what they compare with is added to `values`.
+fn this_row(table: &Table, key: &Value, values: &mut Vec<Bound>) -> MiniResult<Vec<String>> {
+    let bad = || MiniError::invalid("`key` is not one of this table's");
+    let (names, own) = match (
+        table.key(),
+        key.get("row").and_then(Value::as_str),
+        key.get("key").and_then(Value::as_array),
+    ) {
+        (Key::Rowid(r), Some(n), _) => (
+            vec![r.to_string()],
+            vec![Bound(rusqlite::types::Value::Integer(
+                n.parse().map_err(|_| bad())?,
+            ))],
+        ),
+        (k @ Key::Columns(_), _, Some(parts)) => (
+            key_columns(table, &k),
+            parts.iter().map(bound).collect::<MiniResult<Vec<_>>>()?,
+        ),
+        _ => return Err(bad()),
+    };
+    if names.len() != own.len() {
+        return Err(bad());
+    }
+    let from = values.len();
+    values.extend(own);
+    Ok(names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| format!("{n} = ?{}", from + i + 1))
+        .collect())
+}
+
 pub fn cell(look: &Look, args: &Value) -> MiniResult<Value> {
     let table = schema::table(&look.conn, arg_str(args, "table")?)?;
     let column = quoted(&table.columns[table.column(arg_str(args, "column")?)?].name);
-    let gone = || trouble(ErrorCode::NotFound, "no_row", "This row is no longer in the database.");
-    let at = args.get("key").ok_or_else(|| MiniError::invalid("`key` is required"))?;
-    let (names, values) = match (table.key(), at.get("row").and_then(Value::as_str), at.get("key").and_then(Value::as_array)) {
-        (Key::Rowid(r), Some(n), _) => (vec![r.to_string()], vec![Bound(rusqlite::types::Value::Integer(n.parse().map_err(|_| MiniError::invalid("`key` is not one of this table's"))?))]),
-        (k @ Key::Columns(_), _, Some(parts)) => (key_columns(&table, &k), parts.iter().map(bound).collect::<MiniResult<Vec<_>>>()?),
-        _ => return Err(MiniError::invalid("`key` is not one of this table's")),
+    let gone = || {
+        trouble(
+            ErrorCode::NotFound,
+            "no_row",
+            "This row is no longer in the database.",
+        )
     };
-    if names.len() != values.len() {
-        return Err(MiniError::invalid("`key` is not one of this table's"));
-    }
-    let is: Vec<String> = names.iter().enumerate().map(|(i, n)| format!("{n} = ?{}", i + 1)).collect();
-    let sql = format!("SELECT {column} FROM main.{} WHERE {}", quoted(&table.name), is.join(" AND "));
+    let mut values = Vec::new();
+    let is = this_row(
+        &table,
+        args.get("key")
+            .ok_or_else(|| MiniError::invalid("`key` is required"))?,
+        &mut values,
+    )?;
+    let sql = format!(
+        "SELECT {column} FROM main.{} WHERE {}",
+        quoted(&table.name),
+        is.join(" AND ")
+    );
     look.conn
         .query_row(&sql, params_from_iter(values.iter()), |r| {
             Ok(match r.get_ref(0)? {
@@ -263,11 +419,19 @@ pub fn cell(look: &Look, args: &Value) -> MiniResult<Value> {
 pub fn query(look: &Look, args: &Value) -> MiniResult<Value> {
     let sql = arg_str(args, "sql")?;
     if sql.len() > MAX_SQL {
-        return Err(MiniError::invalid("the query is longer than 20,000 characters"));
+        return Err(MiniError::invalid(
+            "the query is longer than 20,000 characters",
+        ));
     }
     let (limit, offset) = page(args)?;
     let wrong = |e| sql_error(e, sql);
-    let nothing = || trouble(ErrorCode::InvalidInput, "sql", "Write a query that starts with SELECT.");
+    let nothing = || {
+        trouble(
+            ErrorCode::InvalidInput,
+            "sql",
+            "Write a query that starts with SELECT.",
+        )
+    };
     if sql.trim().trim_end_matches(';').is_empty() {
         return Err(nothing());
     }
@@ -275,11 +439,19 @@ pub fn query(look: &Look, args: &Value) -> MiniResult<Value> {
     let mut st: Statement<'_> = look.conn.prepare(sql).map_err(wrong)?;
     // The authorizer has refused everything that writes; this is what SQLite itself says of the statement.
     if !st.readonly() {
-        return Err(trouble(ErrorCode::Forbidden, "read_only", "Mini only reads this file. Write a query that starts with SELECT."));
+        return Err(trouble(
+            ErrorCode::Forbidden,
+            "read_only",
+            "Mini only reads this file. Write a query that starts with SELECT.",
+        ));
     }
     let names: Vec<String> = st.column_names().map(String::from).collect();
     if names.is_empty() || st.parameter_count() > 0 {
-        return Err(if names.is_empty() { nothing() } else { trouble(ErrorCode::InvalidInput, "sql", "Write the values into the query itself: Mini has nothing to put in place of ? or :name.") });
+        return Err(if names.is_empty() {
+            nothing()
+        } else {
+            trouble(ErrorCode::InvalidInput, "sql", "Write the values into the query itself: Mini has nothing to put in place of ? or :name.")
+        });
     }
     let columns = names.len().min(MAX_COLUMNS);
     let (clip, mut pictures) = (clip_for(limit, columns), PICTURES);
@@ -292,8 +464,15 @@ pub fn query(look: &Look, args: &Value) -> MiniResult<Value> {
             more = true;
             break;
         } else {
-            out.push((0..columns).map(|i| Ok(plain(r.get_ref(i)?, clip, &mut pictures))).collect::<rusqlite::Result<Vec<_>>>().map_err(wrong)?);
+            out.push(
+                (0..columns)
+                    .map(|i| Ok(plain(r.get_ref(i)?, clip, &mut pictures)))
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .map_err(wrong)?,
+            );
         }
     }
-    Ok(json!({ "columns": names[..columns], "rows": out, "more": more, "ms": started.elapsed().as_millis() as u64 }))
+    Ok(
+        json!({ "columns": names[..columns], "rows": out, "more": more, "ms": started.elapsed().as_millis() as u64 }),
+    )
 }

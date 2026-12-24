@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { CapCaller } from "../src/caps";
 import { makeDb } from "../src/db";
 
 describe("mini.db", () => {
   it("asks host.fs, one op for each function", async () => {
     const calls: unknown[] = [];
-    const db = makeDb({ cap: async (cap, op, args) => { calls.push([cap, op, args]); return {} as never; } } as Parameters<typeof makeDb>[0]);
+    const db = makeDb({ cap: async (cap, op, args) => { calls.push([cap, op, args]); return {} as never; } } as Partial<CapCaller> as CapCaller);
     await db.tables("a.db");
     await db.rows("a.db", { table: "t", find: "x", where: [{ column: "c", is: "equals", value: 1 }], sort: { column: "c", down: true }, limit: 5, offset: 10, count: true });
     await db.cell("a.db", { table: "t", key: { row: "1" }, column: "c" });

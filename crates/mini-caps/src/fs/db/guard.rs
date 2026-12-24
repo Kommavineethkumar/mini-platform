@@ -22,23 +22,41 @@ pub struct Look {
     began: Instant,
     /// Changes when the file does.
     pub stamp: String,
+    /// In bytes, the `-wal` included.
     pub size: u64,
     /// The file keeps recent changes in a second file beside it (`-wal`).
     pub wal: bool,
 }
 
 /// Sqlite's own tables about tables, which say nothing more than the schema does.
-const PRAGMAS: &[&str] = &["table_info", "table_xinfo", "table_list", "index_list", "index_info", "index_xinfo", "foreign_key_list", "data_version"];
+const PRAGMAS: &[&str] = &[
+    "table_info",
+    "table_xinfo",
+    "table_list",
+    "index_list",
+    "index_info",
+    "index_xinfo",
+    "foreign_key_list",
+    "data_version",
+];
 
 fn allowed(ctx: AuthContext<'_>) -> Authorization {
     let ok = match ctx.action {
         AuthAction::Select | AuthAction::Read { .. } | AuthAction::Recursive => true,
         // Off by default in SQLite as well; named here so that it stays so.
-        AuthAction::Function { function_name } => !["load_extension", "fts3_tokenizer"].iter().any(|f| function_name.eq_ignore_ascii_case(f)),
-        AuthAction::Pragma { pragma_name, .. } => PRAGMAS.iter().any(|p| pragma_name.eq_ignore_ascii_case(p)),
+        AuthAction::Function { function_name } => !["load_extension", "fts3_tokenizer"]
+            .iter()
+            .any(|f| function_name.eq_ignore_ascii_case(f)),
+        AuthAction::Pragma { pragma_name, .. } => {
+            PRAGMAS.iter().any(|p| pragma_name.eq_ignore_ascii_case(p))
+        }
         _ => false,
     };
-    if ok { Authorization::Allow } else { Authorization::Deny }
+    if ok {
+        Authorization::Allow
+    } else {
+        Authorization::Deny
+    }
 }
 
 /// Settings that must hold before the first statement reads the file's schema.
@@ -66,22 +84,48 @@ pub fn harden(conn: &Connection) -> rusqlite::Result<()> {
 
 impl Look {
     /// Takes a hardened connection: from here on it only looks.
-    pub fn new(mut conn: Connection, stamp: String, size: u64, wal: bool) -> rusqlite::Result<Look> {
+    pub fn new(
+        mut conn: Connection,
+        stamp: String,
+        size: u64,
+        wal: bool,
+    ) -> rusqlite::Result<Look> {
         let until = Arc::new(AtomicU64::new(u64::MAX));
         let (began, end) = (Instant::now(), until.clone());
-        conn.progress_handler(2_000, Some(move || began.elapsed().as_millis() as u64 > end.load(Ordering::Relaxed)))?;
+        conn.progress_handler(
+            2_000,
+            Some(move || began.elapsed().as_millis() as u64 > end.load(Ordering::Relaxed)),
+        )?;
         conn.authorizer(Some(allowed))?;
-        Ok(Look { conn, until, began, stamp, size, wal })
+        Ok(Look {
+            conn,
+            until,
+            began,
+            stamp,
+            size,
+            wal,
+        })
     }
     /// Work may go on for `time` from now.
     pub fn allow(&self, time: Duration) {
-        self.until.store((self.began.elapsed() + time).as_millis() as u64, Ordering::Relaxed);
+        self.until.store(
+            (self.began.elapsed() + time).as_millis() as u64,
+            Ordering::Relaxed,
+        );
     }
     pub fn left(&self) -> Duration {
-        Duration::from_millis(self.until.load(Ordering::Relaxed).saturating_sub(self.began.elapsed().as_millis() as u64))
+        Duration::from_millis(
+            self.until
+                .load(Ordering::Relaxed)
+                .saturating_sub(self.began.elapsed().as_millis() as u64),
+        )
     }
     /// `f` within `time` of what is left. `None` when that was not enough; anything else that went wrong is the error.
-    pub fn briefly<T>(&self, time: Duration, f: impl FnOnce() -> rusqlite::Result<T>) -> rusqlite::Result<Option<T>> {
+    pub fn briefly<T>(
+        &self,
+        time: Duration,
+        f: impl FnOnce() -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<Option<T>> {
         let all = self.until.load(Ordering::Relaxed);
         let end = (self.began.elapsed() + time).as_millis() as u64;
         self.until.store(end.min(all), Ordering::Relaxed);
@@ -104,28 +148,72 @@ pub fn file_error(e: rusqlite::Error) -> MiniError {
     let message = e.to_string();
     match e.sqlite_error_code() {
         Some(Lite::OperationInterrupted) => too_slow(),
-        Some(Lite::NotADatabase) => trouble(ErrorCode::InvalidInput, "not_a_database", "This file is not a database that Mini can read, or it is encrypted."),
-        Some(Lite::DatabaseCorrupt) => trouble(ErrorCode::InvalidInput, "damaged", "Part of this database is damaged, so Mini could not read it."),
+        Some(Lite::NotADatabase) => trouble(
+            ErrorCode::InvalidInput,
+            "not_a_database",
+            "This file is not a database that Mini can read, or it is encrypted.",
+        ),
+        Some(Lite::DatabaseCorrupt) => trouble(
+            ErrorCode::InvalidInput,
+            "damaged",
+            "Part of this database is damaged, so Mini could not read it.",
+        ),
         Some(Lite::DatabaseBusy | Lite::DatabaseLocked) => busy(),
-        Some(Lite::TooBig) => trouble(ErrorCode::InvalidInput, "too_large", "A value here is too large to show."),
-        Some(Lite::PermissionDenied | Lite::CannotOpen) => MiniError::forbidden("Mini may not read this file."),
-        Some(Lite::DiskFull) => trouble(ErrorCode::Internal, "disk_full", "There is not enough free space on this computer to work this out."),
-        _ if message.contains("malformed") => trouble(ErrorCode::InvalidInput, "damaged", "Part of this database is damaged, so Mini could not read it."),
-        _ if message.contains("no such module") => trouble(ErrorCode::InvalidInput, "needs_add_on", "This table needs an add-on of the program that made it, so Mini cannot read it."),
-        _ if message.contains("no such table") => trouble(ErrorCode::NotFound, "no_table", "There is no such table in this database."),
-        _ if message.contains("no such column") => trouble(ErrorCode::NotFound, "no_column", "There is no such column in this table."),
-        _ => trouble(ErrorCode::InvalidInput, "unreadable", "Mini could not read this part of the database."),
+        Some(Lite::TooBig) => trouble(
+            ErrorCode::InvalidInput,
+            "too_large",
+            "A value here is too large to show.",
+        ),
+        Some(Lite::PermissionDenied | Lite::CannotOpen) => {
+            MiniError::forbidden("Mini may not read this file.")
+        }
+        Some(Lite::DiskFull) => trouble(
+            ErrorCode::Internal,
+            "disk_full",
+            "There is not enough free space on this computer to work this out.",
+        ),
+        _ if message.contains("malformed") => trouble(
+            ErrorCode::InvalidInput,
+            "damaged",
+            "Part of this database is damaged, so Mini could not read it.",
+        ),
+        _ if message.contains("no such module") => trouble(
+            ErrorCode::InvalidInput,
+            "needs_add_on",
+            "This table needs an add-on of the program that made it, so Mini cannot read it.",
+        ),
+        _ if message.contains("no such table") => trouble(
+            ErrorCode::NotFound,
+            "no_table",
+            "There is no such table in this database.",
+        ),
+        _ if message.contains("no such column") => trouble(
+            ErrorCode::NotFound,
+            "no_column",
+            "There is no such column in this table.",
+        ),
+        _ => trouble(
+            ErrorCode::InvalidInput,
+            "unreadable",
+            "Mini could not read this part of the database.",
+        ),
     }
 }
 
 pub fn busy() -> MiniError {
-    trouble(ErrorCode::Conflict, "busy", "The program that owns this database is writing to it. Try again in a moment.")
+    trouble(
+        ErrorCode::Conflict,
+        "busy",
+        "The program that owns this database is writing to it. Try again in a moment.",
+    )
 }
 
 /// A failure of SQL the person wrote: what is wrong, and at which character of it.
 pub fn sql_error(e: rusqlite::Error, sql: &str) -> MiniError {
     let (raw, at) = match &e {
-        rusqlite::Error::SqlInputError { msg, offset, .. } => (msg.clone(), usize::try_from(*offset).ok()),
+        rusqlite::Error::SqlInputError { msg, offset, .. } => {
+            (msg.clone(), usize::try_from(*offset).ok())
+        }
         rusqlite::Error::SqliteFailure(_, Some(msg)) => (msg.clone(), None),
         rusqlite::Error::MultipleStatement => (String::from("multiple"), None),
         other => (other.to_string(), None),
@@ -134,11 +222,23 @@ pub fn sql_error(e: rusqlite::Error, sql: &str) -> MiniError {
     if matches!(code, Some(Lite::OperationInterrupted)) {
         return trouble(ErrorCode::Timeout, "too_slow", "This query took longer than 10 seconds, so Mini stopped it. Add a LIMIT or a narrower WHERE.");
     }
-    if matches!(code, Some(Lite::NotADatabase | Lite::DatabaseCorrupt | Lite::DatabaseBusy | Lite::DatabaseLocked | Lite::DiskFull)) {
+    if matches!(
+        code,
+        Some(
+            Lite::NotADatabase
+                | Lite::DatabaseCorrupt
+                | Lite::DatabaseBusy
+                | Lite::DatabaseLocked
+                | Lite::DiskFull
+        )
+    ) {
         return file_error(e);
     }
     let after = |start: &str| raw.strip_prefix(start).map(|s| s.trim().to_string());
-    let near = raw.strip_prefix("near \"").and_then(|s| s.rsplit_once("\":")).map(|(token, _)| token.to_string());
+    let near = raw
+        .strip_prefix("near \"")
+        .and_then(|s| s.rsplit_once("\":"))
+        .map(|(token, _)| token.to_string());
     let say = if raw == "multiple" {
         "Write one query at a time.".into()
     } else if let Some(name) = after("no such column:") {
@@ -155,8 +255,15 @@ pub fn sql_error(e: rusqlite::Error, sql: &str) -> MiniError {
         format!("Mini did not expect \"{token}\" here.")
     } else if raw.starts_with("unrecognized token") {
         "There is a character here that does not belong in a query.".into()
-    } else if raw.contains("not authorized") || raw.contains("prohibited") || raw.contains("attempt to write") {
-        return trouble(ErrorCode::Forbidden, "read_only", "Mini only reads this file. Write a query that starts with SELECT.");
+    } else if raw.contains("not authorized")
+        || raw.contains("prohibited")
+        || raw.contains("attempt to write")
+    {
+        return trouble(
+            ErrorCode::Forbidden,
+            "read_only",
+            "Mini only reads this file. Write a query that starts with SELECT.",
+        );
     } else if matches!(code, Some(Lite::TooBig)) || raw.contains("too big") {
         "This query makes or reads a value that is too large.".into()
     } else {
@@ -164,6 +271,8 @@ pub fn sql_error(e: rusqlite::Error, sql: &str) -> MiniError {
         format!("This query does not work: {}.", raw.trim_end_matches('.'))
     };
     // SQLite counts bytes; an editor counts characters (UTF-16 units, as a page does).
-    let at = at.and_then(|byte| sql.get(..byte)).map(|before| before.encode_utf16().count());
+    let at = at
+        .and_then(|byte| sql.get(..byte))
+        .map(|before| before.encode_utf16().count());
     MiniError::new(ErrorCode::InvalidInput, say).with_detail(json!({ "reason": "sql", "at": at }))
 }

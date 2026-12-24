@@ -30,6 +30,7 @@ export interface DbTable {
 export interface DbTables {
   /** Changes when the file does. */
   stamp: string;
+  /** In bytes, with what is kept beside it. */
   size: number;
   /** Another program is keeping recent changes in a file beside it. */
   wal: boolean;
@@ -46,6 +47,8 @@ export type DbCondition =
   | { column: string; is: "empty" | "filled" };
 export interface DbRowsOptions {
   table: string;
+  /** Only this row. */
+  key?: DbKey;
   /** Rows with this text in any column. */
   find?: string;
   /** All must hold. */

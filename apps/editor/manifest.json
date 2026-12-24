@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -880,6 +880,13 @@
       "type": "boolean",
       "title": "Labs: Read a log file",
       "description": "Log files (.log, .out, .err and the numbered ones) open at their newest lines, however large they are. A strip shows when errors and warnings came, Problems gathers like errors into one row each, and new lines come in as they are written. It only reads the file. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDatabase",
+      "type": "boolean",
+      "title": "Labs: Look inside a database file",
+      "description": "SQLite database files (.db, .sqlite, .sqlite3, .db3, and any other file that is one) open as their tables. Find and sort rows, press a value to open the row it points to, and see which rows a program added, changed and removed while you used it. It only reads the file, and the program that owns it can stay open. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
