@@ -33,6 +33,8 @@ import type { Reads } from "../reads/useReads";
 import { ListKeys } from "../insert/ListKeys";
 import { QuickInsert } from "../insert/QuickInsert";
 import { RichPaste } from "../insert/RichPaste";
+import { TickKeys } from "../insert/TickKeys";
+import { checklistOf, madeSaid } from "../insert/tickRules";
 import { useLabSwitch } from "../labSwitch";
 import { Markdown } from "../markdown";
 import { OutlineButton, OutlineColumn } from "../outline/NoteOutline";
@@ -91,6 +93,8 @@ export interface NoteEditorProps {
   /** Say whether agents may change the open note or only read it. Absent where agents cannot reach the notes (a team's). */
   setAgentAccess?: (access: AgentAccess) => Promise<void>;
   deleting: string | null; onDelete: () => void; onShareBrief: () => void; onPublish?: () => void; onAddToTask?: () => void; copy: () => Promise<boolean>;
+  /** A new note with the same words (App.tsx `copyNote`). */
+  onCopyNote: () => void;
   /** Export the open note or all of them; import notes (NoteFiles.tsx). */
   files: Pick<NoteFiles, "exportAs" | "exportSlides" | "exportAll" | "print" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
@@ -158,7 +162,7 @@ function useSaveWords(note: string, save: SaveState, err: string): string {
 export function NoteEditor({
   refs,
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
-  whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, files,
+  whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, onCopyNote, files,
   surface, baton, history, actionItems, handOff, changeTicked, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, refresh, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
@@ -216,6 +220,8 @@ export function NoteEditor({
   const find = useFind({ on: useLabSwitch("labsFindInNote") && writable && !previewing, visit: shown.current.visit, taRef, previewRef });
   // The note's id while some of its to-dos are ticked and it can be changed here.
   const ticked = writable && !locked && !readOnly && !conflict && !previewing && sel.kind === "note" && tickedCount(draft) > 0 ? sel.id : null;
+  const toList = writable && !locked && !readOnly && !conflict && !previewing && sel.kind === "note" ? checklistOf(draft) : null;
+  const checklist = toList && sel.kind === "note" ? () => changeTicked(sel.id, draft, toList.text, madeSaid(toList.made)) : undefined;
   const comments = useTextComments({ notes: team && !personalCopy ? room : null, noteId: sel.kind === "note" ? sel.id : null, draft, text: previewDraft, mode, blocked: !!previewing || !!conflict, taRef, previewRef, announce, jump, onJumped });
   // Asking to read, and who has: about the note they were opened on.
   const [readsOpen, setReadsOpen] = useState<"ask" | "who" | null>(null);
@@ -291,7 +297,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined} onArrange={parts.start} selected={selected} sendTo={(words) => void sendTo(words)} />
+                surface={surface} copy={copy} onCopyNote={readOnly ? undefined : onCopyNote} onChecklist={checklist} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined} onArrange={parts.start} selected={selected} sendTo={(words) => void sendTo(words)} />
               {followUp.sheet}
               {boardSend.sheet}
               {cited.sheet}
@@ -350,6 +356,7 @@ export function NoteEditor({
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
               {showWrite && quickInsert && <QuickInsert taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} />}
               {showWrite && <ListKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
+              {showWrite && <TickKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <RichPaste taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && noteTables && <TableBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
               {showWrite && format && <FormatBar taRef={taRef} text={draft} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onComment={comments?.canWrite && sel.kind === "note" ? () => comments.start() : undefined} />}

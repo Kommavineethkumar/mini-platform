@@ -87,3 +87,16 @@ it("shows a few, and the rest when asked, with the keyboard on the first of them
   await look("rev");
   expect(chips()).toHaveLength(4);
 });
+
+it("clears the search from the box, with Escape or a press, and stays in it", async () => {
+  await start();
+  await look("dentist");
+  await click(need(root.querySelector<HTMLElement>('button[aria-label="Clear search"]'), "clear"), "clear");
+  expect(box().value).toBe("");
+  expect(document.activeElement).toBe(box());
+  expect(root.querySelector('button[aria-label="Clear search"]')).toBeNull();
+  await look("dentist");
+  await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(box().value).toBe("");
+  expect(root.querySelector('[data-event="plan"]')).toBeTruthy();
+});

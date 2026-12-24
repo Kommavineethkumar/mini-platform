@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, Popover, Segmented, Select, TextArea } from "@mini/kit";
-import { countProblem, dateInput, endsNextDay, eventOf, everyProblem, minuteOfInput, timeInput, untilProblem, type Draft, type Visibility } from "./form";
+import { countProblem, dateInput, endsNextDay, eventOf, everyProblem, minuteOfInput, startMoved, timeInput, untilProblem, type Draft, type Visibility } from "./form";
 import { shortLength } from "./lengths";
 import { oneOf, shiftDate } from "./oneDate";
 import { endBefore, fromDate } from "./laterDates";
@@ -59,8 +59,6 @@ export interface EventDialogProps {
   selectedOccurrence?: Span | "unavailable";
   /** The existing event is stored in the shared calendar rather than on this device. */
   sharedEvent?: boolean;
-  /** An unsent new event opened for the shared calendar also needs passive discard review. */
-  protectNewDraft?: boolean;
   /** Existing timed project events can span several dates even though the editor shows only a start date. */
   preserveProjectClockDates?: boolean;
   /** A queued comparison or a refusal leaves the dialog open. */
@@ -82,6 +80,8 @@ export interface EventDialogProps {
   onlyMeNote?: ComponentChildren;
   /** "Find a time" (Labs), or without it who shares that they are busy then: what to show for the people on the event. `pick` fills in the date, the start and the end. */
   finder?: ((value: ScheduleEvent, pick: (span: Span) => void, series: boolean) => ComponentChildren) | undefined;
+  /** What the person already has at the chosen time (SameTimeLine.tsx), for an event that is new or was given another time. */
+  alongside?: ((value: ScheduleEvent, pick: (span: Span) => void) => ComponentChildren) | undefined;
   /** "Second clock" (Labs): the chosen time, in words, in another zone. */
   elsewhere?: ((span: Span) => string) | undefined;
   /** "End a little early" (Labs): the new event in `initial` was made shorter by this much. Left out while the lab is off. */
@@ -132,7 +132,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, bring, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about, said, apps = null, onOpenOrigin, onReadyThere, onSend }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, bring, onlyMeNote, finder, alongside, elsewhere, early, blank, notesFor, onAskTimes, about, said, apps = null, onOpenOrigin, onReadyThere, onSend }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -172,7 +172,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
   const [discard, setDiscard] = useState<{ field: HTMLElement | null }>();
   const currentDiscard = useRef<typeof discard>();
   const protectDismiss = useRef(false);
-  protectDismiss.current = !!(sharedEvent || protectNewDraft) && !readOnly;
+  protectDismiss.current = !readOnly;
   const reviewingDeletion = useRef(false);
   const focusedReview = useRef(false);
   const setDeleteReview = (open: boolean) => {
@@ -305,6 +305,15 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     }
     return { ...value, start: shifted(base.start), end: shifted(base.end) };
   };
+  // A new start takes the end along. A field that is being typed in can be empty for a moment, so the last real start is kept.
+  const realStart = useRef(stored.start);
+  const moveStart = (start: string) => {
+    ending.settle();
+    const now = currentDraft.current;
+    // An event over several days keeps the end it has: only its clock times are in the form.
+    patch(keepsClockDates(meant(now)) ? { start } : startMoved(now, start, now.start || realStart.current));
+    if (minuteOfInput(start) !== null) realStart.current = start;
+  };
   const value = eventFor(draft);
   const linkProblem = draft.link.trim() && !isJoinLink(draft.link.trim()) ? "The join link must start with https://" : undefined;
   const repeatProblem = untilProblem(draft);
@@ -406,9 +415,15 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     }
   };
 
+  const pickTime = (span: Span) => {
+    patch({ date: dateInput(span.start), start: timeInput(span.start), end: timeInput(span.end) });
+    realStart.current = timeInput(span.start);
+  };
   // Once someone is on the event: under People while its fields are open, else by the times, so typing a name never moves its own field.
   const finding = finder && !readOnly && value && value.attendees.length > 0
-    ? finder(value, (span) => patch({ date: dateInput(span.start), start: timeInput(span.start), end: timeInput(span.end) }), series && draft.repeat !== "none") : null;
+    ? finder(value, pickTime, series && draft.repeat !== "none") : null;
+  // An event that is only looked at, or whose words change, says nothing: the grid shows what is beside it.
+  const beside = alongside && !readOnly && value && !clockError && draft.repeat === "none" && (mode === "new" || !keepsTimes(draft)) ? alongside(value, pickTime) : null;
 
   // More: what can be done with an event that is already there. It closes back onto its button.
   const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
@@ -527,12 +542,13 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
           </div>}
           <div class="when-row">
             <Field label={readOnly && selectedOccurrence ? "Series starts" : "Date"} type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
-            <Field label="Starts" type="time" value={draft.start} onInput={(start) => { ending.settle(); patch({ start }); }} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
+            <Field label="Starts" type="time" value={draft.start} onInput={moveStart} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
             <Field label="Ends" type="time" value={draft.end} onInput={(end) => { ending.settle(); patch({ end }); }} disabled={readOnly} hint={endHint} invalid={timesRefused} describedBy={timesId} />
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
           {stillSaid && <p class="when-said">{stillSaid}</p>}
           {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
+          {beside}
           {ending.note}
           {onAskTimes && when && draft.visibility === "everyone" && draft.repeat === "none" && (
             <p class="when-said ask-times">Not sure when? <button type="button" onClick={() => onAskTimes(currentDraft.current)}>Ask which time suits</button></p>

@@ -23,7 +23,9 @@ import { matchesQuick, quickCounts, quickParam, type QuickFilter } from "./quick
 import { premendedOn, usePremended } from "./premended";
 import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
 
+import { copyText } from "./duplicate";
 import { useDuplicate } from "./labs/useDuplicate";
+import { noteLinkAt, titleSpan } from "./noteLink";
 import { useGravity } from "./labs/useGravity";
 import { useKin } from "./labs/useKin";
 import { doneOnce, onceOnly } from "./dealtWith";
@@ -1203,7 +1205,29 @@ export function App() {
   };
   const pickTag = useCallback((t: string) => mdActs.current.pickTag(t), []);
   const { openWebLink, openLinkInWrite } = useKin(refs, keepsSpots);
-  const { openCited, clickInWrite } = useSourceLinks(refs, keepsSpots, openLinkInWrite);
+  const { openCited, clickInWrite: clickSource } = useSourceLinks(refs, keepsSpots, openLinkInWrite);
+  /** Cmd- or Ctrl-click where the note is written: a [[link]] opens its note, as it does in Preview. */
+  const clickInWrite = useCallback((e: MouseEvent) => {
+    const ta = e.currentTarget as HTMLTextAreaElement | null;
+    const title = ta && (e.metaKey || e.ctrlKey) && ta.selectionStart === ta.selectionEnd ? noteLinkAt(ta.value, ta.selectionStart) : undefined;
+    if (!title) { clickSource(e); return; }
+    e.preventDefault();
+    followLink(title);
+  }, [clickSource, followLink]);
+  /** "Make a copy": a new note with the same words and kind, its title chosen so typing gives it another. */
+  const copyNote = async () => {
+    if (composingNote()) { announce("Finish typing before copying the note."); return; }
+    const text = copyText(draftRef.current), as = current ? kindOf(current) : "note";
+    if (as === "note") { if (!await startFrom(text)) return; } else await startKind(as, text);
+    setTimeout(() => {
+      const ta = taRef.current;
+      if (!ta || draftRef.current !== text) return;
+      // The box may not have been drawn with the new words yet.
+      if (ta.value !== text) ta.value = text;
+      ta.focus(); ta.setSelectionRange(...titleSpan(text)); ta.scrollTop = 0;
+      announce("Made a copy. Type to rename it.");
+    }, 0);
+  };
 
   const copy = async () => {
     if (composingNote()) {
@@ -1495,7 +1519,7 @@ export function App() {
     moreNotes,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew, importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, railOn, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list,
+    sortBy, toggleSort, startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, railOn, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list,
   };
 
   // The control with the keyboard went away with the view it was in: on to what took its place. While the same note stays
@@ -1558,7 +1582,7 @@ export function App() {
           whereKept={whereKept} back={back} startNew={startNew} startFrom={startFrom}
           startKind={startKind}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
-          togglePin={togglePin} changeKind={changeKind} setAgentAccess={setAgentAccess} deleting={deleting} copy={copy} files={files}
+          togglePin={togglePin} changeKind={changeKind} setAgentAccess={setAgentAccess} deleting={deleting} copy={copy} onCopyNote={() => void copyNote()} files={files}
           onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}
           onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: draft, org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
           onAddToTask={canAddWork({ at: ctx, saved: !!current && sel.kind === "note", teamNote: team && !personalCopy && !!room }) ? () => void addToTask() : undefined}
