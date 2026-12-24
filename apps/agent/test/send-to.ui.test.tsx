@@ -11,7 +11,6 @@ import { MessageMenu, type MessageMenuProps } from "../src/ui/MessageMenu";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 const NOTES = "dev.mini.notes", CANVAS = "dev.mini.canvas", BOARD = "dev.mini.teamboard", SCHEDULE = "dev.mini.schedule";
 const here = { view: "main", params: { conversationId: "c1", seamItem: "i", seam: true } };
-const back = { view: "main", params: { conversationId: "c1" } };
 const chat = { id: "c1", title: "The move" };
 const source: Source = { title: "Lease", url: "https://a.example/lease" } as Source;
 const answer = "# Moving house\n\nIt takes a week.\n\n## Next steps\n\n- Sign the lease\n- Order boxes\n- Tell the bank";
