@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.81.0",
+    "version": "1.84.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.76.0",
+    "version": "1.77.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -171,7 +171,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.23.0",
+    "version": "0.23.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -325,7 +325,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.16.0",
+    "version": "0.16.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -336,6 +336,12 @@
       },
       "notify": {},
       "schedule": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.invoices": {
+    "version": "0.1.0",
+    "permissions": {
       "storage.kv": {}
     }
   },
@@ -437,7 +443,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.41.0",
+    "version": "1.41.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -609,7 +615,7 @@
     }
   },
   "dev.mini.spending": {
-    "version": "0.6.0",
+    "version": "0.6.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -631,7 +637,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.12.1",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -653,7 +659,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.42.0",
+    "version": "1.43.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -731,7 +737,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.22.1",
+    "version": "0.23.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -766,6 +772,18 @@
       "notify": {},
       "shell.views": {},
       "speech": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.watchread": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.workouts": {
+    "version": "0.1.0",
+    "permissions": {
       "storage.kv": {}
     }
   }

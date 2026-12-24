@@ -45,7 +45,7 @@ export function unresolvedSteps(steps: readonly Step[], readOnly: (action: strin
     last.set(partial ? s : `${s.action}\0${stableStringify(s.input)}`, s);
   }
   const right = putRight(steps);
-  return [...last.values()].filter(s => (s.status !== "ok" || s.unsettled || s.check) && !right.has(s));
+  return [...last.values()].filter(s => (s.status !== "ok" || (!s.takenBack && (s.unsettled || s.check))) && !right.has(s));
 }
 
 const NAMES = ["id", "path", "title", "name", "what", "text", "to", "url"];
@@ -55,8 +55,8 @@ const namesOf = (s: Step): [string, string][] => {
 };
 
 /**
- * The refused calls a later one of the same action made good: refused for their input, or answered with "nothing changed", so nothing came of them, and followed by one
- * that went through for the same thing (every name both of them give is the same, and they share one). It has to come from
+ * The refused calls a later one of the same action made good: refused for their input, or answered with "nothing changed",
+ * so nothing came of them, and followed by one that went through for the same thing (every name both of them give is the same, and they share one). It has to come from
  * a later turn of the model: of two events called "Dentist" asked for side by side, the refused one was not made.
  */
 export function putRight(steps: readonly Step[]): Set<Step> {
@@ -66,7 +66,7 @@ export function putRight(steps: readonly Step[]): Set<Step> {
     return shared.length > 0 && shared.every(([k, v]) => other.get(k) === v);
   };
   steps.forEach((ok, at) => {
-    if (ok.kind !== "tool" || ok.status !== "ok" || ok.unsettled || ok.check || ok.simulated || ok.blocked) return;
+    if (ok.kind !== "tool" || ok.status !== "ok" || ok.unsettled || ok.check || ok.simulated || ok.blocked || ok.takenBack) return;
     let seen = false; // the model has had the refusal in front of it
     for (let i = at - 1; i >= 0; i--) {
       const s = steps[i];
@@ -130,7 +130,7 @@ export function unresolvedSentences(labels: readonly string[], lead: string, sho
 export function changesMade(steps: readonly Step[]): string[] {
   const counts = new Map<string, number>();
   for (const s of steps) {
-    if (s.kind !== "tool" || s.status !== "ok" || s.virtual || s.simulated || s.blocked || s.unsettled || s.check?.state === "nothing") continue;
+    if (s.kind !== "tool" || s.status !== "ok" || s.virtual || s.simulated || s.blocked || s.unsettled || s.takenBack || s.check?.state === "nothing") continue;
     if (!s.risk || s.risk === "read") continue;
     counts.set(s.title, (counts.get(s.title) ?? 0) + 1);
   }
@@ -211,6 +211,20 @@ export function stepsLeftNote(left: number, maxSteps: number): string {
 /** What a model is told once the step limit is reached: one reply, no more tools. */
 export function lastWordsNote(maxSteps: number): string {
   return `You have used all ${maxSteps} tool calls of this run, so no tool will run any more. Write your final answer now: what is done, what you found, and what is still open. Do not say that you will do anything next.`;
+}
+
+/** What a model is told once Mini has stopped a run that was going in circles: one reply, no more tools. */
+export function stuckWordsNote(reason: string): string {
+  return `${reason} Mini has stopped the work here, so no tool will run any more. Write your final answer now: what is done, what did not work and why, and what the person could do or decide. Do not say that you will do anything next.`;
+}
+
+/**
+ * What the person reads at the end of such a run. `title` puts an action's name in place of its id. `answered`: the model
+ * still gave its own account, so they are only told why it ended.
+ */
+export function stuckNote(reason: string, title: (action: string) => string | undefined, answered = false): string {
+  const why = reason.replace(/The same call to (\S+) failed .*$/, (_all, id: string) => `The same step (${title(id) ?? id}) kept failing.`);
+  return `Stopped: ${why}${answered ? "" : " Tell me how you want to proceed."}`;
 }
 
 const INTENT = /^(?:ok(?:ay)?[,.]?\s+|sure[,.]?\s+|now\s+|first[,.]?\s+|next[,.]?\s+)*(?:let me|i['’]ll|i will|i am going to|i['’]m going to|i['’]m now going to|i need to|i['’]ll now)\b/i;
