@@ -1062,7 +1062,8 @@ const given = (t: TableSpec) => t.fields.filter((f) => f.type !== "file");
 
 /** One record as the actions answer with it. A link comes with the name of what it links to. */
 function recordSchema(t: TableSpec): Record<string, unknown> {
-  const properties: Record<string, unknown> = { id: { type: "string" } };
+  // When it was added and last changed: Recipes starts on a new or changed one by these (apps/recipes/src/recordLook.ts).
+  const properties: Record<string, unknown> = { id: { type: "string" }, createdAt: { type: "integer" }, updatedAt: { type: "integer" } };
   for (const f of t.fields) {
     if (f.type === "file") {
       properties[f.name] = { type: ["object", "null"], properties: { name: { type: "string" }, type: { type: "string" }, size: { type: "number", description: "bytes" } } };
@@ -1073,6 +1074,9 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
   }
   return { type: "object", properties };
 }
+
+/** The table in the words of its declaration, for an app that offers it to the person: Recipes ("When a customer is added", apps/recipes/src/made.ts). */
+const recordWords = (t: TableSpec) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type])) });
 
 /** The filters a list takes: words, then what each kind of field can be narrowed by. */
 function listInput(tables: readonly TableSpec[], t: TableSpec): Record<string, unknown> {
@@ -1111,7 +1115,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         title: `List ${t.many} in ${app}`,
         description: `The ${t.many} kept in ${app}, with ${t.fields.map((f) => words(f.name)).join(", ")}. Narrow them with the filters; "total" says how many match.`,
         input: listInput(tables, t),
-        output: { type: "object", properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace: how fresh they are" } } },
+        output: { type: "object", "x-record": recordWords(t), properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace: how fresh they are" } } },
         sideEffect: "none",
         handler: "worker",
       },
@@ -1279,7 +1283,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
     const key = (id: string) => `${cfg.prefix}${t.name}:${id}`;
     const given = (input: unknown) => (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
     const show = (r: AppRecord, linked: Map<string, Map<string, AppRecord>>, whole: boolean) => {
-      const out: Record<string, unknown> = { id: r.id };
+      const out: Record<string, unknown> = { id: r.id, createdAt: r.createdAt, updatedAt: r.updatedAt };
       for (const f of t.fields) {
         const v = r[f.name];
         const file = f.type === "file" ? (v as { name?: unknown; type?: unknown; size?: unknown } | null) : null;
@@ -1332,7 +1336,8 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       let out = own.filter((r) => tests.every((test) => test(r)));
       if (find.length > 0)
         out = out.filter((r) => {
-          const said = Object.values(show(r, linked, true)).map((v) => (Array.isArray(v) ? v.join(" ") : v && typeof v === "object" ? String((v as { name?: unknown }).name ?? "") : String(v ?? ""))).join(" ").toLowerCase();
+          const { createdAt: _added, updatedAt: _changed, ...words } = show(r, linked, true); // times are numbers: "17" would be found in every one
+          const said = Object.values(words).map((v) => (Array.isArray(v) ? v.join(" ") : v && typeof v === "object" ? String((v as { name?: unknown }).name ?? "") : String(v ?? ""))).join(" ").toLowerCase();
           return find.every((w) => said.includes(w));
         });
       const by = typeof q.sort === "string" && (q.sort === "createdAt" || q.sort === "updatedAt" || t.fields.some((f) => f.name === q.sort)) ? q.sort : "";

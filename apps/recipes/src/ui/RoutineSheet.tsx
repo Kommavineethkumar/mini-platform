@@ -7,15 +7,18 @@ import { UNDO } from "../recentlyDeleted";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { type AfterRef, chainProblem, followersOf, goneWords, intoCommand, mayOf, renamedWords } from "../chain";
-import { FINISHED, eventCooldown, fillFor, knownEvent, startsItself, suggestedFill } from "../events";
+import { FINISHED, RECORD, eventCooldown, fillFor, knownEvent, startsItself, suggestedFill } from "../events";
 import { InputsForm, initialValues } from "./Detail";
 import { AfterPick, firstRecipe, handsOn } from "./After";
 import { startWords } from "../routineWords";
+import { madeTables } from "../made";
+import { type RecordStart, recordEvent, recordItself, recordLabel, recordProblem } from "../recordStart";
+import { RecordFields, RecordRows, findsRecords, recordRowCount } from "./RecordWhen";
 import { useHeld } from "./drafts";
 import { OnlyMe } from "./OnlyMe";
 import { BurstLine, EventInputs, type WhenKind, WhenSwitch } from "./EventWhen";
 import { useFocusBack } from "./focus";
-import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts";
+import { AppTiles, type CatalogueStatus, EventTrigger, RunResult, StepsPreview } from "./parts";
 import type { RoutineStart } from "../offer";
 import { RunBeside } from "./Runners";
 import type { Team } from "./useTeam";
@@ -27,8 +30,8 @@ export { tzName };
 const NONE: readonly Recipe[] = [];
 const NO_ROWS: readonly RoutineRow[] = [];
 
-export function RoutineSheet({ recipe, routine, presetInputs, start, team, recipes = NONE, routines = NO_ROWS, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
-  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; /** Whose shared recipes say who already runs this one. */ team?: Team | null; /** Every recipe and routine there is: what it can run after, and what runs after it. */ recipes?: readonly Recipe[]; routines?: readonly RoutineRow[]; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
+export function RoutineSheet({ recipe, unsaved, routine, presetInputs, start, team, recipes = NONE, routines = NO_ROWS, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
+  recipe: Recipe; /** The recipe is an idea, not kept yet: Save keeps it too, and what it does is shown here. */ unsaved?: boolean; routine?: RoutineRow; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; /** Whose shared recipes say who already runs this one. */ team?: Team | null; /** Every recipe and routine there is: what it can run after, and what runs after it. */ recipes?: readonly Recipe[]; routines?: readonly RoutineRow[]; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
 }) {
   const sug: ScheduleForm = routine?.schedule ?? start?.schedule ?? recipe.suggested ?? { kind: "weekdays", at: "08:30" };
   const [label, paintLabel] = useState(routine?.label ?? start?.label ?? recipe.title);
@@ -40,6 +43,11 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, team, recip
   const [catchUp, setCatchUp] = useState<boolean | undefined>(routine?.catchUp);
   const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? start?.event ?? "");
   const [after, setAfter] = useState<AfterRef | undefined>(routine?.after ?? start?.after);
+  /** What it waits for in an app the person made (../recordStart.ts), and the event that is. */
+  const [record, setRecord] = useState<RecordStart | undefined>(routine?.record ?? start?.record);
+  const made = useMemo(() => madeTables(actions), [actions]);
+  const table = made.find((t) => t.list === record?.list);
+  const waitsFor = trigger === RECORD && record ? recordEvent(record, false) : trigger;
   /** What the one it runs after hands on; anything an app's event carries. */
   const givesOfNow = (a = after) => (trigger === FINISHED || a !== after ? handsOn(firstRecipe(a, recipes, routines)) : undefined);
   const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? (start?.event ? eventCooldown(start.event) : 30)));
@@ -48,7 +56,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, team, recip
   const [chosen, setNotify] = useState<Routine["notify"] | undefined>(routine?.notify);
   const setting = mini.isReady ? mini.settings.notify : undefined;
   const notify = chosen ?? tellAtFirst(setting, when === "event");
-  const [fill, setFill] = useState<Record<string, string>>(() => (routine || !start?.event ? fillFor(routine?.triggerOnEvent, recipe.inputs, routine?.eventInputs) : start.after ? suggestedFill(start.event, recipe.inputs, initialValues(recipe, presetInputs), handsOn(firstRecipe(start.after, recipes, routines))) : fillFor(start.event, recipe.inputs, start.eventInputs)));
+  const [fill, setFill] = useState<Record<string, string>>(() => (routine || !start?.event ? fillFor(routine?.record ? recordEvent(routine.record, false) : routine?.triggerOnEvent, recipe.inputs, routine?.eventInputs) : start.record ? { ...suggestedFill(recordEvent(start.record, false), recipe.inputs, initialValues(recipe, presetInputs)), ...fillFor(recordEvent(start.record, false), recipe.inputs, start.eventInputs) } : start.after ? suggestedFill(start.event, recipe.inputs, initialValues(recipe, presetInputs), handsOn(firstRecipe(start.after, recipes, routines))) : fillFor(start.event, recipe.inputs, start.eventInputs)));
   const [respectFocus, setRespectFocus] = useState(routine?.respectFocus === true);
   const [bot, setBot] = useState<{ id: string; title: string }>({ id: routine?.botTrigger?.botId ?? "", title: routine?.botTrigger?.botTitle ?? "" });
   const [botEvent, setBotEvent] = useState(routine?.botTrigger?.event ?? ROUTINE_EVENT);
@@ -75,6 +83,13 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, team, recip
     setCooldown(String(eventCooldown(event)));
     setError(null);
   };
+  const pickRecord = (next: RecordStart) => {
+    // The same fields: what was chosen to come from them stays.
+    if (next.list !== record?.list || trigger !== RECORD) setFill(suggestedFill(recordEvent(next, false), recipe.inputs, currentValues.current));
+    setTrigger(RECORD);
+    setRecord(next);
+    setError(null);
+  };
   const pickAfter = (next: AfterRef) => {
     if (next.recipeId !== after?.recipeId || next.routineId !== after?.routineId) setFill(suggestedFill(FINISHED, recipe.inputs, currentValues.current, handsOn(firstRecipe(next, recipes, routines))));
     setAfter(next);
@@ -90,12 +105,12 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, team, recip
     other.current = trigger;
     setWhen(next);
     setTrigger(back);
-    setFill(next === "event" ? suggestedFill(back, recipe.inputs, currentValues.current, back === FINISHED ? handsOn(firstRecipe(after, recipes, routines)) : undefined) : {});
+    setFill(next === "event" ? suggestedFill(back === RECORD && record ? recordEvent(record, false) : back, recipe.inputs, currentValues.current, back === FINISHED ? handsOn(firstRecipe(after, recipes, routines)) : undefined) : {});
     setError(null);
   };
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
   // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed; what a link filled in does not.
-  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null]);
+  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, trigger === RECORD ? record : null]);
   const words = wordsWith(values);
   const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs ?? (start ? presetInputs : undefined))));
   useHeld(busy !== null || words !== asSaved, onHeld);
@@ -126,6 +141,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, team, recip
     return list;
   }, [actions, recipe]);
 
+  /** A ready idea (../madeIdeas.ts) is saved as a recipe of the person's own with its routine, once. */
+  const kept = useRef(!unsaved);
   const save = async (andRun = false) => {
     if (!active.current || mutating.current || composingName.current || composingInputs.current.size > 0) return;
     setError(null);
@@ -134,10 +151,14 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, team, recip
     if (!onEvent && formError) { setError(formError); return; }
     if (onEvent && !trigger.trim()) { setError("Pick what the routine waits for."); return; }
     if (trigger === FINISHED && ((!after?.recipeId && !after?.routineId) || after.gone)) { setError("Choose which recipe or routine it runs after."); return; }
-    const itself = startsItself(trigger, (a) => allowed(recipe.actions, a));
+    if (trigger === RECORD && !record) { setError("Pick what the routine waits for."); return; }
+    const unready = trigger === RECORD && record && (!actions.length ? null : recordProblem(record, table));
+    if (unready) { setError(unready); return; }
+    const may = (a: string) => allowed(recipe.actions, a);
+    const itself = trigger === RECORD && record ? recordItself(record, recipe, may) : startsItself(trigger, may);
     if (itself) { setError(itself); return; }
-    const taken = fillFor(trigger, recipe.inputs, fill, givesOfNow());
-    const command = trigger === FINISHED ? intoCommand(recipe, taken) : null;
+    const taken = fillFor(waitsFor, recipe.inputs, fill, givesOfNow());
+    const command = trigger === FINISHED ? intoCommand(recipe, taken) : trigger === RECORD ? intoCommand(recipe, taken, record?.app) : null;
     if (command) { setError(command); return; }
     let inputs: Record<string, string>;
     // an answer that comes from what happened is not asked for here (a schedule beside the event still needs one)
@@ -167,6 +188,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, team, recip
       ...(routine?.failures ? { failures: routine.failures } : {}),
       triggerOnEvent: trigger.trim() || undefined,
       ...(trigger === FINISHED && after ? { after } : {}),
+      ...(trigger === RECORD && record ? { record } : {}),
       ...(Object.keys(taken).length ? { eventInputs: taken } : {}),
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       notify,
@@ -180,6 +202,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, team, recip
     mutating.current = true;
     setBusy("save");
     try {
+      if (!kept.current) { await api.save(recipe); kept.current = true; }
       await api.saveRoutine(r);
       setSaved(r);
       setAsSaved(words);
@@ -221,16 +244,16 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, team, recip
   const last = routine?.host?.lastAt ?? routine?.history[0]?.at;
   const sub = routine ? (last ? `Last ran ${midLine(formatWhen(last, tz, Date.now(), form.timeZone))}${routine.history[0] ? ` · finished in ${Math.max(1, Math.round(routine.history[0].durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” by itself while Mini is open`;
   /** Run now needs what only the event brings, so it is not offered. */
-  const waits = onEvent && recipe.inputs.some((i) => i.required && fillFor(trigger, recipe.inputs, fill, givesOfNow())[i.name] !== undefined && !values[i.name]?.trim());
+  const waits = onEvent && (trigger === RECORD || recipe.inputs.some((i) => i.required && fillFor(trigger, recipe.inputs, fill, givesOfNow())[i.name] !== undefined && !values[i.name]?.trim()));
 
   const composing = (name: string, on: boolean) => { if (on) composingInputs.current.add(name); else composingInputs.current.delete(name); };
 
   return (
-    <Sheet title={routine ? "Edit routine" : "New routine"} sub={sub} width={440} onClose={() => { if (!mutating.current) close(); }} label="Routine"
+    <Sheet title={routine ? "Edit routine" : "New routine"} sub={unsaved ? "Nothing runs until you save it. You can change its steps in Recipes afterwards." : sub} width={440} onClose={() => { if (!mutating.current) close(); }} label="Routine"
       footer={<>
         {routine && <IconButton icon="trash" label={busy === "remove" ? "Deleting routine…" : "Delete routine"} onClick={remove} disabled={busy !== null} />}
         <span style={{ flex: 1 }} />
-        {!waits && <Button icon="play" title="Saves, then runs once now" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>}
+        {!waits && !unsaved && <Button icon="play" title="Saves, then runs once now" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>}
         <Button kind="primary" onClick={() => save(false)} disabled={busy !== null}>{busy === "save" ? "Saving…" : "Save"}</Button>
       </>}>
       <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={28} />
@@ -239,14 +262,16 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, team, recip
         onCompositionEnd={text => { setLabel(text); composingName.current = false; }} />
       {label.trim() !== routine?.label && label.trim() && followers.length > 0 && <div class="rc-sub" role="status">{renamedWords(followers)}</div>}
       <WhenSwitch value={when} onChange={pickWhen} />
-      {onEvent ? <div class="rc-ev-in"><EventTrigger main events={events} value={trigger} onChange={pickEvent} />{trigger === FINISHED && <AfterPick value={after} onChange={pickAfter} recipes={recipes} routines={routines} self={{ recipeId: recipe.id, ...(routine ? { routineId: routine.id } : {}) }} />}<BurstLine event={trigger} cooldown={cooldown} />
+      {onEvent ? <div class="rc-ev-in"><EventTrigger main events={events} value={trigger} onChange={pickEvent} made={made.length || record ? { count: recordRowCount(made), ...(trigger === RECORD && record ? { now: `${record.app} · ${table ? recordLabel(table, record.kind) : record.one}` } : {}), finds: (q) => findsRecords(made, q), rows: (q, done) => <RecordRows tables={made} q={q} value={trigger === RECORD ? record : undefined} onPick={(r) => { pickRecord(r); done(); }} /> } : undefined} />{trigger === RECORD && record && <RecordFields value={record} table={actions.length ? table : table ?? { ...record, fields: [] }} onChange={pickRecord} />}{trigger === FINISHED && <AfterPick value={after} onChange={pickAfter} recipes={recipes} routines={routines} self={{ recipeId: recipe.id, ...(routine ? { routineId: routine.id } : {}) }} />}{trigger !== RECORD && <BurstLine event={trigger} cooldown={cooldown} />}
         {!routine && notify === WHEN_NEEDED && <div class="rc-sub">You hear from it only when it needs you. Change “When done” under More options.</div>}</div> : <ScheduleFields s={sched} />}
       {!routine && <RunBeside team={team} recipe={recipe} />}
 
       {recipe.inputs.length > 0 && <div class="rc-group"><div class="cap">Inputs</div>
-        {onEvent ? <EventInputs recipe={recipe} event={trigger} fill={fill} gives={givesOfNow()} onFill={setFill} values={values} onChange={setValues} onComposition={composing} />
+        {onEvent ? <EventInputs recipe={recipe} event={waitsFor} fill={fill} gives={givesOfNow()} onFill={setFill} values={values} onChange={setValues} onComposition={composing} />
           : <InputsForm recipe={recipe} values={values} onChange={setValues} onComposition={composing} />}
       </div>}
+
+      {unsaved && <div class="rc-group"><div class="cap">What it does</div><StepsPreview recipe={recipe} /></div>}
 
       <OnlyMe recipe={recipe} event={trigger} />
 

@@ -2,7 +2,7 @@
 // beside the routine while the host starts the run. Pure but for the key-value calls it is handed.
 import type { Creator, EventContext } from "./core";
 import type { ChainSoFar } from "./chainStart";
-import { FINISHED, knownEvent } from "./events";
+import { FINISHED, RECORD, knownEvent } from "./events";
 
 /** `event-waiting:<routineId>`: what happened, for the firing the host is about to make. */
 export const EVENT_KEY = "event-waiting:";
@@ -15,7 +15,7 @@ const RECIPES_ID = "dev.mini.recipes";
 
 /** Whether this caller's message may start routines. */
 export function eventStarts(event: string, actor: { kind?: string; appId?: string } | undefined): boolean {
-  if (event === FINISHED) return false; // only a run here says so, and it starts them itself (chainStart.ts)
+  if (event === FINISHED || event === RECORD) return false; // only Recipes itself finds these out (chainStart.ts, recordWork.ts)
   if (actor?.kind !== "app") return true;
   if (actor.appId === RECIPES_ID) return false;
   const known = knownEvent(event);

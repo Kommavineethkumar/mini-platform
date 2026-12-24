@@ -18,7 +18,8 @@ import type { RunUndoInput, RunUndoOutput } from "./runUndo";
 import type { TextListInput, TextListOutput } from "./textList";
 import type { TextJoinInput, TextJoinOutput, TextLinesInput, TextLinesOutput } from "./textParts";
 import { type AfterRef, afterWords } from "./chainWords";
-import { EVENTS, eventLabel, eventWhen } from "./events";
+import { EVENTS, RECORD, eventLabel, eventWhen } from "./events";
+import { type RecordStart, eventOf } from "./recordStart";
 import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach";
 
 /**
@@ -164,6 +165,8 @@ export interface Routine {
   triggerOnEvent?: string;
   /** With `triggerOnEvent` `recipes.recipe.finished`: which recipe or routine it runs after (chain.ts). */
   after?: AfterRef;
+  /** With `triggerOnEvent` `recipes.record.changed`: what it waits for in an app the person made (recordStart.ts). */
+  record?: RecordStart;
   /** Answers taken from what happened, for a run its event starts: the input's name and the payload's key (events.ts). */
   eventInputs?: Record<string, string>;
   cooldownSec?: number;
@@ -222,6 +225,8 @@ export interface RunRecord {
   via: "schedule" | "manual" | "agent";
   /** The event that started it, when one did (`via` is then "manual": no scheduled time was used). */
   event?: string;
+  /** For something in an app the person made: what happened, in words. */
+  because?: string;
   /** The recipe it ran after, by name, when another one started it, and the run of it (chain.ts). */
   after?: { title: string; runId: string };
   /** The routines it started when it finished. */
@@ -306,7 +311,12 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.spending": { name: "Spending", icon: "chart" },
   "dev.mini.trips": { name: "Trips", icon: "map" },
 };
-export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
+/** The names of the apps that are here and not in the list above, as the host says them (`nameApps`). */
+const NAMED = new Map<string, string>();
+export function nameApps(actions: readonly { appId?: unknown; appName?: unknown }[]): void {
+  for (const a of actions) if (typeof a.appId === "string" && typeof a.appName === "string" && a.appName.trim() && !APP_INFO[a.appId]) NAMED.set(a.appId, a.appName.replace(/\s+/g, " ").trim().slice(0, 40));
+}
+export const appInfo = (id: string) => APP_INFO[id] ?? (NAMED.has(id) ? { name: NAMED.get(id) as string, icon: "box" } : undefined) ?? { name: id.split(".").pop() ?? id, icon: "box" };
 
 export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
   read: { label: "Read", sub: "Only reads; changes nothing." },
@@ -1072,12 +1082,12 @@ export function scheduleArgs(f: ScheduleForm): Record<string, unknown> {
   }
 }
 
-/** Whether the host's schedule entry for a routine is switched on. One that only waits for an event has no times of its own. */
-export const hostOn = (r: Pick<Routine, "enabled" | "schedule">): boolean => r.enabled && r.schedule.kind !== "event";
+/** Whether the host's schedule entry for a routine is switched on. One that only waits for an event has no times of its own; one that waits for a made app's record looks for it. */
+export const hostOn = (r: Pick<Routine, "enabled" | "schedule" | "triggerOnEvent">): boolean => r.enabled && (r.schedule.kind !== "event" || r.triggerOnEvent === RECORD);
 
 /** When a routine runs, in words: its times, "When a page is bookmarked", or both. */
-export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after">): string {
-  const when = r.triggerOnEvent ? eventWhen(r.triggerOnEvent) : "", after = afterWords(r).replace(/^A/, "a");
+export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "record">): string {
+  const event = eventOf(r), when = event ? eventWhen(event) : "", after = afterWords(r).replace(/^A/, "a");
   if (after) return r.schedule.kind === "event" ? `Runs ${after}` : `${describeSchedule(r.schedule)}, and ${after}`;
   if (r.schedule.kind === "event") return when ? `Runs when ${when}` : "Waits for something to happen";
   return when ? `${describeSchedule(r.schedule)}, and when ${when}` : describeSchedule(r.schedule);
@@ -1309,6 +1319,7 @@ export type RecipesActions = {
   "recipes.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean; reset?: boolean; undo?: RecipesUndo } };
   "recipes.restore.v1": { input: { id: string; keptAt: number; expectedUpdatedAt?: number }; output: { recipe: Recipe; undo?: RecipesUndo } };
   "recipes.run.v1": { input: RunInput; output: RunOutput };
+  "recipes.records.sync.v1": { input: { routineId: string }; output: { ready: boolean } };
   "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[]; started?: number } };
   "recipes.run.undo.v1": { input: RunUndoInput; output: RunUndoOutput };
   "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean }; output: RunRecord };

@@ -1,6 +1,6 @@
 // Recipe editor: title, description, icon, category, mode, typed inputs, steps (actions with templated input),
 // the agent prompt, and the actions it may use (the apps follow from them).
-import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea, rovingNext, useKeepFocus, useListMotion } from "@mini/kit";
+import { AppIcon, Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea, rovingNext, useKeepFocus, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
@@ -12,6 +12,8 @@ import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { useHeld } from "./drafts";
 import { PromptRefs, StepCard, StepError, checkSteps, inputOf, stepAt, useSteps, useWords } from "./StepCard";
 import { StepFail } from "./StepFail";
+import { madeTables, madeTitle } from "../made";
+import { madeIcon } from "./RecordWhen";
 import { StepMore } from "./StepMore";
 import type { StepWhen } from "../stepEach";
 import { useLab } from "./useLab";
@@ -194,7 +196,10 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
     return [...m.entries()];
   }, [actions]);
   const patterns = picked.filter((p) => p.endsWith(".*") || !actions.some((a) => a.id === p) && !own.some((o) => o.id === p));
-  const actionTitle = (id: string) => known.find((a) => a.id === id)?.title ?? id;
+  // An app the person made: its actions by what they do to one of its things, and without the ones only Mini calls (../made.ts).
+  const made = useMemo(() => madeTables(actions), [actions]);
+  const titleOf = (a: ActionInfo) => madeTitle(a, made) ?? a.title;
+  const actionTitle = (id: string) => { const a = known.find((x) => x.id === id), plain = a && madeTitle(a, made); return plain ? `${plain} · ${a.appName ?? appInfo(a.appId).name}` : a?.title ?? id; };
   const patternLabel = (p: string) => {
     if (!p.endsWith(".*")) return p;
     const prefix = p.slice(0, -2);
@@ -328,8 +333,8 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
           <div ref={checks} class="rc-checks">
             {byApp.map(([app, list]) => (
               <div key={app} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-                <div class="rc-sub" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
-                {list.map((a) => <div key={a.id} title={a.id}><Checkbox checked={allowed(picked, a.id)} label={a.title} sub={SIDE_EFFECT_WORDS[a.sideEffect] ?? a.sideEffect} onChange={(v) => setPicked((c) => setAllowedAction(c, a.id, v, [...known.map((x) => x.id), ...steps.map((x) => x.action)]))} /></div>)}
+                <div class="rc-sub" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{made.some((t) => t.appId === app) ? <AppIcon src={madeIcon(app)} size={14} /> : <Icon name={appInfo(app).icon} size={12} />}{list[0]?.appName ?? appInfo(app).name}</div>
+                {list.filter((a) => madeTitle(a, made) !== null || allowed(picked, a.id)).map((a) => <div key={a.id} title={a.id}><Checkbox checked={allowed(picked, a.id)} label={titleOf(a)} sub={SIDE_EFFECT_WORDS[a.sideEffect] ?? a.sideEffect} onChange={(v) => setPicked((c) => setAllowedAction(c, a.id, v, [...known.map((x) => x.id), ...steps.map((x) => x.action)]))} /></div>)}
               </div>
             ))}
             {patterns.map((p) => <div key={p} title={p}><Checkbox checked label={patternLabel(p)} sub={actions.some((a) => allowed([p], a.id)) ? undefined : "Not installed"} onChange={() => setPicked((c) => c.filter((x) => x !== p))} /></div>)}

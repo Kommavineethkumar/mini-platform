@@ -22,10 +22,13 @@ import {
   type SideEffect,
   deviceTzOffset,
   defaultCatchUp,
+  nameApps,
 } from "../core";
 
 import { chainProblem, mayOf } from "../chain";
-import { FINISHED } from "../events";
+import { FINISHED, RECORD } from "../events";
+import { LOOK_EVERY } from "../recordStart";
+import { LOOK_KEY } from "../recordLook";
 import { type DeletedItem, deletedItems, deletedReason } from "../recentlyDeleted";
 import { KEPT_RECIPE, type KeptRoutine } from "../undo";
 import { type EarlierVersion, earlierVersions } from "../versions";
@@ -139,6 +142,7 @@ export const api = {
     // UI labels can distinguish an explicit list from a reply normalized to an empty list; callers still get the same data.
     onCatalogueChecked?.(Array.isArray(r?.actions) && r.actions.every((a) =>
       typeof a?.appId === "string" && a.appId.length > 0 && typeof a.id === "string" && a.id.length > 0));
+    nameApps(r?.actions ?? []);
     return r?.actions ?? [];
   },
 
@@ -169,7 +173,7 @@ export const api = {
         throw new Error("Could not check the saved routine. No schedule was changed.");
       });
       const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", hostSchedule(r));
-      if (typeof res.schedule?.nextAt === "number") r.nextSlot = res.schedule.nextAt;
+      if (typeof res.schedule?.nextAt === "number" && r.triggerOnEvent !== RECORD) r.nextSlot = res.schedule.nextAt;
       else delete r.nextSlot;
       try {
         await mini.kv.set(KEY.routine + r.id, r);
@@ -177,6 +181,8 @@ export const api = {
         await (before ? mini.cap("schedule", "set", hostSchedule(before)) : mini.cap("schedule", "remove", { id: r.id })).catch(() => {});
         throw e;
       }
+      // One that waits for something in an app the person made counts from now (../recordWork.ts). It looks by itself later if this fails.
+      if (r.triggerOnEvent === RECORD || before?.triggerOnEvent === RECORD) await recipes.call("recipes.records.sync.v1", { routineId: r.id }).catch(() => undefined);
       return res.schedule;
     } finally { savingRoutines.delete(id); }
   },
@@ -246,12 +252,13 @@ export const api = {
     await mini.kv.delete(KEY.deferral + id).catch(() => {});
     await mini.kv.delete(KEY.routine + id);
     await mini.kv.delete(KEY.history + id);
+    await mini.kv.delete(LOOK_KEY + id).catch(() => {});
   },
 };
 
 /** The host's `schedule/set` input for a routine (the same as the worker's `hostSet`). */
 function hostSchedule(r: Routine) {
-  const plan = planHost(r.schedule, r.tzOffsetMinutes, Date.now());
+  const plan = r.triggerOnEvent === RECORD ? { args: { every: LOOK_EVERY }, tzOffsetMinutes: r.tzOffsetMinutes } : planHost(r.schedule, r.tzOffsetMinutes, Date.now());
   return {
     id: r.id,
     ...plan.args,

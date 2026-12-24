@@ -3,7 +3,7 @@ import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, M
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, midLine, runFailure } from "../core";
+import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, midLine, runFailure, slugify } from "../core";
 import { followersOf, goneWords } from "../chain";
 import { FINISHED, eventPast, fillFor, needsEvent } from "../events";
 import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain, openLibrary } from "./api";
@@ -35,6 +35,9 @@ import { RunDid, RunDidFold, changedOf } from "./RunDid";
 import { useLab } from "./useLab";
 import type { IdeaNote } from "../ideas";
 import { Ideas } from "./Ideas";
+import { MadeIdeas } from "./MadeIdeas";
+import type { MadeIdea } from "../madeIdeas";
+import { isRecordRoutine } from "../recordWork";
 import { RoutineViewSwitch, Week, useRoutineWeek } from "./Week";
 import { isSlashToFocus } from "./slash";
 import { focusFell } from "./focus";
@@ -71,6 +74,8 @@ type Panel =
   | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing; /** `draft` is only a start, not kept until it is changed. */ starter?: boolean }
   /** `start`: what a link filled in (../offer.ts); `at` tells one such link from the next. */
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number }
+  /** A ready idea for an app the person made, filled in and not kept yet. */
+  | { kind: "made"; idea: MadeIdea }
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 
 /** What another app (Bot Studio, the Portal, the Agent's run view) hands over when it opens Recipes. */
@@ -405,7 +410,7 @@ export function App() {
                   onNew={() => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey(), draft: starterFromWords(q), starter: true }); }}>
                   {near.length > 0 && cards(near, "No matches, but these come close")}
                 </NoMatch>
-              ) : cards(shown)}
+              ) : <>{!searching && <MadeIdeas recipes={d.recipes} actions={d.actions} onOpen={(idea) => setPanel({ kind: "made", idea: { ...idea, recipe: { ...idea.recipe, id: `${slugify(idea.recipe.title).slice(0, 34)}-${Date.now().toString(36).slice(-6)}` } } })} />}{cards(shown)}</>}
             </>
           ) : (<>
             {team?.phase === "open" && d.recipes && d.routines && !d.routineError && <RunsToTell team={team} recipes={d.recipes} routines={d.routines} />}
@@ -471,6 +476,10 @@ export function App() {
       {panel.kind === "routine" && !looking && find(panel.recipeId) && (
         <RoutineSheet key={panel.routineId ?? `new ${panel.at ?? ""}`} recipe={find(panel.recipeId)!} start={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs} team={team}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} onDeleted={(id) => { undo.current = () => putBack("routine", id); }} />
+      )}
+      {panel.kind === "made" && (
+        <RoutineSheet key={`made ${panel.idea.key}`} recipe={panel.idea.recipe} unsaved start={panel.idea.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} team={team}
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {team && sharingNow && <ShareResultDialog key={sharingNow.run.id} team={team} recipe={sharingNow.recipe} run={sharingNow.run} onDone={() => setSharing(null)} />}
       {showDeleted && <RecentlyDeleted onClose={() => setShowDeleted(false)} onPutBack={() => void d.refresh()} />}
@@ -585,7 +594,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
     const failed = runFailure(r.history[0]);
     const fix = failed && editable ? fixStep(failed, recipe) : null;
     // it takes an answer from what happens, so there is nothing to run it with by hand
-    const waits = !!recipe && needsEvent(r.triggerOnEvent, recipe.inputs, r.inputs, fillFor(r.triggerOnEvent, recipe.inputs, r.eventInputs)) !== null;
+    const waits = !isRecordRoutine(r) && !!recipe && needsEvent(r.triggerOnEvent, recipe.inputs, r.inputs, fillFor(r.triggerOnEvent, recipe.inputs, r.eventInputs)) !== null;
     const doFix = () => { if (fix?.kind === "open") mini.ui.openView({ app: fix.app, view: "main" }); else if (fix?.kind === "library") openLibrary(fix.q); else if (fix) onEdit(r); };
     return { recipe, editable, failed, fix, waits, doFix };
   };
@@ -618,7 +627,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
         const createdBy = r.createdBy === "agent" ? "Created by the agent" : r.createdBy?.startsWith("app:") ? `Created by ${appInfo(r.createdBy.slice(4)).name}` : "";
         // it ran by itself with nobody there, so its row says why it stopped and offers the one step that puts it right
         const why = failed && plainWhy(failed.reason);
-        const runLabel = failed ? "Run again" : "Run now";
+        const runLabel = isRecordRoutine(r) ? "Look now" : failed ? "Run again" : "Run now";
         const did = menu?.id === r.id && last ? changedOf(last, actions) : null;
         return (
           <Card key={r.id} style={{ padding: 0 }}>
@@ -690,7 +699,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
                   const line = <>
                     <span class="when">{formatWhen(h.at, tz, Date.now())}</span>
                     <StatusPill status={h.status} />
-                    <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.status === "error" ? h.summary.replace(/^Failed: /, "") : h.summary}{h.via === "schedule" ? "" : h.event ? ` · ${h.after ? `after “${h.after.title}”` : eventPast(h.event)}` : " · run by hand"}</span>
+                    <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.status === "error" ? h.summary.replace(/^Failed: /, "") : h.summary}{h.via === "schedule" ? "" : h.event ? ` · ${h.after ? `after “${h.after.title}”` : h.because ?? eventPast(h.event)}` : " · run by hand"}</span>
                   </>;
                   return runDetail && hasDetail(h) ? <RunRow key={h.id} run={h} history={r.history} tz={tz} start={h.id === shownRun} did={changedOf(h, actions) ? <RunDid run={h} actions={actions} onUndone={refresh} /> : undefined} share={recipe && share(recipe, h)}>{line}</RunRow>
                     : <RunDidFold key={h.id} run={h} actions={actions} onUndone={refresh} start={h.id === shownRun}>{line}</RunDidFold>;

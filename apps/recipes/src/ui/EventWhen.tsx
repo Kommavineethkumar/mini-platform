@@ -2,7 +2,7 @@
 // what happened (../events.ts).
 import { Checkbox, Segmented, Select } from "@mini/kit";
 import type { Recipe } from "../core";
-import { burstWords, fillFor, thingsFor } from "../events";
+import { type EventRef, burstWords, fillFor, thingsFor } from "../events";
 import { InputsForm } from "./Detail";
 
 export type WhenKind = "schedule" | "event";
@@ -26,7 +26,7 @@ export function BurstLine({ event, cooldown }: { event: string; cooldown: string
 /** The recipe's inputs; under one the event can answer, the choice to take it from there instead of writing it here. */
 export function EventInputs({ recipe, event, fill, onFill, values, onChange, onComposition, gives }: {
   /** What the event carries, when it is less than it could (../chain.ts). */ gives?: readonly string[];
-  recipe: Recipe; event: string; fill: Record<string, string>; onFill: (fill: Record<string, string>) => void;
+  recipe: Recipe; event: EventRef; fill: Record<string, string>; onFill: (fill: Record<string, string>) => void;
   values: Record<string, string>; onChange: (v: Record<string, string>) => void; onComposition?: (name: string, composing: boolean) => void;
 }) {
   const set = (name: string, key: string) => { const { [name]: _was, ...rest } = fill; onFill(key ? { ...rest, [name]: key } : rest); };

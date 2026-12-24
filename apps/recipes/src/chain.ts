@@ -7,6 +7,7 @@
 import { type Recipe, type Routine, type RunRecord, allowed, isHeartbeat, runFailed } from "./core";
 import { type AfterRef, waitsFor } from "./chainWords";
 import { type KnownEvent, knownEvent } from "./events";
+import { recordEvent } from "./recordStart";
 import { madeOf, rootOf } from "./runHints";
 
 export { type AfterRef, afterWords, waitsFor } from "./chainWords";
@@ -17,7 +18,7 @@ export const MAX_IN_A_ROW = 5;
 /** What was run, for finding what follows it. */
 export interface First { recipeId?: string; routineId?: string }
 
-type Row = Pick<Routine, "id" | "label" | "recipeId" | "triggerOnEvent"> & Partial<Pick<Routine, "after" | "kind" | "note" | "enabled">>;
+type Row = Pick<Routine, "id" | "label" | "recipeId" | "triggerOnEvent"> & Partial<Pick<Routine, "after" | "record" | "kind" | "note" | "enabled">>;
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 /** What was asked for, checked: exactly one of a recipe and a routine. */
@@ -73,7 +74,7 @@ export function chainProblem(r: Row, others: readonly Row[], may: (r: Row, actio
   }
   // Something further on that makes happen what the chain began with, later and on its own time (events.ts `causes`).
   for (const first of [r, ...up]) {
-    const e: KnownEvent | undefined = knownEvent(first.triggerOnEvent);
+    const e: KnownEvent | undefined = first.record ? recordEvent(first.record) : knownEvent(first.triggerOnEvent);
     const back = e?.causes && [r, ...down].find((x) => x.id !== first.id && e.causes?.some((c) => may(x, c)));
     if (e && back) return `“${back.label}” can make that ${e.when}, which starts “${first.label}”, so they would keep starting each other. Pick something else to wait for.`;
   }
@@ -109,14 +110,14 @@ const COMMAND = /^(platform\.command\.run|terminal\.(run|start|input|task\.run))
  * Why an answer can't come from another recipe's run, or null: what that one found may be a web page's words or a file's name, and
  * in a command, straight or by way of a step before it, those would be run. The person can still write that answer themselves.
  */
-export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>): string | null {
+export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>, from = "another recipe"): string | null {
   for (const i of r.inputs) {
     if (fill[i.name] === undefined) continue;
     const from = [new RegExp(`\\{\\{\\s*(inputs\\.)?${i.name}\\b`)];
     for (const [n, s] of r.steps.entries()) {
       const uses = JSON.stringify([s.input ?? {}, s.each ?? ""]);
       if (!from.some((x) => x.test(uses))) continue;
-      if (COMMAND.test(s.action)) return `“${i.label}” goes into a command, so it can’t come from another recipe. Write it here instead.`;
+      if (COMMAND.test(s.action)) return `“${i.label}” goes into a command, so it can’t come from ${from}. Write it here instead.`;
       from.push(new RegExp(`\\bsteps\\.${n}\\b`), ...(s.each ? [/\{\{\s*item\b/] : []));
     }
   }

@@ -2,6 +2,7 @@
 import { type Routine, type RunRecord, type ScheduleForm, formatWhen, scheduleDays } from "./core";
 import { afterWords } from "./chainWords";
 import { eventWhen } from "./events";
+import { eventOf } from "./recordStart";
 import { namesOf } from "./runDid";
 
 const DAY_NAME = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -26,8 +27,8 @@ export function scheduleWords(f: ScheduleForm): string {
 }
 
 /** When a routine runs: at its times, when something happens, or both. */
-export function startWords(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after">): string {
-  const when = r.triggerOnEvent ? eventWhen(r.triggerOnEvent) : "", after = afterWords(r);
+export function startWords(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "record">): string {
+  const event = eventOf(r), when = event ? eventWhen(event) : "", after = afterWords(r);
   if (after) return r.schedule.kind === "event" ? after : `${scheduleWords(r.schedule)}, and ${after.replace(/^A/, "a")}`;
   if (r.schedule.kind === "event") return when ? `When ${when}` : "Waits for something to happen";
   return when ? `${scheduleWords(r.schedule)}, and when ${when}` : scheduleWords(r.schedule);

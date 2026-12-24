@@ -1447,6 +1447,35 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.records.sync.v1",
+      "title": "Start watching an app you made",
+      "description": "Recipes calls it itself after a routine that waits for something in an app the person made was saved, so that only what happens from then on counts. Changes nothing else.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "routineId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "routineId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ready"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.trigger.event.v1",
       "title": "Trigger routines for an event",
       "description": "Starts the routines that wait for an event, each at most once at a time and not again within its cooldown. They run afterwards; started says how many. An event of one of Mini's own apps counts only from that app, and a recipe's own step never starts a routine.",

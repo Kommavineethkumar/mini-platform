@@ -1,7 +1,7 @@
 // What a recipe's step is given, as plain fields made from its action's own schema (../stepFields.ts), with the exact text under
 // "Technical details". The text is what is kept and the only thing kept: a field reads its value from it and writes it back,
 // so the two can't differ, and what no field can show stays there untouched.
-import { Button, IconButton, Select, TextArea } from "@mini/kit";
+import { Button, DateField, IconButton, Select, TextArea } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type FieldProblem, type Offers, type StepField, fits, numberOf, readInput, refProblems, unshown, withValue } from "../stepFields";
@@ -100,6 +100,7 @@ function OneField({ f, value, place, offers, error, onChange }: { f: StepField; 
   switch (f.kind) {
     case "text": case "long":
       return wrap(<TokenField {...common} value={(value as string | undefined) ?? ""} offers={offers} long={f.kind === "long" || String(value ?? "").includes("\n")} onInput={(v) => onChange(v === "" ? undefined : v)} />);
+    case "date": return wrap(<DayField f={f} value={value as string | undefined} place={place} offers={offers} hint={hint} error={error} onChange={onChange} />);
     case "number": return wrap(<NumberField {...common} value={value as number | string | undefined} onChange={onChange} />);
     case "list": return wrap(<ListField f={f} value={value as string[] | string | undefined} place={place} offers={offers} hint={hint} error={error} onChange={onChange} />);
     case "yesno": case "choice": return wrap(<ChoiceField f={f} value={value as string | number | boolean | undefined} place={place} offers={offers} hint={hint} error={error} onChange={onChange} />);
@@ -111,6 +112,27 @@ function OneField({ f, value, place, offers, error, onChange }: { f: StepField; 
 function NumberField({ value, onChange, ...rest }: { name: string; label: string; place: Place; required: boolean; hint?: string | undefined; error?: string | undefined; value: number | string | undefined; onChange: (v: number | string | undefined) => void }) {
   const [typed, setTyped] = useState("");
   return <TokenField {...rest} numeric value={numberOf(typed) === value ? typed : String(value ?? "")} onInput={(t) => { setTyped(t); onChange(numberOf(t)); }} />;
+}
+
+/** A day: today, tomorrow, one of the recipe's own answers, or one that is picked here and is the same at every run. */
+function DayField({ f, value, place, offers, hint, error, onChange }: { f: StepField; value: string | undefined; place: Place; offers: () => Offers; hint?: string | undefined; error?: string | undefined; onChange: (v: unknown) => void }) {
+  const text = value === undefined ? undefined : /^\{\{\s*([\w.]+)\s*\}\}$/.exec(value)?.[1];
+  const [own, setOwn] = useState(false);
+  const paths = ["today", "tomorrow", ...offers().inputs.map((o) => o.path)], day = own || (value !== undefined && !value.includes("{{"));
+  const options = [
+    { value: NONE, label: f.required ? "Choose…" : "Leave it to the app" },
+    ...paths.map((p) => ({ value: p, label: p === "today" ? "The day it runs" : p === "tomorrow" ? "The day after it runs" : `Use “${pathWords(p, place.words)}”` })),
+    { value: KEPT, label: "A day I pick" },
+    ...(value !== undefined && !day && (text === undefined || !paths.includes(text)) ? [{ value: "+", label: text ? `Use “${pathWords(text, place.words)}”` : "As written under Technical details" }] : []),
+  ];
+  return (
+    <>
+      <Select label={f.required ? `${f.label} (required)` : f.label} value={day ? KEPT : value === undefined ? NONE : text && paths.includes(text) ? text : "+"} options={options} hint={hint} invalid={!!error}
+        onChange={(v) => { if (v === "+") return; setOwn(v === KEPT); onChange(v === NONE || v === KEPT ? undefined : `{{${v}}}`); }} />
+      {day && <DateField ariaLabel={`${f.label}, the day`} value={value && !value.includes("{{") ? value : ""} onInput={(v) => onChange(v || undefined)} />}
+      {error && <div class="hint rc-err">{error}</div>}
+    </>
+  );
 }
 
 function ChoiceField({ f, value, place, offers, hint, error, onChange }: { f: StepField; value: string | number | boolean | undefined; place: Place; offers: () => Offers; hint?: string | undefined; error?: string | undefined; onChange: (v: unknown) => void }) {
