@@ -12,7 +12,7 @@ import { openSayTeam, type Unsent } from "../src/session/sayTeam";
 import { portal, scopeOf } from "./teamRoom";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
-const entry = (id: string, value: unknown, seq = 1): RoomEntry => ({ id, by: id.split("~")[id.startsWith("t~") || id.startsWith("h~") ? 1 : 3] ?? "", value, seq, at: seq * 1000, pending: false }) as RoomEntry;
+const entry = (id: string, value: unknown, seq = 1): RoomEntry => ({ id, by: id.split("~")[id.startsWith("t~") || id.startsWith("h~") ? 1 : 3] ?? "", value, seq, at: seq * 1000 }) as RoomEntry;
 const PEOPLE: Person[] = [{ id: "usr_a", name: "Priya Nair" }, { id: "usr_b", name: "Sam Lee", email: "sam.lee@example.com" }, { id: "usr_c", name: "Sam Lee", email: "sam2@example.com" }, { id: "usr_d", name: "Zoë-Ann Park" }, { id: "usr_e", name: "Sam" }];
 const names = (typed: string) => fitting(typed, PEOPLE).map((p) => p.id);
 
@@ -49,7 +49,7 @@ describe("for you", () => {
     expect([at("usr_sam", { to: "Sam" }), at("usr_sam2", { to: "sam" })].map((m) => m?.forMe)).toEqual([true, true]);
     // Something that is no id counts for nothing, and an id with no name beside it is for nobody.
     expect(at("usr_sam", { to: "Sam", toId: { id: "usr_kim" } })?.forMe).toBe(true); expect(at("usr_sam", { to: "Sam", toId: "a~b" })?.forMe).toBe(true); expect(at("usr_sam", { toId: "usr_sam" })).toMatchObject({ forMe: false, to: "" });
-    expect(isForMe("", undefined, "usr_sam", "")).toBe(false);
+    expect(isForMe("", undefined, { id: "usr_sam", name: "" })).toBe(false);
   });
 
   it("holds for a handoff's tasks, in what is still open too, and those are read before the rest", () => {
