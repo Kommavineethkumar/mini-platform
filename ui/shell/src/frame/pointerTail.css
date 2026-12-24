@@ -10,7 +10,7 @@
 .ptail-pill { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default;
   display: inline-flex; align-items: center; gap: var(--sp-15); max-width: min(320px, calc(100vw - 2 * var(--sp-2)));
   min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-25); border-radius: var(--r-pill);
-  background: var(--pop); color: var(--ink); border: var(--bw) solid var(--hair2); box-shadow: var(--pill-shadow);
+  background: var(--pop); color: var(--ink); border: var(--bw) solid transparent; box-shadow: var(--pill-shadow);
   font-size: var(--fs-sm); white-space: nowrap; }
 .ptail-pill b { font-weight: var(--fw-semibold); flex: none; }
 .ptail-line { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 100 auto; }
@@ -30,7 +30,7 @@
 .ptail-steer-box { position: fixed; left: 0; top: 0; pointer-events: auto; outline: none; box-sizing: border-box;
   z-index: 66; /* style-ok: the Steer box sits just over the folded tail, still under menus (70) and toasts (80) */
   width: min(320px, calc(100vw - 2 * var(--sp-2))); display: grid; gap: var(--sp-2); padding: var(--sp-25); border-radius: var(--c-pop-r, var(--r-xl));
-  background: var(--c-pop-c, var(--sheet)); color: var(--ink); border: var(--bw) solid var(--hair2); box-shadow: var(--c-pop-sh, var(--pop-shadow));
+  background: var(--c-pop-c, var(--sheet)); color: var(--ink); border: var(--bw) solid transparent; box-shadow: var(--c-pop-sh, var(--pop-shadow));
   font-size: var(--fs-sm); animation: ptail-in var(--dur-enter) var(--ease) both; }
 .ptail-quiet { color: var(--ink2); }
 .ptail-row { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: var(--sp-1) 0 0; border: 0; border-top: var(--bw) solid var(--hair); }

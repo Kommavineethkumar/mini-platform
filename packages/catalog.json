@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.59.0",
-    "sha256": "4456e0740f3f5c52506345b37f6c8d5ce08d0f617549d4efe6d8191628b4363b",
-    "size": 2248608,
+    "sha256": "43e3b0e8e9a3507bb52243928fb4b77fbdf419b48f15d7346cbffdabb3561135",
+    "size": 2120936,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -5878,8 +5878,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.3.1",
-    "sha256": "74f50fc170f45e8cf39191411e00a558967b28199c0c5769871887fe9d6b4fa3",
-    "size": 329975,
+    "sha256": "23c38247ea4655d4e1410d0b667193c20f5f0f07d4415bbdb6f0b3bd68d5ed23",
+    "size": 329946,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -11174,8 +11174,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.18.0",
-    "sha256": "3a594486f15244c874de672d21c15773c01f869f8f68a8e27b74e2a9cd4b771f",
-    "size": 301655,
+    "sha256": "0f19f855021e685207787905a199940932803ed7e7675c39bb216986eb9511e6",
+    "size": 301657,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -15052,8 +15052,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.47.0",
-    "sha256": "d30227e401350896090ee0370ecddf11e8bbb8eb522c618091a38e7febbc92ed",
-    "size": 1331578,
+    "sha256": "b346651a6775bddccc0b87ce0ceb7e8606eb34b176f02a1e5e5c2974123f2f67",
+    "size": 1316051,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -19763,8 +19763,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.13.0",
-    "sha256": "e06ab003b1da8a69b77baf2375547c7797b34185a27c4b13a1526e5deb75b348",
-    "size": 1217230,
+    "sha256": "7442ce6ddcae90e1f102546571a0b98763ca1400b005dc6be1b5ef3474e9e867",
+    "size": 1209978,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -20682,13 +20682,6 @@
           "default": false
         },
         {
-          "key": "labsRealPreview",
-          "type": "boolean",
-          "title": "Labs: Your own data in the preview",
-          "description": "An app you make that reads your notes, tasks or files can show the real ones before you add it to Mini. Press Use my data under the app. The preview is closed off while it shows them: nothing in it is saved or sent. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsAllSizes",
           "type": "boolean",
           "title": "Labs: Every size at once",
@@ -20900,8 +20893,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.21.0",
-    "sha256": "ec6a7975daea02587e8a24679c3d2376e121506506f849b4fb26a8f9a2dff910",
-    "size": 828025,
+    "sha256": "4bac5c60aa50e6f6e84eb1b4f01fa1bbad37f0ab1a9290cf61175d75bf19b377",
+    "size": 827561,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -22860,8 +22853,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.12.0",
-    "sha256": "0add14fd05a3edb0aacf37154fe364b2a735d8af2e7fb884792a47ad416f7e78",
-    "size": 259847,
+    "sha256": "19c1a3a8817f40fc6b7880613fd98932dbdf1fe8845bca5673004e5d94eabf01",
+    "size": 259837,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -27216,14 +27209,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.17.0",
-    "sha256": "4b6c438ad27a04e6812cd934559aa18abc9b9f13013396f4f807ebdbf3fad334",
-    "size": 328082,
+    "version": "0.16.0",
+    "sha256": "ac45a160f14d660fcd37cf730c99515754ce134dc13b64d44f4a8a125d95e623",
+    "size": 327260,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.17.0",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28178,10 +28171,6 @@
                       "items": {
                         "type": "string"
                       }
-                    },
-                    "readyAbout": {
-                      "type": "string",
-                      "description": "About when it is ready on the person's own clock, like “19:30”, as whoever cooks said. Left out when nobody said"
                     },
                     "eatAlong": {
                       "type": "array",
@@ -30627,8 +30616,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.32.0",
-    "sha256": "285520733704c76aaba1416d2579d1152439b79c33d935b6dec82d78c3a32bf3",
-    "size": 840732,
+    "sha256": "f132ecc38516780efad236b1ea68ff07c5b89f0b6c37f83561466a5b0f59b1e8",
+    "size": 839259,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -31495,8 +31484,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.26.0",
-    "sha256": "bb812c8206d90b371da6e7bc69fc230eb25ad6aa23de09c04e3ef407ddb00553",
-    "size": 470381,
+    "sha256": "1f3480768202c0fa0d99cd1656a69d33faff25813541cb84ff55fd00daa52ea3",
+    "size": 470377,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -32048,8 +32037,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.18.0",
-    "sha256": "ba2b699edbcdb335d2c0f57b18cd0f9c5921854c9ab43b940a20fcd82ce64680",
-    "size": 1191226,
+    "sha256": "847521efae07b9cfd3134636fb2497efa195c9675cb98ae5dceaac54cb84c5ca",
+    "size": 1191203,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -33306,8 +33295,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.20.0",
-    "sha256": "d0ff68079d3495172da4534de863d22897c3f201b2e8514eec79a95f8a596708",
-    "size": 1221157,
+    "sha256": "b3319ece4ce2cc6d67979680af4043ec502cacfe96dbef68c33e19b10c401c7c",
+    "size": 1221033,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -36321,14 +36310,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.17.1",
-    "sha256": "06d555521187ec1ceafcb60dd10b54e4f00803975d3d61f80f754bea271893e2",
-    "size": 280221,
+    "version": "0.17.0",
+    "sha256": "f28a90171e9c6120be4c6c830403bd53002f83112595964f00cc7059b16beb1e",
+    "size": 280029,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.17.1",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39290,19 +39279,19 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.24.0",
-    "sha256": "7aa09c45c3ec4788f0a74a5a9ad1344123d01dc84c1adb12614417d7819409bd",
-    "size": 303671,
+    "version": "0.22.0",
+    "sha256": "a5be09e7de1c532025d953133ea5c9f9fa2cf53a3fffb5877e56ac62cfb3a41c",
+    "size": 282839,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.24.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together, say what you want to finish in a shared block, leave someone a note or choose who may reach you while you focus.",
+      "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together or leave someone a note.",
       "audience": "person",
       "icon": "icon.svg",
       "category": "productivity",
@@ -39331,15 +39320,15 @@
         },
         {
           "id": "notify",
-          "reason": "Offer gentle focus notifications, and say when a teammate you chose leaves a note that can't wait"
+          "reason": "Offer gentle focus notifications"
         },
         {
           "id": "shell.views",
-          "reason": "Return to Capital, open a page that waited for you in the Browser, and open Schedule on the day of a time you kept free"
+          "reason": "Return to Capital, and open a page that waited for you in the Browser"
         },
         {
           "id": "actions.invoke",
-          "reason": "See what is next on your Schedule and which times suit a plan to focus together, list your team from Board when you choose who may reach you, suggest what to focus on from today's plan in Capital and your Board tasks, and, when you press for it, move a task to done, tick a to-do in its note, add a line to the note a block came from or keep a time to focus together free in your Schedule"
+          "reason": "See what is next on your Schedule, suggest what to focus on from today's plan in Capital and your Board tasks, and when you press for it move a task to done, tick a to-do in its note or add a line to the note a block came from"
         },
         {
           "id": "schedule",
@@ -40328,7 +40317,7 @@
           "key": "labsParkThought",
           "type": "boolean",
           "title": "Labs: Park a thought",
-          "description": "While a focus block runs or is paused, a small field under the timer takes a line you want out of your head and shows only how many wait. Once the block ends, the lines are listed: make one a task on the Team board (assigned to you) or keep it as a note when those apps are installed, copy it, or clear it with an undo. Up to 50 lines of 300 characters, kept on this device for each workspace. Notes that teammates left you and you keep for later are listed there with this off too. Off by default; also in Settings › Labs.",
+          "description": "While a focus block runs or is paused, a small field under the timer takes a line you want out of your head and shows only how many wait. Once the block ends, the lines are listed: make one a task on the Team board (assigned to you) or keep it as a note when those apps are installed, copy it, or clear it with an undo. Up to 50 lines of 300 characters, kept on this device for each workspace. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -40372,27 +40361,20 @@
           "title": "Labs: A focus goal for the week",
           "description": "Set how many hours you want to focus this week, starting from what you averaged in your last weeks, and hours for up to three things if you like: a task, a title or a category you focused on lately. One quiet line under the timer then says how much is done and what it takes from here over the working days that are left (your own from Schedule when you set them there, else Monday to Friday). Pressing it opens the week by day, each thing with its share, and Edit goal. Finished blocks count, by the minutes really focused, never the pauses, and a week that falls short is not mentioned. The goal is kept on this device for each workspace and nobody else sees it. Off by default; also in Settings › Labs.",
           "default": false
-        },
-        {
-          "key": "labsPulledAway",
-          "type": "boolean",
-          "title": "Labs: What pulled you away",
-          "description": "When a focus block is paused, one row of small buttons under the timer asks what it was: Someone asked, A message, A thought, A break, or Something else in your own words, which are offered again the next time. One press answers, the same press takes it back, and it is fine to ignore. With Park a thought on, A thought opens its field. The finished block then says how often it was paused and why, and Where your time went says it for the week from 5 pauses up, with the hours most of them fell in. The latest 300 pauses are kept on this device for each workspace; your team and other apps never see them. Off by default; also in Settings › Labs.",
-          "default": false
         }
       ]
     }
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.11.0",
-    "sha256": "4b3d9cc05f27556c5296ff6a6048cf242745954aa4f512f5c0647732f4b890f1",
-    "size": 260621,
+    "version": "0.10.0",
+    "sha256": "cca19d8b13efe3040c4dc9389578008a8891238c632070a01098ebc41a30426c",
+    "size": 260222,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.11.0",
+      "version": "0.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -44041,8 +44023,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.3.1",
-    "sha256": "22ba357278960537b24325b00be0e90d1019cf85df286d0452b3ddf4e19cc5ba",
-    "size": 198087,
+    "sha256": "cf9537ee5cbcaf07794df34d47902f3fd2ebc57740f3ea203a07974e6b49bb11",
+    "size": 198086,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -47281,8 +47263,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.22.0",
-    "sha256": "424c275b35100a0cbf8314734525ef18bca08d4f760bffb2dc6c14d204045e49",
-    "size": 370762,
+    "sha256": "6d417a574b396e89c34c839d7e7bc88f66aa844056cf88806a94248d3c22b9e1",
+    "size": 370671,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -47917,8 +47899,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.50.0",
-    "sha256": "afef648b7361dd2c68d227bf767e4c059f5ecc548aee77ec44994a67ef9c86ac",
-    "size": 891338,
+    "sha256": "cbef5badef4694d689ee7cdc4dd0c8e98d7f84dcff46cdb1c7ce9630fc8ea7c9",
+    "size": 891285,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -52876,14 +52858,14 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.30.0",
-    "sha256": "792539c4a693d3bf09d382db03b8c1aec5695ab9fd0412b4fdfc1cdf887d9495",
-    "size": 85911,
+    "version": "1.31.0",
+    "sha256": "ad2dc6536e7da290df3dca247e55cd91245a5ec1df478bda25bba704da6a1cb4",
+    "size": 84305,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.30.0",
+      "version": "1.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54763,6 +54745,39 @@
                 "type": "string",
                 "maxLength": 64,
                 "description": "With repeats: the person's time zone, such as \"Asia/Kolkata\", so the time stays when the clocks change."
+              },
+              "about": {
+                "type": "object",
+                "description": "What it is about, which the reminder can open again: a view of an app by its params, or a web page by its address.",
+                "properties": {
+                  "app": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "description": "The id of the app that shows it."
+                  },
+                  "view": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "params": {
+                    "type": "object",
+                    "description": "The view params that show exactly it."
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "description": "A web page, in place of params."
+                  },
+                  "workspace": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "The workspace it is kept in."
+                  }
+                },
+                "required": [
+                  "app"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -54808,6 +54823,26 @@
               },
               "timeZone": {
                 "type": "string"
+              },
+              "about": {
+                "type": "object",
+                "properties": {
+                  "app": {
+                    "type": "string"
+                  },
+                  "view": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -54870,6 +54905,26 @@
                     },
                     "timeZone": {
                       "type": "string"
+                    },
+                    "about": {
+                      "type": "object",
+                      "properties": {
+                        "app": {
+                          "type": "string"
+                        },
+                        "view": {
+                          "type": "string"
+                        },
+                        "params": {
+                          "type": "object"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "workspace": {
+                          "type": "string"
+                        }
+                      }
                     }
                   },
                   "required": [
@@ -59505,8 +59560,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.21.0",
-    "sha256": "7b5f793d12c7a556d32e03ba0e97455fa561439275777cfcf94bebce279ad096",
-    "size": 882948,
+    "sha256": "3507d26a762771c3222f3295c2ef956464f68ec9f0a097844123b6c03d2f629e",
+    "size": 882888,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -60327,8 +60382,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.19.0",
-    "sha256": "8949917012e98c7e8f4142d0b67ae0fd3a49fc89126720cfc0fa3a17982beb9c",
-    "size": 1224949,
+    "sha256": "cdec48ffae8026f3943383bac6da8b24e489a367e5688bd7e46477d2f0045b5b",
+    "size": 1224926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -61606,8 +61661,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.24.0",
-    "sha256": "df3d50e0d6c36f7b862cac64e8aa5635e14a7ec25a988b8ede5f6286e8bfba39",
-    "size": 536016,
+    "sha256": "d8f8fb537ad9d4d3c9584963e896fe0fb0d6db78d21642e7c0307113efaee91f",
+    "size": 536028,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -64229,14 +64284,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.16.0",
-    "sha256": "953b4fca1592276ef9418728ad05e9dcb20bd052ab4a9f3e8e390d3988f51da3",
-    "size": 385879,
+    "version": "1.17.0",
+    "sha256": "ef643fa81e23c596149f5b2d910a700d3563e6b62cbf7ba622b0022ea248298a",
+    "size": 385825,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -64575,8 +64630,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.57.0",
-    "sha256": "c370ff5fb37eda292ce3318d43d89ddb72e3d9e491c263a49dc7a3e0ec25332b",
-    "size": 491431,
+    "sha256": "0c69f5034a4bb4ce4c7b516f9e3c34ce46137a8d81c6632f068b11e18db3c938",
+    "size": 491419,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -66678,8 +66733,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.15.0",
-    "sha256": "12efc3ed573834caf1bad9bcdbbd88f40c82646168ecd9600e47fd9bc3fd7e43",
-    "size": 329125,
+    "sha256": "7601e59f4177724532557e42c720d5caf901bb6671bc4bb7ed2eaa9dab95d86f",
+    "size": 329113,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -73339,8 +73394,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.3.0",
-    "sha256": "b3f1ba5078507ad618c27c7995c3adc973b8e177b3ebc98440312809df5a7622",
-    "size": 251980,
+    "sha256": "e91c8e2eb65ea1de8e2fdcb22cc92544a4da970690eaa4c4a912607261ff5e79",
+    "size": 251966,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -75039,8 +75094,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "4f293d00286b2c4440f8b3d369af21e5136a98814593d3da13074dc5fdd1d363",
-    "size": 259485,
+    "sha256": "9a7b54a948f8b3636ad93cf3df3b30c10f9586cdbf565e65a061b014e00de3b3",
+    "size": 259491,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -75510,19 +75565,19 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.5.1",
-    "sha256": "bef215b05cfa89ae5ad05f7ea8298274bb128961478857225f11cbd53abecf03",
-    "size": 347535,
+    "version": "0.6.0",
+    "sha256": "8103ccbefe9e224552b2b5b4ca60201c50a306cbd2a0d3a1f6fc39f9b0b5eb37",
+    "size": 357545,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Start a new table, paste one, or take one from a web page.",
+      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Add columns from another table, or see what is new, gone and changed between two. Start a new table, paste one, or take one from a web page.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -75967,8 +76022,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.34.0",
-    "sha256": "407c4f246e68ff9c610a4a7f12db5c1c954e90dd5e04ae307cd2fc6bf0af0349",
-    "size": 705086,
+    "sha256": "7d1f45e8464b2f48ada687d65ba66683f2c603c45176545c6c056eea2af462ca",
+    "size": 705085,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -80401,8 +80456,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.14.0",
-    "sha256": "9b4243deb24a1f625bf189cce3b3b9610c61e1296213cad4f783bc2b54c6c664",
-    "size": 330772,
+    "sha256": "cb156c8feaaa70c82be0195049059ab5e9cb006c67b6ddd7382a2670f737d467",
+    "size": 330742,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
@@ -84468,8 +84523,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.12.0",
-    "sha256": "b7d3a6ed79ef25f5941245d388eed9d7248737bddc470855ee0f357b610cc2ee",
-    "size": 234124,
+    "sha256": "e69ae93ebfcec3b066100caaa2a2d9cb0622d535f7f493b7926f9f62ed9bb20d",
+    "size": 234130,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
