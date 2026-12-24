@@ -79,6 +79,11 @@ export function App() {
     tell: (text, undo, sub) => {
       const id: number = say({ text, ...(sub ? { sub } : {}), ...(undo ? { actions: [{ label: "Undo", run: async () => {
         drop(id);
+        if (typeof undo === "function") {
+          await attempt(desk, async () => { const left = await undo(); if (left) say({ text: left }); });
+          await reload();
+          return;
+        }
         // The undone thing may be the trip on screen: a copy that goes away again.
         const leaving = undo.action === "trips.delete.v1" && undo.input.trip === place?.trip;
         try {

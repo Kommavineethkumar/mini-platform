@@ -1,61 +1,99 @@
 // A trip typed as one line: "Lisbon 3 to 7 May", "Oslo 28 Feb - 3 March", "Rome May 3 for 4 nights", "Visit to Ana next weekend". What
 // is not a day is its name. The view shows the reading before anything is kept. Pure.
-import { addDays, dayOf, daysBetween, isDay, MONTHS, rangeText } from "./days";
+import { addDays, dayOf, daysBetween, MONTHS, rangeText } from "./days";
 
 export type TripReading = { ok: true; name: string; /** Both or neither. */ from?: string; to?: string } | { ok: false; help: string };
 
 /** A longer stay is more likely a slip than a trip: "3 May to 2 May" is not eleven months. */
 const LONG = 200;
-const MONTH = `(${MONTHS.map((m) => { const low = m.toLowerCase(); return low === "september" ? "sep(?:t(?:ember)?)?" : `${low.slice(0, 3)}(?:${low.slice(3)})?`; }).join("|").replace("may(?:)?", "may")})\\b\\.?`;
-const DAY = "(\\d{1,2})(?:st|nd|rd|th)?", YEAR = "(?:,? (20\\d\\d))?", TO = "\\s*(?:to|until|till|through|-|–|—)\\s*", LEAD = "(?:(?:,|\\b(?:from|on|between))\\s*)*";
-const FOR = /^,?\s*(?:for )?(?:(a|\d{1,3}) (nights?|days?|weeks?))\b/;
-const monthOf = (word: string | undefined): number => MONTHS.findIndex((m) => m.toLowerCase().startsWith((word ?? "").slice(0, 3))) + 1;
+const LOOK_AGAIN = "Look at the two days again: the last one comes before the first.";
+const word = (m: string): string => { const low = m.toLowerCase(); return low === "may" ? low : low === "september" ? "sep(?:t(?:ember)?)?" : `${low.slice(0, 3)}(?:${low.slice(3)})?`; };
+const month = (n: 1 | 2): string => `(?<m${n}>${MONTHS.map(word).join("|")})(?![\\p{L}\\d])\\.?`;
+const WEEKDAY = "(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\\.?,? )?";
+/** A first number over 31 is part of the name, like Area 51. A last one is a slip to ask about. */
+const day = (n: 1 | 2): string => `(?<d${n}>${n === 1 ? "0?[1-9]|[12]\\d|3[01]" : "\\d{1,2}"})(?:st|nd|rd|th)?\\b`;
+const year = (n: 1 | 2): string => `(?:,? (?<y${n}>20\\d\\d))?`;
+const iso = (n: 1 | 2): string => `(?<y${n}>(?:19|20|21)\\d\\d)-(?<m${n}>0[1-9]|1[0-2])-(?<d${n}>\\d\\d)(?!\\d)`;
+const dayFirst = (n: 1 | 2): string => `${WEEKDAY}${day(n)} ${month(n)}${year(n)}`, monthFirst = (n: 1 | 2): string => `${WEEKDAY}${month(n)} ${day(n)}${year(n)}`;
+const TO = "\\s*(?:to|until|till|through|-|–|—)\\s*", LEAD = "(?:(?:,|\\b(?:from|on|between))\\s*){0,3}";
+/** Ranges come before single days, so that no range is read as one of its days. */
+const DAYS = [
+  `${iso(1)}${TO}${iso(2)}`, iso(1),
+  // "28 May to 3 June 2027", "May 28 to June 3", "3 May to May 7", "Dec 28 - 3 Jan"
+  ...[dayFirst, monthFirst].flatMap((first) => [dayFirst, monthFirst].map((last) => `${first(1)}${TO}${last(2)}`)),
+  // "3 to 7 May", "May 3 to 7"
+  `${WEEKDAY}${day(1)}${TO}${dayFirst(2)}`, `${WEEKDAY}${month(1)} ${day(1)}${TO}${WEEKDAY}${day(2)}${year(2)}`,
+  dayFirst(1), monthFirst(1),
+  "(?<weekend>this|next) weekend\\b", "(?<near>today|tomorrow)\\b",
+].map((days) => new RegExp(`${LEAD}(?<![\\p{L}\\d-]|\\d[/.])${days}`, "iu"));
+const STAY = /^,?\s*(?:for )?(?:a|(\d{1,3})) (night|day|week)s?\b/i;
+/** Days in numbers, like 3/5: which one is the month depends on who reads it. */
+const NUMBERS = "(?<![\\p{L}\\d])\\d{1,2}[/.]\\d{1,2}(?:[/.]\\d{2,4})?(?!\\d)";
+const IN_NUMBERS = new RegExp(NUMBERS, "u"), HALF_IN_NUMBERS = new RegExp(`${NUMBERS}${TO}\\n|\\n${TO}${NUMBERS}`, "iu");
 
-interface Span { from: string; to: string; at: number; length: number }
+type Parts = Partial<Record<string, string>>;
+interface Range { from: string; to: string }
 
-/** The first `day` `month` that is not over yet, or the one in `year`. */
-function coming(day: string | undefined, month: string | undefined, year: string | undefined, today: string): string | null {
-  const m = monthOf(month), d = Number(day);
-  if (year) return dayOf(Number(year), m, d);
-  const now = Number(today.slice(0, 4));
-  return [now, now + 1, now + 2, now + 3, now + 4].map((y) => dayOf(y, m, d)).find((x) => x !== null && x >= today) ?? null;
+const monthOf = (m = ""): number => Number(m) || MONTHS.findIndex((x) => x.toLowerCase().startsWith(m.slice(0, 3).toLowerCase())) + 1;
+/** "April has 30 days.", or null for a real day. Without a year, 29 February is real. */
+function notThere(y: number | undefined, m: number, d: number): string | null {
+  if (dayOf(y ?? 2028, m, d)) return null;
+  const count = !y && m === 2 ? "28 or 29" : new Date(Date.UTC(y ?? 2028, m, 0)).getUTCDate();
+  return `${MONTHS[m - 1]}${y ? ` ${y}` : ""} has ${count} days.`;
 }
-/** The same day and month, on or after `from`. */
-const after = (from: string, day: string | undefined, month: string | undefined, year: string | undefined): string | null => coming(day, month, year, from);
 
-function span(low: string, today: string): Span | null {
-  const RANGES: readonly [string, (m: RegExpExecArray) => [string | null, string | null]][] = [
-    [`(\\d{4}-\\d\\d-\\d\\d)(?:${TO}(\\d{4}-\\d\\d-\\d\\d))?`, (m) => [isDay(m[1]) ? m[1] : null, m[2] ? (isDay(m[2]) ? m[2] : null) : null]],
-    // "28 May to 3 June 2027", "28 May 2027 to 3 June 2027"
-    [`${DAY} ${MONTH}${YEAR}${TO}${DAY} ${MONTH}${YEAR}`, (m) => { const from = coming(m[1], m[2], m[3] ?? (m[6] && monthOf(m[2]) <= monthOf(m[5]) ? m[6] : undefined), today); return [from, from && after(from, m[4], m[5], m[6])]; }],
-    [`${MONTH} ${DAY}${YEAR}${TO}${MONTH} ${DAY}${YEAR}`, (m) => { const from = coming(m[2], m[1], m[3] ?? (m[6] && monthOf(m[1]) <= monthOf(m[4]) ? m[6] : undefined), today); return [from, from && after(from, m[5], m[4], m[6])]; }],
-    // "3 to 7 May", "May 3 to 7"
-    [`${DAY}${TO}${DAY} ${MONTH}${YEAR}`, (m) => { const from = coming(m[1], m[3], m[4], today); return [from, from && after(from, m[2], m[3], m[4])]; }],
-    [`${MONTH} ${DAY}${TO}${DAY}\\b${YEAR}`, (m) => { const from = coming(m[2], m[1], m[4], today); return [from, from && after(from, m[3], m[1], m[4])]; }],
-    [`${DAY} ${MONTH}${YEAR}`, (m) => [coming(m[1], m[2], m[3], today), null]],
-    [`${MONTH} ${DAY}\\b${YEAR}`, (m) => [coming(m[2], m[1], m[3], today), null]],
-    ["(this|next) weekend\\b", (m) => { const sat = addDays(today, (6 - new Date(`${today}T00:00:00Z`).getUTCDay() + 7) % 7 + (m[1] === "next" ? 7 : 0)); return [sat, addDays(sat, 1)]; }],
-    ["(today|tomorrow)\\b", (m) => [addDays(today, m[1] === "today" ? 0 : 1), null]],
-  ];
-  for (const [text, read] of RANGES) {
-    const m = new RegExp(`${LEAD}(?<![\\p{L}\\d-])${text}`, "u").exec(low);
-    if (!m) continue;
-    const [from, last] = read(m);
-    if (!from) continue;
-    const end = m.index + m[0].length, stay = last ? null : FOR.exec(low.slice(end));
-    const n = stay ? (stay[1] === "a" ? 1 : Number(stay[1])) * (stay[2]?.startsWith("week") ? 7 : 1) - (stay[2]?.startsWith("day") ? 1 : 0) : 0;
-    return { from, to: last ?? addDays(from, Math.max(0, n)), at: m.index, length: m[0].length + (stay?.[0].length ?? 0) };
+/** The days in the years given, or else the first ones that are not over yet. What is wrong with them, if they are not real days. */
+function dated(p: Parts, nights: number, today: string): Range | string {
+  const m1 = monthOf(p.m1 ?? p.m2), m2 = monthOf(p.m2 ?? p.m1), d1 = Number(p.d1), d2 = Number(p.d2 ?? p.d1);
+  const newYear = m1 * 100 + d1 > m2 * 100 + d2 ? 1 : 0;
+  const y2 = p.y2 ? Number(p.y2) : p.y1 ? Number(p.y1) + newYear : undefined, y1 = p.y1 ? Number(p.y1) : y2 && y2 - newYear;
+  const wrong = notThere(y1, m1, d1) ?? notThere(y2, m2, d2);
+  if (wrong) return wrong;
+  // From last year, for a stay that began in it, to the next leap year.
+  const now = Number(today.slice(0, 4));
+  for (const y of y2 ? [y2] : [-1, 0, 1, 2, 3, 4].map((n) => now + n)) {
+    const from = dayOf(y1 ?? y - newYear, m1, d1), to = p.d2 ? dayOf(y, m2, d2) : from && addDays(from, nights);
+    if (from && to && (y2 || to >= today)) return { from, to };
   }
-  return null;
+  return LOOK_AGAIN;
+}
+
+/** Counted from today. On a Sunday, this weekend is the one that began yesterday. */
+function near(p: Parts, nights: number, today: string): Range {
+  if (p.weekend) {
+    const weekday = new Date(`${today}T00:00:00Z`).getUTCDay(), sat = addDays(today, (weekday === 0 ? -1 : 6 - weekday) + (p.weekend.toLowerCase() === "next" ? 7 : 0));
+    return { from: sat, to: addDays(sat, 1) };
+  }
+  const from = addDays(today, p.near?.toLowerCase() === "today" ? 0 : 1);
+  return { from, to: addDays(from, nights) };
+}
+
+/** The days in `text` and where they stand in it, what is wrong with them, or null for none. */
+function span(text: string, today: string): (Range & { at: number; end: number }) | string | null {
+  let wrong: string | null = null;
+  for (const days of DAYS) {
+    const m = days.exec(text), p: Parts | undefined = m?.groups;
+    if (!m || !p) continue;
+    const end = m.index + m[0].length, stay = p.d2 || p.weekend ? null : STAY.exec(text.slice(end)), unit = stay?.[2]?.toLowerCase(), count = Number(stay?.[1] ?? 1);
+    const nights = !stay ? 0 : unit === "week" ? count * 7 : unit === "day" ? Math.max(0, count - 1) : count;
+    const range = p.d1 ? dated(p, nights, today) : near(p, nights, today);
+    if (typeof range !== "string") return { ...range, at: m.index, end: end + (stay?.[0].length ?? 0) };
+    if (p.d2) return range;
+    // "Route 31 June 3": the other way round may be a real day.
+    wrong ??= range;
+  }
+  return wrong;
 }
 
 export function readTripLine(line: string, today: string): TripReading {
-  const text = line.replace(/\s+/g, " ").trim();
-  if (/(?<!\d)\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?(?!\d)/.test(text)) return { ok: false, help: "Write the days with their month in words, like 3 to 7 May." };
-  const s = span(text.toLowerCase(), today);
-  const name = (s ? `${text.slice(0, s.at)} ${text.slice(s.at + s.length)}` : text).replace(/\s+/g, " ").replace(/^[\s,;:-]+|[\s,;:-]+$/g, "").replace(/\s+(?:from|on|in|for)$/i, "").trim();
+  const text = line.replace(/\s+/g, " ").trim(), s = span(text, today);
+  if (typeof s === "string") return { ok: false, help: s };
+  // The line break marks where the days were.
+  const rest = s ? `${text.slice(0, s.at)}\n${text.slice(s.end)}` : text;
+  if ((s ? HALF_IN_NUMBERS : IN_NUMBERS).test(rest)) return { ok: false, help: "Write the days with their month in words, like 3 to 7 May." };
+  const name = rest.replace(/\s+/g, " ").replace(/^[\s,;:-]+|[\s,;:-]+$/g, "").replace(/\s+(?:from|on|in|for)$/i, "").trim();
   if (!name) return { ok: false, help: "Say where to, like Lisbon 3 to 7 May." };
-  if (s && (s.to < s.from || daysBetween(s.from, s.to) > LONG)) return { ok: false, help: "Look at the two days again: the last one comes before the first." };
+  if (s && (s.to < s.from || daysBetween(s.from, s.to) > LONG)) return { ok: false, help: LOOK_AGAIN };
   return { ok: true, name: name.charAt(0).toUpperCase() + name.slice(1), ...(s ? { from: s.from, to: s.to } : {}) };
 }
 
