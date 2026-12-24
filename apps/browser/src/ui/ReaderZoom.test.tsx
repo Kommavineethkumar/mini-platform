@@ -177,10 +177,14 @@ describe("Reader: Pinch to shorten", () => {
 
   it("is a boolean app setting, off by default", async () => {
     expect(DEFAULT_SETTINGS.labsZoom).toBe(false);
-    const manifest = (await import("../../manifest.json")).default as { settings: { key: string }[]; capabilities: { id: string }[] };
+    const manifest = (await import("../../manifest.json")).default as { settings: { key: string }[]; capabilities: { id: string; reason: string }[] };
     expect(manifest.settings.find((s) => s.key === "labsZoom")).toMatchObject({ type: "boolean", default: false });
     expect(manifest.capabilities.some((c) => c.id === "condense")).toBe(true);
-    expect(manifest.capabilities.some((c) => c.id === "model")).toBe(false);
+    // Shortening goes through the host's condenser, never the model itself: that one is asked for watched pages only.
+    expect(manifest.capabilities.find((c) => c.id === "model")?.reason).toMatch(/watched page/);
+    const files = import.meta.glob("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    const callers = Object.entries(files).filter(([f, src]) => !f.includes(".test.") && /cap\(\s*["']model["']/.test(src)).map(([f]) => f);
+    expect(callers).toEqual(["../watch/worker.ts"]);
   });
 });
 

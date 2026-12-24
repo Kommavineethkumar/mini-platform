@@ -8,11 +8,11 @@ export type LabKind = "compare" | "facts" | "terms" | "beside" | "tables" | "bla
 /** Those, and the ones that have no panel: what a reference points to, time left in a chapter, review notes on the page (reviewMarks/),
  *  reading aloud (aloud/), filling in a form (fill/), presenting from the paired phone (stage/), the tag that adds a bill or a
  *  receipt to another app (paper/), learning a PDF's words (learn/), which brings Terms explained with it, and figures and the Tables app for
- *  the tables that are found (tablemath/), and how the tasks made from a review stand (reviewwork/), and the dates a person keeps from the list of dates (dates/). */
-export type LabSwitch = LabKind | "references" | "reviewMarks" | "chapterTime" | "aloud" | "fillSign" | "phonePresent" | "paper" | "learn" | "tableMath" | "reviewWork" | "dates";
+ *  the tables that are found (tablemath/), and how the tasks made from a review stand (reviewwork/), the dates a person keeps from the list of dates (dates/), and covering details (cover/). */
+export type LabSwitch = LabKind | "references" | "reviewMarks" | "chapterTime" | "aloud" | "fillSign" | "phonePresent" | "paper" | "learn" | "tableMath" | "reviewWork" | "dates" | "coverPdf";
 export type LabSwitches = Record<LabSwitch, boolean>;
 
-const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", blanks: "labsFormBlanks", references: "labsReferences", reviewMarks: "labsReviewMarks", chapterTime: "labsChapterTime", aloud: "labsReadAloud", fillSign: "labsFillSign", phonePresent: "labsPhonePresent", paper: "labsPaperTag", learn: "labsLearnWords", tableMath: "labsTableMath", reviewWork: "labsReviewWork", dates: "labsKeepDates" };
+const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", blanks: "labsFormBlanks", references: "labsReferences", reviewMarks: "labsReviewMarks", chapterTime: "labsChapterTime", aloud: "labsReadAloud", fillSign: "labsFillSign", phonePresent: "labsPhonePresent", paper: "labsPaperTag", learn: "labsLearnWords", tableMath: "labsTableMath", reviewWork: "labsReviewWork", dates: "labsKeepDates", coverPdf: "labsCoverPdf" };
 const KINDS = Object.keys(KEYS) as LabSwitch[];
 
 /** Anything but `true` is off. */
