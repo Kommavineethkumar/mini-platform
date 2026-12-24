@@ -214,10 +214,12 @@ describe("finding cards in a session", () => {
     // A small board has no search of its own, and shows it while it is narrowed.
     await act(() => { showAll()?.click(); });
     expect(search()).toBeNull();
-    await act(() => { root.querySelector<HTMLElement>('.card[data-card="risk"]')?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 4, clientY: 4 })); });
-    const rest = rows().find((r) => words(r)?.startsWith("More"));
-    if (rest) await act(() => { rest.click(); });
-    await act(() => { rows().find((r) => words(r) === "Show only cards by Zoë")?.click(); });
+    // W on a card does what a press on its writer's name does.
+    const risk = root.querySelector<HTMLElement>('.card[data-card="risk"]');
+    expect(risk?.getAttribute("aria-keyshortcuts")).toContain(" W ");
+    risk?.focus();
+    await act(() => { risk?.dispatchEvent(new KeyboardEvent("keydown", { key: "w", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(root.querySelector('.card[data-card="risk"]'));
     expect([...shown("Ideas"), ...shown("Shortlist")]).toEqual(["risk", "who"]);
   });
 
