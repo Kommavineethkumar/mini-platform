@@ -20,6 +20,7 @@ import { ICONS } from "./icons";
 import { localKeys } from "./platform";
 import { AddBox } from "./widgetAddBox";
 import { useCountdown } from "./widgetCountdown";
+import { DayStrip, DaysLine, dayCells, type WgDays } from "./widgetDays";
 import { textWidth, useFit } from "./widgetFit";
 import { crowds, planRows, SIDE_WIDTH, type RowForm, type RowPlan, type RowWords } from "./widgetRoom";
 import { useRowMenu } from "./widgetRowMenu";
@@ -30,7 +31,7 @@ export type WgTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WgOpen { app: string; view?: string; params?: unknown }
 export interface WgAction { id: string; label: string; /** A few quiet words after the label, in a row's menu: "Mon 28 Dec". */ hint?: string; input?: unknown; icon?: string; done?: string; undo?: { id: string; input?: unknown } }
 export interface WgAdd { id: string; label: string; field: string; /** The input field that takes a day (`YYYY-MM-DD`): one in the words is read, shown and sent there (widgetAddBox.tsx). */ day?: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
-export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string; icon?: string }; badge?: string; time?: number; /** An IANA zone: the row is a clock there (widgetClock.ts). */ clock?: string; tint?: string; open?: WgOpen; action?: WgAction; more?: WgAction[]; private?: boolean }
+export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string; icon?: string }; badge?: string; time?: number; /** An IANA zone: the row is a clock there (widgetClock.ts). */ clock?: string; tint?: string; open?: WgOpen; action?: WgAction; more?: WgAction[]; /** The last days of the row, on its second line (widgetDays.tsx). */ days?: WgDays; private?: boolean }
 export interface WgData {
   kind: string; title?: string; subtitle?: string; updatedAt?: number;
   /** When what it counts down to comes: the time left is then drawn from the clock (widgetCountdown.ts). */
@@ -39,6 +40,8 @@ export interface WgData {
   items?: WgItem[]; series?: { name: string; points: [number | string, number][] }[]; chart?: "line" | "bar" | "area";
   columns?: string[]; rows?: (string | number)[][]; markdown?: string;
   progress?: { value: number; max: number; label?: string };
+  /** The last days, or the next ones, of what the widget is about (widgetDays.tsx). */
+  days?: WgDays;
   footer?: { text: string; open?: WgOpen }; empty?: { text: string; icon?: string; action?: WgAction }; glance?: { icon?: string };
   actions?: WgAction[]; add?: WgAdd;
 }
@@ -282,7 +285,7 @@ function RowAvatar({ it }: { it: WgItem }) {
 function Bullet({ it }: { it: WgItem }) {
   if (hasFace(it)) return <RowAvatar it={it} />;
   const ic = knownIcon(it.icon);
-  if (ic) return <span class="wv-ic" style={it.tint ? { color: tintVar(it.tint) } : undefined}><Icon name={ic} size={15} /></span>;
+  if (ic) return <span class="wv-ic" style={it.tint ? { color: tintVar(it.tint) } : undefined}><Icon name={ic} size={16} /></span>;
   // A point, never a ring: a ring is the box of a row that can be ticked off.
   return <span class="wv-bullet" data-tint={it.tint} aria-hidden="true" />;
 }
@@ -297,12 +300,15 @@ function Row({ it, act, now, timeline, isNow, under }: { it: WgItem; act?: WgAct
   const second = when
     ? <span class={`wv-when num${isNow ? " wv-accent" : ""}`}><Icon name="clock" size={11} /><span class="wv-when-t">{when}{it.subtitle ? ` · ${it.subtitle}` : ""}</span></span>
     : it.subtitle && <span class="wv-sub" data-short={it.subtitle.length <= SHORT ? "" : undefined}>{localKeys(it.subtitle)}</span>;
+  // The words come first and stay; the days stand before them, and leave whole where there is no room for both (widgets.css).
+  const strip = dayCells(it.days).length > 0 && <DayStrip days={it.days} />;
+  const last = strip ? <span class="wv-with-days">{second}{strip}</span> : second;
   const body = (
     <>
-      {isTick(it.action) ? null : timeline ? (hasFace(it) ? <RowAvatar it={it} /> : <span class="wv-ic" style={tone}><Icon name={knownIcon(it.icon) ?? "cal"} size={15} /></span>) : <Bullet it={it} />}
+      {isTick(it.action) ? null : timeline ? (hasFace(it) ? <RowAvatar it={it} /> : <span class="wv-ic" style={tone}><Icon name={knownIcon(it.icon) ?? "cal"} size={16} /></span>) : <Bullet it={it} />}
       <span class="wv-t">
         <span class="wv-title">{it.title}</span>
-        {under ? <span class="wv-under">{it.badge && <span class="wv-mark num" style={tone}>{it.badge}</span>}{second}{ago}</span> : second}
+        {under ? <span class="wv-under">{it.badge && <span class="wv-mark num" style={tone}>{it.badge}</span>}{last}{ago}</span> : last}
       </span>
       {!under && it.badge && <span class="wv-badge num" title={it.badge} data-tint={it.tint} style={tone}>{it.badge}</span>}
       {!under && ago}
@@ -337,6 +343,9 @@ const rowWords = (d: WgData, now: number): RowWords[] => (d.items ?? []).map((it
   };
 });
 
+/** The strip for the whole widget, unless the rows that are drawn have days of their own. */
+const wholeDays = (d: WgData): WgDays | undefined => (dayCells(d.days).length && !(d.items ?? []).some((it) => dayCells(it.days).length) ? d.days : undefined);
+
 /** Words after the figure that say it measures something ("25 min left", "8 min to go"), so it is no count of the rows. */
 const MEASURES = /\b(min|mins|minutes?|hours?|days?|left|to go)\b/i;
 /** The figure of a list or a timeline when it counts the rows: an app that sends only the first rows gives the whole count there. */
@@ -358,16 +367,22 @@ function ListView({ d, act, max: room, now, form, under, wraps, count = true, un
   const items = all.slice(from, from + max);
   if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} icon={emptyIcon(d)} action={d.empty?.action} act={act} />;
   const held = unfold ? all.length - Math.min(room, all.length) : 0;
-  // Rows the app did not send cannot be shown, so they stay a count beside the button.
-  const more = count ? wholeCount(d) - (held ? all.length : items.length) : 0;
+  // Rows the app did not send cannot be shown, so they stay a count beside the button, once the ones it did send are shown: two
+  // counts under one list ("Show 2 more", "+2 more") are a puzzle.
+  const more = !count || (held && !unfold?.open) ? 0 : wholeCount(d) - (held ? all.length : items.length);
   const timeline = d.kind === "timeline";
   const hot = timeline ? nowIndex(items, now) : -1;
   const Tag = timeline ? "ol" : "ul";
   return (
     <Tag class={timeline ? "wv-list wv-agenda" : "wv-list"} role="list" data-rows={form} data-under={under ? "" : undefined}>
       {items.map((it, i) => <ListRow key={it.id ?? `${i}-${it.title}`} it={it} act={act} now={now} timeline={timeline} hot={i === hot} under={under} wrap={wraps?.includes(i + from)} />)}
-      {held > 0 && <li key="held" class="wv-li wv-more-li"><button type="button" class="wv-more wv-more-b num" aria-expanded={unfold!.open} onClick={(e) => { e.stopPropagation(); unfold!.toggle(); }}>{unfold!.open ? "Show fewer" : `Show ${wgNumber(held)} more`}</button></li>}
-      {more > 0 && <li key="more" class="wv-li wv-more-li"><More n={more} /></li>}
+      {/* One line for both: the rows held back here, and the ones the app did not send. */}
+      {(held > 0 || more > 0) && (
+        <li key="more" class="wv-li wv-more-li">
+          {held > 0 && unfold && <button type="button" class="wv-more wv-more-b num" aria-expanded={unfold.open} onClick={(e) => { e.stopPropagation(); unfold.toggle(); }}>{unfold.open ? "Show fewer" : `Show ${wgNumber(held)}${more > 0 ? ` of ${wgNumber(held + more)}` : ""} more`}</button>}
+          {!(held > 0 && !unfold?.open) && <More n={more} />}
+        </li>
+      )}
     </Tag>
   );
 }
@@ -539,6 +554,9 @@ export function WidgetBody(p: WidgetBodyProps) {
     case "progress": body = <><ProgressView d={d} big={p.size === "l" || p.size === "xl"} />{!!d.items?.length && <ListView d={d} act={p.act} max={max} now={now} under={under} unfold={p.unfold} />}</>; break;
     default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} icon={emptyIcon(d)} action={d.empty?.action} act={p.act} />;
   }
+  const days = wholeDays(d);
+  // Beside a figure or a sentence where the card is wide enough for both, under it where it is not; under rows always.
+  if (days) body = d.kind === "metric" || d.kind === "empty" ? <div class="wv-beside" data-tight={p.size === "m" && fit.scale > 1.15 ? "" : undefined}>{body}<DaysLine days={days} /></div> : <>{body}<DaysLine days={days} /></>;
   return (
     <Wv kind={d.kind} at={box}>
       <div class="wv-main">{body}</div>
@@ -598,7 +616,8 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
     case "markdown": body = <MarkdownView src={d.markdown ?? ""} max={3} />; break;
     default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} icon={emptyIcon(d)} action={d.empty?.action} act={act} />;
   }
-  return <Wv kind={d.kind} look="wv-s"><div class="wv-main">{body}</div><Acts d={d} act={act} small /></Wv>;
+  // No row of a small card shows its own days, so the strip for all of them is drawn whenever there is one.
+  return <Wv kind={d.kind} look="wv-s"><div class="wv-main">{body}<DayStrip days={d.days} /></div><Acts d={d} act={act} small /></Wv>;
 }
 
 /** Where the glass pane stands: across the top of a large card, so its rows have the whole width; beside the rows at m and xl. */
@@ -662,6 +681,9 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
     case "metric": head = <><span class="wv-value num">{wgNumber(d.value)}</span>{d.unit && <span class="wv-unit">{d.unit}</span>}</>; label = d.caption; break;
     default: head = null; label = d.empty?.text;
   }
+  // How it is going says more beside the figure than the date does.
+  const days = wholeDays(d);
+  if (days) meta = size === "xl" ? <DaysLine days={days} /> : <DayStrip days={days} letters />;
   return (
     <div class={`wv-sum wv-sum-${d.kind}`} data-kind={d.kind}>
       {head && <div class="wv-sum-head">{head}</div>}
@@ -685,7 +707,7 @@ export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
   const listed = d.kind === "table" ? (d.rows?.length ?? 0) : (d.items?.length ?? 0);
   const plan: RowPlan = planRows({
     size: p.size, rows: listed, total: d.kind === "table" ? listed : wholeCount(d), counted: headlineCounts(d),
-    twoLine: (d.items ?? []).some((it) => it.subtitle || (d.kind === "timeline" && typeof it.time === "number")),
+    twoLine: (d.items ?? []).some((it) => it.subtitle || dayCells(it.days).length > 0 || (d.kind === "timeline" && typeof it.time === "number")),
     timeline: d.kind === "timeline",
     titles: rowWords(d, now),
     buttons: (d.actions ?? []).slice(0, 3), box: !!(d.add && p.act?.run), footer: !!d.footer,

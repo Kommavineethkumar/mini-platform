@@ -222,16 +222,15 @@ try {
     }
   });
 
-  await check("no workspace folder → explains where to set one", async () => {
+  await check("no workspace folder → offers to set one up", async () => {
     const { startDevHost } = await import("../dev-host/server.mjs");
     const h2 = await startDevHost({ port: 0, noWorkspace: true });
     const page2 = await t.browser.newPage({ viewport: { width: 900, height: 500 } });
     await page2.goto(`${h2.url}/shell?app=dev.mini.editor&w=800&h=400`);
     const f2 = await (await page2.waitForSelector("#frame")).contentFrame();
     await f2.waitForSelector("text=No workspace folder yet");
-    await f2.waitForSelector("text=Settings › Workspaces");
     await snap(page2, "editor-no-workspace");
-    await f2.click('button:has-text("Open Workspace settings")');
+    await f2.click('button:has-text("Set up a folder")');
     await page2.waitForFunction(() => window.__shell.messages.some((m) => m.type === "openView" && m.view === "settings"));
     await page2.close(); await h2.close();
   });

@@ -6,10 +6,14 @@ import { Button } from "@mini/kit";
 import { bringSaid, comesSaid } from "./meetingNotes";
 import { useMeetingNotes, type MeetingNotesUse } from "./useMeetingNotes";
 
-/** The foot of a card in Up next: Join, when there is a call, and the notes beside it. What comes along from last time is said under them. */
-export function StripNotes({ title, join, ...use }: MeetingNotesUse & { title: string; join: ComponentChildren }) {
-  const { found, busy, failure, press } = useMeetingNotes(use);
+/**
+ * The foot of a card in Up next: Join, when there is a call, and the notes beside it. What comes along from last time is said under
+ * them. `own`: time the person set aside for something of their own is no meeting, so there notes that exist are opened and none are offered.
+ */
+export function StripNotes({ title, join, own, ...use }: MeetingNotesUse & { title: string; join: ComponentChildren; own: boolean }) {
+  const { found: known, busy, failure, press } = useMeetingNotes(use);
   const saysId = useId();
+  const found = own && !known?.note ? null : known;
   const says = failure ?? (found ? comesSaid(found) || bringSaid(found, use.facts()?.end ?? 0, Date.now()) : ""), word = found?.note ? "Open notes" : "Take notes";
   return (
     <>

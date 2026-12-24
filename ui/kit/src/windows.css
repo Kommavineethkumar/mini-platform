@@ -90,7 +90,7 @@
 :where(:root[data-platform="windows"]) [data-page-scroll] { scrollbar-gutter: stable; }
 /* Strips that scroll sideways and fade at the cut edge draw no bar. The shared `*` rule for thin bars (tokens.css) weighs more than
    their own class, so on Windows a full strip grew a bar under its tabs. The mouse wheel moves them (windowsPointer.ts). */
-:root[data-platform="windows"] :is(.mini-tabs, .mini-trail > ol, .pane-switch, .isl-cc, .isl-card, .ag-seg-fit, .ag-insp-tabs, .rp-wake, .bs-tabs, .portal-subtabs, .br-strip, .tb-scrub, .jv-crumbs) { scrollbar-width: none; }
+:root[data-platform="windows"] :is(.mini-tabs, .mini-trail > ol, .pane-switch, .isl-cc, .isl-card, .rq-one-line, .ag-seg-fit, .ag-insp-tabs, .rp-wake, .bs-tabs, .portal-subtabs, .br-strip, .tb-scrub, .jv-crumbs) { scrollbar-width: none; }
 
 /* ---------------------------------------------------------------- the browser's own form parts */
 /* An open <select> is a list Chromium draws from these two colours, taken from the closed control: over a translucent field the list
