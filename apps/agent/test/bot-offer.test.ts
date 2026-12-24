@@ -51,7 +51,7 @@ describe("the bot", () => {
     const bots = [{ id: "b", bot: true, title: "Summarize the new support mail", botRole: "x" }] as ConversationSummary[];
     // Same name, and the same work: that bot is named instead of a second one.
     expect(offer({ bots })).toEqual({ kind: "existing", id: "b", name: "Summarize the new support mail", prompt: "Summarize the new support mail" });
-    expect(offer({ bots: [{ ...bots[0]!, archived: true }] })).toMatchObject({ kind: "new", name: "Summarize the new support mail" });
+    expect(offer({ bots: bots.map((b) => ({ ...b, archived: true })) })).toMatchObject({ kind: "new", name: "Summarize the new support mail" });
   });
 
   it("is not offered when it could not do the job, or the words are not safe to keep", () => {

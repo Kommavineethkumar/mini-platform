@@ -38,7 +38,8 @@ export function rhythmOf(starts: readonly number[], timeOf: (at: number) => Loca
   const at = Math.floor(first / 15) * 15;
   const clock = `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`;
   const weekdays = new Set(times.map((t) => t.weekday));
-  if (weekdays.size === 1) return `Every ${DAYS[times[0]!.weekday]} at ${clock}`;
+  const [day] = weekdays;
+  if (weekdays.size === 1 && day !== undefined) return `Every ${DAYS[day]} at ${clock}`;
   return [...weekdays].some((d) => d === 0 || d === 6) ? `Every day at ${clock}` : `Every weekday at ${clock}`;
 }
 
@@ -99,7 +100,7 @@ export function botOffer(i: BotOfferInput): BotProposal | BotMatch | undefined {
   if (used.some((id) => !id.startsWith("local_agent.") && !known.has(id))) return undefined;
   // An outside agent did this work with its own tools; a bot here would not have them.
   if (used.some((id) => id.startsWith("local_agent."))) return undefined;
-  const writes = used.filter((id) => known.get(id)!.sideEffect !== "none");
+  const writes = used.filter((id) => known.get(id)?.sideEffect !== "none");
   if (writes.length > BOT_LIMITS.scopes || writes.some((id) => !isBotScope(id))) return undefined;
   const name = free(nameFrom(i.title), mine.map((b) => b.title));
   const others = [...new Set(i.runs.slice(1).map((r) => r.prompt.trim()))].filter((p) => p !== prompt);

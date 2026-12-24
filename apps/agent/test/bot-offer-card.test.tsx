@@ -27,7 +27,7 @@ describe("the card", () => {
     const c = await card(base);
     expect(root.textContent).toContain("A bot could do it every weekday at 09:00.");
     expect(button("Make a skill")).toBeTruthy();
-    await act(() => { button("Meet the bot")!.click(); });
+    await act(() => { button("Meet the bot")?.click(); });
     expect(c.meetBot).toHaveBeenCalled();
     expect(c.admitBot).not.toHaveBeenCalled();
   });
@@ -36,10 +36,12 @@ describe("the card", () => {
     const c = await card({ ...base, phase: "meet" });
     expect(root.textContent).toContain("ask you before I use: Create a note.");
     expect(root.textContent).toContain("I'd start on my own only after you turn that on in my chat.");
-    root.querySelector("input")!.value = "Mina";
-    await act(() => { button("Add this bot")!.click(); });
+    const name = root.querySelector("input");
+    if (!name) throw new Error("No name box");
+    name.value = "Mina";
+    await act(() => { button("Add this bot")?.click(); });
     expect(c.admitBot).toHaveBeenCalledWith("Mina");
-    await act(() => { button("Not now")!.click(); });
+    await act(() => { button("Not now")?.click(); });
     expect(c.dismissSkillOffer).toHaveBeenCalled();
   });
 
@@ -47,7 +49,7 @@ describe("the card", () => {
     const c = await card({ ...base, canSkill: false, bot: { kind: "existing", id: "b", name: "Digest", prompt: "x" } });
     expect(button("Make a skill")).toBeUndefined();
     expect(button("Meet the bot")).toBeUndefined();
-    await act(() => { button("Ask Digest")!.click(); });
+    await act(() => { button("Ask Digest")?.click(); });
     expect(c.askBotInstead).toHaveBeenCalled();
   });
 
