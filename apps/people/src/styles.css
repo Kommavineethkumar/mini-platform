@@ -117,7 +117,7 @@ button.pp-line[aria-current] { background: var(--sel); }
 }
 
 /* One quiet line on the page with its button at the end. */
-.pp-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-3) var(--sp-25) var(--sp-4); border-radius: var(--r-xl); background: var(--wash); }
+.pp-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-3) var(--sp-25) var(--sp-4); border-radius: var(--r-xl); background: var(--fill); }
 .pp-strip-mark { display: flex; color: var(--muted); }
 /* The words keep a readable width: the buttons go under them first. */
 .pp-strip-text { flex: 1 1 calc(var(--fs-body) * 14); min-width: 0; line-height: var(--lh); }
@@ -173,6 +173,8 @@ button.pp-line[aria-current] { background: var(--sel); }
 .pp-edit .pp-page-head { gap: var(--sp-25); }
 .pp-edit-title { overflow-wrap: anywhere; }
 /* Save stays in reach however long the card is. */
+/* What gets the keyboard, or opens under its field, comes to rest above that bar and never behind it. */
+.pp-main:has(.pp-edit-foot, .pp-add > .pp-add-foot) { scroll-padding-bottom: calc(var(--hit) + var(--sp-10)); }
 .pp-edit-foot, .pp-add-foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
 .pp-edit-foot, .pp-add > .pp-add-foot { position: sticky; bottom: 0; z-index: var(--pp-over); margin: 0 calc(-1 * var(--sp-1)); padding: var(--sp-3) var(--sp-1); background: var(--cover); box-shadow: 0 calc(-1 * var(--bw)) 0 var(--hair-0); }
 .pp-add-acts, .pp-import-acts, .pp-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
@@ -180,7 +182,7 @@ button.pp-line[aria-current] { background: var(--sel); }
 
 /* ---------------------------------------------------------------- add: a typed line and the card it makes */
 .pp-page.pp-add:has(.pp-add-both) { width: min(100%, 860px); }
-.pp-add-card { display: grid; gap: var(--sp-2); padding-top: calc(var(--fs-sm) * var(--lh) + var(--sp-15)); }
+.pp-add-card { display: grid; align-content: start; gap: var(--sp-2); padding-top: calc(var(--fs-sm) * var(--lh) + var(--sp-15)); }
 .pp-add-both { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "box" "card" "foot"; align-items: start; gap: var(--sp-4) var(--sp-6); }
 .pp-add-both > .pp-typed { grid-area: box; min-width: 0; }
 .pp-add-both > .pp-add-card { grid-area: card; min-width: 0; }
