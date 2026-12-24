@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -45,6 +45,10 @@
       "actions": [
         "schedule.live.upcoming.v1"
       ]
+    },
+    {
+      "id": "device.microphone",
+      "reason": "Record what you say while you hold Talk in a session's huddle (Labs), so the others in the huddle hear it. Only while Talk is held; Mini shows \"Mic in use\" whenever it does."
     }
   ],
   "settings": [
@@ -207,6 +211,13 @@
       "type": "boolean",
       "title": "Labs: Remix a session",
       "description": "Remix a Creative session into a new one of your own. A Remix button under the session's title opens an invitation: choose which cards come along (every card, the ones people voted for, or just the lanes), what kind of session it becomes and its title. Every card keeps the name of the person who wrote it, and the new session says under its title which session it came from and who made it. Press that line to see how the session travelled: a family tree of every remix, back to the first one, where any of them opens. Votes, reactions and stacks stay with the original. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsHuddle",
+      "type": "boolean",
+      "title": "Labs: Huddle",
+      "description": "A huddle in a live Creative session, to talk while you work. Join it from More and your face joins a small dock at the foot of the board, in the order people came. Hold Talk or the Space bar and your face lifts with rings rippling out of it, everyone reads who is talking, and the card under your pointer or keyboard is ringed in your colour with your name on it on every screen, so “this one” means the same card for everyone. While you hold Talk, Creative records through the microphone, and when you let go everyone else in the huddle hears what you said, with your face ringing as it plays. Creative opens the microphone only while Talk is held, and only once you allow it on Creative's page in the Library; without it the huddle still shows who is talking. Mute keeps you in the huddle with Talk locked and a slashed microphone on your face. Clips are kept in the session for two minutes and are never part of the session's cards. Under reduced motion nothing ripples and a thick still ring marks who is talking. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
