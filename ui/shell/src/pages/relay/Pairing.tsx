@@ -6,7 +6,7 @@ import { useAction, useNow } from "../common/hooks";
 import { Code } from "../common/ui";
 import { nativePairUrl, pairBundle, type RelayPair, type RelayScope } from "./model";
 import { PairQr } from "./PairQr";
-import { Setting, SettingGroup } from "../settings/SettingsUi";
+import { MoreOptions, Setting, SettingGroup } from "../settings/SettingsUi";
 
 export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (message: string) => void }) {
   const action = useAction();
@@ -34,17 +34,11 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
   });
   const at = Math.max(now, Date.now());
   const visible = enabled && pair && pair.expiresAt > at;
-  return <SettingGroup id="relay-pair" title="Connect another device" sub="Make a link, then open it on the other device. Share it only with a device you trust.">
-    <Setting id="relay-pair-scope" title="Device access"
-      sub={scope === "full" ? "The device can do everything you can do in this Mini." : "The device can look, but not change settings or run actions."}
-      control={<Select ariaLabel="Device access" width={200} value={scope} disabled={!enabled || action.busy}
-        options={[{ value: "full", label: "Full access" }, { value: "read-only", label: "Read-only access" }]}
-        onChange={(value) => { request.current++; setPair(undefined); setScope(value); }} />} />
-    <Setting id="relay-pair-remember" title="Let this device reconnect without a new code"
-      sub={remember ? "The device can come back for 30 days after it was last used. You can forget it under Remembered devices." : "The device needs a new link each time remote access is turned on."}
-      control={<Toggle label="Remember this device" on={remember} disabled={!enabled || action.busy} onChange={(on) => { request.current++; setPair(undefined); setRemember(on); }} />} />
-    <Setting id="relay-pair-link" title="Pairing link" sub={enabled ? "Open the pairing link on the other device to sign in once. It expires in five minutes." : "Turn on remote access first."}
-      control={<Button disabled={!enabled || action.busy} onClick={() => void create()}>Create pairing link</Button>} />
+  return <SettingGroup id="relay-pair" title="Connect another device" sub="Make a link and open it on the other device. Share it only with a device you trust.">
+    {/* The link first: making it is what the card is for. What the device may do is said here, and changed under the line below. */}
+    <Setting id="relay-pair-link" title="Pairing link"
+      sub={!enabled ? "Turn on remote access first." : visible ? "Scan the code, or open the link, on the other device." : `Works once, for five minutes. ${scope === "full" ? "The device can do everything you can do in this Mini." : "The device can look, but not change settings or run actions."}`}
+      control={<Button kind={enabled && !visible ? "primary" : undefined} disabled={!enabled || action.busy} onClick={() => void create()}>{visible ? "Create a new link" : "Create pairing link"}</Button>} />
     {action.error && <div class="set-row"><ErrorNote error={action.error} /></div>}
     {visible && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)" }}>
       {/* The live region says once that the link is ready; the countdown ticks every second beside it, hidden from assistive
@@ -55,7 +49,7 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
         <span class="sr-only">Link {expiresIn(pair.expiresAt, at)}.</span>
       </div>
       <PairQr value={pair.url} />
-      <div class="hint">Scan with the other device to connect it now. If you opened your persistent link there, choose Copy pairing link here and paste it into Pairing code on that device.</div>
+      <div class="hint">If you opened your persistent link there, copy this link and paste it into Pairing code on that device.</div>
       <Code>{pair.url}</Code>
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <Button icon="copy" disabled={action.busy} onClick={() => void copy("browser")}>Copy pairing link</Button>
@@ -72,5 +66,15 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
         <div class="hint">Native links and JSON bundles are for compatible Mini clients.</div>
       </details>
     </div>}
+    <MoreOptions name="relay-pair-options" summary="More options · what the device can do, reconnecting" open={scope !== "full" || remember}>
+      <Setting id="relay-pair-scope" title="Device access"
+        sub={scope === "full" ? "The device can do everything you can do in this Mini." : "The device can look, but not change settings or run actions."}
+        control={<Select ariaLabel="Device access" width={200} value={scope} disabled={!enabled || action.busy}
+          options={[{ value: "full", label: "Full access" }, { value: "read-only", label: "Read-only access" }]}
+          onChange={(value) => { request.current++; setPair(undefined); setScope(value); }} />} />
+      <Setting id="relay-pair-remember" title="Let this device reconnect without a new code"
+        sub={remember ? "The device can come back for 30 days after it was last used. You can forget it under Remembered devices." : "The device needs a new link each time remote access is turned on."}
+        control={<Toggle label="Remember this device" on={remember} disabled={!enabled || action.busy} onChange={(on) => { request.current++; setPair(undefined); setRemember(on); }} />} />
+    </MoreOptions>
   </SettingGroup>;
 }
