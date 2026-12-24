@@ -156,6 +156,7 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 | "Add a task…" under a failed page check and "Say so on the task" when it passes again (`pagecheck/task.ts`, words in `pagecheck/core/task.ts`; Labs) | intent `create.task`: `{ title, notes }`, `notes` the person's words, the report of the run (its steps, the page's address without its query, up to 10 console errors) and where the picture is; the picture of the failing step (private fields covered) to `files.picture.keep.v1`; then one comment, `teamboard.task.comment.v1`: the check's name and when it passed | the app the person picks for tasks, Files, Board. In a team workspace everyone who sees the board reads it, and the dialog says so | a page check can't be recorded or run in a private tab, so there is none to send; the dialog shows what goes before "Add task" | `pagecheck/core/task.test.ts`, `pagecheck/ui/TaskViews.ui.test.tsx` |
 | "Add as a task…" in a how-to guide (Labs, `labsGuide`: `guide/TaskDialog.tsx`, `guide/live.ts` `addAsTask`, `guide/out.ts` `taskNotes`) | `create.task` `{ title, notes }`: the title as the person left it (at most 200 characters), and `notes` as the page's title and address (`guideAddress`: no user name, query or fragment, and only the site when the path looks like it names somebody), then one `- [ ] …` line for each step, and, when they left "Add the pictures" on, where Files keeps each picture. The pictures themselves go to Files on this computer (`files.picture.keep.v1`) | the app the person picks for a task, Board among them; in a team workspace everyone who sees that board | a guide cannot be begun in a private or an agent tab, and one being made ends when its tab becomes either (`canLassoRegion`, `tick`), before anything is asked of the page | `guide/live.test.ts`, `guide/out.test.ts`, `guide/guide.ui.test.tsx` |
 | `openPdf.ts` `openPdfInReader` ("Open in Reader" on a page that is a PDF, in the page menus and in the line above it; "Open PDF in Reader" on a link) | `{ web: { url, at }, kinFrom }`: the PDF's own address as the tab or link has it, when it was pressed, and the tab's id. No cookie, title or byte of the page | `dev.mini.reader`, view `main`, which has the host get the file without a sign-in (`web.pdf`, CONTRACT § 3.0.5) and save it in the workspace's PDFs folder | not shown, and `openPdfInReader` refuses; a private download has no "Open in Reader" either (`canOpenInReader`), since Reader keeps a copy | `openPdf.test.ts`, `ui/PdfNote.ui.test.tsx`, `core/downloads.test.ts` |
+| "Add dates from this page…" in the "…" menu, under More (`pageDates.ts` `addPageDates`; the page script `core/pageDatesScript.ts`, the rules `core/pageDates.ts`), while Schedule is installed and on | intent `pick.dates`: exactly `{ title, url, events[], lines[], lang?, written?, back: { view: "main", params: { url } } }`: the page's title, its address (no fragment; no query when it looks like it carries a secret), the dates in its own event data, at most 80 lines that name a day, each with the heading over it, the page's language and the day it was written. Never the rest of the page's text | the app that takes `pick.dates` (Schedule), where the person ticks the dates they want; nothing is added before that press | the row is not shown, and `addPageDates` refuses before the page is read, same toast; an agent's tab is not offered it either | `pageDates.test.ts`, `core/pageDates.test.ts`, `core/pageDates.script.test.ts`, `ui/Main.pageDates.test.ts` |
 
 "Copy with source", "Copy link to this passage", "Copy table" and the Highlights rail's copies put the page's title and cleaned address on the
 clipboard. That is the person's own copy, not a hand-off, so a private tab offers it too.
@@ -578,12 +579,15 @@ agreement's: `sdk/js/test/make-app.test.ts`.
 
 ## Everyday apps
 
-Bills, Shared costs, Cookbook, Trips, Keep in touch, People and Reader hand something on only when the person presses for it, or has turned on the switch named here. Each
+Bills, Shared costs, Cookbook, Trips, Keep in touch, People and Reader hand something on only when the person presses for it, or has turned on the switch or linked the page named here. Each
 offer is there only while the other app is installed and on, and each app's `actions.invoke` names exactly the actions in this table.
 
 | Exit (file) | Entry points | What is sent | To | Left out | Tests |
 |---|---|---|---|---|---|
 | Bills (`apps/bills/src`, `spending.add.v1`, `spending.linked.v1`, `spending.linked.update.v1`) | "Add to Spending" beside Undo after Paid; "In Spending" in a payment's dialog; the bill's switch "Write each payment into Spending" (off; never days before it was turned on) | the bill's name, amount, currency, day, category "bills", `key` `<bill id>:<date>` so it is written once | Spending | how it is paid, notes, other payments | `apps/bills/test` |
+| Bills (`apps/bills/src/pageWatch.ts`, `browser.watch.plan.v1`, `browser.watch.create.v1`, `browser.watch.edit.v1`, `browser.watch.remove.v1`, `browser.prices.read.v1`) | "Price page" in a bill's More details; offered while the Browser is here. Unlinking, cancelling or deleting the bill ends the watch | the page's address, public and without a sign-in in it, and that it is looked at once a day | the Browser, which reads the page signed in nowhere ([page-watch.md](page-watch.md), and [shop-prices.md](shop-prices.md) for the prices) | the bill's name, amount and dates, and which of the prices is the person's | `apps/bills/test/pageWatch.test.ts` |
+| The Browser, back to Bills (`bills.price.changed.v1`, run by the page watcher) | a linked page changed | the watch's event. Bills takes from it only which page it is, and asks for the prices itself a moment later. A new price is shown once two looks have seen it, and changes the bill only when the person presses "Use new price". The notice about it names no bill and no amount, and waits for the end of quiet hours and Do Not Disturb | Bills | the page's own words stay unused; a plan's name is shown as text | `apps/bills/test/pageWatch.test.ts`, `pricePage.test.ts`, `reader.test.ts` (the Browser's own reader), `watcher.integration.test.ts` (its own watcher), `price.test.ts`, `price.ui.test.tsx` |
+| Bills (`open.url`) | "Open <site>" beside a linked price page | the page's address | the Browser, or the app the person picked for links | everything else | `apps/bills/test/price.ui.test.tsx` |
 | Shared costs (`apps/sharedcosts/src`, the same three actions) | "Add my share to Spending" in a cost's menu; the group's switch "My shares in Spending" (off) | what it was for, the person's own share, currency, day, "My share, <group>", the cost's id as `key`. In a group shared with a team it is each person's own choice, kept on their computer: the others neither see it nor change it | Spending | who else is in the group and what they owe | `apps/sharedcosts/test` |
 | Cookbook (`apps/cookbook/src/neighbours.ts`, `notes.create.v1`) | More › "Put this week in a note", "Put the list in a note" | that week or that list as note text | Notes | dishes not in it | `apps/cookbook/test` |
 | Trips (`schedule.event.create.v1`) | "Add to Schedule…" on a plan item or booking with a time, but not on something the person sits out | its words, date, time and length | Schedule, as an Only me event | the booking code | `apps/trips/test` |
@@ -854,13 +858,24 @@ asks). From Keep in touch only the name, when you last talked and whether a numb
 circles and past talks are dropped. From People, your own contacts, only the name and whether a number or an email is kept are used
 (`people.launcher.names.v1`); a contact that is a teammate (by email) or someone from Keep in touch (by name) is one row with them. To
 tell who is a teammate, People is asked about the addresses of the teammates the words name, and answers only which of those is on whose
-card. These presses hand something on:
+card. Keep in touch is asked the same (`keepintouch.people.search.v1` with `emails`), and someone there with a teammate's name and address
+is one row with them. These presses hand something on:
 
 | Exit (file) | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
 | `palette/people.ts` `personVerbs`, "Message Sam" | `openView` of the Portal with `{ section: "messages", conversation }`, or `{ section: "messages", to }`: the email or name the workspace lists | Portal, which opens the conversation or a new message to them; the person writes and sends it there | nothing is written or sent; never for someone from Keep in touch | `palette.people.ui.test.ts`, `messagesParam.test.ts` |
 | `palette/usePeople.ts` `contact`, "Copy their phone number" or "Copy their email" for someone from Keep in touch | that one detail | the clipboard | read on the press only (`keepintouch.person.get.v1` with `contact`); never on the row | `palette.people.ui.test.ts` |
 | `palette/usePeople.ts` `reach`, "Copy their phone number", "Copy their email" or "Email Sam" for someone in your contacts | that one detail | the clipboard, or a new email to them in your mail app (`mailto:` with the address alone) | read on the press only (`people.launcher.reach.v1`); never on the row; notes, tags, company and every other detail stay in People | `palette.people.ui.test.ts`, `apps/people/test/launcherNames.test.ts` |
+
+## What waits on you, from the launcher
+
+Type "what needs me", "waiting for me", "inbox", "unread", "approvals" or "mentions" in the launcher (⌘K). The rows come from what the
+shell already holds for the inbox, the approvals and Home (`state/needsYou.ts`); listing them asks for nothing and marks nothing as
+read. A request is only opened there, never allowed or refused. While presenting or sharing the screen only their number shows.
+
+| Where | What moves | Goes to | Kept back | Test |
+| --- | --- | --- | --- | --- |
+| `palette/useNeedsYou.ts` "Make it a task on the board…" on a teammate's message | what they wrote in it (200 characters at most), or what it is about and their name, as the task's title | the Board, by its own `teamboard.task.create.v1` | nothing is added before the person presses the form's button, where the title can be changed; the rest of the conversation stays | `palette.needsYou.ui.test.ts` |
 
 ## Several found things, from the launcher
 
@@ -923,9 +938,10 @@ when Mini locks.
 
 ## "@" in a question, from the launcher
 
-"Summarise @bud" in the launcher (⌘K) lists the person's own notes, files, tasks, events, tabs and chats of that name; a picked one stands
-in the question as "@Budget" and goes with it (`ui/shell/src/frame/palette/mention.ts`, `useMention.ts`). While a person types, only the
-search the launcher already has is asked, with the letters after "@". What a thing holds is read on the press that asks, by
+"Summarise @bud" in the launcher (⌘K) lists the person's own notes, files, tasks, events, tabs, bookmarks and chats of that name; a picked one
+stands in the question as "@Budget" and goes with it (`ui/shell/src/frame/palette/mention.ts`, `useMention.ts`). While a person types, only the
+search the launcher already has is asked, with the letters after "@". A question that names a thing without "@" ("summarise Budget for
+spring") gets a second row that adds it (`namedThing.ts`): the question goes as typed unless that row is pressed. What a thing holds is read on the press that asks, by
 `mentionRun.ts` `readMentions` through `gatherHit` (the table under "Send to…": the same read-only actions, limits, refusals and
 workspace check). When one of them cannot be read, nothing is sent and the launcher says why. At most five things. The rows and the
 side say what goes before Return.
@@ -1276,6 +1292,15 @@ back. The same list opens for a plan pasted on the schedule or into "Paste a pla
 clipboard is never read, only what the person pastes. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
 Start. `focus.start` from another app may carry `back`. View params come back when a window is restored, so a hand-off that was dealt with is
 remembered by its pane and a sum of its params (`schedule.sent.v1`, `focus.sent.v1`) and not shown again.
+
+**The dates of a web page** (`pick.dates`, from the Browser; `apps/schedule/src/fromPage.ts`). One date opens the New event form, several the same list with none of
+them ticked, "All" when there are more than three, and one Undo. The page's own event data comes first (schema.org, h-event, "add to calendar" links), then its lines that name a
+day, without the ones the data says already. A time with an offset or a zone, in the data or in words ("7 PM ET", "23:59 AoE"), is shown on the person's clock with the page's own
+hour beside it; zone letters that mean several places ("CST") and a page that names none are said, to be checked. Days without an hour stay that day in every zone. "03/04/2027" goes by the
+page's other dates, then its language, else both readings are said; "next Friday" counts from the day the page was written. Month names are read in the page's language.
+A weekday alone, a day without a year that has just gone by, and what is over are left out. Longer than 14 days gives the first day, or the last once it is open. What is on the schedule
+already is said, by name and time or by the page it came from, and so is a date the page has moved since. The event's place and the page's address go in its notes, since the way back is not
+shown to others.
 
 **The way back** ("From Notes: Launch plan") is `{ app, title, back?, url? }`. On an event only the person sees it is kept on the event (`from`);
 for an event others see it stays on this device beside it (`schedule.origins.v1`), since a link to a private note must not reach the team
