@@ -125,11 +125,12 @@ export function quickRow(q: QuickAdd, find: Find, now: number): PaletteItem | nu
   if (q.kind === "event") return eventRow(q, a, now);
   if (q.kind === "task") {
     const due = q.due === null ? "" : daySaid(q.due, now);
-    return row("task", `Add to the board: ${clip(q.title, 48)}${due ? ` · Due ${low(due)}` : ""}`, "kanban", {
+    const who = q.who;
+    return row(who ? `task:${who.id}` : "task", `${who ? `Task for ${who.name}` : "Add to the board"}: ${clip(q.title, 48)}${due ? ` · Due ${low(due)}` : ""}`, "kanban", {
       action: a, quick: q, ask: false, label: "Add the task", lines: q.notes,
-      input: { title: q.title.slice(0, 200), ...(q.due === null ? {} : { due: dateValue(q.due) }) },
-      parts: [{ label: "What", value: q.title }, { label: "Due", value: due || "No day" }],
-      made: `Added “${clip(q.title, 60)}” to the board${due ? `, due ${low(due)}` : ""}.`,
+      input: { title: q.title.slice(0, 200), ...(who ? { assignee: `user:${who.id}` } : {}), ...(q.due === null ? {} : { due: dateValue(q.due) }) },
+      parts: [{ label: "What", value: q.title }, ...(who ? [{ label: "For", value: who.name }] : []), { label: "Due", value: due || "No day" }],
+      made: `Added “${clip(q.title, 60)}” to the board${who ? ` for ${who.name}` : ""}${due ? `, due ${low(due)}` : ""}.`,
     }, q.notes);
   }
   const long = `${q.minutes} minutes`;
@@ -168,7 +169,7 @@ const LEADING: ReadonlySet<string> = new Set(["calc", "quicklink"]);
  */
 export function placeQuickAdd(groups: PaletteGroup[], items: PaletteItem[], typed: string, keep = 0): PaletteGroup[] {
   if (!items.length) return groups;
-  const rest = items.some((i) => i.id === `${PREFIX}task`) ? groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "verb:task") })).filter((g) => g.items.length) : groups;
+  const rest = items.some((i) => i.id.startsWith(`${PREFIX}task`)) ? groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "verb:task") })).filter((g) => g.items.length) : groups;
   let at = Math.min(keep, rest.length);
   rest.forEach((g, i) => {
     if (i < keep) return;

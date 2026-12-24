@@ -253,6 +253,18 @@ stay in the thing's own app or on the clipboard. Two hand it to another app:
 | `hitActions.ts` `saveAsNote`, "Save it as a note" on a bookmark or a visited page | `notes.create.v1` with `{ text, url, sourceTitle, expectedWorkspace? }`: the page's title and its address | Notes | a bookmark made in a private tab (`private` in `browser.bookmarks.list.v1`, listed only to the person) is not offered it; private visits are never in history | `hitActions.test.ts`, `palette.hitActions.ui.test.ts` |
 | `hitActions.ts` `task`, "Start a focus block on it" on a board task | `focus.session.start.v1` with `{ title, linkedTaskId, expectedWorkspace? }`: the task's title and id | Focus | nothing but those: no notes, assignee or day | `hitActions.test.ts` |
 
+## A person, from the launcher
+
+Type a teammate's name in the launcher (⌘K). The row and its preview only read: who is in the workspace, their tasks, the events you
+share and your own direct messages with them (`ui/shell/src/state/people.ts` says what is kept of each answer, `frame/palette/usePeople.ts`
+asks). From Keep in touch only the name, when you last talked and whether a number or an email is kept are used; notes, gift ideas,
+circles and past talks are dropped. Two presses hand something on:
+
+| Exit (file) | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| `palette/people.ts` `personVerbs`, "Message Sam" | `openView` of the Portal with `{ section: "messages", conversation }`, or `{ section: "messages", to }`: the email or name the workspace lists | Portal, which opens the conversation or a new message to them; the person writes and sends it there | nothing is written or sent; never for someone from Keep in touch | `palette.people.ui.test.ts`, `messagesParam.test.ts` |
+| `palette/usePeople.ts` `contact`, "Copy their phone number" or "Copy their email" for someone from Keep in touch | that one detail | the clipboard | read on the press only (`keepintouch.person.get.v1` with `contact`); never on the row | `palette.people.ui.test.ts` |
+
 ## Several found things, from the launcher
 
 Pick several found things in the launcher (Shift with an arrow, Mod+Shift+X or a press with Mod) and Return, ⌘K and the actions' keys are
