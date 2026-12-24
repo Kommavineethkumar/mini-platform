@@ -4287,7 +4287,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
       }
       // Did it hold? The app's answer says so for nothing; only a file is read back, by Mini, and no text of it goes to the model.
-      if (!simulated && !blocked && !step.unsettled) {
+      if (!simulated && !blocked && !failedInside && !step.unsettled) {
         const answer = withoutEnvelope(res.output);
         if (action.sideEffect !== "none") {
           const sent = before?.kind === "path" && afterText !== undefined ? afterText : undefined;

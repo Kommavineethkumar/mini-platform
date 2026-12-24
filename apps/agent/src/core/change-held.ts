@@ -52,8 +52,6 @@ const reasonIn = (o: Obj): string | undefined => {
 /** The app's own word that it did nothing, or not all of it. */
 function saidNo(input: Obj, o: Obj): ChangeCheck | undefined {
   const why = reasonIn(o);
-  // An outside tool's way of saying that it failed.
-  if (o.isError === true) return { state: "nothing", ...(why ? { why } : {}) };
   // Asked for with `false`, answered with `false`: that is a yes.
   const no = Object.keys(o).some((k) => o[k] === false && input[k] !== false && DID.has(k)) || (o.changed === false && !!why) || (o.created === false && !Object.keys(o).some((k) => /(^id|Id)$/.test(k)));
   if (no) return { state: "nothing", ...(why ? { why } : {}) };

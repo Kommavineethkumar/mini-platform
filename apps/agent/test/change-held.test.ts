@@ -18,10 +18,6 @@ describe("an app's answer to a change", () => {
     expect(state("files.trash.empty.v1", {}, { removed: 0 })).toBe("nothing");
     expect(state("browser.click.v1", { ref: "e1" }, { ok: false })).toBe("nothing");
   });
-  it("takes an outside tool's error inside an ok for a no", () => {
-    expect(checkChange("mcp.tracker.create", { title: "A" }, { isError: true, text: "No such project." }).check).toEqual({ state: "nothing", why: "No such project." });
-    expect(state("mcp.tracker.create", { title: "A" }, { isError: false, text: "Made it." })).toBeUndefined();
-  });
   it("leaves alone a no that is a yes, and one that only describes", () => {
     expect(state("reader.dates.done.v1", { id: "d", done: false }, { done: false })).toBeUndefined();
     expect(state("notes.append.v1", { id: "n", text: "- milk" }, { id: "n", created: false, note: { id: "n", text: "Groceries\n- eggs\n- milk" } })).toBeUndefined();
