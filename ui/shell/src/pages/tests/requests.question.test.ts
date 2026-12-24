@@ -82,7 +82,7 @@ describe("MCP servers settings", () => {
     expect(validateMcp({ ...d, name: "files", command: "npx" }, ["files"], false).name).toMatch(/already/);
     expect(validateMcp({ ...d, name: "files", command: "npx" }, ["files"], true)).toEqual({});
     expect(validateMcp({ ...d, name: "h", transport: "http", url: "ftp://x" }, [], false).url).toBeDefined();
-    expect(validateMcp({ ...d, name: "h", command: "x", env: "API_KEY=sk-live-123" }, [], false).env).toMatch(/Vault/);
+    expect(validateMcp({ ...d, name: "h", command: "x", env: "API_KEY=sk-live-123" }, [], false).env).toBeUndefined(); // the host moves it to the Vault
     expect(validateMcp({ ...d, name: "h", command: "x", env: "API_KEY=vault:vi_1" }, [], false).env).toBeUndefined();
     expect(validateMcp({ ...d, name: "h", command: "x", env: "oops" }, [], false).env).toMatch(/NAME=value/);
     expect(validateMcp({ ...d, name: "h", transport: "http", url: "https://a.example", headers: "Authorization: Bearer abc" }, [], false).headers).toMatch(/Vault/);

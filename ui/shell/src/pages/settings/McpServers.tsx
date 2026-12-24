@@ -1,6 +1,6 @@
 // Settings > MCP servers (PAR7/H25): the servers Mini connects to as a client. Consent is once per server.
 import { useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Pill, Select, Table, tidyPath } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Pill, Select, Table, TextArea, tidyPath } from "@mini/kit";
 import { pathExample } from "../../state/typedPath";
 import { api } from "../../api/client";
 import { contexts, mcpTick, vaultLocked, vaultTick } from "../../state";

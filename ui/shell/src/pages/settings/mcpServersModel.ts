@@ -1,4 +1,5 @@
 // MCP servers Mini connects to (CONTRACT 3.10, HOST_API "MCP servers"): shapes, form validation and wording. Pure.
+import { reachText } from "../../state/mcpConsentWords";
 
 export type McpStatus = "disabled" | "needs_consent" | "idle" | "starting" | "running" | "error";
 export type McpEffect = "none" | "local" | "external" | "destructive";
@@ -79,12 +80,7 @@ export function consentText(s: McpServer): string {
 /** How far it reaches once it runs, and what stays asked: the lines under the command. `short` writes a folder as people do. */
 export function consentLines(s: McpServer, short: (path: string) => string = (p) => p): string[] {
   const out: string[] = [];
-  if (s.transport === "stdio") {
-    const places = s.opens?.change ?? [];
-    out.push(s.sandbox
-      ? `It can use the internet and change files in ${places.length ? `${places.map(short).join(", ")} and ` : ""}a folder of its own. Your other files stay closed to it.`
-      : "It is a program that can open anything you can open on this computer. Allow it only if you trust who made it.");
-  }
+  if (s.transport === "stdio") out.push(reachText(s.sandbox, (s.opens?.change ?? []).map(short)));
   if (s.wag) out.push("Each agent signs in with its own short-lived ID, so the service sees which agent is calling.");
   out.push(s.sideEffect === "none" || s.sideEffect === "local"
     ? "The agent may use its tools without asking you, because of what you chose for them."

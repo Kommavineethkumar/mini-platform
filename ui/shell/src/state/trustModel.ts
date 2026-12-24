@@ -5,7 +5,8 @@
 // shell builds the same card from what the request already carries, and is pessimistic wherever it cannot see.
 import type { ActionKind, ApprovalRequest, ContextsTree, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import { cardMasked, numberKind, numberMasked, numbersMasked } from "./stainNumber";
-import { mcpStart, type McpStart } from "./mcpConsentWords";
+import { mcpChange, mcpStart, reachText, type McpChange, type McpStart } from "./mcpConsentWords";
+import { tildePath } from "../pages/settings/pathWords";
 import { askSentence, askingApp } from "./askWords";
 import { looksLikeSecret } from "./secretWords";
 
@@ -482,6 +483,8 @@ export function cardFromLegacy(r: ApprovalRequest): ApprovalCard {
   const place = s.where && s.where !== "*" ? s.where : undefined;
   const mcp = mcpStart(r);
   if (mcp) return mcpStartCard(r, mcp, s.app);
+  const changed = mcpChange(r);
+  if (changed) return mcpChangeCard(r, changed, s.app);
   return {
     v: 1, kind: "other", risk: r.risk, title: middleEllipsis(numbersMasked(r.summary || "Allow an action"), 60),
     who: whoOf(r, s.app),
@@ -506,12 +509,36 @@ function mcpStartCard(r: ApprovalRequest, m: McpStart, app?: string): ApprovalCa
   return {
     v: 1, kind: "other", risk: r.risk, title: middleEllipsis(numbersMasked(r.summary || `Start the ${m.server} tool`), 60),
     who: whoOf(r, app),
-    what: cell(`Start the ${m.server} tool`, stdio ? "Runs a program on this computer" : m.host ? `Connects to ${m.host}` : "Connects over the network", {}, 60),
+    what: cell(`Start the ${m.server} tool`, stdio ? (m.sandbox ? "Runs a program, kept to its own folder" : "Runs a program on this computer") : m.host ? `Connects to ${m.host}` : "Connects over the network", {}, 60),
     where: cell(stdio ? "On this computer" : m.host ?? "Over the network"),
     cost: cell("Not stated", "Mini can't see what this costs", { unknown: true }),
     undo: undoCell("undoable", "Stop it in Settings"),
     preview: { kind: "command", text: visibleControls(linesMasked(safeText(text))) },
+    ...(stdio ? { facts: [{ title: "How far it reaches", lines: [reachText(m.sandbox, (m.change ?? []).map((p) => tildePath(shownText(p))))] }] } : {}),
     offers: withPrimary(offersFor("other", r.risk, { task: false }).filter((o) => o.id === "once" || o.id === "deny")),
+    flags: [], routedTo: r.routedTo, expiresAt: r.expiresAt,
+    ...(r.via ? { via: r.via } : {}),
+  };
+}
+
+/**
+ * The card for tools that are new or different since the person allowed the source they come from: each with what it said
+ * before and what it says now, in full, because that text is what the person is agreeing to.
+ */
+function mcpChangeCard(r: ApprovalRequest, m: McpChange, app?: string): ApprovalCard {
+  const n = m.tools.length;
+  const shown = (t: string) => visibleControls(linesMasked(safeText(t)));
+  return {
+    v: 1, kind: "other", risk: r.risk, title: middleEllipsis(numbersMasked(r.summary || `Use changed tools of ${m.server}`), 60),
+    who: whoOf(r, app),
+    what: cell(n === 1 ? `Use a changed tool of ${m.server}` : `Use ${n} changed tools of ${m.server}`, "They are different since you allowed them", {}, 60),
+    where: cell(m.server),
+    cost: cell("Not stated", "Mini can't see what this costs", { unknown: true }),
+    undo: undoCell("undoable", "Turn a tool off in Settings"),
+    facts: m.tools.map((t) => ({ title: `${shown(t.title)} · ${t.isNew ? "New" : "Changed"}`, lines: t.lines.map(shown) })),
+    factNotes: [`These are the words of whoever makes ${m.server}, not Mini's.`],
+    // Not "once": what the person allows here stays allowed until it changes again.
+    offers: withPrimary(offersFor("other", r.risk, { task: false }).filter((o) => o.id === "once" || o.id === "deny")).map((o) => (o.id === "once" ? { ...o, label: "Allow" } : o)),
     flags: [], routedTo: r.routedTo, expiresAt: r.expiresAt,
     ...(r.via ? { via: r.via } : {}),
   };

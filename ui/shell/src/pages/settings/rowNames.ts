@@ -39,7 +39,7 @@ export const ROW_NAMES: Readonly<Record<string, string>> = {
   // agents
   "connected-agents": "Connected agents", "connect-mcp-stdio": "Any other assistant", "connect-agent": "Connect an agent", "connect-claude-code": "Claude Code", "connect-mcp-http": "Any other assistant by web address", "agent-requests": "Requests", "connect-codex": "Codex", "connect-cursor": "Cursor", "connect-claude-code-http": "Claude Code by web address", "connect-agent-tools": "What it can use once you connect it", "agent-abilities-list": "What agents can do", "agent-abilities": "What agents can do with Mini", "platform-tools": "Platform tools", "agent-abilities-rules": "Mini asks first",
   // mcp-servers
-  "mcp-servers-list": "Servers", "add-server": "Add server", "mcp-secrets": "Keys and tokens", "agent-ids-issuer": "Issuer address", "agent-ids-discovery": "Discovery document", "agent-ids-keys": "Public keys", "agent-ids-rotate": "Signing key", "agent-ids-live": "IDs alive now", "agent-ids-recent": "Recent IDs",
+  "mcp-servers-list": "Services and programs", "add-server": "Add tools", "mcp-secrets": "Keys and tokens", "agent-ids-issuer": "Issuer address", "agent-ids-discovery": "Discovery document", "agent-ids-keys": "Public keys", "agent-ids-rotate": "Signing key", "agent-ids-live": "IDs alive now", "agent-ids-recent": "Recent IDs",
   // vault
   "vault-items": "Your items",
   // privacy

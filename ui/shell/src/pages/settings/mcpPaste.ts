@@ -134,7 +134,9 @@ export function readPaste(input: string, taken: readonly string[], sandbox: bool
     try { new URL(t); } catch { return { ok: false, problem: "This address is not complete." }; }
     return fromEntry({ url: t }, "", taken, sandbox);
   }
-  const words = splitArgs(t.replace(/^\$\s+/, "").replace(/\\\r?\n/g, " "));
+  // One word each: `KEY=<your token>` and `KEY="two words"`, as pages write them.
+  const line = t.replace(/^\$\s+/, "").replace(/\\\r?\n/g, " ").replace(/<[^<>\n]{1,60}>/g, (v) => v.replace(/\s+/g, "-")).replace(/(^|\s)([A-Za-z_]\w*)=(["'])([^"']*)\3/g, '$1"$2=$4"');
+  const words = splitArgs(line);
   const add = words.findIndex((w, i) => w === "add" && words[i - 1] === "mcp");
   if (add > 0) return fromAddCommand(words.slice(add + 1), taken, sandbox);
   // A bare host, as people write them.
