@@ -246,9 +246,8 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     await see(() => sam.el("#record-name").textContent, "Bo Lind");
     expect(said.hidden).toBe(true);
     sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
-    // The list is there once the shared records are; from it, back to the page of the same one.
-    const toIt = () => { if (sam.el("#record").hidden) sam.send({ type: "command", name: "view.params", args: { table: "customers", record: "c1" } }); };
-    await see(() => { toIt(); return [said.hidden, said.textContent]; }, [false, "Comment"]);
+    // The shared records take the place of the person's own; the page stays on the same one.
+    await see(() => [sam.el("#record").hidden, sam.el("#record-name").textContent, said.hidden, said.textContent], [false, "Bo Lind", false, "Comment"]);
     said.click();
     await says(sam, "Comments on Bo Lind");
     vi.unstubAllGlobals();
