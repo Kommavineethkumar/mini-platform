@@ -140,8 +140,8 @@ export function Developer(props: PageProps) {
         {picked
           ? <div style={{ padding: "0 0 var(--sp-35)" }}><PackagePreviewCard preview={picked.preview} onInstall={installPicked} onCancel={() => setPicked(undefined)} /></div>
           : <div style={{ padding: "0 0 var(--sp-25)" }}><PackageDropZone onRead={setPicked} /></div>}
-        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "0 0 var(--sp-35)" }}>
-          <div style={{ flex: 1 }}><Field ariaLabel="Package file path" value={file} onInput={(v) => { setFile(typedPath(v)); setFileErr(undefined); }} placeholder={packagePathExample(mini()?.platform)} mono error={fileErr} onEnter={() => void doFile()} /></div>
+        <div class="set-path">
+          <div><Field ariaLabel="Package file path" value={file} onInput={(v) => { setFile(typedPath(v)); setFileErr(undefined); }} placeholder={packagePathExample(mini()?.platform)} mono error={fileErr} onEnter={() => void doFile()} /></div>
           <Button icon="upload" disabled={inspect.busy} onClick={() => void doFile()}>{inspect.busy ? "Reading…" : "Install"}</Button>
           <Button icon="send" onClick={() => setPublish(true)}>Publish…</Button>
         </div>
@@ -149,8 +149,8 @@ export function Developer(props: PageProps) {
       </SettingGroup>
       <SettingGroup id="link-group">
         <Setting id="link-dev-app" title="Link a dev app" sub="Point Mini at an app folder." help={<>It shows a Dev pill and a reload log. To reload on every save, run <span class="mono">mini app dev</span> inside the folder (start one with <span class="mono">mini app new my-app</span>).</>} />
-        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "0 0 var(--sp-35)" }}>
-          <div style={{ flex: 1 }}><Field ariaLabel="Dev app folder path" value={dir} onInput={(v) => { setDir(typedPath(v)); setDirErr(undefined); }} placeholder={pathExample("~/projects/my-app")} mono error={dirErr} onEnter={doLink} /></div>
+        <div class="set-path">
+          <div><Field ariaLabel="Dev app folder path" value={dir} onInput={(v) => { setDir(typedPath(v)); setDirErr(undefined); }} placeholder={pathExample("~/projects/my-app")} mono error={dirErr} onEnter={doLink} /></div>
           <Button kind="primary" icon="link" onClick={doLink} disabled={link.busy}>{link.busy ? "Linking…" : "Link folder"}</Button>
         </div>
         {linked && (
@@ -167,7 +167,7 @@ export function Developer(props: PageProps) {
         )}
         <ErrorNote error={link.error} />
       </SettingGroup>
-      <SettingGroup id="host-status" title="Host" sub="The Mini process on this computer">
+      <SettingGroup id="host-status" title="Host" sub="Mini's own process on this computer.">
         {!st ? <Loading rows={2} /> : (
           <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}>
             <KV keyWidth={130} rows={[

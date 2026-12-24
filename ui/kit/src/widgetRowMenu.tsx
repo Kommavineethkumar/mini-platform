@@ -4,12 +4,15 @@ import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Icon, MenuItem, Popover } from "./components";
 import { ICONS } from "./icons";
+import { textScaleNow } from "./widgetFit";
 import type { WgAction } from "./widgets";
 
 /** Most entries drawn, as the contract has it (`ROW_MORE_MAX`). */
 export const ROW_MORE_MAX = 4;
 /** Narrower than the narrowest sidebar, so the menu stands beside its own row. */
-const WIDTH = 200, GAP = 4;
+const NARROW = 200, GAP = 4;
+/** With a day beside a label, wide enough to read both at the usual text size. */
+const WIDE = 256;
 
 export interface RowMenu {
   /** For the row's element: marks it as one with a menu, and opens the menu by a right click or the context-menu key. */
@@ -25,11 +28,12 @@ export function useRowMenu(more: readonly WgAction[] | undefined, title: string,
   const btn = useRef<HTMLButtonElement>(null);
   const list = (more ?? []).slice(0, ROW_MORE_MAX);
   if (!run || !list.length) return { row: {}, menu: null };
+  const width = list.some((a) => a.hint) ? Math.round(WIDE * Math.max(1, textScaleNow())) : NARROW;
   const under = () => {
     const el = btn.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    setAt({ x: getComputedStyle(el).direction === "rtl" ? r.left : r.right - WIDTH, y: r.bottom + GAP, from: el });
+    setAt({ x: getComputedStyle(el).direction === "rtl" ? r.left : r.right - width, y: r.bottom + GAP, from: el });
   };
   const pick = async (a: WgAction) => {
     setAt(null);
@@ -55,8 +59,8 @@ export function useRowMenu(more: readonly WgAction[] | undefined, title: string,
           <Icon name="more" size={14} />
         </button>
         {at && (
-          <Popover x={at.x} y={at.y} width={WIDTH} label={`More for ${title}`} from={at.from} onClose={() => setAt(null)}>
-            {list.map((a) => <MenuItem key={`${a.id}-${a.label}`} icon={a.icon && a.icon in ICONS ? a.icon : undefined} onClick={() => void pick(a)}>{a.label}</MenuItem>)}
+          <Popover x={at.x} y={at.y} width={width} label={`More for ${title}`} from={at.from} onClose={() => setAt(null)}>
+            {list.map((a) => <MenuItem key={`${a.id}-${a.label}`} icon={a.icon && a.icon in ICONS ? a.icon : undefined} sub={a.hint} onClick={() => void pick(a)}>{a.label}</MenuItem>)}
           </Popover>
         )}
       </>

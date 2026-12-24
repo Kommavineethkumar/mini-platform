@@ -180,19 +180,19 @@ export function useRecipeFiles({ ready, recipes, onAdded }: { ready: boolean; re
           e.currentTarget.value = ""; // the same file can be chosen again
           if (f) void read(f);
         }} />
-        {over && <div class="rf-drop" role="status"><Icon name="download" size={16} />Let go to open this recipe file</div>}
+        {over && <div class="rf-drop" role="status"><Icon name="upload" size={16} />Let go to open this recipe file</div>}
         {opened && <ReviewSheet key={opened.n} opened={opened.file} recipes={recipes} onClose={() => setOpened(null)} onAdded={(r) => { setOpened(null); onAdded(r); }} />}
       </>
     ),
   };
 }
 
-const DOES_ICON: Record<ReviewDoes, string> = { none: "eye", claims: "eye", local: "edit", external: "upload", destructive: "trash", bot: "agent", unknown: "warn", missing: "warn" };
+const DOES_ICON: Record<ReviewDoes, string> = { none: "eye", claims: "eye", local: "edit", external: "send", destructive: "trash", bot: "agent", unknown: "warn", missing: "warn" };
 
 function AppRow({ app }: { app: ReviewApp }) {
   return (
     <div class="rc-app">
-      <span class="rc-tile"><Icon name={appInfo(app.id).icon} size={13} /></span>
+      <span class="rc-tile"><Icon name={appInfo(app.id).icon} size={14} /></span>
       <span class="grow rv-text" title={app.id}>{app.name}</span>
       <span class={app.here ? "rc-sub" : "rf-away"}>{app.here ? "Here" : "Not here"}</span>
     </div>
@@ -233,7 +233,7 @@ export function ReviewBody({ opened, reviewing, came, pick }: { opened: OpenedRe
   const { review, retry, bots } = reviewing;
   return (
     <>
-      {opened.hadHidden && <div class="rf-note"><Icon name="warn" size={13} /><span>{came.it} held characters that can’t be seen. They were taken out, so what you read here is all there is.</span></div>}
+      {opened.hadHidden && <div class="rf-note"><Icon name="warn" size={14} /><span>{came.it} held characters that can’t be seen. They were taken out, so what you read here is all there is.</span></div>}
       {review === "checking" && <div class="rf-note quiet" role="status"><Spinner size={12} /><span>Checking what its steps can do…</span></div>}
       {review === "failed" && <><ErrorNote error={`Couldn’t check what this recipe’s steps can do, so it can’t be ${came.waits ?? "added"} yet.`} /><div><Button icon="refresh" onClick={retry}>Try again</Button></div></>}
       {typeof review !== "string" && <>
@@ -284,7 +284,7 @@ export function ReviewBody({ opened, reviewing, came, pick }: { opened: OpenedRe
         <section aria-label="Mode">
           <div class="lbl">{MODE_INFO[recipe.mode].label} mode</div>
           <div class="rc-sub">{MODE_INFO[recipe.mode].sub}</div>
-          {opened.askedFull && <div class="rf-note"><Icon name="shield" size={13} /><span>{came.it} asked for Full mode. {came.any} never gets that, so it comes in as Ask. You can change it in Edit once it is yours.</span></div>}
+          {opened.askedFull && <div class="rf-note"><Icon name="shield" size={14} /><span>{came.it} asked for Full mode. {came.any} never gets that, so it comes in as Ask. You can change it in Edit once it is yours.</span></div>}
         </section>
       </>}
     </>
@@ -301,7 +301,7 @@ export function WhatGoes({ opened, came, onReady }: { opened: OpenedRecipe; came
   return (
     <section class="rf rt-goes" aria-label="What teammates see">
       <h3 class="rt-goes-t">What teammates see</h3>
-      {opened.recipe.description && <div class="rv-text">{opened.recipe.description}</div>}
+      {opened.recipe.description && <div class="rv-text" dir="auto">{opened.recipe.description}</div>}
       <ReviewBody opened={opened} reviewing={reviewing} came={came} />
     </section>
   );

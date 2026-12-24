@@ -47,7 +47,7 @@ export function Sentence({ sheet, question: q, onChange }: SentenceProps) {
     return (
       <span key={`c${slot.filter}-${f?.column ?? i}`} class="tb-hold"><span class="tb-cond">
         {word(slot, p.text)}
-        <button type="button" class="tb-drop" aria-label={`Remove: ${p.text}`} title="Remove this condition" onClick={() => change(withFilter(q, slot.filter, null))}><Icon name="x" size={11} /></button>
+        <button type="button" class="tb-drop" aria-label={`Remove: ${p.text}`} title="Remove this condition" onClick={() => change(withFilter(q, slot.filter, null))}><Icon name="x" size={12} /></button>
       </span>{comma}</span>
     );
   };
@@ -124,7 +124,7 @@ export function Sentence({ sheet, question: q, onChange }: SentenceProps) {
       {parts.map(draw)}{"\u00a0 "}
       <span class="tb-adds">
         {!q.by && !q.compare && canGroup && word("by", "For each…")}
-        {q.only.length < 8 && word("add", <><Icon name="plus" size={11} />{q.only.length ? "Another" : "Add a condition"}</>)}
+        {q.only.length < 8 && word("add", <><Icon name="plus" size={12} />{q.only.length ? "Another" : "Add a condition"}</>)}
         {q.by && !hasOrder && word("order", "Order")}
         {ways.groups.some((g) => g.options.length) && word("ways", "Show as…")}
       </span>

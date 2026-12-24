@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Checkbox, Dialog, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import type { PageHeadMoreItem } from "../kitx";
@@ -12,7 +12,8 @@ import { PolicyImpact } from "./PolicyImpact";
 import { PolicyReadsAs, usePolicyReadSwitch } from "./PolicyRead";
 import { bare, fmtTime, plural } from "../util";
 import { fmtBytes } from "../collab";
-import { Panel } from "../moves";
+import { Panel, Rows } from "../moves";
+import { ruleErrors, ruleWords } from "../ruleWords";
 
 export function Policies() {
   const s = useSession();
@@ -315,7 +316,7 @@ function TagsEditor({ note, f, tags, onChange, error, disabled, first }: { note?
       {f.sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{f.sub}</div>}
       {note}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", marginTop: "var(--sp-2)", alignItems: "center" }}>
-        {tags.map((t) => <span key={t} class="chip mono">{t}{!disabled && <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))} style={{ all: "unset", cursor: "pointer", color: "var(--muted)", marginLeft: "var(--sp-05)" }}>×</button>}</span>)}
+        {tags.map((t) => <span key={t} class="chip mono">{t}{!disabled && <button type="button" class="portal-chip-x" aria-label={`Remove ${t}`} title={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))}><Icon name="x" size={12} /></button>}</span>)}
         {!disabled && <input class="inp mono" aria-label={`Add to ${f.title}`} placeholder={f.placeholder ?? "Add"} value={draft} style={{ width: 190, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur={add} />}
         {tags.length === 0 && disabled && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>None</span>}
       </div>
@@ -325,33 +326,56 @@ function TagsEditor({ note, f, tags, onChange, error, disabled, first }: { note?
 }
 
 function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any; f: Extract<FieldSpec, { kind: "rules" }>; rules: RiskRule[]; onChange: (v: RiskRule[]) => void; error?: string; disabled: boolean }) {
-  const upd = (i: number, patch: Partial<RiskRule>) => onChange(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  /** The rule open in the dialog: its place in the list, or the length of the list for a new one. */
+  const [editing, setEditing] = useState<number | null>(null);
+  const save = (r: RiskRule) => { onChange(editing === null || editing >= rules.length ? [...rules, r] : rules.map((x, i) => (i === editing ? r : x))); setEditing(null); };
   return (
     <div style={{ padding: "var(--sp-3) 0", borderTop: "1px solid var(--hair)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <div style={{ flex: 1 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{f.title}</div><div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{f.sub}</div>{note}</div>
-        {!disabled && <Button size="sm" icon="plus" onClick={() => onChange([...rules, { ...DEFAULT_RULE }])}>Add rule</Button>}
+        {!disabled && <Button size="sm" icon="plus" onClick={() => setEditing(rules.length)}>Add rule</Button>}
       </div>
       {rules.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-2)" }}>No rules. Agents follow each person's own settings.</div> : (
-        <div style={{ overflow: "auto", marginTop: "var(--sp-2)" }}>
-          <table class="tbl" aria-label="High-risk action rules">
-            <thead><tr><th scope="col">Action</th><th scope="col">Applies to</th><th scope="col">Decision</th><th scope="col">Goes to</th><th scope="col">Answer within (min)</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
-            <tbody>
-              {rules.map((r, i) => (
-                <tr key={i}>
-                  <td><input class="inp mono" aria-label="Action" disabled={disabled} value={r.action} placeholder="terminal.run git push" style={{ width: 210, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { action: (e.target as HTMLInputElement).value })} /></td>
-                  <td><input class="inp" aria-label="Applies to" disabled={disabled} value={r.appliesTo} style={{ width: 120, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { appliesTo: (e.target as HTMLInputElement).value })} /></td>
-                  <td><Select ariaLabel="Decision" width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
-                  <td>{r.decision === "admin" ? <Select ariaLabel="Goes to" width={120} disabled={disabled} value={r.routeTo} options={ROUTES} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
-                  <td>{r.decision === "admin" ? <NumberField ariaLabel="Answer within, in minutes" disabled={disabled} min={1} width={90} value={r.slaMinutes} onInput={(v) => upd(i, { slaMinutes: v ?? 0 })} /> : <span class="muted">—</span>}</td>
-                  <td>{!disabled && <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Rows keys={rules.map((r) => r.action)} class="portal-list portal-rules" aria-label="High-risk action rules">
+          {rules.map((r, i) => (
+            <li key={r.action || i} class="portal-row">
+              <span class="portal-rule-words" title={r.action}>{ruleWords(r)}</span>
+              {!disabled && <>
+                <IconButton icon="edit" label={`Edit rule ${r.action || i + 1}`} onClick={() => setEditing(i)} />
+                <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />
+              </>}
+            </li>
+          ))}
+        </Rows>
       )}
       {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {editing !== null && !disabled && <RuleDialog key={editing} rule={rules[editing]} others={rules.filter((_, i) => i !== editing).map((r) => r.action)} onClose={() => setEditing(null)} onSave={save} />}
     </div>
+  );
+}
+
+/** One rule in a small dialog, with the sentence it makes above the button that keeps it. Nothing applies before Publish. */
+function RuleDialog({ rule, others, onClose, onSave }: { rule?: RiskRule; others: string[]; onClose: () => void; onSave: (r: RiskRule) => void }) {
+  const [r, setR] = useState<RiskRule>(() => ({ ...(rule ?? DEFAULT_RULE) }));
+  const [tried, setTried] = useState(false);
+  const upd = (patch: Partial<RiskRule>) => setR((was) => ({ ...was, ...patch }));
+  const errors = ruleErrors(r, others);
+  const save = () => {
+    setTried(true);
+    if (!Object.keys(errors).length) onSave({ ...r, action: r.action.trim(), appliesTo: r.appliesTo.trim() || "Everyone" });
+  };
+  return (
+    <Dialog title={rule ? "Edit rule" : "Add a rule"} sub="It joins the draft. Nothing changes for people until you publish." width={460} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={save}>{rule ? "Keep changes" : "Add rule"}</Button></>}>
+      <Field label="Action" mono autoFocus value={r.action} placeholder="terminal.run git push" onInput={(action) => upd({ action })} onEnter={save} error={tried ? errors.action : undefined}
+        hint="The action’s name. Words after it must also be in what the agent does. End with .* for everything in an app." />
+      <Field label="Applies to" value={r.appliesTo} placeholder="Everyone" onInput={(appliesTo) => upd({ appliesTo })} onEnter={save} hint="Everyone, or a role such as Guests or Members." />
+      <Select label="Decision" value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd({ decision: v as RiskRule["decision"] })} />
+      {r.decision === "admin" && <div class="portal-rule-pair">
+        <Select label="Goes to" value={r.routeTo} options={ROUTES} onChange={(v) => upd({ routeTo: v as RiskRule["routeTo"] })} />
+        <NumberField label="Answer within (minutes)" min={1} max={10_080} value={Number.isFinite(r.slaMinutes) ? r.slaMinutes : null} onInput={(v) => upd({ slaMinutes: v ?? Number.NaN })} error={tried ? errors.slaMinutes : undefined} />
+      </div>}
+      {r.action.trim() && <p class="portal-rule-says" aria-live="polite">{ruleWords(r)}</p>}
+    </Dialog>
   );
 }

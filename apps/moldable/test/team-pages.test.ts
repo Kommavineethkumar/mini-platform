@@ -1,7 +1,7 @@
 // What a shared page is as entries of a room, and reading back what other people's devices put there.
 import { describe, expect, it } from "vitest";
 import { newPage, newSnippet, parseBlocks, type Page } from "../src/core/notebook";
-import { cleanLine, cleanText, countWords, entriesOf, entryProblem, inOrder, isTeamId, movedCaret, newPartId, newTeamId, pageKey, pagesOf, partKey, readKey, type TeamEntry } from "../src/core/teamPages";
+import { cleanLine, cleanText, countWords, entriesOf, entryProblem, inOrder, isTeamId, movedCaret, newPartId, newTeamId, pageKey, pagesOf, partKey, readKey, secretInPage, type TeamEntry } from "../src/core/teamPages";
 
 const page = (): Page => ({ ...newPage("Plan"), snippets: [newSnippet("text", "Hello"), newSnippet("script", "1 + 1"), newSnippet("example", "example('a', () => 1)")] });
 const asEntries = (list: { id: string; value: unknown }[]) => list.map((e) => ({ ...e, value: e.value as TeamEntry, at: 5 }));
@@ -17,6 +17,13 @@ describe("shared notebook pages as entries", () => {
     expect(JSON.stringify(made)).not.toContain("secret");
     expect(isTeamId(id)).toBe(true);
     expect(isTeamId(from.id)).toBe(false);
+  });
+
+  it("stops at what looks like a secret, and says where", () => {
+    const secret = `ghp_${"a1B2".repeat(9)}`;
+    expect(secretInPage(page())).toBeNull();
+    expect(secretInPage({ ...page(), title: secret })).toContain("The title looks like a secret");
+    expect(secretInPage({ ...page(), snippets: [newSnippet("text", "Hello"), newSnippet("script", `1 + 1\nconst key = "${secret}"`)] })).toBe("Line 2 of snippet 2 looks like a secret, so this page cannot be shared. Take it out first.");
   });
 
   it("orders snippets as arranged, then the rest by when they were made", () => {
@@ -57,6 +64,11 @@ describe("shared notebook pages as entries", () => {
       parseBlocks(text);
       expect(performance.now() - from, text.slice(0, 12)).toBeLessThan(400);
     }
+  });
+
+  it("lets nobody be called what the reader is", () => {
+    const by = (name: string) => pagesOf([{ id: pageKey("w_1"), value: { v: 1, title: "A", by: name }, at: 1 }], {})[0]?.by;
+    expect([" You ", "y\u200bou", "Kim\nLee", "Kim", ""].map(by)).toEqual(["A teammate", "A teammate", "Kim Lee", "Kim", ""]);
   });
 
   it("counts what goes in words", () => {

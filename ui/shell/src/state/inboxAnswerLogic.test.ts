@@ -4,7 +4,7 @@ import type { MailItem, Message, OrgNotification } from "@mini/types";
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { handoverBody as itemHandover } from "./itemThreadLogic";
 import { itemLine } from "@mini/sdk/conversations";
-import { answerBody, answersFor, arrived, commentTarget, givenTarget, handedOver, haveBody, linesOfTalk, linesOfTask, messageTarget, plainWords, saidIn } from "./inboxAnswerLogic";
+import { answerBody, answersFor, arrived, commentTarget, givenTarget, handedOver, haveBody, isQuestion, linesOfTalk, linesOfTask, linkedIn, messageTarget, pickable, plainWords, requestIn, saidIn } from "./inboxAnswerLogic";
 
 const base = { id: "n1", sender: "Ana", title: "Plan", workspaceId: "ws_1", projectId: null, createdAt: 100, readAt: null };
 type Msg = Extract<OrgNotification, { kind: "message" }>;
@@ -41,7 +41,7 @@ it("knows a task handed over with a note", () => {
 });
 
 it("offers a reply to words and I have this for what was given", () => {
-  expect(answersFor(msg("hi"), "me")).toEqual({ reply: true, take: false, back: false });
+  expect(answersFor(msg("hi"), "me")).toEqual({ reply: true, take: false, back: false, nod: "Got it" });
   expect(answersFor(given, "me")).toEqual({ reply: true, take: true, back: false });
   expect(answersFor(given, "zed")).toEqual({ reply: false, take: false, back: false });
   expect(answersFor({ ...given, kind: "review_requested" } as OrgNotification, "me")).toEqual({ reply: false, take: false, back: false });
@@ -51,7 +51,8 @@ it("offers a reply to words and I have this for what was given", () => {
   const nod = (body: string) => answersFor(task(body), "me").nod;
   expect([nod("@{me} the room is booked"), nod("Finished. @{me}\nIt is printed")]).toEqual(["Got it", "Thanks"]);
   for (const asks of ["Can I have this back? @{me}", "Ready for review. @{me}", "Handed over to @{me}.", "I have this. @{me}", "Giving this back. @{me}"]) expect(nod(asks), asks).toBeUndefined();
-  expect(answersFor(msg("hi"), "me").nod).toBeUndefined();
+  expect(nod("@{me} is it booked?")).toBeUndefined();
+  expect([msg("hi"), msg("Is 3 fine? "), msg("hi", "canvas:r1"), msg("hi", "comments:dev.mini.canvas:c1")].map((n) => answersFor(n, "me").nod)).toEqual(["Got it", undefined, undefined, undefined]);
 });
 
 it("names the writer in a channel, not in a direct message, and says who can read it", () => {
@@ -128,4 +129,22 @@ it("shows a task's last comments, or those around the one that names the reader"
   expect(linesOfTask(all, "me").map((l) => `${l.who}: ${l.words}`)).toEqual(["You: two", "Ana Diaz: @you three", "Me: done"]);
   expect(linesOfTask(all, "me", "c_3").map((l) => [l.words, !!l.here])).toEqual([["one", false], ["two", false], ["@you three", true], ["done", false]]);
   expect(linesOfTask([], "me")).toEqual([]);
+});
+
+it("knows the place a message is about by the link on its last line, and a request by its channel", () => {
+  const link = "mini://open?app=dev.mini.notes&item=n_1%23read&ws=ws_1", read = "a request to read the note “Plan”";
+  expect(linkedIn(msg(`Please read “Plan”: @{user:me}\n${link}`))).toEqual({ link: { app: "dev.mini.notes", key: "n_1#read", workspace: "ws_1" }, words: "Please read “Plan”: @{user:me}" });
+  for (const no of [`look at ${link}`, link, `${link}\nthanks`, `look\n${link} please`, "look\nhttps://example.com"]) expect(linkedIn(msg(no))).toBeNull();
+  expect(linkedIn(task(`look\n${link}`))).toBeNull();
+  expect(requestIn(msg(`Please\n${link}`, read))).toEqual({ to: "read", what: "the note “Plan”" });
+  expect([requestIn(msg("Please", read)), requestIn(msg(`Please\n${link}`, "requests"))]).toEqual([null, null]);
+  expect(saidIn(msg(`Please read “Plan”: @{user:me}\n${link}`), "me")).toBe("Please read “Plan”");
+});
+
+it("offers answers to pick only for a question in an item's discussion that has them all", () => {
+  const body = "@{user:me} Blue or green?\n1. Blue\n2. Green", about = discussionTitle("dev.mini.canvas", "c_1");
+  const asked = { ...msg(body, about), question: true as const };
+  expect(pickable(asked)).toEqual({ text: "@{user:me} Blue or green?", answers: ["Blue", "Green"], several: false });
+  expect(isQuestion({ ...asked, body: "@{user:me} Pick a color\n1. Blue\n2. Green" })).toBe(true);
+  for (const no of [msg(body, about), { ...asked, title: "general" }, { ...asked, workspaceId: null }, { ...asked, body: "Blue or green?" }]) expect(pickable(no as OrgNotification)).toBeNull();
 });

@@ -114,7 +114,7 @@ export function TeamMarks(p: {
         </div>
       )}
       {asking?.kind === "share" && <ShareDialog st={st} title={s.title || s.name} onClose={close} onDone={() => { close(); p.say(`Shared with ${st.where}.`); }} />}
-      {asking?.kind === "stop" && <StopDialog st={st} share={asking.share} onClose={close} onDone={() => { close(); p.tell(`No longer shared with ${st.where}.`); }} />}
+      {asking?.kind === "stop" && <StopDialog st={st} share={asking.share} onClose={close} onDone={(now) => { close(); p.tell(now ? `No longer shared with ${st.where}.` : `Not connected right now. ${st.where} can see your highlights until the connection is back, then they go away.`); }} />}
       {asking?.kind === "list" && (
         <Dialog title="Documents you share highlights in" sub={`Everyone in ${st.where} who has the same file sees your highlights in it.`} width={460} onClose={close}
           footer={<Button kind="ghost" onClick={close}>Close</Button>}>
@@ -172,7 +172,7 @@ function ShareDialog({ st, title, onClose, onDone }: { st: TeamState; title: str
   );
 }
 
-function StopDialog({ st, share, onClose, onDone }: { st: TeamState; share?: Share; onClose(): void; onDone(): void }) {
+function StopDialog({ st, share, onClose, onDone }: { st: TeamState; share?: Share; onClose(): void; onDone(now: boolean): void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useFocusBack(busy);
@@ -182,7 +182,7 @@ function StopDialog({ st, share, onClose, onDone }: { st: TeamState; share?: Sha
     if (busy) return;
     setBusy(true);
     setError("");
-    try { await st.stop(share?.doc); onDone(); }
+    try { onDone(await st.stop(share?.doc)); }
     catch (e) { setError(why(e, "Couldn't stop sharing. Your highlights are still shared. Try again.")); setBusy(false); }
   };
   return (

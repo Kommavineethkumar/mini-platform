@@ -25,13 +25,14 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, MenuItem, PeerCursor, Pill, Popover, PresenceStack, Segmented, Toast, VersionsPrompt, markActed, reducedMotion, RollingTally, useAutoChunk, useListMotion, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, Kbd, MenuItem, PeerCursor, Pill, Popover, PresenceStack, Segmented, Toast, VersionsPrompt, markActed, reducedMotion, RollingTally, useAutoChunk, useListMotion, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
 import type { EditConfirmation } from "./edits";
 import { cardWords } from "@mini/boardkit";
 import { cardName, cardOf } from "./cards";
+import { CAPTION_H, CAPTION_SIZE, pictureOf as pictureOn } from "./pictures";
 import { frameTitle, layerName, layerRowName, shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
@@ -50,11 +51,11 @@ import { tidyScope } from "./lineup";
 import type { TidyAction } from "./Tidy";
 import { ADD_WORK_ICON, ADD_WORK_LABEL } from "./addWork";
 import { ArrangeMenu, BoardMoreMenu, ShapePicker, useAnchored, ZoomMenu, type MoreRow } from "./boardMenus";
-import { ToolIcon } from "./toolIcons";
+import { OpenLock, ToolIcon } from "./toolIcons";
 import { hintText } from "./CommandMenu";
 import type { StarterId } from "./starters";
 import { MENU_SHORTCUT } from "./navigation";
-import { FirstRunCard, StarterDialog } from "./FirstRun";
+import { FirstRunCard, StarterDialog, toolHint } from "./FirstRun";
 import { KeyboardHelpSheet, shortcutGroups, useKeyboardHelp } from "./KeyboardHelp";
 import { AnnotateLayer } from "./AnnotateLayer";
 import { EXPORT_NOTICE_MS, ExportMenu } from "./ExportMenu";
@@ -71,7 +72,7 @@ import { revealLayerRow } from "./deleteNotice";
 import { useSettleBoard } from "./settlePicked";
 import { NOTICE_EXIT_MS, PANE_EXIT_MS, leavingProps, useLeaving, useLeavingValue } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
-import { BoardContextMenu, boardRows, selectionRows, type ContextActs } from "./BoardContextMenu";
+import { BoardContextMenu, boardRows, lockedRows, selectionRows, type ContextActs } from "./BoardContextMenu";
 import { alike } from "./alike";
 import type { ReshapeKind } from "./reshape";
 import type { BoardClipboard } from "./useBoardClipboard";
@@ -121,9 +122,14 @@ export interface BoardViewProps {
   cheer?: import("preact").ComponentChild;
   /** Tasks made from the board (MakeTask.tsx): the shape menu's row, and the dialog while it is open. */
   tasks?: Pick<import("./MakeTask").BoardTasks, "row" | "dialog">;
+  /** Cards of other apps' things (useThings.tsx): their names as they are now, opening one, and adding more. */
+  things?: Pick<import("./useThings").Things, "name" | "row" | "add" | "picker">;
+  thingsNow?: { current: import("./thingDraw").ThingsNow | null };
   /** Asking a teammate to look (useAsks.ts), and what the board has to say since you last looked (SinceLine.tsx). */
   asks?: import("./useAsks").Asks | null;
   boardSince?: { key: string; node: JSX.Element; going: boolean } | null;
+  /** Time set aside for a shape (Labs, PlanTime.tsx): the menu's row, the panel while it is open, and the notice with Undo. */
+  plan?: Pick<import("./PlanTime").PlanTime, "row" | "panel" | "notice">;
   /** Peek (Labs): the whole board while Z is held, with where letting go lands. */
   peek?: import("preact").ComponentChild;
   /** Board timer (Labs): the clock in the corner. */
@@ -266,12 +272,18 @@ export interface BoardViewProps {
   renameShape?: (id: ShapeId, was: string, text: string) => void;
   /** Tab while typing in a sticky note: true when it made the next one. */
   noteTab?: (id: ShapeId, text: string) => boolean;
+  /** Text pasted while typing in a shape's words: several lines in a note are offered as notes of their own. */
+  pastedLines?: (id: ShapeId, text: string) => void;
+  pasteOffer?: { words: string; make: string } | null;
+  takePasteOffer?: () => void;
+  dropPasteOffer?: () => void;
   /** Puts rows of Layers somewhere else in the list. */
   moveLayers?: (ids: readonly ShapeId[], at: Landing) => void;
   /** Lock or hide shapes from their row in Layers, or undo that. */
   flagLayer?: (ids: readonly ShapeId[], flag: LayerFlag, on: boolean) => void;
   /** The words of the notice after a delete, while it shows. */
   deleted?: string | null;
+  deletedIcon?: string;
   undoDelete?: () => void;
   dismissDeleted?: () => void;
   /** The notice after a hand-off landed (Put on a board, handoff.ts): where it came from, and the way back when there is one. */
@@ -296,7 +308,7 @@ export interface BoardViewProps {
   /** Add to a task… (addWork.ts): the selection, or the whole board, as linked work on a task of Board. */
   addToTask?: (what: "selection" | "board") => void;
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
-  pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void };
+  pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null; locked?: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void };
   setToast: Dispatch<StateUpdater<string | null>>;
   setTool: (t: Tool) => void;
   setWorkshopOpen: (on: boolean) => void;
@@ -313,10 +325,16 @@ export interface BoardViewProps {
   textConflicts: readonly { id: number; text: string; reason: "changed" | "removed" | "unconfirmed"; dismiss(): void }[];
   toast: string | null;
   togglePin: () => Promise<void>;
-  /** The name of a board of the person's own (BoardName.tsx); absent on the shared board. */
+  /** The name of a board (BoardName.tsx); absent on the first shared board. */
   boardName?: ComponentChildren;
   /** Make another board and go to it; absent where boards can't be kept. */
   newBoard?: () => void;
+  /** Make another board for the team (useTeamBoards.ts); absent where there is no team to have it. */
+  newTeamBoard?: () => void;
+  /** Give the team a copy of this board of the person's own. */
+  shareBoard?: () => void;
+  /** This team board was taken off the team's list while it is open here. */
+  removed?: { text: string; putBack?: () => void } | null;
   tool: Tool;
   travel: (dir: "undo" | "redo") => void;
   views: ThreadView[];
@@ -454,7 +472,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // Typing into a sticky or text box grows it to hold the words (textFit.ts): the board eases the box taller, never
   // shorter, and the editor's words sit where the board draws them, so nothing jumps as the editor opens or closes.
   const editingShape = editing ? store.current.doc.get(editing) : undefined;
-  const editBox = isBox(editingShape) && editingShape.kind !== "frame" ? editingShape : undefined;
+  const captioned = pictureOn(editingShape) !== null;
+  const editBox = isBox(editingShape) && editingShape.kind !== "frame" && !captioned ? editingShape : undefined;
   // A frame's name is typed in a field of one line, above the frame where the name is drawn (frameLabel.ts).
   const naming = editingShape?.kind === "frame";
   const textMeasure = measureFor(palette.current?.font ?? fontOf(stageRef.current));
@@ -677,7 +696,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
       </> }
     : p.landed ? { key: "landed", cls: "toast-wrap", node: <ArrivalNotice {...p.landed} onUndo={p.undoLanded} onBack={p.openLandedBack} onDismiss={p.dismissLanded} /> }
-    : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
+    : p.pasteOffer ? { key: "pasted", cls: "toast-wrap", node: <Toast icon="note" text={p.pasteOffer.words} action={p.pasteOffer.make} onAction={p.takePasteOffer} onDismiss={p.dropPasteOffer} /> }
+    : p.plan?.notice ? { key: `planned:${p.plan.notice.at}`, cls: "toast-wrap", node: p.plan.notice.node }
+    : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon={p.deletedIcon ?? "trash"} text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
     : p.lineUpNote ? { key: "lineup", cls: "toast-wrap", node: <LineUpNote {...p.lineUpNote} /> }
       : exported ? { key: "exported", cls: "toast-wrap export-notice", node: <Toast icon="check" text={exported.text} onDismiss={dismissExported} /> }
         : null;
@@ -712,6 +733,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       <Button size="sm" kind="ghost" onClick={copy.dismiss}>Dismiss unsaved text</Button>
     </section>
   ) });
+  if (p.removed) { const { text, putBack } = p.removed; notes.push({ key: "removed", node: (
+    <div class="cap-note board-removed" role="status" data-mini-region="removed-note" data-mini-region-label="Removed board">
+      <span>{text}</span>
+      {putBack && <Button size="sm" onClick={putBack}>Put it back</Button>}
+    </div>
+  ) }); }
   if (cap.state !== "ok") notes.push({ key: "limit", node: (
     <p class="cap-note" role="status" data-mini-region="limit-note" data-mini-region-label="Limit note">
       {cap.state === "full" ? fullMessage(cap.max) : `This board holds ${count} of ${cap.max} shapes and connectors. Start another board for more.`}
@@ -771,7 +798,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (end) end.last = true;
   }
   if (p.newBoard) moreDaily.push({ label: "New board", icon: "plus", run: p.newBoard });
-  if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "play", run: nav.startPresent });
+  if (p.newTeamBoard) moreDaily.push({ label: "New team board", icon: "users", run: p.newTeamBoard });
+  if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "present", run: nav.startPresent });
   // With something selected those rows come first, and the ones that start something new wait behind "More…" to keep the menu short.
   const starting: MoreRow[] = readOnly ? [] : [
     { label: "Start from a layout…", icon: "grid", run: () => p.setLayoutPicker(true) },
@@ -784,7 +812,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (narrow && room) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openWords(openThreads, forYou) || undefined, run: toggleFeedback });
   if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
   if (team) moreDaily.push({ label: "Workshop", icon: "list", check: workshopOpen, run: toggleWorkshop });
-  if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "edit", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
+  if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "eye", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
   const moreRest: MoreRow[] = narrow ? [
     { label: "Zoom to fit", icon: "map", sub: `Now ${Math.round(vp.zoom * 100)}%`, run: fit },
     { label: "Zoom in", icon: "plus", run: () => zoomBy(1.25) },
@@ -799,7 +827,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   );
   // The menu a right-click opens, and Shift+F10 or the menu key from the keyboard: on the shapes under the pointer, which
   // are picked first when they were not, or on the empty board. `at` is the board point it was opened on.
-  const [pressed, setPressed] = useState<{ x: number; y: number; at: { x: number; y: number }; on: "selection" | "board"; inList?: boolean } | null>(null);
+  const [pressed, setPressed] = useState<{ x: number; y: number; at: { x: number; y: number }; on: "selection" | "board"; inList?: boolean; /** The locked shape it was opened on. */ locked?: ShapeId } | null>(null);
   const finger = useRef(false);
   const noMenu = !p.pressMenu || unavailable || !room || rs.status === "loading" || nav.presenting || past.open;
   const openPressMenu = (e: MouseEvent) => {
@@ -808,7 +836,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (noMenu || finger.current || !p.pressMenu) return;
     // Ctrl and a click on a Mac began as an ordinary press: let go of what it took hold of.
     if (!editing) p.dispatch({ type: "cancel" });
-    const { at, shape } = p.pressMenu.under(e);
+    const { at, shape, locked } = p.pressMenu.under(e);
+    if (locked) { if (selection.length) setSelection([]); setPressed({ x: e.clientX, y: e.clientY, at, on: "board", locked }); return; }
     if (shape ? !selection.includes(shape) : selection.length > 0) setSelection(shape ? [shape] : []);
     setPressed({ x: e.clientX, y: e.clientY, at, on: shape ? "selection" : "board" });
   };
@@ -831,6 +860,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (!selection.includes(id)) setSelection([id]);
     setPressed({ x, y, at: { x: 0, y: 0 }, on: "selection", inList: true });
   };
+  const hiddenIds = layersPane.mounted && store.current.off.size ? order.filter((id) => isHidden(store.current.doc.get(id))) : [];
   /** The row of Layers being typed in, if any. */
   const [renaming, setRenaming] = useState<ShapeId | null>(null);
   /** Type a shape's words in its row; the ones a row has no room for are typed on the board, brought into view. */
@@ -851,10 +881,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
-    selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), commandMenu: nav.openMenu,
+    selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), apps: () => p.things?.add?.(), commandMenu: nav.openMenu,
+    // A shape unlocked where it was pressed is picked, as a press on it now does.
+    flag: (flag, on) => { const { locked } = menuUp; p.flagLayer?.(locked ? [locked] : selection, flag, on); if (locked) setSelection([locked]); },
   } : null;
   const toggleCommenting = () => { setCommenting(!commenting); setComposeFor(null); };
   if (canAnnotate) moreRest.push({ label: "Comment for the Agent", icon: "agent", check: commenting, run: toggleCommenting });
+  if (p.shareBoard) moreRest.push({ label: "Share with the team", icon: "send", run: p.shareBoard });
   if (placeBoard(room) && kv) moreRest.push({ label: "Pin this board", icon: "bookmark", check: pinnedNow, run: () => void togglePin() });
   moreRest.push({ label: "Keyboard shortcuts", icon: "keyboard", shortcut: "?", run: keysHelp.show });
 
@@ -865,7 +898,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     <fieldset class={narrow ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
       {hasSel && <IconButton icon="trash" label="Delete" shortcut="Delete" onClick={removeSelection} />}
       {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} loose={tidyScope(store.current, selection).ids.length} onOrder={reorderSelection} onTidy={tidy} onLineUp={p.lineUp ?? null} />}
-      {narrow && canComment && focus && <IconButton icon="note" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
+      {narrow && canComment && focus && <IconButton icon="chat" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
       <IconButton icon="link" label={focus ? "Copy link to this frame" : "Copy link to selection"} onClick={() => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection"))} />
     </fieldset>
   ) : null;
@@ -901,7 +934,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     // On the board itself nothing else names what is selected; a row of Layers says so with its own pressed state.
     if (selection !== was.selection && selection.join() !== was.selection.join() && active !== null && active === canvasRef.current && !editing) {
       // A shape deleted, by this person or a teammate, takes the selection with it: that has words of its own.
-      if (selection.length || was.selection.every((id) => doc.has(id))) tell(selectedWords(selection.map((id) => { const s = doc.get(id); return s ? layerName(s) : "Shape"; })));
+      if (selection.length || was.selection.every((id) => doc.has(id))) tell(selectedWords(selection.map((id) => { const s = doc.get(id); return p.things?.name(id) ?? (s ? layerName(s) : "Shape"); })));
     }
   });
   // The board's name for screen readers says what is on it. While a press is down (a drag, a box select, a draw) it
@@ -910,7 +943,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const boardLabel = unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}${selectedCard ? `. ${cardName(selectedCard)}, ${cardWords(selectedCard).replace(/\n+/g, ", ")}${readOnly ? "" : ". Enter changes it"}` : ""}`;
   // Said after that name: which shape is selected, or where the shapes can be read one by one. A card's name is in the label already.
   const onlyShape = onlySelected !== undefined && !selectedCard ? store.current.doc.get(onlySelected) : undefined;
-  const boardHint = onlyShape ? selectedWords([layerName(onlyShape)]) : count && !selectedCard ? "Layers, in the More menu, lists every shape." : "";
+  const boardHint = onlyShape ? selectedWords([p.things?.name(onlySelected as ShapeId) ?? layerName(onlyShape)]) : count && !selectedCard ? "Layers, in the More menu, lists every shape." : "";
   const [heldLabel, setHeldLabel] = useState<{ label: string | undefined } | null>(null);
   const pressEnd = () => setHeldLabel(null);
   // A press can lift off the board (outside the frame, or without pointer capture): let go of the words then too.
@@ -929,23 +962,23 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {!readOnly && <Segmented label="Tool" items={tabs.map((t) => ({ value: t.value, label: (
           <span class="tool-tab" title={`${t.label} (${t.key.toUpperCase()})`}><ToolIcon tool={t.value} /><span class="tool-name">{t.label}</span></span>
         ) }))} value={tool} onChange={(t) => setTool(t)} />}
-        {!readOnly && <ShapePicker tool={tool} shapes={SHAPE_TOOLS} onPick={setTool} />}
+        {!readOnly && <ShapePicker tool={tool} shapes={SHAPE_TOOLS} onPick={setTool} onApps={p.things?.add ?? null} />}
         {/* Undo and Redo keep their place whatever happens: Redo is greyed out, not hidden, when there is nothing to redo. */}
         {!readOnly && (
           <span class="group hist-group">
-            <IconButton icon="rotate-left" label="Undo" shortcut="Mod+Z" disabled={!historyLen.undo} onClick={() => travel("undo")} />
-            <IconButton icon="rotate-right" label="Redo" shortcut="Mod+Shift+Z" disabled={!historyLen.redo} onClick={() => travel("redo")} />
+            <IconButton icon="undo" label="Undo" shortcut="Mod+Z" disabled={!historyLen.undo} onClick={() => travel("undo")} />
+            <IconButton icon="redo" label="Redo" shortcut="Mod+Shift+Z" disabled={!historyLen.redo} onClick={() => travel("redo")} />
           </span>
         )}
         {/* While the mode is on, its button stays in the bar so it can be turned off in one step; at rest it lives in More. */}
         {canAnnotate && commenting && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed onClick={toggleCommenting} />}
         {!narrow && selActions}
-        {canComment && focus && !narrow && <Button size="sm" kind="ghost" icon="note" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment}><span class="bar-word">Comment</span></Button>}
+        {canComment && focus && !narrow && <Button size="sm" kind="ghost" icon="plus" label={`Comment on ${commentFrameName(focus)}`} title={`Comment on ${commentFrameName(focus)}`} onClick={startComment}><span class="bar-word">Comment</span></Button>}
         <span class="group">
           {!narrow && <ZoomMenu zoom={vp.zoom} stirring={zoomStirring} selection={selection.length > 0} onFit={fit} onActual={() => zoomBy(1 / vp.zoom)}
             onSelection={() => nav.goTo(selection)} onIn={() => zoomBy(1.25)} onOut={() => zoomBy(1 / 1.25)} />}
           {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy} onSaveNotes={p.saveToNotes}
-            palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} team={() => mini.team ?? null} />}
+            palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} team={() => mini.team ?? null} things={() => p.thingsNow?.current ?? null} />}
           {room && !narrow && (
             <Button size="sm" kind="ghost" icon="chat" pressed={feedbackOpen} label={openThreads ? `Comments, ${openWords(openThreads, forYou)}` : "Comments"} onClick={toggleFeedback}>
               <span class="bar-word">Comments</span>{openThreads > 0 && <span ref={countRef} class="fb-count"><Badge kind="progress">{forYou > 0 ? openWords(0, forYou) : openThreads}</Badge></span>}
@@ -1068,7 +1101,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {editing && editShape && (
             <textarea class="text-edit" aria-label={naming ? "Frame name" : "Text"} data-shape={editing} value={draft} data-frame-name={naming ? "" : undefined}
               rows={naming ? 1 : undefined} maxLength={naming ? FRAME_NAME_MAX : undefined}
-              placeholder={naming ? "Name this frame" : typeHere(store.current.doc.get(editing)?.kind)} ref={(el) => {
+              placeholder={naming ? "Name this frame" : captioned ? "Add a caption" : typeHere(store.current.doc.get(editing)?.kind)} ref={(el) => {
                 setEditorField(el);
                 if (!el || document.activeElement === el) return;
                 el.focus();
@@ -1081,7 +1114,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                   : el.value.length;
                 el.setSelectionRange(caret, caret);
               }}
-              style={naming ? frameNameField(editShape, vp) : editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure)
+              style={naming ? frameNameField(editShape, vp) : captioned
+                ? { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y + editShape.h - CAPTION_H - vp.y) * vp.zoom, width: editShape.w * vp.zoom, height: CAPTION_H * vp.zoom, padding: `${6 * vp.zoom}px ${8 * vp.zoom}px`, fontSize: CAPTION_SIZE * vp.zoom, textAlign: "center", background: "var(--ground-solid)", overflow: "hidden" }
+                : editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure)
                 : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
               onInput={(e) => setDraft(naming ? e.currentTarget.value.replace(/\s*\n\s*/g, " ") : e.currentTarget.value)}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}
@@ -1089,6 +1124,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                 if (composingText.current === e.currentTarget) composingText.current = null;
                 setDraft(e.currentTarget.value);
               }}
+              onPaste={(e) => { const text = e.clipboardData?.getData("text/plain"); if (text) p.pastedLines?.(editing, text); }}
               onBlur={(e) => finishText(editing, e.currentTarget.value)}
               onKeyDown={(e) => {
                 const field = e.currentTarget;
@@ -1118,7 +1154,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           <BoardLoading on={!!room && rs.status === "loading"} />
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet. Shapes appear here when someone who can edit adds them.</div>}
-          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout}
+          {room && !readOnly && rs.status !== "loading" && !count && !editing && toolHint(tool, TOOLS) && <p class="hint tool-hint">{toolHint(tool, TOOLS)} <Kbd>{hintText("Escape")}</Kbd> goes back to Select.</p>}
+          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count && tool === "select"} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout}
             copied={p.pressMenu?.clipboard.copied()} onPaste={p.pressMenu && (() => {
               const c = p.pressMenu?.clipboard;
               // The card is on its way out: the keyboard goes to the board, where what was pasted is selected.
@@ -1138,8 +1175,18 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           }}>
             <header class="layers-head chat-head"><h2 class="chat-title">Layers{order.length > 0 && <span class="layers-total"><span class="sr-only">, </span><Badge><RollingTally value={order.length} /></Badge></span>}</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
             {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape you add is listed here, front first." /></div>}
+            {hiddenIds.length > 0 && (
+              <div class="layers-hidden"><span>{hiddenIds.length} hidden</span>
+                {!readOnly && p.flagLayer && <Button size="sm" kind="ghost" onClick={() => {
+                  // The line goes with the press: the keyboard goes on in the list under it.
+                  const focused = !!layersRef.current?.ownerDocument.activeElement?.closest(".layers-hidden");
+                  p.flagLayer?.(hiddenIds, "hidden", false);
+                  if (focused) layersRef.current?.querySelector<HTMLButtonElement>('button[data-layer-id][tabindex="0"]')?.focus();
+                }}>Show all</Button>}
+              </div>
+            )}
             <LayersList room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} kv={kv} selectLayer={p.selectLayer} pointAt={p.pointAt}
-              renaming={renaming} setRenaming={setRenaming} startRename={readOnly || !p.renameShape ? null : startRename} rename={p.renameShape} move={readOnly ? undefined : p.moveLayers} flag={readOnly ? undefined : p.flagLayer} openMenu={openLayerMenu} />
+              renaming={renaming} setRenaming={setRenaming} startRename={readOnly || !p.renameShape ? null : startRename} rename={p.renameShape} thingName={p.things?.name} move={readOnly ? undefined : p.moveLayers} flag={readOnly ? undefined : p.flagLayer} openMenu={openLayerMenu} />
           </div>
         )}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
@@ -1185,10 +1232,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       </div>
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
-      {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
-        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : boardRows({ count, readOnly }, menuActs)} />}
+      {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.locked ? "Locked shape" : menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
+        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, open: p.things?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
       {nav.overlay}
       {p.tasks?.dialog}
+      {p.plan?.panel}
+      {p.things?.picker}
       {mermaid.overlay}
       {past.overlay}
       {diagram.overlay}
@@ -1235,6 +1284,7 @@ function LayersList({
   move,
   flag,
   openMenu,
+  thingName,
 }: {
   room: CanvasRoom | null;
   boardKey: string;
@@ -1255,6 +1305,8 @@ function LayersList({
   /** Lock or hide a shape, or undo that; absent on a board that can only be read. */
   flag?: ((ids: readonly ShapeId[], flag: LayerFlag, on: boolean) => void) | undefined;
   openMenu: (id: ShapeId, x: number, y: number) => void;
+  /** What a card of another app's thing is called, with how it is now. */
+  thingName?: ((id: ShapeId) => string | null) | undefined;
 }) {
   const [query, setQuery] = useState("");
   const [findFocused, setFindFocused] = useState(false);
@@ -1290,7 +1342,7 @@ function LayersList({
   const fold = useRef((id: ShapeId) => foldRef.current(id)).current;
   const holds = (id: ShapeId) => (query || store.current.doc.get(id)?.kind !== "frame" ? 0 : descendants(tree, id).filter((x) => isDrawn(store.current.doc.get(x))).length);
   const all = layerRows(tree, order, query ? NO_FOLDS : folded);
-  const nameOf = (id: ShapeId) => layerRowName(store.current.doc.get(id), (at) => store.current.doc.get(at));
+  const nameOf = (id: ShapeId) => thingName?.(id) ?? layerRowName(store.current.doc.get(id), (at) => store.current.doc.get(at));
   const reversed = filterLayers(all, query, (id) => store.current.doc.get(id), nameOf);
   const findRef = useRef<HTMLDivElement>(null);
   const actor = room?.scope.self?.id;
@@ -1503,7 +1555,7 @@ class LayerRow extends Component<LayerRowProps> {
     const inside = `${holds} ${holds === 1 ? "layer" : "layers"} inside`;
     const locked = isLocked(shape as Shape), hidden = isHidden(shape as Shape);
     const mark = (what: LayerFlag, set: boolean, icon: string, verb: string, title: string) => (flag || set) && (
-      <button type="button" class="layer-mark" tabIndex={tabIndex} data-set={set ? "" : undefined} data-layer-mark={what} disabled={!flag} aria-label={`${verb} ${name}`} title={title} onClick={() => flag?.(id, what, !set)}><Icon name={icon} size={13} /></button>
+      <button type="button" class="layer-mark" tabIndex={tabIndex} data-set={set ? "" : undefined} data-layer-mark={what} disabled={!flag} aria-label={`${verb} ${name}`} title={title} onClick={() => flag?.(id, what, !set)}>{what === "locked" && !set ? <OpenLock size={14} /> : <Icon name={icon} size={14} />}</button>
     );
     return (
       <li data-flip-key={id} data-holds={holds ? "" : undefined} data-marked={locked || hidden ? "" : undefined} data-off={off ? "" : undefined} data-on={on ? "" : undefined} style={{ paddingLeft: rowIndent(depth) }}>
@@ -1524,7 +1576,7 @@ class LayerRow extends Component<LayerRowProps> {
           {mark("hidden", hidden, hidden ? "eyeoff" : "eye", hidden ? "Show" : "Hide", hidden ? "Hidden: not drawn or exported. Show" : "Hide on the board")}
         </span>
         {holds > 0 && <button type="button" class="layer-fold" tabIndex={tabIndex} data-layer-fold={id} aria-expanded={!folded} aria-label={`${name}, ${inside}`} title={folded ? `Show ${inside}` : `Hide ${inside}`} onClick={() => this.props.fold(id)}>
-          {folded && <span class="num">{holds}</span>}<Icon name="down" size={13} />
+          {folded && <span class="num">{holds}</span>}<Icon name="down" size={14} />
         </button>}
       </li>
     );

@@ -5,6 +5,8 @@ import { dirname } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ModelChunk } from "../../../src/core/types";
 import { tool } from "../../fake";
+import { anthropicComplete } from "../anthropic-stream";
+import { encodeAnthropic, type Reply } from "../shared-gate";
 import baseline from "./baseline.json";
 import { runTask, type Score } from "./run";
 import { TASKS } from "./tasks";
@@ -76,5 +78,29 @@ describe("the score cannot be fooled", () => {
     const s = await runTask(task("mark a bill paid"), { live: { model: "claude-sonnet-5-5", tokenBudget: 100_000, async *complete() { yield* replies.shift() ?? []; } } });
     expect(s).toMatchObject({ passed: true, modelCalls: 3, toolCalls: 2, sent: 3000, output: 35 });
     expect(s.input).toBe(2640);
+  });
+
+  it("does not count a provider that is down as a pass", async () => {
+    const s = await runTask(task("a chat that may only read"), { live: { model: "claude-sonnet-5-5", tokenBudget: 100_000, complete: () => { throw Object.assign(new Error("The key was refused"), { status: 401 }); } } });
+    expect(s.missed.map((c) => c.name)).toEqual(["the model answered"]);
+  });
+
+  it("plays a real model's part through the provider's own wire format", async () => {
+    const replies: Reply[] = [
+      { tools: [{ name: "activate_tools", input: { namespaces: ["bills"] } }] },
+      { text: "Marking it.", tools: [{ name: "bills__paid__v1", input: { name: "Electricity" } }] },
+      { text: "Marked as paid." },
+    ];
+    const sent: { tools: { name: string }[]; messages: unknown[] }[] = [];
+    const offline = globalThis.fetch;
+    globalThis.fetch = async (_url, init) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return new Response(`${encodeAnthropic(replies[sent.length - 1], sent.length).join("\n")}\n`, { headers: { "content-type": "text/event-stream" } });
+    };
+    try {
+      const s = await runTask(task("mark a bill paid"), { live: { model: "claude-sonnet-5-5", tokenBudget: 100_000, complete: (req, signal) => anthropicComplete("fake-key", req, signal) } });
+      expect(s).toMatchObject({ passed: true, missed: [], modelCalls: 3, toolCalls: 2, sent: 75, output: 15 });
+      expect(sent[1].tools.some((t) => t.name === "bills__paid__v1")).toBe(true);
+    } finally { globalThis.fetch = offline; }
   });
 });

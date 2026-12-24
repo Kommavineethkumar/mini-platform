@@ -1,11 +1,12 @@
 // The forms of a shared thing: what the team sees of it, the day it is back, and asking for it.
-import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, IconButton, Radio, TextArea } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, IconButton, Radio, Select, TextArea } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
 import { dateText } from "./days";
 import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, FAULT_MAX, firstFree, type Item, type Me, type Row, spanText, type Told } from "./equipment";
 import { readPictures } from "./image";
+import type { Keeper } from "./keeper";
 import { PictureAdder } from "./Pictures";
 import { NAME_MAX, PLACE_MAX } from "./thing";
 
@@ -92,6 +93,30 @@ export function BookDialog({ row, me, today, onSave, onClose }: { row: Row; me: 
         </div>
         {days.length > 0 && <p class="hint">{`Taken already: ${days.map((b) => `${spanText(b, today)} (${b.id === me.id ? "you" : b.name})`).join(", ")}.`}</p>}
         {back && back >= today && <p class="hint">{`${item.holder?.name} says it is back by ${dateText(back, today)}.`}</p>}
+      </>}
+    </Form>
+  );
+}
+
+export function CheckDialog({ team, count, onSave, onClose }: { team: string; count: number; onSave: () => Promise<void>; onClose: () => void }) {
+  return (
+    <Form title="Check what is where" sub={`Everyone in ${team} is asked where ${count === 1 ? "the shared thing is" : `the ${count} shared things are`}: whoever has a thing, or else whoever looks after it.`} yes="Ask everyone" onSave={onSave} onClose={onClose}>
+      {() => <p class="hint">You see here what was found and what was not. Taking a thing or bringing it back counts too.</p>}
+    </Form>
+  );
+}
+
+/** `all`: whose things this person may hand over, their own first. */
+export function StepBackDialog({ team, all, me, onSave, onClose }: { team: string; all: readonly Keeper[]; me: Me; onSave: (rows: Row[]) => Promise<void>; onClose: () => void }) {
+  const [of, setOf] = useState(all[0]?.id ?? ""), [left, setLeft] = useState<readonly string[]>([]);
+  const keeper = all.find((k) => k.id === of), rows = keeper?.rows ?? [], picked = rows.filter((r) => !left.includes(r.key)), mine = of === me.id;
+  return (
+    <Form title="Find someone to look after them" sub={`Everyone in ${team} sees which things need someone, and takes over the ones they want. Until then ${mine ? "you look" : `${keeper?.name} looks`} after them.`} yes="Ask everyone" onSave={() => onSave(picked)} onClose={onClose}
+      check={() => (picked.length ? "" : "Pick at least one thing.")}>
+      {() => <>
+        {all.length > 1 && <Select label="Looked after by" value={of} onChange={(id) => { setOf(id); setLeft([]); }} options={all.map((k) => ({ value: k.id, label: k.id === me.id ? "You" : k.name }))} />}
+        <fieldset class="bl-field"><legend class="lbl">Things</legend>
+          <div class="bl-picks">{rows.map((r) => <Checkbox key={r.key} checked={!left.includes(r.key)} onChange={(on) => setLeft(on ? left.filter((k) => k !== r.key) : [...left, r.key])} label={r.item.name} />)}</div></fieldset>
       </>}
     </Form>
   );

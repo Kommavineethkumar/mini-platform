@@ -11,6 +11,7 @@ import { recordWidgetUse } from "../state/usage";
 import { audienceFilter } from "../state/widgetAudience";
 import { runWidgetButton } from "../state/widgetButton";
 import { fixWidget, widgetLine } from "../state/widgetLine";
+import { titleWithChoice } from "../state/widgetOptions";
 import { openWidgetTarget, readWidget, widgetStates } from "../state/widgets";
 import { instanceKey, type SidebarWidget } from "../state/widgetsModel";
 import { useSaid } from "./useSaid";
@@ -29,6 +30,14 @@ export function peekFooter(footer: WidgetData["footer"], here: { app: string; na
   return footer.text.trim().toLowerCase().replace(/^open the /, "open ") === `open ${here.name}`.toLowerCase() ? {} : { beside: footer.text };
 }
 
+/** The words beside the title. A list's are the end of its figure ("open, 2 overdue"), as in the pane of a card: with it, they say something. */
+export function peekWords(d: WidgetData | undefined): string {
+  if (!d) return "";
+  const words = d.subtitle || (d.value === undefined ? "" : d.unit) || "";
+  const figure = d.value ?? d.items?.length;
+  return (d.kind === "list" || d.kind === "timeline") && words && figure !== undefined && !/^\d/.test(words) ? `${figure} ${words}` : d.subtitle ?? "";
+}
+
 export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: number; y: number }; onClose: () => void }) {
   const app = appById.value.get(w.app);
   const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
@@ -42,7 +51,7 @@ export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: numb
   }, []);
   if (!app || !def) return null;
 
-  const title = def.title;
+  const title = titleWithChoice(w, def.title);
   const name = app.manifest.name;
   const f = live ? audienceFilter(live, def.privacy, "sidebar") : null;
   const full = f?.level === "full" ? f.data as unknown as WidgetData | undefined : undefined;
@@ -50,6 +59,7 @@ export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: numb
   const state = widgetLine(w, st);
   const { line, taken } = state;
   const foot = peekFooter(full?.footer, { app: w.app, name, view: def.detail?.view });
+  const words = peekWords(full);
   const go = (to: WidgetOpen) => { onClose(); openWidgetTarget(to); };
   return (
     <Popover x={at.x} y={at.y} width={PEEK_WIDTH} role="dialog" modal label={title} onClose={onClose}>
@@ -57,7 +67,7 @@ export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: numb
         <div class="tb-peek-h">
           <AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" />
           <h2 class="tb-peek-t">{title}</h2>
-          {full?.subtitle && <span class="tb-peek-s">{full.subtitle}</span>}
+          {words && <span class="tb-peek-s">{words}</span>}
         </div>
         {full
           ? <WidgetView data={{ ...full, footer: foot.footer }} rows={PEEK_ROWS} interactive={f?.interactive} app={w.app} onOpen={go}
@@ -65,7 +75,7 @@ export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: numb
           : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={PEEK_ROWS} />
           : drawn?.text ? <div class="wv wv-empty">{drawn.icon && <Icon name={drawn.icon} size={13} />} {drawn.text}</div>
           : <div class="wv wv-empty">Nothing to show right now.</div>}
-        {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => { if (taken) onClose(); fixWidget(w, state); } } : undefined} />}
+        {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => { if (taken || line.action === "choose") onClose(); fixWidget(w, state); } } : undefined} />}
         <div class="tb-peek-f">
           {!said && foot.beside && <span class="tb-peek-said"><span class="t">{foot.beside}</span></span>}
           <span class="tb-peek-said" role="status">{said && <><Icon name="check" size={13} /><span class="t">{said.text}</span></>}</span>

@@ -25,7 +25,7 @@ export type ContentBlock =
   | { type: "text"; text: string }
   | ImageContentBlock
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean }
+  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean; /** The tools this result loaded, by name (`laterTools`). */ tools?: string[]; /** For the question under way only (one-question.ts); never sent. */ oneQuestion?: true }
   // Reasoning blocks go back to the provider unchanged (signature included) while thinking stays on (PAR15).
   | { type: "thinking"; thinking: string; signature: string }
   | { type: "redacted_thinking"; data: string };
@@ -53,6 +53,11 @@ export interface CompleteRequest {
   /** Text that changes every turn (goal state, corrections). Sent after the history and its cache breakpoint. */
   tail?: string;
   tools?: ToolSpec[];
+  /**
+   * Every tool the run may load on the way, the ones in `tools` that it has loaded included: always the same list. With it
+   * a provider that takes tools it does not show the model yet keeps its cache when one is loaded; the rest get `tools`.
+   */
+  laterTools?: ToolSpec[];
   maxTokens?: number;
   /** Reasoning effort; the host picks the provider's way (adaptive, budget, `reasoning_effort`). */
   thinking?: Thinking;
@@ -202,6 +207,8 @@ export interface Step {
   unsettled?: boolean;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
   ask?: { prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean; waitFor?: WaitFor; questions?: AskQuestionPart[] };
+  /** What the sub-agent of this step waits on the person for right now. Written only for a chat's own board (liveboard/now.ts). */
+  held?: HeldOnPerson;
   /** How risky the call is, as classified before it ran. */
   risk?: RiskClass;
   /** What a write changes (or changed), for the preview. */
@@ -228,7 +235,11 @@ export interface FanoutChild {
   startedAt: number;
   endedAt?: number;
   lastAction?: string;
+  held?: HeldOnPerson;
 }
+
+/** A request that a sub-agent's run holds on the person, as the run that started it passes it on: a question (`ask`) or an approval. */
+export interface HeldOnPerson { request: string; title: string; ask?: Step["ask"] }
 
 /** One question of a multi-question ask (`AskQuestion.questions`). */
 export interface AskQuestionPart {
@@ -324,7 +335,7 @@ export interface Run {
   /** Token budget for this run (input + output over all model calls); 0 or absent: none. Raised when the person continues. */
   budget?: number;
   /** Set while the run waits for the person: the budget was reached. */
-  pause?: { kind: "budget"; used: number; limit: number };
+  pause?: { kind: "budget"; used: number; limit: number; money?: true };
   /** The run holds at its checkpoint because the person paused it (H3). Set only once it really stopped; until then it is "pausing". */
   paused?: boolean;
   /** The person took the run over (H8): it is paused and the tab it works in is theirs until they hand it back. */
@@ -466,7 +477,7 @@ export interface ContextAttachment {
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand; /** Of a teammate's shared chat: which one it is. */ refId?: string }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
@@ -636,7 +647,7 @@ export interface Conversation {
   /** Tagline, about, greeting, starters and look (absent: the look comes from the bot's id). */
   botIdentity?: BotIdentity;
   /** How it may look around by itself, as the person agreed with Start (core/bot-looks.ts). Absent: it does nothing by itself. */
-  botLooks?: import("./bot-looks").BotLooks;
+  botLooks?: import("./bot-looks").BotLooks | import("./bot-looks").LooksOff;
 }
 
 export interface ConversationSummary {
@@ -681,7 +692,7 @@ export interface ConversationSummary {
   botTriggersOff?: boolean;
   /** What a row draws of the bot's identity. The about, greeting and starters stay with the bot, out of the list. */
   botIdentity?: Pick<BotIdentity, "tagline" | "look">;
-  botLooks?: import("./bot-looks").BotLooks;
+  botLooks?: import("./bot-looks").BotLooks | import("./bot-looks").LooksOff;
 }
 
 export interface RunSummary {
@@ -1237,7 +1248,11 @@ export type AgentEvent =
   /** The messages waiting behind the chat's current run changed. */
   | { type: "queue"; conversationId: string; items: QueuedMessage[] };
 
-export type BudgetQuestion = { runId: string; used: number; limit: number };
+/**
+ * A run reached what it may use. `used` and `limit` are tokens, or USD with `money`: then `raised` is the limit it goes on
+ * with, `about` says that `used` rests on an estimated price, and `used` can be under `limit` when the next step may not fit.
+ */
+export type BudgetQuestion = { runId: string; used: number; limit: number; money?: { raised: number; about?: true } };
 
 /** A question to the person inside a task (CONTRACT § 4, "Questions inside a task"). */
 export interface AskQuestion {
@@ -1277,7 +1292,7 @@ export interface AgentPlatform {
   updateSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; copied: boolean }>;
   /** Remove the person's copy of a starter skill so the original shows again. `reset` is false when there was no copy. */
   resetSkill?(name: string): Promise<{ name: string; reset: boolean }>;
-  /** Ask the person whether a run that reached its token budget may go on. Headless platforms omit it: the run stops. */
+  /** Ask the person whether a run that reached its token or cost budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   /** Display labels for an exact match with the foreground scope. Never persisted on the run. */
   promptLabels?(scope: RunContext): { workspace: string; project?: string; person?: string } | undefined;
@@ -1491,6 +1506,8 @@ type MaybePromise<T> = Promise<T> | T;
 export interface AgentHooks {
   callbackTimeoutMs?: number;
   inheritedProjectInstructions?: ProjectContextInfo;
+  /** A line for the person at the start of the run, such as a project's commands waiting for their yes (hook-config.ts). */
+  notice?: string;
   onEvent?: (event: HookEvent, payload: Record<string, unknown>) => MaybePromise<HookOutput | void>;
   beforeToolCall?: (ctx: { mode?: Mode; action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string; hookId?: string } | void>;
   afterToolResult?: (ctx: { mode?: Mode; action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;
@@ -1525,7 +1542,7 @@ export interface RunControl {
   /** Called when the run starts or ends being paused at a checkpoint. */
   onPausedAt?: (waiting: boolean) => void;
   /** Take the messages the person sent to steer the run (oldest first). */
-  takeSteers(): { text: string; id?: string; attachments?: ContextAttachment[] }[];
+  takeSteers(): { text: string; id?: string; attachments?: ContextAttachment[]; picture?: string }[];
   hasSteers(): boolean;
   /** A listener fires when a steer message arrives (to stop the model reply at once). Returns the off function. */
   onSteer(fn: () => void): () => void;
@@ -1926,6 +1943,18 @@ export interface ChatSchedule {
 
 export interface Step { cause?: import("./observability").StepCause }
 export interface Run { cost?: import("./pricing").Cost; costBudgetUsd?: number }
+/** Easy steps of this run that a cheaper model did (core/easy-steps.ts). Absent: none did. */
+export interface Run { easy?: import("./easy-steps").EasyUse }
+export interface RunOptions {
+  /** Summaries, the tidy of memory and look-ups may run on a cheaper model: the one named here, else one Mini picks. Absent: off. */
+  easySteps?: { model?: string };
+  /** At its step limit a run whose checklist is getting done goes on by itself, up to `GO_ON_TIMES` as far. Absent: it stops there. */
+  goOn?: boolean;
+}
+export interface Step {
+  /** The model this step ran on, when it is not the run's own. */
+  model?: string;
+}
 export interface RunOptions { costBudgetUsd?: number; modelPrices?: unknown; costLedger?: import("./pricing").CostLedger; cause?: import("./observability").StepCause }
 
 /** A tool call remains here until its result is durably recorded. */
@@ -2164,6 +2193,8 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
 export interface InvokeExtra {
   stain?: TrustStain;
   idempotencyKey?: string;
+  /** A hook or a rule wants the person's yes for this very call: the host asks even where they allowed the action for good. */
+  mustAsk?: true;
 }
 
 export interface RunOptions {
@@ -2232,6 +2263,15 @@ export interface AgentPlatform {
     look(project?: string, signal?: AbortSignal, workspace?: string): Promise<import("@mini/types/projectNames").NamesAnswer | null>;
     /** May this chat ask that project. `allow` only once the person pressed Allow on the card in this run. */
     pair?(o: { chat: string; project: string; workspace?: string; allow?: true }, signal?: AbortSignal): Promise<import("@mini/types/projectNames").PairAnswer | null>;
+  };
+  /**
+   * The chats the person's team shared, as they can read them where the window is now. `offered` says whether there is a team.
+   * Headless platforms omit it: a shared room belongs to an open window.
+   */
+  teamChats?: {
+    offered(): boolean;
+    /** `from` is the run that asks: its chat, and the place it runs in, which must be where the window is. */
+    look(ask: import("./team/look").LookAsk, from: { chat: string; scope: { workspace?: string | undefined; project?: string | undefined }; signal?: AbortSignal }): Promise<import("./team/look").Look>;
   };
 }
 

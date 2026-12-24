@@ -16,8 +16,10 @@ const ENTRY_MOST = 64 * 1024;
 export const ROOM_MOST = 3.5 * 1024 * 1024;
 /** What one person keeps shared. */
 export const MINE_MOST = 20;
-/** What the list shows. */
+/** What a list shows of commands, and of runbooks. */
 export const LIST_MOST = 100;
+/** Those, and every one of mine: what I share I can always take back. */
+export const latest = <T extends { mine: boolean }>(all: readonly T[]): T[] => all.filter((s, i) => i < LIST_MOST || s.mine);
 /** Snippets one person keeps shared, and all that are shown. */
 export const MY_SNIPPETS_MOST = 50;
 export const SNIPPETS_MOST = 300;
@@ -47,12 +49,12 @@ export interface ShareRoom extends RunbookRoom, SuggestRoom {
   readonly scope: string;
   readonly status: CollabStatus;
   canWrite(): boolean;
-  /** Newest first. */
+  /** Newest first, and all of them: a teammate's link may lead to an old one. */
   list(): TeamShare[];
   /** My own that sharing this much more takes off the list. */
   makesWay(bytes: number): TeamShare[];
-  /** True when it waits for a connection. */
-  share(what: Outgoing): Promise<boolean>;
+  /** Share one, at `key`. True when it waits for a connection. */
+  share(what: Outgoing, key?: string): Promise<boolean>;
   /** The oldest first: a new one comes at the end, as in a person's own list. */
   snippets(): TeamSnippet[];
   /** Share a snippet, or change the one of mine at `key`, which keeps its place. True when it waits for a connection. */
@@ -96,16 +98,23 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
   const { leftovers, ...books } = runbooksOf(room, rules);
   const { leftovers: oldTips, suggestions, mineUnder, ...tipping } = suggestionsOf(room, rules);
 
-  const list = (most = LIST_MOST): TeamShare[] => {
+  /** Bytes a value takes: counted once, not for every key that is pressed while a share is written. */
+  const sizes = new WeakMap<object, number>();
+  const size = (e: CollabEntry<Shared> | undefined) => {
+    if (!e) return 0;
+    let n = sizes.get(e.value);
+    if (n === undefined) { n = stored(e.value); sizes.set(e.value, n); }
+    return n + 200; // its key, who and when
+  };
+
+  const allShares = () => {
     const shares: (TeamShare & { writer: string })[] = [], tips = suggestions();
     for (const e of room.entries()) {
       const s = isShareKey(e.id, e.by) ? read(e) : null;
       if (!s) continue;
       shares.push({ key: e.id, writer: e.by, by: called(e.by, s.by), mine: e.by === me, at: since(s, e), got: e.at, seq: e.seq, waiting: !!e.pending, command: s.command, output: s.output, left: s.left, run: s.run, note: s.note, suggestions: tips.get(e.id) ?? [] });
     }
-    shares.sort((a, b) => b.at - a.at || b.seq - a.seq);
-    if (most === Number.POSITIVE_INFINITY) return shares;
-    return fair(shares, MINE_MOST).slice(0, most);
+    return shares.sort((a, b) => b.at - a.at || b.seq - a.seq);
   };
 
   const snippets = (): TeamSnippet[] => {
@@ -114,17 +123,17 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
       const s = isSnippetKey(e.id, e.by) ? readSharedSnippet(e.value) : null;
       if (s) all.push({ key: e.id, writer: e.by, by: called(e.by, s.by), mine: e.by === me, at: since(s, e), seq: e.seq, waiting: !!e.pending, name: s.name, text: s.text });
     }
-    return fair(all.sort((a, b) => a.at - b.at || a.seq - b.seq), MY_SNIPPETS_MOST).slice(0, SNIPPETS_MOST);
+    return fair(all.sort((a, b) => a.at - b.at || a.seq - b.seq), MY_SNIPPETS_MOST).filter((s, i, { length }) => s.mine || i >= length - SNIPPETS_MOST);
   };
 
   const makesWay = (bytes: number): TeamShare[] => {
-    const mine = list(Number.POSITIVE_INFINITY).filter((s) => s.mine).reverse();
-    let size = bytes + stored(room.entries());
+    const mine = allShares().filter((s) => s.mine).reverse();
+    let all = room.entries().reduce((sum, e) => sum + size(e), bytes);
     const go: TeamShare[] = [];
     for (const s of mine) {
-      if (mine.length - go.length < MINE_MOST && size <= ROOM_MOST) break;
+      if (mine.length - go.length < MINE_MOST && all <= ROOM_MOST) break;
       go.push(s);
-      size -= stored(room.get(s.key)?.value ?? null);
+      all -= size(room.get(s.key));
     }
     return go;
   };
@@ -136,14 +145,14 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
     scope: scope.key,
     get status() { return room.status; },
     canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
-    list: () => list(),
+    list: () => fair(allShares(), MINE_MOST),
     makesWay,
-    share: (what) => does(async () => {
+    share: (what, key = shareKey(me)) => does(async () => {
       const value: SharedCommand = { v: 1, kind: "command", by: name, at: Date.now(), command: plainText(what.command).trim(), output: plainText(what.output), left: what.left, run: what.run, note: plainWords(what.note, NOTE_MAX) };
       const go = [...makesWay(stored(value)).map((s) => s.key), ...oldReplies(), ...leftovers(), ...oldTips()];
-      // The old ones go first, so the room has the space when the new one comes.
-      if (go.length) await room.batch(go.map((id) => ({ op: "del" as const, id })));
-      return !!(await room.update(shareKey(me), value)).pending;
+      // In one piece: when the new one is refused, the old ones stay.
+      await room.batch([...go.map((id) => ({ op: "del" as const, id })), { op: "set", id: key, value }]);
+      return !!room.get(key)?.pending;
     }),
     ...books,
     ...tipping,
@@ -170,6 +179,6 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
 const said = (e: unknown): Error => {
   const code = String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
   if (code === "collab_forbidden") return new Error("You can read what is shared here, but not add to it. Ask someone who manages the workspace.");
-  if (code === "collab_too_large") return new Error("There is no room for this one. Take out some lines, or stop sharing something first.");
+  if (code === "collab_too_large") return new Error("There is no room left for this. Stop sharing something first, or make it shorter.");
   return new Error("It was not sent. Check your connection and try again.");
 };

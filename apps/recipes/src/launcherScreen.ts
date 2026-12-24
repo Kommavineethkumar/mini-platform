@@ -1,8 +1,9 @@
 // "Search recipes" and "Show my routines" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5 "Launcher
 // screens"): each with what can be done with it. Data only: Mini draws it. Pure.
-import type { LauncherAnswer, LauncherItem } from "@mini/types";
-import { CATEGORIES, appInfo, describeSchedule, describeWhen, formatWhen, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
+import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types";
+import { CATEGORIES, appInfo, describeSchedule, describeWhen, formatWhen, lastRan, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
 import { missingApps, searchRecipes } from "./gallery";
+import { onceOver } from "./once";
 import { type HereFrom, recipesUsing } from "./usesApp";
 
 /** Rows on a screen. With the text limits below, a screen of them stays under Mini's limit whatever they are written in. */
@@ -76,19 +77,20 @@ export function hereScreen(from: HereFrom, appId: string, { all = false, query =
 
 function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId: string) => string | undefined, now: number): LauncherItem {
   const next = r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined;
-  const last = r.history?.[0], failed = last?.status === "error" || last?.status === "partial";
+  const last = lastRan(r.history), failed = last?.status === "error" || last?.status === "partial";
   return {
     id: r.id, title: oneLine(r.label || titleOf(r.recipeId), 200) || "Routine", subtitle: oneLine(r.schedule.kind === "cron" ? "Custom schedule" : r.schedule.kind === "event" ? describeWhen(r) : describeSchedule(r.schedule), 300), icon: r.note ? "note" : "clock",
     tags: [
       ...(failed ? [{ text: "Last run failed", tone: "danger" as const }] : []),
-      ...(!r.enabled ? [{ text: "Paused" }] : next !== undefined ? [{ text: formatWhen(next, r.tzOffsetMinutes, now, r.schedule.timeZone) }] : []),
+      ...(!r.enabled ? [{ text: r.ranOnce !== undefined ? "Ran once" : "Paused" }] : next !== undefined ? [{ text: formatWhen(next, r.tzOffsetMinutes, now, r.schedule.timeZone) }] : []),
     ],
     actions: [
       { do: "open", title: "Open routine", icon: "clock", view: "main", params: { tab: "routines", routineId: r.id } },
       { do: "run", title: "Run now", icon: "play", key: "Mod+Shift+R", action: "recipes.routine.run.v1", input: { id: r.id }, after: "stay" },
-      r.enabled
+      // A one-time routine whose day is over has nothing to resume: it takes a new date, in its sheet.
+      ...(!r.enabled && onceOver(r, now) ? [] : [(r.enabled
         ? { do: "run", title: "Pause routine", icon: "pause", key: "Mod+Shift+P", action: "recipes.routine.pause.v1", input: { id: r.id }, after: "refresh" }
-        : { do: "run", title: "Resume routine", icon: "refresh", key: "Mod+Shift+P", action: "recipes.routine.resume.v1", input: { id: r.id }, after: "refresh" },
+        : { do: "run", title: "Resume routine", icon: "play", key: "Mod+Shift+P", action: "recipes.routine.resume.v1", input: { id: r.id }, after: "refresh" }) as LauncherAction]),
       { do: "run", title: "Delete routine", icon: "trash", tone: "danger", action: "recipes.routine.delete.v1", input: { id: r.id }, after: "refresh" },
     ],
   };

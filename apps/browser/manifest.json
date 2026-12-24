@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.38.0",
+  "version": "1.44.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2531,6 +2531,46 @@
       "handler": "worker"
     },
     {
+      "id": "browser.team.pages.v1",
+      "title": "See the team's pages",
+      "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "The answer in a sentence or two"
+          },
+          "place": {
+            "type": "string",
+            "description": "The workspace or project whose pages these are"
+          },
+          "readAt": {
+            "type": "number",
+            "description": "When the list was last read on this computer, in milliseconds"
+          },
+          "pages": {
+            "type": "array"
+          },
+          "siteNotes": {
+            "type": "array"
+          },
+          "count": {
+            "type": "number"
+          },
+          "untrusted": {
+            "type": "object"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "browser.bookmark.add.v1",
       "title": "Add a bookmark",
       "description": "Bookmarks a web address, optionally into a folder (created if missing).",
@@ -2860,6 +2900,26 @@
         }
       },
       "preview": { "kind": "text", "template": "Saves this page to Read later" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.readAloud.v1",
+      "title": "Read this page aloud",
+      "description": "Has Voice read the article on the page in the front tab aloud, beside the page and without its menus. It gives nothing back. Private tabs and pages with no article are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Reads this page aloud in Voice" },
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -3495,7 +3555,7 @@
     {
       "id": "browser.kept.list.v1",
       "title": "List kept things",
-      "description": "Lists bookmarks (and, for the person and Notes only, pages waiting on Read later, and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. Never history, open tabs or anything from a private tab.",
+      "description": "Lists bookmarks (and, for the person and Notes only, pages waiting on Read later, and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. With a query, for the same two, it also looks in the words of highlights, in your notes on them and in the saved copies of Read later, and answers the line where the words stand. Never history, open tabs or anything from a private tab.",
       "input": {
         "type": "object",
         "properties": {
@@ -3589,6 +3649,29 @@
         "required": [
           "sections"
         ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.kept.item.v1",
+      "title": "One kept thing in full",
+      "description": "For Notes (kept.items 1.1): one row of browser.kept.list.v1 again, and for a highlight its whole words and your note on it. The same rule as the list: highlights and Read later only for you and Notes; any other caller gets item null for them. Read-only.",
+      "input": {
+        "type": "object",
+        "required": ["source", "id"],
+        "properties": {
+          "source": { "type": "string", "maxLength": 32 },
+          "id": { "type": "string", "maxLength": 128 }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": { "type": ["object", "null"] },
+          "text": { "type": "string" },
+          "facts": { "type": "array" }
+        }
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -3864,7 +3947,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
     },
     {
       "id": "host.webview",
@@ -3872,7 +3955,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
+      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
     },
     {
       "id": "condense",
@@ -4021,7 +4104,7 @@
       "key": "pdfLinks",
       "type": "enum",
       "title": "PDF links",
-      "description": "When a link downloads a PDF: open it in Reader, offer to, or only keep the download. Private and agent tabs only keep it.",
+      "description": "When a link downloads a PDF: open it in Reader, which keeps a copy in the PDFs folder of your workspace, offer to, or only keep the download. Private and agent tabs only keep it.",
       "options": [
         "reader",
         "ask",
@@ -4149,6 +4232,13 @@
       "default": false
     },
     {
+      "key": "labsPageCalls",
+      "type": "boolean",
+      "title": "Labs: See what a page asks its server for",
+      "description": "Lists the calls a page makes while the list is open, with the ones that failed or were slow in plain words. Watch what one press causes, open a call in Tests, or copy it for a bug report. Headers and what was sent are not known. Nothing is kept or sent, and agents get nothing new. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPlayer",
       "type": "boolean",
       "title": "Labs: Controls for what's playing",
@@ -4205,10 +4295,11 @@
   "provides": [
     {
       "id": "kept.items",
-      "version": "1.0.0",
+      "version": "1.2.0",
       "features": [
         "list",
-        "about"
+        "about",
+        "item"
       ]
     }
   ]

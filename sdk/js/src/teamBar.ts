@@ -2,16 +2,43 @@
 // Mini draws it, not the app, so every app says it the same way and no app can leave it out. Nothing is drawn where there is
 // nothing to share with. The app may say where it goes with an element marked `data-mini-team`; otherwise it is the first
 // thing on the page. Plain DOM: this runs inside a page that has no framework.
-import type { TeamRecords, TeamState } from "./teamRecords";
+import type { TeamChange, TeamRecords, TeamState } from "./teamRecords";
 
-type Panel = "none" | "share" | "manage" | "stop";
+type Panel = "none" | "share" | "manage" | "stop" | "news";
 interface Choice { label: string; run?: () => Promise<void>; go?: Panel; primary?: true; danger?: true }
-export interface BarView { icon: "mine" | "team"; text: string; more?: string; choices: Choice[] }
+export interface BarView { icon: "mine" | "team"; text: string; more?: string; choices: Choice[]; /** What teammates changed, newest first, and how many more there are. */ rows?: NewsRow[]; rest?: number; /** The line at rest: it asks nothing, so it is drawn as a line also with more than one button. */ quiet?: true }
+export interface NewsRow { text: string; when: string; open?: () => void }
+/** What the app calls the records of a table: one of them in words, and the field that names a record. */
+export type TableWords = Record<string, { one: string; title: string }>;
+/** What the line knows of the app it is in: its words, and how to open one of its records. */
+export interface BarApp { words?: TableWords; open?(table: string, id: string): void; /** Opens the place where a change to the app is suggested to whoever made it. */ suggest?(): Promise<void> }
+
+/** The most changes that are written out. */
+const ROWS = 8;
 
 const n = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
+/** "Asha", "Asha and Ben", "Asha, Ben and 2 others". */
+export function namesOf(names: readonly string[]): string {
+  if (names.length < 3) return names.join(" and ");
+  if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]}`;
+  return `${names[0]}, ${names[1]} and ${names.length - 2} others`;
+}
+/** Today a time is enough; before that it is a day. */
+const whenOf = (at: number, now: number): string => {
+  const d = new Date(at);
+  return d.toDateString() === new Date(now).toDateString() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+};
+/** One change in words: "Asha added Acme". A record with no name of its own is called what the app calls one. */
+export function newsRow(c: TeamChange, words: TableWords | undefined, now: number): NewsRow {
+  const w = words?.[c.table], v = w ? c.value[w.title] : undefined;
+  const title = (typeof v === "string" ? v : typeof v === "number" ? String(v) : "").replace(/[\p{Cc}\s]+/gu, " ").trim();
+  const one = w?.one || "record";
+  return { text: `${c.by || "Someone"} ${c.added ? "added" : "changed"} ${title ? (title.length > 60 ? `${title.slice(0, 59)}…` : title) : `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`}`, when: whenOf(c.at, now) };
+}
+
 /** What the line says and offers, as plain data. */
-export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "dismiss" | "resend" | "letGo" | "deleteKept">): BarView | null {
+export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews">, app: BarApp = {}, now = Date.now()): BarView | null {
   const cancel: Choice = { label: "Cancel", go: "none" };
   const lost: Choice[] = s.unsent ? [{ label: "Send again", primary: true, run: () => team.resend() }, { label: "Let them go", danger: true, run: () => team.letGo() }] : [];
   if (s.notice && lost.length) return { icon: s.using, text: s.notice, choices: [...lost, { label: "Later", run: async () => team.dismiss() }] };
@@ -19,6 +46,15 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   if (s.removed) return { icon: "mine", text: `You can no longer see the records shared in ${s.workspace}.`, more: "You are using your own records on this device.", choices: [] };
   if (!s.available) return null;
   if (s.using === "team") {
+    if (panel === "news" && s.news) {
+      const all = team.news(), { open } = app;
+      return {
+        icon: "team", text: "New since you were last here",
+        rows: all.slice(0, ROWS).map((c) => ({ ...newsRow(c, app.words, now), ...(open ? { open: () => open(c.table, c.id) } : {}) })),
+        ...(all.length > ROWS ? { rest: all.length - ROWS } : {}),
+        choices: [{ label: "Got it", primary: true, run: () => team.readNews() }, { label: "Close", go: "none" }],
+      };
+    }
     if (panel === "stop") return {
       icon: "team", text: "Stop sharing for everyone?",
       more: `Everyone goes back to their own records. The shared ones are kept for ${s.workspace}, out of sight, until someone shares again${s.canDelete ? "" : " or an admin deletes them"}.`,
@@ -31,15 +67,17 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     };
     if (panel === "manage") return {
       icon: "team", text: `Everyone in ${s.workspace} can see these records.`,
-      more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them. The app can show the names of those who use it.`,
+      more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them. Everyone here can see your name when you have the app open or change something.`,
       choices: [
+        ...(app.suggest && !s.readOnly && !s.offline ? [{ label: "Suggest a change to this app…", run: app.suggest }] : []),
         { label: "Use only my own records", run: () => team.leave() },
         ...(s.canStop ? [{ label: "Stop sharing for everyone", go: "stop" as const }] : []),
         cancel,
       ],
     };
-    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : undefined;
-    return { icon: "team", text: `Shared with ${s.workspace}`, ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), { label: "Manage", go: "manage" }] };
+    const peers = s.here.length ? `${namesOf(s.here)} ${s.here.length === 1 ? "has" : "have"} it open too.` : "";
+    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : peers || undefined;
+    return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: `${n(s.news, "new change")}`, go: "news" as const }] : []), { label: "Manage", go: "manage" }] };
   }
   if (s.shared && s.undecided) return {
     icon: "team", text: `${s.sharedBy ?? "Someone"} shares this app's records with ${s.workspace}.`,
@@ -79,8 +117,14 @@ const CSS = [
   "[data-mini-team-bar] button:disabled{opacity:.55;cursor:default}",
   "[data-mini-team-bar] button[data-primary]{border-color:var(--accent,currentColor);background:var(--accent,transparent);color:var(--on-accent,inherit)}",
   "[data-mini-team-bar] button[data-danger]{color:var(--danger,inherit)}",
+  "[data-mini-team-bar] ul{flex-basis:100%;margin:4px 0 0;padding:0;list-style:none}",
+  "[data-mini-team-bar] li{display:flex;align-items:baseline;gap:12px;padding:4px 0}",
+  "[data-mini-team-bar] li>:first-child{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;color:var(--text,inherit);text-align:start}",
+  "[data-mini-team-bar] li button{min-height:0;padding:0;border:0;border-radius:4px;font-weight:400}",
+  "[data-mini-team-bar] li button:hover{text-decoration:underline}",
+  "[data-mini-team-bar] .mt-when{flex:none;font-variant-numeric:tabular-nums}",
   "[data-mini-team-bar] .mt-error{flex-basis:100%;margin:4px 0 0;color:var(--danger,inherit)}",
-  "@media (pointer:coarse){[data-mini-team-bar] button{min-height:44px}}",
+  "@media (pointer:coarse){[data-mini-team-bar] button{min-height:44px}[data-mini-team-bar] li{padding:0}[data-mini-team-bar] li button{min-height:44px}}",
 ].join("\n");
 
 /**
@@ -99,7 +143,7 @@ const PATHS = {
  * when the person asked for the Share question somewhere else: it opens once there is something to share, and nothing is shared
  * before a press on it.
  */
-export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () => void) => void): () => void {
+export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () => void) => void, app: BarApp = {}): () => void {
   const SVG = "http://www.w3.org/2000/svg";
   const bar = doc.createElement("section");
   bar.setAttribute("data-mini-team-bar", "");
@@ -135,13 +179,15 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
       asked = false;
       if (s.canShare && !s.shared && s.using === "mine") { panel = "share"; focusNext = true; }
     }
-    const v = barView(team.state(), panel, mine, team);
+    const v = barView(s, panel, mine, team, app);
     const hadFocus = bar.contains(doc.activeElement);
     bar.replaceChildren();
     bar.hidden = !v;
     if (!v) { panel = "none"; return; }
+    // Read, here or in another window of the app: the list does not open by itself when something else is new.
+    if (panel === "news" && !v.rows) panel = "none";
     place();
-    bar.toggleAttribute("data-open", v.choices.length > 1);
+    bar.toggleAttribute("data-open", v.choices.length > 1 && !v.quiet);
     const row = doc.createElement("div");
     row.className = "mt-row";
     const svg = doc.createElementNS(SVG, "svg"), path = doc.createElementNS(SVG, "path");
@@ -154,6 +200,20 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     text.textContent = v.text;
     row.append(svg, text);
     if (v.more) { const m = doc.createElement("span"); m.className = "mt-more"; m.textContent = v.more; row.append(m); }
+    if (v.rows) {
+      const list = doc.createElement("ul");
+      for (const r of v.rows) {
+        const li = doc.createElement("li"), what = doc.createElement(r.open ? "button" : "span"), when = doc.createElement("span");
+        what.textContent = r.text;
+        when.className = "mt-when";
+        when.textContent = r.when;
+        if (r.open) { (what as HTMLButtonElement).type = "button"; listen.call(what, "click", () => r.open?.()); }
+        li.append(what, when);
+        list.append(li);
+      }
+      if (v.rest) { const li = doc.createElement("li"), more = doc.createElement("span"); more.textContent = `And ${v.rest} more.`; li.append(more); list.append(li); }
+      row.append(list);
+    }
     if (v.choices.length) {
       const box = doc.createElement("div");
       box.className = "mt-do";
