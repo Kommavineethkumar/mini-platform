@@ -121,6 +121,7 @@ body { overflow: hidden; background: var(--ground); }
   .month { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: var(--sp-6); margin-top: var(--sp-3); }
 }
 @media (forced-colors: active) {
+  .day > ul { border: 1px solid CanvasText; }
   .track { border: 1px solid CanvasText; }
   .track > span { background: CanvasText; forced-color-adjust: none; }
   .bar[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }

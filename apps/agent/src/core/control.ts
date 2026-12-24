@@ -84,6 +84,23 @@ export class Control implements RunControl {
     this.steerListeners.add(fn);
     return () => this.steerListeners.delete(fn);
   }
+
+  private picked?: { provider?: string; model: string };
+  private modelListeners = new Set<() => void>();
+  /** Go on with this model instead: the person pressed it while the run waited for its own. */
+  useModel(m: { provider?: string; model: string }) {
+    this.picked = m;
+    for (const l of [...this.modelListeners]) l();
+  }
+  takeModel() {
+    const m = this.picked;
+    this.picked = undefined;
+    return m;
+  }
+  onModel(fn: () => void): () => void {
+    this.modelListeners.add(fn);
+    return () => this.modelListeners.delete(fn);
+  }
 }
 
 /** A steering message another app left for a headless run (`agent.run.steer.v1`). */

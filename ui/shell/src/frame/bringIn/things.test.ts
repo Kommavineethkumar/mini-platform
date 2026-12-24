@@ -35,6 +35,12 @@ describe("a thing in the sheet's words", () => {
     expect(w?.places[0]?.will).toContain("Anyone who opens this file can read the passwords in it");
     expect(apps(wordsForThing(thing("p.csv", "who,pwd\nann,INVENTED\n"), alone))).toEqual([]);
   });
+  it("a file of references goes to Reader, which shows what it found; a PDF there is a file as before", () => {
+    const w = wordsForThing(thing("lib.bib", "@article{lee,\n title = {A}\n}\n"), alone);
+    expect(apps(w)).toEqual(["hand:reader", "keep:files"]);
+    expect(w?.places[0]?.will).toBe("Reader shows what it found and asks before it adds anything.");
+    expect(wordsForThing(made({ what: "PDF", to: ["reader", "files"] }))).toBeNull();
+  });
   it("a backup of Mini goes to Settings", () => {
     expect(apps(wordsForThing(made({ to: ["restore"] })))).toEqual(["restore:"]);
   });

@@ -35,16 +35,16 @@ export interface RunCardInfo {
 const recOf = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 const marksPrivate = (v: unknown) => { const r = recOf(v); return !!r && (r.private === true || r.incognito === true); };
 
-/** A run that touched a private tab or ran Incognito (any step that says so, or a private context). */
-export function runWasPrivate(run: Pick<Run, "context" | "steps">): boolean {
-  return marksPrivate(run.context) || (run.steps ?? []).some((s) => s.kind === "tool" && (marksPrivate(s.input) || marksPrivate(s.output)));
+/** A run that touched a private tab, was handed something private or ran Incognito (any step that says so, its message, or a private context). */
+export function runWasPrivate(run: Pick<Run, "context" | "steps" | "private">): boolean {
+  return run.private === true || marksPrivate(run.context) || (run.steps ?? []).some((s) => s.kind === "tool" && (marksPrivate(s.input) || marksPrivate(s.output)));
 }
 
 /**
  * A run whose findings may cross out of where it ran: not one walled in a Room (Customs tags the run with its Room; its
- * findings stay in that Room; the hallway is no Room), and not one that touched a private tab or ran Incognito (any step that says so).
+ * findings stay in that Room; the hallway is no Room), and not one that was private (`runWasPrivate`).
  */
-export function runMayShare(run: Pick<Run, "context" | "steps">): boolean {
+export function runMayShare(run: Pick<Run, "context" | "steps" | "private">): boolean {
   // A run in the hallway read only what belongs to no Room, so its findings may cross like a run with no Room.
   if (writeRoom(roomOfContext(run.context))) return false;
   return !runWasPrivate(run);
@@ -75,7 +75,7 @@ function windowed(steps: CardStep[], current: number): { steps: CardStep[]; curr
 }
 
 /** What the card shows of one run. */
-export function runCard(run: Pick<Run, "title" | "status" | "steps" | "context"> & Partial<Pick<Run, "plan" | "todo">>): RunCardInfo {
+export function runCard(run: Pick<Run, "title" | "status" | "steps" | "context" | "private"> & Partial<Pick<Run, "plan" | "todo">>): RunCardInfo {
   const share = runMayShare(run);
   const word = (t: unknown) => (share ? cardLine(t) : "");
   const plan = run.plan && (run.plan.status === "approved" || run.plan.status === "executing" || run.plan.status === "completed") && run.plan.steps?.length ? run.plan.steps : undefined;

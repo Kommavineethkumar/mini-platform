@@ -21,7 +21,8 @@ import { ImportHabits } from "./ImportHabits";
 import { useDayDone, useFolding } from "./motion";
 import { useRowStops } from "./rowStops";
 import type { OnTick } from "./Tick";
-import { clock, RemindDialog, useReminder } from "./RemindDialog";
+import { clock } from "./remind";
+import { RemindDialog, useReminder } from "./RemindDialog";
 import { restShows, TodayPage } from "./TodayPage";
 import { capital, type Meet, type Suggested, whenWords } from "./meet";
 import { MeetDialog, useNow } from "./MeetView";
@@ -132,6 +133,14 @@ export function App() {
     setPage(to);
     root.current?.parentElement?.scrollTo?.({ top: 0 });
   }
+  // Escape goes back from a habit or from the stopped ones. A menu or dialog that is open takes the key first.
+  const leave = useRef<(() => void) | null>(null);
+  leave.current = page.at === "today" ? null : () => go({ at: page.at === "habit" ? page.back : "today" });
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented && !document.querySelector("[role=dialog], .mini-menu")) leave.current?.(); };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
   /** `action`: something to do next, in place of Undo. Gives back the message's id. */
   function toast(text: string, undo?: () => Promise<unknown>, action?: { label: string; run: () => void }): number {
     const id = ++nextToast.current, act = action && { label: action.label, run: () => { setToasts((x) => x.filter((t) => t.id !== id)); action.run(); } };
@@ -186,7 +195,14 @@ export function App() {
     pause: async (h) => { if (await update(h, { paused: true })) { await load(); toast(`${h.name} paused. Its run stays as it is.`, () => update(h, { paused: false })); } },
     resume: async (h) => { if (await update(h, { paused: false })) { await load(); setSaid(`${h.name} started again.`); } },
     stop: async (h) => { if (await update(h, { stopped: true })) { if (page.at === "habit") go({ at: "today" }); await load(); toast(`Stopped tracking ${h.name}. Its history is kept.`, () => update(h, { stopped: false })); } },
-    restart: async (h) => { if (await update(h, { stopped: false })) { await load(); setSaid(`${h.name} is tracked again.`); } },
+    restart: async (h) => {
+      const out = await update(h, { stopped: false });
+      if (!out) return;
+      // It leaves the list of stopped habits: the message says where it went, and leads there while others keep that list open.
+      const elsewhere = page.at === "stopped" && (lists?.stopped.length ?? 0) > 1;
+      await load();
+      toast(`${h.name} is tracked again.`, undefined, elsewhere ? { label: "Show it", run: () => { go({ at: "today" }); if (!out.habit.today.due) setRestOpen(true); focus.current = { id: h.id, on: ".habit-open" }; } } : undefined);
+    },
     delete: async (h) => { if (await run("habits.delete.v1", { id: h.id })) { if (page.at === "habit") go({ at: page.back }); await load(); toast(`${h.name} deleted.`, () => run("habits.restore.v1", { id: h.id })); } },
     // One that others keep here by the same name is joined, not shared a second time.
     keep: (h) => setKeeping({ habit: h, group: toJoin(h.name) }),

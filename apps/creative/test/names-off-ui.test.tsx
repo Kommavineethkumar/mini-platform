@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mineKey, NAMES_ID } from "../src/namesOff";
 import { Session } from "../src/Session";
 
-const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown>, lookAt: undefined as unknown as ReturnType<typeof vi.fn> }));
+const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown>, did: [] as string[], lookAt: undefined as unknown as ReturnType<typeof vi.fn> }));
 
 vi.mock("@mini/sdk", async original => {
   const sdk = await original<typeof import("@mini/sdk")>();
@@ -20,6 +20,7 @@ vi.mock("@mini/sdk", async original => {
       get settings() { return fx.settings; },
       on: () => () => {},
       ui: { setTitle: () => {} },
+      shared: { show: () => {}, did: (words: string) => { fx.did.push(words); }, onOpen: () => () => {}, onInfo: () => () => {}, discuss: () => {} },
     },
     liveSession: () => ({
       snapshot: () => ({
@@ -66,6 +67,7 @@ afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
   fx.settings = {};
+  fx.did.length = 0;
   vi.restoreAllMocks();
 });
 const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
@@ -129,6 +131,17 @@ describe("names off", () => {
     expect(sent[1]).toMatchObject({ t: "card", text: "Our standup runs long", lane: "ideas", anon: true });
     expect(sent[1]).not.toHaveProperty("by");
     expect(JSON.parse(localStorage.getItem(mineKey("x1")) ?? "[]")).toEqual([sent[0]]);
+  });
+
+  it.each([[true, []], [false, ["added cards"]]])("tells the team's What changed list about a new card only while names are on (off: %s)", async (off, told) => {
+    const room = await open({}, [namesRow(off)]);
+    const f = field();
+    f.focus();
+    await act(() => { f.value = "Our standup runs long"; f.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await settle();
+    expect(room.update).toHaveBeenCalled();
+    expect(fx.did).toEqual(told);
   });
 
   it("says Anonymous on a card with no name, and lets only its writer put their name on it", async () => {

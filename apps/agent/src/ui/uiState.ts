@@ -603,8 +603,10 @@ export interface UiState {
   /** The project folder picked for the new chat on screen; a chat that exists has its own (`Conversation.projectFolder`). */
   projectFolder?: string;
   setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string };
-  /** The Automatic checks sheet is open (ui/Hooks.tsx). It reads its own lists. */
+  /** The Your rules sheet is open (ui/Hooks.tsx). It reads its own lists. */
   hooksOpen?: boolean;
+  /** Words brought into the box of Your rules from a message or a note; the sheet takes them when it opens. */
+  ruleDraft?: string;
   /**
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop

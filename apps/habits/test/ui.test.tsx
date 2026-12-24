@@ -344,6 +344,23 @@ describe("a habit's own page", () => {
     await press("Start again"); await press("Back");
     expect(rows()).toEqual(["Read a book", "Walk"]);
   });
+  it("says that a stopped habit is tracked again, and leads to it from the list it left", async () => {
+    for (const name of ["Read", "Walk", "Sing"]) await run("habits.add.v1", { name });
+    for (const name of ["Read", "Walk"]) await run("habits.update.v1", { habit: name, stopped: true });
+    await open();
+    await press("More"); await press("Stopped habits");
+    await press("Start Read again");
+    expect(heading()).toBe("Stopped habits");
+    expect(document.body.textContent).toContain("Read is tracked again.");
+    await press("Show it");
+    expect(heading()).toBe("0 of 2 done");
+    expect(document.activeElement?.closest("[data-habit]")?.querySelector(".habit-name")?.textContent).toBe("Read");
+    // The last one of the list: the list closes by itself, so there is nothing to show.
+    await press("More"); await press("Stopped habits"); await press("Start Walk again");
+    expect(heading()).toBe("0 of 3 done");
+    expect(document.body.textContent).toContain("Walk is tracked again.");
+    expect(names()).not.toContain("Show it");
+  });
   it("says its three numbers and what the colours mean once a day counts, not as three zeros before", async () => {
     await run("habits.add.v1", { name: "Read" });
     await open(); await press("Read");

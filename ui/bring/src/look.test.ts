@@ -15,6 +15,13 @@ const ICS = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
 const KEEP = JSON.stringify({ textContent: "Milk", title: "", isTrashed: false, userEditedTimestampUsec: 1 });
 const TASKS = JSON.stringify({ kind: "tasks#taskLists", items: [{ title: "Home", items: [{ title: "a", status: "needsAction" }] }] });
 
+describe("highlights in a ZIP", () => {
+  it("are unpacked for Notes, which reads a ZIP as notes", async () => {
+    const l = await lookAt([await zip("kindle.zip", { "documents/My Clippings.txt": "Dune (Lee, Ann)\n- Your Highlight on page 1 | Added on x\n\nWords\n==========\n" })]);
+    expect(says(l)).toEqual(["kindle.zip: Highlights from Kindle, 1 entry -> notes"]);
+    expect(await given(l.things[0])).toEqual(["documents/My Clippings.txt"]);
+  });
+});
 describe("loose files and folders", () => {
   it("gives each file its line, and one line to files that belong together", async () => {
     const l = await lookAt([file("a.md", "# A"), file("b.md", "# B"), file("cal.ics", ICS), file("board.json", '{"cards":[{}],"lists":[]}'), file("paper.pdf", "%PDF-1.7"), file("x.bin", new Uint8Array([0, 1]))]);

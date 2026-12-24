@@ -3,7 +3,7 @@
 // seen, and a write whose answer was lost is looked up before anybody is told that it went or did not.
 import { unclear } from "@mini/briefs/answer";
 import type { ReviewDetail } from "./docReview";
-import { answerId, answerValue, askId, askValue, LOOKS_ROOM, managersOf, roomOf, standingOf, whoCanReview, type Choice, type Entry, type Members, type Person, type Room, type Says, type Standing } from "./docRound";
+import { agreed, answerId, answerValue, askId, askValue, leftOver, LOOKS_ROOM, managersOf, roomOf, sameDay, standingOf, whoCanReview, whoWords, type Choice, type Entry, type Members, type Person, type Room, type Says, type Standing } from "./docRound";
 import { mini, toPortalError } from "./host";
 import * as api from "./portal";
 import { bare } from "./util";
@@ -27,11 +27,11 @@ const mine = (room: Room, id: string, me: string): Entry | undefined => room.ent
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Writes this person's own entry. `make` is asked again when another window of theirs wrote in between. */
-async function put(t: ReviewTeam, id: string, make: (room: Room) => unknown): Promise<void> {
+async function put(t: ReviewTeam, id: string, make: (room: Room) => unknown | Promise<unknown>): Promise<void> {
   for (let turn = 0; turn < 3; turn++) {
     const room = await readRoom(t);
     if (!room.canWrite) throw new NotSent("Not sent. You can see the answers here, but not give one.");
-    const value = make(room);
+    const value = await make(room);
     let rejected: string | undefined;
     try {
       const r = await mini.portal.request<{ applied?: { i?: number }[]; rejected?: { code?: string }[] }>(t.account, "POST", `${roomPath(t)}/ops`,
@@ -63,7 +63,7 @@ export async function sendAnswer(t: ReviewTeam, review: string, seen: number, sa
   const { sha256: hash } = rev;
   await put(t, answerId(t.me.id, review), (room) => {
     const st = standingOf(d, room);
-    if (st.closed) throw new NotSent(`Not sent. ${st.ask?.by.name ?? "A teammate"} has closed this review.`, true);
+    if (st.closed) throw new NotSent(`Not sent. ${st.ask?.by.name ?? "A teammate"} has finished this review.`, true);
     return answerValue(mine(room, answerId(t.me.id, review), t.me.id), t.me, { rev: seen, hash, says, line });
   });
 }
@@ -75,7 +75,43 @@ export async function sendAsk(t: ReviewTeam, review: string, seen: number, peopl
   await put(t, askId(t.me.id, review), (room) => {
     const { ask } = standingOf(d, room);
     if (ask && ask.at > (o.was ?? 0) && ask.by.id !== t.me.id) throw new NotSent(`Not sent. ${ask.by.name} has just changed who is asked. Look at it, then send yours if it is still needed.`, true);
-    return askValue(t.me, people, { ...(o.day ? { day: o.day } : {}), ...(o.changed?.trim() ? { ready: { rev: seen, line: o.changed } } : ask?.ready?.rev === seen ? { ready: ask.ready } : {}) });
+    // Who was asked about this revision before keeps the day they were asked on.
+    const st = standingOf(d, room), before = st.told && !st.closed ? st.reviewers.filter((r) => r.asked) : [];
+    const kept = people.map((p) => { const was = before.find((b) => b.id === p.id); return { id: p.id, name: p.name, ...(was?.since ? { since: was.since } : {}), ...(was?.reminded ? { reminded: was.reminded } : {}) }; });
+    return askValue(t.me, kept, { ...(o.day ? { day: o.day } : {}), ...(o.changed?.trim() ? { ready: { rev: seen, line: o.changed } } : ask?.ready?.rev === seen ? { ready: ask.ready } : {}) });
+  });
+}
+
+/** The round this person saw, or a refusal when it is another one now. */
+async function sameRound(t: ReviewTeam, d: ReviewDetail, room: Room, was: number): Promise<Standing & { ask: NonNullable<Standing["ask"]> }> {
+  const st = await readStanding(t, d, room);
+  if (!st.ask || st.closed) throw new NotSent(`Not sent. ${st.ask ? `${st.ask.by.id === t.me.id ? "You have" : `${st.ask.by.name} has`} finished this review already.` : "Nobody is asked any more."}`, true);
+  if (st.ask.at > was && st.ask.by.id !== t.me.id) throw new NotSent(`Not sent. ${st.ask.by.name} has just changed who is asked. Look at it, then decide again.`, true);
+  return { ...st, ask: st.ask };
+}
+
+/** Finishes a review: nobody is asked any more. `left` is what the person was told is not settled; anything else now, and nothing is finished. */
+export async function sendFinish(t: ReviewTeam, review: string, seen: number, was: number, left: readonly string[]): Promise<void> {
+  const d = await readReview(review);
+  if (d.review.latestRevision !== seen) throw new NotSent(`Not finished. Revision ${d.review.latestRevision} was shared meanwhile.`, true);
+  await put(t, askId(t.me.id, review), async (room) => {
+    const st = await sameRound(t, d, room, was);
+    if (!same(leftOver(st, t.me.id), left)) throw new NotSent(agreed(st) ? "Not finished yet. It has changed: everyone agrees now. Look at it, then finish." : "Not finished yet. Something came in meanwhile. Look at it, then decide.", true);
+    return askValue(t.me, st.ask.people, { day: st.ask.day, ready: st.ask.ready, closed: seen });
+  });
+}
+
+/** Puts the ask at the top of these people's Needs you again, marked as a reminder: once a day for each. Nothing else is sent. */
+export async function sendReminder(t: ReviewTeam, review: string, seen: number, was: number, people: readonly Person[], now = Date.now()): Promise<void> {
+  const d = await readReview(review);
+  if (d.review.latestRevision !== seen) throw new NotSent(`Not sent. Revision ${d.review.latestRevision} was shared meanwhile. Tell them about that one.`, true);
+  await put(t, askId(t.me.id, review), async (room) => {
+    const st = await sameRound(t, d, room, was);
+    const ready = st.reviewers.filter((r) => people.some((p) => p.id === r.id) && r.asked && r.seen < st.latest);
+    if (ready.length < people.length) throw new NotSent(`Not sent. ${whoWords(people.filter((p) => !ready.some((r) => r.id === p.id)))} answered meanwhile.`, true);
+    const again = ready.filter((r) => r.reminded && sameDay(r.reminded, now));
+    if (again.length) throw new NotSent(`Not sent. ${whoWords(again)} ${again.length === 1 ? "was" : "were"} reminded today already.`, true);
+    return askValue(t.me, st.ask.people.map((p) => ({ ...p, since: p.since ?? st.ask.at, ...(ready.some((r) => r.id === p.id) ? { reminded: now } : {}) })), { day: st.ask.day, ready: st.ask.ready });
   });
 }
 

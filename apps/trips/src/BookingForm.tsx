@@ -1,5 +1,5 @@
 // Adding and changing a booking, and filling the same form from the text of a confirmation mail.
-import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, NumberField, Select, TextArea, TimeField } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, NumberField, Select, TextArea, TimeField, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { WhoField } from "./ForEveryone";
 import { BOOKING_TYPES, type BookingType } from "./core";
@@ -92,7 +92,7 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
           {people.length > 0 && <WhoField label={still ? "Who books it" : "Booked by"} people={people} value={by} onChange={setBy} />}
         </div>
         {people.length > 1 && <ForField people={people} value={its} onChange={setIts} />}
-        {drives && <NumberField label="Free seats" value={free} onInput={setFree} min={0} max={SEATS_MAX} steppers width={110} hint="Others on the trip can take one." />}
+        {drives && <NumberField label="Free seats" value={free} onInput={setFree} min={0} max={SEATS_MAX} steppers width={textPx(110)} hint="Others on the trip can take one." />}
         {askWho && <Checkbox checked={onlyMe} onChange={setSaid} label={`Keep the ${beside ?? (still ? "phone number" : "code and phone number")} to myself`} />}
         <Disclosure title="More details" defaultOpen={!!(v.place || v.phone || v.note)}>
           <div class="tr-form">

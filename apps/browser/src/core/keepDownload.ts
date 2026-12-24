@@ -1,4 +1,4 @@
-// A finished download into the person's work (Labs, `labsDownloads`): the pure half. A press puts a copy in the workspace's folder
+// A finished download into the person's work (`labsDownloads`): the pure half. A press puts a copy in the workspace's folder
 // (`host.webview` `keepDownload`, CONTRACT § 3.1.1) and opens it in the app for it. This file decides which app that is, which folder
 // is offered, and what is said. The live half is src/keepDownload.ts.
 import type { ProjectHere } from "@mini/kit";

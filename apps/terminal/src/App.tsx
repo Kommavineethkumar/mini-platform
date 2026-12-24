@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preac
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion } from "@mini/kit";
+import { tookOf } from "./cmdLog";
 import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
@@ -19,6 +20,7 @@ import {
 } from "./layout";
 import { type Laid, movePanes, useTabMotion } from "./motion";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
+import { commandAndOutput } from "./copyBlock";
 import { lineCount, pastePreview } from "./paste";
 import { dropPlan, shellKind, type Dropped } from "./drop";
 import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
@@ -300,6 +302,8 @@ export function App() {
   const [reading, setReading] = useState(settingsRef.current.screenReader);
   const findRef = useRef<FindState>(FIND_CLOSED);
   findRef.current = find;
+  /** What was last looked for in each session, for when Find opens there again. In memory only. */
+  const lastFinds = useRef(new Map<string, Pick<FindState, "query" | "caseSensitive" | "regex">>());
   const findSeq = useRef(0);
   const screen = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -346,7 +350,7 @@ export function App() {
   profilesRef.current = profiles;
   const lookingRef = useRef(mini.visible !== false);
   const sessionsRef = useRef<SessionView[]>([]);
-  const compact = width < 700 || mini.view.slot === "dock";
+  const compact = width <= 700 || mini.view.slot === "dock";
   sessionsRef.current = sessions ?? [];
   // Restored panes whose session the host no longer has (Mini quit, or the shell ended while Terminal was closed). They keep their
   // place and say "Session ended" until the person starts a new session there or closes the pane; nothing ever attaches to them.
@@ -509,7 +513,7 @@ export function App() {
       repeat.current?.ended(id, exitCode);
       const run = cmdRunsRef.current[id], now = Date.now();
       if (run && run.took === undefined) {
-        cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: now - run.since, exit: exitCode } };
+        cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: tookOf(live.current.get(id)?.last?.entry) ?? now - run.since, exit: exitCode } };
         setCmdRuns(cmdRunsRef.current);
         // A long command that finished while you were elsewhere (another session, or away from Terminal). Agents alert on their own.
         const s = sessionsRef.current.find((x) => x.id === id);
@@ -619,10 +623,13 @@ export function App() {
       pasteScope.current++;
       cancelPaste();
       findSeq.current++;
-      if (findRef.current.open || findRef.current.query) {
-        const prior = activeRef.current, hadFind = findRef.current.open;
-        findRef.current = FIND_CLOSED;
-        setFind(FIND_CLOSED);
+      const prior = activeRef.current, { open: hadFind, query, caseSensitive, regex } = findRef.current;
+      if (prior && query && live.current.has(prior)) lastFinds.current.set(prior, { query, caseSensitive, regex });
+      else if (prior) lastFinds.current.delete(prior);
+      const lastFind = focus ? lastFinds.current.get(focus) : undefined;
+      if (hadFind || query || lastFind) {
+        findRef.current = { ...FIND_CLOSED, ...lastFind };
+        setFind(findRef.current);
         if (prior && hadFind) live.current.get(prior)?.clearFind();
       }
     }
@@ -703,7 +710,7 @@ export function App() {
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       sessionsRef.current = atWork.current.name(ordered);
       const ids = ordered.map((s) => s.id);
-      for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); historyFeed.forget(id); }
+      for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); historyFeed.forget(id); lastFinds.current.delete(id); }
       let next: Tab[];
       if (!restored.current) {
         restored.current = true;
@@ -860,7 +867,7 @@ export function App() {
         try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
         closedIds.current.add(id);
       }
-      live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id);
+      live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id); lastFinds.current.delete(id);
       delete schemes.current[id];
       const tabsBefore = tabsRef.current;
       const at = tabsBefore.findIndex((t) => panes(t.layout).includes(id));
@@ -986,6 +993,15 @@ export function App() {
     else mini.ui.toastError("Could not copy");
     activeLive()?.focus();
   };
+  /** The same with the command that printed it, as one Markdown code block (copyBlock.ts). */
+  const copyLastBoth = async () => {
+    const s = activeLive(), e = s?.last.entry, out = s && e ? s.last.output(e) : null;
+    if (!e || e.running || e.command === null || !out) { mini.ui.toast("The last command printed nothing that is still on screen"); s?.focus(); return; }
+    const { text, said } = commandAndOutput(e.command, out);
+    if (await copyToClipboard(text)) mini.ui.toast(said);
+    else mini.ui.toastError("Could not copy");
+    activeLive()?.focus();
+  };
   /** "Send to…": the selection, else what the last finished command printed, to an app the person picks (sendTo.ts). */
   const sendOutput = async () => {
     const s = activeLive(), session = activeRef.current;
@@ -1015,7 +1031,8 @@ export function App() {
     setFind((f) => {
       const q = sel && !sel.includes("\n") && sel.length < 200 ? sel : f.query;
       const next = { ...f, open: true, query: q };
-      if (q && q !== f.query) {
+      // Closing Find cleared its marks and its count, so the search it kept is run again.
+      if (q && (q !== f.query || !f.open)) {
         const pane = activeRef.current, opening = findSeq.current;
         setTimeout(() => {
           if (pane === activeRef.current && opening === findSeq.current && findRef.current.open && findRef.current.query === q) runFind(next, 1, true);
@@ -1603,7 +1620,7 @@ export function App() {
       }
     });
     const ro = new ResizeObserver((entries) => {
-      for (const e of entries) if (e.target === rootRef.current) setWidth(e.contentRect.width < 700 ? 0 : 9999);
+      for (const e of entries) if (e.target === rootRef.current) setWidth([480, 700].find((w) => e.contentRect.width < w) ?? 9999);
       live.current.forEach((s) => { if (s.shown) s.scheduleFit(); });
     });
     if (rootRef.current) ro.observe(rootRef.current);
@@ -1910,18 +1927,20 @@ export function App() {
   });
   runCard.current = about;
   const timed = run ? timing.pill(run, Math.max(clock, run.since), compact) : null, pillTip = pill && `${pill.tip}. ${timed ? `${timed.tip}. ` : ""}${about.on ? "See more about it" : "Show where it started"}`;
+  // Broadcast is a warning, so its mark stays. On a phone's width the open tab needs the room of these, and they wait in More.
+  const folded = !!tab?.broadcast && (width <= 480 || mini.view.slot === "dock");
   const actions = (
     <>
       {repeats.pill(pill, showLast) ?? serving.pill(pill, showLast) ?? (pill && !saidInLine && (
         <button type="button" class="cmdpill" title={`${pillTip}.`} aria-label={pillTip ?? undefined}
           {...(about.on ? { "aria-haspopup": "dialog" as const, "aria-expanded": about.open } : {})} onClick={(e) => { if (!about.press(e.currentTarget)) showLast(); }}>
-          <Pill kind={pill.kind} dot={pill.kind === "progress"}>{timed?.face ?? pill.text}</Pill>
+          <Pill kind={pill.kind} dot={pill.kind === "progress"}>{timed?.face ?? (folded ? pill.text.split(" · ")[0] : pill.text)}</Pill>
         </button>
       ))}
       {serving.buttons}
       {say.button}
       {lists.button}
-      {team.button}
+      {!folded && team.button}
       {steps.button}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
@@ -1934,7 +1953,7 @@ export function App() {
         </span>
       )}
       {changes.button}
-      {activeId && !chatPanes.has(activeId) && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
+      {!folded && activeId && !chatPanes.has(activeId) && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
       {/* ⋯ is the last control: splits, history, snippets, export and the settings dialogs live behind it. */}
       <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
         onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu({ x: Math.max(8, r.right - menuWidth()), y: r.bottom + 4 }); }} />
@@ -2019,7 +2038,7 @@ export function App() {
       })}
       </div>
       <IconButton icon="plus" label={`New tab (${sk("newTab")})`} onClick={() => void newSession()} disabled={noStart} />
-      {profiles.length > 1 && <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />}
+      {!folded && profiles.length > 1 && <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />}
       {busy && !empty && <Spinner />}
       {(compact || lists.open) && work.button(sk("overview"))}
       <span style={{ flex: 1 }} />
@@ -2047,6 +2066,8 @@ export function App() {
   // Send to… is there only while a menu is open over something to send.
   const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
   const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
+  // Only for a command whose text is known: one with a secret in it is not kept.
+  const hasLastCommand = !!(moreMenu || menu) && hasLastOutput && !!activeLive()?.last.entry?.command;
   return (
     <div ref={rootRef} class={`term mini-root${work.on ? " atwork" : ""}`} style={{ gap: 0 }}>
       <main class="main">
@@ -2210,6 +2231,9 @@ export function App() {
         <Popover x={moreMenu.x} y={moreMenu.y} width={menuWidth()} onClose={() => setMoreMenu(null)} label="More">
           {/* About ten rows at a time: past that the rarest, which the right-click menu, a key or New tab's menu also have, wait behind More…. */}
           <FoldedRows>
+          {folded && activeId && !chatPanes.has(activeId) && <MenuItem icon="search" onClick={() => { setMoreMenu(null); openFind(); }} shortcut={sk("find")}>Find in this session</MenuItem>}
+          {folded && team.row(() => setMoreMenu(null))}
+          {folded && profiles.length > 1 && <MenuItem icon="plus" disabled={busy} onClick={() => { setNewMenu({ x: moreMenu.x, y: moreMenu.y }); setMoreMenu(null); }}>New tab from a profile</MenuItem>}
           {activeId && <>
             <MenuItem icon="split" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
             <Rare n={7}><MenuItem icon="dock" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem></Rare>
@@ -2221,6 +2245,7 @@ export function App() {
             <Rare n={4}>{say.on && <MenuItem icon="agent" onClick={() => { setMoreMenu(null); say.toggle(); }} shortcut={sk("sayIt")}>Say what you want done…</MenuItem>}</Rare>
             <Rare n={6}>{lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}</Rare>
             <Rare n={10}>{cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}</Rare>
+            <Rare n={13}>{hasLastCommand && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void copyLastBoth(); }}>Copy last command and output</MenuItem>}</Rare>
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
             {about.row(() => setMoreMenu(null))}
             {timing.rows(() => setMoreMenu(null))}
@@ -2289,6 +2314,7 @@ export function App() {
             : activeLive()?.last.entry ? () => { setMenu(null); team.shareLast(); } : undefined}
           runbook={team.canShare && activeLive()?.last.entry ? () => { setMenu(null); team.bookOfCommands(); } : undefined}
           copyOutput={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void copyLastOutput(); } : undefined}
+          copyBoth={hasLastCommand ? () => { setMenu(null); void copyLastBoth(); } : undefined}
           runAgain={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void runAgain(); } : undefined}
           repeat={repeats.row(() => setMenu(null))}
           clear={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }}
@@ -2373,6 +2399,8 @@ function TerminalMenu(p: {
   findFiles?: () => void;
   /** Copy what the last finished command printed; offered in Copy's place when nothing is selected. */
   copyOutput?: () => void;
+  /** The same with the command itself; the plain one is the everyday row, so this waits behind More… */
+  copyBoth?: () => void;
   /** Run that command again; beside it, "Ask the Agent" is about it. */
   runAgain?: () => void;
   /** A chat waits for that command: the row above goes there, and this one starts another. */
@@ -2410,7 +2438,7 @@ function TerminalMenu(p: {
         {p.tell && <MenuItem icon="chat" onClick={p.tell.askNew}>Ask in a new chat</MenuItem>}
         {send}
       </>}
-      {!p.selected && p.share && <MenuItem icon="users" onClick={p.share}>Share the last command…</MenuItem>}
+      {!p.selected && p.share && <MenuItem icon="share" onClick={p.share}>Share the last command…</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.findFiles && <MenuItem icon="filter" onClick={p.findFiles}>Find in files</MenuItem>}
@@ -2418,12 +2446,13 @@ function TerminalMenu(p: {
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the Agent</MenuItem>
         {!snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         {send}
-        {p.share && <MenuItem icon="users" onClick={p.share}>Share selection…</MenuItem>}
+        {p.share && <MenuItem icon="share" onClick={p.share}>Share selection…</MenuItem>}
       </>}
       {!p.selected && !p.runAgain && send}
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
       {!more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <>
         <span ref={mark} hidden />
+        {!p.selected && p.copyBoth && <MenuItem icon="code" onClick={p.copyBoth}>Copy last command and output</MenuItem>}
         {p.selected && snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         <MenuItem icon="x" onClick={p.clear} shortcut={`${MOD}K`}>Clear output</MenuItem>
         <MenuItem icon="history" onClick={p.history} shortcut="Ctrl+Alt+R">Command history…</MenuItem>

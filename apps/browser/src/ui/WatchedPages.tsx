@@ -121,12 +121,12 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
           {paused.length > 1 && <MenuItem icon="play" onClick={pick(() => void pauseAll(paused, false))}>{`Resume all ${paused.length}`}</MenuItem>}
           {over.length > 0 && <MenuItem icon="trash" onClick={pick(() => void removeWatches(over))}>{over.length === 1 ? "Remove the finished one" : `Remove ${over.length} finished`}</MenuItem>}
           {pageActs && <MenuSep />}
-          <MenuItem check={offers} sub="When you keep coming back to one" onClick={pick(() => void offer())}>Offer to watch pages</MenuItem>
+          <MenuItem icon="eye" check={offers} sub="When you keep coming back to one" onClick={pick(() => void offer())}>Offer to watch pages</MenuItem>
         </Popup>
       )}
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
-          <MenuItem icon="edit" shortcut="E" onClick={() => { const w = menuRow; closeMenu(); askWatch({ url: w.url, title: w.title, watch: w }); }}>Edit…</MenuItem>
+          {menuRow.rule.kind !== "answer" && <MenuItem icon="edit" shortcut="E" onClick={() => { const w = menuRow; closeMenu(); askWatch({ url: w.url, title: w.title, watch: w }); }}>Edit…</MenuItem>}
           <MenuItem icon="list" onClick={pick(() => setLog(menuRow.id))}>{kept ? "Log…" : "Keep a log…"}</MenuItem>
           {groupOf(menuRow) !== "over" && <MenuItem icon="bell" check={menuRow.tell === "notice"} onClick={pick(() => void setRightAway(menuRow, menuRow.tell !== "notice"))}>Tell me right away</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="refresh" onClick={pick(() => void act(menuRow, () => checkNow(menuRow)))}>Check now</MenuItem>}

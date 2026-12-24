@@ -1,0 +1,142 @@
+import { mini } from "@mini/sdk";
+import { Button, EmptyPanel, ErrorNote, IconButton, ListRow, MenuItem, Pill, Popover, Select, Skeleton, type StackToast, ToastStack, useKeepFocus } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { explain, vehicles } from "./api";
+import { amountText, type Book, distanceText, economyText, type FillRow, type Kind, type PaperRow, type WorkRow } from "./core";
+import { guessCurrency } from "./currencies";
+import { dateText } from "./days";
+import { FillForm, PaperForm, VehicleForm, WorkForm } from "./dialogs";
+import { toKept } from "./money";
+import { useBook } from "./useBook";
+import { sayMoney } from "./viewMoney";
+import type { Changed } from "./worker";
+
+const TITLE = "Car and bike";
+const TOAST_MS = 8000;
+const MORE_WIDTH = 220;
+/** Rows a section shows before “Show all”. */
+const FEW = 5;
+const PAPER_STARTERS = ["Insurance", "Pollution check", "Road tax", "Next service"];
+
+type Open = { kind: "vehicle"; edit?: boolean; as?: Kind } | { kind: "fill"; row?: FillRow } | { kind: "work"; row?: WorkRow } | { kind: "paper"; row?: PaperRow; start?: string };
+type Save = "vehicles.vehicle.v1" | "vehicles.fill.v1" | "vehicles.work.v1" | "vehicles.paper.v1";
+
+const vehicleOf = (params: unknown): string => { const v = (params as { vehicle?: unknown } | null | undefined)?.vehicle; return typeof v === "string" ? v : ""; };
+const myCurrency = (): string => { try { return guessCurrency(navigator.languages, new Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { return guessCurrency([], undefined); } };
+
+function Part<T extends { id: string }>({ title, add, onAdd, rows, draw, children }: { title: string; add?: string; onAdd?: () => void; rows: readonly T[]; draw: (row: T) => ComponentChildren; children: ComponentChildren }) {
+  const [every, setEvery] = useState(false), shown = every ? rows : rows.slice(0, FEW);
+  return (
+    <section class="vh-part">
+      <div class="vh-part-head"><h2>{title}</h2>{onAdd && <Button size="sm" kind="ghost" icon="plus" haspopup="dialog" label={add} onClick={onAdd}>Add</Button>}</div>
+      {children}
+      {rows.length > 0 && (
+        <div class="vh-card">
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          <ul role="list">{shown.map((r) => <li key={r.id} data-id={r.id}>{draw(r)}</li>)}</ul>
+        </div>
+      )}
+      {rows.length > FEW && <Button size="sm" kind="ghost" class="vh-all" expanded={every} onClick={() => setEvery(!every)}>{every ? "Show fewer" : `Show all ${rows.length}`}</Button>}
+    </section>
+  );
+}
+
+export function App() {
+  const [wanted, setWanted] = useState(() => vehicleOf(mini.view?.params));
+  const { shown, error, reload } = useBook(wanted);
+  const [dialog, setDialog] = useState<Open | null>(null), [more, setMore] = useState<{ x: number; y: number } | null>(null), [toasts, setToasts] = useState<StackToast[]>([]);
+  const toastId = useRef(0), page = useRef<HTMLElement>(null);
+  useKeepFocus(page);
+  useEffect(() => mini.on("params", (p) => { const id = vehicleOf(p); if (id) setWanted(id); }), []);
+  useEffect(() => { if (shown) mini.ui.setTitle(TITLE, shown.dueSoon ? `${shown.dueSoon} due or soon` : shown.cars.length === 1 ? shown.cars[0]?.name : shown.cars.length ? `${shown.cars.length} vehicles` : undefined); }, [shown]);
+
+  const book: Book | null = shown?.book ?? null, today = shown?.today ?? "";
+  const close = () => setDialog(null);
+  const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
+  const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
+  function tell(text: string, { undo, vehicle }: Changed) {
+    const id = ++toastId.current;
+    const back = async () => {
+      drop(id);
+      try { await vehicles.call("vehicles.restore.v1", { id: String(undo.input.id) }); setWanted(vehicle); await reload(vehicle); } catch (e) { failed(e); }
+    };
+    setToasts((all) => [...all, { id, text, duration: TOAST_MS, actions: [{ label: "Undo", run: () => void back() }] }]);
+  }
+  const save = (action: Save, words: string | ((what: unknown) => string)) => async (input: Record<string, unknown>) => {
+    const done = await vehicles.call(action, action === "vehicles.vehicle.v1" || input.id ? input : { ...input, vehicle: book?.vehicle.id });
+    close();
+    if (action === "vehicles.vehicle.v1") setWanted(done.vehicle);
+    await reload(done.vehicle);
+    tell(typeof words === "string" ? words : words(input.what), done);
+  };
+  const remove = (id: string, words: string) => async () => {
+    const done = await vehicles.call("vehicles.delete.v1", { id });
+    close();
+    await reload();
+    tell(words, done);
+    requestAnimationFrame(() => { if (document.activeElement === document.body) page.current?.querySelector<HTMLElement>(".btn.primary")?.focus(); });
+  };
+
+  const v = book?.vehicle ?? null;
+  const say = (cost: number) => sayMoney(toKept(cost), v?.currency ?? "");
+  const common = book && { book, today, onClose: close };
+  const dialogs = dialog && (
+    dialog.kind === "vehicle" ? <VehicleForm {...(dialog.edit && book ? { row: book.vehicle, onDelete: remove(book.vehicle.id, `Deleted: ${book.vehicle.name}, with everything written down about it`) } : {})} {...(dialog.as ? { kind: dialog.as } : {})} currency={v?.currency ?? myCurrency()} onSave={save("vehicles.vehicle.v1", dialog.edit ? "Vehicle changed" : "Vehicle added")} onClose={close} />
+    : !common ? null
+    : dialog.kind === "fill" ? <FillForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, "Fill-up deleted") } : {})} onSave={save("vehicles.fill.v1", dialog.row ? "Fill-up changed" : "Fill-up added")} />
+    : dialog.kind === "work" ? <WorkForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} onSave={save("vehicles.work.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
+    : <PaperForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} {...(dialog.start ? { start: dialog.start } : {})} onSave={save("vehicles.paper.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
+  );
+
+  const figures = v && book ? [
+    ...(book.economy === undefined ? [] : [{ name: v.fuel === "kwh" ? "On one kWh" : "How far it goes", value: economyText(book.economy, v) }]),
+    ...(book.costPerDistance === undefined ? [] : [{ name: v.fuel === "kwh" ? "Charging cost" : "Fuel cost", value: `${say(book.costPerDistance)} per ${v.distance === "km" ? "km" : "mile"}` }]),
+    ...(book.odometer === undefined ? [] : [{ name: "Odometer", value: distanceText(book.odometer, v) }]),
+  ] : [];
+
+  return (
+    <main ref={page} class="mini-root vehicles" data-page-scroll>
+      <h1 class="sr-only">{TITLE}</h1>
+      <div class="vh-main">
+        {!shown ? (error ? <ErrorNote error={error} /> : <div class="vh-wait" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
+          : !book || !v ? (
+            <EmptyPanel fill level={2} icon="map" title="What do you drive or ride?" body="Write down each fill-up and see how far a litre really goes. Keep the last day of the insurance and the next service here too.">
+              <div class="vh-first"><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle" })}>Add your car</Button>
+              <div class="vh-inline vh-middle"><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "scooter" })}>A scooter</Button><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "bike" })}>A bike</Button></div></div>
+            </EmptyPanel>
+          ) : <>
+            {error && <ErrorNote error={error} />}
+            <header class="vh-head">
+              {shown.cars.length > 1 ? <div class="vh-which"><Select ariaLabel="Vehicle" width={220} value={v.id} onChange={setWanted} options={shown.cars.map((c) => ({ value: c.id, label: c.name }))} /></div> : <p class="vh-name">{v.name}</p>}
+              <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "fill" })}>Add fill-up</Button>
+              <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
+            </header>
+            {figures.length > 0 && <dl class="vh-figures">{figures.map((f) => <div key={f.name}><dt>{f.name}</dt><dd class="num">{f.value}</dd></div>)}</dl>}
+            <Part title="Runs out next" add="Add what runs out" onAdd={() => setDialog({ kind: "paper" })} rows={book.papers} draw={(r) => (
+              <ListRow size="lg" wrap title={r.what} sub={r.text} onClick={() => setDialog({ kind: "paper", row: r })} meta={r.state === "later" ? undefined : <Pill kind={r.state === "over" ? "danger" : "warn"}>{r.state === "over" ? "Overdue" : "Soon"}</Pill>} />
+            )}>
+              {book.papers.length === 0 && <div class="vh-none"><p class="muted">Which papers have a last day?</p><div class="vh-inline">{PAPER_STARTERS.map((s) => <Button key={s} size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "paper", start: s })}>{s}</Button>)}</div></div>}
+            </Part>
+            <Part title={v.fuel === "kwh" ? "Charges" : "Fill-ups"} rows={book.fills} draw={(r) => (
+              <ListRow size="lg" wrap onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}`}
+                meta={r.economy === undefined ? undefined : <span class="num">{economyText(r.economy, v)}</span>} />
+            )}>
+              {book.economy === undefined && <p class="muted">{book.fills.length === 0 ? "Next time you fill up, write down what the odometer shows." : "How far it goes shows after two full tanks, with nothing left out between them."}</p>}
+            </Part>
+            <Part title="Work done" add="Add work done" onAdd={() => setDialog({ kind: "work" })} rows={book.works} draw={(r) => (
+              <ListRow size="lg" wrap onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v)]), ...(r.note ? [r.note] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />
+            )}>
+              {book.works.length === 0 && <p class="muted">A service, new tyres, a battery: when it was, and what it cost.</p>}
+            </Part>
+          </>}
+      </div>
+      {more && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
+        <MenuItem icon="edit" onClick={() => { setMore(null); setDialog({ kind: "vehicle", edit: true }); }}>Change this vehicle</MenuItem>
+        <MenuItem icon="plus" onClick={() => { setMore(null); setDialog({ kind: "vehicle" }); }}>Add another vehicle</MenuItem>
+      </Popover>}
+      {dialogs}
+      <ToastStack items={toasts} onDismiss={drop} />
+    </main>
+  );
+}

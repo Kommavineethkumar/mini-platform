@@ -25,10 +25,12 @@ export interface ImportNotesProps {
   brought?: BroughtFile[];
   onAdded: (added: Added) => void;
   onTakeBack: (last: LastImport) => void;
+  /** The files that were chosen hold highlights: they have a window of their own (highlights/). */
+  onHighlights?: (files: BroughtFile[]) => void;
   onClose: () => void;
 }
 
-export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, onClose }: ImportNotesProps) {
+export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, onHighlights, onClose }: ImportNotesProps) {
   const [chosen, setChosen] = useState<string[]>([]);
   const [reading, setReading] = useState<Reading | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
@@ -71,6 +73,7 @@ export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, o
 
   const choose = async (files: BroughtFile[], dropped = false): Promise<void> => {
     if (!files.length || busy) return;
+    if (onHighlights && await (await import("../highlights/read")).areHighlights(files)) { onHighlights(files); return; }
     chosenFiles.current = { files, dropped };
     const mine = ++asked.current, now = () => mine === asked.current;
     setChosen(files.length === 1 || !files[0]?.path.includes("/") ? files.map((f) => f.file.name) : [files[0].path.split("/")[0] ?? "Folder"]);
@@ -135,7 +138,7 @@ export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, o
       <div class="bring" ref={box}>
         <BringFiles label="Files from another notes app" accept={withPictures ? `${ACCEPT},${ACCEPT_PICTURES}` : ACCEPT} multiple disabled={busy} fileNames={chosen} buttonLabel={chosen.length ? "Choose other files" : "Choose files"} onFiles={(f) => void choose(f, true)}
           hint={<>
-            Obsidian, Notion, Evernote, Google Keep or Apple Notes: ZIP, Markdown, ENEX, text or web page files. <LinkButton size="inline" disabled={busy} onClick={() => folder.current?.click()}>Choose a folder</LinkButton>
+            Obsidian, Notion, Evernote, Google Keep or Apple Notes: ZIP, Markdown, ENEX, text or web page files. Highlights from a Kindle or Readwise too. <LinkButton size="inline" disabled={busy} onClick={() => folder.current?.click()}>Choose a folder</LinkButton>
             <input ref={folder} type="file" hidden tabIndex={-1} aria-hidden="true" {...{ webkitdirectory: true }} data-notes-folder
               onChange={(e) => { const el = e.currentTarget, files = Array.from(el.files ?? [], (file) => ({ file, path: file.webkitRelativePath || file.name })); el.value = ""; void choose(files); }} />
           </>} />

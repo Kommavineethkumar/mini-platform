@@ -53,7 +53,7 @@ const KEEPS = {
   "daily-log": "what the person typed", "focus-and-log": "the focus block that began", "handed-todo": "what was handed over",
   "open-todos": "the one list that is kept up to date: it says that there are none", "plan-tomorrow": "a page to plan on: it says that nothing was found", "week-ahead": "a page to plan on: it says that nothing was found",
 };
-const APPS = ["platform", "notes", "files", "schedule", "focus", "teamboard", "browser", "habits", "belongings", "bills", "chores", "cookbook", "flashcards", "keepintouch", "sharedcosts", "spending", "trips", "articles", "recipes"].map((a) => `dev.mini.${a}`);
+const APPS = ["platform", "notes", "files", "schedule", "focus", "teamboard", "browser", "habits", "belongings", "bills", "chores", "cookbook", "flashcards", "keepintouch", "sharedcosts", "spending", "trips", "articles", "sysmon", "recipes"].map((a) => `dev.mini.${a}`);
 
 let failures = 0;
 const say = [];
@@ -242,6 +242,8 @@ const answers = () => ({
   "task-note": [{ task: ids.task }, { task: ids.bare }], "task-focus": [{ task: ids.task }], "task-next-week": [{ task: ids.task }, { task: ids.late }],
 // As the list to choose from has them: an Only me event with its mark, one time of a repeating event with its day.
   "meeting-ready": [{ event: `me:e1@${iso(0)}` }, { event: "me:e2" }, { event: "me:e6" }], "meeting-follow-up": [{ event: `me:e1@${iso(0)}` }, { event: "me:e2" }], "meeting-reminder": [{ event: "me:e7" }],
+  "birthday-present": [{ name: "Zoë [work]", date: "28 December" }, { name: "José" }],
+  "after-my-trip": [{ title: "Lisbon & São Paulo" }], "new-bill-note": [{ title: "Water, “north” [flat] 💧" }],
   "handed-todo": [{ title: MARKS, from: "Zoë Müller", link: "" }, { title: "Water bill 💧", from: "José", link: "https://example.com/t/1" }],
 });
 
@@ -337,7 +339,7 @@ try {
       say.push(`\n================ ${r.title} (${r.id}) ${JSON.stringify(inputs)}\nANSWER ${out.status}: ${out.summary}\n${told.map((t) => `TOLD ${t}\n`).join("")}${notes.map((n) => `---- ${n.changed ? "changed" : "new"} note “${n.title}”\n${n.text}\n----`).join("\n")}${did.length ? `\nOTHER\n${did.join("\n")}` : ""}`);
       counts.ran++; if (notes.length || did.length) counts.wrote++;
       check(out.status === "ok", `${r.title}: it works`, `${out.status} ${out.summary} ${JSON.stringify(out.steps.filter((s) => s.status !== "ok").map((s) => [s.label, s.error ?? s.note ?? s.reason]))}`);
-      for (const n of notes) for (const odd of oddities(n.text)) check(false, `${r.title}, in “${n.title}”: ${odd}`);
+      for (const n of notes) for (const odd of oddities(n.text, r.id === "new-bill-note" ? ["something left out"] : [])) check(false, `${r.title}, in “${n.title}”: ${odd}`);
       for (const [day] of notes.flatMap((n) => [...`${n.title} ${/Looked on .*/.exec(n.text)?.[0] ?? ""}`.matchAll(/\d{1,2} [A-Z][a-z]+ \d{4}/g)])) check([spelled(0), ...(r.id === "plan-tomorrow" ? [spelled(1)] : [])].includes(day), `${r.title}: the wrong day, ${day}`);
       for (const odd of [out.summary, ...told].flatMap((t) => oddities(unquoted(t)))) check(false, `${r.title}, its answer: ${odd}`);
       for (const f of did.filter((d) => /^a file more: .*\b(?=[a-z]*\d)[a-z0-9]{12,}\.\w+ /.test(d))) check(false, `${r.title}: a file with an id in its name`, f);

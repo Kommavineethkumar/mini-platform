@@ -1002,9 +1002,81 @@
       "handler": "worker"
     },
     {
+      "id": "habits.reminder.set.v1",
+      "title": "Turn the evening reminder for habits on or off",
+      "description": "Turns Habits' own evening reminder on or off, and sets its time. It says how many habits are left today. Use this when the person asks to be told about their habits each evening. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "true turns the reminder on, false turns it off."
+          },
+          "time": {
+            "type": "string",
+            "description": "When it comes, on a 24-hour clock, like 20:00. Leave it out to keep the time as it is."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "The time it is set to, like 20:00, also while it is off."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Habits' own actions and its input, with what it does. Null when it was so already."
+          }
+        },
+        "required": [
+          "on",
+          "time",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "main",
+      "preview": {
+        "kind": "text",
+        "template": "Turns your evening reminder for habits on or off"
+      }
+    },
+    {
       "id": "habits.remind.v1",
-      "title": "Send the evening reminder",
-      "description": "Scheduled once a day while the person has the evening reminder on: tells them how many habits are left today, at most once a day. Only Habits itself can run it.",
+      "title": "For Mini's own timer: send the evening reminder",
+      "description": "For Mini's own timer: once a day while the evening reminder is on, tells the person how many habits are left today. Only Habits itself can run it. To remind the person, use habits.reminder.set.v1.",
       "input": {"type": "object", "properties": {}},
       "output": {"type": "object", "properties": {"sent": {"type": "boolean"}}, "required": ["sent"]},
       "sideEffect": "local",

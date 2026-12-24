@@ -122,7 +122,7 @@ function FoundView({ found }: { found: Found }) {
       {found.notes.map((n) => <p key={n}>{n}</p>)}
       {leftOut > 0 && (
         <Disclosure title={`${leftOut} left out`} sub={found.leftReasons.join(" ")}>
-          <ul class="bring-left">{leftRows.map((r, i) => <li key={i}>{r.line !== undefined && <span class="num muted">{`Row ${r.line} `}</span>}<span>{r.text || "(empty)"}</span> <span class="muted">{r.reason}</span></li>)}</ul>
+          <ul class="bring-left">{leftRows.map((r, i) => <li key={i}>{r.line !== undefined && <span class="num muted">{`${found.counted ?? "Row"} ${r.line} `}</span>}<span>{r.text || "(empty)"}</span> <span class="muted">{r.reason}</span></li>)}</ul>
           {leftOut > leftRows.length && <p class="muted">{`And ${leftOut - leftRows.length} more.`}</p>}
         </Disclosure>
       )}

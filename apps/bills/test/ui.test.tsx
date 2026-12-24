@@ -295,6 +295,26 @@ describe("the list", () => {
     await press("Newspaper5 Jan");
     expect(dialog()?.textContent).toContain("Next payment in 12 days, 5 Jan");
   });
+  it("tries again when the months, or a bill's past, could not be read", async () => {
+    await mount();
+    const works = shell.call;
+    const broken = (name: string) => { shell.call = (action, input) => (action === name ? Promise.reject(new Error("Mini is locked.")) : works(action, input)); };
+    broken("bills.year.v1");
+    await press("By month");
+    expect(text()).toContain("The months could not be read");
+    expect(text()).toContain("Mini is locked.");
+    shell.call = works;
+    await press("Try again");
+    expect(text()).toContain("January 2027 costs the most");
+    await press("Coming up");
+    broken("bills.bill.v1");
+    await press("Rent, ₹25,000");
+    expect(dialog()?.textContent).toContain("Prices and past payments could not be read");
+    shell.call = works;
+    await press("Try again");
+    expect(dialog()?.textContent).not.toContain("could not be read");
+    expect(dialog()?.textContent).toContain("So far this year");
+  });
   it("shows what each bill and each kind costs in a year", async () => {
     await mount();
     await press("Costs");
