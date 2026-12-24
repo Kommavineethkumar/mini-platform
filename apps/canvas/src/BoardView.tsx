@@ -122,7 +122,7 @@ export interface BoardViewProps {
   /** Tasks made from the board (MakeTask.tsx): the shape menu's row, and the dialog while it is open. */
   tasks?: Pick<import("./MakeTask").BoardTasks, "row" | "dialog">;
   /** Cards of other apps' things (useThings.tsx): their names as they are now, opening one, and adding more. */
-  things?: Pick<import("./useThings").Things, "name" | "row" | "add" | "picker">;
+  things?: Pick<import("./useThings").Things, "name" | "row" | "rows" | "add" | "picker">;
   thingsNow?: { current: import("./thingDraw").ThingsNow | null };
   /** Asking a teammate to look (useAsks.ts), and what the board has to say since you last looked (SinceLine.tsx). */
   asks?: import("./useAsks").Asks | null;
@@ -1229,7 +1229,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
       {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.locked ? "Locked shape" : menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
-        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, open: p.things?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
+        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, open: p.things?.row, card: p.things?.rows, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
       {nav.overlay}
       {p.tasks?.dialog}
       {p.plan?.panel}

@@ -1,19 +1,21 @@
 // How a card of another app's thing looks (things.ts): quiet paper with a hairline edge, three lines of words (a long title takes two of
 // them, else the muted ones under it do), and at the foot a small badge with its icon, the app it opens in and, on the right, how
 // the thing is now, or in plain words when it was edited. Colour carries nothing but "Done" and "Overdue", which the words say too.
+// A large card shows what is inside between the two (thingInside.ts, thingBody.ts), and a picture takes the card with its name under it.
 // Zoomed out, the title alone, larger, and then a bar in its place. One drawing, as SVG text: the canvas reads it with the board kit's `readSvg`, as it does
 // a session board's cards (cards.ts), and an exported picture writes it as it is.
 import { readSvg } from "@mini/boardkit/paint";
-import { ICONS } from "@mini/kit";
 import type { Palette } from "./render";
-import { wrapLines, type TextMeasure } from "./textLayout";
+import type { TextMeasure } from "./textLayout";
+import { barsSvg, bodySvg, FOOT, FRAME, goodSize, LINE, OVER, PAD, TITLE, UNDER_PICTURE } from "./thingBody";
+import { largeEnough, type Inside, type InsidePicture } from "./thingInside";
+import { box, cutLines, esc, fitted, icon, ink, n, textAt, type Measure } from "./thingPen";
 import { thingFace, type Offered, type Thing, type ThingFace, type ThingState } from "./things";
-import type { BoxShape } from "./model";
+import type { BoxShape, Rect } from "./model";
 
 /** How the things on the open board are now, by `thingKey`. A picture drawn without it shows only what the board itself holds. */
-export interface ThingsNow { shared: boolean; states: ReadonlyMap<string, ThingState>; /** What is installed, which says where a file opens. */ offered?: Offered }
+export interface ThingsNow { shared: boolean; states: ReadonlyMap<string, ThingState>; /** What is installed, which says where a file opens. */ offered?: Offered; /** What is inside those whose card is large enough to show it, by the same key. */ inside?: ReadonlyMap<string, Inside> }
 
-type Measure = (text: string, px: number, weight: number) => number;
 /**
  * How a card is drawn, by zoom: whole; below `WHOLE_ZOOM` its title alone, in letters that stay about 11 pixels on the screen; and below the
  * last of `TITLES` a bar where the title is. A level is one drawing for all its zooms, so nothing in it moves while the board zooms.
@@ -25,47 +27,42 @@ export type Level = number | null;
 export const levelAt = (zoom: number): Level => (zoom >= WHOLE_ZOOM ? null : TITLES.find((t) => zoom >= t.from)?.px ?? 0);
 /** The corners of a card, as a session board's cards have them. */
 export const THING_ROUND = 18;
-const PAD = 14, TITLE = { px: 15, line: 20, weight: 600, most: 2 }, LINE = { px: 12.5, line: 18, most: 2 }, FOOT = 20, FAR = 10, BADGE = 20, SMALL = 11.5, GAP = 6;
+const FAR = 10, BADGE = 20, SMALL = 11.5, GAP = 6;
 
-const esc = (s: string): string => s.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-const n = (v: number): string => String(Math.round(v * 100) / 100);
-/** A colour as a `fill` or `stroke`, at a share of its strength: an older viewer reads no colour with its opacity in it. */
-function ink(attr: "fill" | "stroke", color: string, share = 1): string {
-  const hex = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(color), alpha = share * (hex ? Number.parseInt(hex[2] as string, 16) / 255 : 1);
-  return `${attr}="${hex ? `#${hex[1]}` : esc(color)}"${alpha < 1 ? ` ${attr}-opacity="${n(alpha)}"` : ""}`;
+/** What a card of this size shows of what is inside, or undefined: nothing in a small one, nor of a thing that is gone. */
+const shownInside = (face: ThingFace, s: Pick<BoxShape, "w" | "h">, inside: Inside | undefined): Inside | undefined => (inside && !face.gone && largeEnough(s) ? inside : undefined);
+/** Whether the card is laid out as a picture's: the picture, or the place kept for it. */
+const pictured = (inside: Inside | undefined): boolean => inside?.is === "picture" || inside?.is === "coming";
+/** The words of the card round what is inside: a note's first words are not said twice, and a picture has its name and the foot alone. */
+const faceWith = (t: Thing, state: ThingState | undefined, offered: Offered, s: Pick<BoxShape, "w" | "h">, inside: Inside | undefined): ThingFace => {
+  const face = thingFace(t, state, offered), shown = shownInside(face, s, inside), unread = state?.is === "unread";
+  if (pictured(shown)) return { ...face, line: "", ...(unread ? { when: face.line } : {}) };
+  return shown && shown.is !== "none" && t.kind === "note" && !unread ? { ...face, line: "" } : face;
+};
+/** Where a picture stands in its card: whole, in the middle of its room, and never more than twice its size. */
+export function pictureAt(p: Pick<InsidePicture, "w" | "h">, s: Pick<BoxShape, "w" | "h">, level: Level): { room: Rect; at: Rect } {
+  const room = { x: FRAME, y: FRAME, w: s.w - FRAME * 2, h: s.h - FRAME - (level === null ? UNDER_PICTURE : FRAME) }, by = p.w && p.h ? Math.min(room.w / p.w, room.h / p.h, 2) : 0, w = p.w * by, h = p.h * by;
+  return { room, at: { x: room.x + (room.w - w) / 2, y: room.y + (room.h - h) / 2, w, h } };
 }
-/** The longest start of a text that fits with "…" after it, or all of it. */
-function fitted(text: string, width: number, measure: (t: string) => number): string {
-  if (measure(text) <= width) return text;
-  const chars = [...text];
-  let lo = 0, hi = chars.length;
-  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (measure(`${chars.slice(0, mid).join("")}…`) <= width) lo = mid; else hi = mid - 1; }
-  return lo ? `${chars.slice(0, lo).join("").trimEnd()}…` : "";
-}
-/** An icon of the kit with its corner at x, y: its lines carry their own colour, as nothing round them can. */
-const icon = (name: string, x: number, y: number, size: number, color: string): string =>
-  `<g transform="translate(${n(x)} ${n(y)}) scale(${n(size / 24)})">${(ICONS[name] ?? "").replace(/<(path|rect|circle|ellipse)\b/g, `<$1 fill="none" ${ink("stroke", color)} stroke-width="2" stroke-linecap="round" stroke-linejoin="round"`)}</g>`;
-
-/** A text in at most `most` lines, the last one ending in "…" when there is more. */
-function cutLines(text: string, most: number, width: number, wide: (t: string) => number): string[] {
-  if (most < 1) return [];
-  const wrapped = wrapLines(text, width, wide, width), lines = wrapped.slice(0, most);
-  if (wrapped.length > most) lines[most - 1] = wrapped.slice(most - 1).join(" ");
-  return lines.map((l) => fitted(l, width, wide)).filter(Boolean);
-}
+const PICTURE_ROUND = THING_ROUND - FRAME;
 
 /** The card as SVG elements with its corner at the origin, as it is drawn at this level: whole unless said. */
-export function thingSvg(face: ThingFace, s: Pick<BoxShape, "w" | "h" | "fill">, pal: Palette, measure: Measure, level: Level = null): string {
+export function thingSvg(face: ThingFace, s: Pick<BoxShape, "w" | "h" | "fill">, pal: Palette, measure: Measure, level: Level = null, inside?: Inside): string {
   const { w, h } = s, inner = w - PAD * 2, tinted = s.fill !== "neutral" && s.fill !== "none";
-  const text = (t: string, x: number, base: number, px: number, color: string, weight = 400) =>
-    `<text x="${n(x)}" y="${n(base)}" font-family="${esc(pal.font)}" font-size="${px}" font-weight="${weight}" ${ink("fill", color)} xml:space="preserve">${esc(t)}</text>`;
-  const box = (x: number, y: number, bw: number, bh: number, r: number, paint: string) => `<rect x="${n(x)}" y="${n(y)}" width="${n(bw)}" height="${n(bh)}" rx="${n(Math.min(r, bw / 2, bh / 2))}" ${paint}/>`;
+  const text = (t: string, x: number, base: number, px: number, color: string, weight = 400) => textAt(pal, t, x, base, px, color, weight), body = shownInside(face, s, inside);
   const round = Math.min(THING_ROUND, h / 3), titleInk = face.gone ? pal.muted : pal.ink;
   const out = [
     // A colour the person gave the card is a see-through wash, so it lies on the card's own paper.
     ...(tinted ? [box(0, 0, w, h, round, ink("fill", pal.ground))] : []),
     box(0.5, 0.5, Math.max(0, w - 1), Math.max(0, h - 1), round, `${ink("fill", pal.fills[tinted ? s.fill : "neutral"].fill)} ${ink("stroke", pal.fills[tinted ? s.fill : "neutral"].stroke, 0.55)} stroke-width="1"${face.gone ? ' stroke-dasharray="6 4"' : ""}`),
   ];
+  const pic = pictured(body);
+  if (body && pic) {
+    // A well where the picture leaves some of its room, so that it stands in something; the picture itself is laid over this.
+    const { room, at } = pictureAt(body.is === "picture" ? body : { w: 0, h: 0 }, s, level);
+    if (at.w < room.w - 2 || at.h < room.h - 2) out.push(box(room.x, room.y, room.w, room.h, PICTURE_ROUND, ink("fill", pal.ink, 0.05)));
+    if (level !== null) return out.join("");
+  }
   if (level === 0) {
     // Too small for words: a bar where the title is, and the badge as large as the rest allows.
     const bar = Math.min(18, h * 0.16), badge = Math.min(h - PAD * 2 - bar - FAR, inner);
@@ -77,22 +74,29 @@ export function thingSvg(face: ThingFace, s: Pick<BoxShape, "w" | "h" | "fill">,
     const line = Math.round(level * 1.15), mark = Math.max(BADGE, Math.round(level * 0.8)), wide = (t: string) => measure(t, level, TITLE.weight), room = h - FAR * 2;
     // The icon gives way before the title's one line does.
     const marked = room >= line + mark, most = Math.max(1, Math.floor((room - (marked ? mark : 0)) / line));
-    cutLines(face.title, most, w - FAR * 2 - 4, wide).forEach((l, i) => { out.push(text(l, FAR + 2, FAR + line * i + level * 0.9, level, titleInk, TITLE.weight)); });
+    const said = cutLines(face.title, body ? Math.min(TITLE.most, most) : most, w - FAR * 2 - 4, wide), under = FAR + line * said.length + level * 0.4;
+    if (body) out.push(barsSvg(body, { x: FAR + 2, y: under, w: w - FAR * 2 - 4, h: h - FAR * 2 - (marked ? mark : 0) - under }, level, pal));
+    said.forEach((l, i) => { out.push(text(l, FAR + 2, FAR + line * i + level * 0.9, level, titleInk, TITLE.weight)); });
     if (marked) out.push(icon(face.icon, FAR + 2, h - FAR - mark, mark, pal.muted));
     return out.join("");
   }
   const foot = h >= PAD * 2 + TITLE.line + FOOT ? h - PAD - FOOT + 2 : null;
   if (foot !== null) out.push(box(PAD, foot, BADGE, BADGE, 6, ink("fill", pal.ink, 0.07)));
-  const room = (foot ?? h - PAD / 2) - PAD, thin = (t: string) => measure(t, LINE.px, 400);
+  // Under a picture there is its name alone, on one line; over what is inside, a title of two lines at most and one muted line.
+  const top = pic ? h - UNDER_PICTURE + 8 : PAD, room = (foot ?? h - PAD / 2) - top, thin = (t: string) => measure(t, LINE.px, 400);
   // The title takes a second line only where the muted words still have one, and they take a second only where it did not.
-  const title = cutLines(face.title, Math.max(1, Math.min(TITLE.most, Math.floor((room - (face.line ? LINE.line : 0)) / TITLE.line))), inner, (t) => measure(t, TITLE.px, TITLE.weight));
-  title.forEach((l, i) => { out.push(text(l, PAD, PAD + TITLE.line * i + 15, TITLE.px, titleInk, TITLE.weight)); });
-  const under = PAD + TITLE.line * title.length, late = face.late?.length ?? 0;
-  if (face.line) cutLines(face.line, Math.min(title.length > 1 ? 1 : LINE.most, Math.floor((PAD + room - under) / LINE.line)), inner, thin).forEach((l, i) => {
+  const title = cutLines(face.title, pic ? 1 : Math.max(1, Math.min(TITLE.most, Math.floor((room - (face.line ? LINE.line : 0)) / TITLE.line))), inner, (t) => measure(t, TITLE.px, TITLE.weight));
+  title.forEach((l, i) => { out.push(text(l, PAD, top + TITLE.line * i + 15, TITLE.px, titleInk, TITLE.weight)); });
+  const under = top + TITLE.line * title.length, late = face.late?.length ?? 0;
+  if (face.line) cutLines(face.line, Math.min(title.length > 1 || body ? 1 : LINE.most, Math.floor((top + room - under) / LINE.line)), inner, thin).forEach((l, i) => {
     const y = under + LINE.line * i + 14, first = i ? "" : l.slice(0, late), rest = l.slice(first.length);
     if (first) out.push(text(first, PAD, y, LINE.px, pal.danger ?? pal.ink));
     if (rest) out.push(text(rest, PAD + (first ? thin(first) : 0), y, LINE.px, pal.muted));
   });
+  if (body && !pic) {
+    const y = under + (face.line ? LINE.line : 0) + OVER;
+    out.push(bodySvg(body, { x: PAD, y, w: inner, h: (foot ?? h - PAD) - OVER - y }, pal, measure).svg);
+  }
   if (foot === null) return out.join("");
   out.push(icon(face.icon, PAD + 4, foot + 4, BADGE - 8, pal.muted));
   let right = w - PAD;
@@ -118,24 +122,46 @@ export function thingSvg(face: ThingFace, s: Pick<BoxShape, "w" | "h" | "fill">,
 }
 
 /** The drawings of one card as its thing is now, one for each level it was seen at. */
-interface Made { key: string; state: ThingState | undefined; pal: Palette; offered: Offered; at: Map<Level, (g: CanvasRenderingContext2D) => void> }
+interface Made { key: string; state: ThingState | undefined; pal: Palette; offered: Offered; inside: Inside | undefined; at: Map<Level, (g: CanvasRenderingContext2D) => void> }
 const drawings = new WeakMap<Thing, Made>();
-/** Draws the card with its corner at the context's origin. False when this browser cannot, and then the plain box with its title is drawn. */
-export function drawThing(g: CanvasRenderingContext2D, t: Thing, state: ThingState | undefined, s: Pick<BoxShape, "w" | "h" | "fill">, pal: Palette, zoom: number, offered: Offered = null): boolean {
-  if (typeof Path2D === "undefined" || s.w < 60 || s.h < 32) return false;
+/**
+ * The drawing of the card with its corner at the context's origin, the same one for as long as nothing in it changes. Null when this
+ * browser cannot, and then the plain box with its title is drawn. `g` is only measured with.
+ */
+export function thingPaint(g: CanvasRenderingContext2D, t: Thing, state: ThingState | undefined, s: Pick<BoxShape, "w" | "h" | "fill">, pal: Palette, zoom: number, offered: Offered = null, inside?: Inside): ((g: CanvasRenderingContext2D) => void) | null {
+  if (typeof Path2D === "undefined" || s.w < 60 || s.h < 32) return null;
   const level = levelAt(zoom), key = `${s.w}|${s.h}|${s.fill}`;
   let made = drawings.get(t);
-  if (made?.key !== key || made.state !== state || made.pal !== pal || made.offered !== offered) { made = { key, state, pal, offered, at: new Map() }; drawings.set(t, made); }
+  if (made?.key !== key || made.state !== state || made.pal !== pal || made.offered !== offered || made.inside !== inside) { made = { key, state, pal, offered, inside, at: new Map() }; drawings.set(t, made); }
   let paint = made.at.get(level);
   if (!paint) {
-    const measure: Measure = (text, px, weight) => { g.font = `${weight} ${px}px ${pal.font}`; return g.measureText(text).width; };
-    paint = readSvg(thingSvg(thingFace(t, state, offered), s, pal, measure, level));
+    const measure: Measure = (text, px, weight) => { g.font = `${weight} ${px}px ${pal.font}`; return g.measureText(text).width; }, face = faceWith(t, state, offered, s, inside);
+    const words = readSvg(thingSvg(face, s, pal, measure, level, inside)), shown = shownInside(face, s, inside);
+    paint = shown?.is !== "picture" ? words : (g) => {
+      const { at } = pictureAt(shown, s, level);
+      words(g);
+      g.save();
+      const cut = new Path2D();
+      cut.roundRect(at.x, at.y, at.w, at.h, Math.min(PICTURE_ROUND, at.w / 4, at.h / 4));
+      g.clip(cut);
+      g.imageSmoothingQuality = "high";
+      g.drawImage(shown.image, at.x, at.y, at.w, at.h);
+      g.restore();
+    };
     made.at.set(level, paint);
   }
-  paint(g);
-  return true;
+  return paint;
 }
 
+/** The size "Show more" gives a card (thingBody.ts `goodSize`). */
+export const sizeFor = (t: Thing, state: ThingState | undefined, inside: Inside | undefined, pal: Palette, measure: Measure): { w: number; h: number } =>
+  goodSize(faceWith(t, state, null, { w: 1000, h: 1000 }, inside), inside, pal, measure);
+
 /** The card for an exported picture. Everything someone wrote is escaped. */
-export const thingMarkup = (t: Thing, state: ThingState | undefined, s: Pick<BoxShape, "w" | "h" | "fill">, cx: { palette: Palette; text: TextMeasure }, offered: Offered = null): string =>
-  thingSvg(thingFace(t, state, offered), s, cx.palette, (text, px, weight) => cx.text.width(text, px) * (weight >= 500 ? 1.06 : 1));
+export function thingMarkup(t: Thing, state: ThingState | undefined, s: Pick<BoxShape, "w" | "h" | "fill">, cx: { palette: Palette; text: TextMeasure; uid: (prefix: string) => string }, offered: Offered = null, inside?: Inside): string {
+  const face = faceWith(t, state, offered, s, inside), shown = shownInside(face, s, inside);
+  const svg = thingSvg(face, s, cx.palette, (text, px, weight) => cx.text.width(text, px) * (weight >= 500 ? 1.06 : 1), null, inside);
+  if (shown?.is !== "picture") return svg;
+  const { at } = pictureAt(shown, s, null), id = cx.uid("picture"), place = `x="${n(at.x)}" y="${n(at.y)}" width="${n(at.w)}" height="${n(at.h)}"`;
+  return `${svg}<clipPath id="${id}"><rect ${place} rx="${n(Math.min(PICTURE_ROUND, at.w / 4, at.h / 4))}"/></clipPath><image ${place} href="${esc(shown.url())}" clip-path="url(#${id})"/>`;
+}

@@ -63,7 +63,7 @@ describe("a task", () => {
 describe("a note", () => {
   it("shows its title, its first words after it and when it was edited", async () => {
     apps[READS.note] = { note: { id: "n1", title: "Plan", text: "# Plan\n\n- [ ] Ship **the** card\n> by [Friday](https://a.co)", updatedAt: NOW - 2 * HOUR } };
-    expect(await one(NOTE)).toEqual({ is: "known", title: "Plan", line: "Ship the card, by Friday", when: "Edited 2 h ago" });
+    expect(await one(NOTE)).toEqual({ is: "known", title: "Plan", line: "Ship the card, by Friday", when: "Edited 2 h ago", mark: String(NOW - 2 * HOUR), more: true });
     expect(noteNow({ text: "Only this" }, NOW)).toEqual({ is: "known", title: "Only this", line: "" });
     expect(noteNow({ text: "Plan\nBook it.\nWho comes?\n- Asha\n- Theo" }, NOW)?.line).toBe("Book it. Who comes? Asha, Theo");
     expect(noteNow({ title: "x" }, NOW)).toBeNull();
@@ -146,10 +146,10 @@ describe("an event", () => {
 describe("a file", () => {
   it("says its folder, its size and when it was edited, from one look at the folder", async () => {
     apps[READS.file] = { entries: [{ path: "papers/a.pdf", kind: "file", size: 12_400, mtime: NOW - 60_000 }, { path: "papers/b.txt", kind: "file", size: 1, mtime: null }] };
-    expect(await one(FILE)).toEqual({ is: "known", title: "a.pdf", line: "papers · 12.1 KB", when: "Edited 1 min ago" });
+    expect(await one(FILE)).toEqual({ is: "known", title: "a.pdf", line: "papers · 12.1 KB", when: "Edited 1 min ago", mark: `${NOW - 60_000}:12400`, size: 12_400, more: true });
     asked.mockClear();
     const b: Thing = { kind: "file", path: "papers/b.txt", title: "b" }, read = await readThings([FILE, b], at());
-    expect(read.get(thingKey(b))).toEqual({ is: "known", title: "b.txt", line: "papers · 1 byte" });
+    expect(read.get(thingKey(b))).toEqual({ is: "known", title: "b.txt", line: "papers · 1 byte", mark: ":1", size: 1, more: true });
     expect(asked.mock.calls).toEqual([[READS.file, { path: "papers", includeHidden: true }]]);
     expect([999, 1_250_000, 3e9].map(sizeWords)).toEqual(["999 bytes", "1.2 MB", "2.8 GB"]);
     for (const n of [2048, 63_000, 1_048_000, 5e7]) expect(sizeWords(n)).toBe(formatBytes(n));
@@ -160,6 +160,22 @@ describe("a file", () => {
     apps[READS.file] = coded("not_found");
     expect(await one(FILE)).toEqual({ is: "gone" });
     for (const bad of [coded("forbidden"), { entries: "no" }, { entries: [{ path: "papers/a.pdf", kind: "file", blocked: true }] }]) { apps[READS.file] = bad; expect((await one(FILE))?.is).toBe("unread"); }
+  });
+});
+
+describe("what is inside, before it is read", () => {
+  it("is told from its last version, and only whether there is more than a small card shows", async () => {
+    apps[READS.task] = { board: BOARD, tasks: [task({ updatedAt: 5, notes: "Long words", labels: [] })] };
+    const t = await known(TASK);
+    expect(t).toMatchObject({ mark: "5", more: true });
+    expect(JSON.stringify(t)).not.toContain("Long words");
+    apps[READS.task] = { board: BOARD, tasks: [task({ updatedAt: 6, labels: [] })] };
+    expect(await known(TASK)).not.toHaveProperty("more");
+    const mark = async (o: object) => { apps[READS.event] = schedule([event("2026-12-27", o)]); return known(EVENT); };
+    const a = await mark({ people: ["Asha"], notes: "Bring numbers" }), b = await mark({ people: ["Asha", "Ben"], notes: "Bring numbers" });
+    expect([a.more, a.mark !== b.mark, (await mark({ people: [], notes: "" })).more]).toEqual([true, true, undefined]);
+    expect(JSON.stringify(a)).not.toMatch(/Asha|numbers/);
+    expect(noteNow({ text: "Plan\nShort." }, NOW)).not.toHaveProperty("more");
   });
 });
 

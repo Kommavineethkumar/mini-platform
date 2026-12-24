@@ -1,29 +1,34 @@
 // The cards of other apps' things on the open board (things.ts), Labs `labsThings`, off by default: when they are read, what is known
-// of each (kept here in memory and nowhere else), the quiet button under one selected card, the commands and the picker that adds
-// more (ThingPicker.tsx). With the switch off no other app is asked anything; cards already on a board show their stored title and
+// of each (kept here in memory and nowhere else), the quiet buttons under one selected card (ThingWays.tsx), the commands and the picker
+// that adds more (ThingPicker.tsx). What is inside the large ones is read by useInsides.ts. With the switch off no other app is asked anything; cards already on a board show their stored title and
 // still open.
 //
 // They are read when the board opens, when there is a card not read yet, when the person comes back to this view and once a minute
 // while it is in sight. Nothing is read while nobody can see it, or while there is no card.
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import type { ContextRow } from "./BoardContextMenu";
 import { contextNow, offered, onScreen, openTask, taskPlace } from "./boardTasks";
 import type { CopiedShapes } from "./boardClipboard";
+import { between } from "./fractional";
 import { commands, needsEditable, type CommandContext } from "./commands";
-import type { Doc, Rect, Shape, ShapeId } from "./model";
-import type { ThingsNow } from "./thingDraw";
+import { cardMeasureFor } from "./cards";
+import { isLocked } from "./layerFlags";
+import { isBox, type BoxShape, type Doc, type DocOp, type Rect, type Shape, type ShapeId } from "./model";
+import type { Palette } from "./render";
+import { sizeFor, type ThingsNow } from "./thingDraw";
+import { largeEnough } from "./thingInside";
 import { ThingPicker } from "./ThingPicker";
 import { readThings } from "./thingReads";
 import {
-  cardGrid, nextPlace, nextState, openThing, opensIn, placeTaken, SHARED_WHY, sharedPlace, THING_CARD, thingCards, thingIcon, thingKey, thingName, thingOf, THINGS, whereFrom,
+  cardGrid, nextPlace, nextState, openThing, opensIn, placeTaken, SHARED_WHY, sharedPlace, startSize, THING_CARD, thingCards, thingIcon, thingKey, thingName, thingOf, THINGS, whereFrom,
   type CardGrid, type Offered, type Thing, type ThingPlace, type ThingState,
 } from "./things";
+import { ThingWays, type Way } from "./ThingWays";
 import type { Pt } from "./transform";
-import "./madeMark.css";
+import { canShowMore, useInsides } from "./useInsides";
 
 /** The Canvas app's own Labs switch (manifest setting `labsThings`): only an explicit `true` turns it on. */
 export const thingsLab = (settings: unknown): boolean => !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsThings === true;
@@ -51,6 +56,11 @@ export interface ThingsHost {
   near: (r: Rect) => Iterable<{ shape: Shape | undefined; box: Rect | undefined }>;
   /** Moves the board, if it must, so that this part of it is in sight. */
   reveal: (r: Rect) => void;
+  zoom: number;
+  /** The board's colours and type now; null while it is not drawn. */
+  palette: () => Palette | null;
+  /** Writes these as one step of Undo. False when nothing was written. */
+  commit: (ops: DocOp[]) => boolean;
   /** Puts these down with their middle at `at`, as one step of Undo. False when they could not be. */
   put: (made: CopiedShapes, at: Pt, words: string) => boolean;
   say: (text: string, ok: boolean) => void;
@@ -64,9 +74,11 @@ export interface Things {
   open(id: ShapeId): boolean;
   /** "Open in Board" for the one selected card, for the menus. */
   row: ContextRow | null;
+  /** What else can be done with that card, for the menus: "Show more". */
+  rows: readonly ContextRow[];
   /** Opens the picker; null when nothing can be added here. */
   add: (() => void) | null;
-  /** The button under the one selected card, and the picker while it is open. */
+  /** The buttons under the one selected card, and the picker while it is open. */
   node: ComponentChildren;
   picker: ComponentChildren;
 }
@@ -91,8 +103,16 @@ export function useThings(host: ThingsHost): Things {
   const states = on && known.at === at ? known.states : NONE, acts = known.at === at ? known.offered : null;
   const now = useRef({ on, at, here, board, want });
   now.current = { on, at, here, board, want };
+  const lookAgain = useRef(() => {});
   const self = useMemo(() => {
     let alive = true, busy = false, again = false, read = 0, last: { at: string; asked: Set<string> } | null = null;
+    /** Lays what was found over what is known. */
+    const take = (at: string, found: ReadonlyMap<string, ThingState>, actions: Offered) => setKnown((was) => {
+      const old = was.at === at ? was.states : NONE, next = new Map(old);
+      for (const [k, s] of found) { const then = nextState(old.get(k), s); if (!same(old.get(k), then)) next.set(k, then); }
+      const other = next.size !== old.size || [...next].some(([k, s]) => old.get(k) !== s);
+      return other || was.at !== at || !same([...(was.offered ?? [])], [...(actions ?? [])]) ? { at, states: other ? next : old, offered: actions ?? (was.at === at ? was.offered : null) } : was;
+    });
     const load = async (why: "new" | "back" | "minute"): Promise<void> => {
       const { on, at, here, board, want } = now.current;
       if (!alive || !on || !here || !want.size || !onScreen()) return;
@@ -108,12 +128,8 @@ export function useThings(host: ThingsHost): Things {
       const found = await readThings(keys.flatMap((k) => want.get(k) ?? []), { here, board, offered: actions, now: Date.now() });
       busy = false;
       if (!alive) return;
-      if (now.current.at === at) setKnown((was) => {
-        const old = was.at === at ? was.states : NONE, next = new Map(old);
-        for (const [k, s] of found) { const then = nextState(old.get(k), s); if (!same(old.get(k), then)) next.set(k, then); }
-        const changed = next.size !== old.size || [...next].some(([k, s]) => old.get(k) !== s);
-        return changed || was.at !== at || !same([...(was.offered ?? [])], [...(actions ?? [])]) ? { at, states: changed ? next : old, offered: actions ?? (was.at === at ? was.offered : null) } : was;
-      });
+      if (now.current.at === at) take(at, found, actions);
+      if (why !== "new") lookAgain.current();
       if (again) { again = false; void load("new"); }
     };
     return { load, start: () => { alive = true; }, stop: () => { alive = false; }, forget: () => { last = null; } };
@@ -135,9 +151,16 @@ export function useThings(host: ThingsHost): Things {
     return () => { off(); stop(); window.removeEventListener("focus", back); };
   }, [self, on]);
 
-  host.now.current = { shared: isShared, states, offered: acts };
+  const sight = on && cards.size ? host.view() : null;
+  const { inside, get: getInside, again: lookInside } = useInsides({
+    at: on && here ? at : "", cards: useMemo(() => [...cards].map(([id, thing]) => ({ shape: host.doc.get(id) as Shape, thing })), [cards]), states, offered: acts, read: () => (now.current.here ? { board: now.current.board } : null),
+    view: sight ? `${Math.round(sight.x)},${Math.round(sight.y)},${Math.round(sight.w)},${Math.round(sight.h)},${host.zoom}` : "",
+    seen: () => { const { view, near, zoom } = live.current, r = onScreen() ? view() : null; return r && { shapes: new Set([...near(r)].flatMap((s) => s.shape ?? [])), zoom }; },
+  });
+  lookAgain.current = lookInside;
+  host.now.current = { shared: isShared, states, offered: acts, inside };
   // A board without such a card is not painted again for what is known of them.
-  useLayoutEffect(() => { if (cards.size) live.current.invalidate(); }, [states, isShared, acts]);
+  useLayoutEffect(() => { if (cards.size) live.current.invalidate(); }, [states, isShared, acts, inside]);
 
   const stateOf = (t: Thing): ThingState | undefined => states.get(thingKey(t));
   /** A card of another workspace or project, whose thing was not found here: the same id would open something else, or nothing. */
@@ -164,6 +187,37 @@ export function useThings(host: ThingsHost): Things {
   const label = !picked || off(picked) ? null : stateOf(picked)?.is === "gone" ? `Open ${THINGS[picked.kind].appName}` : into ? `Open in ${into}` : "Open";
   const icon = picked ? thingIcon(picked) : "";
 
+  // How much of it the card shows: a good size for what it holds, or the usual one again, each one step of Undo.
+  const shape = only === undefined ? undefined : host.doc.get(only), sizing = useRef(false), grew = useRef(new Map<ShapeId, { from: Pt; to: Pt }>());
+  const large = (t: Thing, s: Shape | undefined): boolean => isBox(s) && largeEnough(s) && (s.w > startSize(t).w || s.h > startSize(t).h);
+  const canSize = !!picked && on && !host.readOnly && isBox(shape) && !isLocked(shape) && !elsewhere(picked) && canShowMore(picked, stateOf(picked), acts);
+  const resize = async (id: ShapeId): Promise<void> => {
+    const { doc, commit, palette, reveal, near, say } = live.current, was = doc.get(id), t = thingOf(was, isShared), state = t ? stateOf(t) : undefined;
+    if (sizing.current || !t || !isBox(was) || state?.is !== "known") return;
+    if (large(t, was)) {
+      // One that grew across or up, and was not moved since, goes back to where it was.
+      const g = grew.current.get(id), back = g && g.to.x === was.x && g.to.y === was.y ? g.from : null;
+      if (commit([{ op: "update", id, patch: { ...startSize(t), ...back } }])) grew.current.delete(id);
+      return;
+    }
+    sizing.current = true;
+    try {
+      const inside = await getInside(t, state), pal = palette(), s = live.current.doc.get(id);
+      // The card changed or went while its app was asked: what was pressed was about another one.
+      if (!pal || s !== was || live.current.readOnly) return;
+      if (inside.is === "none") { say(`${inside.why ?? "There is nothing more to show"}.`, false); return; }
+      const size = sizeFor(t, state, inside, pal, cardMeasureFor(pal.font)), { at, over } = growAt(was, size, near), r = { x: at.x, y: at.y, ...size };
+      if (commit([{ op: "update", id, patch: { ...r, ...(over ? { parent: { id: was.parent.id, pos: frontOf(live.current.doc, was) } } : {}) } }])) {
+        grew.current.set(id, { from: { x: was.x, y: was.y }, to: at });
+        // With the buttons under it, and not against the edge of the view.
+        const by = THING_CARD.apart / 2;
+        if (was.parent.id === "root") reveal({ x: r.x - by, y: r.y - by, w: r.w + by * 2, h: r.h + by + THING_CARD.apart });
+      }
+    } catch { say(`${THINGS[t.kind].appName} can't be read now. Try again in a moment.`, false); }
+    finally { sizing.current = false; }
+  };
+  const sizeLabel = !canSize || !picked ? null : large(picked, shape) ? "Show less" : "Show more";
+
   // The picker. What is added goes left to right in rows, in places nothing is in yet (things.ts `nextPlace`).
   const [adding, setAdding] = useState(false);
   const canAdd = on && !host.readOnly && !host.hidden && !!here;
@@ -172,7 +226,7 @@ export function useThings(host: ThingsHost): Things {
   useEffect(() => { if (!canAdd) setAdding(false); }, [canAdd]);
   const put = (t: Thing): boolean => {
     const { view, near, put, reveal } = live.current, seen = view(), { grid, n } = row.current ?? { grid: cardGrid(seen ?? { x: 0, y: 0, ...THING_CARD }), n: 0 };
-    const place = nextPlace(grid, n, (r) => { const gap = THING_CARD.apart; return placeTaken(r, near({ x: r.x - gap, y: r.y - gap, w: r.w + gap * 2, h: r.h + gap * 2 })); }), { at } = place;
+    const place = nextPlace(grid, n, (r) => { const gap = THING_CARD.apart; return placeTaken(r, near({ x: r.x - gap, y: r.y - gap, w: r.w + gap * 2, h: r.h + gap * 2 })); }, startSize(t)), { at } = place;
     if (!put(thingCards([t]), { x: at.x + at.w / 2, y: at.y + at.h / 2 }, `${THINGS[t.kind].word} added to the board.`)) return false;
     row.current = { grid, n: place.n + 1 };
     // With the button that will be under it.
@@ -180,37 +234,52 @@ export function useThings(host: ThingsHost): Things {
     return true;
   };
 
-  const act = useRef({ open: () => {}, start });
-  act.current = { open: () => { if (only !== undefined) open(only); }, start };
+  const act = useRef({ open: () => {}, size: () => {}, start });
+  act.current = { open: () => { if (only !== undefined) open(only); }, size: () => { if (only !== undefined) void resize(only); }, start };
   useEffect(() => {
     if (!label) return;
     return commands.register({ id: "thing.open", label, keywords: ["card", "task", "note", "event", "file", "go to"], enabled: (c: CommandContext) => !c.presenting && c.selection.length === 1, run: () => act.current.open() });
   }, [label]);
   useEffect(() => {
+    if (!sizeLabel) return;
+    return commands.register({ id: "thing.size", label: sizeLabel, keywords: ["card", "larger", "bigger", "smaller", "size", "contents", "expand"], enabled: (c: CommandContext) => needsEditable(c) && !c.presenting && c.selection.length === 1, run: () => act.current.size() });
+  }, [sizeLabel]);
+  useEffect(() => {
     if (!on) return;
     return commands.register({ id: "thing.add", label: "Add from your apps…", keywords: ["task", "note", "event", "file", "board", "notes", "schedule", "files", "card", "insert"], enabled: (c: CommandContext) => !c.presenting && needsEditable(c), run: () => act.current.start() });
   }, [on]);
 
+  const ways: Way[] = only === undefined || !picked || !label ? [] : [
+    { key: "open", label, name: `${label}: ${picked.title}`, icon, rank: 0, press: () => { open(only); } },
+    ...(sizeLabel ? [{ key: "size", label: sizeLabel, name: `${sizeLabel} of ${picked.title}`, rank: 2, press: () => { void resize(only); } }] : []),
+  ];
   return {
     has: (id) => cards.has(id),
     name: (id) => { const t = cards.get(id); return t ? thingName(t, stateOf(t), 120) : null; },
     open,
     row: only !== undefined && label ? { label, icon, run: () => { open(only); } } : null,
+    rows: only !== undefined && sizeLabel ? [{ label: sizeLabel, icon: sizeLabel === "Show more" ? "plus" : "minus", run: () => { void resize(only); } }] : [],
     add: canAdd ? start : null,
-    node: only !== undefined && picked && label && !host.hidden && !elsewhere(picked)
-      ? <ThingWay shape={only} label={label} name={`${label}: ${picked.title}`} icon={icon} layer={host.layer} place={host.place} open={() => { open(only); }} /> : null,
+    node: only !== undefined && picked && ways.length && !host.hidden && !elsewhere(picked)
+      ? <ThingWays shape={only} ways={ways} room={isBox(shape) ? shape.w * host.zoom : 0} layer={host.layer} place={host.place} /> : null,
     picker: adding && canAdd && here ? <ThingPicker key={at} at={{ here, board }} shared={isShared} why={SHARED_WHY} add={put} onClose={() => setAdding(false)} /> : null,
   };
 }
 
-/** The one button under a selected card, as "Open where this came from" is under any other shape (useShapeSources.tsx). */
-function ThingWay({ shape, label, name, icon, layer, place, open }: { shape: ShapeId; label: string; name: string; icon: string; open: () => void } & Pick<ThingsHost, "layer" | "place">) {
-  useLayoutEffect(() => { place(); }, [shape]);
-  return (
-    <div ref={layer} class="fb-pins made-pins source-way">
-      <div key={shape} class="pin-at" data-shape={shape}>
-        <button type="button" class="made-mark" title={name} aria-label={name} onClick={open}><Icon name={icon} size={12} /><span>{label}</span></button>
-      </div>
-    </div>
-  );
+/**
+ * Where a card that grows to this size stands: with its corner where it was, or, when it would lie on something there, growing the other
+ * way across or up. `over`: it lies on something wherever it grows, and then it is put in front. In a frame, or turned, it keeps its corner.
+ */
+export function growAt(was: BoxShape, size: { w: number; h: number }, near: ThingsHost["near"]): { at: Pt; over: boolean } {
+  const { x, y } = was, free = (at: Pt): boolean => { const gap = THING_CARD.apart; return !placeTaken({ ...at, ...size }, [...near({ x: at.x - gap, y: at.y - gap, w: size.w + gap * 2, h: size.h + gap * 2 })].filter((s) => s.shape !== was)); };
+  if (was.parent.id !== "root" || was.rot) return { at: { x, y }, over: true };
+  const left = x + was.w - size.w, up = y + was.h - size.h;
+  const at = [{ x, y }, { x: left, y }, { x, y: up }, { x: left, y: up }].find(free);
+  return { at: at ?? { x, y }, over: !at };
+}
+/** The place in front of everything beside this shape. */
+function frontOf(doc: Doc, was: BoxShape): string {
+  let last: string | null = null;
+  for (const s of doc.values()) if (s !== was && s.parent.id === was.parent.id && (last === null || s.parent.pos > last)) last = s.parent.pos;
+  return last !== null && last >= was.parent.pos ? between(last, null) : was.parent.pos;
 }

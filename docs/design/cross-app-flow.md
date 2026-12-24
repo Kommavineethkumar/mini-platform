@@ -292,14 +292,16 @@ private tabs out before it builds anything.
 ### Cards from your other apps, on a board
 
 Labs, Canvas's `labsThings`, off by default ([canvas-things](canvas-things.md)). Canvas asks these apps only to list what can be added
-and to show the cards on the open board, only while the board is in sight, and it writes nothing to them.
+and to show the cards on the open board, only while the board is in sight. What is inside a thing is asked for only while a card large enough
+to show it is in sight, kept in that view's memory and let go with the card. It writes nothing to them.
 
 | Comes in (action) | When | What is kept | What is left out | Tests |
 |---|---|---|---|---|
 | Board, `teamboard.tasks.list.v1` | the picker; a task's card | the task's id and title, on the shape | the notes and everything else of the task; its column, holder and due day are shown and not kept | `apps/canvas/test/thingReads.test.ts`, `things.ui.test.tsx` |
-| Notes, `notes.list.v1`, `notes.search.v1`, `notes.get.v1` | the picker; a note's card | its id and title, on your own boards only | the note's text; its first words are shown and not kept | the same |
-| Schedule, `schedule.events.list.v1` | the picker; an event's card | its id, day and title, on your own boards only | events marked private and busy times; who is invited, notes and links | the same |
-| Files, `files.widget.recent.v1`, `files.search.v1`, `files.list.v1` | the picker; a file's card | its path and name, on your own boards only | the file's contents, which are never read; blocked files | the same |
+| Board, `teamboard.task.get.v1`; Notes, `notes.get.v1`; Schedule, `schedule.event.get.v1`; Files, `files.read.v1` (256 KB, `trackRecent: false`), `files.picture.read.v1` (5 MB) | a card of 180 by 156 or more is in sight, and "Show more" on a small one; again only when the thing changed | nothing: at most 80 lines, 60 rows or a picture of 1024 pixels, shown and held in memory (24 pictures at most), on the person's own screen and in the picture they export | the Agent's picture and words of the board; an event marked private; a larger file, a PDF, an Excel file | `apps/canvas/test/thingInside.test.ts`, `things.ui.test.tsx` |
+| Notes, `notes.list.v1`, `notes.search.v1`, `notes.get.v1` | the picker; a note's card | its id and title, on your own boards only | the note's text; its first words are shown and not kept (more of it in a large card, above) | the same |
+| Schedule, `schedule.events.list.v1` | the picker; an event's card | its id, day and title, on your own boards only | events marked private and busy times; links; who is invited and notes, but for a large card (above) | the same |
+| Files, `files.widget.recent.v1`, `files.search.v1`, `files.list.v1` | the picker; a file's card | its path and name, on your own boards only | the file's contents, but for a large card (above); blocked files | the same |
 
 | Exit (file) | Entry points | What is sent | To | Left out | Tests |
 |---|---|---|---|---|---|

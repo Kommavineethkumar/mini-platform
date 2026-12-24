@@ -32,6 +32,7 @@ Every kind has `title`, the title as it was when it was put there (one line, 200
 * **The Agent gets the stored title and nothing more.** Its picture of the board (`boardPicture`), its text of the board and the words
   sent with "Ask the Agent about this" are made from the board alone. Pass `ThingsNow` only to what the person sees or saves
   themselves: the board on screen and their own export.
+* **What is inside a thing** (below) is read for the person's own screen, with their own access to the app, and kept nowhere else.
 * **Off, no other app is asked anything.** Cards already on a board still show their title and still open.
 
 ## How it is read
@@ -48,6 +49,31 @@ Every kind has `title`, the title as it was when it was put there (one line, 200
 * When: the board opens, a card is added, the person comes back to the view (not twice in 3 seconds), and once a minute while it is
   in sight. Nothing while it is hidden or there is no card. One look asks the Board once, Schedule once for days near each other,
   Files once a folder and Notes once a note, four at a time.
+
+## What a large card shows
+
+From 180 by 156 (`largeEnough`) a card shows what is inside between its title and its foot (`thingInside.ts` reads it, `thingBody.ts`
+draws it). At the usual size nothing is different, and nothing more is read.
+
+| Thing | Shown | Read with | Not shown |
+|---|---|---|---|
+| Note | its lines, headings a little stronger, to-dos as boxes | `notes.get.v1` | the boxes cannot be ticked on the board |
+| Task | labels, then its notes | `teamboard.task.get.v1` | |
+| Event | who is invited, then its notes | `schedule.event.get.v1` | one marked private |
+| .csv, .tsv | header, first rows, the columns that fit, how many more there are | `files.read.v1`, at most 256 KB | .xlsx: no app reads one for another |
+| PNG, JPEG, WebP, GIF | the whole picture, its name under it | `files.picture.read.v1`, at most 5 MB | SVG, AVIF, BMP, which that action refuses |
+| Text, Markdown, code | its first lines | `files.read.v1`, at most 256 KB, `trackRecent: false` | |
+
+* **When** (`useInsides.ts`): the thing is known, its card is in sight and large, the zoom shows words (a picture: 48 pixels or more on
+  the screen), and the board has rested for a quarter of a second, so never during a pan or a zoom. Four at once.
+* **Again** only when its `mark` is another one: when the app says it changed, and for an event, for which Schedule has no such time,
+  a short hash of who is invited and what its notes say. An app that did not answer is asked again after a minute.
+* **Kept** in memory while a large card of it is on the board: at most 80 lines or 60 rows of it, and of a picture a copy of 1024 pixels
+  on its longer side, 24 at once. `ThingsNow.inside` has it, with the same rule as the states: never to the Agent.
+* **Its size.** "Show more" reads what is inside and gives the card a size that holds it (`goodSize`), growing where nothing is in the
+  way, else in front. "Show less" is the usual size. Both are one update of the shape. A picture starts two rows of cards high.
+* **Painting.** Each card's drawing is made once for as long as nothing in it changes, and from the second frame at one zoom the board
+  lays down a picture of it (`thingStamp.ts`), its shadow with it, so a pan paints no words.
 
 ## How it looks
 
@@ -72,6 +98,8 @@ sight. When nothing was typed, Files lists the files opened last, else the newes
 2. A reader in `READERS` and its action in `READS` (`thingReads.ts`). It sets a state only for what it knows; `readThings` says the rest.
 3. For the picker, a finder in `FINDERS`.
 4. A row in [cross-app-flow.md](cross-app-flow.md), the reason in the manifest, and a case in `things.test.ts` and `thingReads.test.ts`.
+5. If a large card should show more of it: its action in `insideAction` and its answer in `readInside` (`thingInside.ts`), and `more` and `mark`
+   on its state.
 
 To put things on a board from elsewhere in Canvas, make the shapes with `thingCards(things)` and put them down as a paste does
 (`pasteOps`), so they are one step of Undo.
