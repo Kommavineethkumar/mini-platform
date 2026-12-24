@@ -129,14 +129,21 @@ export function App() {
   /** One of the person's own saved pages, from what it is linked to in another app. */
   const [linked, setLinked] = useState<string | null>(null);
   useEffect(() => mini.shared?.onOpen?.((key) => { const id = mineId(key); if (id) setLinked(id); else setAskedTeam(key); }), []);
+  /** A link does not take away what is half written, in a window or as a word to watch for: it says so, and everything stays. */
+  const inTheWay = () => {
+    const on = !!document.querySelector('[role="dialog"]') || [...document.querySelectorAll<HTMLInputElement>(".words-add input")].some((i) => i.value.trim());
+    if (on) store.toast({ text: "Finish or close what is open in Articles first." });
+    return on;
+  };
   useEffect(() => {
     if (!linked || !state.ready) return;
     setLinked(null);
-    void store.renewSaved().then(() => { if (store.state.saved.some((p) => p.id === linked && !p.auto)) go({ saved: linked }); else if (!store.state.error) store.toast({ text: "This article is not here any more." }); });
+    void store.renewSaved().then(() => { if (store.state.saved.some((p) => p.id === linked && !p.auto)) { if (!inTheWay()) go({ saved: linked }); } else if (!store.state.error) store.toast({ text: "This article is not here any more." }); });
   }, [linked, state.ready]);
   useEffect(() => {
     if (!askedTeam || !state.ready || !team?.articles) return;
     setAskedTeam(null);
+    if (inTheWay()) return;
     toSub("team");
     const k = readingKeyOf(askedTeam), a = k?.kind === "a" ? team.find(k.article) : undefined;
     toArticle.current = !!a;

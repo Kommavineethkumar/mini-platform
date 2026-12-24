@@ -46,9 +46,9 @@ export const getMany = async (ctx: WorkerCtx, keys: string[]): Promise<Values> =
 const swap = async (ctx: WorkerCtx, checks: Values, entries: Values, deleteKeys: string[]): Promise<boolean> =>
   (await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries, deleteKeys })).swapped === true;
 
-/** Every group that is not deleted, the ones changed last first. What a project shares is listed in that project alone. */
-export async function listGroups(ctx: WorkerCtx): Promise<Group[]> {
-  const all = (await allGroups(ctx)).filter((g) => !g.deleted && (!g.team || g.team.project === (ctx.context?.project ?? ""))), shared = all.filter((g) => g.team).map((g) => mineKey(g.id));
+/** Every group that is not deleted, or those of `ids`, the ones changed last first. What a project shares is listed in that project alone. */
+export async function listGroups(ctx: WorkerCtx, ids?: readonly string[]): Promise<Group[]> {
+  const all = (await allGroups(ctx, ids)).filter((g) => !g.deleted && (!g.team || g.team.project === (ctx.context?.project ?? ""))), shared = all.filter((g) => g.team).map((g) => mineKey(g.id));
   const mine = shared.length ? await getMany(ctx, shared) : {};
   return all.map((g) => (g.team ? withMine({ group: g, entries: [] }, readMine(mine[mineKey(g.id)])).group : g));
 }
@@ -64,8 +64,8 @@ export async function teamHere(ctx: WorkerCtx, groups: readonly Group[]): Promis
   return values[shut(LIST_ROOM)] === true ? [] : its.filter((g) => values[shut(roomOf(g.id))] !== true);
 }
 
-export async function allGroups(ctx: WorkerCtx): Promise<Group[]> {
-  const { keys = [] } = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: GROUP });
+export async function allGroups(ctx: WorkerCtx, ids?: readonly string[]): Promise<Group[]> {
+  const { keys = [] } = ids ? { keys: ids.map(groupKey) } : await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: GROUP });
   const values = keys.length ? await getMany(ctx, keys.slice(0, 500)) : {};
   return Object.values(values).flatMap((v) => readGroup(v) ?? []).sort((a, b) => b.changed - a.changed);
 }

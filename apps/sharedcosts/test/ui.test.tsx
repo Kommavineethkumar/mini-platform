@@ -1067,4 +1067,20 @@ describe("linked to something in another app", () => {
     await press("Cancel");
     expect(shell.linkable.at(-1)).toEqual({ key: `mine:${id}`, title: "Goa" });
   });
+  it("opens nothing over what was begun while the cost was read", async () => {
+    const id = await goa(), home = await goa(["Dan"], "Home"), { entry } = await run("cost.add", { group: id, what: "Hotel", amount: 900 }) as { entry: { id: string } };
+    await open();
+    await act(async () => { shell.open?.(`mine:${home}`); }); await settle();
+    const { call } = shell;
+    let read = (): void => {};
+    const held = new Promise<void>((done) => { read = done; });
+    shell.call = async (action, input) => { if (action === "sharedcosts.costs.list.v1") await held; return call?.(action, input); };
+    await act(async () => { shell.open?.(`mine:${entry.id}`); });
+    await press(/^Add (a |the first )?cost$/);
+    await type(/What/, "Milk");
+    read(); await settle();
+    expect(told()).toContain("Finish or close what is open in Shared costs first.");
+    expect((control(/What/, "input") as HTMLInputElement).value).toBe("Milk");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${home}`, title: "Home" });
+  });
 });

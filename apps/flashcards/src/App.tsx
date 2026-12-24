@@ -1,4 +1,5 @@
 import { type BroughtFile, useBrought } from "@mini/bring";
+import { windowOpen } from "@mini/bring/brought";
 import { Button, Dialog, ErrorNote, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
@@ -162,6 +163,10 @@ export function App() {
   const team = useTeamDecks(library?.decks, page.at === "deck" ? page.id : page.at === "review" ? page.deck : undefined, useCallback((deck: DeckRow) => {
     call("flashcards.team.unlink.v1", { deck: deck.id }).then(() => tell(`${deck.name} is no longer shared with ${deck.team?.where}. The cards you have stay yours.`), () => {}).then(refresh);
   }, [tell, refresh]));
+  /** Cards that are being checked have ticks or words that are kept nowhere yet. */
+  const checking = useRef(false);
+  /** A link does not take away what is half done: it says so, and everything stays. */
+  const inTheWay = () => { const on = windowOpen() || checking.current; if (on) tell("Finish or close what is open in Flashcards first."); return on; };
   /** A shared deck that a teammate's link asks for, and then the row of the list to go to. */
   const [wanted, setWanted] = useState(""), [toRow, setToRow] = useState("");
   useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setLinked(id); else setWanted(key); }), []);
@@ -170,13 +175,14 @@ export function App() {
   useEffect(() => {
     if (!linked || !library) return;
     setLinked("");
-    if (library.decks.some((d) => d.id === linked)) go({ at: "deck", id: linked }); else tell(DECK_GONE);
+    if (!library.decks.some((d) => d.id === linked)) tell(DECK_GONE); else if (!inTheWay()) go({ at: "deck", id: linked });
   }, [linked, library]);
   useEffect(() => {
     if (!wanted || !team) return;
     const inRound = deckOfRound(wanted), inOwn = deckOfOwn(wanted), key = inRound ?? inOwn ?? wanted, own = team.deckOf(key);
     if ((!own || inRound || inOwn) && !team.ready) return;
     setWanted("");
+    if (inTheWay()) return;
     // Asked into a round: straight to it. One that is over by now leads to its deck.
     const round = inRound && team.rounds.find((r) => r.id === inRound);
     if (round) { toRound(round.id, round.name); return; }
@@ -272,7 +278,7 @@ export function App() {
           waiting={waiting.filter((w) => w.deck === open?.name)} onCheck={(id) => go({ at: "check", id, from: page.id })} justKept={page.kept} />
       )}
       {page.at === "check" && (
-        <SuggestView key={page.id} id={page.id} decks={library?.decks ?? []} tell={tell} refresh={refresh} onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} onKept={(deck) => go({ at: "deck", id: deck, kept: true })} onAgain={() => go({ at: "check", id: page.id, from: page.from })} />
+        <SuggestView key={page.id} id={page.id} decks={library?.decks ?? []} tell={tell} refresh={refresh} onTouched={(on) => { checking.current = on; }} onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} onKept={(deck) => go({ at: "deck", id: deck, kept: true })} onAgain={() => go({ at: "check", id: page.id, from: page.from })} />
       )}
       {page.at === "round" && team && (
         <RoundView key={`${team.key} ${page.id}`} id={page.id} name={page.name} team={team} again={((d) => (d && team.mayWrite ? () => startRound(d) : undefined))(team.deckOf(page.id))}

@@ -149,17 +149,20 @@ export function App() {
     if (entry) { setEditing(entry); setAsked(null); }
   }, [data, asked]);
   // One that is linked to something in another app. It can be of any month, so they are looked through, the latest first.
-  const [linked, setLinked] = useState<string | null>(null), typed = useRef(false);
+  const [linked, setLinked] = useState<string | null>(null), typed = useRef(false), onForm = useRef(false);
+  onForm.current = !!editing;
   useEffect(() => mini.shared?.onOpen(setLinked), []);
   useEffect(() => {
     if (linked === null || !setup) return;
     setLinked(null);
     const problem = (text: string): void => setTold({ id: ++messages.current, text, bad: true });
-    if (editing ? typed.current : windowOpen()) { problem("Finish or close what is open in Spending first."); return; }
+    const inTheWay = (): boolean => { const on = onForm.current ? typed.current : windowOpen(); if (on) problem("Finish or close what is open in Spending first."); return on; };
+    if (inTheWay()) return;
     void (async () => {
       for (const m of setup.months) {
         const entry = (await spending.call("spending.month.v1", { month: m, limit: MONTH_MAX })).entries.find((e) => mineKey(e.id) === linked);
-        if (entry) { setEditing(entry); return; }
+        // The person may have begun something while the months were read.
+        if (entry) { if (!inTheWay()) setEditing(entry); return; }
       }
       problem("That entry is not there any more.");
     })().catch((e) => problem(messageOf(e)));

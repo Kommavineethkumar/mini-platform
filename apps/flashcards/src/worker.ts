@@ -69,7 +69,7 @@ export type Actions = {
   "flashcards.team.sync.v1": { input: { deck: string; id: string; cards: ({ id: string; mine?: boolean; sent?: boolean } & Pair)[]; all?: { ids: string[]; name: string }; write: boolean }; output: Outgoing };
   "flashcards.team.looked.v1": { input: { deck: string; cards: string[] }; output: { deck: DeckName } };
   "flashcards.team.pace.v1": { input: { deck: string; by?: number }; output: { deck: DeckName } };
-  "flashcards.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
+  "flashcards.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number; unattended?: boolean }; output: { items: LinkedItem[] } };
   "flashcards.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "flashcards.widget.due.v1": { input: { deck?: string }; output: WidgetData };
   "flashcards.widget.decks.v1": { input: { deck?: string }; output: { choices: WidgetChoice[]; none?: string } };
@@ -430,10 +430,11 @@ export default defineWorker<Actions>({
     return keptList(await loadDecks(ctx), (d) => readyIn(d, t, limit), input ?? {});
   },
 
-  // Decks, never what is on a card or who shared one: the list it is shown in may be on a shared screen.
+  // Decks, never what is on a card or who shared one: the list it is shown in may be on a shared screen. What teammates
+  // share is named to the person alone: no action here tells an agent of it.
   async "flashcards.linked.items.v1"(input, ctx) {
-    whoAsksLinked(ctx.actor, ctx.task);
-    const [decks, here] = await Promise.all([loadDecks(ctx), roomHere(ctx, INDEX_ROOM, indexProblem)]);
+    const person = whoAsksLinked(ctx.actor, ctx.task) === "person" && input?.unattended !== true;
+    const [decks, here] = await Promise.all([loadDecks(ctx), person ? roomHere(ctx, INDEX_ROOM, indexProblem) : null]);
     // Found by a word, a shared deck that the person has too is one deck, theirs.
     const has = (id: string) => input?.query !== undefined && decks.some((d) => d.team?.place === here?.place && d.team?.id === id);
     const shared = (here?.entries ?? []).flatMap((e) => (e.id.startsWith("d:") && !has(e.id.slice(2)) ? [{ id: e.id.slice(2), ...(e.value as Listed) }] : []));

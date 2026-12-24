@@ -326,6 +326,23 @@ describe("linked to something in another app", () => {
     await press("All decks"); expect(h.linkable).toBeNull();
     await act(async () => { h.open("mine:nope"); }); await settle(); expect(text()).toContain("That deck is no longer here.");
   });
+  const BUSY = "Finish or close what is open in Flashcards first.", follow = async (key: string) => { await act(async () => { h.open(key); }); await settle(); };
+  it("takes nothing half done away: a card being changed, and cards being checked with a tick or new words", async () => {
+    ashas(); await add("Mine", ["x"]);
+    const { decks: [own] } = await run<{ decks: { id: string }[] }>("flashcards.decks.list.v1", {}), links = [`mine:${own?.id}`, S];
+    await open(); await press("Add Spanish to my decks"); await heard(); await press("More for uno"); await press("Edit card"); await write("Back", "one");
+    for (const key of links) { await follow(key); expect(text()).toContain(BUSY); expect((find("Back") as HTMLInputElement).value).toBe("one"); }
+    await inDialog("Cancel"); await follow(`mine:${own?.id}`); expect(title()).toBe("Mine");
+    const { id } = await h.host.run<{ id: string }>(worker, "flashcards.cards.suggest.v1", { source: { kind: "note", id: "n1", title: "Cells" }, cards: [{ front: "A cell", back: "Small", quote: "A cell is small." }] }, { actor: { kind: "agent" } } as never);
+    const check = async () => { await act(async () => { h.hand?.({ check: id }); }); await settle(); expect(title()).toBe("Check these cards"); };
+    // Only looked at, nothing is lost.
+    await check(); await follow(`mine:${own?.id}`); expect(title()).toBe("Mine");
+    const tick = async () => { await act(async () => document.querySelector<HTMLInputElement>(".suggested input")?.click()); await settle(); };
+    await check(); await tick();
+    for (const key of links) { await follow(key); expect(text()).toContain(BUSY); expect(title()).toBe("Check these cards"); }
+    await tick(); await press("Edit A cell"); await write("Back", "Very small"); await inDialog("Save card");
+    for (const key of links) { await follow(key); expect(text()).toContain(BUSY); expect(text()).toContain("Very small"); }
+  });
   it("never opens a team's deck for a key of the person's own", async () => {
     ashas(); await open(); await act(async () => { h.open(`mine:${S}`); }); await settle();
     expect(text()).toContain("That deck is no longer here."); expect(title()).not.toBe("Spanish");

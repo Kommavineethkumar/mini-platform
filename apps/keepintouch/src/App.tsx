@@ -108,7 +108,10 @@ export function App() {
     if (!wanted || !home) return;
     setWanted("");
     const id = mineId(wanted);
-    if (id && people.some((r) => r.id === id)) setOpenId(id); else failed(new Error("That person is not there any more."));
+    if (!id || !people.some((r) => r.id === id)) failed(new Error("That person is not there any more."));
+    // A line for the person on screen would go with their page.
+    else if (id !== openId && (dialog || [...document.querySelectorAll<HTMLInputElement>(".kt-add input")].some((i) => i.value.trim()))) failed(new Error("Finish or close what is open in Keep in touch first."));
+    else setOpenId(id);
   }, [wanted, home]);
   // The page opens after the whole list, so a person opened with the keyboard takes it along; Escape brings it back.
   const beside = useRef<HTMLElement>(null), along = useRef(false);

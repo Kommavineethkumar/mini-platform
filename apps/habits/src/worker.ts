@@ -33,7 +33,7 @@ export type Actions = FileActions & {
   "habits.restore.v1": { input: { id: string }; output: OneHabit };
   "habits.follow.v1": { input: Record<string, never>; output: { ticked: Followed[] } };
   "habits.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
-  "habits.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
+  "habits.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number; unattended?: boolean }; output: { items: LinkedItem[] } };
   "habits.widget.today.v1": { input: Record<string, never>; output: WidgetData };
   "habits.launcher.tick.v1": { input: Record<string, never>; output: LauncherAnswer };
   "habits.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
@@ -156,12 +156,13 @@ export default defineWorker<Actions>({
     return { ticked };
   },
   async "habits.remind.v1"(_input, ctx) { return remind(ctx, async () => { await follow(ctx, localDay()); return reminderText(await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), localDay())); }); },
-  // A name and how often, never how it goes or who keeps it: the list it is shown in may be on a shared screen.
+  // A name and how often, never how it goes or who keeps it: the list it is shown in may be on a shared screen. What people
+  // keep together is named to the person alone: no action here tells an agent of it.
   async "habits.linked.items.v1"(input, ctx) {
-    whoAsksLinked(ctx.actor, ctx.task);
+    const person = whoAsksLinked(ctx.actor, ctx.task) === "person" && input?.unattended !== true;
     const today = localDay(), habits = await readHabits(ctx);
     // Found by a word, one that the person keeps too is one habit, theirs.
-    const shared = await sharedHere(ctx, input?.query === undefined ? [] : habits);
+    const shared = person ? await sharedHere(ctx, input?.query === undefined ? [] : habits) : [];
     return linkedItems(input, [...habits.map((h) => ({ key: mineKey(h.id), title: h.name, kind: "Habit", detail: tracked(h) ? howOften({ ...planOn(h, today), amount: 1, unit: "" }) : "Stopped" })), ...shared]);
   },
   async "habits.widget.today.v1"(_input, ctx) { return widget(ctx, localDay()); },

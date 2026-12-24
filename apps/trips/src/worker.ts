@@ -520,7 +520,8 @@ export default defineWorker<Actions>({
   async "trips.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
     const day = today(), rows = (await readSeen(ctx)).map((t) => rowOf(t, day)).sort(compareTrips);
-    return linkedItems(input, rows.map((r) => ({ key: linkKey(r), title: r.name, kind: "Trip", detail: r.dates ?? r.when })));
+    // Asked by keys, a trip of the person's own that they share here answers to the team's key too: "Copy link" gives that one.
+    return linkedItems(input, rows.flatMap((r) => (input?.keys && r.shared?.mine ? [linkKey(r), r.id] : [linkKey(r)]).map((key) => ({ key, title: r.name, kind: "Trip", detail: r.dates ?? r.when }))));
   },
 
   async "trips.remind.v1"(_input, ctx) {

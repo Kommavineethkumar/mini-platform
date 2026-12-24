@@ -458,6 +458,14 @@ describe("flashcards.linked.items.v1", () => {
     host.kv.set(`${ROOM}/access-removed`, true);
     expect(await ask({ keys: ["asha0001"] }, PERSON, AT)).toEqual({ items: [] });
   });
+  it("tells an assistant of none that a team shares, by words or by its key", async () => {
+    const { deck: { id } } = await add("Spanish", 1);
+    put("d:asha0001", FOOD);
+    for (const [actor, more] of [[{ kind: "agent" }, {}], [{ kind: "external", agentId: "a", name: "x" }, {}], [{ kind: "agent" }, { unattended: true }], [PERSON, { unattended: true }]] as const) {
+      expect((await ask({ query: "spanish", ...more }, actor, AT)).items.map((i) => i.key)).toEqual([`mine:${id}`]);
+      expect(await ask({ keys: ["asha0001"], ...more }, actor, AT)).toEqual({ items: [] });
+    }
+  });
   it("finds one that the person has too once, as theirs", async () => {
     put("d:asha0001", FOOD);
     const { deck } = await run("flashcards.team.link.v1", { name: "Spanish: food", place: "w:acc/org/w1", where: "Studio", id: "asha0001" });

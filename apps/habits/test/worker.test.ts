@@ -406,6 +406,14 @@ describe("habits.linked.items.v1", () => {
     host.kv.set(`${ROOM}/access-removed`, true);
     expect(await ask({ keys: ["r1"] }, PERSON, AT)).toEqual({ items: [] });
   });
+  it("tells an assistant of none that people keep together, by words or by its key", async () => {
+    const { id } = await add({ name: "Read" });
+    kept("r1", READ);
+    for (const [actor, more] of [[{ kind: "agent" }, {}], [{ kind: "external", agentId: "a", name: "x" }, {}], [{ kind: "agent" }, { unattended: true }], [PERSON, { unattended: true }]] as const) {
+      expect((await ask({ query: "read", ...more }, actor, AT)).items.map((i) => i.key)).toEqual([`mine:${id}`]);
+      expect(await ask({ keys: ["r1"], ...more }, actor, AT)).toEqual({ items: [] });
+    }
+  });
   it("finds one that the person keeps too once, as theirs", async () => {
     const { id } = await add({ name: "Read a page" });
     kept("r1", READ);

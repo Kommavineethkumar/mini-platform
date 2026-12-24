@@ -1283,7 +1283,7 @@
     {
       "id": "habits.linked.items.v1",
       "title": "Name habits for a link",
-      "description": "For links between items of different apps: what the habits with these keys are called and how often they are, or which habits a few words find. In a team workspace or project also those kept together there. Never how it goes, or who keeps one. Only Mini's own linking asks this. To find out more, use habits.list.v1.",
+      "description": "For links between items of different apps: what the habits with these keys are called and how often they are, or which habits a few words find. Those that people keep together in a team workspace or project are named to the person alone. Never how it goes, or who keeps one. Only Mini's own linking asks this. To find out more, use habits.list.v1.",
       "input": {
         "type": "object",
         "properties": {

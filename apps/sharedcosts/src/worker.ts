@@ -2,7 +2,7 @@
 // follow the same rules. The rules are in the pure modules beside this file; storage is in store.ts.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { datesInRange, type DatesInput, type DatesList, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
-import { type LinkedItem, linkedItems, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
+import { type LinkedItem, linkedItems, mineId, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, findScreen, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
@@ -529,12 +529,15 @@ export default defineWorker<Actions>({
   // By name and day, never an amount or who pays. Of what a team shares only the groups: a cost there has no key that the team knows.
   async "sharedcosts.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
-    const ask = parseLinkedAsk(input), now = today(), groups = await listGroups(ctx), own = groups.filter((g) => !g.team), shared = await teamHere(ctx, groups), costs: LinkedItem[] = [];
-    for (const g of own) {
-      if ("keys" in ask && !ask.keys.some((k) => k.startsWith(mineKey(`${g.id}.`)))) continue;
-      for (const e of (await open(ctx, g.id)).entries) if (!isPayment(e)) costs.push({ key: mineKey(e.id), title: e.what, kind: "Cost", detail: `${dayTitle(e.date, now)}, ${g.name}` });
+    const ask = parseLinkedAsk(input), keys = "keys" in ask ? ask.keys : null, most = keys ? keys.length : "limit" in ask ? ask.limit : 0, now = today();
+    const groups = await listGroups(ctx, keys ? [...new Set(keys.map((k) => (mineId(k) ?? k).split(".")[0] ?? ""))] : undefined), own = groups.filter((g) => !g.team);
+    const found = linkedItems(input, [...own.map((g) => ({ key: mineKey(g.id), title: g.name, kind: "Group" })), ...(await teamHere(ctx, groups)).map((g) => ({ key: g.id, title: g.name, kind: "Group", detail: `Shared with ${g.team?.place}` }))]).items;
+    // Costs take a read for each group, so only the groups that the keys name are read, or by words the ones in use last, until there are enough.
+    for (const g of keys ? own.filter((g) => keys.some((k) => k.startsWith(mineKey(`${g.id}.`)))) : own.filter((g) => !g.archived).slice(0, SCREEN_GROUPS)) {
+      if (found.length >= most) break;
+      found.push(...linkedItems(input, (await open(ctx, g.id)).entries.flatMap((e) => (isPayment(e) ? [] : [{ key: mineKey(e.id), title: e.what, kind: "Cost", detail: `${dayTitle(e.date, now)}, ${g.name}` }]))).items);
     }
-    return linkedItems(input, [...own.map((g) => ({ key: mineKey(g.id), title: g.name, kind: "Group" })), ...shared.map((g) => ({ key: g.id, title: g.name, kind: "Group", detail: `Shared with ${g.team?.place}` })), ...costs]);
+    return { items: found.slice(0, most) };
   },
 
   async "sharedcosts.launcher.balances.v1"(_input, ctx) {

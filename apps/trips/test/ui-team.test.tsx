@@ -738,14 +738,16 @@ describe("linked to something in another app", () => {
     expect(text()).not.toContain("Tram 28");
   });
   const named = async (host: TestHost, input: object, at: object = team.context) => { team.keep(host.kv, "trips"); return ((await host.run(worker, "trips.linked.items.v1", input, { context: at as never })) as { items: { key: string; title: string; detail?: string }[] }).items; };
-  it("keeps the one key of the person's own trip while it is shared, and after", async () => {
+  it("keeps the one key of the person's own trip while it is shared, and after, and answers to the team's key only while it is", async () => {
     const mine = `mine:${lisbon}`, row = { key: mine, title: "Lisbon", kind: "Trip", detail: "12 to 15 September 2030" }, host = asha.host, both = { keys: [lisbon, mine] };
     expect(await named(host, both)).toEqual([row]);
     await ashaShares();
-    expect(await named(host, both)).toEqual([row]);
+    // "Copy link" gives the team's key, so a link to it can be made with that one too.
+    expect(await named(host, both)).toEqual([row, { ...row, key: lisbon }]);
+    expect(await named(host, { keys: [lisbon] })).toEqual([{ ...row, key: lisbon }]);
     expect(await named(host, { query: "lisbon" })).toEqual([row]);
     // The list of what is shared stays out of sight in a personal Mini, and so does its name.
-    expect(await named(host, both, { workspace: "local:ws_1" })).toEqual([]);
+    for (const at of [{ workspace: "local:ws_1" }, { ...team.context, project: "p2" }]) expect(await named(host, both, at)).toEqual([]);
     await open(team.person("u1", "Asha"), host);
     await act(async () => { shell.opener?.(mine); });
     await says("Tram 28");
@@ -754,7 +756,7 @@ describe("linked to something in another app", () => {
     // To the team it goes by the key that everyone has for it.
     expect(shell.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
     await asha.trips.run((ctx) => (worker["trips.update.v1"] as (i: unknown, c: unknown) => Promise<unknown>)({ trip: lisbon, name: "Lisbon and Porto", to: "2030-09-16" }, ctx));
-    expect(await named(host, both)).toEqual([{ ...row, title: "Lisbon and Porto", detail: "12 to 16 September 2030" }]);
+    expect(await named(host, { keys: [mine] })).toEqual([{ ...row, title: "Lisbon and Porto", detail: "12 to 16 September 2030" }]);
     await asha.trips.stop(lisbon);
     expect(await named(host, both)).toEqual([{ ...row, title: "Lisbon and Porto", detail: "12 to 16 September 2030" }]);
     await until("no team in it", () => !text().includes("Shared with Mini HQ"));

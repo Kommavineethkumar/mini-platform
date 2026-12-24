@@ -91,11 +91,14 @@ export function App() {
   })().catch(fail);
   /** A group or a cost of the person's own, by its id: what it is linked to in another app opens it. */
   async function openOwn(id: string): Promise<void> {
-    if (windowOpen()) { tell("Finish or close what is open in Shared costs first."); return; }
+    const inTheWay = (): boolean => { const on = windowOpen(); if (on) tell("Finish or close what is open in Shared costs first."); return on; };
+    if (inTheWay()) return;
     const [of = ""] = id.split("."), { groups } = await costs.call("sharedcosts.groups.list.v1", { archived: true });
     if (!groups.some((g) => g.id === of && !g.shared)) { tell("That group is not there any more."); return; }
     const entry = id === of ? null : (await costs.call("sharedcosts.costs.list.v1", { group: of, limit: ENTRIES_MAX })).entries.find((e) => e.id === id && e.kind === "cost");
     if (entry === undefined) { tell("That cost is not there any more."); return; }
+    // The person may have begun something while it was read.
+    if (inTheWay()) return;
     show(of);
     if (entry) setDialog({ kind: "entry", entry });
   }

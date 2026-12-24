@@ -3,7 +3,8 @@
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 vi.mock("@mini/sdk", async () => (await import("./ui.setup")).sdk);
-import { host, key, press, root, row, settle, start, stop } from "./ui.setup";
+import { withHighlights } from "../lab/marked";
+import { all, host, key, must, press, root, row, settle, start, stop, type } from "./ui.setup";
 
 type Item = { key: string; title: string } | null;
 let linkable: Item[], shown: Item[], open: ((key: string) => void) | undefined;
@@ -48,4 +49,26 @@ it("names a post only once it is saved, and does not take a team's key for a pag
   await press(root.querySelector<HTMLElement>("[data-row]") ?? root);
   await link("bread");
   expect(title()).not.toBe(host.now.data.saved.find((p) => p.id === "bread")?.title);
+});
+const BUSY = "Finish or close what is open in Articles first.";
+it("takes no half-written note away, and opens the page once that is closed", async () => {
+  await begin({ change: withHighlights });
+  await press(row("post:tidepoolnotes:limpet")); await settle(30);
+  await press(must(all(".mark-stop")[0]));
+  await press(must(all('[role="menuitem"]').find((m) => m.textContent === "Add a note")));
+  const note = () => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
+  await act(async () => { const box = must(note()); box.value = "For Mira"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  await link("mine:bread");
+  expect(document.body.textContent).toContain(BUSY);
+  expect([note()?.value, title()]).toEqual(["For Mira", "The limpet that goes home"]);
+  await press("Save note"); await settle(30);
+  await link("mine:bread");
+  expect(title()).toBe(host.now.data.saved.find((p) => p.id === "bread")?.title);
+});
+it("takes no word away that was typed under Your words", async () => {
+  await begin({ params: { words: true } });
+  await type("A word to watch for", "tides");
+  await link("mine:bread");
+  expect(document.body.textContent).toContain(BUSY);
+  expect(document.querySelector<HTMLInputElement>(".words-add input")?.value).toBe("tides");
 });

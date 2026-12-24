@@ -3812,7 +3812,7 @@
     {
       "id": "flashcards.linked.items.v1",
       "title": "Name decks for a link",
-      "description": "For links between items of different apps: what the decks with these keys are called, or which decks a few words find. In a team workspace or project also those shared there. Never what is on a card. Only Mini's own linking asks this. To find out more, use flashcards.decks.list.v1.",
+      "description": "For links between items of different apps: what the decks with these keys are called, or which decks a few words find. Those that a team shares are named to the person alone. Never what is on a card. Only Mini's own linking asks this. To find out more, use flashcards.decks.list.v1.",
       "input": {
         "type": "object",
         "properties": {

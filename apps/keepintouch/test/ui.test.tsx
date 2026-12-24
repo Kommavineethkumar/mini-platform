@@ -495,4 +495,17 @@ describe("linked to something in another app", () => {
     for (const key of ["mine:nope", id]) { await act(async () => { shell.open?.(key); }); await settle(); expect(document.querySelector("aside")).toBeNull(); }
     expect(document.body.textContent).toContain("That person is not there any more.");
   });
+  it("takes nothing half written away: a line on a person's page, or an open form", async () => {
+    const { person: { id } } = await run("keepintouch.person.add.v1", { name: "Priya Raman" }), { person: { id: tomas } } = await run("keepintouch.person.add.v1", { name: "Tomas" });
+    const go = async (to: string) => { await act(async () => { shell.open?.(`mine:${to}`); }); await settle(); }, shown = () => document.querySelector("aside h2")?.textContent, BUSY = "Finish or close what is open in Keep in touch first.";
+    wide = true;
+    await mount(); await go(id);
+    const line = await type("Something worth remembering", "Got the flat");
+    await go(id); expect(document.body.textContent).not.toContain(BUSY);
+    await go(tomas); expect(document.body.textContent).toContain(BUSY);
+    expect([shown(), line.isConnected, line.value]).toEqual(["Priya Raman", true, "Got the flat"]);
+    await press("Add this note"); await go(tomas); expect(shown()).toBe("Tomas");
+    await press("Add person"); await type("Name", "Ada"); await go(id);
+    expect([shown(), dialog()?.querySelector("input")?.value]).toEqual(["Tomas", "Ada"]);
+  });
 });

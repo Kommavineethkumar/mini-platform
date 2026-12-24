@@ -538,4 +538,21 @@ describe("linked to something in another app", () => {
     for (const key of ["mine:gone", tea]) { await go(key); expect(told()).toContain("That entry is not there any more."); }
     expect(document.querySelector("[role=dialog]")).toBeNull();
   });
+  it("opens nothing over what was typed while the months were read", async () => {
+    const make = async (what: string, date: string): Promise<string> => ((await run("spending.add.v1", { amount: 40, what, date })) as { entry: { id: string } }).entry.id;
+    const shoes = await make("Shoes", "2025-03-04");
+    await make("Tea", "2026-12-19");
+    await open();
+    const { call } = shell;
+    let read = (): void => {};
+    const held = new Promise<void>((done) => { read = done; });
+    shell.call = async (action, input) => { if (action === "spending.month.v1") await held; return call?.(action, input); };
+    await act(async () => { shell.open?.(`mine:${shoes}`); });
+    const tea = all(".days li button")[0];
+    await act(async () => { tea?.click(); }); await settle();
+    await type("What it was for", "Green tea");
+    read(); await settle();
+    expect(told()).toContain("Finish or close what is open in Spending first.");
+    expect((control("What it was for") as HTMLInputElement).value).toBe("Green tea");
+  });
 });
