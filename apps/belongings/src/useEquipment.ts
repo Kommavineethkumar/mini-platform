@@ -6,7 +6,7 @@ import type { CollabScope } from "@mini/sdk";
 import { COLLAB_LIMITS } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
-import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, clean, entryProblem, handTo, itemKey, leftOver, type Me, type Person, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook } from "./equipment";
+import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, broken, clean, entryProblem, handTo, itemKey, leftOver, type Me, type Person, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook, works } from "./equipment";
 import { problem } from "./thing";
 import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
 
@@ -50,6 +50,8 @@ export interface Equipment {
   /** Refused, as a sentence, when somebody booked one of the days while they were being picked. */
   book: (row: Row, from: string, to: string) => Promise<Back>;
   unbook: (row: Row, b: Booking) => Promise<Back>;
+  broken: (row: Row, note: string) => Promise<Back>;
+  works: (row: Row) => Promise<Back>;
   stop: (row: Row) => Promise<Back>;
   ask: (row: Row, note: string) => Promise<Back>;
   unask: (row: Row) => Promise<Back>;
@@ -143,6 +145,9 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
       return put(n, (item) => book(item, me, from, to, today));
     },
     unbook: (row, b) => put(now(row), (item) => unbook(item, b, today)),
+    // Whoever has it by now, it is the same thing that is broken.
+    broken: (row, note) => put(now(row), (item) => broken(item, me, note, today)),
+    works: (row) => put(now(row), works),
     stop: (row) => run(async (r) => {
       await r.remove(row.key, { ifSeq: seqOf(r, row) });
       return () => run(async (q) => { await q.update(row.key, row.item, { ifSeq: q.get(row.key)?.seq ?? 0 }); });

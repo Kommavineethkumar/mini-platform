@@ -41,9 +41,12 @@ export class Reading {
   private token = 0;
   private cancelWatch: (() => void) | null = null;
   private speed: number;
+  private lead: string;
 
-  constructor(readonly list: readonly Sentence[], private d: ReadingDeps, o: { at?: number; rate?: number } = {}) {
+  /** `lead` is said once, before the first sentence that is read: what this text is, when it follows another by itself. */
+  constructor(readonly list: readonly Sentence[], private d: ReadingDeps, o: { at?: number; rate?: number; lead?: string } = {}) {
     this.speed = o.rate ?? 1;
+    this.lead = o.lead ?? "";
     this.s = { phase: "ready", at: Math.max(0, nextSpoken(list, o.at ?? 0)), why: "", detail: "" };
   }
 
@@ -110,8 +113,9 @@ export class Reading {
     const tts = this.d.tts;
     if (at < 0) { this.set({ phase: "done", why: "", detail: "" }); return; }
     if (!tts) { this.set({ phase: "failed", at, why: "no_voice", detail: "" }); return; }
-    const mine = ++this.token, say = this.list[at]?.say ?? "", voice = this.d.voice(), rate = this.speed;
+    const mine = ++this.token, say = `${this.lead}${this.list[at]?.say ?? ""}`, voice = this.d.voice(), rate = this.speed;
     const asked = this.d.now();
+    this.lead = "";
     let started = false, detail = "";
     // The first sentence is "starting" until there is sound; after that the voice is known to work and the button does not flicker.
     this.set({ at, phase: this.s.phase === "playing" ? "playing" : "starting", why: "", detail: "" });
