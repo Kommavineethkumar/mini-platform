@@ -1,0 +1,99 @@
+/* Cut out a figure (Labs: labsCutOut; src/cutout/): the veil and the cut lines on a page, and the slips at the foot of the view.
+   Tokens only. On the page the colours are the reading mode's own, so a line shows on a light, a dark and a sepia page. */
+.cut-page { position: absolute; inset: 0; z-index: 5; pointer-events: none; /* style-ok: over the page's words, links, dots and notes, which wait while the scissors are out; under every bar and panel */ }
+.cut-sheet { position: absolute; inset: 0; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+/* The page's own paper laid thinly over it: the words step back in every reading mode, and the figures stay as they are. */
+.cut-veil { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--page-bg); opacity: .46; pointer-events: none; }
+
+.cut-line { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 1px dashed var(--ink-read); border-radius: 0; background: transparent; color: var(--ink-read); font: inherit; }
+.cut-scissors { flex: none; }
+/* The scissors stand on the line, on a scrap of the page's paper. */
+.cut-line > .cut-scissors { position: absolute; top: -10px; left: -10px; box-sizing: border-box; width: 20px; height: 20px; padding: 3px; border-radius: var(--r-round); background: var(--page-bg); pointer-events: none; }
+.cut-find { cursor: pointer; }
+.cut-find:hover { background: color-mix(in srgb, var(--ink-read) 5%, transparent); outline: 1px solid var(--ink-read); outline-offset: 2px; }
+.cut-find:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.cut-frame { cursor: move; }
+.cut-frame[data-live] { cursor: crosshair; }
+/* While it is drawn they are at the corner the pointer has. */
+.cut-frame[data-live][data-right] > .cut-scissors { left: auto; right: -10px; }
+.cut-frame[data-live][data-low] > .cut-scissors { top: auto; bottom: -10px; }
+.cut-grip { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; }
+.cut-grip::after { content: ""; position: absolute; inset: 8px; border: 1px solid var(--ink-read); border-radius: var(--r-2xs); background: var(--page-bg); }
+.cut-grip:is([data-grip="-1,-1"], [data-grip="1,1"]) { cursor: nwse-resize; }
+.cut-grip:is([data-grip="1,-1"], [data-grip="-1,1"]) { cursor: nesw-resize; }
+.cut-grip:is([data-grip="0,-1"], [data-grip="0,1"]) { cursor: ns-resize; }
+.cut-grip:is([data-grip="-1,0"], [data-grip="1,0"]) { cursor: ew-resize; }
+/* The corner with the scissors needs no square of its own. */
+.cut-grip[data-grip="-1,-1"]::after { display: none; }
+@media (pointer: coarse) { .cut-grip { width: 36px; height: 36px; margin: -18px 0 0 -18px; } .cut-grip::after { inset: 13px; } }
+.cut-do { position: absolute; top: calc(100% + var(--sp-25)); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: var(--sp-1); height: 32px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); box-shadow: 0 0 0 1px var(--hair2); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; cursor: pointer; }
+.cut-do[data-in] { top: auto; bottom: var(--sp-25); }
+.cut-do:hover { background: color-mix(in srgb, var(--ink-fill), var(--on-ink) 10%); }
+.cut-do:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Where a piece was lifted off, for a moment. */
+.cut-gone { border-color: var(--ink-soft); opacity: .7; }
+
+/* ------------------------------------------------------------------ the foot of the view */
+.cut-bar, .cut-tray { position: absolute; z-index: 14; left: 50%; bottom: calc(var(--cut-up, 0px) + var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; max-width: calc(100% - 24px); color: var(--ink); font-size: var(--fs-sm); /* style-ok: over the pages, under the panels (15) and the toolbar (20) */ }
+.reader:has(.aloud-bar) { --cut-up: calc(var(--aloud-h) - var(--sp-2)); }
+.cut-bar { display: flex; align-items: center; gap: var(--sp-2); width: max-content; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--pop-shadow); }
+.cut-bar p { margin: 0; line-height: 1.4; }
+.cut-bar .btn { flex: none; }
+
+.cut-tray { display: flex; align-items: flex-end; gap: var(--sp-2); width: max-content; }
+/* A slip is a piece of paper, not a panel: square corners and a short shadow. */
+.cut-slip { position: relative; box-sizing: border-box; display: grid; grid-template: "pic words" auto "pic acts" auto "said said" auto / auto minmax(0, 1fr); align-items: center; gap: var(--sp-15) var(--sp-25); min-width: 0; max-width: 620px; padding: var(--sp-2); border-radius: var(--r-xs); background: var(--pop); box-shadow: var(--pop-shadow); }
+.cut-pic { grid-area: pic; display: block; width: auto; height: auto; max-width: 132px; max-height: 84px; box-shadow: 0 0 0 1px var(--hair2); object-fit: contain; }
+.cut-caption { grid-area: words; min-width: 0; width: calc(100% - 28px); text-overflow: ellipsis; }
+.cut-slip .cut-drop { position: absolute; top: var(--sp-15); inset-inline-end: var(--sp-1); min-width: 28px; height: 28px; padding: 0; color: var(--muted); }
+.cut-slip .cut-drop:hover { background: var(--hover); }
+.cut-acts { grid-area: acts; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.cut-said { grid-area: said; margin: 0; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.cut-said:empty { display: none; }
+.cut-said[data-problem] { color: var(--danger-ink); }
+.cut-busy { display: flex; align-items: center; gap: var(--sp-15); margin: 0; }
+.cut-slip:not(:has(.cut-pic)) { display: flex; }
+.cut-slip:not(:has(.cut-pic)) .cut-said { padding-inline-end: var(--sp-8); }
+/* The others lie beside it, a little askew, as cuttings do. */
+.cut-pile { display: grid; grid-template-columns: repeat(2, auto); gap: var(--sp-1); flex: none; }
+.cut-thumb { box-sizing: border-box; width: 38px; height: 30px; padding: var(--sp-05); border: 0; border-radius: var(--r-2xs); background: var(--pop); box-shadow: var(--card-shadow); cursor: pointer; }
+.cut-thumb:nth-child(3n) { transform: rotate(-2deg); }
+.cut-thumb:nth-child(3n + 1) { transform: rotate(1.5deg); }
+.cut-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.cut-thumb[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.cut-thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+
+/* What else stands at the foot of the view makes way. */
+.reader:has(> :is(.cut-bar, .cut-tray)) .readleft { opacity: 0; }
+.reader:has(> .cut-bar) :is(.jump-back, .notices, .follow-strip) { bottom: calc(var(--cut-up, 0px) + 72px + env(safe-area-inset-bottom)); }
+.reader:has(> .cut-tray) :is(.jump-back, .notices, .follow-strip) { bottom: calc(var(--cut-up, 0px) + 152px + env(safe-area-inset-bottom)); }
+@media (min-width: 761px) { .reader:has(.side) > :is(.cut-bar, .cut-tray) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: calc(100% - var(--pad-l) - var(--pad-r) - 24px); } }
+
+/* A narrow pane: one slim row across it, with a small picture. */
+@media (max-width: 640px) {
+  .cut-bar { width: calc(100% - 24px); }
+  .cut-bar p { flex: 1; min-width: 0; }
+  .cut-tray { flex-direction: column; align-items: stretch; gap: var(--sp-1); width: calc(100% - 24px); }
+  .cut-pile { display: flex; overflow-x: auto; padding: var(--sp-05); }
+  .cut-thumb { flex: none; }
+  .cut-slip { max-width: none; column-gap: var(--sp-2); }
+  .cut-pic { max-width: 64px; max-height: 60px; }
+  .cut-again { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .cut-veil { animation: cut-veil var(--dur-slow) var(--ease) both; }
+  :root:not([data-motion="reduced"]) :is(.cut-find, .cut-bar, .cut-slip) { animation: cut-in var(--dur-slow) var(--ease) both; }
+  :root:not([data-motion="reduced"]) .cut-gone { animation: cut-out var(--dur-loop) var(--ease-exit) both; }
+}
+@keyframes cut-in { from { opacity: 0; } }
+@keyframes cut-veil { from { opacity: 0; } }
+@keyframes cut-out { to { opacity: 0; } }
+@media (forced-colors: active) {
+  .cut-veil { display: none; }
+  .cut-line { border-color: CanvasText; }
+  .cut-find:hover { outline-color: Highlight; }
+  .cut-bar, .cut-slip, .cut-thumb, .cut-do { border: 1px solid CanvasText; }
+  .cut-thumb[aria-pressed="true"] { border: 2px solid Highlight; }
+}
+@media print { .cut-page, .cut-bar, .cut-tray { display: none; } }
