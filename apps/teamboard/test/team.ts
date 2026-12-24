@@ -22,6 +22,8 @@ export function teamNet() {
     stored: (name: string) => Object.fromEntries([...at(name).entries].filter(([, e]) => !e.tomb).map(([id, e]) => [id, e.value])),
     /** Turn every write down with this code, until it is null again. */
     refuse(code: string | null) { refuse = code; },
+    /** Every device loses its connection to a room, or has it back. */
+    online(name: string, yes: boolean) { for (const m of [...at(name).members]) m.deliver({ k: "status", status: yes ? "live" : "offline" }); },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       const room = at(ctx.room);
       const listeners = new Set<(m: CollabDriverEvent) => void>();

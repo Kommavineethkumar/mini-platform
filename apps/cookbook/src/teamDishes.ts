@@ -68,6 +68,8 @@ export interface TeamRow extends DishRow {
   wishes: Person[]; wished: boolean; wishText: string;
   /** "tomorrow": the next day it is planned for. */
   planned: string;
+  /** "Last planned yesterday", so that nobody plans it again too soon. Empty when it is coming, or was never planned. */
+  lately: string;
 }
 
 /** "You would like this", "Asha and Ben would like this". */
@@ -78,11 +80,13 @@ export function wishText(people: readonly Person[], me: string): string {
 }
 
 export function teamRow({ id, dish, who, own, wishes }: TeamDish, dinners: readonly Dinner[], me: string, today: string): TeamRow {
+  // Under the same name it is the same dish to whoever eats it, also when it was planned from someone's own cookbook.
+  const called = dish.name.trim().toLowerCase(), past = dinners.reduce((a, d) => ((d.from === id || d.name.trim().toLowerCase() === called) && d.date > a ? d.date : a), "");
   const days = dinners.filter((d) => d.from === id).map((d) => d.date).sort(), next = days.find((d) => d >= today), last = days.at(-1) ?? "";
   const open = wishes.filter((w) => w.day > last && w.day > addDays(today, -WISH_DAYS)).map(({ id: p, name }) => ({ id: p, name }));
   return {
     ...rowOf({ v: 1, id, tags: [], at: 0, name: dish.name, serves: dish.serves, ingredients: dish.ingredients, steps: dish.steps, ...(dish.minutes ? { minutes: dish.minutes } : {}), ...(dish.source ? { source: dish.source } : {}) }),
-    from: who.id === me ? "you" : who.name, mine: who.id === me, own, wishes: open, wished: open.some((w) => w.id === me), wishText: wishText(open, me), planned: next ? dayInWords(next, today) : "",
+    from: who.id === me ? "you" : who.name, mine: who.id === me, own, wishes: open, wished: open.some((w) => w.id === me), wishText: wishText(open, me), planned: next ? dayInWords(next, today) : "", lately: past && past < today ? `Last planned ${dayInWords(past, today)}` : "",
   };
 }
 

@@ -44,7 +44,7 @@ export function HabitForm({ habit, start, today, team, save, onClose }: { habit?
   const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && e.target instanceof HTMLInputElement) { e.preventDefault(); void submit(); } };
 
   return (
-    <Dialog title={habit ? "Edit habit" : "Add habit"} width={420} typed={[name, every, [...days].sort(), times, amount, unit, from, ticker, only, together]} onClose={onClose}
+    <Dialog title={habit ? "Edit habit" : "Add habit"} width={440} typed={[name, every, [...days].sort(), times, amount, unit, from, ticker, only, together]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void submit()}>{habit ? "Save changes" : "Add habit"}</BusyButton></>}>
       <form ref={form} class="form" onSubmit={(e) => { e.preventDefault(); void submit(); }} onKeyDown={onKeyDown}>
         <Field label="Name" value={name} autoFocus required placeholder="Read" error={nameError || undefined} onInput={(v) => { setName([...v].slice(0, NAME_MAX).join("")); setNameError(""); }} />

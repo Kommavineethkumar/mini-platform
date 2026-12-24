@@ -53,6 +53,8 @@ export interface SbEntry {
   snoozedUntil?: number;
   /** The row comes back again and again (CONTRACT § 3.4 `snoozeRepeat`): a snoozed page, or an open one that goes away until its next time when it is closed. */
   snoozeRepeat?: SnoozeRepeat;
+  /** A snoozed page that comes back when it changes (CONTRACT § 3.4 `snoozeChange`); `latest`: at `snoozedUntil` at the latest. */
+  snoozeChange?: { latest: boolean };
   /** When what the row stands for takes place; `state/rowTime.ts` says it in words. */
   time?: { start: number; end: number };
   /** What the thing came to, in its app's words. Not drawn on the row: search (state/liveSessions.ts) and the home page say it. */
