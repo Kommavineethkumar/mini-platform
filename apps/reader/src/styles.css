@@ -703,6 +703,14 @@ button.reader-at:hover { background: var(--hover); }
 .studyDot:hover, .studyDot:focus-visible, .studyMarks[data-focused] .studyDot { opacity: 1; }
 .studyDot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .studyDot::after { content: ""; position: absolute; inset: -8px; }
+/* The same in the reading view, where the dot stands before the paragraph (.note-side, labs.css). */
+.reflow .study-words { border-radius: var(--r-2xs); background: var(--study-wash); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.reflow .study-words[data-focused] { text-decoration: underline solid var(--study-ink) 2px; text-underline-offset: .2em; }
+.reflow [data-kept]:not(:has(.study-words)) { border-inline-start: 3px solid var(--study-ink); padding-inline-start: var(--sp-2); }
+.study-spot { position: relative; width: 10px; height: 10px; margin: var(--sp-1); padding: 0; border: 0; border-radius: var(--r-round); background: var(--study-ink); opacity: .85; cursor: pointer; }
+.study-spot:hover, .study-spot:focus-visible, .study-spot[data-focused] { opacity: 1; }
+.study-spot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.study-spot::after { content: ""; position: absolute; inset: -8px; }
 
 .side.study { left: auto; right: 0; width: min(340px, 92%); border-right: 0; border-left: 1px solid var(--hair); }
 .study-title { margin: 0; flex: none; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
@@ -773,10 +781,10 @@ button.reader-at:hover { background: var(--hover); }
 @keyframes study-arrive { 0% { opacity: 0; transform: translateX(-24px) scale(.96); background: var(--study-wash); } 60% { opacity: 1; } }
 @media (forced-colors: active) {
   .studyMark { forced-color-adjust: none; background: transparent; mix-blend-mode: normal; box-shadow: inset 0 -2px 0 Highlight; /* style-ok: system colour underline in forced colours */ }
-  .studyDot { forced-color-adjust: none; background: Highlight; opacity: 1; }
+  .studyDot, .study-spot { forced-color-adjust: none; background: Highlight; opacity: 1; }
   .study-card::before, .study-swatch { forced-color-adjust: none; background: CanvasText; }
 }
-@media print { .studyMarks, .studyDot, .excerpt-chip, .recall-bar { display: none; } }
+@media print { .reflow .study-words { background: transparent; text-decoration: none; } .reflow [data-kept] { border: 0; padding: 0; } .studyMarks, .studyDot, .excerpt-chip, .recall-bar { display: none; } }
 
 /* ------------------------------------------------------------------ Study review (Labs: labsRecall; src/study/recall.ts) */
 /* The passage being recalled is covered where it was read: an opaque wash of its card's colour over each line. */
