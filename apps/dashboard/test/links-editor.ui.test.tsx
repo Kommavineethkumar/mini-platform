@@ -89,13 +89,13 @@ describe("the Quick links widget", () => {
 
   it("asks before Escape drops links that were typed, and not while the new row is empty", async () => {
     const s = await mount();
-    const escape = async () => { await key(document.activeElement ?? window, "Escape"); };
+    const pressEscape = async () => { await key(document.activeElement ?? window, "Escape"); };
     await open("Add a link");
-    await escape();
+    await pressEscape();
     expect(button("Save")).toBeUndefined();
     await open("Add a link");
     await type(address(), "docs.example.com");
-    await escape();
+    await pressEscape();
     expect(document.body.textContent).toContain("Leave without saving?");
     await press("Keep editing");
     expect(address().value).toBe("docs.example.com");

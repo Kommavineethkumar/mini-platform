@@ -148,10 +148,10 @@ export function Gallery() {
   }, [q, app]);
 
   // In a filled search box, Escape empties it first, as in the catalog.
-  const escape = () => { if (q && document.activeElement?.matches(".gal-apps input")) narrow("", app); else modal.value = null; };
+  const onEscape = () => { if (q && document.activeElement?.matches(".gal-apps input")) narrow("", app); else modal.value = null; };
 
   return (
-    <Modal title="Add a widget" sub="Widgets show what your apps know. Pick one to preview it with your own data." width={980} onClose={() => (modal.value = null)} onEscape={escape}
+    <Modal title="Add a widget" sub="Widgets show what your apps know. Pick one to preview it with your own data." width={980} onClose={() => (modal.value = null)} onEscape={onEscape}
       footer={<>
         <Button kind="ghost" icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build your own…</Button>
         <span class="m-gap" />
