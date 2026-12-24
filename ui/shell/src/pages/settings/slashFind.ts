@@ -23,6 +23,8 @@ export function useSlashFind(box: MutableRef<HTMLElement | null>, paused: () => 
       // A field inside a closed fold cannot be seen: the key is then left for the search the page does show.
       if (!input || !input.isConnected || input.closest("details:not([open])")) return;
       e.preventDefault();
+      // A search inside a closed disclosure (About's licences) opens it, as a jump to a row does.
+      for (let d = input.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
       input.focus(); input.select();
     };
     document.addEventListener("keydown", onKey);

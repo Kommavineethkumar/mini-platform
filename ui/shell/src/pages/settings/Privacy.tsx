@@ -51,6 +51,7 @@ export function Privacy(props: PageProps) {
         : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
         : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
         : <Ready s={s} reload={() => void st.reload()} navigate={props.navigate} />}
+      {s && (s.state === "needs_setup" || s.state === "locked" ? <DataLocationLink navigate={props.navigate} /> : null)}
     </>
   );
 }
@@ -67,14 +68,18 @@ export function DataLocationLink({ navigate }: { navigate?: PageProps["navigate"
 }
 
 function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () => void; navigate?: PageProps["navigate"] }) {
+  const protection = [<Status key="status" s={s} />, <RecoverySection key="recovery" s={s} reload={reload} />];
+  const usual = [
+    <LockSection key="lock" s={s} reload={reload} />,
+    <RetentionSection key="retention" />,
+    <SettingGroup key="clear" id="clear-history" title="Delete browsing data"><ClearHistory /></SettingGroup>,
+  ];
+  // What people come for is first: the lock, what is kept, deleting. A protection that needs something done goes before it. Keyed,
+  // so a card that moves (the recovery key was just saved) keeps what it is showing.
   return (
     <>
-      <Status s={s} />
-      <RecoverySection s={s} reload={reload} />
-      <LockSection s={s} reload={reload} />
+      {needsCare(s) ? [...protection, ...usual] : [...usual, ...protection]}
       <TeamSection />
-      <SettingGroup id="clear-history" title="Delete browsing data"><ClearHistory /></SettingGroup>
-      <RetentionSection />
       {/* Simple first (docs/dev/SIMPLE_FIRST.md): what a person looks up now and then, then the rows most people never change.
           Search and links open these on their own (focusSetting opens a closed disclosure around the row it finds). */}
       <MoreOptions name="privacy-kept" groups summary="See what Mini keeps and what apps can reach">
@@ -99,14 +104,21 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
   );
 }
 
+/** The protection wants something from the person: it is weak, the recovery key is not saved, or older data waits to be encrypted. */
+export const needsCare = (s: Pick<DataProtectionStatus, "protection" | "keystore" | "recovery" | "migration">): boolean =>
+  (s.protection ?? s.keystore.level) === "Weak" || !s.recovery?.acknowledged || (s.migration.needed && !s.migration.running);
+
 function Status({ s }: { s: DataProtectionStatus }) {
   const m = s.migration;
   const level = s.protection ?? s.keystore.level;
+  const note = levelNote(level, s.keystore);
+  // In sight only while there is something to do or know about it; otherwise it is what "?" explains.
+  const said = `${level === "Weak" ? note : ""}${s.keystore.available ? "" : " The keystore is not available now."}`.trim();
   return (
     <SettingGroup id="privacy-status">
-      <Setting id="protection" title="How your data is protected" sub={unlockText(s)}
+      <Setting id="protection" title="How your data is protected" sub={unlockText(s)} help={level === "Weak" ? undefined : note || undefined}
         control={<Pill kind={level === "Weak" ? "warn" : "ok"} dot>{level}</Pill>} />
-      <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{levelNote(level, s.keystore)}{s.keystore.available ? "" : " The keystore is not available now."}</div>
+      {said && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{said}</div>}
       {m.running || (m.needed && m.state) ? (
         <div style={{ padding: "0 0 var(--sp-3)" }}>
           <div style={{ fontSize: "var(--fs-sm)", marginBottom: "var(--sp-1)" }}>{m.running ? "Encrypting existing data…" : "Encrypting existing data is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>

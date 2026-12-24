@@ -78,7 +78,7 @@ describe("which of an app's actions agents may run without asking, the data", ()
     expect(weightText(all)).toBe("Some of them delete or overwrite, and some send data out.");
     expect(weightText(list)).toBe("");
     expect(appAgentSummary(yeses(), "Notes", 4)).toBe("Agent and Claude Code may run all of Notes' actions without asking you first, from 3 permissions you gave.");
-    expect(appAgentSummary([del], "Notes", 4)).toBe("Agent may run 1 of Notes' 4 actions without asking you first, from a yes you gave.");
+    expect(appAgentSummary([del], "Notes", 4)).toBe("Agent may run 1 of Notes' 4 actions without asking you first, from a permission you gave.");
     expect(appAgentSummary([], "Notes", 4)).toBe("You haven’t let any agent use Notes without asking. The rule for each action is under Technical details.");
     expect(appRevokedText(del, "Notes")).toBe("Agent will ask before it runs Delete note again");
     expect(appRestoredText(all, "Notes")).toBe("Put back. Claude Code can use Notes without asking");
@@ -160,7 +160,7 @@ describe("Agents in this app", () => {
     expect(notify).toHaveBeenCalledWith("Agent will ask before it runs Delete note again", expect.objectContaining({ action: "Undo", ttl: TOUCH_UNDO_MS }));
     const gone = must(root.querySelector('[data-testid="app-agent-revoked"]'));
     expect(gone.textContent).toContain("Revoked. Agent will ask before it runs Delete note again.");
-    await act(async () => { byLabel("Undo: put back Agent's yes").click(); });
+    await act(async () => { byLabel("Undo: put back Agent's permission").click(); });
     await flush();
     // The toast's Undo after the inline one does nothing more.
     const onAction = notify.mock.calls[0][1].onAction as () => void;
@@ -180,7 +180,7 @@ describe("Agents in this app", () => {
     await act(async () => { byLabel("Revoke Claude Code's permission for Notes").click(); });
     await flush();
     expect(root.querySelector('[data-testid="app-agent-revoked"]')).not.toBeNull();
-    await act(async () => { byLabel("Undo: put back Claude Code's yes").click(); });
+    await act(async () => { byLabel("Undo: put back Claude Code's permission").click(); });
     await flush();
     expect(root.textContent).toContain("reached its end after you removed it");
     await act(async () => { byLabel("Revoke Agent's permission for Delete note").click(); });

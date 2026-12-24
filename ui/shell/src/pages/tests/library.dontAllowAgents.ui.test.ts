@@ -75,7 +75,7 @@ describe("the agent part of the press, in words", () => {
     expect(dontAllowLabel("Notes", strike, [del, all])).toBe(
       "Don't allow any of it: revoke 1 permission and 2 agent permissions so Notes asks before it uses Network and agents ask before they use Notes. You can undo it for 10 minutes.",
     );
-    expect(dontAllowLabel("Notes", [], [del])).toBe("Don't allow any of it: revoke 1 agent yes so agents ask before they use Notes. You can undo it for 10 minutes.");
+    expect(dontAllowLabel("Notes", [], [del])).toBe("Don't allow any of it: revoke 1 agent permission so agents ask before they use Notes. You can undo it for 10 minutes.");
     expect(dontAllowStruckText("Notes", strike, [del, all])).toBe("Notes can no longer reach Network, and agents will ask before they use Notes. Notes asks again next time.");
     expect(dontAllowStruckText("Notes", [], [all])).toBe("Claude Code will ask before it uses Notes. 1 permission revoked.");
     expect(dontAllowRestoredText("Notes", strike, 1, undefined, { back: [del, all], of: 2 })).toBe("Notes can reach Network again. Agents can use Notes without asking again.");

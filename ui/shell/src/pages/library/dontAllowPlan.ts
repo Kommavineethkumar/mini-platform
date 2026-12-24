@@ -77,7 +77,7 @@ export function dontAllowLabel(app: string, strike: readonly Pick<Grant, "capabi
   const n = strike.length;
   const perms = n === 1 ? "1 permission" : `${n} permissions`;
   if (!agents.length) return `Don't allow any of it: revoke ${perms} so ${app} asks before it uses ${andList(areasOf(strike))}. You can undo it for 10 minutes.`;
-  const ag = `${agents.length === 1 ? "1 agent yes" : `${agents.length} agent yeses`}`;
+  const ag = `${agents.length === 1 ? "1 agent permission" : `${agents.length} agent permissions`}`;
   if (!n) return `Don't allow any of it: revoke ${ag} so agents ask before they use ${app}. You can undo it for 10 minutes.`;
   return `Don't allow any of it: revoke ${perms} and ${ag} so ${app} asks before it uses ${andList(areasOf(strike))} and agents ask before they use ${app}. You can undo it for 10 minutes.`;
 }

@@ -16,6 +16,7 @@ import { oneLine, roomOf, validItem, type Opening, type Person, type SessionInfo
 import { explain, ME, useRoom, type Room } from "./rooms";
 import { UndoNotice, useUndo } from "./undo";
 import "./asks.css";
+import { onDevice } from "./kept";
 
 /** Creative's own `labsAsks` setting, followed live. */
 export function useAsksLab(): boolean {
@@ -27,7 +28,7 @@ export function useAsksLab(): boolean {
 /** Where this device remembers the kind of help the person last asked for. */
 export const ASK_HELP_KEY = "mini.creative.askHelp";
 function rememberedHelp(): Help {
-  try { const saved = localStorage.getItem(ASK_HELP_KEY); if (isHelp(saved)) return saved; } catch { /* storage is off */ }
+  try { const saved = onDevice.getItem(ASK_HELP_KEY); if (isHelp(saved)) return saved; } catch { /* storage is off */ }
   return "ideas";
 }
 
@@ -148,7 +149,7 @@ export function Asks({ list, now, onOpen }: AsksProps) {
   const formId = useFieldId("ask-form");
   const form = useRef<HTMLFormElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const chooseHelp = (h: Help) => { setHelp(h); try { localStorage.setItem(ASK_HELP_KEY, h); } catch { /* storage is off */ } };
+  const chooseHelp = (h: Help) => { setHelp(h); try { onDevice.setItem(ASK_HELP_KEY, h); } catch { /* storage is off */ } };
   useEffect(() => { if (composing) form.current?.querySelector<HTMLInputElement>("input")?.focus(); }, [composing]);
   const closeForm = () => { setComposing(false); setText(""); opener.current?.focus(); };
 

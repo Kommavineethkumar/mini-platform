@@ -1,6 +1,7 @@
 // One chore: when it is due, how often it really gets done, its notes, and every time it was done. Beside the list where there is
 // room (App.tsx), else in a sheet over it.
-import { Button, ErrorNote, IconButton, ListRow, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
+import { AsideTime, Button, ErrorNote, IconButton, ListRow, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ChoreRow } from "./core";
 import { capital, fullDate } from "./days";
@@ -12,9 +13,9 @@ import { chores, explain } from "./useChores";
 const SHOWN = 12;
 const ALL = 4000;
 
-export interface ChorePageProps { row: ChoreRow; version: number; onDone: (row: ChoreRow) => void; onDoneOn: (row: ChoreRow) => void; onResume: (row: ChoreRow) => void; onMenu: (at: MenuAt) => void; onEntry: (row: ChoreRow, entry: Entry) => void }
+export interface ChorePageProps { row: ChoreRow; today: string; version: number; onDone: (row: ChoreRow) => void; onDoneOn: (row: ChoreRow) => void; onResume: (row: ChoreRow) => void; onMenu: (at: MenuAt) => void; onEntry: (row: ChoreRow, entry: Entry) => void }
 
-export function ChorePage({ row, version, onDone, onDoneOn, onResume, onMenu, onEntry }: ChorePageProps) {
+export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onMenu, onEntry }: ChorePageProps) {
   const [history, setHistory] = useState<Entry[] | null>(null);
   const [all, setAll] = useState(false);
   const [error, setError] = useState("");
@@ -47,6 +48,7 @@ export function ChorePage({ row, version, onDone, onDoneOn, onResume, onMenu, on
         <span class="ch-grow" />
         <IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>
+      {!paused && row.due && <AsideTime host={mini} date={{ id: row.id, title: row.name, day: row.due < today ? today : row.due, open: { view: "main", params: { chore: row.id } } }} />}
       <dl class="ch-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {row.notes && <section><h3 class="ch-group">Notes</h3><p class="ch-notes">{row.notes}</p></section>}
       <section ref={times}>

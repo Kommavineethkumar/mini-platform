@@ -1016,6 +1016,18 @@ Creating and deleting an inbox are audited (`webhook_inbox.create`, `webhook_inb
 
 The event `message.reacted` has `{conversation, message, seq}` for whoever may read that message: it says that marks changed, and the marks are read with the `GET`.
 
+The answer of the `GET` also has `canChange`: whether the caller may correct or take back what they wrote there (below).
+
+## Correct or take back a message
+
+`PATCH /orgs/{org}/conversations/{id}/messages/{message} {body}` gives one's own message other words, and `DELETE` on the same path takes it back. Both return `{message}` as it reads now, in its place: `edited` (ms) on one that was corrected, `removed` (ms) on one taken back, whose `body` is then "This message was taken back." and whose subject, mentions, marks and inbox lines are gone. The same words again change nothing.
+
+- Only the person who wrote it (`403`), and only a channel or direct message with everyone in this org: mail stays as it was sent, and a copy on another portal would not change (`400`).
+- A message with a `subject`, such as a question, is only taken back, since its answers are counted by its lines.
+- A correction tells whoever is newly named in it, and takes the line out of the inbox of whoever no longer is. It tells nobody else, and moves no read mark.
+
+The event `message.changed` has `{conversation, message, seq}` for whoever may read that message; the words are read with `GET …/messages?since={seq - 1}&limit=1`. The portal also drops the words from the `message.created` it kept, so a late reader of the event log reads the message as it is now.
+
 ## Federation (mail and direct messages between orgs and portals)
 
 People and bots in different orgs, on this portal or another one, exchange mail and direct messages (docs/design/company-and-federation.md § 3). Every message for someone outside the conversation's org goes through an outbox and the receiving side's inbox; another org on the same portal is the loopback transport, so it takes the same path in process. Each org keeps its own copy of a cross-org conversation: no org's rows, `message.created` events or notifications reach another org.

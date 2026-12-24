@@ -7,7 +7,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Button, platformKind } from "@mini/kit";
 import { hostUrl, shellToken } from "../../api/client";
 import { status as statusSignal } from "../../state";
-import { MoreOptions, Setting, SettingGroup } from "./SettingsUi";
+import { Setting, SettingGroup } from "./SettingsUi";
 import {
   DELETE_LOSES, NO_DELETE_BUTTON, NO_PATH, UNINSTALL_KEEPS, deviceName, folderOs, profileSource, removeSteps, type ShellOs,
 } from "./dataLocationModel";
@@ -48,51 +48,55 @@ export const realDeps: DataLocationDeps = {
 
 const pathStyle = { fontSize: "var(--fs-sm)", wordBreak: "break-all" } as const;
 
-export function DataLocation({ deps = realDeps }: { deps?: DataLocationDeps }) {
+/** The folder the host reports, and copying a path from it. */
+function useFolder(deps: DataLocationDeps) {
   const st = statusSignal.value;
   const profile = typeof st?.profile === "string" ? st.profile.trim() : "";
   const remote = !!st?.relaySession;
-  const [logs, setLogs] = useState("");
   const [said, setSaid] = useState("");
-  // The log folder is asked for only when there is a profile folder to show beside it: with no path, the section says so and stops.
+  const copy = async (text: string, what: string) => {
+    try { await deps.copy(text); setSaid(`Copied the ${what} path.`); } catch { setSaid(`Mini could not copy the ${what} path.`); }
+  };
+  return { profile, remote, os: folderOs(profile, deps.shellOs(), remote), said, setSaid, copy };
+}
+
+/** The row in About's first card: the one folder everything is in, and Copy path. */
+export function DataFolder({ deps = realDeps }: { deps?: DataLocationDeps }) {
+  const { profile, remote, os, said, copy } = useFolder(deps);
+  if (!profile) return <Setting id="data-location" title="Where your data lives" sub={NO_PATH} />;
+  return (
+    <Setting id="data-location" title="Where your data lives" help={profileSource(profile, os)}
+      sub={<>Everything is in one folder on {deviceName(os, remote)}.<br /><span class="mono" style={pathStyle} data-path="profile">{profile}</span>{said && <span role="status" style={{ display: "block" }}>{said}</span>}</>}
+      control={<Button icon="copy" onClick={() => void copy(profile, "profile folder")}>Copy path</Button>} />
+  );
+}
+
+/** Behind the first card: the log files, what uninstalling keeps, and how to delete the data by hand. Nothing without a folder to speak of. */
+export function DataDetails({ deps = realDeps }: { deps?: DataLocationDeps }) {
+  const { profile, remote, os, said, setSaid, copy } = useFolder(deps);
+  const [logs, setLogs] = useState("");
   useEffect(() => {
     if (!profile) return;
     let live = true;
     deps.logDir().then((d) => { if (live) setLogs(d.trim()); }, () => { if (live) setLogs(""); });
     return () => { live = false; };
   }, [deps, profile]);
-  const copy = async (text: string, what: string) => {
-    try { await deps.copy(text); setSaid(`Copied the ${what} path.`); } catch { setSaid(`Mini could not copy the ${what} path.`); }
-  };
   const reveal = async () => {
     try { await deps.revealLogs(); setSaid(""); } catch (e) { setSaid(e instanceof Error ? e.message : "Mini could not open the folder."); }
   };
-
-  if (!profile) {
-    return (
-      <SettingGroup id="data-location" title="Where your data lives">
-        <div role="note" class="muted" style={{ padding: "var(--sp-2) 0 var(--sp-35)", fontSize: "var(--fs-sm)" }}>{NO_PATH}</div>
-      </SettingGroup>
-    );
-  }
-  const os = folderOs(profile, deps.shellOs(), remote);
+  if (!profile) return null;
   return (
     <>
-      <SettingGroup id="data-location" title="Where your data lives" sub={`Mini keeps everything in one folder on ${deviceName(os, remote)}.`}>
-        <Setting id="data-profile" title="Data folder"
-          sub={<span class="mono" style={pathStyle} data-path="profile">{profile}</span>} help={profileSource(profile, os)}
-          control={<Button icon="copy" onClick={() => void copy(profile, "data folder")}>Copy path</Button>} />
-        {said ? <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{said}</div> : null}
-        {logs && (
+      {logs && (
+        <SettingGroup id="data-logs-group">
           <Setting id="data-logs" title="Log files"
-            sub={<><span class="mono" style={pathStyle} data-path="logs">{logs}</span><br />Mini's log files, kept in a folder of their own.</>}
+            sub={<><span class="mono" style={pathStyle} data-path="logs">{logs}</span><br />Mini's log files, kept in a folder of their own.{said && <span role="status" style={{ display: "block" }}>{said}</span>}</>}
             control={<span style={{ display: "flex", gap: "var(--sp-2)" }}>
               <Button icon="copy" onClick={() => void copy(logs, "log folder")}>Copy path</Button>
               {!remote && <Button icon="folder" onClick={() => void reveal()}>Show in folder</Button>}
             </span>} />
-        )}
-      </SettingGroup>
-      <MoreOptions name="about-remove" groups summary="Uninstall Mini or delete your data">
+        </SettingGroup>
+      )}
       <SettingGroup id="data-uninstall" title="Uninstalling Mini">
         <div style={{ padding: "var(--sp-2) 0 var(--sp-35)", fontSize: "var(--fs-body)" }}>{UNINSTALL_KEEPS}</div>
       </SettingGroup>
@@ -104,7 +108,6 @@ export function DataLocation({ deps = realDeps }: { deps?: DataLocationDeps }) {
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{DELETE_LOSES}</div>
         </div>
       </SettingGroup>
-      </MoreOptions>
     </>
   );
 }

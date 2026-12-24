@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Settings › Appearance › Top bar (SET-09): the Search entry, Relay chip and Voice button rows, kept on this device, and the band
-// following each switch at once. (The Relay chip in the band itself: pages/relay/indicator.test.ts.)
+// Settings › Appearance › Top bar (SET-09): the Search button, Remote access button and Voice button rows, kept on this device, and the band
+// following each switch at once. (The Remote access button in the band itself: pages/relay/indicator.test.ts.)
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -36,22 +36,22 @@ afterEach(() => {
 });
 
 describe("Settings › Appearance › Top bar", () => {
-  it("has a switch for the Search entry, the Relay chip and the Voice button, kept on this device", async () => {
+  it("has a switch for the Search button, the Remote access button and the Voice button, kept on this device", async () => {
     await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
     for (const id of ["topbar-search", "topbar-relay", "topbar-voice", "island"]) expect(root.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
-    // As shipped: the Search entry is new to the band and starts off; the other two start on.
-    expect(sw("Search in the top bar")?.getAttribute("aria-checked")).toBe("false");
-    expect(sw("Remote sessions in the top bar")?.getAttribute("aria-checked")).toBe("true");
-    expect(sw("Voice button in the top bar")?.getAttribute("aria-checked")).toBe("true");
-    await act(() => { sw("Search in the top bar")?.click(); });
-    await act(() => { sw("Remote sessions in the top bar")?.click(); });
-    await act(() => { sw("Voice button in the top bar")?.click(); });
+    // As shipped: the Search button is new to the band and starts off; the other two start on.
+    expect(sw("Search button")?.getAttribute("aria-checked")).toBe("false");
+    expect(sw("Remote access button")?.getAttribute("aria-checked")).toBe("true");
+    expect(sw("Voice button")?.getAttribute("aria-checked")).toBe("true");
+    await act(() => { sw("Search button")?.click(); });
+    await act(() => { sw("Remote access button")?.click(); });
+    await act(() => { sw("Voice button")?.click(); });
     expect([topbarSearchEntry.value, topbarRelayChip.value, topbarVoiceButton.value]).toEqual([true, false, false]);
     expect(JSON.parse(localStorage.getItem("mini.topbar.search") ?? "null")).toBe(true);
     expect(JSON.parse(localStorage.getItem("mini.topbar.relay") ?? "null")).toBe(false);
     expect(JSON.parse(localStorage.getItem("mini.topbar.voice") ?? "null")).toBe(false);
-    expect(sw("Search in the top bar")?.getAttribute("aria-checked")).toBe("true");
+    expect(sw("Search button")?.getAttribute("aria-checked")).toBe("true");
   });
 
   it("is found by Settings search", () => {
@@ -63,7 +63,7 @@ describe("Settings › Appearance › Top bar", () => {
 });
 
 describe("the band follows the switches", () => {
-  it("draws the Search entry only when it is on, and it opens the bar", async () => {
+  it("draws the Search button only when it is on, and it opens the bar", async () => {
     await act(() => { render(h(BandSearch, {}), root); });
     expect(root.querySelector('[data-testid="band-search"]')).toBeNull();
     await act(() => { topbarSearchEntry.value = true; });

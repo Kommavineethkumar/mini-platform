@@ -1,9 +1,10 @@
 // Settings › About › This build (FLOWS.md SET-31, UPD-03): the words of the Version, Build, Host, Engine and Updates rows.
 // Pure, so they are tested without the page. Every value comes from what the shell already has: `GET /api/v1/status`
 // (version, api, shellBuild, role, dev), `GET /api/v1/engines` (the engine new pages open in) and the shell's own platform.
-// Copy version puts the same lines on the clipboard; nothing is sent anywhere.
+// Copy details for a report puts the same lines on the clipboard, with a few counts; nothing is sent anywhere.
 import type { EngineInfo } from "../../api/client";
 import type { ShellOs } from "./dataLocationModel";
+import type { SummaryLine } from "./diagnosticsReport";
 
 /** The parts of the host's status these rows read. Every one may be missing on an older host. */
 export interface BuildFacts {
@@ -59,7 +60,7 @@ export function engineLine(engines: readonly EngineInfo[] | undefined): string {
   return `${name}${v}${cur.builtIn ? "" : " (engine pack)"}${more}`;
 }
 
-/** What Copy version puts on the clipboard: the same rows, one per line, for a bug report. */
+/** The same rows, one per line, for a bug report. */
 export function versionText(f: BuildFacts, os: ShellOs, engine: string): string {
   const lines = [versionLine(f)];
   const full = shortBuild(f.shellBuild) ? (f.shellBuild ?? "").trim().toLowerCase() : "";
@@ -69,9 +70,16 @@ export function versionText(f: BuildFacts, os: ShellOs, engine: string): string 
   return lines.join("\n");
 }
 
-/** The Updates row in one line, and the longer words behind its "?" (UPD-03). */
-export const UPDATES_ASK = "Mini installs an update only when you choose to. Your data stays.";
-export const UPDATES_MANUAL = "Where Mini can replace itself, Install and restart does it once you have downloaded the update. Elsewhere, get the new version from the release page and install it over this one. Your data lives outside the app, so it stays.";
+/**
+ * What "Copy details for a report" puts on the clipboard: the build, then what this window runs, in counts. Every line is about
+ * Mini; nothing in it names the person, a folder, a workspace, an app they made or anything they opened.
+ */
+export function reportText(f: BuildFacts, os: ShellOs, engine: string, shell: readonly SummaryLine[]): string {
+  return [versionText(f, os, engine), ...shell.map((l) => `${l.label}: ${l.value}`)].join("\n");
+}
+
+/** The Updates row: manual installs, said plainly (UPD-03). */
+export const UPDATES_MANUAL = "Mini never downloads or installs an update by itself. Where it can replace itself, Install and restart does it once you have downloaded the update. Elsewhere, get the new build from the release page and install it over this one. Your data stays, since it lives outside the app.";
 export const NO_RELEASE_PAGE = "Updates are manual today. This build names no release page.";
 
 /** The release page to open: the newer version's own page when the host found one, else the project's list of releases. */

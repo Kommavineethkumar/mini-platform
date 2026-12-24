@@ -168,7 +168,7 @@ export function AppAgentTouch(props: {
                   <span>{x.yes.hold.name}</span>
                   <span class="cmap-says-notes">Revoked. {appRevokedText(x.yes, props.appName)}.</span>
                 </span>
-                <Button size="sm" disabled={x.undoing} onClick={() => { void undo(x); }} label={`Undo: put back ${x.yes.hold.name}'s yes`}>{x.undoing ? "Undoing…" : "Undo"}</Button>
+                <Button size="sm" disabled={x.undoing} onClick={() => { void undo(x); }} label={`Undo: put back ${x.yes.hold.name}'s permission`}>{x.undoing ? "Undoing…" : "Undo"}</Button>
               </li>
             ))}
           </ul>

@@ -203,12 +203,12 @@ export function Appearance(props: PageProps) {
       <SettingGroup title="Top bar" id={topBar ? undefined : "island"} sub={topBar ? undefined : NO_TOP_BAR_NOTE}>
         {/* SET-09: the band's own entries, each shown or hidden at once (kept on this device). */}
         {topBar && <>
-          <Setting id="topbar-search" title="Search in the top bar" sub={`Shows Search and ${formatShortcut("Mod+K")} in the top bar.`} help={`It opens the same bar as ${formatShortcut("Mod+K")} and the sidebar's search.`}
-            control={<Toggle label="Search in the top bar" on={topbarSearchEntry.value} onChange={(v) => { topbarSearchEntry.value = v; }} />} />
-          {showRelay && <Setting id="topbar-relay" title="Remote sessions in the top bar" sub="Shows which other devices are connected now." help="Hidden, remote access is still in the top bar's Controls menu while it runs."
-            control={<Toggle label="Remote sessions in the top bar" on={topbarRelayChip.value} onChange={(v) => { topbarRelayChip.value = v; }} />} />}
-          <Setting id="topbar-voice" title="Voice button in the top bar" sub="Starts Voice." help="Hidden, the talk shortcut in Settings › Voice still starts Voice, and the top bar still says when the microphone is in use."
-            control={<Toggle label="Voice button in the top bar" on={topbarVoiceButton.value} onChange={(v) => { topbarVoiceButton.value = v; }} />} />
+          <Setting id="topbar-search" title="Search button" sub={`Shows Search and ${formatShortcut("Mod+K")} in the top bar.`} help={`It opens the same bar as ${formatShortcut("Mod+K")} and the sidebar's search.`}
+            control={<Toggle label="Search button" on={topbarSearchEntry.value} onChange={(v) => { topbarSearchEntry.value = v; }} />} />
+          {showRelay && <Setting id="topbar-relay" title="Remote access button" sub="Shows how many devices are connected while remote access is on." help="Hidden, remote access is still in the top bar's Controls menu while it runs."
+            control={<Toggle label="Remote access button" on={topbarRelayChip.value} onChange={(v) => { topbarRelayChip.value = v; }} />} />}
+          <Setting id="topbar-voice" title="Voice button" sub="Starts Voice from the top bar." help="Hidden, the talk shortcut in Settings › Voice still starts Voice, and the top bar still says when the microphone is in use."
+            control={<Toggle label="Voice button" on={topbarVoiceButton.value} onChange={(v) => { topbarVoiceButton.value = v; }} />} />
         </>}
         {topBar && <Setting id="island" title="Live activity in the top bar" sub={island.text}
           control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Install Island"}</Button>} />}

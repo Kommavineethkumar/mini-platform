@@ -4,9 +4,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { BuildRows, ManualUpdates, type BuildDeps } from "./About";
+import { About, BuildRows, ManualUpdates, VersionRow, type BuildDeps } from "./About";
 import { status } from "../../state/store";
-import { focusSetting } from "./SettingsUi";
 
 const SHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 let root: HTMLElement;
@@ -26,27 +25,21 @@ beforeEach(() => {
     copy: vi.fn(async (t: string) => { copied.push(t); }),
     shellOs: () => "mac",
   };
-  status.value = { version: "1.4.2", api: "v1", shellBuild: SHA, role: "desktop", profile: "/p", uptimeMs: 1, portals: [] } as never;
+  status.value = { version: "1.4.2", api: "v1", shellBuild: SHA, role: "desktop", profile: "/Users/ana/Secret plan", uptimeMs: 1, portals: [] } as never;
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); status.value = null; vi.unstubAllGlobals(); });
 
 it("shows Version, Build, Host and Engine from what the shell already knows", async () => {
-  act(() => render(h(BuildRows, { deps }), root));
+  act(() => render(h("div", null, h(VersionRow, { deps }), h(BuildRows, { deps })), root));
   await settle();
   expect(row("about-version")?.textContent).toContain("Mini 1.4.2");
-  expect(row("about-version")?.closest("details")).toBeNull();
-  // The rest is for a bug report: under Technical details, which a search or a link opens.
-  const more = must(root.querySelector<HTMLDetailsElement>('details[data-more="about-build"]'));
-  expect(more.open).toBe(false);
-  act(() => { expect(focusSetting("about-host", root)).toBe(true); });
-  expect(more.open).toBe(true);
   expect(row("about-build")?.textContent).toContain(`Shell ${SHA.slice(0, 12)} · macOS`);
   expect(row("about-host")?.textContent).toContain("mini-host 1.4.2 · API v1 · the desktop app");
   expect(row("about-engine")?.textContent).toContain("System web view");
 });
 
-it("Copy version puts the build facts on the clipboard, says so, and sends nothing", async () => {
-  act(() => render(h(BuildRows, { deps }), root));
+it("Copy details for a report puts the build facts and counts on the clipboard, says so, and sends nothing", async () => {
+  act(() => render(h("div", null, h(VersionRow, { deps }), h(BuildRows, { deps })), root));
   await settle();
   await act(async () => { must(row("about-version")?.querySelector("button")).click(); });
   await settle();
@@ -54,14 +47,18 @@ it("Copy version puts the build facts on the clipboard, says so, and sends nothi
   expect(copied[0]).toContain("Mini 1.4.2");
   expect(copied[0]).toContain(`shell ${SHA}`);
   expect(copied[0]).toContain("Engine: System web view");
-  expect(root.querySelector('[role="status"]')?.textContent).toBe("Copied the version and build.");
+  expect(copied[0]).toMatch(/This window: \d+ panes? · \d+ app frames?/);
+  expect(copied[0]?.match(/Engine/g)).toHaveLength(1);
+  // Nothing of the person's: not the folder, a workspace or an app's name.
+  expect(copied[0]).not.toMatch(/ana|Secret|Users|@/);
+  expect(root.querySelector('[role="status"]')?.textContent).toContain("Copied. Versions and counts only");
   expect(fetch).not.toHaveBeenCalled();
 });
 
 it("says when the clipboard refused, and hides the Engine row when the host lists no engines", async () => {
   deps.copy = vi.fn(async () => { throw new Error("denied"); });
   deps.engines = vi.fn(async () => { throw new Error("older host"); });
-  act(() => render(h(BuildRows, { deps }), root));
+  act(() => render(h("div", null, h(VersionRow, { deps }), h(BuildRows, { deps })), root));
   await settle();
   expect(row("about-engine")).toBeNull();
   await act(async () => { must(row("about-version")?.querySelector("button")).click(); });
@@ -69,12 +66,21 @@ it("says when the clipboard refused, and hides the Engine row when the host list
   expect(root.querySelector('[role="status"]')?.textContent).toBe("Mini could not copy to the clipboard.");
 });
 
+it("starts with one card of three rows, and keeps the rest a press away", async () => {
+  act(() => render(h(About, {}), root));
+  await settle();
+  const first = must(root.querySelector<HTMLElement>(".set-group"));
+  expect([...first.querySelectorAll<HTMLElement>(".set-row")].map((r) => r.dataset.setting)).toEqual(["about-version", "app-update", "data-location"]);
+  const folds = [...root.querySelectorAll<HTMLDetailsElement>("details[data-more]")];
+  expect(folds.map((d) => [d.dataset.more, d.open])).toEqual([["about-more", false], ["about-notices", false]]);
+  for (const id of ["app-update-auto", "app-update-manual", "about-build", "about-host", "data-uninstall", "data-delete"]) expect(folds[0]?.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
+  for (const id of ["licence", "notice"]) expect(folds[1]?.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
+});
+
 it("the Updates row says how updates install and links the release page it already has", () => {
   act(() => render(h(ManualUpdates, { repo: "mini/mini", available: null }), root));
   const a = must(row("app-update-manual")?.querySelector("a"));
-  expect(row("app-update-manual")?.textContent).toContain("Mini installs an update only when you choose to. Your data stays.");
-  act(() => { must(row("app-update-manual")?.querySelector<HTMLElement>(".set-help-btn")).click(); });
-  expect(row("app-update-manual")?.textContent).toContain("get the new version from the release page and install it over this one");
+  expect(row("app-update-manual")?.textContent).toContain("Mini never downloads or installs an update by itself");
   expect(a.textContent).toBe("Open release page");
   expect(a.getAttribute("href")).toBe("https://github.com/mini/mini/releases");
   expect(a.getAttribute("rel")).toContain("noopener");

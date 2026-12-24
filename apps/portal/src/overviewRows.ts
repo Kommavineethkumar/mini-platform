@@ -19,11 +19,11 @@ export function waitedFor(ms: number): string {
 export interface WaitingRow { total: number; line: string; oldest: string | null }
 
 /** "2 listings, 1 agent request" and "Oldest waiting 2 days", or null when nothing waits. */
-export function waitingRow(agent: readonly Pick<AgentRequest, "createdAt">[], listings: readonly Pick<Listing, "requestedAt">[], now: number): WaitingRow | null {
+export function waitingRow(agent: readonly { createdAt?: AgentRequest["createdAt"] | null }[], listings: readonly Pick<Listing, "requestedAt">[], now: number): WaitingRow | null {
   const total = agent.length + listings.length;
   if (total === 0) return null;
   const parts = [listings.length ? n(listings.length, "listing") : "", agent.length ? n(agent.length, "agent request") : ""].filter(Boolean);
-  const times = [...agent.map((a) => a.createdAt), ...listings.map((l) => l.requestedAt)].filter((t) => typeof t === "number" && Number.isFinite(t) && t > 0);
+  const times = [...agent.map((a) => a.createdAt), ...listings.map((l) => l.requestedAt)].filter((t): t is number => typeof t === "number" && Number.isFinite(t) && t > 0);
   const oldestAt = times.length ? Math.min(...times) : null;
   return { total, line: parts.join(", "), oldest: oldestAt === null ? null : `Oldest waiting ${waitedFor(Math.max(0, now - oldestAt))}` };
 }

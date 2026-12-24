@@ -125,7 +125,7 @@ describe("Ask me first in Notes, on the Library page", () => {
     expect(byText("Ask me first in Notes").getAttribute("title")).toBe("Revoke 2 permissions so agents ask before they use Notes. Permissions for every app stay. You can undo it for 10 minutes.");
     expect(testid("app-ask-first-text")?.textContent).toBe("Agents keep working, and ask you before they use Notes.");
     expect(byText("Ask me first for what went unused")).toBeTruthy();
-    expect(testid("app-unused-text")?.textContent).toContain("Claude Code's permission for Notes (not used). The permissions agents use stay.");
+    expect(testid("app-unused-text")?.textContent).toContain("Claude Code's permission for Notes (not used). What agents do use stays allowed.");
     expect(testid("app-ask-first-stay")?.textContent).toContain("Agent's permission for every app's actions (it reaches past Notes");
     // The unused yes says so on its own row too.
     const row = must([...root.querySelectorAll('[data-testid="app-agent"]')].find((r) => r.getAttribute("data-line") === "rule:r2"));

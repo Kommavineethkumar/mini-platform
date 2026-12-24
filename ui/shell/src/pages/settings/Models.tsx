@@ -22,7 +22,8 @@ import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, Settin
 import { SettingsNone } from "./SettingsNone";
 import { ProviderKeyDialog } from "./ProviderKeyDialog";
 import { ProviderModelsDialog } from "./ProviderModelsDialog";
-import { clearRoutes, movesOnRemoval, routesLost } from "./providerUse";
+import { canRestore, clearRoutes, movesOnRemoval, restoreProvider, routesLost, voiceUse } from "./providerUse";
+import { VOICE_APP_ID } from "./voiceModel";
 import { keyWhen, takesKey } from "./providerKey";
 import { QuotaMeters } from "./QuotaMeters";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
@@ -62,6 +63,26 @@ export function Models(props: PageProps) {
     ? { routing: routing.data, providers: providers.data, registrations: registrations.data } : undefined;
   const inOrg = !!contexts.value?.active?.org;
   const moves = removing ? movesOnRemoval(removing.id, providers.data ?? [], routing.data ?? {}, inOrg) : [];
+  // Voice can be told to use one provider for speech. Read when a removal is asked for; not known, nothing is said of it.
+  const voice = useLoad(() => (removing && appById.peek().has(VOICE_APP_ID) ? api.settings(VOICE_APP_ID).catch(() => undefined) : Promise.resolve(undefined)), [removing?.id]);
+  const spoken = removing ? voiceUse(removing.id, voice.data) : undefined;
+  const remove = async (gone: ModelProvider) => {
+    const before = providers.data ?? [], routes = routing.data ?? {}, name = kindLabel(gone.kind);
+    const lost = routesLost(routes, before, before.filter((p) => p.id !== gone.id));
+    const ok = await rm.run(async () => {
+      await api.deleteProvider(gone.id);
+      // The host leaves the routes to it as they are, and they would fail: they go back to the default.
+      await clearRoutes(lost);
+    });
+    if (ok === undefined) return;
+    setRemoving(undefined);
+    const again = () => { void providers.reload(); void routing.reload(); };
+    again();
+    if (!canRestore(gone)) { props.toast(`${name} was removed.`); return; }
+    props.toast(`${name} was removed.`, { label: "Undo", run: () => {
+      void restoreProvider(gone, before, Object.fromEntries(lost.map((k) => [k, routes[k] ?? ""]))).then(() => props.toast(`${name} is back.`), () => props.toast(`${name} could not be put back. Add it again with Add provider.`, undefined, "error")).then(again);
+    } });
+  };
   const updateRouting = async (change: (current: Record<string, string>) => Record<string, string>) => {
     const next = change(await api.routing()); await api.saveRouting(next); routing.set(next);
   };
@@ -168,17 +189,14 @@ export function Models(props: PageProps) {
         void providers.reload(); void routing.reload();
       }} />}
       {removing && (
-        <ConfirmDialog title={`Remove ${kindLabel(removing.kind)}?`} sub={moves.length ? undefined : "No kind of task uses it now."} confirm="Remove" danger
+        <ConfirmDialog title={`Remove ${kindLabel(removing.kind)}?`} sub={moves.length || spoken ? undefined : "No kind of task uses it now."} confirm="Remove" danger
           busy={rm.busy} error={rm.error} onClose={() => setRemoving(undefined)}
-          onConfirm={async () => { const ok = await rm.run(async () => {
-            await api.deleteProvider(removing.id);
-            // The host leaves the routes to it as they are, and they would fail: they go back to the default.
-            await clearRoutes(routesLost(routing.data ?? {}, providers.data ?? [], (providers.data ?? []).filter((p) => p.id !== removing.id)));
-          }); if (ok !== undefined) { setRemoving(undefined); props.toast("AI service removed"); void providers.reload(); void routing.reload(); } }}>
+          onConfirm={() => void remove(removing)}>
           {moves.length > 0 && <div style={{ fontSize: "var(--fs-body)" }}>
             <p style={{ margin: "0 0 var(--sp-1)" }}>{moves.some((m) => m.to) || inOrg ? "It answers these now. Afterwards they use:" : "It answers these now. No other AI service is set up, so they stop working until you connect one:"}</p>
             <ul class="pm-moves" aria-label="What uses it">{moves.map((m) => <li key={m.key}><span>{m.title}</span>{(m.to || inOrg) && <span class="muted">{m.to ?? "Your organisation's default"}</span>}</li>)}</ul>
           </div>}
+          {spoken && <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>Voice uses it to {spoken}. Afterwards Voice picks another way by itself, if there is one.</p>}
           {removing.apiKeyItem && <div style={{ fontSize: "var(--fs-body)" }}>Its key is deleted from the vault too.</div>}
         </ConfirmDialog>
       )}

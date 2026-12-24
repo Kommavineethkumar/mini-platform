@@ -41,7 +41,7 @@ export function appUnusedPlan(yeses: readonly AppAgentYes[], now = Date.now()): 
 /** One yes by whose it is and what it covers here: "Claude Code's permission for Notes", "Agent's permission for Delete note". */
 export function yesName(y: AppAgentYes, app: string): string {
   const what = y.everyApp ? "every app's actions" : y.whole ? app : andList(y.actions.map((a) => a.title?.trim() || a.id));
-  return `${possessive(y.hold.name)} yes for ${what || app}`;
+  return `${possessive(y.hold.name)} permission for ${what || app}`;
 }
 
 const count = (n: number): string => (n === 1 ? "1 permission" : `${n} permissions`);

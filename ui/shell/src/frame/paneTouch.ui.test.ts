@@ -145,7 +145,7 @@ describe("the map over the pane", () => {
     expect(tile("host.pty").getAttribute("data-state")).toBe("dim");
     expect(root.querySelector("[data-testid=cmap-use-line],[data-testid=cmap-last]")).not.toBeNull();
     expect(must(root.querySelector("[data-testid=pane-touch-agents]")).textContent).toBe(
-      "Agent may run 1 of Notes' 2 actions without asking you first, from a yes you gave.");
+      "Agent may run 1 of Notes' 2 actions without asking you first, from a permission you gave.");
     expect(host.never).not.toHaveBeenCalled();
   });
 
@@ -398,7 +398,7 @@ describe("Ask me first for what went unused, from the sheet", () => {
     const notify = sheet(host);
     await flush();
     expect(testid("pane-unused-text")?.textContent).toBe(
-      "2 permissions here were not used by any agent in the last 30 days: Agent's permission for Create note (not used) and Agent's permission for Delete note (last used 45 days ago). The permissions agents use stay.");
+      "2 permissions here were not used by any agent in the last 30 days: Agent's permission for Create note (not used) and Agent's permission for Delete note (last used 45 days ago). What agents do use stays allowed.");
     expect(must(narrower()).getAttribute("title")).toContain("Permissions in use stay. You can undo it for 10 minutes.");
     expect(host.calls).toEqual([]);
     await act(async () => { must(narrower()).click(); });
@@ -419,7 +419,7 @@ describe("Ask me first for what went unused, from the sheet", () => {
     await flush();
     expect(narrower()).toBeUndefined();
     expect(testid("pane-unused-text")?.textContent).toContain("2 permissions here were not used by any agent in the last 30 days");
-    expect(testid("pane-unused-text")?.textContent).not.toContain("The permissions agents use stay.");
+    expect(testid("pane-unused-text")?.textContent).not.toContain("What agents do use stays allowed.");
   });
 
   it("says nothing about unused permissions when every yes is in use", async () => {

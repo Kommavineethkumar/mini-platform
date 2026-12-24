@@ -6,7 +6,9 @@ import { act } from "preact/test-utils";
 import { api, type ModelProvider } from "../../api/client";
 import { must } from "../../testSupport";
 import { Models } from "./Models";
-import { clearRoutes, defaultProvider, movesOnRemoval, routesLost } from "./providerUse";
+import { apps } from "../../state/store";
+import { clearRoutes, defaultProvider, movesOnRemoval, routesLost, voiceUse } from "./providerUse";
+import { VOICE_APP_ID } from "./voiceModel";
 
 const CLOUD = { id: "p1", kind: "anthropic", apiKeyItem: "k1", models: ["fast", "strong"], default: true, name: "Work" } as unknown as ModelProvider;
 const LOCAL: ModelProvider = { id: "p2", kind: "ollama", baseUrl: "http://localhost:11434", models: ["small", "fast"] };
@@ -60,13 +62,17 @@ describe("on the page", () => {
     vi.spyOn(api, "settings").mockResolvedValue({});
     vi.spyOn(api, "detected").mockResolvedValue({ locked: false, agents: [], envProviders: [] });
     vi.spyOn(api, "vaultItems").mockResolvedValue([]);
-    vi.spyOn(api, "addProvider").mockImplementation(async (p) => { const q = p as unknown as ModelProvider; list = list.map((x) => (x.id === q.id ? { ...x, ...q } : x)); return q; });
+    vi.spyOn(api, "addProvider").mockImplementation(async (p) => { const q = p as unknown as ModelProvider; list = list.some((x) => x.id === q.id) ? list.map((x) => (x.id === q.id ? { ...x, ...q } : x)) : [...list, q]; return q; });
     vi.spyOn(api, "deleteProvider").mockImplementation(async (id) => { list = list.filter((x) => x.id !== id); return {} as never; });
     root = document.createElement("div"); document.body.appendChild(root);
     await act(async () => { render(h(Models, { navigate: vi.fn(), openApp: vi.fn(), toast }), root); });
     await vi.waitFor(() => must(named("More for Anthropic")));
   });
-  afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; vi.restoreAllMocks(); });
+  afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; apps.value = []; vi.restoreAllMocks(); });
+  const confirmRemove = async () => {
+    await act(async () => { must([...must(dialog()).querySelectorAll<HTMLButtonElement>(".df button")].find((b) => b.textContent === "Remove")).click(); });
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+  };
 
   it("adds, removes and orders models, and keeps the rest of the provider", async () => {
     await menu("Anthropic", "Edit models");
@@ -141,5 +147,36 @@ describe("on the page", () => {
     await vi.waitFor(() => must(named("More for Ollama")));
     await menu("Ollama", "Remove");
     expect(dialog()?.textContent).toContain("No kind of task uses it now.");
+  });
+  it("says what Voice uses it for, before it is removed", async () => {
+    apps.value = [{ id: VOICE_APP_ID, enabled: true, manifest: { id: VOICE_APP_ID, name: "Voice", views: [{ id: "main" }] } }] as never;
+    vi.mocked(api.settings).mockResolvedValue({ provider: "p2" });
+    routes = {};
+    await menu("Ollama", "Remove");
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain("Voice uses it to understand what you say. Afterwards Voice picks another way by itself"));
+    await press("Cancel");
+    await menu("Anthropic", "Remove");
+    expect(dialog()?.textContent).not.toContain("Voice");
+    expect(voiceUse("p1", { provider: "p1", speakProvider: "p1" })).toBe("understand what you say and to speak");
+    expect(voiceUse("p1", { provider: "browser" })).toBeUndefined();
+    expect(voiceUse("p1", undefined)).toBeUndefined();
+  });
+  it("can be undone when it had no key, with the tasks that went to it", async () => {
+    await menu("Ollama", "Remove");
+    await confirmRemove();
+    expect(routes).toEqual({ code: "strong" });
+    expect(toast).toHaveBeenLastCalledWith("Ollama was removed.", expect.objectContaining({ label: "Undo" }));
+    routes = { code: "fast" }; // changed meanwhile: stays
+    await act(async () => { toast.mock.calls.at(-1)?.[1].run(); });
+    await vi.waitFor(() => expect(toast).toHaveBeenLastCalledWith("Ollama is back."));
+    expect(list.find((p) => p.id === "p2")).toEqual({ ...LOCAL, default: false });
+    expect(routes).toEqual({ code: "fast", chat: "small" });
+    await vi.waitFor(() => must(named("More for Ollama")));
+  });
+  it("has no Undo when its key was deleted with it", async () => {
+    await menu("Anthropic", "Remove");
+    expect(dialog()?.textContent).toContain("Its key is deleted from the vault too.");
+    await confirmRemove();
+    expect(toast).toHaveBeenLastCalledWith("Anthropic was removed.");
   });
 });
