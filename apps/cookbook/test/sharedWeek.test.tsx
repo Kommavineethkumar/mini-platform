@@ -239,7 +239,7 @@ describe("when it is ready", () => {
 describe("guests at a shared dinner", () => {
   const row = (): string => document.querySelector('[data-meal="a1"]')?.textContent ?? "";
   it("are counted for everyone, with who brings them in too, and say when it is for fewer", async () => {
-    await dinner("a1", "Dal", { serves: 3 }); await put(cookKey("a1", "asha"), { name: "Asha" }); await open();
+    await dinner("a1", "Dal", { serves: 3 }, dal); await put(cookKey("a1", "asha"), { name: "Asha" }); await open();
     await press("More for Dal"); await press("Bring guests");
     expect(text()).toContain("Everyone here sees how many come, not who."); expect(text()).toContain("You are in too, then."); expect(has("No guests")).toBe(false);
     await write("Guests", "0"); await press("Save"); expect(text()).toContain("Choose a whole number from 1 to 10."); expect(team.all("dinners").some((e) => e.id.startsWith("e:"))).toBe(false);
