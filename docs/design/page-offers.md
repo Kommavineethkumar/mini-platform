@@ -2,7 +2,7 @@
 
 A page says when the workshop is, what goes into the tart, or how to reach the baker. **Add from this page…** lists those things in plain words, each with one button that hands it, already filled in, to the app that keeps such things. That app shows its own form, and saves only when the person does.
 
-Labs switch: **Add from a page: events, people, recipes** (Browser setting `labsPageOffers`, off by default). It works on the device, with no model.
+Labs switch: **Add from a page: events, people, recipes, bills** (Browser setting `labsPageOffers`, off by default). It works on the device, with no model.
 
 **Not the same as "Save what's on this page"** (`labsCollect`, `collect/`). That one keeps the page's *files*: its documents, pictures and recordings, many at once, in a folder in Files. This one takes the *things a page tells about*, one at a time, into the app where such a thing belongs. With both on, the two rows stand side by side in the "…" menu.
 
@@ -18,6 +18,7 @@ The Browser's "…" menu, a page's right-click menu (under More…) and the comm
 | A recipe | Save as a dish | `share.text`, with the headings Cookbook reads |
 | A person or business | Add to People | `share.text`, one fact on a line, as People reads a signature |
 | A business with an address, a place, an address | Add to a trip | `share.text`, with "Venue:", "Address:" and "Phone:" as Trips reads them |
+| A subscription, its plans, or a bill to pay | Add to Bills | `create.bill`, what `shop/core/bill.ts` makes of the page: the service, the prices that come again or the sum that is due, the next day, a trial |
 | A table | Open in Tables | `open.table`, as "Get a table from this page" sends it (`openInTables.ts`) |
 | A table, as a second button | Save to Notes | Notes' own "Save to Notes" sheet |
 | An event, as a second button | Add to a task… | `task.link`: the event's name and the page's address; Board asks which task |
@@ -36,6 +37,17 @@ Every row can also be copied. The page's main picture is left out: there is no s
 1. schema.org as JSON-LD (in an `@graph`, a list, or under `mainEntity`, `subEvent` and the like) and as microdata.
 2. What the page plainly shows: `<time datetime>` beside the main heading, mail and phone links with the heading of their part of the page, and `<address>`.
 3. Tables, with the script "Get a table from this page" already has.
+
+**A bill** comes from the words and data that the price reader takes from an open tab (`shop/core/shopScript.ts`), read by `shop/core/bill.ts`:
+
+- *Prices that come again*, each with its plan and period, from `plansOn` ([shop-prices.md](shop-prices.md)). With several, all of them go along and the person picks theirs in Bills. Prices for the first months only are left out.
+- *An order*: one total beside words such as "Renews every year".
+- *A bill to pay once*: the sum called due, only when the page also says by when. A late sum, a minimum and an old balance are not it. A cart, a shop's price and an instalment are no bill.
+- *The next day*: beside "Next payment", "Renews", "Due date" and the like, in the page's language, and only when it is still to come. 5/1/2027 is read when the page says which country it is from, or shows rupees. Else it goes along as written, and the person chooses the day.
+- *A trial*: how long one lasts ("30 days free"), or the day the person's own ends.
+- *Whose page*: only a page of prices that anybody sees is marked `open`, and only for such a page does Bills offer to say when the price changes.
+
+No line of the page is handed on, so no card, account, customer or invoice number is either. Names and addresses lose long numbers in Bills once more.
 
 `core/pageOffers.ts` checks the answer and builds the rows and what is sent. It is pure.
 

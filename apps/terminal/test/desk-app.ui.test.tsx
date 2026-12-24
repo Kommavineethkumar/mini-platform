@@ -368,6 +368,7 @@ it("tells the sidebar which project each running session is of, once for each ch
   expect(fx.told.at(-1)).toMatchObject({ d1: "trip" });
   await go("trip");
   await press("Close Maps");
+  await press("Stop and close"); // a command still runs in it
   await vi.waitFor(() => expect(fx.told.at(-1)).not.toHaveProperty("c1"));
   // A project that is gone is not said, and one word after the switch was off, or Mini in another workspace, says all of it again.
   await go(null, { projects: [TRIP] });
