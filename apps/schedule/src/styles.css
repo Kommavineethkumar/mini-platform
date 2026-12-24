@@ -599,6 +599,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .who-failed { flex-direction: row; flex-wrap: wrap; align-items: center; }
 .who-answers { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .who-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.late { display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; }
+.late-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .who-list { display: flex; flex-direction: column; gap: var(--sp-15); }
 /* The group's name on the left like a rail, its people wrapping beside it. */
 .who-group { display: grid; grid-template-columns: 9em minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
@@ -1128,6 +1130,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .fit-said:empty { margin-bottom: calc(-1 * var(--sp-15)); }
 .schedule-app .fit-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .schedule-app .fit-do { display: flex; gap: var(--sp-15); }
+
+/* ---------------------------------------------------------------- move the rest of the day (Labs: labsRestOfDay), in the same place */
+/* Beside its panel the days are narrow: the date stays readable, and how many events there are is in sight below it. */
+.schedule-app .grid-side:has(> .rest-panel) .day-count { display: none; }
+/* A dashed block has that edge alone, also one that is on now. */
+.schedule-app .ev.proposed:is(.live, .upcoming, .soon, .past) .ev-body { box-shadow: none; }
+/* Where a block was, under the dashed one: a trace of its shape, with nothing to read or press. */
+.schedule-app .ev-was { position: absolute; left: 1px; right: var(--sp-05); box-sizing: border-box; border-radius: var(--r-sm); background: repeating-linear-gradient(135deg, var(--hair) 0 1px, transparent 1px 6px); box-shadow: inset 0 0 0 1px var(--hair); pointer-events: none; }
+.schedule-app .rest-step { display: flex; flex-direction: column; gap: var(--sp-15); }
+.schedule-app .rest-step .mini-seg, .fit-foot .rest-short .mini-seg { align-self: flex-start; max-width: 100%; font-variant-numeric: tabular-nums; }
+.schedule-app .rest-to { color: var(--ink); font-weight: var(--fw-semibold); }
+.schedule-app .rest-was { margin-inline-start: var(--sp-1); }
+.schedule-app .rest-short { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); overflow-wrap: anywhere; }
+.schedule-app .rest-short p { margin: 0; color: var(--ink); font-size: var(--fs-sm); }
 
 /* What a task's block offers, under the line that names the task. */
 .known .task-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }

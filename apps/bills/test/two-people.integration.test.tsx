@@ -164,12 +164,22 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await asha.press("I'll look after Miro");
     await until("the notice for Ben", () => ben.told().includes("Asha looks after Miro now"));
     await ben.says("Asha looks after it");
-    expect(room.entries().filter((e) => e.id.startsWith("o:"))).toEqual([]);
+    // Taking it over is one write, and clearing away what Ben said is the next.
+    await until("what Ben said is gone", () => !room.entries().some((e) => e.id.startsWith("o:")));
 
     // It is done: over for everyone, and no longer in what the team pays.
     await asha.press("Hosting is cancelled");
     for (const p of [ben, vic]) await p.says("Cancelled (1)");
     expect(room.get(key)?.value).toMatchObject({ kind: "sub", over: expect.any(String) });
+
+    // What the team may pay in a year: Asha sets it, everyone sees what is left, and Ben is offered no change to it.
+    const more = (p: typeof asha) => p.root.querySelector<HTMLElement>('header [aria-label="More"]')?.click();
+    more(asha);
+    await asha.anywhere("Limit for a year");
+    await asha.fill("Amount (€)", "1");
+    await asha.anywhere("Set the limit");
+    for (const p of [asha, ben, vic]) await p.says("over the €1 for a year");
+    expect(room.get("l:year")?.value).toMatchObject({ kind: "limit", amount: 100, currency: "EUR", by: { id: id("Asha") } });
     other.close(); room.close();
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.unstubAllGlobals(); vi.doUnmock("@mini/sdk"); await t.end(); }

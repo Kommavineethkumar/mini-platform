@@ -2,12 +2,13 @@
 // agents have (teamSearch.ts), as rows. Before anything is typed: what was decided lately, and what the team keeps and discusses.
 //
 // It is a command a person steps into, not `launcher.search`: what is typed in the launcher is mostly not meant for the team, and
-// this search sends the words to the team's Portal.
+// this search sends the words to the team's Portal. Its filter narrows both lists to what one person did, or to one app.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import type { LauncherAction, LauncherAnswer, LauncherFact, LauncherItem, LauncherSection } from "@mini/types/launcher";
-import { decidedRows, parseEntry, type DiscussionEntry } from "@mini/types/discussionIndex";
+import type { LauncherAction, LauncherAnswer, LauncherFact, LauncherFilter, LauncherItem, LauncherSection } from "@mini/types/launcher";
+import { ID, decidedRows, parseEntry, type Actor, type DiscussionEntry } from "@mini/types/discussionIndex";
+import { appWords } from "@mini/types/itemDiscussion";
 import { parseShelfEntry, type ShelfEntry } from "@mini/types/teamShelf";
-import { decisionOf, inTeam, linkTo, placeOf, readRoom, teamItems, type TeamItem } from "./team";
+import { BOARD, decisionOf, inTeam, kept, linkTo, placeOf, readRoom, teamItems, type TeamItem } from "./team";
 import { searchTeam, type FoundDecision } from "./teamSearch";
 
 const ROWS = 10;
@@ -47,27 +48,66 @@ const itemRow = (i: TeamItem): LauncherItem | null => {
   });
 };
 
-const list = (sections: { title: string; items: (LauncherItem | null)[] }[], empty: { title: string; text?: string; icon: string }): LauncherAnswer => ({
-  screen: "list", search: "app", placeholder: "A few words, like launch date", empty,
+/** Mini's own apps whose id does not read as their name. The rest go by the last part of their id. */
+const NAMES: Record<string, string> = { [BOARD]: "Board", "dev.mini.checkin": "Check-ins", "dev.mini.keepintouch": "Keep in touch", "dev.mini.sharedcosts": "Shared costs" };
+const nameOf = (app: string): string => NAMES[app] ?? appWords(app);
+/** What the list is narrowed to, as its filter's values are written: `by:<person>` or `app:<app>`. */
+interface Narrow { by?: Actor; app?: string; words: string }
+const EVERYTHING = "all", MOST = { people: 9, apps: 9 };
+
+/** Whose work and which apps there are to choose from: only people and apps the team's own lists name. The busiest lately are offered, by name. */
+function choices(talks: readonly DiscussionEntry[], shelf: readonly ShelfEntry[], me: Actor): Map<string, Narrow> {
+  const people = new Map<string, { who: Actor; at: number }>(), apps = new Map<string, number>();
+  const did = (who: Actor | undefined, at: number) => { if (who && ID.test(who.id) && at >= (people.get(who.id)?.at ?? -1)) people.set(who.id, { who, at }); };
+  for (const e of talks) {
+    did(e.last, e.lastAt); did(e.with?.by, e.with?.at ?? 0); did(e.with?.to, e.with?.at ?? 0); did(e.resolved?.by, e.resolved?.at ?? 0);
+    for (const d of e.decided ?? []) did(d.by, d.at);
+    apps.set(e.app, Math.max(e.lastAt, apps.get(e.app) ?? 0));
+  }
+  for (const e of shelf) { did(e.by, e.at); apps.set(e.app, Math.max(e.at, apps.get(e.app) ?? 0)); }
+  const byName = (a: { words: string }, b: { words: string }) => a.words.localeCompare(b.words);
+  const all = new Map<string, Narrow>();
+  if (people.has(me.id)) all.set(`by:${me.id}`, { by: me, words: "By you" });
+  const others = [...people.values()].filter((p) => p.who.id !== me.id).sort((a, b) => b.at - a.at).slice(0, MOST.people).map((p) => ({ by: p.who, words: line(`By ${p.who.name}`, 60) })).sort(byName);
+  for (const n of others) all.set(`by:${n.by.id}`, n);
+  const places = [...apps].sort((a, b) => b[1] - a[1]).slice(0, MOST.apps).map(([app]) => ({ app, words: line(`In ${nameOf(app)}`, 60) })).sort(byName);
+  for (const n of places) all.set(`app:${n.app}`, n);
+  return all;
+}
+
+type Sections = { title: string; items: (LauncherItem | null)[] }[];
+const list = (sections: Sections, empty: { title: string; text?: string; icon: string }, filter?: LauncherFilter): LauncherAnswer => ({
+  screen: "list", search: "app", placeholder: "A few words, like launch date", ...(filter ? { filter } : {}), empty,
   sections: sections.map((s): LauncherSection => ({ title: s.title, items: s.items.filter((i): i is LauncherItem => i !== null) })).filter((s) => s.items.length),
 });
 
-export async function teamScreen(ctx: WorkerCtx, input: { query?: unknown } | undefined): Promise<LauncherAnswer> {
+export async function teamScreen(ctx: WorkerCtx, input: { query?: unknown; filter?: unknown } | undefined): Promise<LauncherAnswer> {
   if (!inTeam(ctx)) return list([], { title: "There is no team here", text: "This is a personal workspace. Switch to a team's workspace, then search again.", icon: "search" });
   const query = typeof input?.query === "string" ? [...input.query.trim()].slice(0, 200).join("") : "";
+  const at = await placeOf(ctx), rooms = { items: readRoom(ctx, at, "items"), shelf: readRoom(ctx, at, "shelf") };
+  // While words are looked for, a list that cannot be read is told by the search, beside what the rest holds.
+  const [talkDoc, shelfDoc] = await Promise.all([rooms.items, rooms.shelf].map((r) => r.catch((e: unknown) => { if (!query) throw e; return null; })));
+  const talks = talkDoc ? kept(talkDoc, parseEntry) : [], shelf = shelfDoc ? kept(shelfDoc, parseShelfEntry) : [];
+  const all = choices(talks, shelf, at.me), asked = typeof input?.filter === "string" ? input.filter : EVERYTHING, only = all.get(asked);
+  // One person's work in one app leaves nothing to choose between.
+  const filter: LauncherFilter | undefined = all.size > 2 || only ? { title: "Show", options: [{ value: EVERYTHING, title: "Everything" }, ...[...all].map(([value, n]) => ({ value, title: n.words }))], value: only ? asked : EVERYTHING } : undefined;
+  // "by Priya", "in Notes", as it stands after other words.
+  const where = only ? only.words.charAt(0).toLowerCase() + only.words.slice(1) : "";
   if (!query) {
-    const at = await placeOf(ctx), [talkDoc, shelfDoc] = await Promise.all([readRoom(ctx, at, "items"), readRoom(ctx, at, "shelf")]);
-    const talks = talkDoc.entries.map(parseEntry).filter((e): e is DiscussionEntry => e !== null), shelf = shelfDoc.entries.map(parseShelfEntry).filter((e): e is ShelfEntry => e !== null);
-    const lately = decidedRows(talks).flatMap((e) => e.decided.map((d) => ({ d, e }))).sort((a, b) => b.d.at - a.d.at).slice(0, ROWS)
+    const here = <T extends { app: string }>(e: T) => !only?.app || e.app === only.app;
+    const lately = decidedRows(talks.filter(here)).flatMap((e) => e.decided.filter((d) => !only?.by || d.by.id === only.by.id).map((d) => ({ d, e }))).sort((a, b) => b.d.at - a.d.at).slice(0, ROWS)
       .map(({ d, e }) => decidedRow({ ...decisionOf(d, at.me.id), item: { app: e.app, key: e.key, title: e.title, ...linkTo(at, e) } }));
-    return list([{ title: "Decided lately", items: lately }, { title: `Kept and discussed in ${line(at.name, 60)}`, items: teamItems(shelf, talks, at, "all").slice(0, ROWS * 2).map(itemRow) }],
-      { title: "Nothing to look in yet", text: "What your team comments on and keeps on the shelf shows here.", icon: "chat" });
+    const whose = !only?.by ? `Kept and discussed in ${line(at.name, 60)}` : only.by.id === at.me.id ? "What you have a part in" : `What ${line(only.by.name, 60)} has a part in`;
+    return list([{ title: only ? `Decided lately ${where}` : "Decided lately", items: lately }, { title: whose, items: teamItems(shelf.filter(here), talks.filter(here), at, "all", only?.by).slice(0, ROWS * 2).map(itemRow) }],
+      { title: "Nothing to look in yet", text: "What your team comments on and keeps on the shelf shows here.", icon: "chat" }, filter);
   }
-  const r = await searchTeam(ctx, { query, limit: ROWS * 2 });
+  const r = await searchTeam(ctx, { query, limit: ROWS * (only?.app ? 5 : 2) }, { at, ...rooms, ...(only?.by ? { by: only.by } : {}), ...(only?.app ? { app: only.app } : {}) });
   // A message somebody marked is listed once, as the decision.
   const listed = new Set(r.decisions.map((d) => `${d.item.app}\n${d.item.key}\n${d.seq}`));
   const said = r.messages.filter((m) => !m.item || !listed.has(`${m.item.app}\n${m.item.key}\n${m.seq}`));
-  const gaps = r.gaps.join("\n\n");
+  const closed = r.unopened, rest = closed ? closed.total - closed.items.length : 0;
+  if (rest) r.gaps.push(`${rest} more discussion${rest === 1 ? "" : "s"} you have not opened.`);
+  const gaps = r.gaps.join("\n\n"), why = short([r.note, ...r.gaps].filter(Boolean).join(" ")), found = r.decisions.length + said.length + r.items.length + r.tasks.length > 0;
   return list([
     { title: "Decided", items: r.decisions.map(decidedRow) },
     { title: "Said", items: said.map((m) => row(`m:${m.item ? `${m.item.app}:${m.item.key}` : m.channel}:${m.seq}`, m.text, {
@@ -82,6 +122,10 @@ export async function teamScreen(ctx: WorkerCtx, input: { query?: unknown } | un
       actions: open(t.link, "Open the task", "kanban"),
     })) },
     // Found or not, what was not looked through is said: "nothing found" must not read as "nobody said it".
-    { title: "Not searched", items: gaps && (r.decisions.length || said.length || r.items.length || r.tasks.length) ? [row("gaps", "Some of it was not searched", { icon: "info", subtitle: joined(r.gaps[0]), detail: { text: gaps } })] : [] },
-  ], { title: "Nothing found", text: short([r.note, ...r.gaps].filter(Boolean).join(" ")), icon: "search" });
+    { title: found ? "Not searched, as you have not opened them" : "Nothing found. Not searched, as you have not opened them", items: (closed?.items ?? []).map((i) => row(`c:${i.app}:${i.key}`, i.title, {
+      icon: "chat", subtitle: "Open its discussion once, and what is said there is found here", detail: { text: "You have not opened its discussion yet, so the words in it were not looked through. Open it once, and they are from then on.", facts: facts([["In", nameOf(i.app)]]) },
+      actions: open(i.link, "Open the item", "grid"),
+    })) },
+    { title: "Not searched", items: gaps && (found || closed) ? [row("gaps", "Some of it was not searched", { icon: "info", subtitle: joined(r.gaps[0]), detail: { text: gaps } })] : [] },
+  ], { title: only ? `Nothing found ${where}` : "Nothing found", ...(why ? { text: why } : {}), icon: "search" }, filter);
 }

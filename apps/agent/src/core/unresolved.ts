@@ -4,6 +4,7 @@ import type { Step, PlanStep, TodoItem } from "./types";
 import { ACTIVATE_TOOLS, FIND_TOOLS, READ_ONLY_VIRTUAL, SELF_NOTE_TOOLS } from "./virtual-names";
 import { virtualActionId } from "./gate";
 import { plainFailure } from "./failureWords";
+import { checkedWords } from "./change-held";
 
 /**
  * What the reply ends with when the step limit stopped the run: that it is not finished, and what is still open.
@@ -42,10 +43,19 @@ export function unresolvedSteps(steps: readonly Step[], readOnly: (action: strin
     const partial = s.input === undefined || (s.input as { _truncated?: unknown } | null)?._truncated === true;
     last.set(partial ? s : `${s.action}\0${stableStringify(s.input)}`, s);
   }
-  return [...last.values()].filter(s => s.status !== "ok" || s.unsettled);
+  return [...last.values()].filter(s => s.status !== "ok" || s.unsettled || s.check);
 }
 
 const UNKNOWN = "(outcome unknown)";
+
+/** Labels of a change that ran and did not come out as asked (core/change-held.ts): each kind has its own sentence. */
+const CHECKED: readonly [RegExp, string][] = [
+  [/ \(nothing changed(?:: .*)?\)$/, "Nothing changed"],
+  [/ \(only partly done(?:: .*)?\)$/, "Only partly done"],
+  [/ \(saved differently(?:: .*)?\)$/, "Saved differently from what was asked"],
+  [/ \(not confirmed\)$/, "Not confirmed"],
+];
+const checkedAs = (label: string) => CHECKED.find(([re]) => re.test(label))?.[1];
 
 const REASON_MAX = 240;
 
@@ -59,7 +69,7 @@ function failureReason(s: Step): string {
 export function unresolvedLabels(steps: readonly Step[]): string[] {
   return steps.map((s) => {
     if (s.status === "denied") return `${s.title} (${s.error === "The request expired before anyone answered." ? "no answer in time" : "denied"})`;
-    if (s.status === "ok") return `${s.title} ${UNKNOWN}`;
+    if (s.status === "ok") return s.check && !s.unsettled ? `${s.title} (${checkedWords(s.check)})` : `${s.title} ${UNKNOWN}`;
     const why = failureReason(s);
     return why ? `${s.title} (failed: ${why})` : `${s.title} (failed)`;
   });
@@ -71,9 +81,11 @@ export function unresolvedSentences(labels: readonly string[], lead: string, sho
   const counted = (all: string[]) => [...all.reduce((m, l) => m.set(l, (m.get(l) ?? 0) + 1), new Map<string, number>())].map(([l, n]) => (n > 1 ? `${l}, ${n} times` : l));
   const list = (raw: string[]) => listOf(counted(raw));
   const listOf = (all: string[]) => `${all.slice(0, shown).join(all.some((l) => / times$/.test(l)) ? "; " : ", ")}${all.length > shown ? ` and ${all.length - shown} more` : ""}.`;
-  const failed = labels.filter((l) => !l.endsWith(UNKNOWN));
   const unknown = labels.filter((l) => l.endsWith(UNKNOWN));
-  return [failed.length ? `${lead}: ${list(failed)}` : "", unknown.length ? `Not confirmed, it may still take effect: ${list(unknown)}` : ""].filter(Boolean).join(" ");
+  const failed = labels.filter((l) => !l.endsWith(UNKNOWN) && !checkedAs(l));
+  // The sentence says which kind it is, so the label keeps only the title and the reason.
+  const checked = CHECKED.map(([re, words]) => [words, labels.filter((l) => checkedAs(l) === words).map((l) => l.replace(re, (m) => (m.includes(": ") ? ` (${m.slice(m.indexOf(": ") + 2)}` : "")))] as const);
+  return [failed.length ? `${lead}: ${list(failed)}` : "", ...checked.map(([words, ls]) => (ls.length ? `${words}: ${list(ls)}` : "")), unknown.length ? `Not confirmed, it may still take effect: ${list(unknown)}` : ""].filter(Boolean).join(" ");
 }
 
 /**
@@ -84,7 +96,7 @@ export function unresolvedSentences(labels: readonly string[], lead: string, sho
 export function changesMade(steps: readonly Step[]): string[] {
   const counts = new Map<string, number>();
   for (const s of steps) {
-    if (s.kind !== "tool" || s.status !== "ok" || s.virtual || s.simulated || s.blocked || s.unsettled) continue;
+    if (s.kind !== "tool" || s.status !== "ok" || s.virtual || s.simulated || s.blocked || s.unsettled || s.check?.state === "nothing") continue;
     if (!s.risk || s.risk === "read") continue;
     counts.set(s.title, (counts.get(s.title) ?? 0) + 1);
   }
@@ -102,6 +114,9 @@ export function changesMadeSentence(steps: readonly Step[], shown = 5): string {
 export function unresolvedNotice(labels: readonly string[], shown = 5): string {
   return `${unresolvedSentences(labels.map((l) => l.replace(/ \(denied\)$/, " (not allowed)")), "This was not done", shown)} If the answer says otherwise, go by this.`;
 }
+
+/** A run's words with that notice under them, for whoever gets only the words: another app, `mini ask`, a bot's report, memory. */
+export const withNotice = (run: { unresolved?: string[] }, text: string): string => (run.unresolved?.length && text ? `${text}\n\n${unresolvedNotice(run.unresolved)}` : text);
 
 /** How the note to a model that stopped with checklist items still under way begins. */
 export const OPEN_WORK = "You stopped, but your checklist still shows work under way";
@@ -183,6 +198,41 @@ export function promisesAction(text: string): boolean {
 /** What a model is told when its reply ends on an announced action with no tool call behind it. */
 export function promiseNote(): string {
   return `${PROMISED}, but you made no tool call, so nothing happened. Nothing runs after your reply ends. Make the tool call now, or, if you cannot, give a final answer that says plainly what was not done and why.`;
+}
+
+const CHANGED = "(?:added|created|saved|sent|deleted|removed|moved|renamed|scheduled|booked|updated|set|marked|put|cancelled|canceled)";
+const I_DID = new RegExp(`(?:^|[.!\\n]\\s*)(?:done[.!:, —-]+)?i(?:['’]ve| have)?(?: just| now| also)? ${CHANGED}\\b[^.!?\\n]*`, "gi");
+const PLACES = ["calendar", "reminder", "reminders", "to-do", "todo", "board", "inbox", "shopping list"];
+
+/**
+ * True when a reply says in the first person that it changed something in one of the person's apps ("I've added it to your
+ * calendar"). English only, and only with the app or a place in it named: "I've put the totals below" is about the reply.
+ */
+export function claimsChange(text: string, apps: readonly string[]): boolean {
+  const places = [...PLACES, ...apps.map((a) => a.toLowerCase()).filter((a) => a.length > 2)];
+  return (text.replace(/```[\s\S]*?```/g, "").match(I_DID) ?? []).some((said) => {
+    const low = said.toLowerCase();
+    return places.some((p) => new RegExp(`\\b(?:to|in|from|on|your|a|the)\\b[^.]*\\b${p.replace(/[^a-z0-9 -]/g, ".")}\\b`).test(low));
+  });
+}
+
+/** What a model is told when its reply reports a change and the run made none. */
+export function claimNote(): string {
+  return "Your reply says that you changed something, but no tool call in this chat did, so nothing changed. Make the call now, or give a final answer that says plainly what was not done.";
+}
+
+const NOT = /\b(?:not|no longer|nothing|none|never|cannot|only|already|instead|unable|fail(?:ed|s)?|skipped|left out|except|however|but|different(?:ly)?|un\w+ed)\b|n['’]t\b/i;
+const ENGLISH = /\b(?:the|is|was|and|your|to|it|done|have|you)\b/i;
+
+/**
+ * Whether a reply says in any way that something did not go as asked. Only a plain English "all done" counts as silence: a
+ * reply in another language cannot be told from here, and gets the notice alone.
+ */
+export const ownsUp = (text: string): boolean => NOT.test(text) || !ENGLISH.test(text) || /[?？؟]\s*$/u.test(text);
+
+/** What a model is told when its reply passes over a change that came out other than asked. */
+export function overclaimNote(labels: readonly string[]): string {
+  return `Your reply does not match what the apps answered. ${unresolvedSentences(labels, "Not done")} Put it right now with a tool call, or give your final answer again with what really happened.`;
 }
 
 /**
