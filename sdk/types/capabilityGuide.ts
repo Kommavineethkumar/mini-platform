@@ -39,7 +39,7 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     id: "storage.person", title: "Personal storage", does: "Keeps what a person tells an app about themselves, across their personal workspaces; never shared with an organisation.",
     when: "Remember a lasting fact about the person. The Mini agent uses its memory tools for this.",
     tools: ["agent.memory.remember.v1", "agent.memory.recall.v1", "agent.memory.forget.v1"],
-    build: '{"id":"storage.person","reason":"…"}; same ops as storage.kv.',
+    build: '{"id":"storage.person","reason":"…"}; ctx.cap("storage.person","get"|"getMany"|"set"|"delete"|"list",{key,keys?,value?,prefix?}), each as in storage.kv.',
   },
   "host.fs": {
     id: "host.fs", title: "Files", does: "Reads and writes files inside the folders an app declared; paths cannot escape them.",
