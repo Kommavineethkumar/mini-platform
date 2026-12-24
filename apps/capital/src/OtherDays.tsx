@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import type { Row } from "./core";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
-import { comingUp, dayWord, leftOpen } from "./planTimes";
+import { clockWord, comingUp, dayWord, leftOpen } from "./planTimes";
 
 /** Rows shown before "Show all". */
 const FIRST = 3;
@@ -25,7 +25,7 @@ function DayList({ title, rows, today, items, onClose }: { title: string; rows: 
   const shown = all ? rows : rows.slice(0, FIRST);
   return <section class="other-days"><h2>{title}<span class="timeline-count" aria-label={`${rows.length} ${rows.length === 1 ? "hour" : "hours"}`}>{rows.length}</span></h2>
     {shown.map(h => <article key={h.id} class="cap-row"><div class="row-main">
-      <strong><span class="time">{dayWord(String(h.date), today)} {String(h.startTime ?? "")}</span> · {String(h.intention)}</strong>
+      <strong><span class="time">{dayWord(String(h.date), today)} {clockWord(h.startTime)}</span> · {String(h.intention)}</strong>
       <p>{String(h.category ?? "")}</p></div>
       <div class="row-acts">{onClose && <button type="button" aria-label={`Close out ${String(h.intention)}`} data-close-out="" onClick={() => onClose(h)}>Close out</button>}
       <MoreMenu label={`More for ${String(h.intention)}`} items={items(h)}/></div>

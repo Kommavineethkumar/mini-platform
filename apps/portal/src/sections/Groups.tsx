@@ -39,7 +39,7 @@ export function Groups() {
       <div class="adm-roles">
         <Section title="Role permissions" sub="Built-in roles">
           <div style={{ maxWidth: 300, marginBottom: "var(--sp-3)" }}>
-            <SearchBox value={q} onInput={setQ} placeholder="Find a permission" />
+            <SearchBox value={q} onInput={setQ} placeholder="Find a permission" page />
           </div>
           {q.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)", fontSize: textPx(12.5) }}>
             {groups.length === 0 ? <>No permissions match “{q.trim()}”.</> : <><span class="num">{found}</span> {found === 1 ? "permission matches" : "permissions match"}</>}

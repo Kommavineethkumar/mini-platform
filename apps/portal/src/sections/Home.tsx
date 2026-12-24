@@ -229,7 +229,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                   {w.role === "admin" && <Pill kind="progress">Workspace admin</Pill>}
                 </button>
                 {w.projects.length > 0 && (
-                  <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap", paddingLeft: 36 }}>
+                  <div style={{ display: "flex", gap: "0 var(--sp-15)", flexWrap: "wrap", paddingLeft: 36 }}>
                     {w.projects.map((p) => <Button key={p.id} size="sm" kind="ghost" icon="folder" title={p.name} style={{ maxWidth: "100%" }} onClick={() => s.go("projects", { project: bare(p.id) })}><span class="ell">{p.name}</span></Button>)}
                   </div>
                 )}

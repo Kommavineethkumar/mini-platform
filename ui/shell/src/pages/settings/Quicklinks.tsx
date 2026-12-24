@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, formatShortcut } from "@mini/kit";
 import { useRowMotion } from "../common/hooks";
+import { LongList } from "./LongList";
 import { hasQuery, parseQuicklinks, QUICKLINK_URL_MAX, QUICKLINKS_KEY, safeUrl, type Quicklink } from "../../state/quicklinks";
 
 export interface QuicklinksProps { value: unknown; save: (key: string, value: unknown) => Promise<void> }
@@ -102,7 +103,8 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
   const nextRemove = useRef<number>();
   const remove = (i: number, e: MouseEvent) => {
     const from = e.currentTarget as HTMLElement | null;
-    if (from && from.ownerDocument.activeElement === from) nextRemove.current = i;
+    const row = from?.closest(".ql-row");
+    if (row && from?.ownerDocument.activeElement === from) nextRemove.current = [...(box.current?.querySelectorAll(".ql-row:not([data-exit])") ?? [])].indexOf(row);
     const next = rows.filter((_, j) => j !== i);
     setRows(next);
     void commit(next);
@@ -112,15 +114,18 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
     nextRemove.current = undefined;
     if (i !== undefined) box.current?.querySelectorAll<HTMLElement>(".ql-row:not([data-exit]) button")[i]?.focus();
   }, [rows]);
+  /** A row that is not finished stays in sight, whatever the list below is narrowed or folded to. */
+  const unfinished = (d: Held) => typing === d.key || (!d.title.trim() && !d.url.trim()) || !!quicklinkError({ ...d, url: completeUrl(d.url) }, rows);
   useRowMotion(box, [...rows.map((d) => d.key), "~add"]);
 
   return (
     <div class="ql-ed" ref={box} role="group" aria-label="Quicklinks">
-      {rows.map((d, i) => {
+      <LongList rows={rows} idOf={(d) => d.key} words={(d) => `${d.title} ${d.url}`} noun={["quicklink", "quicklinks"]} busy={unfinished}>{(d) => {
+        const i = rows.indexOf(d);
         const wrong = quicklinkError({ ...d, url: completeUrl(d.url) }, rows);
         const err = typing === d.key ? undefined : wrong;
         return (
-          <div class="ql-row" key={d.key} data-flip-key={d.key}>
+          <div class="ql-row" data-flip-key={d.key}>
             <input class="inp ql-t" ref={pendingName.current?.row === d ? nameField : undefined} value={d.title} placeholder="Name" aria-label={`Quicklink ${i + 1} name`} aria-invalid={!!err && !d.title.trim()}
               onInput={(e) => edit(i, { title: (e.target as HTMLInputElement).value })} onBlur={(e) => blur(d, e)} />
             <input class="inp ql-u mono" value={d.url} placeholder="https://example.com/search?q={query}" aria-label={`Quicklink ${i + 1} address`} aria-invalid={!!err && !!d.title.trim()}
@@ -131,7 +136,7 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
               : !wrong && d.url && <div class="hint ql-hint">{hasQuery(d.url) ? `Type "${d.title || "name"} something" in ${formatShortcut("Mod+K")}.` : `Type "${d.title || "name"}" in ${formatShortcut("Mod+K")}.`}</div>}
           </div>
         );
-      })}
+      }}</LongList>
       <div data-flip-key="~add" style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
         <Button size="sm" icon="plus" onClick={add}>Add quicklink</Button>
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status" aria-live="polite">{status}</span>

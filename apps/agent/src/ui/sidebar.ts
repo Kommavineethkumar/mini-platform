@@ -331,7 +331,8 @@ function pageSpots(run: FoundRun): FoundSpot[] {
   const out: FoundSpot[] = [];
   const seen = new Set<string>();
   (run.sources ?? []).forEach((src, i) => {
-    const p = typeof src?.url === "string" ? pageOf(src.url) : undefined;
+    // A page that was only linked from another was never opened, so it is not something the run found.
+    const p = typeof src?.url === "string" && src.how !== "linked" ? pageOf(src.url) : undefined;
     if (!p || seen.has(p.url)) return;
     seen.add(p.url);
     out.push({ run, key: `p${i}`, title: src.title?.trim() || p.host, url: p.url, rel: "found", opens: false });
