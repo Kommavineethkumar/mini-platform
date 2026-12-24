@@ -59,6 +59,15 @@ it("offers the agent's own numbered choices, reads its own record when the host 
   expect(type).toHaveBeenCalledWith("2");
 });
 
+it("does not show the numbered choices as something the person said", async () => {
+  await act(async () => {
+    render(<ChatView agent={agent} ended={false} style={{}} onTerminal={() => {}}
+      source={{ read: () => "> deploy it\n\n⏺ Bash(npm run deploy)\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n", type: () => {} }} />, document.body);
+  });
+  expect([...document.querySelectorAll(".chat-bubble")].map((b) => b.textContent)).toEqual(["deploy it"]);
+  expect([...document.querySelectorAll(".chat-ask button")].map((b) => b.textContent)).toEqual(["Yes", "No", "See it in the terminal"]);
+});
+
 it("copies a reply, and Up in an empty box brings back the last message", async () => {
   const writeText = vi.fn(async (_text: string) => {});
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
