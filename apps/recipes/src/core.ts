@@ -1256,6 +1256,8 @@ export interface RoutineCreateInput {
 
 export type RecipesActions = {
   "recipes.list.v1": { input: { category?: string; q?: string }; output: { recipes: Recipe[] } };
+  "recipes.find.v1": { input: { want: string; limit?: number }; output: import("./find").FindOutput };
+  "recipes.offer.v1": { input: import("./offer").OfferInput; output: import("./offer").OfferOutput };
   "recipes.save.v1": { input: { recipe: Recipe }; output: { recipe: Recipe; undo?: RecipesUndo } };
   "recipes.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean; reset?: boolean; undo?: RecipesUndo } };
   "recipes.restore.v1": { input: { id: string; keptAt: number; expectedUpdatedAt?: number }; output: { recipe: Recipe; undo?: RecipesUndo } };
