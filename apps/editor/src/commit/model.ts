@@ -155,7 +155,7 @@ export const KIND_WORD: Record<Kind, string> = { changed: "changed", new: "new",
 
 /** Why a file cannot be ticked, or what its tick means when that is not plain; empty when there is nothing to say. */
 export function noteOf(c: Change, doing: Doing, on: boolean): string {
-  if (c.kind === "conflict") return "Two versions of the same lines. Fix them in the file, then mark it as fixed.";
+  if (c.kind === "conflict") return "Two versions of the same lines. Choose what to keep in the file, then mark it as fixed.";
   if (c.kind === "repo") return "A repository of its own, so it stays out of this one.";
   if (locked(c, doing)) return doing === "merge" ? "Part of the merge, so it goes in." : "Part of the commit being applied, so it goes in.";
   if (c.untracks) return on ? "Staged as removed. Ticked, it stays, as it is on disk." : "Staged as removed, but still in the folder. Tick it to keep it.";
@@ -186,7 +186,7 @@ export function buttonWord(n: number, unsaved: number, doing: Doing): string {
 /** Why there can be no commit now, or empty when there can. */
 export function heldBy(changes: readonly Change[], n: number, doing: Doing): string {
   const clash = changes.filter((c) => c.kind === "conflict").length;
-  if (clash) return `${clash === 1 ? "One file is" : `${clash} files are`} in conflict. git takes no commit until ${clash === 1 ? "it is" : "they are"} fixed.`;
+  if (clash) return `${clash === 1 ? "One file is" : `${clash} files are`} in conflict. git takes no commit until ${clash === 1 ? "it is" : "they are"} settled: open the file, choose what to keep at each conflict, save it, then mark it as fixed.`;
   if (doing === "rebase") return "A rebase is in progress. Finish it in Terminal with git rebase --continue.";
   if (!n && doing !== "merge") return changes.length ? "Tick the files that go into this commit." : "";
   return "";

@@ -98,6 +98,8 @@ import { useReplaceFiles } from "./replace/useReplaceFiles";
 import { backKey, forwardKey, useTrail } from "./trail/useTrail";
 import { useLeftOff } from "./leftoff/useLeftOff";
 import type { Indent } from "./indent/detect";
+import { ConflictStatus } from "./conflicts/ConflictStatus";
+import { useClash, useConflicts } from "./conflicts/useConflicts";
 import { useGuides } from "./guides/useGuides";
 import { useIndent } from "./indent/useIndent";
 import { BranchCount } from "./commit/BranchCount";
@@ -363,6 +365,7 @@ export function App() {
   const logs = useLogs();
   useEffect(() => { const t = tabsRef.current.find((x) => x.path === active); if (logs.lab && t) logs.look(t, () => (t.kind === "text" ? saved.current.get(t.path)?.sliceString(0, 40_001) ?? "" : null)); }, [logs.lab, active, tabs.length]);
   /** Say what is wrong in this file (Labs, ./problems): for the kinds of file it can be sure of, the one in front. */
+  const conflictsRef = useRef<{ edited(): void }>();
   const problems = useProblems(view, activeRef, active, tabs.find((t) => t.path === active && t.kind === "text")?.name);
   /** See how code is nested (Labs, ./guides): lines down each step, the names around, stray white space. */
   useGuides(view, activeRef, active);
@@ -499,6 +502,7 @@ export function App() {
       beside.edited();
       two.edited();
       problems.edited();
+      conflictsRef.current?.edited();
     },
     onSelection: (v: EditorView) => {
       const m = v.state.selection.main, l = v.state.doc.lineAt(m.head);
@@ -1658,6 +1662,11 @@ export function App() {
   });
   const namesRef = useRef(names); namesRef.current = names;
 
+  /** Settle merge conflicts (./conflicts): what git says of the folder is used where one of the switches that read git is on. */
+  const clash = useClash(git, commits);
+  const conflicts = useConflicts({ view, active: activeRef, front: tabs.find((t) => t.path === active && t.kind === "text")?.path ?? null, inGit: clash.files, branch: clash.branch, docOf: (p) => stateOf(p)?.doc });
+  conflictsRef.current = conflicts;
+
   const pickResult = (t: ResultTarget) => { void openFile(t.path, { line: t.line, column: t.column }).catch(() => {}); };
 
   // ------------------------------------------------------------------ pins as places (place.ts)
@@ -2698,7 +2707,7 @@ export function App() {
             <IconButton icon="plus" label="New file" onClick={openNewFile} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
-          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onBeside={two.on ? two.keep : undefined} onSelectDir={setSelectedDir} marks={commits.marks} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner color="var(--muted)" /> Loading files…</div>}
+          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onBeside={two.on ? two.keep : undefined} onSelectDir={setSelectedDir} marks={commits.marks ?? clash.marks} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner color="var(--muted)" /> Loading files…</div>}
         </aside>
       )}
 
@@ -2863,7 +2872,7 @@ export function App() {
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {commits.on && !folderGone && <BranchCount view={commits} />}
-          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ConflictStatus conflicts={conflicts} onFile={(p) => void openFile(p).then(() => conflicts.arrive(p), () => {})} onMark={commits.on && clash.files.includes(tab.path) ? () => { commits.memory.at = tab.path; commits.show(); } : undefined} /><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <LastRunStatus runs={runErrors} onPick={run.on ? run.openPicker : undefined} />
           <PlacesStatus places={places} />
           {comments && <LazyCommentCount desk={comments} />}
