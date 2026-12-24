@@ -435,6 +435,27 @@ codes from it and nothing it writes reaches the prompt outside a numbered `<pass
   host never guesses. An answer with no text at all is `upstream_error`.
 * Everything else (caller, policy, scrubbing, limits, errors) is as for `condense/text`.
 
+### 3.0.5 `web.pdf` (one PDF into the workspace; implemented in `mini-caps/src/web_pdf.rs`)
+
+An app that reads PDFs (the Reader) needs one file from the web or from Downloads, not the network and write access to a folder. The host
+does that one thing and answers a path in the workspace, which the app then reads under its own `host.fs`.
+
+* `web.pdf/get {url}` (side effect `external`) streams `{type: "progress", received, total?}` about eight times a second, then one of
+  `{type: "done", path, name, size, reused, url}` (`url` after redirects) and `{type: "error", error}` (a MiniError). Closing the stream
+  stops it, and nothing is kept.
+* `web.pdf/keep {path}` (side effect `local`) copies a PDF that lies directly in the person's Downloads folder: `{path, name, size, reused}`.
+
+*Reaches.* `http` and `https` on public addresses only: a local name, a private address and a name that resolves to one are refused for the
+first address and for each of at most 8 redirects. No cookie, saved sign-in or header of the app's goes along. `keep` takes a plain file whose
+folder is Downloads itself, never a link or a folder below it.
+*Writes.* Only a new file in `PDFs` at the top of the workspace folder (an existing one in any letter case; made when missing; refused when it
+leads out of the workspace). The bytes must start as a PDF does and be at most 200 MB, whatever the site or the name says. The same bytes
+already there are reused (`reused: true`), another file of that name gets a number, nothing is replaced, and an unfinished one is taken away.
+*Callers.* The app's own view or worker for the person. An agent, also when it runs an action of the app's, is refused.
+*Organization.* `browser.downloads: "block"`, `browser.blockedDomains` and `browser.httpsOnly` hold here too.
+Refusals (`detail.reason`), each with a sentence for the person: `address`, `local`, `sign_in`, `gone`, `busy`, `refused`, `offline`,
+`timeout`, `not_pdf`, `too_large`, `no_folder`, `read_only`, `disk_full`, `write_failed`, `elsewhere`, `agent`, `org_policy`.
+
 ### 3.1 `host.webview` ops (desktop; implemented by `mini-desktop`)
 
 *View identity.* The view-scoped ops (`create`, `adopt`, `closeAll`, `setBounds`, `show`, `hide`, `close`, `setMuted`, `setBlocked`, `navigate`, `back`, `forward`, `reload`, `stop`) act for the view instance the app token was minted for (`POST /apps/{id}/token {instance}`, 1–128 printable characters; anything else is refused at minting). Over HTTP the host passes that claim to the engine as `viewInstance` (and `instance` for `adopt`), replacing whatever the body says. An `instance` or `X-Mini-Instance` header is optional; a header that names another view than the token's (or two headers that disagree, or a malformed one) is refused, and an app token minted without an instance cannot call these ops (`forbidden`). `adopt` may answer `streamError` with `adopted:true`: the page was rebound but its frame stream did not restart, and the caller's next `show` restarts it (the Browser re-shows the page, retrying with back-off). The off-screen engine issues a page command (`navigate`, `back`/`forward`, `reload`, `stop`) while it holds the page's lock, after the view check, so an adoption cannot rebind the page between the check and the command; it awaits the answer without the lock, so a dialog holding a navigation open never holds up an adoption.

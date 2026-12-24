@@ -119,6 +119,7 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 | "Save table to Notes" under a table in Reader mode (`ui/ReaderTableActions.tsx`, through `highlightsToNotes`) | `{ capture: { url, title, selection, quoted: true, kind: "clip", app, prefer }, kinFrom?, kinPage? }`, `selection` the table as Markdown (whole rows, up to 20,000 characters), `url` without session or campaign fields; saved only when the person presses Save in Notes' sheet | `dev.mini.notes`, view `capture` | the button is not shown, and `highlightsToNotes` refuses | `ui/ReaderSource.ui.test.tsx` |
 | The right-click menu on words selected in Reader mode (`ui/ReaderSelectionMenu.tsx`) | "Ask the agent about the selection" and "Save selection to Notes" are `sharePageAction` as above, with Reader's words | the Agent, Notes | neither row is shown, and `sharePageAction` refuses | `ui/ReaderSource.ui.test.tsx`, `integrations.private.test.ts` |
 | Opening a finished PDF in Reader (`core/downloads.ts` `downloadOpenData`, intent `open.file`) | `{ path, mime, kinFrom?, source? }`, `source` exactly `{ kind: "page", url }`: the file's own address, else the page it was found on, through `sourceUrl` (no user name, session or campaign field, fragment) | the app the person opens PDFs with | neither `kinFrom` nor `source` for a private download | `core/downloads.test.ts` |
+| `openPdf.ts` `openPdfInReader` ("Open in Reader" on a page that is a PDF, in the page menus and in the line above it; "Open PDF in Reader" on a link) | `{ web: { url, at }, kinFrom }`: the PDF's own address as the tab or link has it, when it was pressed, and the tab's id. No cookie, title or byte of the page | `dev.mini.reader`, view `main`, which has the host get the file without a sign-in (`web.pdf`, CONTRACT § 3.0.5) and save it in the workspace's PDFs folder | not shown, and `openPdfInReader` refuses; a private download has no "Open in Reader" either (`canOpenInReader`), since Reader keeps a copy | `openPdf.test.ts`, `ui/PdfNote.ui.test.tsx`, `core/downloads.test.ts` |
 
 "Copy with source", "Copy link to this passage", "Copy table" and the Highlights rail's copies put the page's title and cleaned address on the
 clipboard. That is the person's own copy, not a hand-off, so a private tab offers it too.
@@ -132,6 +133,14 @@ an http(s) page is ignored. Nothing goes back to the app that asked (`passageOpe
 
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
 
+### Coming in: a PDF from the web
+
+The Reader's main view takes `{ web: { url, at } }` (`askedFromWeb` in `apps/reader/src/home/webPdf.ts`). From the Browser, as the shell
+stamped the sender (`kinFrom.appId`), it gets the PDF at once: the person pressed for it there. From any other app it only shows the address
+with "Get this PDF", so no app can make Mini ask a site for something by itself. Params older than a minute are nothing, since a view keeps
+its params. An `open.file` that names a PDF in Downloads is copied into the PDFs folder first (`web.pdf/keep`). In both cases the address is
+kept as where the PDF came from, through `parseSource` (`apps/reader/test/webPdf.test.ts`, `webPdf.ui.test.tsx`).
+
 ### What the Reader sends out
 
 A PDF picked from the computer, or a review revision, has no path in the workspace: it is named by its title and page in the
@@ -143,6 +152,7 @@ text, has no source to open, and keeps no excerpts.
 | `notesHandoff.ts` `shareText`, `documentCapture`, `keptAboutView` | the selection or page text, title, path and page (the first page of a selection over two), and `web`, the address the PDF came from | Notes' "Save to Notes" sheet, or its "Kept about this" panel | as above | `notesHandoff.test.ts` |
 | `study/share.ts` `notesCapture` ("Send to Notes" in Study) | the chosen excerpts: their words, the person's own words, chapter and PDF titles, and a source line (path, page, and the web address of a PDF that has one) under each | Notes' "Save to Notes" sheet; saved only on Save there | colours, positions, review history, excerpts not chosen | `study-share.test.ts`, `passages.ui.test.tsx` |
 | `study/share.ts` `agentAsk` ("Ask the Agent about these") | the same words, at most 6 attachments of 38,000 characters, one for each PDF with its `from`; past 6 PDFs the last holds the rest | `ask.agent`; a draft the person sends | as above | `study-share.test.ts` |
+| `home/useWebPdf.ts` ("Get this PDF", and a PDF the Browser hands over) | the address typed, pasted or handed over, to the host's `web.pdf/get` | the site at that address, without a sign-in or a cookie | everything else; nothing is asked of a site while an address is only typed | `webPdf.ui.test.tsx` |
 | `App.tsx` `openWebPage` ("Open the web page", More and Properties) | `sourceView` of the page the PDF was downloaded from: `{ url }`, as `parseSource` left it when the Browser handed the PDF over; never from a private tab, which has none | the Browser, on the person's press | the PDF's path | `home.ui.test.tsx` |
 | `App.tsx` `copyCitation`, `copyWebAddress` ("Copy citation", "Copy address") | title, page and words, and that address on a line of its own | the clipboard | the file's path | `home.ui.test.tsx`, `notesHandoff.test.ts` |
 | `study/share.ts` `excerptsMarkdown`, `excerptMarkdown` (Copy) | the words with the PDF's title and page | the clipboard | the file's path | `study-share.test.ts` |

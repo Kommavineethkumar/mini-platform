@@ -102,11 +102,9 @@ const host = document.createElement("div");
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected a value"); return x; };
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const ready = async () => { await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 }); await flush(); };
-const open = async (params: Record<string, unknown>) => { await act(async () => { must(fx.listeners.get("params"))(params as never); }); await ready(); };
 const buttons = (root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>('button, [role="menuitem"], [role="radio"]')];
 const byText = (t: string, root?: ParentNode) => buttons(root).find((b) => b.textContent?.trim() === t);
 const press = async (el: HTMLElement | null | undefined) => { await act(async () => { must(el).click(); }); await flush(); };
-const label = (l: string, root: ParentNode = document) => root.querySelector<HTMLElement>(`[aria-label="${l}"]`);
 
 beforeAll(async () => {
   const { openPdf } = await import("../src/pdf");

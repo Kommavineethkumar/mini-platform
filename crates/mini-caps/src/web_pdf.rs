@@ -186,7 +186,12 @@ fn status_error(status: u16, host: &str) -> MiniError {
     }
 }
 
+/// Where a redirect leads. One to another kind of address (`file:`, `data:`) comes back as it is, for [`address`] to refuse.
 fn join(base: &http::Uri, to: &str) -> Option<String> {
+    let kind = to.split(['/', '?', '#']).next().unwrap_or("");
+    if kind.contains(':') {
+        return Some(to.to_string());
+    }
     crate::net::join_location(base, to)
 }
 

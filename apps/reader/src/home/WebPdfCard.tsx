@@ -11,12 +11,12 @@ const nameOf = (url: string): string => {
 };
 
 export function WebPdfCard({ pdf, onGet, onStop, onBrowser }: { pdf: WebPdf; onGet(url: string): void; onStop(): void; onBrowser(url: string): void }) {
-  const card = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLElement>(null);
   // The button pressed goes away with the state it was in: the keyboard stays on the card.
   useEffect(() => { if (document.activeElement === document.body) card.current?.focus({ preventScroll: true }); }, [pdf.at]);
   const part = pdf.at === "getting" && pdf.total ? Math.min(1, pdf.received / pdf.total) : null;
   return (
-    <div ref={card} class="web-pdf" role="group" aria-label="PDF from the web" tabIndex={-1} data-at={pdf.at}>
+    <section ref={card} class="web-pdf" aria-label="PDF from the web" tabIndex={-1} data-at={pdf.at}>
       <span class="web-pdf-icon" aria-hidden="true"><Icon name={pdf.at === "failed" ? "warn" : "download"} size={16} /></span>
       <span class="web-pdf-what">
         <b title={pdf.url}>{nameOf(pdf.url)}</b>
@@ -31,6 +31,6 @@ export function WebPdfCard({ pdf, onGet, onStop, onBrowser }: { pdf: WebPdf; onG
         {pdf.at === "failed" && pdf.next === "browser" && <Button size="sm" onClick={() => onBrowser(pdf.url)}>Open in Browser</Button>}
         {pdf.at === "getting" ? <Button size="sm" kind="ghost" onClick={onStop}>Cancel</Button> : <IconButton icon="x" size={14} label="Dismiss" onClick={onStop} />}
       </span>
-    </div>
+    </section>
   );
 }

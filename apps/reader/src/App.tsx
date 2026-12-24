@@ -53,7 +53,6 @@ import { readingExcerpt } from "./study/readingExcerpt";
 import { arrivedFrom } from "./home/home";
 import { FindPdf } from "./home/FindPdf";
 import { useHome, workspacePathOf } from "./home/useHome";
-import { fileName } from "./home/fileName";
 import { useWebPdf } from "./home/useWebPdf";
 import { askedFromWeb, webAddress } from "./home/webPdf";
 import { WebPdfCard } from "./home/WebPdfCard";
@@ -1987,7 +1986,7 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
               onCompositionStart={() => { composingPath.current = true; }} onCompositionEnd={() => { composingPath.current = false; }}
               placeholder={onGet ? "Workspace path or web address" : "Workspace path, like notes/a.pdf"} aria-label="Workspace PDF path" aria-description={onGet ? "A web address of a PDF works too." : undefined} spellcheck={false} />
           </form>
-          {web && <Button class="get-web" kind="primary" size="sm" icon="download" onClick={() => { onGet?.(web); setPath(""); }}>Get this PDF</Button>}
+          {web && <Button class="get-web" size="sm" icon="download" onClick={() => { onGet?.(web); setPath(""); }}>Get this PDF</Button>}
           {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}
         </div>
       </details>

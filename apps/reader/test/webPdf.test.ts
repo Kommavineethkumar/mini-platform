@@ -13,7 +13,7 @@ describe("a web address where a path is typed", () => {
     expect(webAddress("www.example.museum/a.pdf")).toBe("https://www.example.museum/a.pdf");
   });
   it("leaves paths, words and unsafe addresses alone", () => {
-    for (const t of ["", "notes/a.pdf", "papers.old/a.pdf", "a.pdf", "${workspace}/a.pdf", "/Users/pat/a.pdf", "file:///a.pdf", "javascript:alert(1)", "https://me:pw@example.org/a.pdf", "https://", "see https://example.org/a.pdf", `https://example.org/${"a".repeat(4000)}`]) expect(webAddress(t), t).toBeNull();
+    for (const t of ["", "notes/a.pdf", "papers.old/a.pdf", "a.pdf", ["$", "{workspace}/a.pdf"].join(""), "/Users/pat/a.pdf", "file:///a.pdf", "javascript:alert(1)", "https://me:pw@example.org/a.pdf", "https://", "see https://example.org/a.pdf", `https://example.org/${"a".repeat(4000)}`]) expect(webAddress(t), t).toBeNull();
   });
 });
 
