@@ -7,6 +7,8 @@ import { type BotLookInfo, botLookOf } from "@mini/types";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
+import { TIDY } from "./ready/tidy";
+import { WORK } from "./ready/work";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
 import type { RunUndoInput, RunUndoOutput } from "./runUndo";
 import type { TextListInput, TextListOutput } from "./textList";
@@ -402,6 +404,8 @@ export const BUILTIN: Recipe[] = [
     builtin: true,
     suggested: { kind: "weekdays", at: "09:30" },
   },
+  ...TIDY,
+  ...WORK,
 ];
 
 // ---------------------------------------------------------------- validation
