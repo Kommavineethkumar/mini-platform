@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton, inShell, useListMotion } from "@mini/kit";
+import { listStep, Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton, inShell, useListMotion } from "@mini/kit";
 import { userAddress } from "@mini/types";
 import { bare, dayString, dueInfo, explain, isBotTask } from "./core";
 import type { Ctx, MyTask } from "./core";
@@ -183,6 +183,16 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     return openTask(task);
   }), [scope, ctx.workspace, openTask]);
 
+  /** The arrows, Home and End go from task to task, "Handed to others" included. */
+  const walk = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
+    const rows = [...(listRef.current?.querySelectorAll<HTMLElement>("button.mine") ?? [])].filter((r) => !r.closest("details:not([open]), [data-exit]"));
+    const at = rows.indexOf(e.target as HTMLElement), to = at < 0 ? null : listStep(e.key, at, rows.length);
+    if (to === null) return;
+    e.preventDefault();
+    rows[to]?.focus();
+  };
+
   return (
     <div class="tb mini-root panel">
       <div class="panel-head">
@@ -205,7 +215,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             }} />
         </div>
       )}
-      <div ref={listRef} class="panel-scroll">
+      <div ref={listRef} class="panel-scroll" onKeyDown={walk}>
         {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={refresh}>Try again</Button></div></div>}
         {tasks === null && !error && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
         {checkingEmpty && <p class="tb-pad muted" role="status">Checking for assigned tasks…</p>}
