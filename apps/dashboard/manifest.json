@@ -4,7 +4,7 @@
   "name": "Dashboard",
   "version": "1.26.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, move a few goals on together or let one count itself from tasks on Board, put up a notice for everyone and ask a quick question with answers to choose from.",
+  "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, whose turn it is for duties that go round and who is away, keep a list of links together, count down to shared dates, move a few goals on together or let one count itself from tasks on Board, put up a notice for everyone and ask a quick question with answers to choose from.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -117,7 +117,7 @@
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your dashboard layout and your own widgets" },
-    { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, and do what you press on them, like marking a task done or moving it to another day" },
+    { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, list who is in the team for duties that go round, and do what you press on them, like marking a task done or moving it to another day" },
     { "id": "activity.read", "reason": "Show recent activity on your dashboard" },
     { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins or Schedule from Wrap up the day" }
   ],

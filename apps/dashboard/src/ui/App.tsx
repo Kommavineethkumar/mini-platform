@@ -40,6 +40,7 @@ const loadDate = () => import("./DateDialog");
 const loadGoals = () => import("./Goals");
 const loadGoal = () => import("./GoalPanel");
 const loadGoalEdit = () => import("./GoalDialog");
+const loadDuty = () => import("./DutyDialog");
 const loadParts = () => import("./DayPartsLine");
 
 /** Beside the grid the catalog takes nothing from it. In a narrow pane it stands above it (styles.css, 700px) and would push the widgets a person came to change out of sight. */
@@ -165,6 +166,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const dateMod = useLazy(loadDate, m?.t === "date" && noticesOn);
   const goalMod = useLazy(loadGoal, m?.t === "goal" && noticesOn);
   const goalEditMod = useLazy(loadGoalEdit, m?.t === "goal-edit" && noticesOn);
+  const dutyMod = useLazy(loadDuty, m?.t === "duty" && noticesOn);
   // A teammate's key for one of the goals: it opens once this Dashboard is there.
   const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => { try { return mini.shared?.onOpen?.(setAsked); } catch { return undefined; } }, []);
@@ -231,7 +233,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const embedded = inShell();
   const [scrolled, setScrolled] = useState(false);
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
-    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : m?.t === "goal" || m?.t === "goal-edit" ? "Team goals" : store.editing.value ? "Editing" : "Overview";
+    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : m?.t === "goal" || m?.t === "goal-edit" ? "Team goals" : m?.t === "duty" ? "Duties" : store.editing.value ? "Editing" : "Overview";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Dashboard"); } catch { /* not hosted */ } }, [activeTitle]);
 
   return (
@@ -287,6 +289,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         {m?.t === "date" && noticesOn && dateMod && <dateMod.DateDialog key={m.key ?? "new"} id={m.key} />}
         {m?.t === "goal" && noticesOn && goalMod && <goalMod.GoalPanel key={m.key} id={m.key} />}
         {m?.t === "goal-edit" && noticesOn && goalEditMod && <goalEditMod.GoalDialog key={m.key ?? "new"} id={m.key} />}
+        {m?.t === "duty" && noticesOn && dutyMod && <dutyMod.DutyDialog key={m.key ?? "new"} id={m.key} />}
         {m?.t === "settings" && dialogsMod && <dialogsMod.SettingsDialog instance={m.instance} add={m.add} />}
       </div>
     </StoreCtx.Provider>

@@ -605,3 +605,73 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a goal that counts itself: a task finis
     await everywhere("the other board", "Launch the site", "0 of 1 task");
   } finally { for (const p of pages) p.leave(); await t.end(); }
 }, 240_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("duties: two people change the same turn at once and one of them is told, and a viewer only reads", async () => {
+  const BOARD = "dev.mini.teamboard";
+  const t = await team({ people: ["Asha", "Ben", "Cleo", { name: "Vic", role: "viewer" }], apps: [DASH, SCHEDULE, BOARD] });
+  const pages: { leave(): void }[] = [];
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH), p = await page(m); pages.push(p);
+    if (who !== "Vic") await p.box();
+    const all = <T extends HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
+    const lines = () => [...(p.card()?.querySelectorAll(".du-say") ?? [])].map((x) => x.textContent ?? "");
+    const menu = async (name: string) => { (await until(name, () => [...p.root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === name))).click(); };
+    // One page at a time has a menu open, so the rows on screen are its own.
+    const row = (name: string) => until(name, () => all('[role="menuitem"]').find((x) => x.textContent === name));
+    const pick = async (from: string, name: string) => { await menu(from); (await row(name)).click(); await until("the menu closes", () => !all('[role="menuitem"]').length); };
+    return { m, p, lines, menu, row, pick, why: () => p.card()?.querySelector(".du-why")?.textContent ?? "", press: async (name: string) => { (await until(name, () => [...p.root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name && !b.disabled))).click(); } };
+  };
+  try {
+    const a = await open("Asha");
+    // Asha sets it up from the team as Board lists it.
+    await a.pick("More for Team today", "Add a duty that goes round…");
+    const title = await until("the sheet", () => a.p.root.querySelector<HTMLInputElement>('[name="duty-title"]'));
+    title.value = "Support"; title.dispatchEvent(new Event("input", { bubbles: true }));
+    for (const who of ["Asha (you)", "Ben", "Cleo"]) {
+      const [choice, id] = await until(who, () => { const s = a.p.root.querySelector<HTMLSelectElement>(".du-add select"), o = [...(s?.options ?? [])].find((x) => x.textContent === who); return s && o ? [s, o.value] as const : null; });
+      choice.value = id; choice.dispatchEvent(new Event("change", { bubbles: true }));
+      await until(`${who} in the order`, () => [...a.p.root.querySelectorAll(".du-who")].some((x) => x.textContent === who));
+    }
+    expect(a.p.root.querySelector(".du-add")?.textContent ?? "").not.toContain("read who is in the team");
+    await a.press("Add");
+    await until("her turn", () => a.lines()[0]?.startsWith("Your turn: Support until "));
+
+    const b = await open("Ben"), v = await open("Vic");
+    await until("Ben reads it", () => /^Support: Asha until .+, then you$/.test(b.lines()[0] ?? ""));
+    await until("Vic reads it", () => /^Support: Asha until .+, then Ben$/.test(v.lines()[0] ?? ""));
+    expect(v.p.card()?.querySelector(".du-line button")).toBeNull();
+
+    // At one moment Asha hands her turn to Cleo and Ben takes it. One is first; the other reads who has it, on the duty; everyone reads the same.
+    await a.menu("More for Support"); const hand = await a.row("Hand this turn to Cleo");
+    await b.menu("More for Support"); const take = await b.row("Take this turn");
+    hand.click(); take.click();
+    await until("one of them is told", () => a.why() || b.why());
+    const benHas = !!a.why(), who = benHas ? "Ben" : "Cleo";
+    expect([a.why(), b.why()].filter(Boolean)).toEqual([expect.stringMatching(new RegExp(`^Someone was first: ${who} has this turn now`))]);
+    await until("the same for everyone", () => v.lines()[0]?.startsWith(`Support: ${who}, for Asha, until `) && a.lines()[0]?.startsWith(`Support: ${who}, for you, until `) && b.lines()[0]?.startsWith(benHas ? "Your turn: Support for Asha until " : "Support: Cleo, for Asha, until "));
+
+    // Whoever was first takes it back, and it is Asha's again for all.
+    await (benHas ? b : a).press("Undo");
+    await until("Asha's again", () => [b, v].every((x) => x.lines()[0]?.startsWith("Support: Asha until ")) && a.lines()[0]?.startsWith("Your turn: Support until "));
+
+    // Two different turns handed over at once are both kept: Asha's this week, Ben's next one.
+    const rows = await a.m.collab.room<Record<string, unknown>>("duties", { presenceMs: 0 });
+    await a.menu("More for Support"); const mine = await a.row("Hand this turn to Cleo");
+    await b.menu("More for Support"); const next = await until("Ben's next turn", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => /^Hand my turn from .+ to Cleo$/.test(x.textContent ?? "")));
+    mine.click(); next.click();
+    await until("both", () => Object.keys((rows.entries().find((e) => e.id.startsWith("turns."))?.value as { turns?: object } | undefined)?.turns ?? {}).length === 2);
+    expect([a.why(), b.why()]).toEqual(["", ""]);
+    // Cleo has both, and then her own: nobody else comes before Asha again.
+    await until("Cleo until Asha", () => /^Support: Cleo, for Asha, until .+, then Asha$/.test(v.lines()[0] ?? ""));
+
+    // A viewer cannot write, whatever a page of theirs would show.
+    const look = await v.m.collab.room<Record<string, unknown>>("duties"), e = await until("Vic's copy", () => look.entries().find((x) => x.id.startsWith("duty.")));
+    await expect(look.update(e.id, { ...e.value, title: "Mine" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+
+    // Removed by Ben, gone for all; his Undo brings it back with the turns that were handed over.
+    await b.pick("More for Support", "Remove for everyone");
+    await until("gone", () => [a, b, v].every((x) => x.lines().length === 0));
+    await b.press("Undo");
+    await until("back", () => [a, b, v].every((x) => x.lines()[0]?.startsWith("Support: Cleo, for ")));
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);
