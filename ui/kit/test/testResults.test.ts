@@ -42,6 +42,13 @@ describe("which tests failed", () => {
     ]);
     expect(r).toMatchObject({ failed: 2, passed: 2, missing: false });
   });
+  it("node --test, a file that did not start, and a folder that is no file of tests", () => {
+    const lines = (at: string) => [`✖ ${at} (46.8ms)`, "ℹ tests 1", "ℹ pass 0", "ℹ fail 1", "", "✖ failing tests:", "", `test at ${at}:1:1`, `✖ ${at} (46.8ms)`, "  'test failed'"];
+    const r = findTests(lines("test/broken.test.js"), at("node --test"));
+    expect(r?.tests).toEqual([{ kind: "file", titles: ["test/broken.test.js"], file: "test/broken.test.js", path: "/w/shop/test/broken.test.js", why: null }]);
+    expect(r && testWords(r)).toBe("1 test file did not run");
+    expect(findTests(lines("test"), at("node --test test/"))).toBeNull(); // node 22 was given a folder it can't load
+  });
   it("pytest", () => {
     const r = run("pytest", "python3 -m pytest");
     expect(rows(r)).toEqual([

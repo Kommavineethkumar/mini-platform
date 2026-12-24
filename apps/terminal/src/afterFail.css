@@ -21,5 +21,4 @@
 .term .after-tests { box-sizing: border-box; border-top: 1px solid var(--hair); background: var(--sheet); color: var(--ink); font-size: var(--fs-sm); }
 .term .after-rows { max-height: min(40vh, 18rem); margin: 0; padding: var(--sp-1); overflow-y: auto; list-style: none; }
 .term .after-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-top: 1px solid var(--hair); }
-.term .after-foot > .ib:last-child { margin-inline-start: auto; }
 .term .after-note { color: var(--muted); }

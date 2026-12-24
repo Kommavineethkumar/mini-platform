@@ -1,6 +1,6 @@
 // The tests that failed, over the line after a failure: each opens where it failed, and "Run only these again" runs just them. A place
 // the runner did not print is not made up: such a row opens the file, or says that it can't.
-import { Button, IconButton, ListRow } from "@mini/kit";
+import { Button, ListRow } from "@mini/kit";
 import { type Again, type FailedTest, testName, type TestRunFound } from "@mini/kit/src/testResults";
 import { shownPath } from "./problems";
 import type { FileLink } from "./shellint";
@@ -47,7 +47,6 @@ export function TestList({ run, cwd, at, again, cover, onOpen, onAgain, onClose 
           ? <Button size="sm" kind="primary" icon="refresh" title={again.command} onClick={onAgain}>{run.tests.length === 1 ? "Run only this again" : "Run only these again"}</Button>
           : <span class="after-note">{again.say}</span>}
         {run.missing && <span class="after-note">{run.tests.length} of {total} are listed</span>}
-        <IconButton icon="x" label="Close the list" size={12} onClick={onClose} />
       </div>
     </section>
   );

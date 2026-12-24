@@ -165,6 +165,7 @@ function node({ lines, base }: Reading): Read | null {
       const name = told(i + 1)?.[2] ?? "", k = tree.findIndex((t) => t.at(-1) === name), titles = (k >= 0 && tree.splice(k, 1)[0]) || [name];
       if (!name) { now = null; continue; }
       const broken = same(name, at[1]) || name === at[1];
+      if (broken && !/\.\w+$/.test(at[1])) { now = null; continue; } // a folder it was given by name is not a file of tests
       now = { titles: broken ? [at[1]] : titles, kind: broken ? "file" : "test", file: at[1], path: place(base, at[1]), ...(broken ? {} : { line: num(at[2]), col: num(at[3]) }), why: null };
       tests.push(now); stack = false; i++;
       continue;
@@ -173,7 +174,7 @@ function node({ lines, base }: Reading): Read | null {
     const frame = /^\s+at (?:.*\()?(?:file:\/\/)?(\/[^():]+):(\d+):(\d+)\)?(?: \{)?$/.exec(l);
     if (frame?.[1]) {
       if (!stack && now.file !== null && same(frame[1], now.file)) { now.path = frame[1]; now.line = num(frame[2]); now.col = num(frame[3]); stack = true; }
-    } else if (l.trim() && now.why === null) now.why = cut(l);
+    } else if (l.trim() && now.why === null) { if (l.trim() !== "'test failed'") now.why = cut(l); } // all it says of a file that did not start
     else if (now.why?.endsWith(":") && /^\s*\S.* !== \S/.test(l)) now.why = cut(`${now.why} ${l.trim()}`);
   }
   const count = (what: string) => lines.reduce((n, l) => { const m = new RegExp(`^ℹ ${what} (\\d+)$`).exec(l); return m ? num(m[1]) : n; }, 0);
