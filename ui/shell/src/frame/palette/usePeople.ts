@@ -19,6 +19,7 @@ import { appById, contexts } from "../../state/store";
 import { PEOPLE_PREFIX, runPeopleCommand } from "../peopleCommands";
 import type { RowAction } from "../picker/Actions";
 import { teamKnown } from "../../state/teamFindLive";
+import { holdFloating } from "./floating";
 import type { PaletteGroup } from "./bar";
 import { CONTACTS_APP, KEPT_APP, canList, personItem, personOf, personVerbs, placePeople, taskFor, type PeopleHave, type PersonRow, type PersonVerb } from "./people";
 
@@ -178,7 +179,7 @@ export function usePeople({ on, standalone, q, actions, context, session, before
       case "fill": d.fill(x.text); return;
       case "join": d.join(x.hit); return;
       case "goto": case "follow": if (!runPeopleCommand(`${PEOPLE_PREFIX}${x.do === "goto" ? "go" : "follow"}:${x.id}`)) d.notice("They have left, or closed what they had open."); return;
-      case "copy": void navigator.clipboard.writeText(x.text).then(() => d.said(x.said), () => d.notice("Mini could not copy that.")); d.close(); return;
+      case "copy": void holdFloating(navigator.clipboard.writeText(x.text).then(() => d.said(x.said), () => d.notice("Mini could not copy that."))); d.close(); return;
       case "reach": void read(actions, CARD_REACH, { id: x.id, what: x.field }, context).then(async (out) => {
         const text = (out as { value?: unknown } | null)?.value;
         if (typeof text !== "string" || !text) { d.notice("People did not give it. Open their card there."); return; }

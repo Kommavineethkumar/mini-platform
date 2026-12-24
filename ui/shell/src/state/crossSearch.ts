@@ -244,12 +244,14 @@ export function botTriggerInput(action: Pick<ActionInfo, "input"> | undefined, b
   return { conversationId: botId, kind: "event", payload: props.payload?.type === "object" ? {} : "{}" };
 }
 
-/** Drop the other rows for pages that are already open as tabs, and a visit to a page that the team shares: that row says who shared it. */
+/** Drop the other rows for pages that are already open as tabs, a bot's chat where the bot itself is listed, and a visit to a page that the team shares: that row says who shared it. */
 export function dedupe(hits: CrossHit[]): CrossHit[] {
   const open = new Set(hits.filter((h) => h.kind === "tab" && h.url).map((h) => h.url));
   const shared = new Set(hits.filter((h) => h.kind === "teampage").map((h) => h.url));
+  const bots = new Set(hits.filter((h) => h.kind === "bot").map((h) => `${h.appId} ${h.ref}`));
   const seen = new Set<string>();
   return hits.filter((h) => {
+    if (h.kind === "chat" && bots.has(`${h.appId} ${h.ref}`)) return false;
     if (h.kind !== "tab" && h.url && open.has(h.url)) return false;
     if (h.kind === "history" && shared.has(h.url)) return false;
     if (seen.has(h.id)) return false;
