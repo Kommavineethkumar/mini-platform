@@ -73,7 +73,7 @@ describe("groupMenuOf", () => {
     const can = { actions: [...ALL, { id: COMPARE_ACTION, label: "Compare pages" }] };
     const a = tab("a", can), b = tab("b", can), odd = tab("n");
     const m = groupMenuOf([a, odd, b]);
-    expect(m?.items.map((i) => i.label)).toEqual(["Rename group…", "Copy links", "Compare these pages", "Ungroup", "Close group"]);
+    expect(m?.items.map((i) => i.label)).toEqual(["Rename group…", "Copy links", "Put on a board", "Compare these pages", "Ungroup", "Close group"]);
     expect(m?.items.find((i) => i.kind === "compare")).toMatchObject({ entry: a, rows: [a, b] });
     expect(kinds([a, odd])).not.toContain("compare");
     // Private and agent tabs never count, even if an entry said so.
