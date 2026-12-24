@@ -45,7 +45,7 @@ export default {
 
 While Mini runs in the background its menu bar popover (and, on a MacBook with the setting on, the notch island) shows what your app is doing. You contribute data; the shell draws it, so there is no frame and nothing to style. The window opens on one box (Chat, Build, Note), what waits for the person, what is at work and what to go back to; its control panel holds switches and the actions the person pinned.
 
-- **A widget**: add `"menubar"` to its `placements`. The person can then place it with "Add to menu bar" in the Widget Gallery. It is drawn as one line: the title and the text of the widget's `glance` (at most 24 characters, no names or titles). Return `kind: "empty"` when there is nothing to say and the row is left out. Three widgets are there from the start, each until the person turns it off in Settings › Menu bar: Schedule's next event, Focus's timer and Team board's open tasks.
+- **A widget**: add `"menubar"` to its `placements`. The person can then place it with "Add to menu bar" in the Widget Gallery. It is drawn as one line: the title and the text of the widget's `glance` (at most 24 characters, no names or titles). The first of the widget's `actions` is a button on the row ("Pause", "Lock now"), pressed without opening Mini; give it a short label, which is cut at 24 characters. Return `kind: "empty"` when there is nothing to say and the row is left out. Three widgets are there from the start, each until the person turns it off in Settings › Menu bar: Schedule's next event, Focus's timer and Team board's open tasks.
 
   ```jsonc
   { "id": "summary", "title": "System", "action": "sysmon.widget.summary.v1", "placements": ["sidebar", "topbar", "menubar", "dashboard"] }

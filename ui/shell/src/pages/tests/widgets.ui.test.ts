@@ -16,7 +16,8 @@ import { addToSidebar, moveInSidebar, readWidget, resumeWidget, sidebarWidgets, 
 import { folded } from "../../state/sidebar";
 import { must } from "../../testSupport";
 import { instanceKey } from "../../state/widgetsModel";
-import { SidebarWidgets, runWidgetButton } from "../../frame/sidebar/Widgets";
+import { SidebarWidgets } from "../../frame/sidebar/Widgets";
+import { runWidgetButton } from "../../state/widgetButton";
 import { usageInfo, widgetTaps } from "../../state/usage";
 import { WidgetsPage } from "../widgets";
 

@@ -1,6 +1,6 @@
 // The two halves of the glance relay that run in the main shell and need no signals: sending the model out without flooding the
 // desktop, and doing what a presenter (menu bar popover, notch island) said the person pressed. glanceBoot.ts connects them to state.
-import { glanceAllows, parseGlanceAct, type GlanceKeep, type GlanceModel, type GlanceSwitch, type GlanceTarget } from "./glanceModel";
+import { glanceAllows, parseGlanceAct, type GlanceKeep, type GlanceModel, type GlanceSwitch, type GlanceTarget, type GlanceWidgetButton } from "./glanceModel";
 import type { GlanceAskTo } from "./glanceChat";
 import type { GlanceFile } from "./glanceFiles";
 import { refusalWords } from "./refusalWords";
@@ -14,6 +14,8 @@ export interface GlancePublisher {
   offer(model: GlanceModel): void;
   /** Send the latest model again (a presenter window was just created). */
   resend(): void;
+  /** Send what was offered last without waiting, so the answer to a press never reaches the presenter before what the press changed. */
+  flush(): void;
   stop(): void;
 }
 
@@ -33,6 +35,7 @@ export function createGlancePublisher(post: (model: GlanceModel) => void, delayM
   return {
     offer(model) { next = model; timer ??= setTimeout(flush, delayMs); },
     resend() { if (last) post(last); },
+    flush() { if (timer) { clearTimeout(timer); flush(); } },
     stop() { if (timer) clearTimeout(timer); timer = null; next = null; },
   };
 }
@@ -70,6 +73,8 @@ export interface GlanceEnv {
   refused?(id: string, keep: readonly OfferId[]): void;
   routeActivity(key: string, action: string): "ok" | "ignored";
   invokeAction(appId: string, id: string): Promise<void>;
+  /** The button of a widget's row. Looks it up again in the data the shell holds now; rejects with words the person can read. */
+  pressWidget?(appId: string, widget: string, button: GlanceWidgetButton): Promise<void>;
   open(target: GlanceTarget): void;
   /** The menu bar's box and what it made (state/glanceAsk.ts). Only the menu bar has a box, so only it may ask. */
   ask?(to: GlanceAskTo, text: string, bot?: string, files?: GlanceFile[]): void;
@@ -93,12 +98,13 @@ export interface GlanceResult { ok: boolean; message?: string }
 export async function performGlanceAct(model: GlanceModel, raw: unknown, env: GlanceEnv, from?: string): Promise<GlanceResult> {
   const act = parseGlanceAct(raw);
   if (!act || !glanceAllows(model, act)) return { ok: false, message: GONE };
-  if ((act.kind === "ask" || act.kind === "steer" || act.kind === "switch" || act.kind === "resume" || act.kind === "keep") && glanceSurface(from) !== "menubar") return { ok: false, message: GONE };
+  if ((act.kind === "widget" || act.kind === "ask" || act.kind === "steer" || act.kind === "switch" || act.kind === "resume" || act.kind === "keep") && glanceSurface(from) !== "menubar") return { ok: false, message: GONE };
   try {
     switch (act.kind) {
       case "decide": await env.decide(act.id, act.decision, glanceSurface(from)); break;
       case "activity": if (env.routeActivity(act.key, act.action) !== "ok") return { ok: false, message: GONE }; break;
       case "action": await env.invokeAction(act.appId, act.id); break;
+      case "widget": await env.pressWidget?.(act.appId, act.widget, { id: act.id, label: act.label }); break;
       case "open": env.open(act.target); break;
       case "ask": env.ask?.(act.to, act.text, act.bot, act.files); break;
       case "chat": env.chat?.(act.op); break;
