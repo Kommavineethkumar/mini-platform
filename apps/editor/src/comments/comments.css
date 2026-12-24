@@ -29,6 +29,8 @@
 .ed .ed-cm-sent { margin-bottom: var(--sp-2); }
 .ed .ed-cm-write { margin-top: var(--sp-2); }
 .ed .ed-cm-acts { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-15); }
+/* Resolve keeps to the start of the row, away from Reply. */
+.ed .ed-cm-write .ed-cm-end { margin-inline-end: auto; }
 /* Suggested lines: typed as code, and shown as a small before and after whose long lines break, so nothing of them is out of sight. */
 .ed .ed-cm-suggest { margin-top: var(--sp-2); }
 .ed .ed-cm-suggest textarea { white-space: pre; overflow-x: auto; tab-size: 2; }
