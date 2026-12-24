@@ -379,7 +379,7 @@ impl Native {
         self.hide_palette();
         if self.menubar.is_none() {
             let url = crate::ipc::menubar_url(&self.environments.local.url);
-            self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", (MENUBAR_W, MENUBAR_H), AuxStyle::Glass(12.0));
+            self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", (MENUBAR_W, self.menubar_h), AuxStyle::Glass(12.0));
         }
         let anchor = tray_logical_anchor(target, phys_x, phys_y, phys_w, phys_h);
         let work_area = {
@@ -394,7 +394,8 @@ impl Native {
         }
         .or_else(|| monitor_rects(target).into_iter().next())
         .unwrap_or((0.0, 0.0, 1440.0, 900.0));
-        let (x, y, w, h) = crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, MENUBAR_H);
+        let (x, y, w, h) = crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, self.menubar_h);
+        self.menubar_at = Some((anchor, work_area));
 
         if let Some(m) = self.menubar.as_mut() {
             m.window.set_inner_size(LogicalSize::new(w, h));
@@ -413,6 +414,21 @@ impl Native {
             // The main shell watches the widgets placed in the menu bar only while the popover is on screen.
             self.run_in_shell(&scripts::glance_watch_script(true, self.glance.latest().is_none()));
         }
+    }
+
+    /// Fit the popover to its content. It keeps hanging from the tray icon, so with a tray at the bottom of the screen it grows upwards.
+    pub fn size_menubar(&mut self, height: f64) {
+        let h = height.clamp(MENUBAR_MIN_H, MENUBAR_MAX_H).round();
+        if h == self.menubar_h {
+            return;
+        }
+        self.menubar_h = h;
+        let (Some(m), Some((anchor, work_area))) = (self.menubar.as_ref().filter(|m| m.shown), self.menubar_at) else { return };
+        let (x, y, w, h) = crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, h);
+        m.window.set_inner_size(LogicalSize::new(w, h));
+        m.window.set_outer_position(LogicalPosition::new(x, y));
+        #[cfg(any(target_os = "macos", windows))]
+        let _ = m.view.set_bounds(Bounds { x: 0.0, y: 0.0, w, h }.to_rect());
     }
 
     pub fn hide_menubar(&mut self) {

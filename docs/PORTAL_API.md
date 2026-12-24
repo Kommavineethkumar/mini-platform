@@ -565,6 +565,17 @@ A snapshot is a read-only picture of something a member chose to share with the 
 * Audit and feed: `snapshot.create` and `snapshot.delete` (target kind `snapshot`; `detail`: `{kind, title, size}`, never the body).
 * `POST /orgs/{org}/snapshots/{id}/pin {pinned: bool}` → `{snapshot, changed}`. Pins a live **project** snapshot to that project's home (Prompt 21) or takes the pin off. Allowed for the person who shared it or a project manager (`ManageProject`); other people who can see it get `403`, everyone else `404`. A snapshot not shared to a project is `400`. At most **5** pins per project: a sixth is `409 conflict` until one is removed. Revoked or expired snapshots stop counting and cannot be pinned again. Snapshot metadata carries `pinnedAt` (`null` when not pinned; absent on portals older than Prompt 21, which a client reads as "this portal has no pins"). Audited as `snapshot.pin` / `snapshot.unpin`; the feed sends `snapshot.pinned {pinned, title, kind}` to the project only, and hosts refresh the `snapshots` scope.
 
+### Organisation pages (kind `page`, D93)
+
+A page is a snapshot that stays and can be brought up to date: something a member wrote (a note, a guide) for everyone in the organisation, or in one of its workspaces, to read. It uses everything above (who may share, the secret scan, the size limit, the storage allowance, audit, the feed) with these differences:
+
+* `POST /orgs/{org}/snapshots {kind: "page", title, content, workspaceId?, redact?}` publishes it. `visibility: "link"`, a `projectId`, `expiresAt` and `expiresInSec` are `400`: a page is opened by signing in, belongs to the organisation or a team workspace, and stays until it is taken down. Its `expiresAt` is 9999-12-31, or the Data policy's `maxSnapshotRetentionDays` from the last change when one is set.
+* `PUT /orgs/{org}/snapshots/{id} {title, content, revision, redact?}` → `{snapshot, changed, redactions}`: the next revision, by the person who published it or an org owner/admin. `revision` is the one the writer last saw; when someone changed the page since, `409` with `detail: {code: "page_changed", revision}` and nothing is written. The same words again are `changed: false`. No other kind can be changed: they answer `404` here.
+* `DELETE /orgs/{org}/snapshots/{id}` takes it down for everyone.
+* Metadata of every snapshot carries `revision` (1 unless it is a page that changed), `updatedAt` and `updatedBy` (null until then). A portal that predates pages leaves `revision` out, which a client reads as "this portal has no pages".
+* A page can change, so it is not accepted as evidence in a decision or a release record.
+* Audited as `snapshot.update`; the feed sends `snapshot.updated` to the workspace's people, or to the organisation.
+
 ### Versioned Browser research packets (Prompt 87)
 
 `GET /me` includes `researchPacketRevisions: true` on supporting servers. An older server can still accept a standalone snapshot; clients must not fall back to it after an uncertain versioned send.

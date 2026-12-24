@@ -88,13 +88,20 @@ The preview runs the app in a sandboxed frame with no network (`default-src 'non
 
 ## Not done
 
-- The builder's own system prompt (`SYSTEM_PROMPT` in `prompt.ts`) still lists only `storage.kv` and `notify` in the
-  header line. The planner's brief carries the call syntax to it on a new app; on a change to an existing app the model
-  learns `mini.fetch` from the `html.network` repair message, and is not told about `mini.ask` at all.
 - An exact entry in `net.fetch` `hosts` skips the host's private-address resolver guard. Builder never writes a local
   name or a number address, but a public-looking name that resolves to a private address would be reached. Closing that
   needs a host change.
 - The host has no per-request size limit below 10 MB, so the 2 MB cap is applied after the answer has arrived.
+
+## One spelling, and changes know what apps can do
+
+- The prompts teach one call for each: `mini.fetch` for the internet and `mini.ask` for the AI model. The declared forms
+  (`mini.net.fetch`, `mini.model.ask`, core/app/uses.ts) still work, but models that were shown both wrote both, and the
+  person was asked about the same site twice. When an app does use both, the declaration's question is the only one.
+- A change is planned with the same list a new app is (`platformPromptLines`). It used to be told apps are offline, so
+  "show live rates" was planned as a box to type rates into.
+- The preview and the test run hear a form's submit (`allow-forms`, as the installed frame has). The page's CSP keeps
+  `form-action 'none'`, so a form still sends nothing. Before this, a working Save button failed its worked example.
 
 ## Hardening after review
 

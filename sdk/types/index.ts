@@ -23,6 +23,9 @@ import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
 export * from "./topbar";
+// Commands and screens in the launcher: ./launcher.
+import type { LauncherBlock } from "./launcher";
+export * from "./launcher";
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
 export * from "./background";
@@ -102,6 +105,7 @@ export interface SettingDef { key: string; type: "string" | "number" | "boolean"
 
 import type { CAPABILITY_IDS } from "./capabilities";
 export * from "./capabilities"; // the capability list and what each means to a person, shared by the shell and Builder
+export * from "./missing"; // what this computer cannot do, in plain words
 export * from "./capabilityGuide"; // when and how an agent or a built app uses each capability
 export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
@@ -122,6 +126,13 @@ export interface Manifest {
    * saying why and that a wider window shows them; at other widths, or with the lab off, it changes nothing. CONTRACT § 2.
    */
   needsComputer?: boolean;
+  /**
+   * The app's own capabilities it cannot do its job without, for example `["host.pty"]` for a terminal. Each one is also listed in
+   * `capabilities`. It grants nothing: the Library says before an install that this computer lacks one. List only what the app has
+   * no fallback for; use `missingHere(ids, await mini.capabilities())` for the rest.
+   * An older Mini refuses a package with a field it does not know, so set `minHost` too. CONTRACT § 2 "Requires".
+   */
+  requires?: string[];
   /** The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. */
   minHost?: string;
   /** The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. */
@@ -164,6 +175,8 @@ export interface Manifest {
   surfaces?: SurfaceDef[];
   /** Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). */
   topbar?: TopbarBlock;
+  /** Commands this package adds to the launcher (CONTRACT § 2 "Launcher commands"; `./launcher`). */
+  launcher?: LauncherBlock;
   /** A short note shown once to each person the first time they open this version (Labs: First look; plain text only). */
   intro?: IntroBlock;
   /** Public Ed25519 keys allowed to patch this install, or ["*"] for everyone. */

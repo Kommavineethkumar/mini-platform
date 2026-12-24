@@ -4,7 +4,7 @@
 
 | Command | What it does |
 | --- | --- |
-| `mini app new <name> [--kind K] [--for HOST] [--point ID] [--surfaces S] [--pack-type T] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]` | Scaffold a package from the template of its kind |
+| `mini app new <name> [--kind K] [--for HOST] [--point ID] [--surfaces S] [--pack-type T] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR] [--sdk DIR]` | Scaffold a package from the template of its kind |
 | `mini app check [<folder>\|<file.minipkg>] [--json]` | Check a package the way an install would; exit status 1 on error |
 | `mini app schema [--out FILE\|-]` | Write the manifest JSON Schema (default `manifest.schema.json`) |
 | `mini app pack <built-folder> [--out FILE]` | Zip a built folder into a deterministic `.minipkg` |
@@ -80,6 +80,7 @@ workflows. Someone who controls the filesystem can still edit a local copy outsi
 | `--point <id>` | plugin, pack | The host's extension point; default `<host name>.extension` |
 | `--surfaces widget,status` | app, plugin, service | Adds a widget (an action that returns widget data, and a `widgets` entry) and/or a status item (an action that sets the top-bar status). `view` is implied for an app |
 | `--pack-type language\|theme\|skills` | pack | Default `language` |
+| `--sdk <folder>` | all but `--script` | A project outside the Mini repository: `<folder>` is what `node tools/pack-sdk.mjs --out <folder>` wrote. See [Build outside the repository](outside.md) |
 | `--script` | service | One plain `worker.js` plus `manifest.json`, `icon.svg` and a README: no `package.json`, no Vite, no `node_modules`. Check and pack the folder as it is. Not combined with `--surfaces` |
 
 A `--script` service has nothing to build: `mini app check <folder>` and `mini app pack <folder>` work on the folder you scaffolded, and the worker must stay one file with no `import` lines. Choose it for a small job on a timer; start a normal service when you want TypeScript, a test or more than one file.
