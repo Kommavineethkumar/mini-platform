@@ -22,6 +22,7 @@ import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, keep
 import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
+import { stacksMarkThemselves } from "./toastsBehind";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -969,11 +970,16 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
       // The first that takes it: a disabled or hidden field that comes first must not leave focus on the page behind. What
       // Tab would stop on goes before what it would pass over (the chosen tab of a strip, not its first).
+      const asked: HTMLElement[] = [];
       const took = [...wanted, o.menu ? stop : `[autofocus],${FOCUSABLE}`].some((sel) => {
-        const hits = [...el.querySelectorAll<HTMLElement>(sel)];
-        return focusFirst(hits.filter(isTabStop)) || focusFirst(hits);
+        const hits = [...el.querySelectorAll<HTMLElement>(sel)], stops = hits.filter(isTabStop);
+        asked.push(...stops);
+        return focusFirst(stops) || focusFirst(hits);
       });
       if (!took) el.focus({ preventScroll: true });
+      // Refused everywhere: this frame may not move its focus yet (below). The runtime sends the first key to whatever asked
+      // last (`firstFocus.ts` in the SDK), and that must be the place to start, not the panel around it.
+      if (!took && focusFree()) (asked.find((x) => x.getClientRects().length > 0) ?? asked[0])?.focus({ preventScroll: true });
     };
     moveIn();
     // WebKit lets an app's frame move its own focus only once a key or the pointer was pressed in it, so an overlay a hand-off
@@ -1173,6 +1179,7 @@ function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; q
 
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
 export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+  stacksMarkThemselves();
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   const titleId = `${subId}-t`;

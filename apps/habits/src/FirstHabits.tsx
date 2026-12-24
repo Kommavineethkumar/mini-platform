@@ -4,7 +4,7 @@ import { Button, Field, Icon, LinkButton } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { type HabitView, STARTERS } from "./core";
 import type { Details } from "./edits";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { oftenOf, readLine } from "./typed";
 
 /** `done`: the person says they did it today. Answers whether it was added. */

@@ -2,7 +2,7 @@
 import { RollingTally } from "@mini/kit";
 import { createContext } from "preact";
 import { useContext } from "preact/hooks";
-import { columnDecimals, type Money, moneyIn } from "./viewMoney";
+import { columnDecimals, type Money, moneyIn } from "@mini/sdk/view-money";
 
 const Ctx = createContext<Money>(moneyIn({ code: "USD", scale: 2 }));
 export const AmountsProvider = Ctx.Provider;

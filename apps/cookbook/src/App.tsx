@@ -23,7 +23,7 @@ import { everyWeek, makeNote, openNote, useEveryWeek, useNotes } from "./neighbo
 import { focusSoon } from "./parts";
 import { namedText } from "./notEaten";
 import { PlanDialog, type Side } from "./PlanDialog";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import { readSent, type Sent } from "./sent";
 import { counted } from "./sentences";
 import { SharedDish } from "./SharedDish";

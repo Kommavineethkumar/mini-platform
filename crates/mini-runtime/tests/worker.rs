@@ -1094,6 +1094,47 @@ async fn run_measured_reports_cpu_not_waiting_and_widget_push_reaches_the_host()
     );
 }
 
+/// The first call after an install, an update or a start compiles the worker. That is not what the action used: a widget of a big
+/// app would be called over its budget for being new.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn run_measured_leaves_the_first_calls_compile_out() {
+    let _serial = serial().await;
+    // Much to compile and next to nothing to run: one function of many statements that no call reaches.
+    let mut never = String::new();
+    for i in 0..20_000 {
+        never.push_str(&format!("if (a === {i}) {{ b = [a + {i}, \"v{i}\"]; }}\n"));
+    }
+    let a = app(
+        &format!(
+            r#"function never(a) {{ let b; {never} return b; }}
+            export default {{ async "calc.first.v1"(i) {{ return i.never ? never(i.never) : 1; }} }};"#
+        ),
+        json!([action("calc.first.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    let call = || {
+        exec.run_measured(
+            a.app.clone(),
+            "calc.first.v1".into(),
+            json!({}),
+            Actor::User,
+            ctx(),
+            None,
+            env.clone(),
+        )
+    };
+    let t = Instant::now();
+    let (_, first) = call().await.unwrap();
+    let wall = t.elapsed().as_micros() as u64;
+    let (_, second) = call().await.unwrap();
+    assert_eq!(exec.compiles(), 1);
+    assert!(
+        first.cpu_micros < wall / 2,
+        "the compile is most of the {wall} us the first call took, and must not be in {first:?} (the second: {second:?})"
+    );
+}
+
 #[tokio::test]
 async fn worker_receives_host_deadline_and_fresh_context_each_call() {
     let a = app(
