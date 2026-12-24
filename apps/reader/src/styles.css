@@ -478,6 +478,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .note.old { border-style: dashed; }
 .note p { margin: var(--sp-1) 0; }
 .note-go { border: 0; background: none; padding: 0; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-align: left; cursor: pointer; }
+/* Two actions side by side (a saved reply's) keep a gap: links have no edges of their own to part them. */
+.note div > .mini-linkbtn:not(:last-child) { margin-inline-end: var(--sp-3); }
 .note-status, .cites { color: var(--muted); font-size: var(--fs-sm); }
 .note-reply { padding-left: var(--sp-25); border-left: 2px solid var(--hair2); }
 .fallback { padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); }
