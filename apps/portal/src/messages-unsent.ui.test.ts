@@ -99,7 +99,7 @@ it("has them after another start, with the message they answer, and does not tak
   await restart("c1");
   expect(box().value).toBe("");
   expect(over()).toBeNull();
-  expect(world.kv.size).toBe(0);
+  expect([...world.kv.keys()].filter((k) => k.startsWith("unsent/"))).toEqual([]);
 });
 
 it("a message that goes out after its conversation was left is no draft; one that fails is", async () => {

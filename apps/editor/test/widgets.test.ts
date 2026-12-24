@@ -10,7 +10,7 @@ import { WALK, isNoWorkspaceError, projectWidget, scanChanged, type FsListEntry 
 const NOW = new Date(2027, 0, 15, 12).getTime();
 const H = 3600_000;
 const valid = (d: unknown) => expect(checkWidgetData(d)).toBeNull();
-const rec = (d: any) => d as Record<string, any>;
+const rec = (d: unknown) => d as Record<string, any>;
 const f = (name: string, mtime: number | null = NOW - H): FsListEntry => ({ name, kind: "file", size: 1, mtime });
 const d = (name: string): FsListEntry => ({ name, kind: "dir", size: 0, mtime: NOW });
 
@@ -41,7 +41,7 @@ describe("scanChanged", () => {
     expect(deep.truncated).toBe(true);
   });
   it("ignores an unreadable subfolder but not an unreadable root, and tolerates odd entries", async () => {
-    const r = await scanChanged(tree({ "": [d("gone"), f("a", 1), null as any, { name: "", kind: "file" } as any, { name: 5 } as any] }));
+    const r = await scanChanged(tree({ "": [d("gone"), f("a", 1), null as any, { name: "", kind: "file" } as unknown, { name: 5 } as unknown] }));
     expect(r.files).toEqual([{ path: "a", mtime: 1 }]);
     await expect(scanChanged(tree({}))).rejects.toThrow(/not found/);
   });
@@ -86,7 +86,7 @@ describe("projectWidget", () => {
     expect(many.title.length).toBeLessThanOrEqual(60);
     expect(many.items.every((i: any) => i.title.length <= 80 && i.subtitle.length <= 80 && i.id.length <= 100)).toBe(true);
     expect(JSON.stringify(many).length).toBeLessThan(50 * 1024);
-    valid(projectWidget({ name: "<script>", now: NOW, files: [{ path: "a/<img onerror=x>.ts", mtime: NOW }, null as any, { path: 4 as any, mtime: 1 }] }));
+    valid(projectWidget({ name: "<script>", now: NOW, files: [{ path: "a/<img onerror=x>.ts", mtime: NOW }, null as any, { path: 4 as unknown, mtime: 1 }] }));
   });
   it("counts today from midnight, and this week when nothing changed today", () => {
     const early = new Date(2026, 11, 24, 9).getTime(), evening = new Date(2026, 11, 23, 22).getTime(), monday = new Date(2026, 11, 18, 0, 5).getTime();

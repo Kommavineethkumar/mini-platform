@@ -115,7 +115,7 @@ describe("validation", () => {
     expect(clampLimit(500, 10, 20)).toBe(20);
     expect(clampLimit(3.7, 10, 20)).toBe(3);
     expect(() => clampLimit(0, 10, 20)).toThrow();
-    expect(() => clampLimit("3" as any, 10, 20)).toThrow();
+    expect(() => clampLimit("3" as unknown, 10, 20)).toThrow();
   });
 });
 
@@ -146,4 +146,10 @@ describe("action items", () => {
     expect(prompt).toContain("Organisation: Acme\nWorkspace: Engineering\nProject: Launch");
     expect(buildAgentActionPrompt("Note", ["Review"], { workspace: "Local" })).not.toContain("Project:");
   });
+});
+
+it("a row of the list shows the code of a block, not the marks around it", () => {
+  expect(previewOf("isFree\n\n> ```ts\n> const a = 1;\n> ```\n>\n> after")).toBe("const a = 1; after");
+  expect(previewOf("Setup\n\n~~~\nmake\n~~~")).toBe("make");
+  expect(previewOf("Setup\n\nuse ```x``` here")).toBe("use x here");
 });

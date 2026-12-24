@@ -8,7 +8,7 @@ import type { BoardData, Ctx, Task } from "./core";
 import { cannotAdd, foundCopy, readTarget, shutWords, targetContext, type Target } from "./copyTo";
 import { placeKey } from "./everywhere";
 import { FOLLOW_ROOM, followKey, followOf } from "./follows";
-import { FORMS_ROOM, REQUESTS_ROOM, entriesOf, readForms, requestKey, requestOf, requestsByTask, type Named, type RequestForm, type StoredRequest } from "./forms";
+import { FORMS_ROOM, REFUSED, REQUESTS_ROOM, entriesOf, readForms, refusalsByTask, refusedOf, requestKey, requestOf, requestsByTask, type Named, type Refusal, type Refusals, type RequestForm, type StoredRequest } from "./forms";
 import { rec } from "./linkedWork";
 import type { NewTask } from "./portal";
 import { openOnItsBoard } from "./privateWork";
@@ -20,7 +20,7 @@ import { inTime } from "./useEverywhere";
 export const MOST_BOARDS = 40;
 const AT_ONCE = 6;
 
-export interface OtherBoard { target: Target; forms: RequestForm[]; mine: StoredRequest[] }
+export interface OtherBoard { target: Target; forms: RequestForm[]; mine: StoredRequest[]; refusals: Refusals }
 export interface Others {
   /** The boards that have an open form, or something this person asked for. */
   boards: OtherBoard[]; me: string;
@@ -28,7 +28,7 @@ export interface Others {
   missed: number; more: number;
 }
 /** Something this person asked another board for, as that board has it now. */
-export interface Asked { task: Task; form: string; at: number; column: string; done: boolean; target: Target }
+export interface Asked { task: Pick<Task, "id" | "title">; form: string; at: number; column: string; done: boolean; target: Target; /** That team did not take it on, and the task is gone. */ no?: Refusal }
 
 const enc = encodeURIComponent;
 const roomPath = ({ place, project }: Target, room: string): string =>
@@ -60,7 +60,7 @@ export async function readOthers(ctx: Ctx, still: () => boolean): Promise<Others
       if (!target) return;
       try {
         const [forms, asks] = await Promise.all([readRoom(target, FORMS_ROOM), readRoom(target, REQUESTS_ROOM)]);
-        found[i] = { target, forms: readForms(forms).filter((f) => !f.shut), mine: [...requestsByTask(asks).values()].filter((r) => r.person === me) };
+        found[i] = { target, forms: readForms(forms).filter((f) => !f.shut), mine: [...requestsByTask(asks).values()].filter((r) => r.person === me), refusals: refusalsByTask(asks) };
       } catch { missed++; }
     }
   }));
@@ -87,18 +87,19 @@ export async function lookAgain(t: Target, id: string): Promise<{ form: RequestF
 export const fitsStill = (task: NewTask, { board, people }: BoardData): boolean =>
   (!task.column || board.columns.some((c) => c.id === task.column)) && (!task.assignee || people.some((p) => userAddress(p.id) === task.assignee));
 
-/** What this person asked those boards for: the open ones first, then the last few that are done. A task that is gone is left out. */
+/** What this person asked those boards for: the open ones first, then what was turned down, then the last few that are done. */
 export async function readAsked(boards: readonly OtherBoard[]): Promise<Asked[]> {
-  const all = (await Promise.all(boards.filter((b) => b.mine.length).map(async ({ target, mine }) => {
+  const all = (await Promise.all(boards.filter((b) => b.mine.length).map(async ({ target, mine, refusals }) => {
     try {
       const { board, tasks } = await openOther(target), by = new Map(tasks.map((t) => [t.id, t]));
-      return mine.flatMap((r): Asked[] => {
+      const turned = refusedOf(new Map(mine.map((r) => [r.task, r])), refusals, mine[0]?.person ?? "", (id) => by.has(id), Date.now());
+      return [...turned.map((r): Asked => ({ task: { id: r.task, title: r.title }, form: r.form, at: r.at, target, column: REFUSED, done: true, no: r.no })), ...mine.flatMap((r): Asked[] => {
         const task = by.get(r.task);
         return task ? [{ task, form: r.form.name, at: r.at, target, column: board.columns.find((c) => c.id === task.column)?.name ?? "On the board", done: task.column === boardDoneColumn(board) }] : [];
-      });
+      })];
     } catch { return []; }
   }))).flat().sort((a, b) => b.at - a.at);
-  return [...all.filter((r) => !r.done), ...all.filter((r) => r.done).slice(0, 5)];
+  return [...all.filter((r) => !r.done), ...all.filter((r) => r.no), ...all.filter((r) => r.done && !r.no).slice(0, 5)];
 }
 
 /** What filling in a form needs to know of the board it is for. */
