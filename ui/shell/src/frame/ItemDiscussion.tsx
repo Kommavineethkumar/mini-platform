@@ -237,7 +237,7 @@ function Log({ t, again, decided, lit, onLeft, onTask, onWrite }: { t: Thread; a
           <Button size="sm" kind="ghost" busy={older === "busy"} disabled={older === "busy"} onClick={() => void more()}>{older === "failed" ? "Try again" : "Show older comments"}</Button>
         </div>}
         <ol class="idisc-msgs" onKeyDown={onKey}>
-          {t.messages.map((m, i) => <Comment key={m.id} m={m} run={continuesRun(t.messages[i - 1], m)} t={t} now={now} decided={decided?.find((d) => d.id === m.id)}
+          {t.messages.map((m, i) => <Comment key={m.id} m={m} run={continuesRun(t.messages[i - 1], m)} t={t} now={now} decided={decided}
             lit={lit?.id === m.id} stop={stopAt === m.id} onStop={setStop} onLeft={onLeft} onTask={onTask} onWrite={onWrite} />)}
         </ol>
       </div>
@@ -250,20 +250,22 @@ function Log({ t, again, decided, lit, onLeft, onTask, onWrite }: { t: Thread; a
 const nameOf = (t: Thread, address: string): string => (address === `user:${t.item.scope.self?.id}` ? t.item.scope.self?.name : undefined) || nameFor(t.names, address) || "Someone";
 
 function Comment({ m, run, t, now, decided, lit, stop, onStop, onLeft, onTask, onWrite }: {
-  m: Message; run: boolean; t: Thread; now: number; decided: Decision | undefined; lit: boolean; stop: boolean; onStop: (id: string) => void; onLeft: () => void; onTask: (m: Message) => void; onWrite: Outcomes["onWrite"];
+  m: Message; run: boolean; t: Thread; now: number; decided: Outcomes["decided"]; lit: boolean; stop: boolean; onStop: (id: string) => void; onLeft: () => void; onTask: (m: Message) => void; onWrite: Outcomes["onWrite"];
 }) {
   const who = nameOf(t, m.from), via = viaWords(m.via), q = parseQuestion(m);
+  const own = decided?.find((d) => d.id === m.id);
   return (
     <li class="idisc-msg" data-id={m.id} data-run={run ? "" : undefined} data-lit={lit ? "" : undefined} tabIndex={lit ? -1 : undefined}
       onBlur={lit ? (e) => { if (e.target === e.currentTarget) onLeft(); } : undefined} onFocusCapture={(e) => { if ((e.target as HTMLElement).classList.contains("idisc-more")) onStop(m.id); }}>
       <span class="idisc-face">{!run && <Avatar name={who} size={24} />}</span>
       <div class="idisc-said">
         {run ? <span class="sr-only">{who}</span> : <div class="idisc-meta"><span class="idisc-who">{who}</span>{via && <span class="idisc-via">via {via}</span>}<time dateTime={new Date(m.at).toISOString()}>{saidAt(m.at, now)}</time>{m.subject === HANDOVER_SUBJECT && <span>handed this over</span>}{q && <span>asks</span>}</div>}
-        {q ? <QuestionCard m={m} q={q} t={t} decided={!!decided} nameOf={(a) => nameOf(t, a)} onWrite={onWrite}><Words body={q.text} t={t} /></QuestionCard> : <p class="idisc-text"><Words body={m.body} t={t} /></p>}
-        {decided && <div class="idisc-made"><Icon name="check" size={13} /><span>Decided</span></div>}
+        {q ? <QuestionCard m={m} q={q} t={t} decided={!!own} nameOf={(a) => nameOf(t, a)} onWrite={onWrite}><Words body={q.text} t={t} /></QuestionCard> : <p class="idisc-text"><Words body={m.body} t={t} /></p>}
+        {own ? <div class="idisc-made"><Icon name="check" size={13} /><span>Decided</span></div>
+          : decided?.some((d) => d.was?.id === m.id) && <div class="idisc-made"><span>Replaced by a newer decision</span></div>}
         <TaskMade m={m} t={t} />
       </div>
-      {t.canWrite && <CommentMenu m={m} t={t} decided={decided} who={who} stop={stop} nameOf={(a) => nameOf(t, a)} onTask={onTask} />}
+      {t.canWrite && <CommentMenu m={m} t={t} decided={own} others={decided?.filter((d) => d.id !== m.id) ?? []} who={who} stop={stop} nameOf={(a) => nameOf(t, a)} onTask={onTask} />}
     </li>
   );
 }

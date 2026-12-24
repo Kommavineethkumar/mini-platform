@@ -1980,13 +1980,13 @@ button.todo-strip:hover { background: var(--hover); }
   --cushion-raised: color-mix(in srgb, var(--raised) 84%, transparent);
   --cushion-msg: color-mix(in srgb, var(--ground) 94%, transparent);
   --cushion-msg-raised: color-mix(in srgb, var(--raised) 95%, transparent);
-  --cushion-filter: blur(14px) saturate(1.25);
   --cushion-rim: var(--ns-glass-border);
 }
-.ag-art-thread .ag-head { background: var(--cushion); -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter); border-bottom-color: var(--cushion-rim); }
-/* Only the fixed top bar blurs what is behind it. A long thread has a cushion per message, and a backdrop blur per
-   message is re-sampled on every scrolled frame, so the messages use a denser fill and no blur: the same reading
-   surface, drawn once. */
+/* The top bar is solid. The sunbeam enters the picture at the top edge, right behind it, so through glass it lit the bar unevenly,
+   more so in a narrow split where the whole beam falls inside it. */
+.ag-art-thread .ag-head { background: var(--ground); }
+/* A long thread has a cushion per message, and a backdrop blur per message is re-sampled on every scrolled frame, so the
+   messages use a denser fill and no blur: the same reading surface, drawn once. */
 .ag-art-thread .msg-agent { background: var(--cushion-msg); box-shadow: 0 0 0 1px var(--cushion-rim); border-radius: var(--r-2xl); padding: var(--sp-25) var(--sp-35); margin-inline: -14px; }
 .ag-art-thread .steps-chat { background: var(--cushion-msg); box-shadow: 0 0 0 var(--bw) var(--cushion-rim); border-radius: var(--r-2xl); padding: var(--sp-2) var(--sp-35); margin-inline: calc(-1 * var(--sp-35)); }
 .ag-art-thread :is(.msg-user, .steer-note) { background: var(--cushion-msg-raised); box-shadow: 0 0 0 1px var(--cushion-rim); }
@@ -2153,13 +2153,13 @@ button.todo-strip:hover { background: var(--hover); }
 }
 
 /* Thread cushions turn solid wherever the hero's glass does. */
-:root[data-transparency="reduced"] .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); --cushion-filter: none; }
+:root[data-transparency="reduced"] .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); }
 /* Two blocks with the same declarations: only the system's Reduce Transparency yields to Mini's "Off". Keep them in step. */
 @media (prefers-reduced-transparency: reduce) {
-  :root:where(:not([data-transparency="full"])) .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); --cushion-filter: none; }
+  :root:where(:not([data-transparency="full"])) .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
-  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); --cushion-filter: none; }
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); }
