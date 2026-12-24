@@ -57,6 +57,9 @@ pub mod listing;
 pub mod logfile;
 mod logs_api;
 pub mod mcp_client;
+mod mcp_setup;
+mod mcp_tools;
+mod mcp_wire;
 pub mod metrics;
 pub mod net_ask; // `net.fetch`: own-network addresses and saved keys, asked about one by one
 pub mod own_apps; // Labs "Fledge": a Mini app opened as an app of its own, with its own launcher (docs/design/fledge.md)

@@ -131,6 +131,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/mcp/agent-ids/next", post(wag_next))
         .route("/mcp/servers/{name}", put(mcp_put).delete(mcp_delete))
         .route("/mcp/servers/{name}/start", post(mcp_start))
+        .route("/mcp/servers/{name}/tools", post(mcp_tools))
         .route("/mcp/servers/{name}/stop", post(mcp_stop))
         .route("/mcp/servers/{name}/enable", post(mcp_enable))
         .route("/mcp/servers/{name}/disable", post(mcp_disable))
@@ -1960,7 +1961,12 @@ async fn refresh_policy(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult
 
 async fn mcp_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    ok(s.mcp.servers_json(&s))
+    let profile = s.profile.clone();
+    // Found out once, by a small command that tries to get out.
+    let can_limit = tokio::task::spawn_blocking(move || mini_caps::can_hold(&profile).is_ok()).await.unwrap_or(false);
+    let mut v = s.mcp.servers_json(&s);
+    v["canLimit"] = json!(can_limit);
+    ok(v)
 }
 
 /// Agent IDs (Labs): the issuer, the documents to publish and the recent grants.
@@ -1992,7 +1998,24 @@ async fn wag_next(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
 
 async fn mcp_put(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    ok(s.mcp.put_server(&s, &name, &b)?)
+    ok(off_worker(move || Ok(s.mcp.put_server(&s, &name, &b)?)).await?)
+}
+
+/// One tool of a server on or off (`{tool, on}`), or the person's yes to tools that changed (`{agree: {name: fp}}`), each as they
+/// read it. Only from Mini's own window: a script or a command of an agent must not be able to say it.
+async fn mcp_tools(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    if let Some(seen) = b.get("agree").and_then(Value::as_object) {
+        let seen = seen.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect();
+        let agreed = s.mcp.agree(&s, &name, None, &seen)?;
+        let mut v = s.mcp.server_named(&s, &name)?;
+        v["agreed"] = json!(agreed);
+        return ok(v);
+    }
+    match (b["tool"].as_str(), b["on"].as_bool()) {
+        (Some(tool), Some(on)) => ok(s.mcp.set_tool(&s, &name, tool, on)?),
+        _ => Err(err(ErrorCode::InvalidInput, "Say which tool and whether it is on, or what is agreed to.")),
+    }
 }
 
 async fn mcp_delete(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
@@ -2002,7 +2025,7 @@ async fn mcp_delete(State(s): State<S>, c: Caller, Path(name): Path<String>) -> 
 
 async fn mcp_start(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    ok(s.mcp.start(&s, &name).await?)
+    ok(s.mcp.start(&s, &name, c.need_shell().is_ok()).await?)
 }
 
 async fn mcp_stop(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {

@@ -1004,7 +1004,7 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
     let is_mcp_consent = r.kind == RequestKind::Capability && r.capability.as_deref() == Some("mcp");
     if is_mcp_consent && decision != Decision::Deny {
         if let (Some(server), Some(hash)) = (r.detail["server"].as_str(), r.detail["hash"].as_str()) {
-            state.mcp.grant_for_request(state, server, hash);
+            state.mcp.grant_for_request(state, server, hash, &r.detail);
         }
     }
     // An org admin's decision decides this one request and makes no lasting yes on the person's Mac (T7): `lasting` is
