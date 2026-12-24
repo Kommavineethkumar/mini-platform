@@ -1,4 +1,4 @@
-// "Bring in from other apps…" (bringIn.ts) against what the apps really answer: Board's, Notes' and Browser's own workers, asked as Creative. And the
+// "Bring in from other apps…" (bringSources.ts) against what the apps really answer: Board's, Notes' and Browser's own workers, asked as Creative. And the
 // rules: the same source as when the app sends the thing itself, nothing private, refusals told from failures.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sessionCardsParams, type SessionCardsSend } from "@mini/sdk";
@@ -11,7 +11,7 @@ import manifest from "../manifest.json";
 import { readCardsArrival } from "../src/arrivals";
 import {
   actionsHere, ANSWER_MS, asksAgain, countWords, emptyWords, fromApp, PICKED_MAX, readBookmarks, readNotes, readTabs, readTasks, Refused, seenByAll, shownOf, SOURCES, type BringHost, type SourceId,
-} from "../src/bringIn";
+} from "../src/bringSources";
 
 type Handler = (input: unknown, ctx: WorkerCtx) => Promise<unknown>;
 const WORKERS = { ...board, ...notes, ...browser } as unknown as Record<string, Handler>;

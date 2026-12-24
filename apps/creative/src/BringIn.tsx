@@ -1,4 +1,4 @@
-// "Bring in from other apps…" (More, or B): one sheet over the open session that lists what the project's other apps have (bringIn.ts), to tick and
+// "Bring in from other apps…" (More, or B): one sheet over the open session that lists what the project's other apps have (bringSources.ts), to tick and
 // put in a lane as cards. It is the other half of "Add to a session" (AddToSession.tsx), which is where an app sends cards from, and
 // looks and ends the same way: a ticked thing turns into a small paper card, one lane, and one button that says what it does.
 //
@@ -14,7 +14,7 @@ import { cardsText, type NewCard } from "./arrivals";
 import {
   actionsHere, asksAgain, BRING_SUB, BRING_TITLE, countWords, emptyWords, failedWords, fromApp, MORE_THERE, MOST_PICKED, NONE_HERE, PICKED_MAX, Refused, seenByAll, SHOW_ALL, SHOW_PICKED, SHOWN_MAX, shownOf, SOURCES,
   type Answer, type BringHost, type Found, type SourceId, type Where,
-} from "./bringIn";
+} from "./bringSources";
 import { cardSourceKey } from "./cardSource";
 import type { CardsSent } from "./cardsSent";
 import { BOARD_APP, inPlace, taskPlace, tasksOf, type TaskEntry } from "./cardTasks";

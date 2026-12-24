@@ -920,7 +920,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Present a board (Labs) | `apps/creative/src/present.ts`, `showItems.ts` (the `show` entry), `PresentShow.tsx`, `present.css` |
 | Keyboard shortcuts sheet | `apps/creative/src/shortcuts.ts`, `KeyboardSheet.tsx` |
 | Into a session from any app | `apps/creative/src/arrivals.ts` (what a send puts on the sheet, which cards are new, words) over the kit's `ui/kit/src/sentIn.ts` (reading words and pages from any app), `sessionChoices.ts` (which sessions, a look into one), `AddToSession.tsx`, `addToSession.css`, `cardsSent.ts` (onto the board), `App.tsx`; the senders' side in `sdk/js/src/sessionCards.ts` |
-| Bring in, from inside a session | `apps/creative/src/bringIn.ts` (which apps, what is asked and kept of the answer, words), `BringIn.tsx` (the sheet, B), `bringIn.css`; the cards go on through `cardsSent.ts` |
+| Bring in, from inside a session | `apps/creative/src/bringSources.ts` (which apps, what is asked and kept of the answer, words), `BringIn.tsx` (the sheet, B), `bringIn.css`; the cards go on through `cardsSent.ts` |
 | Where a card came from | `apps/creative/src/cardSource.ts` (reading one, what a team may have, words, opening it, what is kept on this device), `SourceChip.tsx`, `sourceChip.css` |
 | Session commands (Labs) | `apps/creative/src/commands.ts` (what is listed), `CommandBar.tsx`, `commands.css` |
 | Save as file | `apps/creative/src/saveFile.ts` |
