@@ -84,7 +84,7 @@ try {
 | [Shared costs](app-actions/sharedcosts.md) | Write down who paid what in a group, and see who owes whom with the fewest payments. | 30 |
 | [Spending](app-actions/spending.md) | Write down what you spend in a few seconds, and see where the month's money goes. | 15 |
 | [System Monitor](app-actions/sysmon.md) | How much memory, processor and disk space Mini itself uses: a sidebar and Dashboard widget and a Diagnostics page in Settings that you can copy for support. | 5 |
-| [Tables](app-actions/tables.md) | Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. | 9 |
+| [Tables](app-actions/tables.md) | Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. | 11 |
 | [Terminal](app-actions/terminal.md) | Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. | 12 |
 | [Tests](app-actions/testing.md) | Send a request to a web API, read the answer, and turn what you see into checks that pass or fail. | 1 |
 | [Trips](app-actions/trips.md) | The plan, the bookings and the packing list of each trip, together in one place. | 28 |
