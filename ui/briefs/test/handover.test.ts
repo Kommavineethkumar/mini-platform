@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalSaid, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, readyBody, readyNote, sentBackBody, sentBackNote, takeBody, type HandoverComment } from "../src/handover";
+import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, readyBody, readyNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, type HandoverComment } from "../src/handover";
 
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" }, cy = { id: "usr_c", name: "Cy" };
 let at = 0;
@@ -16,6 +16,21 @@ describe("a task handed from one person to another", () => {
     expect(isHandoverNote("Handed over to the printer")).toBe(false);
   });
   it("leaves out a line nobody wrote", () => expect(handoverBody(ben.id, { stands: " " })).toBe("Handed over to @{usr_b}."));
+  it("carries one line for everyone who was handed something at the same time", () => {
+    const c = say(asha, handoverBody(ben.id, { stands: "Half done", know: "I am away until\n5 January" }));
+    expect(c.body).toBe("Handed over to @{usr_b}.\nWhere it stands: Half done\nGood to know: I am away until 5 January");
+    expect(handoverOf(c)).toMatchObject({ stands: "Half done", next: "", know: "I am away until 5 January" });
+    expect(handoverBody(ben.id, { know: " " })).toBe("Handed over to @{usr_b}.");
+  });
+  it("knows a request to give a task back, which changes nothing about who has it", () => {
+    const ask = say(asha, askBackBody(ben.id));
+    expect(ask.body).toBe("Can I have this back? @{usr_b}");
+    expect([wantsBack(ask), wantsBack({ ...ask, from: "bot_1" }), wantsBack(say(asha, "Can I have this back at noon?"))]).toEqual([true, false, false]);
+    expect(handoverState([say(asha, handoverBody(ben.id, {})), say(ben, takeBody(asha.id)), ask], ben.id).answer).toBe("taken");
+  });
+  it("says nothing about a hand-over that its giver took back", () => {
+    expect(handoverState([say(asha, handoverBody(ben.id, {})), say(asha, takeBackBody(ben.id))], asha.id)).toEqual({ answer: "waiting" });
+  });
   it("waits, is taken, and waits again when it is handed on", () => {
     const rows = [say(asha, handoverBody(ben.id, {}))];
     expect(handoverState(rows, ben.id).answer).toBe("waiting");

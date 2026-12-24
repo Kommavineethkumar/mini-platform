@@ -159,7 +159,7 @@ export type Handed =
     kind: "yours";
     /** The person to tell. Missing when the task came from a bot or from the reader. */
     giver?: { id: string; name: string } | undefined;
-    stands: string; next: string;
+    stands: string; next: string; know?: string | undefined;
     /** The hand-over note, which an answer replies to. */
     note?: string | undefined;
     /** The reader already said that they have it, since it was given. */
@@ -174,7 +174,7 @@ export function handed({ task, comments }: TaskRead, o: { meId: string; sender: 
   const note = state.handover && (!task.assignedBy || state.handover.by.id === by) ? state.handover : undefined;
   const id = note?.by.id ?? by;
   return {
-    kind: "yours", stands: note?.stands ?? "", next: note?.next ?? "", known: comments.map(c => c.id),
+    kind: "yours", stands: note?.stands ?? "", next: note?.next ?? "", ...(note?.know ? { know: note.know } : {}), known: comments.map(c => c.id),
     taken: state.answer === "taken" && (state.answeredAt ?? 0) >= o.givenAt,
     ...(note ? { note: note.id } : {}),
     ...(id && id !== me ? { giver: { id, name: note?.by.name ?? comments.find(c => c.author.id === id)?.author.name ?? o.sender } } : {}),
