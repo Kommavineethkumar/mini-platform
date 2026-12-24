@@ -15,6 +15,7 @@ import type { NotesRefs, Ref, Sel } from "../ui/types";
 import { ConnectionsPage } from "./ConnectionsPage";
 import { NOTHING_KEPT, keptOf, keyOf, leftBehind, leftKey, linksIn, relink, startAt, withLeft, withOld, type Kept, type Link, type Missing, type Read } from "./model";
 import { useAllNotes, useBelongs, useChecked, useLibrary } from "./useLibrary";
+import { usePeek } from "./usePeek";
 import { useWriter, type Changed } from "./write";
 import "./connections.css";
 
@@ -45,6 +46,8 @@ export interface Connections {
   row: ComponentChildren; page: ComponentChildren;
   /** One line at the foot of the app: links left on an old title, or what was just changed, with Undo. */
   notice: ComponentChildren;
+  /** The card beside a link, with the note it leads to (LinkPeek.tsx). */
+  peek: ComponentChildren;
   /** For an open note's More menu; absent while the switch is off. */
   show?: (id: string) => void;
 }
@@ -53,7 +56,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 
 export function useConnections(
   refs: NotesRefs,
-  { sel, notes, blocked, others, closeOthers, compact, readOnly, roomRef, composing, upsert, onInput, flush, openNote, leaveNote, dropped }: {
+  { sel, notes, blocked, others, closeOthers, compact, readOnly, roomRef, composing, upsert, onInput, flush, openNote, leaveNote, dropped, followLink }: {
     sel: Sel; notes: NoteView[] | null; compact: boolean; readOnly: boolean;
     /** Trash or another app's source is in view. */
     blocked: boolean;
@@ -62,6 +65,8 @@ export function useConnections(
     roomRef: Ref<NotesRoom | null>; composing: () => boolean;
     upsert: (n: NoteView, keepNewer?: boolean) => void; onInput: (text: string) => void; flush: () => Promise<boolean>;
     openNote: (id: string, byId?: boolean) => Promise<boolean>; leaveNote: () => Promise<boolean>; dropped: (id: string) => void;
+    /** What pressing a `[[link]]` does. */
+    followLink: (title: string) => void;
   },
 ): Connections {
   const { selRef, draftRef, taRef, previewRef, workspace } = refs;
@@ -228,10 +233,14 @@ export function useConnections(
     return start ? [{ id: start }] : here;
   }, [open?.trail, lib]);
 
-  if (!on) return { shown: false, row: null, page: null, notice: null, hide: () => {} };
+  const peek = usePeek(refs, {
+    on, notes, room: !!roomRef.current, readOnly, here: `${where} ${sel.kind} ${selId ?? ""}`, openId: selId, composing, openNote, followLink, writer, onUndo: () => void undo(),
+    say: (words, change) => { if (whereNow.current === where) say(change ? { words, texts: [change] } : { words: "", texts: [], problem: words }); },
+  });
+  if (!on) return { shown: false, row: null, page: null, notice: null, peek: null, hide: () => {} };
   return {
     hide: () => setOpen(null),
-    shown,
+    shown, peek,
     show: (id) => void show("around", id),
     row: notes && (
       <div class="links-way" data-mini-region="note-list/connections" data-mini-region-label="Connections">
