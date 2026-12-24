@@ -727,6 +727,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   // a required field or a cleared required field opens it, so nothing that needs the person is ever folded away.
   const moreDetailsOpen = !!task.milestoneId || !!milestoneId || !!task.risk || !!risk || task.labels.length > 0 || !!labels.trim()
     || cleared.length > 0 || shownFields.some((d) => d.required || !isEmptyValue(task.fields?.[d.id]) || !isEmptyValue(values[d.id]));
+  // Today, Tomorrow and Clear go once they are pressed: the keyboard stays with the date they changed.
+  const toDate = (e: MouseEvent) => { if (e.currentTarget instanceof Element) e.currentTarget.closest(".due-row")?.querySelector("input")?.focus(); };
   const labelPicks = useMemo(() => labelChoices(data.tasks, labels), [data.tasks, labels]);
   const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, boardDoneColumn(data.board));
   // a high risk task needs an approver's yes before an agent or bot runs it (organisation boards only)
@@ -891,9 +893,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             <span class="k">Due</span>
             <div class="due-row">
               <DateField ariaLabel="Due" value={displayedDue} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
-              {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={() => editDraft(() => setDue(""))}>Clear</button>}
+              {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={(e) => { editDraft(() => setDue("")); toDate(e); }}>Clear</button>}
               {!due && canEdit && ["Today", "Tomorrow"].map((word, n) =>
-                <button key={word} type="button" class="btn ghost sm" aria-label={`Due ${word.toLowerCase()}`} disabled={saving} onClick={() => editDraft(() => setDue(addDays(today, n)))}>{word}</button>)}
+                <button key={word} type="button" class="btn ghost sm" aria-label={`Due ${word.toLowerCase()}`} disabled={saving} onClick={(e) => { editDraft(() => setDue(addDays(today, n))); toDate(e); }}>{word}</button>)}
             </div>
             <span class="k">Created by</span>
             <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
@@ -924,7 +926,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               onCompositionStart={() => startTaskComposition("labels")} onCompositionEnd={e => finishTaskComposition("labels", e.currentTarget.value)} />
             {canEdit && labelPicks.length > 0 && <ul class="lbl-pick" aria-label="Labels used on this board">
               {labelPicks.map((l) => <li key={l}><button type="button" class="lbl-add" aria-label={`Add label ${l}`} disabled={saving || composingTaskText.current.has("labels")}
-                onClick={() => editDraft(() => setLabels(addLabel(currentLabels.current, l)))}><Icon name="plus" size={10} /><span class="ell">{l}</span></button></li>)}
+                onClick={() => { editDraft(() => setLabels(addLabel(currentLabels.current, l))); document.getElementById("ts-labels")?.focus(); }}><Icon name="plus" size={10} /><span class="ell">{l}</span></button></li>)}
             </ul>}
             </div>
             {shownFields.map((d) => {
