@@ -30,7 +30,7 @@ export function MessagesHere({ v, said, back, onOpen }: { v: SaidView; /** What 
   useListMotion(listEl, rows.map((m) => m.key));
   const heading = () => root.current?.querySelector<HTMLElement>("#say-title");
   // The box names one team: it does not open again over another. What is in it is kept.
-  useEffect(() => { setWriting(false); setSent(""); }, [team]);
+  useLayoutEffect(() => { setWriting(false); setSent(""); }, [team]);
   useLayoutEffect(() => {
     if (back) ([...(listEl.current?.children ?? [])].find((el) => (el as HTMLElement).dataset.flipKey === back)?.querySelector<HTMLElement>("button") ?? heading())?.focus();
   }, []);

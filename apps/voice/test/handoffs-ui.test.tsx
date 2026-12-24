@@ -272,6 +272,14 @@ describe("a handoff someone shared", () => {
     expect(said()).not.toContain("Everyone here can see it."); expect(said()).toContain("It goes out when you are back online.");
   });
 
+  it("a handoff pressed the moment the list appears stays open", async () => {
+    const kim = await teammate(); await kim.share("k1", CONTENT);
+    await show(scopeOf("Sam"), false);
+    // Not in act(): the press comes before what the page does after it is drawn.
+    render(<App />, root); must(button("Friday notes")).click(); await settled();
+    expect(said()).toContain("All handoffs");
+  });
+
   it("says which handoff goes when this one is more than a person can share", async () => {
     const sam = await teammate("Sam");
     for (let i = 0; i < 20; i++) await sam.share(`s${i}`, { ...CONTENT, title: `Day ${i}` });
