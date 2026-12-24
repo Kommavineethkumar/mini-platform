@@ -39,6 +39,7 @@ export const FRESH = "fresh";
 export const keptSiteKey = (id: string) => `${PREFIX.keptSite}${id}`;
 export const keptPageKey = (id: string) => `${PREFIX.keptPage}${id}`;
 const bodiesOf = (siteId: string) => KEYS.body(siteId, "");
+const linesOf = (siteId: string) => KEYS.line(siteId, "");
 const picturesOf = (id: string) => `savedpic:${id}:`;
 /** Posts of each site the widget may show. */
 const FRESH_ITEMS = 5;
@@ -136,7 +137,7 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
     if (!over(value)) continue;
     const id = key.slice(PREFIX.keptSite.length);
     // Followed again since: its posts are in use, and only the old record goes.
-    if (!(await get(ctx, KEYS.site(id)))) await deleteAll(ctx, [KEYS.posts(id), ...(await keysUnder(ctx, bodiesOf(id)))]);
+    if (!(await get(ctx, KEYS.site(id)))) await deleteAll(ctx, [KEYS.posts(id), ...(await keysUnder(ctx, bodiesOf(id))), ...(await keysUnder(ctx, linesOf(id)))]);
     await del(ctx, key);
   }
   for (const { key, value } of await all<Kept<StoredPage>>(ctx, PREFIX.keptPage)) {
@@ -148,4 +149,4 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
 }
 
 export const deletePictures = async (ctx: Ctx, id: string): Promise<void> => deleteAll(ctx, await keysUnder(ctx, picturesOf(id)));
-export const deletePosts = async (ctx: Ctx, siteId: string, postIds: readonly string[]): Promise<void> => deleteAll(ctx, postIds.map((id) => KEYS.body(siteId, id)));
+export const deletePosts = async (ctx: Ctx, siteId: string, postIds: readonly string[]): Promise<void> => deleteAll(ctx, postIds.flatMap((id) => [KEYS.body(siteId, id), KEYS.line(siteId, id)]));

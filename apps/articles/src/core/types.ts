@@ -107,6 +107,11 @@ export interface FeedPreview {
   following?: string;
 }
 
+/** One post in the short version. No `text`: the post speaks for itself, in its own first sentence (core/lines.ts). */
+export interface PostLine { siteId: string; id: string; text?: string }
+/** Why no line can be written now: no model is set up, Articles may not, a limit is reached, or there is no connection. */
+export type LineStop = "none" | "refused" | "limit" | "offline";
+
 export const LIMITS = {
   sites: 200,
   postsPerSite: 120,
@@ -131,6 +136,8 @@ export const KEYS = {
   site: (id: string) => `site:${id}`,
   posts: (siteId: string) => `posts:${siteId}`,
   body: (siteId: string, postId: string) => `body:${siteId}:${postId}`,
+  /** The post in one line, for the short version. */
+  line: (siteId: string, postId: string) => `line:${siteId}:${postId}`,
   saved: (id: string) => `saved:${id}`,
   savedBody: (id: string) => `savedbody:${id}`,
   savedPic: (id: string, n: number) => `savedpic:${id}:${n}`,
@@ -154,6 +161,10 @@ export interface Actions {
   "articles.posts.list.v1": { input: { scope: "new" | "site"; siteId?: string; keep?: string[] }; output: { posts: Post[] } };
   "articles.post.get.v1": { input: { siteId: string; id: string }; output: { post: Post; body: PostBody | null } };
   "articles.posts.mark.v1": { input: { items: { siteId: string; id: string }[]; read: boolean }; output: { changed: number } };
+  /** The lines of the short version that are kept already and still fit their posts. */
+  "articles.lines.list.v1": { input: { items: { siteId: string; id: string }[] }; output: { lines: PostLine[] } };
+  /** Writes one post's line, from that post alone. `stop`: no post can get one now. `failed`: this one did not work. */
+  "articles.line.write.v1": { input: { siteId: string; id: string }; output: { line: PostLine; stop?: LineStop; failed?: true } };
   /** Fetches a page's HTML for the view to read (get the whole post, save by address). */
   "articles.page.fetch.v1": { input: { url: string }; output: { url: string; html: string; cut?: true } };
   /** Fetches one picture as a data: address (png, jpeg, gif, webp, avif), at most 5 MB. */

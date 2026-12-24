@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.articles",
   "name": "Articles",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -455,6 +455,135 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "articles.lines.list.v1",
+      "title": "List short lines",
+      "description": "The one-line versions that are kept for these posts. Asks nobody and changes nothing. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "siteId": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "siteId",
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "siteId": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "The post in one line. Left out when its own first sentence serves better"
+                }
+              },
+              "required": [
+                "siteId",
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "lines"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.line.write.v1",
+      "title": "Put a post in one line",
+      "description": "Shortens one post to a line with your model, for the short version of New, and keeps the line with the post. The post's text goes to the model you chose. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "siteId": {
+            "type": "string",
+            "description": "The site's id"
+          },
+          "id": {
+            "type": "string",
+            "description": "The post's id"
+          }
+        },
+        "required": [
+          "siteId",
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "object",
+            "properties": {
+              "siteId": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "description": "The post in one line. Left out when its own first sentence serves better"
+              }
+            },
+            "required": [
+              "siteId",
+              "id"
+            ]
+          },
+          "stop": {
+            "type": "string",
+            "enum": [
+              "none",
+              "refused",
+              "limit",
+              "offline"
+            ],
+            "description": "Why no post can get a line now"
+          },
+          "failed": {
+            "type": "boolean",
+            "description": "This post did not get one"
+          }
+        },
+        "required": [
+          "line"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 60000
     },
     {
       "id": "articles.page.fetch.v1",
@@ -1141,6 +1270,19 @@
     {
       "id": "schedule",
       "reason": "Look for new posts once an hour while Mini is open, only while you follow a site"
+    },
+    {
+      "id": "condense",
+      "reason": "Put new posts in one line each when you press The short version. The text of those posts goes to the model you chose, one post at a time, and nothing else does"
+    }
+  ],
+  "settings": [
+    {
+      "key": "labsShort",
+      "type": "boolean",
+      "title": "Labs: The short version",
+      "description": "Adds The short version to New when three or more posts are waiting: one line for each, by site, and posts about the same thing from several sites in one line. Press a line to read the post. The lines are written with your model when you press, one post at a time, and can miss things; without a model you see each post's own first sentence. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
