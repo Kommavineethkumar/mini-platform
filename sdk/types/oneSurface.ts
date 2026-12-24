@@ -11,6 +11,8 @@
 //   surface.unlink {id, why}              my item is no longer part of `id` ("copy": made a separate copy; "deleted")
 //   surface.restore {id, place}           my item deleted from `id` is back (the person's Undo): let it rejoin, if it still can
 //   surface.open  {id, app}               the person pressed "Also on …": open the object in `app`
+//   surface.long  {id, long}              my item is now longer than an object carries (or no longer is), so the others are behind
+//   surface.choose {id, rev, pick}        two versions were kept: the person keeps this one (0 the one shown now, 1 on the others)
 // Shell → app (commands, `mini.handle`):
 //   surface.state {on, objects}           every object with an item in this app, its text and where else it lives
 //   surface.take  {id, text}              make an item for object `id` with `text`; answer {place} or {refused}
@@ -26,6 +28,8 @@ export const SURFACE_TEXT_MAX = 4000;
  * column the card goes in), so it closes its own question before this and answers `{refused}`.
  */
 export const SURFACE_TAKE_WAIT_MS = 120_000;
+/** At most this many other versions of an object wait for the person to choose; the oldest goes first. */
+export const SURFACE_OTHERS_MAX = 5;
 /** The longest name of where an item lives ("Launch canvas"). */
 export const SURFACE_WHERE_MAX = 60;
 const ID_MAX = 200;
@@ -45,13 +49,19 @@ export type SurfaceParams = Record<string, string>;
 /** Where an item lives in its app: the app's own scope (a workspace, a board), the item's id, a short name, and how to open it. */
 export interface SurfacePlaceIn { scope: string; item: string; where: string; params: SurfaceParams }
 
-/** One object as an app is told it. `here` are this app's items of it; `elsewhere` the other apps' items, by name only. */
+/**
+ * One object as an app is told it. `here` are this app's items of it; `elsewhere` the other apps' items, by name only. An item
+ * that is behind carries `base`, the text it last showed, so a change made to it is known from one it only has not followed yet.
+ * `long`: that item is now longer than an object carries, so the other places show the last text that fit. `others`: versions
+ * kept because two places changed before either had caught up; the person chooses (`surface.choose`).
+ */
 export interface SurfaceView {
   id: string;
   text: string;
   rev: number;
-  here: { scope: string; item: string; rev: number }[];
-  elsewhere: { app: string; appName: string; where: string }[];
+  here: { scope: string; item: string; rev: number; base?: string; long?: true }[];
+  elsewhere: { app: string; appName: string; where: string; long?: true }[];
+  others?: { where: string; text: string }[];
   /** An app it is on its way to (the person pressed "Put on …" and that app has not taken it yet). */
   pending?: { app: string; appName: string };
 }
@@ -64,9 +74,11 @@ export type SurfaceMessage =
   | { type: "surface.seen"; id: string; rev: number }
   | { type: "surface.unlink"; id: string; why: "copy" | "deleted" }
   | { type: "surface.open"; id: string; app: string }
-  | { type: "surface.restore"; id: string; place: SurfacePlaceIn };
+  | { type: "surface.restore"; id: string; place: SurfacePlaceIn }
+  | { type: "surface.long"; id: string; long: boolean }
+  | { type: "surface.choose"; id: string; rev: number; pick: number };
 export type SurfaceMessageType = SurfaceMessage["type"];
-export const SURFACE_MESSAGE_TYPES: readonly SurfaceMessageType[] = ["surface.hello", "surface.put", "surface.edit", "surface.seen", "surface.unlink", "surface.open", "surface.restore"];
+export const SURFACE_MESSAGE_TYPES: readonly SurfaceMessageType[] = ["surface.hello", "surface.put", "surface.edit", "surface.seen", "surface.unlink", "surface.open", "surface.restore", "surface.long", "surface.choose"];
 
 export const SURFACE_STATE = "surface.state";
 export const SURFACE_TAKE = "surface.take";
@@ -81,6 +93,12 @@ export function surfaceWhere(v: unknown): string {
   if (typeof v !== "string") return "";
   const one = v.replace(CONTROLS, " ").replace(/\s+/g, " ").trim();
   return one.length > SURFACE_WHERE_MAX ? `${one.slice(0, SURFACE_WHERE_MAX - 1).trimEnd()}…` : one;
+}
+
+/** What a Canvas board is called on the other side ("Also on: Launch canvas"), from the name of its workspace or project. */
+export function boardWhere(title: string | undefined): string {
+  const t = (title ?? "").trim() || "Personal";
+  return /canvas$/i.test(t) ? t : `${t} canvas`;
 }
 
 const idOf = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= ID_MAX && !CONTROL.test(v) ? v : null);
@@ -130,6 +148,11 @@ export function parseSurfaceMessage(raw: unknown): SurfaceMessage | null {
       return isSurfaceId(d.id) && (d.why === "copy" || d.why === "deleted") ? { type: "surface.unlink", id: d.id, why: d.why } : null;
     case "surface.open":
       return isSurfaceId(d.id) && isSurfaceApp(d.app) ? { type: "surface.open", id: d.id, app: d.app } : null;
+    case "surface.long":
+      return isSurfaceId(d.id) && typeof d.long === "boolean" ? { type: "surface.long", id: d.id, long: d.long } : null;
+    case "surface.choose":
+      return isSurfaceId(d.id) && Number.isSafeInteger(d.rev) && (d.rev as number) >= 0 && Number.isSafeInteger(d.pick) && (d.pick as number) >= 0 && (d.pick as number) <= SURFACE_OTHERS_MAX
+        ? { type: "surface.choose", id: d.id, rev: d.rev as number, pick: d.pick as number } : null;
     case "surface.restore": {
       const place = parseSurfacePlace(d.place);
       return isSurfaceId(d.id) && place ? { type: "surface.restore", id: d.id, place } : null;
@@ -155,17 +178,25 @@ export function parseSurfaceState(raw: unknown): SurfaceState {
       const scope = idOf(x?.scope);
       const item = idOf(x?.item);
       const rev = x?.rev;
-      return scope && item && typeof rev === "number" && Number.isSafeInteger(rev) ? [{ scope, item, rev }] : [];
+      const base = surfaceText(x?.base);
+      return scope && item && typeof rev === "number" && Number.isSafeInteger(rev)
+        ? [{ scope, item, rev, ...(base !== null ? { base } : {}), ...(x?.long === true ? { long: true as const } : {}) }] : [];
     });
     const elsewhere = (v.elsewhere as unknown[]).flatMap((e) => {
       const x = e as Record<string, unknown> | null;
       const where = surfaceWhere(x?.where), appName = surfaceWhere(x?.appName);
       const app = x?.app;
-      return isSurfaceApp(app) && where && appName ? [{ app, appName, where }] : [];
+      return isSurfaceApp(app) && where && appName ? [{ app, appName, where, ...(x?.long === true ? { long: true as const } : {}) }] : [];
     });
+    const others = (Array.isArray(v.others) ? (v.others as unknown[]) : []).slice(0, SURFACE_OTHERS_MAX).map((e) => {
+      const x = e as Record<string, unknown> | null;
+      return { where: surfaceWhere(x?.where), text: surfaceText(x?.text) };
+    });
+    // A choice names a version by its place in the list, so a list with one it cannot read is left out whole.
+    const kept = others.flatMap((e) => (e.where && e.text !== null ? [{ where: e.where, text: e.text }] : []));
     const p = v.pending as Record<string, unknown> | undefined;
     const pendingName = surfaceWhere(p?.appName);
-    objects.push({ id: v.id, text, rev: v.rev as number, here, elsewhere, ...(p && isSurfaceApp(p.app) && pendingName ? { pending: { app: p.app, appName: pendingName } } : {}) });
+    objects.push({ id: v.id, text, rev: v.rev as number, here, elsewhere, ...(kept.length && kept.length === others.length ? { others: kept } : {}), ...(p && isSurfaceApp(p.app) && pendingName ? { pending: { app: p.app, appName: pendingName } } : {}) });
   }
   return { on: true, objects };
 }
@@ -215,6 +246,26 @@ export function alsoOnLine(v: Pick<SurfaceView, "elsewhere">): string {
   return v.elsewhere.length ? `Also on: ${v.elsewhere.map((e) => e.where).join(", ")}` : "";
 }
 
+/** The one line under an object with more than one version waiting, and the press beside it. */
+export const VERSIONS_LINE = "This was changed in two places at once. Both versions are kept.";
+export const VERSIONS_PRESS = "Choose a version";
+export const VERSIONS_SUB = "The one you keep shows in every place. The others are removed.";
+
+/** The versions to choose from, as a view shows them: the one shown now, then the others in order (`surface.choose`'s `pick`). */
+export function surfaceVersions(v: Pick<SurfaceView, "text" | "others">): { label: string; text: string }[] {
+  return [{ label: "Shown now", text: v.text }, ...(v.others ?? []).map((x) => ({ label: `From ${x.where}`, text: x.text }))];
+}
+
+/**
+ * What a view says when another place holds more than an object carries, so what shows here is older: why, and what to do. ""
+ * when none does.
+ */
+export function longLine(v: Pick<SurfaceView, "elsewhere">): string {
+  const e = v.elsewhere.find((x) => x.long);
+  if (!e) return "";
+  return `The text ${e.app === "dev.mini.notes" ? "in" : "on"} ${e.where} is now over ${SURFACE_TEXT_MAX.toLocaleString("en")} characters, too long to show here. This is the last version that fit. Shorten it there to bring this up to date.`;
+}
+
 // ---------------------------------------------------------------- following the object, in the app
 
 /** What an app does for one of its items: show the object's newer text, tell the shell its own change, or say it is in step. */
@@ -234,8 +285,9 @@ export interface SurfaceSync {
 
 /**
  * The steps that bring this app's items in `scope` in line with the objects. An item the app cannot read now (`textOf` gives
- * undefined) is left alone: being absent is never read as a delete. When both changed since they last agreed, the change made
- * here wins, as the newest. An item longer than SURFACE_TEXT_MAX is never sent.
+ * undefined) is left alone: being absent is not read as a delete here (`surfaceMissing`). When both changed since they last
+ * agreed, the change made here is sent and shows, as the newest, and the shell keeps the one it overtook for the person to
+ * choose. An item longer than SURFACE_TEXT_MAX is never sent.
  */
 export function surfaceSteps(objects: readonly SurfaceView[], scope: string, textOf: (item: string) => string | undefined, sync: SurfaceSync): SurfaceStep[] {
   const out: SurfaceStep[] = [];
@@ -247,13 +299,41 @@ export function surfaceSteps(objects: readonly SurfaceView[], scope: string, tex
       const writing = sync.applying.get(h.item);
       if (writing !== undefined && local !== writing) continue;
       if (local === o.text) { if (h.rev < o.rev) out.push({ kind: "seen", id: o.id, item: h.item, rev: o.rev }); continue; }
-      const base = sync.base.get(o.id);
+      const base = sync.base.get(o.id) ?? h.base;
       const mineChanged = h.rev >= o.rev || (base !== undefined && local !== base);
       if (!mineChanged) out.push({ kind: "apply", id: o.id, item: h.item, text: o.text, rev: o.rev });
       else if (local.length <= SURFACE_TEXT_MAX) out.push({ kind: "push", id: o.id, item: h.item, text: local });
     }
   }
   return out;
+}
+
+/** The objects whose item here grew past what an object carries, or fits again, since the shell was last told (`surface.long`). */
+export function surfaceLong(objects: readonly SurfaceView[], scope: string, textOf: (item: string) => string | undefined): { id: string; item: string; long: boolean }[] {
+  return objects.flatMap((o) => o.here.flatMap((h) => {
+    const local = h.scope === scope ? textOf(h.item) : undefined;
+    const long = local !== undefined && local.length > SURFACE_TEXT_MAX;
+    return local !== undefined && long !== !!h.long ? [{ id: o.id, item: h.item, long }] : [];
+  }));
+}
+
+/** The state once the shell has been told what `surfaceLong` found. */
+export function afterLong(s: SurfaceState, told: readonly { id: string; item: string; long: boolean }[]): SurfaceState {
+  if (!told.length) return s;
+  return { ...s, objects: s.objects.map((o) => ({ ...o, here: o.here.map((h) => {
+    const t = told.find((x) => x.id === o.id && x.item === h.item);
+    if (!t) return h;
+    const { long: _, ...rest } = h;
+    return t.long ? { ...rest, long: true as const } : rest;
+  }) })) };
+}
+
+/** How long an item may be missing from its fully loaded app before it is taken as deleted (another window may still be writing it). */
+export const SURFACE_MISSING_MS = 3000;
+
+/** The objects whose item in `scope` is not there. Only for an app that has loaded everything in `scope`. */
+export function surfaceMissing(objects: readonly SurfaceView[], scope: string, has: (item: string) => boolean): SurfaceView[] {
+  return objects.filter((o) => o.here.some((h) => h.scope === scope && !has(h.item)));
 }
 
 /** The state as it stands once `steps` are done, so they are not done twice before the shell's next `surface.state`. */
@@ -271,6 +351,24 @@ export function afterSteps(s: SurfaceState, steps: readonly SurfaceStep[]): Surf
       return v;
     }),
   };
+}
+
+/**
+ * The shell's newer state, over what this app has done since (`cur`). A state can cross an edit or a `seen` on its way: it then
+ * says this app's item is further behind than it is, and following it would write an older text over words just sent. The
+ * item's own progress is kept; the object's text is always the newest heard.
+ */
+export function surfaceHeard(cur: SurfaceState, next: SurfaceState): SurfaceState {
+  if (!cur.on || !next.on) return next;
+  return { ...next, objects: next.objects.map((o) => {
+    const was = cur.objects.find((x) => x.id === o.id);
+    return !was ? o : { ...o, here: o.here.map((h) => {
+      const mine = was.here.find((x) => x.scope === h.scope && x.item === h.item);
+      if (!mine || mine.rev <= h.rev) return h;
+      const { base: _, ...rest } = h;
+      return { ...rest, rev: mine.rev };
+    }) };
+  }) };
 }
 
 /** The object `item` in `scope` belongs to, if any. */

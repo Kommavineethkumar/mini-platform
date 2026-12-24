@@ -98,6 +98,11 @@ const ADDED_RULES: readonly string[] = [
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub){white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) > :is(.mi-ic, .mi-k){min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
   ".mini-menu-rows:has(.mi-stack) .mi .mi-sub{display: block;margin-left: 0;}",
+  // Choosing between kept versions of the same text (versions.tsx).
+  ".versions-line{color: var(--ink2);}",
+  ".versions{list-style: none;margin: 0;padding: 0;display: grid;gap: var(--sp-35);}",
+  ".versions-head{display: flex;align-items: center;justify-content: space-between;gap: var(--sp-2);margin-bottom: var(--sp-1);color: var(--ink2);font-size: var(--fs-sm);}",
+  ".versions-text{margin: 0;padding: var(--sp-2) var(--sp-3);border: 1px solid var(--hair);border-radius: var(--r-md);color: var(--ink);white-space: pre-wrap;overflow-wrap: anywhere;max-height: 12em;overflow: auto;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import type { GlanceModel } from "../../state/glanceModel";
 import * as presenter from "../../state/glancePresenter";
 import * as bridge from "../../state/desktopBridge";
+import { picturePending } from "../../state/screenPicture";
 import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { platformKind } from "@mini/kit";
 import { formatChord, osOf } from "../../state/shortcutsModel";
@@ -624,6 +625,23 @@ describe("the menu bar popover", () => {
     expect(who()?.textContent).toBe("Invoices");
     await key("Escape");
     expect(view()).toBe("home");
+  });
+
+  it("comes back from taking a picture to the view and the words the person left", async () => {
+    const m = model({ ...ASK, chat: turns() });
+    await show(m);
+    await type("About this");
+    expect(view()).toBe("home");
+    // A plain close and open would go back to the conversation, which just moved.
+    picturePending.value = true;
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    picturePending.value = false;
+    await show(m);
+    expect(view()).toBe("home");
+    expect(box().value).toBe("About this");
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    await show(m);
+    expect(view()).toBe("chat");
   });
 
   it("Escape goes one step back, then closes", async () => {
