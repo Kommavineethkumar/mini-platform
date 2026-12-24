@@ -51,7 +51,7 @@ function Help({ scope, to, next }: { scope: CollabScope; to: string; next: boole
   const news = joined.value?.scope.key === scope.key ? joined.value.who.length : 0;
   const tasks = useMemo(() => (read ? freeTasks(read.day.board) : { shown: [], more: 0 }), [read]);
   const myHours = aboutOf(me)?.hours, theirHours = them ? aboutOf(them.userId)?.hours : undefined;
-  const times = useMemo(() => (read && them && meets ? helloTimes({ events: read.day.events, busy: read.day.busy, me: { id: me, name: scope.self?.name || "A teammate", hours: myHours }, them: { id: them.userId, name: them.name, hours: theirHours }, now: read.now }) : null), [read, them?.userId, meets, myHours, theirHours]);
+  const times = useMemo(() => (read && them && meets ? helloTimes({ events: read.day.events, busy: read.day.busy, missing: read.day.missing, me: { id: me, name: scope.self?.name || "A teammate", hours: myHours }, them: { id: them.userId, name: them.name, hours: theirHours }, now: read.now }) : null), [read, them?.userId, meets, myHours, theirHours]);
   const has = read && them ? tasksOf(read.day.board, them.userId) : [], taking = !!them && board && mayTake(them);
   const said = read && them ? read.day.hellos.filter((h) => h.to === them.userId).sort((a, b) => b.at - a.at).slice(0, 3) : [];
   const list = read?.steps.list?.steps ?? [], begun = read?.steps.progress.find((p) => p.who.id === them?.userId), n = countDone(list, begun?.done ?? []);
