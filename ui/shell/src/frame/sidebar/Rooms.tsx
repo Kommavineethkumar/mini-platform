@@ -387,7 +387,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             <span class="dot" style={{ background: p.color }} aria-hidden="true" />
             <span class="t">{p.title}</span>
             <span class="sb-meta num">{p.entries.length}</span>
-            <button type="button" class="rm-ghost" onClick={() => roomFromStack(p.id, p.title)} aria-label={`Make a room from ${p.title}`}>Make room</button>
+            <button type="button" class="rm-ghost" onClick={() => roomFromStack(p.id, p.title)} aria-label={`Make a room from ${p.title}`}>Make a room</button>
           </div>
         ))}
       </section>
@@ -765,7 +765,8 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
 
 /**
  * Flow TAB-18, flattened: every tab of every room (and the hallway) in one list, newest first, each saying which room it is
- * in. Picking a row brings it up as anywhere else in the sidebar; "Rooms" (or Escape) goes back to the rooms.
+ * in. A row in no room has nothing beside its title, which keeps the width; its spoken name says it. Picking a row brings it up as
+ * anywhere else in the sidebar; "Rooms" (or Escape) goes back to the rooms.
  */
 function AllTabs({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const rows = allTabs(rooms.value, roomLayoutEntries.value, appName);
@@ -785,8 +786,8 @@ function AllTabs({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {rows.length ? rows.map((x) => (
         // Each row is its own list for Alt+arrow reorder: the order here is by time, not one an app keeps.
         <EntryRow key={keyOf(x.entry)} node={{ entry: x.entry, children: [] }} onMenu={onMenu} snooze sibs={`rooms:all:${keyOf(x.entry)}`}
-          meta={<span class="rm-where">{x.roomName}</span>} metaLabel={x.roomId ? `in ${x.roomName}` : "not in a room"} />
-      )) : <p class="rm-flat-empty">No tabs open in any room.</p>}
+          meta={x.roomId ? <span class="rm-where">{x.roomName}</span> : undefined} metaLabel={x.roomId ? `in ${x.roomName}` : "not in a room"} />
+      )) : <p class="rm-flat-empty">No tabs open.</p>}
     </section>
   );
 }
