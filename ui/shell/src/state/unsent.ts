@@ -1,6 +1,6 @@
 // Team changes that were still waiting to be sent when the last view of their app closed
-// (docs/design/collaborative-sdk-and-accessibility.md, `collab.status`). An app keeps such changes itself and sends them when it is open; this only remembers how many there were,
-// so they are not forgotten. It says so once when the view closes and once when that place's account is back online.
+// (docs/design/collaborative-sdk-and-accessibility.md, `collab.status`). An app keeps such changes itself and sends them when it is
+// open; this only remembers how many there were, so they are not forgotten. It says so once when the view closes and once when that place's account is back online.
 //
 // On this device only (localStorage): app id, scope key, room name and a count. No words of a change, and nothing leaves the computer.
 import { effect } from "@preact/signals";

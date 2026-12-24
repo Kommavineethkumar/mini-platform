@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { applyMotion, clearGhosts, keptOrder, LIST_FEW, markActed, personActed, Table, useListMotion, type ListMotionOptions } from "./index";
+import { applyMotion, clearGhosts, keptOrder, LIST_FEW, markActed, personActed, Table, useListMotion, useMakesRoom, type ListMotionOptions } from "./index";
 
 const ROW = 40;
 interface Played { el: HTMLElement; frames: Keyframe[]; opts: KeyframeAnimationOptions; onfinish: (() => void) | null; oncancel: (() => void) | null; cancel: () => void }
@@ -66,6 +66,42 @@ describe("useListMotion", () => {
     expect(copy.getAttribute("aria-hidden")).toBe("true");
     expect(copy.id).toBe("");
     expect(copy.style.position).toBe("absolute");
+  });
+
+  it("the copy of a removed row still shows what its selects had chosen", () => {
+    const Rows = ({ rows }: { rows: string[] }) => {
+      const ref = useRef<HTMLUListElement>(null);
+      useListMotion(ref, rows);
+      return <ul ref={ref}>{rows.map((k) => <li key={k} data-flip-key={k}><select><option>one</option><option>two</option></select></li>)}</ul>;
+    };
+    act(() => { render(<Rows rows={["a", "b"]} />, root); });
+    (root.querySelectorAll("select")[1] as HTMLSelectElement).selectedIndex = 1;
+    press();
+    act(() => { render(<Rows rows={["a"]} />, root); });
+    expect(copies()[0]?.querySelector("select")?.selectedIndex).toBe(1);
+  });
+
+  it("a row that leaves a box which a fold has set moving is put where it was seen, not that far off it again", () => {
+    const Page = ({ open, rows }: { open: boolean; rows: string[] }) => {
+      const fold = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null);
+      useMakesRoom(fold, open ? "open" : "");
+      useListMotion(list, rows);
+      return <div><div ref={fold}>{open && <p>more</p>}</div><section><ul ref={list}>{rows.map((k) => <li key={k} data-flip-key={k}>{k}</li>)}</ul></section></div>;
+    };
+    // 30 px further down once the fold is open, and drawn where it stood from the moment that the fold slides it.
+    let slid = false;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const top = this.closest("section") ? 100 + (document.querySelector("p") && !slid ? 30 : 0) : 0;
+      return { left: 0, top, right: 100, bottom: top + ROW, width: 100, height: ROW, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    act(() => { render(<Page open={false} rows={["a", "b"]} />, root); });
+    press();
+    const real = proto.animate as (f: Keyframe[], o: KeyframeAnimationOptions) => unknown;
+    proto.animate = function (this: HTMLElement, f: Keyframe[], o: KeyframeAnimationOptions) { if (this.tagName === "SECTION") slid = true; return real.call(this, f, o); };
+    act(() => { render(<Page open rows={["a"]} />, root); });
+    expect(slid).toBe(true);
+    expect(copies()).toHaveLength(1);
+    expect(Number.parseFloat(copies()[0]?.style.top ?? "x")).toBe(0);
   });
 
   it("a table's removed row fades as a table of its own, its cells as wide as they were", () => {

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.19.1",
+  "version": "0.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -927,6 +927,10 @@
                     "type": "string"
                   },
                   "description": "On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes"
+                },
+                "freeSeats": {
+                  "type": "integer",
+                  "description": "On a shared trip, for a car whose driver offers seats: how many are left"
                 }
               },
               "required": [
@@ -1204,6 +1208,21 @@
                     "who": {
                       "type": "array",
                       "description": "Ids from “people”",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "free": {
+                      "type": "integer",
+                      "description": "For a car: how many seats are free for others"
+                    },
+                    "driver": {
+                      "type": "string",
+                      "description": "With free seats: whose car it is, an id from “people”"
+                    },
+                    "fits": {
+                      "type": "array",
+                      "description": "With free seats: who has nothing booked, and would have a way with a seat in it. Ids from “people”. The person takes one with “forMe” on that booking",
                       "items": {
                         "type": "string"
                       }
@@ -2368,6 +2387,12 @@
               "maxLength": 120
             },
             "description": "On a shared trip: whom it is for, by their names, or “me”. Left out or empty for everyone who goes"
+          },
+          "freeSeats": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20,
+            "description": "On a shared trip, for a car: how many seats are free for others, beside those named in “for”. 0 for none. Only as many as the person says"
           }
         },
         "required": [
@@ -2460,6 +2485,10 @@
                   "type": "string"
                 },
                 "description": "On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes"
+              },
+              "freeSeats": {
+                "type": "integer",
+                "description": "On a shared trip, for a car whose driver offers seats: how many are left"
               }
             },
             "required": [
@@ -2597,9 +2626,15 @@
             },
             "description": "On a shared trip: whom it is for, by their names, or “me”. Empty for everyone who goes"
           },
+          "freeSeats": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20,
+            "description": "On a shared trip, for a car: how many seats are free for others, beside those named in “for”. 0 for none. Only as many as the person says"
+          },
           "forMe": {
             "type": "boolean",
-            "description": "On a shared trip: true adds the person to those it is for, false takes them off"
+            "description": "On a shared trip: true adds the person to those it is for, or gives them a free seat in a car; false takes them off"
           }
         },
         "required": [
@@ -2692,6 +2727,10 @@
                   "type": "string"
                 },
                 "description": "On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes"
+              },
+              "freeSeats": {
+                "type": "integer",
+                "description": "On a shared trip, for a car whose driver offers seats: how many are left"
               }
             },
             "required": [
