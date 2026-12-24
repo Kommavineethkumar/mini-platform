@@ -27,7 +27,7 @@ describe("shapes", () => {
   it("holds the shape on every handle, inside the picture, however far it is pulled", () => {
     const start: Rect = { x: 1000, y: 800, w: 1600, h: 900 };
     for (const ratio of [undefined, 1, 16 / 9, 3 / 4]) for (const at of HANDLES) for (const dx of [-9000, -333, 0, 217, 9000]) for (const dy of [-9000, -100, 51, 9000]) {
-      const c = pullCrop(ratio ? { ...start, h: Math.round(1600 / ratio) > 2000 ? 2000 : Math.round(1600 / ratio), w: ratio === 3 / 4 ? 1500 : 1600 } : start, at, dx, dy, photo, ratio, 40);
+      const c = pullCrop(ratio ? { ...start, h: Math.min(2000, Math.round(1600 / ratio)), w: ratio === 3 / 4 ? 1500 : 1600 } : start, at, dx, dy, photo, ratio, 40);
       expect(inside(c, photo), `${at} ${dx} ${dy} ${ratio} ${JSON.stringify(c)}`).toBe(true);
       expect(Math.min(c.w, c.h)).toBeGreaterThanOrEqual(39);
       if (ratio) expect(Math.abs(c.w - c.h * ratio)).toBeLessThanOrEqual(ratio);
