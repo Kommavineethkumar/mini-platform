@@ -14,7 +14,7 @@ import { LAST_APP, SIDEBAR_GO, EMPTY_PREFS, WORKSPACE_JUMPS, assign, workspaceGo
 import { visibleFrames } from "../state/frames";
 import { paletteOpen } from "../state/store";
 import { markReady, registerFrame } from "./bridge";
-import { runPageRunKey, RUN_KEYS_KEEP, runChordsFor, runKeyCommand, runKeysFor, wireRunKeys } from "./runKeys";
+import { pageKeysOn, runPageRunKey, RUN_KEYS_KEEP, runChordsFor, runKeyCommand, runKeysFor, wireRunKeys } from "./runKeys";
 
 const run = vi.hoisted(() => vi.fn((_name: string) => true));
 vi.mock("./commandsLoader", async (orig) => ({ ...(await orig<Record<string, unknown>>()), runCommandSoon: run }));
@@ -204,6 +204,28 @@ describe("a forwarded run key", () => {
     vi.unstubAllGlobals();
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", "Mod+Shift+Y", { os: shortcutOs, hyper: false }) };
     expect(runPageRunKey("Ctrl+`")).toBe(false);
+  });
+
+  it("tells the native web pages a key the person moved, and runs it by that name; the default keys they know themselves", () => {
+    const posted: string[] = [];
+    vi.stubGlobal("ipc", { postMessage: (m: string) => { posted.push(m); } });
+    (window as Desktop).__MINI__ = { desktop: true, platform: "linux" };
+    const told = () => posted.splice(0).map((m) => JSON.parse(m)).filter((m) => m.type === "pageKeys").map((m) => m.keys.map((c: RunChord) => c.key));
+    expect(pageKeysOn.value).toEqual([]);
+    const o = { os: shortcutOs, hyper: false };
+    shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, SIDEBAR_GO, "key", "Mod+Shift+Y", o) };
+    expect(told()).toEqual([["Mod+Shift+Y"]]);
+    expect(runPageRunKey("Mod+Shift+Y")).toBe(true);
+    expect(run.mock.calls.map((c) => c[0])).toEqual([SIDEBAR_GO]);
+    expect(runPageRunKey("Ctrl+Shift+`")).toBe(false);
+    expect(told()).toEqual([]);
+    // Onto another run key's default: a page names that one already.
+    shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, SIDEBAR_GO, "key", jump(4), o) };
+    expect(told()).toEqual([[]]);
+    expect(runPageRunKey(jump(4))).toBe(true);
+    expect(run.mock.calls.at(-1)?.[0]).toBe(SIDEBAR_GO);
+    shortcutPrefs.value = EMPTY_PREFS;
+    vi.unstubAllGlobals();
   });
 
   it("runs the command, as the shell's own key does", () => {
