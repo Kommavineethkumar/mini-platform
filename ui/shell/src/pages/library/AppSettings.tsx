@@ -269,6 +269,8 @@ export function AppSettings(props: {
   const undrawn = labTouch.value ? undrawnAreas(props.focus?.areas, m.capabilities, new Set(touchAreas(mapLines).flatMap((x) => x.tiles.map((t) => t.id)))) : [];
   const undrawnSays = undrawnText(undrawn, m.name);
   const defaultView = m.views.find((v) => v.default) ?? m.views[0];
+  // Everything it asks for by its exact name, and anything held that its manifest does not name.
+  const capIds = [...new Set([...m.capabilities.map((c) => c.id), ...a.grants.map((g) => g.capability)])];
 
   const doSave = async () => {
     const { payload, errors: errs } = (typed ? typedBuildSettings : buildSettings)(defs, values);
@@ -280,11 +282,12 @@ export function AppSettings(props: {
 
   // The app's own settings, every row or only a part's (Save still saves every row, so nothing hidden is lost). On the whole page,
   // the rows of the part it was opened from are marked, with a line naming them.
+  const unsaved = settingsChanged(defs, saved, values) || defs.some((d) => d.type === "secret" && values[d.key]);
   const marked = new Set(markDefs.map((d) => d.key));
   const markWords = marks ? partMarksSay(marks.name, markDefs.map((d) => d.title)) : "";
   const appKey = a?.id ?? "";
   const settingsSection = (shown: SettingDef[]) => (
-    <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving…" : "Save"}</Button>}>
+    <div data-app-section="settings"><Section title="Settings" right={<Button kind={unsaved ? "primary" : undefined} size="sm" disabled={save.busy || !unsaved} onClick={doSave}>{save.busy ? "Saving…" : "Save"}</Button>}>
       {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
       {markWords && (
         <div class="app-part-marks" data-part-note="">
@@ -339,16 +342,12 @@ export function AppSettings(props: {
             <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
-          {!a.enabled && <Pill>Disabled</Pill>}
-          {canChangeApp(a) && <Button onClick={() => { changeAppInBuilder(a.id); }}>Change in Builder</Button>}
-          {canChangeApp(a) && <Button onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
-          <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
-          {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || app.loading || uninstall.busy} onClick={() => {
-            if (!installKey || uninstalling.current) return;
-            setPurge(false); setUninstallNeedsCheck(false); uninstall.setError(undefined); setReviewedInstall(installKey);
-          }}>Uninstall</Button>}
+          {!a.enabled && <Pill>Off</Pill>}
+          {canChangeApp(a) && <Button kind="ghost" onClick={() => { changeAppInBuilder(a.id); }}>Change in Builder</Button>}
+          {canChangeApp(a) && <Button kind="ghost" onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
+          {/* The one main button, until there are settings to save. */}
+          <Button kind={unsaved ? undefined : "primary"} disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
         </div>
-        {!a.required && !app.loading && !installKey && <div class="muted">This Host did not provide a removal review. Refresh app settings or update Mini before uninstalling.</div>}
         <span ref={partStatus} class="sr-only" role="status" aria-live="polite" aria-atomic="true" />
         {partOnly && partF ? (
           // biome-ignore lint/a11y/useSemanticElements: a part's rows of the page, not a form of its own; the tests find it by role="group"
@@ -365,31 +364,16 @@ export function AppSettings(props: {
         {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
         {m.background && a.enabled && <TurnOnBackground appId={a.id} />}
 
-        {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
-        {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
-        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
-
-        <div data-app-section="surfaces"><SurfacePicker appId={a.id} toast={props.toast} /></div>
-        {/* Add-on performance warning (labs.addonperf): this app's add-ons, their open frames and switches, and the warning at three. */}
-        <HostAddOns hostId={a.id} hostName={m.name} openApp={props.openApp} toast={props.toast} onChanged={() => { void app.reload(); }} />
-
-        <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>
+        <div data-app-section="on">
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
-            <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
-              control={policy.locked ? <Locked text={POLICY_OPTIONS.find((o) => o.value === policy.value)?.label ?? policy.value} />
-                : <Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} />} />
+            <SettingRow first title={`Use ${m.name}`} sub={a.enabled ? "Turn it off to stop it. Its data stays." : "It is off. Its data stays."}
+              control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
           </div>
-          <ErrorNote error={updatePolicy.error} />
-          {/* A past failure that stands until the next update: page content (a note), not news read out on every visit. */}
-          {rich.updateError && <Banner tone="danger" role="note">The last update did not work: {rich.updateError.message}</Banner>}
-          <div data-testid="update-history">
-            <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
-            {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
-              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
-          </div>
-        </Section></div>
+          <ErrorNote error={toggle.error} />
+        </div>
+        {formDefs.length > 0 && settingsSection(formDefs)}
 
-        <div data-app-section="granted"><Section title="Granted" sub="Revoking takes effect immediately.">
+        <div data-app-section="granted"><Section title="What it can reach" sub="Take any of it back here. It takes effect at once.">
           {labTouch.value && (
             <div class="card lib-touch" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
               {trialNote && <UpdateTrialNote note={trialNote} />}
@@ -416,8 +400,8 @@ export function AppSettings(props: {
             empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>No permission decisions to show. Automatic access doesn’t appear in this table.</div>}
             rows={a.grants}
             columns={[
-              // The plain name leads; the exact id stays under it for whoever needs it.
-              { key: "cap", title: "Permission", render: (g) => { const t = capabilityInfo(g.capability, heldRequest(g, m.capabilities)).title; return <span class="lib-cap"><b>{t}</b>{t !== g.capability && <span class="mono muted">{g.capability}</span>}</span>; } },
+              // The plain name; the exact id is its tip, and in the list under Technical details.
+              { key: "cap", title: "Permission", render: (g) => { const t = capabilityInfo(g.capability, heldRequest(g, m.capabilities)).title; return <span class="lib-cap" title={g.capability}><b>{t}</b></span>; } },
               { key: "for", title: "For", render: (g) => { const s = hereWords(capabilityInfo(g.capability, heldRequest(g, m.capabilities)).sentence); return <span title={s}>{s}</span>; } },
               { key: "dec", title: "Decision", render: (g) => <Pill kind={g.decision === "allow" ? "ok" : g.decision === "deny" ? "danger" : "warn"}>{g.decision === "allow" ? "Allowed" : g.decision === "deny" ? "Denied" : "Asks"}</Pill> },
               { key: "until", title: "Until", render: (g) => grantUntil(g.expiresAt) },
@@ -425,10 +409,51 @@ export function AppSettings(props: {
             ]} />
         </Section></div>
 
-        {formDefs.length > 0 && settingsSection(formDefs)}
+        {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
+        {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
+
+        <div data-app-section="surfaces"><SurfacePicker appId={a.id} toast={props.toast} /></div>
+        {/* Add-on performance warning (labs.addonperf): this app's add-ons, their open frames and switches, and the warning at three. */}
+        <HostAddOns hostId={a.id} hostName={m.name} openApp={props.openApp} toast={props.toast} onChanged={() => { void app.reload(); }} />
+
+        <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>
+          <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
+            <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
+              control={policy.locked ? <Locked text={POLICY_OPTIONS.find((o) => o.value === policy.value)?.label ?? policy.value} />
+                : <Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} />} />
+          </div>
+          <ErrorNote error={updatePolicy.error} />
+          {/* A past failure that stands until the next update: page content (a note), not news read out on every visit. */}
+          {rich.updateError && <Banner tone="danger" role="note">The last update did not work: {rich.updateError.message}</Banner>}
+          <div data-testid="update-history">
+            <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
+            {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
+              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
+          </div>
+        </Section></div>
+
+        {props.openLabs && labCount > 0 && (
+          <div data-app-section="labs"><Section title="Experiments" sub={`New ideas for ${m.name}, each with its own switch.`}>
+            <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
+              <SettingRow first title={labCount === 1 ? "1 experiment in Labs" : `${labCount} experiments in Labs`} control={<Button onClick={() => props.openLabs?.(a.id)}>See experiments</Button>} />
+            </div>
+          </Section></div>
+        )}
+
+        {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} readAgain={agentsRead} />}
+
+        <div data-app-section="data"><Section title="Data">
+          <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
+            <SettingRow first title="Stored on this computer" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
+            <SettingRow title="Installed for" sub={scopeLabel(a.scope, props.tree)} />
+            <SettingRow title="Comes from" sub={sourceText(a.source)} />
+          </div>
+        </Section></div>
 
         {/* Action ids are technical: the list sits behind one press, each action's title first and its id under it. */}
-        <MoreOptions summary="Technical details" name="actions"><Section title="Actions it exports" sub="What people, agents and the CLI can call.">
+        <MoreOptions summary="Technical details" name="actions">
+          {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
+          <Section title="Actions it exports" sub="What people, agents and the CLI can call.">
           {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (
             <div>
               {m.actions.map((act) => {
@@ -451,30 +476,23 @@ export function AppSettings(props: {
           )}
         </Section>
           {!app.loading && !app.error && a.id === props.appId && m.id === a.id && m.version === a.version && <AppConnections manifest={m} />}
-          {m.capabilities.length > 0 && <Section title="Permission names" sub="As the app's manifest writes them."><Chips items={m.capabilities.map((c) => c.id)} /></Section>}
+          {capIds.length > 0 && <Section title="Permission names" sub="As the app's manifest writes them.">
+            {m.capabilities.length > 0 && <p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p>}
+            <Chips items={capIds} />
+          </Section>}
         </MoreOptions>
 
-        {props.openLabs && labCount > 0 && (
-          <div data-app-section="labs"><Section title="Experiments" sub={`New ideas for ${m.name}, each with its own switch.`}>
-            <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
-              <SettingRow first title={labCount === 1 ? "1 experiment in Labs" : `${labCount} experiments in Labs`} control={<Button onClick={() => props.openLabs?.(a.id)}>See experiments</Button>} />
-            </div>
-          </Section></div>
-        )}
-
-        {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} readAgain={agentsRead} />}
-
-        <div data-app-section="data"><Section title="Data">
+        {/* Last on the page, away from the everyday controls: taking the app away for good. */}
+        <div data-app-section="remove"><Section title="Uninstall">
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
-            <SettingRow first title="Stored on this computer" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
-            <SettingRow title="Installed for" sub={scopeLabel(a.scope, props.tree)} />
-            <SettingRow title="Comes from" sub={sourceText(a.source)} />
-            <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
-              control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
+            <SettingRow first title={a.required ? `${m.name} stays installed` : `Uninstall ${m.name}`}
+              sub={a.required ? undefined : app.loading || installKey ? "You choose whether to keep its data." : "Mini could not check what this removes. Update Mini, then try again."}
+              control={a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || app.loading || uninstall.busy} onClick={() => {
+                if (!installKey || uninstalling.current) return;
+                setPurge(false); setUninstallNeedsCheck(false); uninstall.setError(undefined); setReviewedInstall(installKey);
+              }}>Uninstall</Button>} />
           </div>
-          <ErrorNote error={toggle.error} />
         </Section></div>
-        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>What it asks to use</div><p data-testid="capability-summary" style={{ margin: "0 0 var(--sp-15)", fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p></div>}
         </>}
       </Body>
 

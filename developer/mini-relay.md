@@ -6,16 +6,16 @@ the standalone page does not remove the service or its Settings controls.
 
 ## Start and pair
 
-1. Select **Temporary address** (a quick tunnel) for a temporary `trycloudflare.com`
+1. Keep **Temporary address (easiest)** (a quick tunnel) for a temporary `trycloudflare.com`
    URL. No Cloudflare account is needed. A first run discovers a bundled/existing `cloudflared`, or
    downloads a pinned official binary, checks SHA-256, and installs it privately
    under the Mini profile. No package manager or system service is installed.
 2. Optionally, under **More options**, enable **Use Cloudflare DNS in Mini**. Choose a DNS protocol and
    save. **Test connection** probes that saved Cloudflare DNS protocol even if
    the use toggle is off; it does not activate the tunnel.
-3. Press **Turn on**. A URL alone does not indicate connectivity: On means
+3. Press **Turn on remote access**. A URL alone does not indicate connectivity: On means
    cloudflared has registered an edge connection.
-4. Under **Pair another device**, choose the access level and select **Create
+4. Under **Connect another device**, choose the access level and select **Create
    pairing link**. On the other device, scan the QR code or open the full link
    from **Copy pairing link**. With a Quick tunnel it looks like
    `https://<tunnel>.trycloudflare.com/#pair=<code>`. A named tunnel uses your
@@ -33,7 +33,7 @@ the standalone page does not remove the service or its Settings controls.
 ### Connect through mini-relay.web.app
 
 1. On the host computer, open **Use Mini remotely** in Settings, press
-   **Turn on**, and wait for **On**. Enable **Persistent link** and select
+   **Turn on remote access**, and wait for **On**. Enable **Persistent link** and select
    **Copy persistent link**.
 2. On the other device, open and bookmark that entire link, including
    `/#/k/<key>`. It finds this computer even when a Quick tunnel changes

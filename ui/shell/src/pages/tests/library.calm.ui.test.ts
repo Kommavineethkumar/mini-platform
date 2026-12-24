@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import { LibraryPage } from "../library";
 import type { RichEntry } from "../library/logic";
-import { optionLabel } from "../library/AppSettings";
+import { AppSettings, optionLabel } from "../library/AppSettings";
 import { countLine } from "../library/catalogSort";
 import { forWhom } from "../library/installSteps";
 import { apps } from "../../state";
@@ -109,7 +109,23 @@ describe("small words", () => {
     expect(countLine(3, 27, true, true)).toBe("3 themes");
   });
   it("says who an install is for inside a sentence", () => {
-    expect(forWhom("Just me")).toBe("just me");
+    expect(forWhom("Just me")).toBe("just you");
     expect(forWhom("Acme")).toBe("Acme");
+  });
+});
+
+describe("an installed app's page", () => {
+  it("leads with Open, on or off and its own settings, and keeps Uninstall for the end", async () => {
+    const app = installed("Notes", { manifest: { ...installed("Notes").manifest, settings: [{ key: "sort", type: "boolean", title: "Newest first" }] } } as never);
+    vi.spyOn(api, "app").mockResolvedValue({ ...app, grants: [], settings: {} } as never);
+    vi.spyOn(api, "activity").mockResolvedValue([]);
+    await act(async () => render(h(AppSettings, { appId: app.id, tree: undefined, onBack() {}, openApp() {}, toast() {}, onGone() {} }), root));
+    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Notes"));
+    const sections = [...root.querySelectorAll<HTMLElement>("[data-app-section]")].map((e) => e.dataset.appSection);
+    expect(sections.slice(0, 3)).toEqual(["on", "settings", "granted"]);
+    expect(sections.at(-1)).toBe("remove");
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent)).toEqual(["Open"]);
+    const last = must(root.querySelector('[data-app-section="remove"]'));
+    expect([...last.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Uninstall"]);
   });
 });

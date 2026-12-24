@@ -71,7 +71,7 @@ export function deriveRelayProgress(
         { id: "binary", label: "Connection program", detail: capabilities.cloudflaredAvailable ? "Ready" : "Not installed", state: capabilities.cloudflaredAvailable ? "done" : "pending" },
         { id: "edge", label: "Cloudflare", detail: "Not connected", state: "pending" },
         { id: "url", label: "Address", detail: config.mode === "named" ? (config.publicHostname || "Your domain") : "Temporary address", state: "pending" },
-        { id: "ready", label: "Ready to pair", detail: "Waiting to start", state: "pending" },
+        { id: "ready", label: "Ready to connect", detail: "Waiting to start", state: "pending" },
       ],
     };
   }
@@ -108,7 +108,7 @@ export function deriveRelayProgress(
       { id: "binary", label: "Connection program", detail: binaryReady ? "Ready" : "Checking…", state: step1 },
       { id: "edge", label: "Cloudflare", detail: edgeConnected ? "Connected" : "Connecting…", state: step2 },
       { id: "url", label: "Address", detail: routeReady ? "Ready" : "Not yet", state: step3 },
-      { id: "ready", label: "Ready to pair", detail: isRun ? "Ready" : isErr ? "Failed" : "Waiting", state: step4 },
+      { id: "ready", label: "Ready to connect", detail: isRun ? "Ready" : isErr ? "Failed" : "Waiting", state: step4 },
     ],
   };
 }

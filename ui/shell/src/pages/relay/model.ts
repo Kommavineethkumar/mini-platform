@@ -109,8 +109,8 @@ export const TUNNEL_OPTIONS: { value: RelayConfig["tunnelProtocol"]; label: stri
  * it is not offered.
  */
 export const CONNECTION_KINDS: readonly { value: RelayConfig["mode"]; title: string; sub: string }[] = [
-  { value: "quick", title: "Temporary address", sub: "Works without an account. The address changes each time you turn this on." },
-  { value: "named", title: "Your domain on Cloudflare", sub: "The address stays the same. Needs a Cloudflare account and a domain." },
+  { value: "quick", title: "Temporary address (easiest)", sub: "No account needed. The address changes each time you turn this on." },
+  { value: "named", title: "Your own Cloudflare address", sub: "The address stays the same. Needs a Cloudflare account and a domain." },
   { value: "direct", title: "Your own server", sub: "For an https address you already run. Cloudflare is not used." },
 ];
 
@@ -118,9 +118,9 @@ export const CONNECTION_KINDS: readonly { value: RelayConfig["mode"]; title: str
  *  tunnel does not carry Server-Sent Events.) */
 export const QUICK_TUNNEL_LIMIT = "With a temporary address, some things may not update by themselves on the other device.";
 
-/** How many devices are paired now, and what turning off does to them; with none there is nothing to sign out. */
+/** How many devices are connected now, and what turning off does to them; with none there is nothing to sign out. */
 export const pairedSessionsText = (n: number): string =>
-  n === 0 ? "No device is paired now." : `${n} ${n === 1 ? "device is" : "devices are"} paired. Turning remote access off signs ${n === 1 ? "it" : "them"} out.`;
+  n === 0 ? "No device is connected now." : `${n} ${n === 1 ? "device is" : "devices are"} connected. Turning remote access off signs ${n === 1 ? "it" : "them"} out.`;
 
 export const NAMED_UNSUPPORTED = "Your own domain works only on a Mac for now. A temporary address works here.";
 

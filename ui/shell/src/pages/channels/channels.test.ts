@@ -75,8 +75,8 @@ describe("Channels settings", () => {
     await mount();
     expect(field("Bot token").type).toBe("password");
     expect(root.textContent).toContain("Create a bot with @BotFather in Telegram and paste its token here");
-    expect(root.textContent).toContain("A chat is a remote, never a key: anything that sends, pays or deletes still opens Mini.");
-    expect(root.textContent).not.toContain("Pair an account");
+    expect(root.textContent).toContain("Chat with Mini from another app. Sending, paying and deleting still need your OK in Mini.");
+    expect(root.textContent).not.toContain("Connect an account");
     expect(button("Save").disabled).toBe(true);
   });
 
@@ -85,10 +85,18 @@ describe("Channels settings", () => {
     await mount();
     const row = found(root.querySelector('[data-setting="channel-slack"] details'), "the Slack row") as HTMLDetailsElement;
     expect(row.open).toBe(false);
-    expect(row.querySelector("summary")?.textContent).toContain("Set up in 2 steps, most of them in Slack.");
+    expect(row.querySelector("summary")?.textContent).toContain("Needs an app you make on Slack’s developer site. Set up in 2 steps, most of them in Slack.");
     expect(root.querySelector('[data-setting="channel-telegram"] details')).toBeNull();
     const cards = [...root.querySelectorAll("[data-setting]")].map((el) => el.getAttribute("data-setting"));
     expect(cards.indexOf("channel-telegram")).toBeLessThan(cards.indexOf("channel-slack"));
+  });
+
+  it("puts Telegram first and the ones that start on a developer site last", async () => {
+    channels = [slack(), telegram({ id: "signal", name: "Signal" }), telegram(), telegram({ id: "whatsapp", name: "WhatsApp" })];
+    await mount();
+    const rows = [...root.querySelectorAll(".chan-add")];
+    expect(rows.map((el) => el.getAttribute("data-setting"))).toEqual(["channel-telegram", "channel-signal", "channel-slack", "channel-whatsapp"]);
+    expect(rows.map((el) => (el.textContent ?? "").includes("developer site"))).toEqual([false, false, true, true]);
   });
 
   it("draws one card per channel and gives an unknown platform a neutral hint", async () => {
@@ -177,7 +185,7 @@ describe("Channels settings", () => {
   it("shows a pairing code with its expiry, and drops it once a pending account appears", async () => {
     channels = [ready()];
     await mount();
-    await click("Pair an account");
+    await click("Connect an account");
     expect(api.pairChannel).toHaveBeenCalledWith("telegram");
     expect(root.textContent).toContain(CODE);
     expect(root.textContent).toContain("Send this code to your bot in Telegram. It works once, for 9 minutes.");
@@ -197,7 +205,7 @@ describe("Channels settings", () => {
     channels = [ready()];
     vi.mocked(api.pairChannel).mockImplementation(async () => ({ code: CODE, expiresAt: new Date(Date.now() + 40).toISOString() }));
     await mount();
-    await click("Pair an account");
+    await click("Connect an account");
     expect(root.textContent).toContain(CODE);
     await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
     expect(root.textContent).not.toContain(CODE);
@@ -250,7 +258,7 @@ describe("Channels settings", () => {
     await click("Try again");
     expect(root.textContent).toContain("@mini_owner_bot");
     vi.mocked(api.pairChannel).mockRejectedValue(new HostError(409, { code: "conflict", message: "This channel already has five accounts." }));
-    await click("Pair an account");
+    await click("Connect an account");
     expect(root.textContent).toContain("This channel already has five accounts.");
   });
 

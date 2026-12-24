@@ -34,7 +34,7 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
   });
   const at = Math.max(now, Date.now());
   const visible = enabled && pair && pair.expiresAt > at;
-  return <SettingGroup id="relay-pair" title="Pair another device" sub="Make a link, then open it on the other device. Share it only with a device you trust.">
+  return <SettingGroup id="relay-pair" title="Connect another device" sub="Make a link, then open it on the other device. Share it only with a device you trust.">
     <Setting id="relay-pair-scope" title="Device access"
       sub={scope === "full" ? "The device can do everything you can do in this Mini." : "The device can look, but not change settings or run actions."}
       control={<Select ariaLabel="Device access" width={200} value={scope} disabled={!enabled || action.busy}
@@ -55,7 +55,7 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
         <span class="sr-only">Link {expiresIn(pair.expiresAt, at)}.</span>
       </div>
       <PairQr value={pair.url} />
-      <div class="hint">Scan with the other device to pair now. If you opened your persistent link there, choose Copy pairing link here and paste it into Pairing code on that device.</div>
+      <div class="hint">Scan with the other device to connect it now. If you opened your persistent link there, choose Copy pairing link here and paste it into Pairing code on that device.</div>
       <Code>{pair.url}</Code>
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <Button icon="copy" disabled={action.busy} onClick={() => void copy("browser")}>Copy pairing link</Button>

@@ -435,7 +435,6 @@
 /* App settings, Granted: the permission's name, and its exact id under it. */
 .lib-cap { display: inline-flex; flex-direction: column; line-height: 1.35; padding: var(--sp-15) 0; }
 .lib-cap b { font-weight: var(--fw-semibold); }
-.lib-cap .mono { font-size: var(--fs-meta); }
 
 /* Technical details, folded: at the foot of an app's details and of an install review. */
 .lib-tech { font-size: var(--fs-sm); }
