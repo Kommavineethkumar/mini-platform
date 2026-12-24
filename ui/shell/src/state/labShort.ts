@@ -161,6 +161,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pocket: "On a phone, one button holds the commands you are most likely to want.",
   sayland: "File a thought from your phone in the right room. Your phone gets your room names to match it.",
   remotehand: "Use your phone as a trackpad for Mini.",
+  phonetoday: "See your next events and what is due on your phone, and tick things off there.",
   runcard: "See the Agent's progress on your phone, and stop it from there.",
   talkpoint: "Click or draw on the screen while you talk, and the Agent sees what you mean.",
   stepnarrate: "Voice reads out the Agent's step titles. A speech provider you picked gets them as text.",
@@ -399,7 +400,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
   appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
+  datetime: "Set aside an hour before a trip, a bill or a chore, and move it when the date moves.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  afterwards: "Plans a follow-up with what was left, or sends what came of a meeting to another app.",
   earliertimes: "Shows what earlier dates of a repeating meeting decided and left to do, one press from today’s list.",
   getready: "Says who is coming, what to talk about and what last time left, shortly before a meeting.",
   // Tests

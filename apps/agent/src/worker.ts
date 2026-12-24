@@ -40,6 +40,10 @@ import {
 } from "./core/bot-engine";
 import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "./core/bot-ledger";
 import { writeBotImport } from "./core/bot-import";
+import { LOOK_SOURCE, LOOK_TOKENS, runLook } from "./core/bot-look-run";
+import { lookTeller } from "./core/bot-look-tell";
+import { desiredLookSchedules, LOOK_APP_IDS, LOOK_TRIGGER_ID, looksOf, type LookApp, type LookLevel } from "./core/bot-looks";
+import { crewPlatform } from "./core/nightcrew";
 import { exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, clearBotMemoryFor, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, replaceBotMemoryFor, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
 import { botMemCustomsNote, botMemoryFor } from "./core/customs-botmem";
@@ -59,7 +63,7 @@ import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClai
 import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
 import { companionEntryRoom } from "./core/customs-companions";
 import { memoryEnabled } from "./core/memory/switch";
-import { MemoryEngine, webHostsSeen, files as memoryFiles, forget, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { MemoryEngine, files as memoryFiles, forget, heardInChat, heardRunIds, sitesOf, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { OWN_TOOLS } from "./core/tools";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
 import { localDay } from "./core/prompt";
@@ -383,6 +387,8 @@ interface AskInternal {
    * other run here keeps to the hallway while the lab is on.
    */
   room?: RoomTag;
+  /** The bot is looking around by itself (`botLook`): one read-only run on the model its person agreed to, kept out of the chat. */
+  look?: { apps: readonly LookApp[]; bring: NonNullable<RunOptions["look"]>["bring"]; level: LookLevel; usd?: number; tokens: number };
 }
 
 /** What `askTurn` got to before it returned or threw, for `executeAsk` to settle the bot's claim. */
@@ -518,9 +524,13 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   // and the chat's memory-off switch, and a note kept in one Room would read from another.
   const run = runId ? await store.getRun(runId) : undefined;
   const conv = run ? await store.getConversation(run.conversationId) : undefined;
-  const web = run ? webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : []))) : undefined;
-  // Notebook (labs): what other tools the run had read when it saves, kept as provenance beside `web`.
-  const tools = run ? toolsRead(run.steps, OWN_TOOLS) : undefined;
+  const web = run ? sitesOf(run) : undefined;
+  // What the person typed in this chat, and what its earlier turns read (D162): a note is theirs only when they said it.
+  const runs = run && conv ? await store.getRuns(heardRunIds(conv.items)) : new Map<string, Run>();
+  if (run && runId) runs.set(runId, run);
+  const heard = run && runId ? heardInChat(conv?.items ?? [], runs, runId, OWN_TOOLS) : undefined;
+  // The other tools whose results the run had read when it saves, kept as provenance beside `web`.
+  const tools = run ? heard?.tools ?? toolsRead(run.steps, OWN_TOOLS) : undefined;
   const who: Who = {
     author: kind === "external" ? "external" : kind === "user" ? "person" : "agent",
     runId,
@@ -529,6 +539,7 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
     ...(run && runWasPrivate(run) ? { private: true } : {}),
     ...(web?.length ? { web } : {}),
     ...(tools?.length ? { tools } : {}),
+    ...(heard ? { said: heard.said, ...(heard.earlier ? { earlier: heard.earlier } : {}) } : {}),
   };
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
   const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project, ...roomFields(roomOfContext(run?.context) ?? await backgroundRoom(platform.store)) };
@@ -553,14 +564,6 @@ function keptDeps(ctx: WorkerCtx): KeptDeps {
     context: { workspace: cx?.workspace, org: cx?.org, project: cx?.project },
     skills: async () => asSkills(await ctx.cap("actions.invoke", "skills", skillContext({ workspace: cx?.workspace, project: cx?.project }))),
   };
-}
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
 }
 
 /**
@@ -656,7 +659,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   if (input.fallbackModel !== undefined && (typeof input.fallbackModel !== "string" || input.fallbackModel.length > BOT_LIMITS.model)) throw invalid(`fallbackModel must be at most ${BOT_LIMITS.model} characters`);
   const cfg = readSettings(ctx.settings);
   const live = input.live === true && !notOwner(ctx);
-  const platform = createWorkerPlatform(ctx, { live });
+  const look = o.look;
+  const platform = look ? await lookPlatform(createWorkerPlatform(ctx), look.apps) : createWorkerPlatform(ctx, { live });
   const store = new AgentStore(platform.store);
   const conversationId = typeof input.conversationId === "string" && input.conversationId ? input.conversationId : undefined;
   const dryRun = input.dryRun === true;
@@ -703,7 +707,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   );
   // A bot's own limits apply to its turns; a caller may ask for fewer steps, never more.
   const stepCap = bot?.botMaxSteps ? clampInt(bot.botMaxSteps, 1, 200, 100) : 100;
-  const fallbackModel = trimmed(input.fallbackModel, BOT_LIMITS.model) ?? (bot ? trimmed(bot.botFallbackModel, BOT_LIMITS.model) : undefined) ?? (cfg.fallbackModel || undefined);
+  const fallbackModel = look ? undefined : trimmed(input.fallbackModel, BOT_LIMITS.model) ?? (bot ? trimmed(bot.botFallbackModel, BOT_LIMITS.model) : undefined) ?? (cfg.fallbackModel || undefined);
   const interactionMode = input.interactionMode as InteractionMode | undefined;
   // A real bot turn keeps its claim for `executeAsk` to settle, returned or thrown.
   if (bot && !dryRun) progress.botId = bot.id;
@@ -737,22 +741,22 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       // Round fifty-five: a handoff stays in the Room of the run that handed it on, and a companion answers a note written
       // in a Room from that Room, so neither carries a Room's words out into the hallway (core/customs-companions.ts).
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(keptIn ? roomFields(keptIn) : await backgroundRoomFields(platform.store)) },
-      mode: stricterMode(effectiveMode(cfg.mode, input.mode, bot), chatPermission),
+      mode: look ? "read" : stricterMode(effectiveMode(cfg.mode, input.mode, bot), chatPermission),
       provider,
       model: modelId,
-      primaryModel: bot ? bot.botModel ?? cfg.model ?? undefined : undefined,
-      research: cfg.research,
+      primaryModel: bot && !look ? bot.botModel ?? cfg.model ?? undefined : undefined,
+      research: cfg.research && !look,
       labsStain: cfg.labsStain,
-      ...wakeOptions(ctx, cfg),
+      ...(look ? { look: { level: look.level, bring: look.bring }, restrictedRecipient: true } : wakeOptions(ctx, cfg)),
       ...boardOptions(cfg, { asks: ctx.actor?.kind === "user", model: used?.id }),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, bot?.botMaxSteps ? stepCap : Math.min(100, cfg.maxSteps)),
       thinking: bot?.botThinking ?? cfg.thinking,
       contextWindow,
-      tokenBudget: typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
-      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
+      tokenBudget: look ? look.tokens : typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
+      costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       memory: cfg.memory,
-      rememberTasks: cfg.rememberTasks,
+      rememberTasks: cfg.rememberTasks && !look,
       autoCompact: cfg.autoCompact,
       origin: "worker",
       ...(interactionMode ? { interactionMode } : {}),
@@ -806,7 +810,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       }
       if (recordSaved) await boundedLook(ctx, THRESHOLDS.alertBudgetMs, () => observeBots(alertDeps(ctx, platform.store), [{ bot: saved ?? bot, run: r.run }]));
       // Handoffs run while this bot's claim is held (a chain never comes back to a bot in it, `evaluateBotHandoffs`).
-      const handed = await runHandoffs(ctx, saved ?? bot, r, handoffDepth, [...(o.handoffChain ?? []), bot.id], o.payload, o.trust);
+      // A look hands nothing on: what it found waits for the person.
+      const handed = look ? { outcomes: [] } : await runHandoffs(ctx, saved ?? bot, r, handoffDepth, [...(o.handoffChain ?? []), bot.id], o.payload, o.trust);
       handoffs.push(...handed.outcomes);
       if (handed.failure) {
         progress.handoffFailure = handed.failure;
@@ -1621,6 +1626,64 @@ async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fi
   return { fired: false, conversationId: "", stamped: out.stamped, ...(out.more ? { more: true as const } : {}) };
 }
 
+/** What a looking bot may reach: the read-only actions of the apps its person chose, and nothing that asks, runs, mails or hands on. */
+async function lookPlatform(base: AgentPlatform, apps: readonly LookApp[]): Promise<AgentPlatform> {
+  const ids = new Set(apps.map((a) => LOOK_APP_IDS[a]));
+  const allowed = (await base.listTools()).filter((a) => ids.has(a.appId) && a.sideEffect === "none").map((a) => a.id);
+  return crewPlatform(base, allowed, undefined, "this look");
+}
+
+/**
+ * One look of a bot that its person started (core/bot-look-run.ts): Mini's host asks for it every quarter of an hour inside the
+ * hours they chose, or the person presses Look now. Nobody else can: no app and no agent makes a bot look.
+ */
+async function botLook(input: BotTriggerInput, ctx: WorkerCtx): ReturnType<typeof fireBotTrigger> {
+  const conversationId = trimmed(input.conversationId ?? input.botId, 200);
+  if (!conversationId) throw invalid("conversationId is required");
+  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  const byHost = actor?.kind === "app" && actor.appId === AGENT_APP_ID && typeof input.scheduledFor === "number";
+  if (!byHost && notOwner(ctx)) throw Object.assign(new Error("Only the person a bot belongs to can ask it to look around."), { code: "forbidden" });
+  const platform = createWorkerPlatform(ctx);
+  const kv = platform.store;
+  const bot = await new AgentStore(kv).getConversation(conversationId);
+  const base = { conversationId, triggerId: LOOK_TRIGGER_ID };
+  if (!bot?.bot || !looksOf(bot.botLooks)) {
+    // stopped, or gone: its host entry goes with it
+    if (byHost) await ctx.cap("schedule", "remove", { id: botScheduleId(conversationId, LOOK_TRIGGER_ID) }).catch(() => undefined);
+    return { ...base, fired: false, reason: bot?.bot ? "disabled" : "not_found" };
+  }
+  // the owner's rules hold here too: a bot told never to take work by itself does not look by itself
+  if (byHost && workGate({ kind: "trigger" }, `bot:me/${conversationId}` as BotAddress, resolveRules(bot)).start === "never") return { ...base, fired: false, reason: "not_accepted" };
+  const cfg = readSettings(ctx.settings);
+  let last: AskOutcome | undefined;
+  const r = await runLook({
+    kv,
+    now: () => Date.now(),
+    offset: () => personOffsetMinutes(kv),
+    settings: cfg,
+    models: async () => asModels(await ctx.cap("model", "models", {})),
+    // a background read asks nobody: one that needs a decision is a read that could not be made
+    read: async (action, args) => {
+      const got = await ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input: args, waitMs: 0 });
+      if (got?.status !== "ok") throw new Error(`${action} could not be read.`);
+      return got.output;
+    },
+    complete: (req, signal) => platform.complete(req, signal),
+    run: async (o) => {
+      last = await executeAsk(ctx, { prompt: o.prompt, conversationId, mustExist: true, model: o.model.key, maxSteps: LOOK_TOKENS.runSteps, triggerSource: LOOK_SOURCE }, {
+        payload: o.payload,
+        triggerId: LOOK_TRIGGER_ID,
+        look: { apps: o.looks.apps, level: o.looks.level, bring: o.bring, tokens: o.tokens, ...(o.usd !== undefined ? { usd: o.usd } : {}) },
+      });
+      const run = last.turn.run;
+      return { runId: run.id, ok: run.status === "done", ...(run.cost && !run.cost.unpriced ? { usd: run.cost.usd } : {}) };
+    },
+    ...lookTeller((cap, op, args) => ctx.cap(cap, op, args), bot),
+    newId,
+  }, bot, { asked: !byHost });
+  return { ...base, fired: !!r.runId, reason: r.outcome, ...(r.runId ? { runId: r.runId } : {}), ...(last ? { status: last.turn.run.status } : {}) };
+}
+
 /** The bots on this device, read in full. */
 async function allBots(store: AgentStore): Promise<Conversation[]> {
   const list = (await store.listConversations()).filter((s) => s.bot);
@@ -1641,7 +1704,10 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
   // the bots set themselves are kept beside their schedules (turned off, they leave the host)
   const wakes = readSettings(ctx.settings).labsWakeLater;
   let bots: Conversation[] = [];
-  const r = await syncBotSchedules(cap, async () => (bots = await allBots(store)), offset, Date.now(), wakes ? { extra: async (list) => desiredWakeSchedules(list, await readAllWakes(kv, list), offset) } : {});
+  const r = await syncBotSchedules(cap, async () => (bots = await allBots(store)), offset, Date.now(), {
+    // and the looks of the bots their person started (core/bot-looks.ts)
+    extra: async (list) => [...desiredLookSchedules(list, offset), ...(wakes ? desiredWakeSchedules(list, await readAllWakes(kv, list), offset) : [])],
+  });
   // Stream's sweep: one entry of the Agent's own, while the lab is on and a companion is awake (core/stream/wake.ts)
   const stream = await syncSweepSchedule(cap, sweepWanted(streamOn(ctx.settings as Record<string, unknown> | undefined), bots)).catch((e) => {
     ctx.log("stream sweep not registered with the host", errMessage(e));
@@ -2300,6 +2366,7 @@ export default {
     if (typeof input?.event === "string" && input.event.trim() === HEALTH_SWEEP_EVENT && !input.conversationId && !input.botId) return healthSweep(ctx);
     // the declared failure alert, run by the host once its gates allow: the activity is the whole effect, so this is a ping
     if (typeof input?.event === "string" && input.event.trim() === HEALTH_ALERT_EVENT && !input.conversationId && !input.botId) return { fired: false, conversationId: "", reason: "alert ping" };
+    if (input?.triggerId === LOOK_TRIGGER_ID) return botLook(input, ctx);
     return fireBotTrigger(input, ctx);
   },
 

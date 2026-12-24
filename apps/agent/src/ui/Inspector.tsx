@@ -11,7 +11,8 @@ import { downloadText } from "./export";
 // and the open bot's health.
 import { Button, Dialog, EmptyPanel, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { guideCovers } from "../core/team/guide";
 import type { Conversation, Goal, PermissionDecision, RewindReviewedFile, Run, StepDiff } from "../core/types";
 import { runEnd } from "./run/summary";
 import { TodoList, dur, kTokens, openRun, openView } from "./common";
@@ -39,6 +40,7 @@ import { agentsTabLabel, agentsTabWaiting, familyCounts, runFamily } from "./age
 import { issuesTabLabel } from "./runHealth";
 import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
 import { NumbersMasked, shownMasked } from "./numbersShown";
+import { TeamDoor } from "./team/door";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], interrupted: ["Interrupted", "neutral"], error: ["Failed", "danger"] };
@@ -435,6 +437,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
 }
 
 function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiState; conv?: Conversation; scope: string; currentVisit: () => boolean }) {
+  const door = useContext(TeamDoor), guide = door && conv && guideCovers(conv, { project: door.scope.projectId }) ? door.kept : undefined;
   const [pin, setPin] = useState("");
   const pinEdit = useRef(0);
   const pinTarget = useMemo(() => ({}), [c, conv?.id, scope]);
@@ -483,7 +486,17 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
       {conv && (
         <div>
           {head("Project instructions")}
-          {(conv.projectContext?.files.length ?? 0) === 0 ? (
+          {guide && (
+            <ul aria-label="Team guidelines" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0 }}>
+              <li class="ag-ctx-file">
+                <Icon name="users" size={12} />
+                <span style={{ flex: 1, minWidth: 0 }}>Team guidelines</span>
+                <span class="muted num">by {guide.by.name}</span>
+                <IconButton icon="popout" size={12} label="Open team guidelines" onClick={() => door?.guide()} />
+              </li>
+            </ul>
+          )}
+          {guide && !conv.projectContext?.files.length ? null : (conv.projectContext?.files.length ?? 0) === 0 ? (
             <>
               {empty("This chat has no project instructions.")}
               <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)" }}>They come from a file named AGENTS.md or .mini/AGENT.md in the project’s folder.</div>
