@@ -9,7 +9,7 @@ Mini already had every part of this. What it lacked was one answer: "personal or
 1. **A workspace is a place to work.** Apps, their data, the layout, the folder and the rules belong to it.
 2. **There are two kinds.**
    - **Personal:** the person's own. It lives on the computer that runs Mini and is never shared. There is always at least one. It can have a folder.
-   - **Team:** an organisation's. It lives on the organisation's portal, has members with roles, and follows the organisation's policy.
+   - **Team:** an organisation's. It lives on the organisation's portal, has members with roles, and follows the organisation's policy. Each person can give it a folder on their own computer (D104).
 3. **A project is a part of a team workspace.** A personal workspace has none.
 4. **People and agents work inside a workspace.** Human and agent are who is working, not a third and fourth kind of place.
    - **A person's side** is the panes and tabs they opened there.
@@ -55,7 +55,7 @@ So "show me this agent's workspace" is a filter on rows that are there, by `{app
 | Tabs with several panes | A Room: a saved arrangement inside one workspace | Drawing it as a tab |
 | Split screen with another workspace | Rule 5: each pane carries its own address. Today every pane of a window follows the active workspace, and the frame is already bound to the context it opened in (`AppFrame` `contextOverride`) | An address saved on the pane, and a mark that says which workspace a pane is in |
 | A person beside an agent | The same workspace on both sides: the person's panes, and the agent's rows and tabs | A side that follows one session |
-| Shared folder and environment | Only a personal workspace can have a folder. A team workspace needs one per device, tied to the same team address | A folder per device for a team workspace |
+| Shared folder and environment | Both kinds can have a folder on this computer. A team workspace's is kept by its address and never sent to the team (D104) | Nothing in the model |
 | Shareable layouts | Already saved per workspace and project; the team's layout resolves project, then workspace, then organisation | Nothing in the model |
 | Org pages | A team workspace's address with no project, or the organisation alone | A page type owned by the organisation |
 | Canvas tab | The collaboration scope: `personal`, `workspace` or `project` | Left to the session boards work |

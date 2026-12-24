@@ -931,6 +931,7 @@ pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
         let _ = v.delete(item);
     }
     state.store.account_delete(id)?;
+    state.forget_team_folders(id)?;
     forget_reads(state, id);
     invalidate_catalog_cache(state);
     accounts_changed();

@@ -74,6 +74,13 @@ function cap(list: VoiceMessage[]): VoiceMessage[] {
 /** There is something here the person has not heard: an answer, or a message left for them. */
 export const unheard = (m: VoiceMessage): boolean => !m.heard && (m.state === "left" || (m.state === "answered" && !!m.reply));
 export const unheardCount = (list: readonly VoiceMessage[]): number => list.filter(unheard).length;
+/** How many messages show before "Show more": the talk card and Recent stay close to each other. */
+export const SHOWN_FIRST = 4;
+/** The messages to show at first: the newest few, and every one that is new or still under way however old it is. Never hides just one. */
+export function shownFirst(list: readonly VoiceMessage[]): VoiceMessage[] {
+  const rows = list.filter((m, i) => i < SHOWN_FIRST || unheard(m) || m.state === "waiting" || m.state === "sending");
+  return list.length - rows.length > 1 ? rows : [...list];
+}
 /** The words Play says: the answer, or what was left. */
 export const spokenOf = (m: VoiceMessage): string => (m.state === "left" ? m.text : m.reply ?? "");
 

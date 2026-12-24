@@ -32,7 +32,7 @@ import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
-import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc } from "./images";
+import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc, shortName } from "./images";
 import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeText";
 import { takeSkillDrop } from "./skillDrop";
 import { lazyModule } from "./lazy";
@@ -43,8 +43,7 @@ import { useLook } from "./look";
 import { runningPlaceholder } from "./shadesModel";
 import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
-import { PortholeCard, usePorthole } from "./Porthole";
-import { BrowserPeek } from "./BrowserPeek";
+import { previewRun, usePorthole } from "./Porthole";
 import { BoardStrip } from "./BoardStrip";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
@@ -66,6 +65,9 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
     const edge = 8;
     const over = r.right - (window.innerWidth - edge);
     const shift = over > 0 ? -over : r.left < edge ? edge - r.left : 0;
+    // As tall as the space over its button allows, so the last rows are not below a fold when there is room for them.
+    const top = opener.current?.getBoundingClientRect().top;
+    if (!below && top) el.style.maxHeight = `${Math.max(200, Math.min(560, Math.floor(top - LIST_MARGIN)))}px`;
     if (shift) el.style.transform = `translateX(${Math.round(shift)}px)`;
   }, []);
   useEffect(() => {
@@ -110,7 +112,7 @@ export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
 /** The permission a message box starts with; the button names a permission only when it is another one. */
 const DEFAULT_PERMISSION: Mode = "ask";
 
-const RESEARCH_TITLE = "Research: read more sources, cite them, allow more steps";
+const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 
 /** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
 export const HERO_ACT_PLACEHOLDER = "What should Mini do?";
@@ -185,7 +187,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
             <div class="menu-head">Options</div>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.research} class="mrow" onClick={() => c.setResearch(!s.research)}>
               <span class="l"><Icon name="book" size={12} />Research<span style={{ flex: 1 }} />{s.research && <Icon name="check" size={13} />}</span>
-              <span class="s">{RESEARCH_TITLE}</span>
+              <span class="s">{RESEARCH_SUB}</span>
             </button>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.ensemble} class="mrow" onClick={() => c.setEnsemble?.(!s.ensemble)}>
               <span class="l"><Icon name="users" size={12} />{ENSEMBLE_LABEL}<span style={{ flex: 1 }} />{s.ensemble && <Icon name="check" size={13} />}</span>
@@ -763,7 +765,7 @@ export function noMentionsNote(at: AtMention): string {
 
 export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void; empty?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const room = useRoomAbove(ref, 260);
+  const room = useRoomAbove(ref, 300);
   // A list with nothing to pick says why as a plain note: a listbox may only hold options.
   const note = !items.length && !!empty;
   return (
@@ -908,7 +910,7 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true);
         return src ? (
-          <Chip class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{a.label}</Chip>
+          <Chip class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
           <Chip icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
         );
@@ -1168,6 +1170,19 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
 }
 
 /** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
+/** How long a chat's saved draft may take to read before the composer says that it waits for it. */
+const DRAFT_WAIT_MS = 700;
+
+/** Reading the saved draft is quick: only a slow one is said, so opening a chat never flashes a line and moves the box. */
+function DraftWait() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), DRAFT_WAIT_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return slow ? <div class="ag-slash-unknown ag-draft-wait" role="status">Checking the saved draft…</div> : null;
+}
+
 export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
   /** What the box holds as of the last render, for a callback that runs later (a chat that could not be brought). */
@@ -1206,7 +1221,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // The microphone is a choice of its own (the look's Dictation), and comes with the Shades lab as before.
   const look = useLook();
   const mic = dictationOffered(look, shades, recognitionCtor());
-  // Labs: Porthole (off by default): a card for the run, with its plan, where it acts, and Stop (Porthole.tsx).
+  // Labs: Porthole (off by default): the live preview in the chat says what the run is doing in its app (Porthole.tsx).
   const porthole = usePorthole(c);
   const pre = s.prefill;
   const convId = s.conv?.id;
@@ -1825,9 +1840,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
-      {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />} /> : <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />}
-      {/* A live preview of the agent's background Browser tab, with Show and Stop (BrowserPeek.tsx); Porthole has its own. */}
-      {!porthole && <BrowserPeek c={c} s={s} />}
+      <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
@@ -1957,7 +1970,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
           {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
-          {shades && <NowStrip c={c} s={s} quiet={porthole} />}
+          {shades && <NowStrip c={c} s={s} quiet={porthole && !!previewRun(s, true)} />}
           {hero && <div class="composer-id"><HeroOrb />
             {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}
             <span class="composer-tagline" title={`Agent: ${hero.tagline}`} style={{ flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b>Agent:</b> <span class="k">{hero.tagline}</span></span>
@@ -1998,7 +2011,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           {draftLocked && (draftFailure || checkingDraftRetry ? <div class="ag-slash-unknown" role={checkingDraftRetry ? "status" : "alert"}>
             <span>{checkingDraftRetry ? "Checking the saved draft…" : "Could not read this chat’s saved draft. Retry before editing it."}</span>
             <Button size="sm" kind="ghost" busy={checkingDraftRetry} onClick={retryDraft}>Retry saved draft</Button>
-          </div> : <div class="ag-slash-unknown" role="status">Checking the saved draft…</div>)}
+          </div> : <DraftWait key={convId} />)}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
@@ -2127,7 +2140,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         </div>
         {pasteCheck.line}
         {tabReading && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>Reading that tab…{tabSlow && " Waiting for you to say yes in the Browser."}{tabSlow && <>{" "}<Button size="sm" kind="ghost" onClick={() => openView(c, { app: "dev.mini.browser", view: "main", slot: "pane" })}>Open the Browser</Button></>}</p>}
-        {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
+        {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
         {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && (
           <div class="hero-skills">

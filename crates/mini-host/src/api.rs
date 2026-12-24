@@ -69,6 +69,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/local/workspaces", post(create_workspace))
         .route("/local/workspaces/{id}", patch(update_workspace).delete(delete_workspace))
         .route("/local/workspaces/{id}/seed", post(seed_workspace))
+        .route("/team/workspace-folder", put(set_team_folder))
         .route("/accounts", get(list_accounts).post(connect_account))
         .route("/accounts/{id}", delete(delete_account))
         .route("/accounts/{id}/refresh", post(refresh_account))
@@ -108,6 +109,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
+        .route("/apps/{id}/rollback", post(roll_back_app))
         .route("/packages/publish", post(publish).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/inspect", post(inspect_package))
         .route("/dev/link", post(dev_link))
@@ -314,7 +316,21 @@ fn capability_availability(s: &S) -> Value {
 fn contexts_json(s: &S) -> Result<Value, ApiError> {
     let active = s.current_context()?;
     let local: Vec<Value> = s.cached_workspaces()?.iter().map(to_value).collect();
-    let accounts: Vec<Value> = s.cached_accounts()?.iter().map(portal::account_tree).collect();
+    let mut accounts: Vec<Value> = s.cached_accounts()?.iter().map(portal::account_tree).collect();
+    // Which team workspaces have a folder on this computer (D104). Added here: the portal does not know it.
+    let folders = s.team_folders()?;
+    if !folders.is_empty() {
+        for account in &mut accounts {
+            for org in account["orgs"].as_array_mut().into_iter().flatten() {
+                for workspace in org["workspaces"].as_array_mut().into_iter().flatten() {
+                    let folder = workspace["id"].as_str().and_then(|id| folders.get(id)).cloned();
+                    if let Some(folder) = folder {
+                        workspace["folder"] = json!(folder);
+                    }
+                }
+            }
+        }
+    }
     Ok(json!({ "local": local, "accounts": accounts, "active": active }))
 }
 
@@ -447,8 +463,7 @@ async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>,
         Some(Value::Null) => Some(None),
         Some(Value::String(f)) if f.is_empty() => Some(None),
         Some(Value::String(f)) => {
-            crate::state::validate_folder(f)?;
-            Some(Some(f.clone()))
+            Some(Some(crate::state::folder_from(f)?))
         }
         Some(_) => return Err(err(ErrorCode::InvalidInput, "folder must be a string")),
         None => None,
@@ -458,6 +473,33 @@ async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>,
     }
     s.emit(Event::new("contexts.changed", json!({ "workspace": id })));
     ok(to_value(&s.store.workspace_get(&id)?))
+}
+
+#[derive(Deserialize)]
+struct TeamFolder {
+    context: Context,
+    folder: Option<String>,
+}
+
+/// `PUT /team/workspace-folder`: the folder a team workspace has on this computer (D104); null or "" takes it away. The
+/// person's own choice in Settings: it opens a folder to every app of that workspace that was granted the workspace folder.
+async fn set_team_folder(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<TeamFolder>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    // One folder for the workspace; its projects use it too.
+    let ctx = Context { project: None, ..b.context };
+    let Some(account) = ctx.account.as_deref() else {
+        return Err(err(ErrorCode::InvalidInput, "Set a personal workspace's folder on the workspace itself."));
+    };
+    if !portal::context_known(&portal::account(&s, account)?, &ctx) {
+        return Err(err(ErrorCode::NotFound, "That workspace is not in this account."));
+    }
+    let folder = match b.folder.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(f) => Some(crate::state::folder_from(f)?),
+    };
+    s.set_team_folder(&ctx.workspace, folder.as_deref())?;
+    s.emit(Event::new("contexts.changed", json!({ "workspace": ctx.workspace })));
+    ok(json!({ "workspace": ctx.workspace, "folder": folder }))
 }
 
 async fn delete_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -1602,6 +1644,23 @@ async fn app_started(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     // Off the async runtime: a rollback can wait seconds for the failed version's terminals to exit.
     let s2 = s.clone();
     ok(blocking(move || updates::report_started(&s2, &id, &scope, &sha256, installed_at, b.ok, msg.as_deref())).await?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RollBackBody {
+    scope: ScopeBody,
+    sha256: String,
+    installed_at: i64,
+}
+
+/// `POST /api/v1/apps/{id}/rollback` (shell only): the person puts the version before back while the new one is on probation.
+/// The body names the exact installation they were looking at. Never an app, an agent or the command line.
+async fn roll_back_app(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<RollBackBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let scope = scope_of(&s, Some(b.scope))?;
+    // Off the async runtime: a rollback can wait seconds for the new version's terminals to exit.
+    ok(blocking(move || updates::rollback_by_person(&s, &id, &scope, &b.sha256, b.installed_at)).await?)
 }
 
 /// `POST /api/v1/packages/inspect {path}`: what a .minipkg on disk is and asks for, so Publish can show it before sending.

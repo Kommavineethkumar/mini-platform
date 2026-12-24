@@ -21,6 +21,16 @@ describe("titles and previews", () => {
     expect(previewOf(`T\nprecise\n${"later\n".repeat(20_000)}`, 8)).toBe("precise…");
     expect(previewOf("T\nexact", 5)).toBe("exact");
   });
+  it("previews read as plain text, without Markdown marks", () => {
+    expect(previewOf("# Launch\n\nBefore **Friday**.\n\n- [x] Pricing\n- [ ] Changelog\n* one\n1. two\n\n> Keep it `quiet`.\n\n## Owners\n\n| Area | Who |\n| --- | :-: |\n| Site | Mira |", 500))
+      .toBe("Before Friday. Pricing, Changelog, one, 1. two Keep it quiet. Owners Area, Who Site, Mira");
+    expect(previewOf("T\nSee [the plan](https://example.com/a) and ![a map](m.png), _soon_ or *later*, ~~never~~")).toBe("See the plan and a map, soon or later, never");
+    expect(previewOf("T\n```js\nconst a = 1;\n```\n---\nend")).toBe("const a = 1; end");
+  });
+  it("previews keep what only looks like a mark", () => {
+    expect(previewOf("T\n3 * 4 * 5, snake_case_name, a - b, #tag, a | b, x[0] -5")).toBe("3 * 4 * 5, snake_case_name, a - b, #tag, a | b, x[0] -5");
+    expect(snippetFor("# Shop\n- [ ] buy **milk**", ["milk"])).toBe("Shop buy milk");
+  });
 });
 
 describe("tags", () => {

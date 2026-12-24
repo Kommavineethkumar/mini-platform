@@ -50,7 +50,13 @@ impl HostEnv for HostEnvImpl {
 
     fn workspace_folder(&self, context: &Context) -> Option<PathBuf> {
         if !mini_contract::is_personal_workspace_id(&context.workspace) {
-            return None;
+            // A team workspace's folder is this computer's own (D104), and only while the person is in that workspace.
+            let account = context.account.as_deref()?;
+            let accounts = self.state.cached_accounts().ok()?;
+            if !accounts.iter().any(|a| a.id == account && crate::portal::context_known(a, context)) {
+                return None;
+            }
+            return self.state.team_folder(&context.workspace).ok().flatten().map(PathBuf::from);
         }
         let ws = self.state.store.workspace_get(&context.workspace).ok().flatten()?;
         ws.folder.map(PathBuf::from)
