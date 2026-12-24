@@ -357,7 +357,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .sc-grid { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-2) var(--sp-6); font-size: var(--fs-body); align-items: center; }
 .sc-pairs { display: contents; }
 .sc-grid .k { margin: 0; display: flex; gap: var(--sp-1); justify-content: flex-end; align-items: center; min-height: 20px; }
-.sc-grid h4 { grid-column: 1 / -1; margin: var(--sp-25) 0 0; font-size: var(--fs-meta); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.sc-grid h4 { grid-column: 1 / -1; margin: var(--sp-25) 0 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; color: var(--muted); }
 /* In a phone-width window the keys column may not take what it likes (a binding written in words is long): the name
    keeps close to half the row and the keys wrap, instead of the name breaking into three lines beside free space. */
 @media (max-width: 480px) {
@@ -828,6 +828,7 @@ body { overscroll-behavior: none; }
 /* Toasts clear each frame's own controls (kit .mini-toasts reads --toast-right / --toast-bottom / --toast-width).
    Defaults measured from where each frame keeps controls along the bottom edge; a frame may override them in its folder. */
 :root[data-frame="island"] { --toast-bottom: 72px; } /* the island's split button and orb row sit centred on the bottom edge */
+:root:has(.ed-toolbar:not(.in-band)) { --toast-bottom: 72px; } /* the layout editor's bar, whose Cancel and Edit a notice covered */
 @media (max-width: 700px) {
   /* A narrow window: toasts start right of a frame's rail instead of covering its icons. */
   :root[data-frame="lamp"] { --toast-left: 48px; }    /* the rail's icon column */
