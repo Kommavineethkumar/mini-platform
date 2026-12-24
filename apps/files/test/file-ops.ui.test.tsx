@@ -332,7 +332,7 @@ it("makes a new folder from More, says so and puts the keyboard on its row", asy
   await mount({ "README.md": "r", "archive/a.md": "a" });
   await press(moreRow(root, "New folder"));
   const ask = () => modal("New folder");
-  expect(ask()?.textContent).toContain("Created in the workspace root.");
+  expect(ask()?.textContent).toContain("In your workspace folder.");
   await write(field(ask(), "Name"), "  Plans ");
   await press(buttonIn(ask(), "Create folder"));
   await settle();
@@ -347,6 +347,17 @@ it("makes a new folder from More, says so and puts the keyboard on its row", asy
   await settle();
   expect(root.querySelector("h1")?.textContent).toBe("Plans");
   expect(root.textContent).toContain("Folder is empty");
+});
+
+it("still marks the file on show while the cursor stands on another row", async () => {
+  await mount({ "README.md": "r" });
+  const row = (name: string) => [...root.querySelectorAll<HTMLElement>(".file-row")].find((r) => r.textContent?.includes(name));
+  expect(row("README.md")?.getAttribute("aria-current")).toBeNull();
+  await press(moreRow(root, "New folder"));
+  await write(field(modal("New folder"), "Name"), "Plans");
+  await press(buttonIn(modal("New folder"), "Create folder"));
+  await settle();
+  expect([row("Plans")?.getAttribute("aria-selected"), row("README.md")?.getAttribute("aria-current")]).toEqual(["true", "true"]);
 });
 
 it("keeps the New folder dialog open when the name is empty or in use, and changes nothing", async () => {

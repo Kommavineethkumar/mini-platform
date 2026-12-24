@@ -114,7 +114,7 @@ export const choiceDoing = (intent: string, data: Record<string, unknown>): stri
 const SHOWS_ONE: Readonly<Record<string, string>> = { "show.note": "opens notes", "show.task": "opens tasks", "show.event": "opens events" };
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = Object.hasOwn(SHOWS_ONE, intent) ? SHOWS_ONE[intent] : intent === "open.file" || intent === "open.table" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : intent === "open.links" ? "opens links together" : intent === "task.link" ? "keeps links on tasks" : intent === "pick.dates" ? "takes dates from a page" : intent === "pick.booking" ? "takes a booking from a page" : intent === "make.app" ? "makes apps" : `takes ${choiceNoun(intent, data)}`;
+  const what = Object.hasOwn(SHOWS_ONE, intent) ? SHOWS_ONE[intent] : intent === "open.file" || intent === "open.table" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : intent === "open.links" ? "opens links together" : intent === "task.link" ? "keeps links on tasks" : intent === "pick.dates" ? "takes dates from a page" : intent === "create.bill" ? "keeps bills" : intent === "pick.booking" ? "takes a booking from a page" : intent === "make.app" ? "makes apps" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -125,11 +125,11 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link", "open.links", "make.app", "pick.dates", "pick.booking"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link", "open.links", "make.app", "pick.dates", "create.bill", "pick.booking"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
  * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names, a text to find, several links
- * together, a link for a task, a thing to make an app from, the dates of a page and a booking on one, when that one app opens a view for it.
+ * together, a link for a task, a thing to make an app from, the dates of a page and a bill or a booking read on one, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -225,6 +225,7 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "create.task": { verb: "New task", noun: "new tasks", one: "a task", doing: "adding a task" },
   "ask.agent": { verb: "Ask", noun: "questions", one: "a question", doing: "asking a question" },
   "create.event": { verb: "New event", noun: "new events", one: "an event", doing: "adding an event" },
+  "create.bill": { verb: "Add to", noun: "bills", one: "a bill", doing: "adding a bill" },
   "focus.start": { verb: "Start a focus block", noun: "focus blocks", one: "a focus block", doing: "starting a focus block" },
   "builder.fanout": { verb: "Make apps from these", noun: "ideas to build", one: "ideas to build", doing: "making apps from ideas" },
   "builder.suggest": { verb: "Suggest a change in", noun: "changes to apps", one: "a change to an app", doing: "suggesting changes to apps" },

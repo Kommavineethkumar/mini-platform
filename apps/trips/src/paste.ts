@@ -1,7 +1,7 @@
 // Reads the text of a confirmation mail and suggests a booking from it. Pure, and only in the view: the text is read on the device and
 // never stored or sent. Everything suggested stands in the text; what is not there, or can be read two ways, is left empty and said so.
 // The words it knows are English; dates in figures and codes are read in any mail.
-import type { BookingType } from "./core";
+import { type BookingType, startBefore, WHICH_ONE } from "./core";
 import { addDays, dayOf, MONTHS, dateText } from "./days";
 
 export interface Suggestion {
@@ -21,8 +21,14 @@ interface Mark { kind: "day" | "time" | "start" | "end"; value: string | null; l
 
 const MONTH = `(${[...MONTHS, ...MONTHS.map((m) => m.slice(0, 3)), "Sept"].flatMap((m) => [m, m.toUpperCase()]).join("|")})`;
 const YEAR = "(20\\d\\d)";
+const TO = "\\s*(?:-|–|—|to)\\s*", ORD = "(?:st|nd|rd|th|\\.)?", WEEKDAY = "(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\\.?,?\\s+)?";
 const DATES: readonly { re: RegExp; read: (m: RegExpExecArray, d: DateReader) => (string | null)[] }[] = [
   { re: new RegExp(`\\b${YEAR}-(\\d\\d)-(\\d\\d)\\b`, "g"), read: (m) => [dayOf(Number(m[1]), Number(m[2]), Number(m[3]))] },
+  // The year said once, at the end: "28 Dec - 3 Jan 2027", "Dec 28 – Jan 3, 2027"
+  { re: new RegExp(`\\b(\\d{1,2})${ORD}\\s+${MONTH}\\b\\.?${TO}${WEEKDAY}(\\d{1,2})${ORD}\\s+${MONTH}\\b\\.?,?\\s+${YEAR}\\b(?!:)`, "g"), read: (m, d) => d.stretch(m[1], m[2], m[3], m[4], m[5]) },
+  { re: new RegExp(`\\b${MONTH}\\b\\.?\\s+(\\d{1,2})${ORD}${TO}${WEEKDAY}${MONTH}\\b\\.?\\s+(\\d{1,2})${ORD},?\\s+${YEAR}\\b(?!:)`, "g"), read: (m, d) => d.stretch(m[2], m[1], m[4], m[3], m[5]) },
+  // "Dec 28 - 30, 2026"
+  { re: new RegExp(`\\b${MONTH}\\b\\.?\\s+(\\d{1,2})${ORD}${TO}(\\d{1,2})${ORD},?\\s+${YEAR}\\b(?!:)`, "g"), read: (m, d) => d.stretch(m[2], m[1], m[3], m[1], m[4]) },
   // "14 to 17 May 2027", "14 May", "14th of May 2027"
   { re: new RegExp(`\\b(?:(\\d{1,2})\\s*(?:-|–|to)\\s*)?(\\d{1,2})(?:st|nd|rd|th|\\.)?\\s+(?:of\\s+)?${MONTH}\\b\\.?,?(?:\\s+${YEAR}\\b(?!:))?`, "g"), read: (m, d) => [...(m[1] ? [d.named(m[1], m[3], m[4])] : []), d.named(m[2], m[3], m[4])] },
   // "May 14, 2027"
@@ -49,6 +55,11 @@ class DateReader {
     this.notes.add(day ? `The text gives no year. ${day.slice(0, 4)} comes from the dates of this trip.` : `The text gives no year for ${d} ${MONTHS[m - 1]}${UNSURE}`);
     return day ?? null;
   }
+  /** Two days with one year after them: a first one that comes later in the year is of the year before. */
+  stretch(d1 = "", m1 = "", d2 = "", m2 = "", year = ""): (string | null)[] {
+    const at = (m: string, d: string): number => MONTHS.findIndex((x) => x.slice(0, 3).toLowerCase() === m.slice(0, 3).toLowerCase()) * 100 + Number(d);
+    return [this.named(d1, m1, String(Number(year) - (at(m1, d1) > at(m2, d2) ? 1 : 0))), this.named(d2, m2, year)];
+  }
   figures(a: number, b: number, year: number, dayFirst: boolean, written: string): string | null {
     const dm = dayOf(year, b, a), md = dayFirst ? null : dayOf(year, a, b);
     if (!dm || !md || dm === md) return dm ?? md;
@@ -66,6 +77,8 @@ const ENDS = /\b(?:arriv(?:es?|al|ing)|check[- ]?out|drop[- ]?off|ends?)\b/gi;
 const ASIDE = /\b(?:cancel\w*|refund\w*|changes?|deadline|payments?|paid|pay|charged|invoice|issued|booked on|booking date|ordered|order date|due|wrote)\b|^(?:sent|received)\s*:/i;
 const NOT_TIMES = /\b(?:GMT|UTC)\s?[+−-]\s?\d{1,2}(?::?\d\d)?|\b\d{1,2}\s?h(?:ours?|rs?)?\s?\d{1,2}\s?m(?:in\w*)?\b|\b(?:duration|travel time)\b[^,;|]*/gi;
 
+/** "1:00 - 3:00 pm" and "9 - 11 am" say the half of the day once, for both. */
+const HALF_ONCE = new RegExp(`(?<!\\b${WHICH_ONE}\\s+|[\\d:.])(\\d{1,2}(?::[0-5]\\d)?)(${TO})(\\d{1,2}(?::[0-5]\\d)?\\s*[ap]\\.?m\\b)`, "gi");
 /** Takes out what was read, so that nothing reads it again; the rest keeps its place. */
 const blank = (s: string): string => " ".repeat(s.length);
 
@@ -80,6 +93,7 @@ function marksIn(lines: readonly string[], dates: DateReader): Mark[] {
       for (const m of l.matchAll(re)) for (const day of read(m, dates)) marks.push({ kind: "day", value: day, line, at: m.index });
       l = l.replace(re, blank);
     }
+    l = l.replace(HALF_ONCE, (all: string, from: string, to: string, end: string) => { const start = startBefore(from, end); return start ? `${start.time}${to}${end}` : all; });
     for (const m of l.matchAll(TIME)) {
       let hour = Number(m[1]);
       const half = m[5]?.toLowerCase();

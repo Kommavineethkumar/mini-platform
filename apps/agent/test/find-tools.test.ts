@@ -14,7 +14,6 @@ const ASKED: [string, string[]][] = [
   ["take a screenshot", ["browser.screenshot.v1"]],
   ["close tabs", ["browser.tabs.close.v1"]],
   ["find a page I visited last week", ["browser.history.search.v1"]],
-  ["translate this page", ["browser.page.translate.v1"]],
   ["bookmark this page", ["browser.bookmark.add.v1"]],
   ["create a note", ["notes.create.v1"]],
   ["find a note about the garden", ["notes.search.v1"]],

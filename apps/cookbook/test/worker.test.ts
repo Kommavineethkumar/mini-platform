@@ -335,11 +335,13 @@ describe("in the rest of Mini", () => {
   });
 });
 
-it("reads junk in storage as nothing", async () => {
+it("reads junk in storage as nothing, and does not write over it", async () => {
   for (const key of ["shelf", "shopping", "basics", "undo", "plan:2026-12"]) host.kv.set(key, [5]);
   expect(await names()).toEqual([]);
   expect(await list()).toEqual([]);
   expect(await week()).toEqual([]);
+  expect(await refusal("cookbook.dish.add.v1", { name: "Dal" })).toContain("Your list of dishes could not be read.");
+  host.kv.delete("shelf");
   await add("Dal");
   expect(await names()).toEqual(["Dal"]);
 });

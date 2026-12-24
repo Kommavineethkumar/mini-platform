@@ -11,6 +11,7 @@ import { visibleFrames } from "../state/frames";
 import { AGENT_APP } from "../state/labs";
 import { appById, focusView, focusedId, layout, openView, paletteOpen, toast } from "../state/store";
 import { columns } from "../state/layout";
+import { mayMake } from "../state/teamWrites";
 import { framesOf, post, type FrameCtx } from "./bridge";
 
 export const BESIDE_ADD = "beside.add";
@@ -25,7 +26,7 @@ export function besideTarget(): FrameCtx | undefined {
   return ready.find((f) => f.itemId === focusedId.peek()) ?? ready.sort((a, b) => (order.get(a.itemId) ?? 99) - (order.get(b.itemId) ?? 99))[0];
 }
 
-const notesAvailable = () => !!appById.value.get(NOTES_APP)?.enabled;
+const notesAvailable = () => !!appById.value.get(NOTES_APP)?.enabled && mayMake(NOTES_APP);
 
 export const BESIDE_COMMANDS: Record<string, () => void> = {
   [BESIDE_ADD]: () => {
