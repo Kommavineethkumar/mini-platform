@@ -77,10 +77,13 @@ tempfile = { workspace = true }
 # Agent IDs (wag.rs): signs Workload Authorization Grants (already in the lock file).
 ed25519-dalek = { workspace = true }
 
-# relay/power.rs: staying awake while Relay runs asks the desktop portal over D-Bus. Already in the lock file through mini-seal's
-# keyring, at this version.
+# relay/power.rs: staying awake while Relay runs. Linux asks the desktop portal over D-Bus and Windows sets a power request;
+# both crates are already in the lock file (mini-seal's keyring and DPAPI), at these versions.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "5.19", default-features = false, features = ["blocking-api", "async-io"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Power", "Win32_System_SystemServices", "Win32_System_Threading"] }
 
 [dev-dependencies]
 mini-portal = { path = "../mini-portal" }
