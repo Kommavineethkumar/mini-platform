@@ -1,7 +1,7 @@
 // The rooms behind the trips a team shares (team.ts says what is in them). While the app is on screen in a team it keeps the list of
 // shared trips open, and the room of the trip on screen; every other trip's room is opened for a moment, one after the other, so the
 // copy kept on this computer is right for the list, the widget, the launcher and the reminder. A change goes to the room first and into
-// the copy after it. The packing list, and a code its owner keeps, are only ever in the copy.
+// the copy after it. The person's own packing list, and a code its owner keeps, are only ever in the copy.
 import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
@@ -93,7 +93,7 @@ export class TeamTrips {
     const l = this.listed(id);
     return !!l && this.canWrite && (l.by.id === this.scope?.self?.id || this.scope?.role === "owner" || this.scope?.role === "admin");
   }
-  /** How an entry of a trip's room (`t`, `p.<id>`, `b.<id>`) reads now, for a form that opens on it. Undefined while the room is not open. */
+  /** How an entry of a trip's room (`t`, `p.<id>`, `b.<id>`, `k.<id>`) reads now, for a form that opens on it. Undefined while the room is not open. */
   readsNow(trip: string, row: string): string | null | undefined {
     const r = this.rooms.get(trip)?.open;
     return r?.get("t") ? reads(row, r.get(row)?.value) : undefined;
@@ -333,9 +333,11 @@ export class TeamTrips {
         if (now !== c.was) return false;
         if (made.undo && this.wrote.has(mine) && this.wrote.get(mine) !== now) throw refuse(`${capital(this.teammate(r, there?.by))} changed this since, so it was not undone.`);
         if (made.read?.id === c.id && made.read.was !== now) throw refuse(`${capital(this.teammate(r, there?.by))} changed this while you had it open. Close it and look at it again.`);
-        ops.push(c.value ? { op: "set", id: c.id, value: c.value, ...(there ? { base: there.value } : { ifSeq: 0 }) } : { op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) });
+        // Two people's changes go together field by field, but only one of them can bring the tent.
+        const on = !there ? { ifSeq: 0 } : c.claims && !there.pending ? { ifSeq: there.seq } : { base: there.value };
+        ops.push(c.value ? { op: "set", id: c.id, value: c.value, ...on } : { op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) });
       }
-      await this.send(r, ops);
+      try { await this.send(r, ops); } catch (e) { if (codeOf(e) === "collab_conflict" && changes.length === 1 && changes[0]?.claims) return false; throw e; }
       for (const c of changes) this.wrote.set(`${id}/${c.id}`, reads(c.id, r.get(c.id)?.value));
       if (changes.some((c) => c.id === "t")) await this.rename(after.trip);
       await this.mirror(id);
