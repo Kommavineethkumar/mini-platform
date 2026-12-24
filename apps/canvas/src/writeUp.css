@@ -1,0 +1,27 @@
+/* "Write up as a note" (WriteUpDialog.tsx): the parts of the board as a short list, and the note as it will read. */
+.write-up { display: flex; flex-direction: column; gap: var(--sp-3); }
+.write-up fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.write-up legend { padding: 0; }
+.write-up-parts { list-style: none; margin: 0; padding: 0; max-height: 24vh; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-lg); }
+.write-up-part { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); }
+.write-up-part + .write-up-part { border-top: 1px solid var(--line); }
+.write-up-parts .mini-check { flex: 1; min-width: 0; padding-block: var(--sp-1); }
+.write-up-parts .mini-check > span:last-child { min-width: 0; }
+.write-up-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.write-up-count { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; padding-inline-end: var(--sp-1); }
+.write-up-preview { max-height: 25vh; overflow-y: auto; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--side); overflow-wrap: anywhere; font-size: var(--fs-body); }
+.write-up-preview:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.write-up-preview h3, .write-up-preview h4, .write-up-preview h5 { margin: var(--sp-3) 0 var(--sp-1); font-weight: 600; }
+.write-up-preview h3 { font-size: var(--fs-lg); }
+.write-up-preview h4 { font-size: var(--fs-title); }
+.write-up-preview h5 { font-size: var(--fs-body); }
+.write-up-preview p, .write-up-preview blockquote { margin: 0 0 var(--sp-2); white-space: pre-line; }
+.write-up-preview > :first-child { margin-top: 0; }
+.write-up-preview blockquote { padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--line-2); }
+.write-up-preview ul { margin: 0 0 var(--sp-2); padding-inline-start: var(--sp-5); }
+.write-up-preview li { white-space: pre-line; padding-block: 1px; }
+.write-up-preview li[data-tick] { list-style: none; }
+.write-up-tick { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-inline: calc(-1 * var(--sp-4)) var(--sp-1); vertical-align: middle; border: 1px solid var(--muted); border-radius: 3px; }
+.write-up-link { color: var(--accent-text); }
+.write-up-from { color: var(--muted); font-size: var(--fs-sm); }
+.write-up-left { margin: 0; font-size: var(--fs-sm); }

@@ -48,4 +48,7 @@ describe("noteBoard", () => {
     expect([put?.count, put?.left]).toEqual([150, 50]);
     expect(put?.params.handoff.about).toBe("50 more did not fit on the board.");
   });
+  it("puts no sticky down for a line that only says where a note came from: a board written up as a note, a chat", () => {
+    expect(shape("Harbours\n\n## Walls\n\n- quay\n\n> said\n\n> — Source: Ideas · via Agent\n\n> — Source: My space · via Canvas")).toEqual([["Walls", [["quay", NOTE], ["“said”", NOTE]]]]);
+  });
 });

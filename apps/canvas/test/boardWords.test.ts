@@ -5,7 +5,7 @@ import type { SourceRef } from "@mini/sdk";
 import { parseLaunch } from "../../agent/src/core/launch";
 import { docCitation, parseCapture } from "../../notes/src/capture/capture";
 import { provenanceLine } from "../../notes/src/core";
-import { agentParams, boardWords, notesParams, ownWords, sourceLine, type WordsBoard } from "../src/boardWords";
+import { agentParams, boardWords, ownWords, sourceLine, type WordsBoard } from "../src/boardWords";
 import type { BoxShape, Shape, ShapeId } from "../src/model";
 import { sourceOf } from "../src/shapeSource";
 import { Layout } from "../src/spatial";
@@ -87,11 +87,6 @@ describe("the note", () => {
     expect(w.left).toBe(30 - w.shapes);
     expect(w.markdown.endsWith(`${w.left} more notes on the board did not fit here.`)).toBe(true);
     expect(w.markdown.length).toBeLessThan(1100);
-  });
-
-  it("opens Notes' own sheet, which reads it whole", () => {
-    const w = must(boardWords(board, ["a:1"], { max: 90_000 })), read = must(parseCapture(notesParams(w)));
-    expect(read).toMatchObject({ title: "Coffee", pageText: w.markdown, app: "Canvas", prefer: "page" });
   });
 
   it("goes to the Agent as an outline and the places it came from, each with its source, and sends nothing", () => {

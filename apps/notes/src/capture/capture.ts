@@ -4,7 +4,7 @@
 //
 //   Intent (CONTRACT § 3.8, the host fills in `from`):
 //     { intent: "share.url",  data: { url, title?, excerpt? }, from }
-//     { intent: "share.text", data: { text, title?, url?, sourceTitle?, app?, path?, page?, back? }, from }
+//     { intent: "share.text", data: { text, title?, url?, sourceTitle?, app?, path?, page?, back?, into? }, from }
 //   (Words from a page or a PDF are a passage and kept as a quote. Any other text is the sender's own thing, a task, an answer or
 //   the person's words, and is kept as the text it is. `back` is the way to open that thing again in the app that sent it.)
 //   Direct (`mini.ui.openView({ app: "dev.mini.notes", view: "capture", params })`, the Browser's "Save page to Notes"):
@@ -173,7 +173,7 @@ export function parseCapture(params: unknown, readBack?: (value: unknown) => Cap
   const kind = SENDER_KINDS.includes(asked as NoteKind) ? (asked as NoteKind) : undefined;
   const c: Capture = {
     title, selection, pageText, ...(pageText && pageCut ? { pageCut: true as const } : {}), ...(url ? { url } : {}), ...(app ? { app } : {}), ...(fromApp ? { fromApp } : {}), ...(kin ? { kin } : {}), ...(doc ? { doc } : {}),
-    ...(picture ? { picture } : {}), ...(cites ? { cites } : {}), ...(quoted && selection ? { quoted: true as const } : {}), ...(kind ? { kind } : {}), ...(flat?.into === "existing" ? { into: "existing" as const } : {}), ...(back ? { back } : {}),
+    ...(picture ? { picture } : {}), ...(cites ? { cites } : {}), ...(quoted && selection ? { quoted: true as const } : {}), ...(kind ? { kind } : {}), ...((data ?? flat)?.into === "existing" ? { into: "existing" as const } : {}), ...(back ? { back } : {}),
   };
   const modes = captureModes(c);
   return modes.includes(prefer as CaptureMode) ? { ...c, prefer: prefer as CaptureMode } : c;

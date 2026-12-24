@@ -103,6 +103,10 @@
           "kinPage": {
             "type": "string",
             "description": "Kin: the page the Browser tab showed when it was saved (origin and path), kept on the cites link only with kinFrom from Mini's Browser. Leave it out"
+          },
+          "back": {
+            "type": "object",
+            "description": "For an app that made the note of something it can open again: its own view and params, as { view, params }. Kept beside the note on this device and shown as the way back, never in its text. Agents leave it out"
           }
         },
         "required": [
