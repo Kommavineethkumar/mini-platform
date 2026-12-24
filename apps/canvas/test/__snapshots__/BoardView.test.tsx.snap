@@ -544,6 +544,9 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 </button>
 </li>
 </ul>
+<div class="first-run-more">
+<button type="button" class="btn ghost sm">Import a board</button>
+</div>
 <p class="first-run-keys">
 <span class="first-run-key">
 <span class="kbd">S</span> Sticky note</span>

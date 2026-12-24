@@ -25,8 +25,16 @@ describe("mini.intents", () => {
     const sent = shell.fromApp.find((m) => m.type === "intent.send");
     expect(sent).toMatchObject({ mini: 1, intent: "share.url", data: { url: "https://a.example", title: "A" } });
     expect(sent.choose).toBeUndefined();
+    expect(sent).not.toHaveProperty("to");
     shell.send({ type: "intent.result", re: sent.id, ok: true, handler: "dev.mini.notes/notes.create.v1", output: { id: "n1" }, status: "ok" });
     expect(await p).toEqual({ ok: true, handler: "dev.mini.notes/notes.create.v1", output: { id: "n1" }, status: "ok" });
+  });
+
+  it("names the app the button names", async () => {
+    const { mini, shell } = await readyMini();
+    void mini.intents.send({ intent: "share.text", to: "dev.mini.notes", data: { text: "a" } }).catch(() => {});
+    await tick(10);
+    expect(shell.fromApp.find((m) => m.type === "intent.send")).toMatchObject({ intent: "share.text", to: "dev.mini.notes" });
   });
 
   it("reports a cancelled chooser and validates input", async () => {

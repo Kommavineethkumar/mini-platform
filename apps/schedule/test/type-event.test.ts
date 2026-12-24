@@ -90,6 +90,24 @@ describe("days", () => {
     expect(read("x 31 Feb").title).toBe("x 31 Feb");
     expect(read("x 29 Feb 2023").title).toBe("x 29 Feb 2023");
   });
+  it("finds the next 30th, also from February, and months ahead", () => {
+    expect(form("x on the 30th 10am")).toBe("x | 2024-03-30 10:00-11:00");
+    expect(form("x on the 5th at 3pm")).toBe("x | 2024-03-05 15:00-16:00");
+    expect(read("Rent every month on the 30th 9am")).toMatchObject({ title: "Rent", repeat: "monthly", start: 540 });
+    expect(form("Rent every month on the 30th 9am")).toContain("2024-03-30");
+    expect(form("x in 2 months 10am")).toBe("x | 2024-04-07 10:00-11:00");
+  });
+  it("counts “in 1h30” from now, and not as a length", () => {
+    for (const s of ["in 1h30", "in 1.5 hours", "in 1 hour 30 min", "in an hour and a half"]) expect(form(`Call ${s}`), s).toBe("Call | 2024-02-07 10:35-11:35");
+  });
+  it("says so when a day beside a time could not be read", () => {
+    for (const s of ["31 Feb", "Feb 30", "25/12", "25/12/26", "25.12.2026", "yesterday", "last Friday"]) {
+      const t = read(`x ${s} 3pm`);
+      expect(t, s).toMatchObject({ title: `x ${s}`, dayNamed: false, notes: [`“${s}” was not read as a day, so check the day.`] });
+    }
+    expect(read("Score 3/4 up").notes).toEqual([]);
+    expect(read("x 3pm").notes).toEqual([]);
+  });
   it("of two weekdays takes the one beside the time, and leaves possessives", () => {
     expect(form("Friday demo prep Tue 3pm")).toBe("Friday demo prep | 2024-02-13 15:00-16:00");
     expect(read("Sunday's plan").title).toBe("Sunday's plan");

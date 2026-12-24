@@ -96,4 +96,22 @@ describe("its place in the schedule", () => {
     await keep({ remind: false, remindAt: "08:00" }); await keep({}); expect(mini.entries.size).toBe(0);
   });
   it("reads a time that is none as nine o'clock", () => { expect([undefined, "9", "25:00"].map((remindAt) => readReminder({ remind: true, remindAt }).at)).toEqual(Array(3).fill("09:00")); });
+  it("rings at its time on the very day the clocks change", async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      await plan("Soup", "2027-03-14"); await plan("Pie", "2027-11-07");
+      const seen: string[] = [], ring = async () => { if ((await fire()).sent) seen.push(`${new Date().getDate()} at ${new Date().getHours()}`); };
+      for (const [y, m, d] of [[2027, 2, 13], [2027, 10, 6]] as const) {
+        host.clock.set(new Date(y, m, d, 9)); await ring(); // the Saturday before
+        for (let i = 0; i < 2 && new Date().getDate() <= d + 1; i++) {
+          // When the host rings next, by the fixed distance it was given.
+          const now = Date.now(), off = (mini.entries.get("morning")?.tzOffsetMinutes ?? 0) * 60_000, first = Math.floor((now + off) / 86_400_000) * 86_400_000 + 9 * 3_600_000 - off;
+          host.clock.set(new Date(first > now ? first : first + 86_400_000));
+          if (new Date().getDate() <= d + 1) await ring();
+        }
+      }
+      expect(seen).toEqual(["14 at 9", "7 at 9"]);
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+  });
 });
