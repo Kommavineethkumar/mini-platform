@@ -95,7 +95,7 @@ function PanePicker({ entry, picks, onToggle, onRestore, onCancel, when }: { ent
   };
   const toggle = (i: number, label: string) => (
     <button key={i} type="button" class="rcl-pane" aria-pressed={picks.includes(i)} tabIndex={i === at ? 0 : -1}
-      style={i < cols ? { flexGrow: entry.weights[sortedCols[i]!.col] ?? 1 } : undefined}
+      style={i < cols ? { flexGrow: entry.weights[sortedCols[i].col] ?? 1 } : undefined}
       onFocus={() => setAt(i)} onClick={() => { setAt(i); onToggle(i); }}>{label}</button>
   );
   const n = picks.length;

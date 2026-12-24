@@ -357,6 +357,7 @@ describe("the Collections page", () => {
     await tap("More…");
     await openMenuGroup("Save from this page");
     expect(menu()).toContain("Add to collection…");
+    await openMenuGroup("Your lists");
     await tap("Collections");
     expect(tabs.peek().tabs.find((t) => t.id === tabs.peek().activeId)?.url).toBe("mini://collections");
     expect(collectionsStatus.value).toBe("ready");

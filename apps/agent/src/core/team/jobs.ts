@@ -5,6 +5,7 @@ import type { Device, Mine } from "./device";
 import { chatRows, checkChat, cleanLine, cleanText, copyRoom, encodeCopy, isOver, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
 import { redactSecrets } from "../memory/safety";
 import { ANSWER_CHARS, type Ask, ASK_CHARS, asksOf, checkAsk, CHOICE_CHARS, MAX_PICKS, OPEN_EACH, type Reply, staleAsks } from "./asks";
+import { answerMark, type Check, checkCheck, CHECKS_EACH, checksIn, checksOf, correction, staleChecks, WRONG_CHARS } from "./checks";
 import { checkGuide, GUIDE_CHARS, GUIDE_ID, type Guide, guideOf } from "./guide";
 import { checkNext, type Next, staleNext } from "./next";
 import { checkDoing, type Doing, type DoingState, staleDoing } from "./now";
@@ -361,6 +362,56 @@ export async function clearParts(room: ListRoom, chatId: string): Promise<void> 
 export async function sweepParts(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
   const old = staleParts(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id).slice(0, 50);
+  if (old.length) await room.batch(old.map((id) => ({ op: "del" as const, id }))).catch(() => {});
+}
+
+// ------------------------------------------------------------------ what teammates say about an answer
+
+/** A suggestion of this person's own that no longer holds. It goes when it can, so what it came from doesn't wait for it. */
+const letGo = (tips: ListRoom, tip: Tip) => tips.batch([{ op: "del", id: tip.id }]).catch(() => {});
+/**
+ * Say that an answer in a shared chat is right, or what is wrong with it. A correction also reaches the chat's owner as a suggestion for
+ * their message box, while there is room for one more from this person. A person's newer word takes the place of their earlier one.
+ */
+export async function checkAnswer(desk: Desk, room: ListRoom, tips: ListRoom, chatId: string, answer: string, wrong?: string): Promise<void> {
+  must(desk);
+  must(desk, room);
+  const chat = listed(desk, chatId), text = wrong === undefined ? undefined : cleanText(wrong), on = answerMark(answer), me = desk.me.id;
+  if (text === "") throw new ShareProblem("Write what isn't right first.");
+  if (text && text.length > WRONG_CHARS) throw new ShareProblem("This is too long. Shorten it and try again.");
+  if (text && redactSecrets(text).count) throw new ShareProblem(HOLDS_KEY);
+  const now = chatRows(desk.list.entries() as Row[], nowOf(desk)), mine = [...(checksOf(room.entries() as Row[], now).get(chatId)?.values() ?? [])].flat().filter((c) => c.by.id === me);
+  const before = mine.find((c) => c.on === on);
+  if (!before && mine.length >= CHECKS_EACH) throw new ShareProblem(`You have checked ${CHECKS_EACH} answers here. Take one back to check another.`);
+  const waiting = (tipsOf(tips.entries() as Row[], now).get(chatId)?.waiting ?? []).filter((t) => t.by.id === me).length;
+  const tip = text && chat.by.id !== me && waiting < WAITING_EACH ? await suggest(desk, tips, chatId, correction(answer, text)) : undefined;
+  const id = `c${newToken()}`, by = { id: me, name: desk.me.name }, at = nowOf(desk);
+  const value: Check = text ? { v: 1, id, chat: chatId, on, by, at, is: "wrong", text, ...(tip ? { tip: tip.id } : {}) } : { v: 1, id, chat: chatId, on, by, at, is: "right" };
+  try { await add(room, id, value); }
+  catch (e) {
+    if (tip) await letGo(tips, tip);
+    throw codeOf(e) === "collab_too_large" ? new ShareProblem("There is no room for more here right now.") : e;
+  }
+  // An earlier correction that still waits would say the old words beside the new ones. The new word counts whether or not it goes.
+  if (before) await uncheckAnswer(desk, room, tips, before).catch(() => {});
+}
+/** Take back what this person said about an answer, and the suggestion that came of it unless the owner used it already. */
+export async function uncheckAnswer(desk: Desk, room: ListRoom, tips: ListRoom, check: Check): Promise<void> {
+  must(desk);
+  must(desk, room);
+  if (check.by.id !== desk.me.id) throw new ShareProblem("Only the person who said this can take it back.");
+  const row = room.get(check.id);
+  if (row) await change(desk, { op: "del", id: check.id, ifSeq: row.seq ?? 0 }, room);
+  const tip = check.tip === undefined ? undefined : tipsOf(tips.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk))).get(check.chat)?.waiting.find((t) => t.id === check.tip && t.by.id === desk.me.id);
+  if (tip) await letGo(tips, tip);
+}
+export async function clearChecks(room: ListRoom, chatId: string): Promise<void> {
+  const ids = checksIn(room.entries(), chatId);
+  for (let i = 0; i < ids.length; i += 50) await room.batch(ids.slice(i, i + 50).map((id) => ({ op: "del" as const, id }))).catch(() => {});
+}
+export async function sweepChecks(desk: Desk, room: ListRoom): Promise<void> {
+  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
+  const old = staleChecks(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id).slice(0, 50);
   if (old.length) await room.batch(old.map((id) => ({ op: "del" as const, id }))).catch(() => {});
 }
 

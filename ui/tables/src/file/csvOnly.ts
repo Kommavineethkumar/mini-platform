@@ -5,6 +5,7 @@ import { openCsv } from "./csv";
 import { MAX_BYTES, tooBig } from "./limits";
 import { Work } from "./work";
 
+export { type Num, readNumber, readWhen } from "./values";
 export { plainCell } from "./write";
 
 /** As `openTable`, for a file that has to be a CSV. The first bytes of a workbook (.xlsx, .xls) or a PDF under a CSV's name are refused. */

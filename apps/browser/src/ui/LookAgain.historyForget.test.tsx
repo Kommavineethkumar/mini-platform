@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), forget one page from History: a row whose page Mini keeps text of has a button that forgets that text in the
+// Look again, forget one page from History: a row whose page Mini keeps text of has a button that forgets that text in the
 // profile it was visited in, without opening the page. The first press asks under the row (it can't be undone, and unseen changes
 // go too); Forget forgets, Cancel leaves it. The visit stays in History. Nothing shows, and the index is not read, with the switch
 // off, in a private tab or for an Agent visit.

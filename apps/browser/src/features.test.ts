@@ -48,7 +48,7 @@ const { citedTabOf } = await import("./core/kinCited");
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
 let wid = "wv1";
 const emit = (e: Record<string, unknown>) => events!({ type: "webview.event", id: wid, ...e });
-const ready = async (tabId: string) => { await vi.waitFor(() => expect(P.pages.value[tabId]?.wvId, tabId).toBeTruthy()); wid = P.pages.value[tabId]!.wvId!; return wid; };
+const ready = async (tabId: string) => { await vi.waitFor(() => expect(P.pages.value[tabId]?.wvId, tabId).toBeTruthy()); wid = P.pages.value[tabId].wvId!; return wid; };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 let stop: (() => void)[] = [];
@@ -166,7 +166,7 @@ describe("Reopen closed tab", () => {
     // the scroll goes back once the page has loaded
     await vi.waitFor(() => expect(P.pages.value[back.id]?.wvId).toBeTruthy());
     wv.eval.mockClear();
-    const wvId = P.pages.value[back.id]!.wvId!;
+    const wvId = P.pages.value[back.id].wvId!;
     events!({ type: "webview.event", id: wvId, event: "loaded" });
     await vi.waitFor(() => expect(wv.eval.mock.calls.some((c) => /scrollTo/.test(String(c[1])) && /640/.test(String(c[1])))).toBe(true));
   });
@@ -231,7 +231,7 @@ describe("Reopen closed tab", () => {
     expect(T.closedCount.value).toBe(1);
     await T.reopenClosedTab();
     expect(S.tabs.value.groups.map((g) => g.name)).toEqual(["Old"]);
-    expect(S.tabs.value.tabs[0]!.group).toBe("gone");
+    expect(S.tabs.value.tabs[0].group).toBe("gone");
   });
 
   it("is last in, first out, and never records private tabs or the start page", async () => {

@@ -1212,7 +1212,7 @@ it.each(["empty", "late request", "replaced marker"] as const)(
     await act(async () => { input.value = note; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await click("Review and send changes"); await click("Confirm change request");
     await vi.waitFor(() => expect(topic()).toContain("Portal did not confirm the change request."));
-    const key = [...store.keys()][0]!;
+    const key = [...store.keys()][0];
     const pending = store.get(key) as Record<string, unknown>;
     expect(pending).toMatchObject({ v: 2, resultDigest });
     expect(button("Stop checking this change request")).toBeUndefined();

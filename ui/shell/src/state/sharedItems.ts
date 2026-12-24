@@ -6,9 +6,11 @@
 import { computed, signal, untracked } from "@preact/signals";
 import type { CollabScope, Context } from "@mini/types";
 import { NO_SHARED_INFO, SHARED_PARAM, parseSharedKey, type SharedAsk, type SharedInfo, type ShownItem } from "@mini/types/sharedItem";
+import type { Moment } from "@mini/types/teamRules";
 import { appCollabMode, frameCollabScopes } from "./collabScope";
 import { CORE } from "./layout";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
+import { STARTER_APPS } from "./starterApps";
 import { appById, contexts, layout, openView } from "./store";
 
 interface Said extends ShownItem { appId: string; viewId: string; bound: Context | undefined }
@@ -76,10 +78,13 @@ export function askShared(itemId: string, act: SharedAsk): void {
 }
 
 /** An item somebody did something to. */
-export type DoneItem = Pick<SharedView, "scope" | "appId" | "key" | "title"> & { viewId?: string };
+export type DoneItem = Pick<SharedView, "scope" | "appId" | "key" | "title"> & { viewId?: string; discussion?: false };
 /** Told of each change this person makes to an item (state/teamActivity.ts), in the words that go on from their name. */
 export const didTaps = new Set<(item: DoneItem, words?: string) => void>();
 export function itemDid(item: DoneItem, words?: string): void { for (const tap of didTaps) tap(item, words); }
+/** Told when this person does one of the things a team's rules start with (teamRulesOpen.ts). Null: of what they said of its look, nothing is left. */
+export const momentTaps = new Set<(item: DoneItem, moment: Moment | null) => void>();
+export function itemMoment(item: DoneItem, moment: Moment | null): void { for (const tap of momentTaps) tap(item, moment); }
 /** An app's `shared.did`: about the item its view shows, or `named` (one of a list it shows), if it is one of a team's. */
 export function sharedDid(itemId: string, words?: string, named?: Said): void {
   const view = named ? untracked(() => inTeam(itemId, named, contexts.value)) : sharedViews.peek().get(itemId);
@@ -98,3 +103,5 @@ export function openShared(appId: string, key: string, viewId?: string, context?
   const view = app.manifest.views.find((v) => v.id === viewId && v.unlisted !== true)?.id;
   return openView({ appId, ...(view ? { viewId: view } : {}), params: { [SHARED_PARAM]: clean }, ...(context ? { context } : {}) });
 }
+/** Bring up a task on its board. The Board app's key for one is `task:<id>` (apps/teamboard/src/Board.tsx, `taskOfKey`), not the id alone. */
+export const openTaskItem = (id: string, context?: Context): string | null => openShared(STARTER_APPS.task.id, `task:${id}`, undefined, context);

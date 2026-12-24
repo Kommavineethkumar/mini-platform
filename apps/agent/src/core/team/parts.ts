@@ -1,7 +1,7 @@
 // Who does which part of a shared chat's checklist: a teammate takes one on, so two people don't do the same, and says when it is
 // done. An entry holds a person, a time and which line it is, never the line's words. docs/design/agent-shared-chats.md
 import { hash32 } from "../skillHints";
-import { isPerson, type Person, type Row, type SharedChat, TOKEN, whole } from "./shared";
+import { isPerson, type Person, type Row, type SharedChat, standText, TOKEN, whole } from "./shared";
 
 export const PARTS_ROOM = "chat-parts";
 const LATEST = 7_258_118_400_000;
@@ -33,6 +33,21 @@ export function partsOf(rows: readonly Row[], chats: readonly SharedChat[]): Map
   }
   return out;
 }
+
+/** A teammate who does, or did, a line of the person's own checklist. */
+export interface Helper { name: string; is: Part["is"] }
+/** Who does which line of the person's own checklist, by the line as it stands there. A line that is done needs nobody. */
+export function helpersOf(todo: readonly { text: string; status: string }[], chats: readonly string[], part: (chat: string, text: string) => Part | undefined): Map<string, Helper> {
+  const out = new Map<string, Helper>();
+  for (const { text, status } of todo) {
+    if (status === "done") continue;
+    const words = standText(text), found = words ? chats.map((chat) => part(chat, words)).filter((p) => p !== undefined) : [], at = found.find((p) => p.is === "on") ?? found[0];
+    if (at) out.set(text, { name: at.by.name, is: at.is });
+  }
+  return out;
+}
+/** What the person can send their agent about it. */
+export const leaveIt = (text: string, name: string): string => `${name} is doing “${standText(text)}” on the checklist. Leave that part to ${name} and go on with the rest.`;
 
 /** What one person's device clears: the parts they took of chats that are no longer shared. */
 export const staleParts = (rows: readonly Row[], chats: readonly SharedChat[], me: string): string[] => {

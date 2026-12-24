@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // "Start a brainstorm" from elsewhere in Mini: an empty board starts from the layout once; a board with something on it is only
-// opened, and neither a second ask nor a reload adds it again.
+// opened, and a second ask does not add it again.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -41,7 +41,8 @@ const ask = async (args: unknown) => { await act(async () => { for (const fn of 
 const shapes = async () => { const r = await room(); const all = r.entries().map((e) => e.value); r.close(); return all; };
 
 beforeEach(() => {
-  sessionStorage.clear();
+  // An app's frame has an origin of its own, where the browser refuses this.
+  vi.stubGlobal("sessionStorage", { getItem() { throw new Error("The operation is insecure."); } });
   const store = new Map<string, unknown>();
   const kv = {
     async get(k: string) { const v = store.get(k); return v === undefined ? undefined : copy(v); }, async set(k: string, v: unknown) { store.set(k, copy(v)); }, async delete(k: string) { store.delete(k); },
@@ -52,22 +53,15 @@ beforeEach(() => {
   const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, o: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, o)) as MiniCollab["room"], setMode: vi.fn() };
   mocks.collab = collab;
 });
-afterEach(() => { render(null, el); });
+afterEach(() => { render(null, el); vi.unstubAllGlobals(); });
 
 it("starts an empty board from the brainstorm layout, once however often it is asked", async () => {
   await mount({ startWith: "brainstorm" });
   const first = await shapes();
   expect(first.filter((s) => s.kind === "sticky")).toHaveLength(6);
+  expect(el.querySelector("textarea")).not.toBeNull(); // the first note is open to type in
   await ask({ startWith: "brainstorm" });
   expect(await shapes()).toHaveLength(first.length);
-});
-
-it("does not start again after a reload, even when the board was emptied since", async () => {
-  sessionStorage.setItem("mini.canvas.startWith", "main:1 brainstorm");
-  await mount({ startWith: "brainstorm" });
-  expect(await shapes()).toHaveLength(0);
-  await ask({ startWith: "brainstorm" }); // asked for again by the person
-  expect((await shapes()).length).toBeGreaterThan(6);
 });
 
 it("only opens a board that has something on it", async () => {

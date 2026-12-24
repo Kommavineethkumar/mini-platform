@@ -16,9 +16,13 @@ import type { Changed, PersonOut } from "./worker";
 
 const TALKS_SHOWN = 8;
 
-/** One line to write in, that stays open for the next one. */
-function AddLine({ label, placeholder, button, onAdd, onLeave }: { label: string; placeholder: string; button: string; onAdd: (text: string) => Promise<unknown>; /** For a line that was asked for: puts it away again, on Escape while it is empty. */ onLeave?: () => void }) {
-  const [text, setText] = useState("");
+/** Lines that were written and not added when their person was put away, by person and line. They are in the line again when the person is opened, until they are added or cleared. */
+const unsent = new Map<string, string>();
+
+/** One line to write in, that stays open for the next one. `keep`: where what is written waits while the person is put away. */
+function AddLine({ keep, label, placeholder, button, onAdd, onLeave }: { keep: string; label: string; placeholder: string; button: string; onAdd: (text: string) => Promise<unknown>; /** For a line that was asked for: puts it away again, on Escape while it is empty. */ onLeave?: () => void }) {
+  const [text, show] = useState(() => unsent.get(keep) ?? "");
+  const setText = (v: string) => { if (v.trim()) unsent.set(keep, v); else unsent.delete(keep); show(v); };
   const [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null);
   async function add() {
@@ -27,7 +31,7 @@ function AddLine({ label, placeholder, button, onAdd, onLeave }: { label: string
     box.current?.querySelector("input")?.focus();
   }
   const written = !!text.trim();
-  // Escape would put the person away, and the words with them: it steps out of the line first. The sheet a narrow pane shows them in
+  // Escape would put the person away, and the line with them: it steps out of the line first. The sheet a narrow pane shows them in
   // hears its keys on the document, before the line does, so this listens one step earlier.
   const away = useRef(onLeave), closes = !!onLeave;
   away.current = onLeave;
@@ -59,18 +63,19 @@ const Part = ({ title, fresh, children }: { title: string; /** Asked for just no
 
 interface PersonPageProps {
   row: PersonRow; version: number; today: string;
-  onTalked: (row: PersonRow) => void; onAnotherDay: (row: PersonRow) => void; onMenu: (at: MenuAt) => void;
+  onTalked: (row: PersonRow) => void; onAnotherDay: (row: PersonRow) => void; onBirthday: (row: PersonRow) => void; onMenu: (at: MenuAt) => void;
   /** Runs a change and says it, with the way back. A problem is thrown, for the field that asked. */
   onChange: (said: string, work: () => Promise<Changed>) => Promise<void>;
   onEntry: (row: PersonRow, entry: { talk: Talk } | { note: Note } | { gift: Gift } | { promise: Promised | null }) => void;
   onSay: (text: string, ok: boolean) => void;
 }
 
-export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu, onChange, onEntry, onSay }: PersonPageProps) {
+export function PersonPage({ row, version, today, onTalked, onAnotherDay, onBirthday, onMenu, onChange, onEntry, onSay }: PersonPageProps) {
   const [person, setPerson] = useState<PersonOut | null>(null);
   const [error, setError] = useState(""), [tries, setTries] = useState(0);
   const [all, setAll] = useState(false);
-  const [gifting, setGifting] = useState(false), ask = useRef<HTMLSpanElement>(null);
+  /** The line for the first gift idea: asked for just now, or there because words wait in it. */
+  const [gifting, setGifting] = useState<false | "asked" | "kept">(() => unsent.has(`gift ${row.id}`) && "kept"), ask = useRef<HTMLSpanElement>(null);
   /** The empty line for a gift idea goes, and the keyboard is back on the button that asked for it. */
   const endGift = () => { setGifting(false); requestAnimationFrame(() => ask.current?.querySelector("button")?.focus()); };
   // A new version means the records changed, so they are read again.
@@ -89,7 +94,7 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
 
   const facts = talkFacts(row), known = [row.circles?.join(", "), row.how].filter(Boolean).join(" · ");
   const contact = person?.contact, given = (g: Gift) => () => void onChange(`Given: ${g.idea}`, () => keep.call("keepintouch.gift.update.v1", { id: row.id, gift: g.id, given: "today" })).catch((e) => onSay(explain(e), false));
-  const gifts = !!person?.gifts.length || gifting;
+  const gifts = !!person?.gifts.length || !!gifting;
   const kept = (x: Promised) => () => void onChange(`Done: ${x.text}`, () => keep.call("keepintouch.promise.update.v1", { id: row.id, promise: x.id, done: "today" })).catch((e) => onSay(explain(e), false));
   return (
     <div ref={page} class="kt-page">
@@ -114,7 +119,7 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
         <Part title="Worth remembering">
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           {person.notes.length > 0 && <ul role="list" class="kt-lines" onKeyDown={moveRows}>{person.notes.map((n) => <li key={n.id} data-flip-key={n.id}><ListRow wrap data-col="open" title={n.text} meta="Change" aria-label={`Change: ${n.text}`} onClick={() => onEntry(row, { note: n })} /></li>)}</ul>}
-          <AddLine label="Something worth remembering" placeholder={person.notes.length ? "Add another" : "Moving in March, children's names"} button="Add this note" onAdd={(text) => onChange("Note added", () => keep.call("keepintouch.note.add.v1", { id: row.id, text }))} />
+          <AddLine keep={`note ${row.id}`} label="Something worth remembering" placeholder={person.notes.length ? "Add another" : "Moving in March, children's names"} button="Add this note" onAdd={(text) => onChange("Note added", () => keep.call("keepintouch.note.add.v1", { id: row.id, text }))} />
         </Part>
         {(row.birthday || person.dates.length > 0) && <Part title="Dates">
           <dl class="kt-facts">
@@ -122,17 +127,18 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
             {person.dates.map((d) => <div key={`${d.title}${d.date}`}><dt>{d.title}</dt><dd><Dots text={otherDateText(d, today)} /></dd></div>)}
           </dl>
         </Part>}
-        {gifts ? <Part title="Gift ideas" fresh={gifting}>
+        {gifts ? <Part title="Gift ideas" fresh={gifting === "asked"}>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           {person.gifts.length > 0 && <ul role="list" class="kt-lines" onKeyDown={moveRows}>{person.gifts.map((g) => (
             <li key={g.id} data-flip-key={g.id}><ListRow wrap data-col="open" title={g.idea} sub={g.given ? `Given ${fullDate(g.given)}` : undefined} meta={g.given ? "Change" : undefined} aria-label={`Change: ${g.idea}${g.given ? `, given ${fullDate(g.given)}` : ""}`} onClick={() => onEntry(row, { gift: g })}
               actions={g.given ? undefined : <span data-col="act"><Button size="sm" label={`${g.idea}, given today`} onClick={given(g)}>Given</Button></span>} /></li>
           ))}</ul>}
-          <Asked on={gifting}><AddLine label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} onLeave={person.gifts.length ? undefined : endGift} /></Asked>
+          <Asked on={gifting === "asked"}><AddLine keep={`gift ${row.id}`} label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} onLeave={person.gifts.length ? undefined : endGift} /></Asked>
         </Part> : null}
-        {(!gifts || !person.promises.length) && <span ref={ask} class="kt-adds">
-          {!gifts && <Button size="sm" icon="plus" onClick={() => setGifting(true)}>Add a gift idea</Button>}
+        {(!gifts || !person.promises.length || !row.birthday) && <span ref={ask} class="kt-adds">
+          {!gifts && <Button size="sm" icon="plus" onClick={() => setGifting("asked")}>Add a gift idea</Button>}
           {!person.promises.length && <Button size="sm" icon="plus" haspopup="dialog" onClick={() => onEntry(row, { promise: null })}>Add a promise</Button>}
+          {!row.birthday && <Button size="sm" icon="plus" haspopup="dialog" onClick={() => onBirthday(row)}>Add a birthday</Button>}
         </span>}
         {contact && Object.keys(contact).length > 0 && <Part title="Contact">
           <dl class="kt-facts">

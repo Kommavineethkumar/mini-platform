@@ -19,11 +19,12 @@ function daysBetween(from: number, to: number): number {
   return Math.max(0, day(to) - day(from));
 }
 
+/** Made, not saved: where the file went, and whether it got there, is between the person and their browser. */
 export function lastBackupLine(at: number | null, now: number): string {
   if (!at) return "No backup yet.";
   const days = daysBetween(at, now);
   const when = days === 0 ? "today" : days === 1 ? "yesterday" : `${count(days, "day")} ago`;
-  return sentences([`Last backup: ${when}.`, days > BACKUP_OLD_DAYS && "It may be time for a new one."]);
+  return sentences([`Last backup made ${when}.`, days > BACKUP_OLD_DAYS && "It may be time for a new one."]);
 }
 
 const clock = (at: number, locale?: string) => new Date(at).toLocaleTimeString(locale, { timeStyle: "short" });

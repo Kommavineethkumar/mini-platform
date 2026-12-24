@@ -1,7 +1,7 @@
 // The worker's side of bringing notes in, taking them back and taking all of them out: nothing the window sends is trusted, nothing
 // already here is changed, and every note added can be taken back.
 import { describe, expect, it } from "vitest";
-import { addNotes, allNotes } from "../src/bring/desk";
+import { addNotes, allNotes, NotSeen } from "../src/bring/desk";
 import { CALL_NOTES, LAST_KEY, MARK, markLength, markOf, noteIdOf, type AddInput, type ImportRecord, type NewNote } from "../src/bring/model";
 import type { Ready } from "../src/bring/plan";
 import { readMiniFile } from "../src/bring/miniFile";
@@ -11,6 +11,7 @@ import { fakeCtx } from "./fake-ctx";
 
 const live = (store: Map<string, unknown>) => [...store.entries()].filter(([k, v]) => k.startsWith("note:") && !(v as Note).trashedAt).map(([, v]) => v as Note);
 const add = (ctx: ReturnType<typeof fakeCtx>["ctx"], notes: NewNote[], more: Partial<AddInput> = {}) => worker["notes.import.add.v1"]({ notes, from: "obsidian", ...more }, ctx);
+const check = (ctx: ReturnType<typeof fakeCtx>["ctx"]) => ({ importCheck: async (marks: string[], expectedWorkspace?: string) => worker["notes.import.check.v1"]({ marks, ...(expectedWorkspace === undefined ? {} : { expectedWorkspace }) }, ctx) });
 const T = Date.UTC(2025, 1, 2);
 
 describe("marks", () => {
@@ -107,7 +108,7 @@ describe("a large library", () => {
     const { ctx, store } = fakeCtx();
     const plan = { adds: Array.from({ length: 1_030 }, (_, i) => ready(i)), known: 0, over: 0 };
     let calls = 0;
-    const done = await addNotes(plan, "evernote", false, { importAdd: async (input) => { calls++; return worker["notes.import.add.v1"](input, ctx); } });
+    const done = await addNotes(plan, "evernote", false, { ...check(ctx), importAdd: async (input) => { calls++; return worker["notes.import.add.v1"](input, ctx); } });
     expect(done).toMatchObject({ added: 1_030, here: 0 });
     expect(calls).toBe(6);
     expect((store.get(LAST_KEY) as ImportRecord).notes).toHaveLength(1_030);
@@ -121,10 +122,30 @@ describe("a large library", () => {
     const { ctx } = fakeCtx();
     const plan = { adds: Array.from({ length: 450 }, (_, i) => ready(i)), known: 0, over: 0 };
     let calls = 0;
-    const done = await addNotes(plan, "keep", false, { importAdd: async (input) => { if (++calls === 3) throw new Error("gone"); return worker["notes.import.add.v1"](input, ctx); } });
+    const done = await addNotes(plan, "keep", false, { ...check(ctx), importAdd: async (input) => { if (++calls === 3) throw new Error("gone"); return worker["notes.import.add.v1"](input, ctx); } });
     expect(done).toMatchObject({ added: 400, error: new Error("gone") });
     expect(await worker["notes.import.undo.v1"]({ import: done.import }, ctx)).toMatchObject({ removed: 400, stayed: 0 });
-    await expect(addNotes(plan, "keep", false, { importAdd: async () => { throw new Error("gone"); } })).rejects.toThrow("gone");
+    await expect(addNotes(plan, "keep", false, { ...check(ctx), importAdd: async () => { throw new Error("gone"); } })).rejects.toThrow("gone");
+  });
+
+  it.each([1, 2])("goes on when the answer to piece %i is lost: the notes are found, counted and can be taken back", async (piece) => {
+    const { ctx, store } = fakeCtx();
+    await add(ctx, [{ text: "# Earlier" }], { from: "keep" });
+    const plan = { adds: Array.from({ length: 450 }, (_, i) => ready(i)), known: 0, over: 0 };
+    let calls = 0;
+    const done = await addNotes(plan, "keep", false, { ...check(ctx), importAdd: async (input) => { const r = await worker["notes.import.add.v1"](input, ctx); if (++calls === piece) throw Object.assign(new Error("late"), { code: "timeout" }); return r; } });
+    expect(done).toMatchObject({ added: 450, import: (store.get(LAST_KEY) as ImportRecord).id });
+    expect(done.error).toBeUndefined();
+    expect(await worker["notes.import.undo.v1"]({ import: done.import }, ctx)).toMatchObject({ removed: 450, stayed: 0 });
+    expect(live(store).map((n) => n.text)).toEqual(["# Earlier"]);
+  });
+
+  it("does not take another window's import for its own, nor say that nothing was added when it could not look", async () => {
+    const { ctx } = fakeCtx();
+    const plan = { adds: [ready(1), ready(2)], known: 0, over: 0 }, late = () => Object.assign(new Error("late"), { code: "timeout" });
+    await expect(addNotes(plan, "keep", false, { ...check(ctx), importAdd: async () => { await add(ctx, [{ text: "# Theirs" }], { from: "keep" }); throw late(); } })).rejects.toThrow("late");
+    let asked = 0;
+    await expect(addNotes(plan, "keep", false, { importCheck: async (marks, ws) => { if (++asked > 1) throw late(); return check(ctx).importCheck(marks, ws); }, importAdd: async () => { throw late(); } })).rejects.toBeInstanceOf(NotSeen);
   });
 });
 

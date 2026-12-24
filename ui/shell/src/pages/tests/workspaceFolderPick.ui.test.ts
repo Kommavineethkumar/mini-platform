@@ -75,6 +75,16 @@ describe("Settings › Workspaces, opened by Choose folder", () => {
     expect(document.activeElement).toBe(folderInput());
   });
 
+  it("asks for the folder alone, and says so when there is none yet", async () => {
+    await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
+    expect(dialog()?.querySelectorAll("input")).toHaveLength(1);
+    await press("Save");
+    expect(dialog()?.textContent).toContain("Choose a folder first.");
+    expect(api.updateLocalWorkspace).not.toHaveBeenCalled();
+    await act(() => { const i = folderInput(); i.value = "~/harbour"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(dialog()?.textContent).not.toContain("Choose a folder first.");
+  });
+
   it("saves the folder with the workspace's own update and says so", async () => {
     const toast = await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
     await act(() => { const i = folderInput(); i.value = "~/harbour"; i.dispatchEvent(new Event("input", { bubbles: true })); });

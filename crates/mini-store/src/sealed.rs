@@ -191,20 +191,39 @@ impl Store {
 
     /// Number of values per column that are not sealed yet (kv counts only namespaces that are sealed).
     pub fn count_unsealed(&self) -> MiniResult<Vec<(SealColumn, i64)>> {
+        let ready = self.protection.all_stores_ready();
+        let ep = self.protection.write_epoch().wrapping_add(1);
+        if ready
+            && self.all_sealed_clean_epoch.load(std::sync::atomic::Ordering::Acquire) == ep
+            && self.kv_cache_fresh()
+            && self.all_sealed_clean_epoch.load(std::sync::atomic::Ordering::Acquire) == ep
+        {
+            return Ok(SealColumn::ALL.iter().map(|&c| (c, 0)).collect());
+        }
+        if ready {
+            let _ = self.kv_cache_fresh();
+        }
         let conn = self.reader();
         let plain_list = protect::PLAIN_NAMESPACES
             .iter()
             .map(|n| format!("'{n}'"))
             .collect::<Vec<_>>()
             .join(",");
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(SealColumn::ALL.len());
+        let mut total = 0i64;
         for c in SealColumn::ALL {
             let sql = match c {
                 SealColumn::KvValue => format!("SELECT COUNT(*) FROM kv WHERE value NOT LIKE 'mini-seal:%' AND namespace NOT IN ({plain_list})"),
                 _ => format!("SELECT COUNT(*) FROM {} WHERE {} NOT LIKE 'mini-seal:%'", c.table(), c.column()),
             };
             let n: i64 = conn.query_row(&sql, [], |r| r.get(0)).map_err(db_err)?;
+            total += n;
             out.push((c, n));
+        }
+        if total == 0 && ready && self.protection.all_stores_ready() && self.protection.write_epoch().wrapping_add(1) == ep {
+            self.all_sealed_clean_epoch.store(ep, std::sync::atomic::Ordering::Release);
+        } else {
+            self.all_sealed_clean_epoch.store(0, std::sync::atomic::Ordering::Release);
         }
         Ok(out)
     }
@@ -415,6 +434,8 @@ impl Store {
             drop(conn);
             // `execute_batch` runs its statements one by one: clear even when a later one failed.
             self.kv_cache.clear_all();
+            self.all_sealed_clean_epoch
+                .store(0, std::sync::atomic::Ordering::Release);
             self.docs_clear_prefix("");
             self.protection.history_index().invalidate();
             erased.map_err(db_err)?;
@@ -485,6 +506,7 @@ impl Store {
         let conn = self.conn();
         let _guard = self.protection.write_guard(epoch)?;
         insert_history(&conn, "INSERT", e, &url, &title)?;
+        self.refresh_shm_after_write(&conn);
         self.protection.history_index().inserted(e);
         Ok(())
     }
@@ -501,6 +523,7 @@ impl Store {
             .map_err(db_err)?;
         let changed = st.execute(params![id, t]).map_err(db_err)? > 0;
         if changed {
+            self.refresh_shm_after_write(&conn);
             self.protection.history_index().titled(id, title);
         }
         Ok(changed)

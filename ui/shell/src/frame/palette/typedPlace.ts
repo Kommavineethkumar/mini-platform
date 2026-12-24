@@ -1,6 +1,7 @@
 // Looking in one place by typing it: "in notes budget" or "notes: budget" searches only Notes, "in settings theme" only
 // Settings. The words that say where leave the field and stand beside it as a chip ("Only in Notes"), so what is left is
 // what is looked for. Pure: what was typed and which apps can answer, in; where to look, out. PlaceFilter.tsx holds the rest.
+import * as MINI from "@mini/types/appIds";
 import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import { CROSS_MIN_CHARS, type CrossKind } from "../../state/crossSearch";
@@ -35,7 +36,7 @@ export const TYPED_PLACES: readonly TypedPlace[] = [
   { word: "bookmarks", label: "Bookmarks", icon: "bookmark", kinds: ["bookmark"], asks: [/^browser\.bookmarks\.list\.v/] },
   { word: "team", label: "Team pages", icon: "users", kinds: ["teampage"], asks: [/^browser\.team\.pages\.v/] },
   { word: "events", label: "Events", icon: "cal", kinds: ["event"], asks: [/^schedule\.events\.list\.v/] },
-  { word: "sessions", also: "creative", label: "Creative sessions", icon: "users", kinds: ["live"], app: "dev.mini.creative" },
+  { word: "sessions", also: "creative", label: "Creative sessions", icon: "users", kinds: ["live"], app: MINI.creative },
   { word: "settings", label: "Settings", icon: "gear", scope: "settings" },
   { word: "apps", label: "Apps", icon: "grid", scope: "apps" },
   { word: "recipes", label: "Recipes", icon: "wand", kinds: ["recipe"], asks: [/^recipes\.list\.v/] },

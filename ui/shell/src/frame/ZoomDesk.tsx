@@ -57,7 +57,7 @@ function gridCols(grid: HTMLElement | null): number {
   if (!grid) return 1;
   const cards = [...grid.querySelectorAll<HTMLElement>(".zd-card")];
   if (cards.length < 2) return 1;
-  const top = cards[0]!.offsetTop;
+  const top = cards[0].offsetTop;
   const n = cards.findIndex((c) => c.offsetTop !== top);
   return n < 0 ? cards.length : Math.max(1, n);
 }
@@ -152,7 +152,7 @@ function ZoomDesk() {
       // Keep the keyboard on the desk while it covers the window.
       const all = [...root.current.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex="0"]')];
       if (!all.length) return;
-      const first = all[0]!; const last = all[all.length - 1]!;
+      const first = all[0]; const last = all[all.length - 1];
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }

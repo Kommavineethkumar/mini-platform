@@ -37,12 +37,12 @@ describe("list", () => {
     const onInspect = show(list(["a", "b", "c"]));
     const options = current!.qa('[role="option"]');
     expect(options.map((o) => o.tabIndex)).toEqual([0, -1, -1]);
-    options[0]!.focus();
-    key(options[0]!, "ArrowDown");
+    options[0].focus();
+    key(options[0], "ArrowDown");
     expect(document.activeElement).toBe(options[1]);
-    key(options[1]!, "End");
+    key(options[1], "End");
     expect(document.activeElement).toBe(options[2]);
-    key(options[2]!, "Enter");
+    key(options[2], "Enter");
     expect(onInspect).toHaveBeenCalledWith("c", "c");
   });
 });
@@ -143,7 +143,7 @@ describe("tree", () => {
     key(item(), "ArrowRight");
     expect(children).toHaveBeenCalledOnce();
     expect(current!.qa('[role="treeitem"]').map((e) => e.getAttribute("aria-level"))).toEqual(["1", "2"]);
-    key(current!.qa('[role="treeitem"]')[1]!, "Enter");
+    key(current!.qa('[role="treeitem"]')[1], "Enter");
     expect(onInspect).toHaveBeenCalledWith(2, "leaf");
     key(item(), "ArrowLeft");
     expect(current!.qa('[role="treeitem"]')).toHaveLength(1);
@@ -177,6 +177,15 @@ describe("bars, treemap and graph", () => {
     expect(current!.q('svg[role="img"]')).not.toBeNull();
   });
 
+  it("bars: sums read as a person writes them, and a long one has its room", () => {
+    show(bars([{ k: "Oslo", n: 120.1 + 80.2 + 45.3 }, { k: "Rome", n: 1234567.5 }], (r: { n: number }) => r.n, (r: { k: string }) => r.k, "kroner"));
+    const svg = current!.q('svg[role="img"]')!, words = [...svg.querySelectorAll(".mo-num")];
+    expect(words.map((t) => t.textContent)).toEqual(["245.6 kroner", "1,234,567.5 kroner"]);
+    expect(svg.getAttribute("aria-label")).toContain("largest Rome at 1,234,567.5 kroner");
+    const longest = words[1], width = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+    expect(Number(longest.getAttribute("x")) + longest.textContent.length * 7).toBeLessThanOrEqual(width);
+  });
+
   it("treemap: path and size columns", () => {
     const spec = treemap([{ p: "src/a", s: 30 }, { p: "src/b", s: 10 }], (x: { s: number }) => x.s, (x: { p: string }) => x.p);
     show(spec);
@@ -190,7 +199,7 @@ describe("bars, treemap and graph", () => {
     expect(current!.qa("svg text").map((t) => t.textContent)).toEqual(["a", "b"]);
     click(current!.byText('[role="radio"]', "Table"));
     expect(current!.qa("thead th").map((t) => t.textContent)).toEqual(["From", "To", "Kind"]);
-    expect(current!.qa("tbody tr")[0]!.textContent).toBe("ab");
+    expect(current!.qa("tbody tr")[0].textContent).toBe("ab");
     current!.unmount();
 
     const many = Array.from({ length: 320 }, (_, i) => i);

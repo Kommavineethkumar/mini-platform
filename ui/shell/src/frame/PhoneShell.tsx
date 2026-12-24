@@ -15,7 +15,7 @@ import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { CORE, type ViewItem } from "../state/layout";
 import { layoutMode } from "../state/layoutMode";
-import { shellAppActions } from "../state/nativeAppMenu";
+import { runnable, usableAppActions } from "../state/teamWrites";
 import { usageCounts } from "../state/rank";
 import { initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { failToast, focusView, focused, itemTitle, paletteOpen, phoneMode, sidebarSheet, toast } from "../state/store";
@@ -144,7 +144,7 @@ function PaneFan() {
     return () => { fullList.current = null; };
   }, [open]);
 
-  const actions = full ?? shellAppActions.value;
+  const slim = usableAppActions.value, actions = useMemo(() => (full ? runnable(full) : slim), [full, slim]);
   const commands = useMemo(
     () => (appId ? paneActions(actions, appId, { usage: usageCounts(usageInfo.value), pins: palettePins.value }).map(toCommand) : []),
     [actions, appId, usageInfo.value, palettePins.value],

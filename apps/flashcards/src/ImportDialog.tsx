@@ -1,5 +1,5 @@
 // Bringing in a file of cards: choose it, see what would be added and what is left out and why, then one button.
-import { BringFiles, BringPreview, type BroughtFile, FileRefusal, LastImport, readText, refusalWords, useGiven } from "@mini/bring";
+import { BringFiles, BringPreview, type BroughtFile, FileRefusal, LastImport, readTableText, refusalWords, TABLE_ACCEPT, useGiven } from "@mini/bring";
 import { BusyButton, Button, Checkbox, Dialog, ErrorNote, Field, Select } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Tell } from "./App";
@@ -65,7 +65,7 @@ export function ImportDialog({ decks, team, brought, tell, refresh, onClose }: {
     setFile(null); setHeader(undefined); setSides({}); setWhere(""); setError("");
     try {
       if (isAnkiPackage(picked.file.name)) throw new FileRefusal(ANKI_PACKAGE, "not-text");
-      const text = await readText(picked.file, FILE_MAX);
+      const text = await readTableText(picked.file, FILE_MAX);
       setName(deckName(picked.file.name.replace(/\.[^.]+$/, "")) || "Imported cards");
       setFile({ name: picked.file.name, text });
     } catch (e) { setError(refusalWords(e)); }
@@ -115,7 +115,7 @@ export function ImportDialog({ decks, team, brought, tell, refresh, onClose }: {
       </>
     }>
       <div class="bring-form">
-        <BringFiles label="File with cards" accept=".txt,.csv,.tsv,.apkg,.colpkg,text/plain,text/csv,text/tab-separated-values" disabled={busy} buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []}
+        <BringFiles label="File with cards" accept={`${TABLE_ACCEPT},.apkg,.colpkg,text/tab-separated-values`} disabled={busy} buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []}
           hint={file ? undefined : "In Anki, choose File, then Export, then “Notes in Plain Text”. In Quizlet, open a set, choose Export, copy the text and save it as a file, or use Paste a list."} onFiles={(f) => void choose(f)} />
         <ErrorNote error={error || problem} />
         {choice && columns.length > 2 && (

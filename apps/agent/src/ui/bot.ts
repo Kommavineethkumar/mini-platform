@@ -382,7 +382,7 @@ export function availableBotScopes(actions: readonly ActionInfo[] | undefined, s
   for (const [prefix, app] of [...apps].sort((a, b) => a[0].localeCompare(b[0]))) {
     const id = `${prefix}.*`;
     if (has(id)) continue;
-    const label = app.name || prefix[0]!.toUpperCase() + prefix.slice(1);
+    const label = app.name || prefix[0].toUpperCase() + prefix.slice(1);
     out.push({ id, label: label.slice(0, 40), sub: `${app.count} action${app.count === 1 ? "" : "s"} from ${label.slice(0, 40)}`, icon: "box" });
   }
   for (const id of selected) if (typeof id === "string" && !has(id)) out.push(id === "*" ? ANY_SCOPE : { id, label: id.replace(/\.\*$/, ""), sub: "Not installed right now", icon: "box" });
@@ -595,14 +595,14 @@ export function scheduleArgsFromHint(when: string | undefined): ScheduleArgs | u
   if (m) {
     const n = Number(m[1]);
     if (n < 1) return undefined;
-    const unit = m[2]!;
+    const unit = m[2];
     if (unit.startsWith("h")) return { every: `${n}h` };
     return unit === "m" ? { every: `${n}m` } : { every: n };
   }
   // "<days> [at] <time>", or a time alone ("8:30am", "at 9"): every day.
   m = /^(?:(.*?) )??(at )?(\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|a\.m\.|p\.m\.))?)$/.exec(s);
   if (!m) return undefined;
-  const at = clockOf(m[3]!, !!m[2]);
+  const at = clockOf(m[3], !!m[2]);
   const head = (m[1] ?? "").trim();
   if (!at) return undefined;
   if (!head || /^(daily|every day|each day|everyday)$/.test(head)) return { daily: at };
@@ -652,7 +652,7 @@ export function scheduleFromDraft(d: ScheduleDraft): { when: string; args: Sched
   if (!days.length) return undefined;
   if (days.length === 7) return { when: `Daily at ${at}`, args: { daily: at } };
   if (days.join(",") === "1,2,3,4,5") return { when: `Weekdays at ${at}`, args: { daily: at, weekdays: true } };
-  return { when: `${listWords(days.map((x) => DAY_SHORT[x]!))} at ${at}`, args: { daily: at, days } };
+  return { when: `${listWords(days.map((x) => DAY_SHORT[x]))} at ${at}`, args: { daily: at, days } };
 }
 
 /** What a scheduled check-in says to the bot when neither a blueprint nor the bot gave a message. */
