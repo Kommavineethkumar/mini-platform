@@ -811,7 +811,7 @@ export function ModelStep(c: Ctx) {
       <span class="onb-tile" aria-hidden="true"><Icon name={icon} size={15} /></span>
       <span class="onb-detect-tx"><b>{title}</b><span class="muted onb-desc">{sub}</span></span>
       {done ? <span class="onb-ready"><SwapIcon k="ok" name="check" /><span>Connected</span></span>
-        : <button type="button" class="btn primary sm onb-act onb-press" onClick={() => void connect(a)} disabled={!!linking} aria-label={`Connect ${title}`}>{linking === k ? <><Spinner size={11} color="var(--on-accent)" />Connecting…</> : "Connect"}</button>}
+        : <button type="button" class="btn primary sm onb-act onb-press" onClick={() => void connect(a)} disabled={!!linking} aria-label={linking === k ? `Connecting ${title}…` : `Connect ${title}`}>{linking === k ? <><Spinner size={11} color="var(--on-accent)" />Connecting…</> : "Connect"}</button>}
     </div>
   );
   return (
@@ -838,7 +838,7 @@ export function ModelStep(c: Ctx) {
                   <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{p.label}</span><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{p.value === "ollama" ? "Models on this computer" : "Paste an API key"}</span></span>
                   {kinds.has(p.value) ? <Pill kind="ok" dot>Connected</Pill>
                     : open?.kind === p.value ? null
-                    : <Button size="sm" onClick={() => { setErrs({}); act.setError(undefined); setOpen({ kind: p.value, baseUrl: p.defaultUrl ?? "", apiKey: "", models: p.sample }); }}>{p.value === "ollama" ? "Add local" : "Add key"}</Button>}
+                    : <Button size="sm" label={`${p.value === "ollama" ? "Add local" : "Add key"} for ${p.label}`} onClick={() => { setErrs({}); act.setError(undefined); setOpen({ kind: p.value, baseUrl: p.defaultUrl ?? "", apiKey: "", models: p.sample }); }}>{p.value === "ollama" ? "Add local" : "Add key"}</Button>}
                 </div>
                 {open?.kind === p.value && (
                   <div class="onb-provform">

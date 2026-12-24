@@ -798,7 +798,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         sub={<span class="sheet-sub">{kind && <AssigneeMark task={task} size={16} />} {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
         footer={
           discard ? (
-            <><span class="grow muted">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
+            <><span class="grow muted" role="alert">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
               onClick={() => { if (currentDiscard.current === discard) discard.then(); }}>Discard</Button></>
           ) : canEdit ? (
             <>
@@ -944,9 +944,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <label id={`${id}-l`} for={id} class="fld" title={d.description}>{d.name}{d.required ? <span class="req" aria-label="required"> *</span> : null}</label>
                   <div class="fld-c">
                     {canEdit
-                      ? <FieldControl def={d} value={values[d.id]} disabled={saving} onChange={(value) => editDraft(() => setFieldValue(d.id, value))} people={people} agents={agents} meId={meId} id={id} invalid={bad} />
+                      ? <FieldControl def={d} value={values[d.id]} disabled={saving} onChange={(value) => editDraft(() => setFieldValue(d.id, value))} people={people} agents={agents} meId={meId} id={id} invalid={bad} errorId={`${id}-bad`} />
                       : <FieldReadout def={d} value={values[d.id]} people={people} today={today} />}
-                    {bad && <span class="hint err">{d.name} is required.</span>}
+                    {bad && <span id={`${id}-bad`} class="hint err" role="alert">{d.name} is required.</span>}
                   </div>
                 </Fragment>
               );
@@ -978,7 +978,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           <ErrorNote error={error} />
 
           <div class="comments">
-            <div class="cap">Comments{comments && comments.length > 0 ? ` · ${comments.length}` : ""}</div>
+            <h3 class="cap">Comments{comments && comments.length > 0 ? ` · ${comments.length}` : ""}</h3>
             {commentLoadError && <div class="cm">
               <div role="status">Could not load comments. {comments?.length ? "Showing the last loaded comments. " : ""}{commentLoadError}</div>
               <Button size="sm" onClick={() => { setCommentLoadError(null); setCommentRefresh(value => value + 1); }}>Retry comments</Button>
@@ -986,8 +986,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             {comments === null && !commentLoadError && <div class="cm"><Skeleton width="60%" height={11} /><div style={{ height: 6 }} /><Skeleton width="90%" height={10} /></div>}
             {comments?.length === 0 && !commentLoadError && commentListPhase === "checking" && <div class="cm" role="status">Checking comments…</div>}
             {comments?.length === 0 && !commentLoadError && commentListPhase === "empty" && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No comments yet." />}
-            {comments?.map((c) => (
-              <div class="cm" key={c.id}>
+            {!!comments?.length && (
+            // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
+            <ul class="cm-list" role="list" aria-label="Comments">{comments.map((c) => (
+              <li class="cm" key={c.id}>
                 <Avatar name={c.author.name} size={22} />
                 <div class="cm-main">
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
@@ -995,8 +997,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <div class="cm-body"><MentionText text={c.body} people={data.people} /></div>
                   {!personal && canEdit && <div class="cm-acts" style={{display:"flex",gap:"var(--sp-1)"}}><button type="button" class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button type="button" class={`btn ghost sm${c.thread?.reactions.some(r=>r.emoji===emoji) ? " has" : ""}`} aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji)} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
-              </div>
-            ))}
+              </li>
+            ))}</ul>)}
             <div ref={listEnd} />
             {posting && <p role="status">Posting comment…</p>}
             <ErrorNote error={postError} />

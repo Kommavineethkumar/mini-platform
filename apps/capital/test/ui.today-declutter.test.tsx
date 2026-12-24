@@ -69,10 +69,10 @@ describe("Capital Today, decluttered", () => {
     const reminders = labelled(host, "Gentle close-out reminders")?.querySelector("input");
     if (!reminders) throw new Error("Expected the reminders checkbox");
     await act(() => { reminders.click(); });
-    expect(host.querySelectorAll('[role="status"]')).toHaveLength(1);
-    expect(host.querySelector('[role="status"]')?.textContent).toContain("An hour has ended");
+    expect(host.querySelectorAll('p[role="status"]')).toHaveLength(1);
+    expect(host.querySelector('p[role="status"]')?.textContent).toContain("An hour has ended");
     await act(async () => { button("Start Focus timer")?.click(); });
-    const notes = host.querySelectorAll('[role="status"]');
+    const notes = host.querySelectorAll('p[role="status"]');
     expect(notes).toHaveLength(1);
     expect(notes[0].textContent).toBe("Focus start cancelled.");
   });

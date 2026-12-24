@@ -47,7 +47,8 @@ import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusa
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, shortcutOs } from "../state/shortcuts";
-import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord } from "../state/shortcutsModel";
+import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord, spokenChord } from "../state/shortcutsModel";
+import { SaidWhenSettled } from "../pages/common/said";
 import { buildSheet, filterSheet, type Keys, type RegistryEntry, type SheetRow } from "../state/shortcutsSheetModel";
 import { loadCommands } from "./commandsLoader";
 import { lassoPrefs } from "../state/lasso";
@@ -369,7 +370,7 @@ function useRegistry(): Registry {
 const safeAvailable = (f: () => boolean): boolean => { try { return f(); } catch { return false; } };
 
 /** A key drawn the platform's way. */
-const keyCap = (chord: string): ComponentChildren => <Kbd>{formatChord(chord, shortcutOs)}</Kbd>;
+const keyCap = (chord: string): ComponentChildren => <span role="img" aria-label={spokenChord(chord, shortcutOs)}><Kbd>{formatChord(chord, shortcutOs)}</Kbd></span>;
 function rowKeys(r: SheetRow): ComponentChildren {
   if (r.noKey) return <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No key</span>;
   if (r.chords.length) return r.chords.map((c, i) => <>{i > 0 && <span class="muted" aria-hidden="true"> · </span>}{keyCap(c)}</>);
@@ -384,6 +385,8 @@ function jumpExists(cmd: string): boolean {
   const n = workspaceGoNumber(cmd);
   return n === null || n <= orderedWorkspaces(contexts.value).length;
 }
+
+const found = (n: number) => `${n} ${n === 1 ? "action matches" : "actions match"}`;
 
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
@@ -403,11 +406,13 @@ export function ShortcutsSheet() {
       <div class="sc-grid">
         {groups.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
-          ...rows.flatMap((r) => [<span key={`${g}${r.name}`}>{r.name}</span>, <span key={`${g}${r.name}k`} class="k">{rowKeys(r)}</span>]),
+          // A list of pairs, so each action is read with its keys and the list with its length; the grid still places the cells.
+          <dl key={`${g}-rows`} class="sc-pairs">{rows.flatMap((r) => [<dt key={r.name}>{r.name}</dt>, <dd key={`${r.name}k`} class="k">{rowKeys(r)}</dd>])}</dl>,
           ...(g === "Arrange" && rows.some((r) => !!r.keys && typeof r.keys === "object" && !Array.isArray(r.keys) && r.keys.sc.startsWith("Ctrl+Alt+"))
             ? [<p key="arrange-fixed" class="muted" style={{ gridColumn: "1 / -1", margin: 0, fontSize: "var(--fs-sm)" }}>{ARRANGE_FIXED_NOTE}</p>] : []),
         ])}
       </div>
+      <SaidWhenSettled text={query.trim() && groups.length ? found(groups.reduce((n, [, rows]) => n + rows.length, 0)) : ""} />
     </Dialog>
   );
 }

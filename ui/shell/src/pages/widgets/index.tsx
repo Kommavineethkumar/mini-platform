@@ -9,6 +9,7 @@ import type { PageProps } from "../common/shell";
 import { useRowMotion, useSettleSm } from "../common/hooks";
 import { filterGallery, SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { removeFromSidebar, sidebarWidgets, styleInSidebar } from "../../state/widgets";
+import { SaidWhenSettled } from "../common/said";
 import { PreviewCard } from "./Gallery";
 import { GalleryGrid, useGallery } from "./Gallery";
 import { SuggestedShelf } from "./Suggested";
@@ -34,11 +35,12 @@ export function WidgetsPage(props: PageProps) {
           <span style={{ flex: 1 }} />
           <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search widgets" />
         </div>
+        <SaidWhenSettled text={(q.trim() || where !== "all") && !g.loading ? (shown.length ? `${shown.length} ${shown.length === 1 ? "widget matches" : "widgets match"}` : "No widgets match") : ""} />
         <SidebarShelf widgets={g.widgets} />
         <SuggestedShelf />
         {g.error ? <ErrorState error={g.error} cause={g.cause} onRetry={g.reload} title="Mini cannot load the gallery" safe="Your widgets were not changed." />
           : g.loading ? <Loading rows={4} />
-          : <div ref={grid}><GalleryGrid widgets={shown} tree={g.tree} toast={props.toast} onPlaced={() => void g.reload()}
+          : <div ref={grid}><h2 class="sr-only">All widgets</h2><GalleryGrid widgets={shown} tree={g.tree} toast={props.toast} onPlaced={() => void g.reload()}
               empty={{ title: q || where !== "all" ? "No widgets match" : "No widgets yet", sub: q || where !== "all" ? "Try another search." : "Apps that offer widgets show up here, installed or not." }} /></div>}
       </Body>
     </Page>

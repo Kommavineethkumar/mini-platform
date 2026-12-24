@@ -34,8 +34,8 @@ afterEach(async () => {
 
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const page = () => act(() => render(h("div", null, h(LookSetting, null), h(GlassHereSetting, null), h(LiquidGlassGroup, null)), root));
-const tabs = (label: string) => [...root.querySelectorAll<HTMLButtonElement>(`[role="tablist"][aria-label="${label}"] [role="tab"]`)];
-const selected = (label: string) => tabs(label).find((b) => b.getAttribute("aria-selected") === "true")?.textContent;
+const tabs = (label: string) => [...root.querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${label}"] [role="radio"]`)];
+const selected = (label: string) => tabs(label).find((b) => b.getAttribute("aria-checked") === "true")?.textContent;
 const pick = (label: string, option: string) => act(() => tabs(label).find((b) => b.textContent === option)!.click());
 const row = (id: string) => root.querySelector(`[data-setting="${id}"]`);
 const lookSub = () => row("look")?.textContent ?? "";

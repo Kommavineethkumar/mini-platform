@@ -258,9 +258,21 @@ export function App() {
     }} />;
   const tabs = <Tabs<Tab> value={tab} onChange={setTab} items={[{ value: "recipes", label: "Recipes" }, { value: "routines", label: <>Routines{d.routines?.length ? <span class="rc-sub"> {d.routines.length}</span> : null}</> }]} />;
 
+  // What a search found, said once the typing rests.
+  const [found, setFound] = useState("");
+  const foundNow = tab === "recipes" && q.trim() && d.recipes !== null ? (shown.length ? `${plural(shown.length, "recipe")} found` : `No recipes found for ${q.trim()}`) : "";
+  useEffect(() => {
+    if (!foundNow) { setFound(""); return; }
+    const t = setTimeout(() => setFound(foundNow), 500);
+    return () => clearTimeout(t);
+  }, [foundNow]);
+
   return (
     <div ref={rootRef} class={`rc mini-root${embedded ? " embedded" : ""}${compact ? " compact" : ""}${dryRun ? " dry" : ""}`}>
-      <div class="rc-scroll" {...files.drop}>
+      <main class="rc-scroll" {...files.drop}>
+        {/* In Mini's shell the page's name is on the window's band only: here it is the heading a screen reader lands on. */}
+        {embedded && <h1 class="sr-only">{tab === "routines" ? "Routines" : "Recipes"}</h1>}
+        <div class="sr-only" role="status">{found}</div>
         <div class="rc-page">
           {embedded ? (
             <div class="rc-head" data-mini-region="header" data-mini-region-label="Header">{tabs}<span class="grow" />{newButton}{moreButton}</div>
@@ -325,7 +337,7 @@ export function App() {
           </>)}
           </div>
         </div>
-      </div>
+      </main>
 
       {files.view}
       {dryRun && <BarDryRunView run={dryRun.run} />}
@@ -363,7 +375,7 @@ function RecipeCard({ r, routines, installed, catalogue, tz, dry, tabIndex, onOp
   const fresh = isNewRecipe(r, Date.now());
   const lastRun = lastRunLine(routines, Date.now());
   return (
-    <div data-flip-key={r.id} class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" data-grid-cell data-grid-focus tabIndex={tabIndex} aria-label={`${r.title}${fresh ? " (new)" : ""}. ${r.description}`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
+    <div data-flip-key={r.id} class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" data-grid-cell data-grid-focus tabIndex={tabIndex} aria-label={`${r.title}${fresh ? " (new)" : ""}. ${r.description}`} aria-describedby={`recipe-${r.id}-meta`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
       <div class="top">
         <AppTiles recipe={r} installed={installed} catalogue={catalogue} />
         <span style={{ flex: 1 }} />
@@ -373,7 +385,7 @@ function RecipeCard({ r, routines, installed, catalogue, tz, dry, tabIndex, onOp
       <div class="title">{r.title}</div>
       {r.description && <div class="desc">{r.description}</div>}
       {/* The whole card opens the recipe, where it can be tried or set to run. The meta says only what is worth knowing. */}
-      <div class="meta">
+      <div class="meta" id={`recipe-${r.id}-meta`}>
         {active && <span><Icon name="clock" size={11} />{active.host?.nextAt ? `Next ${formatWhen(active.host.nextAt, tz, Date.now())}` : describeSchedule(active.schedule)}</span>}
         {r.mode === "full" && <span><Icon name="shield" size={11} />Full mode</span>}
         {r.steps.length > 0 && <span><Icon name="list" size={11} />{r.steps.length} {r.steps.length === 1 ? "step" : "steps"}</span>}
@@ -479,11 +491,11 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
           <Card key={r.id} style={{ padding: 0 }}>
             <div class={`rc-row${dry === r.id ? " dry-mark" : ""}${runningRows.has(r.id) ? " busy" : ""}${menu?.id === r.id ? " menu-open" : ""}${expanded ? " open" : ""}`}>
               {/* The row's words are the history toggle. Pause and Run now show on hover or focus; More holds every row action. */}
-              <button type="button" class="rc-row-open" aria-label={expanded ? `Hide history of ${r.label}` : `Show history of ${r.label}`} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : r.id)}>
+              <button type="button" class="rc-row-open" aria-label={expanded ? `Hide history of ${r.label}` : `Show history of ${r.label}`} aria-describedby={`routine-${r.id}-when`} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : r.id)}>
                 <span class="chev"><Icon name={expanded ? "down" : "right"} size={14} /></span>
                 <span class="main">
                   <span class="t">{r.label}</span>
-                  <span class="s">
+                  <span class="s" id={`routine-${r.id}-when`}>
                     <span><Icon name="clock" size={11} />{isZoned(r.schedule) ? describeSchedule(r.schedule) : r.host?.describe ?? describeSchedule(r.schedule)}</span>
                     <span>{r.enabled ? (r.host?.nextAt ? `Next ${formatWhen(r.host.nextAt, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">{/^(paused|waiting)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>
                     {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={11} /><span title={r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{r.heartbeat?.chatTitle ?? "A chat"}</span>: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
@@ -494,7 +506,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
               </button>
               {ATTENTION.has(lastStatus ?? "") && <StatusPill status={lastStatus} />}
               <div class="rc-row-acts">
-                <Toggle on={r.enabled} disabled={mutating} label={r.enabled ? `Pause ${r.label}` : `Resume ${r.label}`} onChange={(v) => void toggle(r, v)} />
+                <Toggle on={r.enabled} disabled={mutating} label={`Run ${r.label} on its schedule`} onChange={(v) => void toggle(r, v)} />
                 <Button size="sm" icon={failed ? "refresh" : "play"} label={`${runLabel}: ${r.label}`} onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : runLabel}</Button>
               </div>
               <IconButton icon="more" label={`More for ${r.label}`} haspopup="menu" expanded={menu?.id === r.id}
@@ -526,7 +538,8 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
               </section>
             )}
             {expanded && (
-              <div class="rc-hist mini-settle-sm" aria-label={`History of ${r.label}`}>
+              // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
+              <div class="rc-hist mini-settle-sm" role="group" aria-label={`History of ${r.label}`}>
                 {(runs > 0 || createdBy) && <div class="rc-sub">{[runs > 0 ? plural(runs, "run") : "", createdBy].filter(Boolean).join(" · ")}</div>}
                 {r.history.length === 0 ? <div class="rc-sub">No runs yet.</div> : r.history.map((h) => {
                   const line = <>

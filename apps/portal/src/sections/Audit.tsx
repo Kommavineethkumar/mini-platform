@@ -114,7 +114,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
         {() => rows.length === 0 ? <EmptyState icon="filter" title="No events about that target" sub={`None of the ${res.data?.length ?? 0} events loaded mention “${dTarget}”.`} action={<Button onClick={() => changeFilter(setTarget)("")}>Clear target filter</Button>} /> : (
           <div class="portal-table portal-audit">
           <div class="muted adm-table-note" aria-live="polite"><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{dTarget.trim() ? ` about “${dTarget.trim()}”` : ""}. Select a row for its details.</div>
-          <Table rows={rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[
+          <Table label="Audit events" rows={rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[
             { key: "t", title: "Time", width: 130, render: (r) => <span class="num muted" title={fmtTime(r.at)}>{whenWords(r.at)}</span> },
             { key: "a", title: "Who", width: 190, render: (r) => r.actorKind === "user" && r.actorUserId ? <Who name={r.actor?.name ?? s.nameOf(r.actorUserId)} size={22} /> : <Pill kind={r.actorKind === "agent" ? "agent" : "neutral"}>{r.actorKind === "agent" ? "Agent" : "System"}</Pill> },
             { key: "d", title: "Did", render: (r) => <span title={r.action}>{auditWords(r.action)}</span> },

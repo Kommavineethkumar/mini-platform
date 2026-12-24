@@ -23,3 +23,29 @@ export const zoomWords = (zoom: number): string => `Zoomed to ${Math.round(zoom 
 export function addedShapes(before: Doc, selection: readonly ShapeId[]): ShapeId[] {
   return selection.filter((id) => !before.has(id));
 }
+
+/** What an edit did, told by the shape's own name when it was one shape: "Rectangle: First step", or "3 shapes". */
+const whichWords = (names: readonly string[]): string => (names.length === 1 && names[0] !== undefined ? names[0] : `${names.length} shapes`);
+
+/** "Rectangle: First step selected.", "3 shapes selected." or "Nothing selected." */
+export const selectedWords = (names: readonly string[]): string => (names.length ? `${whichWords(names)} selected.` : "Nothing selected.");
+
+/** "Rectangle: First step deleted. Undo takes it back." */
+export const deletedWords = (names: readonly string[]): string => `${whichWords(names)} deleted. Undo brings ${names.length === 1 ? "it" : "them"} back.`;
+
+/** Where the arrow keys left the selection, by the X and Y that Inspect shows; several shapes only say that they moved. */
+export function movedWords(names: readonly string[], at?: { x: number; y: number }): string {
+  return `${whichWords(names)} moved${names.length === 1 && at ? ` to X ${Math.round(at.x)}, Y ${Math.round(at.y)}` : ""}.`;
+}
+
+export const orderWords = (names: readonly string[], side: "front" | "back"): string => `${whichWords(names)} ${side === "front" ? "brought to the front" : "sent to the back"}.`;
+
+/** What Undo or Redo changed on the board: "Undone. Rectangle: First step is back.", "Redone. 3 shapes changed." */
+export function travelWords(dir: "undo" | "redo", before: Doc, after: Doc, name: (id: ShapeId, doc: Doc) => string): string {
+  const done = dir === "undo" ? "Undone." : "Redone.";
+  const back = [...after.keys()].filter((id) => !before.has(id)), gone = [...before.keys()].filter((id) => !after.has(id));
+  const same = back.length || gone.length ? [] : [...after].filter(([id, s]) => before.get(id) !== s).map(([id]) => id);
+  const say = (ids: readonly ShapeId[], doc: Doc, one: string, many: string) =>
+    (ids.length ? ` ${whichWords(ids.map((id) => name(id, doc)))} ${ids.length === 1 ? one : many}.` : "");
+  return `${done}${say(back, after, "is back", "are back")}${say(gone, before, "removed", "removed")}${say(same, after, "changed", "changed")}`;
+}

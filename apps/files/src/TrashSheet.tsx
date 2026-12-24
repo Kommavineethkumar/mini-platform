@@ -69,26 +69,27 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
   const count = items?.length ?? 0;
   // A row put back takes its button with it: focus goes to the row that took its place, and to the list once Trash is empty.
   const list = useRef<HTMLElement>(null);
+  const rows = useRef<HTMLUListElement>(null);
   const pressed = useRef(0);
   useLayoutEffect(() => {
     if (busy || items === undefined || !focusFell()) return;
     const buttons = list.current?.querySelectorAll<HTMLElement>("[data-flip-key] button") ?? [];
     (buttons[Math.min(pressed.current, buttons.length - 1)] ?? list.current)?.focus({ preventScroll: true });
   }, [busy, count]);
-  useListMotion(list, (items ?? []).map((item) => item.id));
+  useListMotion(rows, (items ?? []).map((item) => item.id));
   return <>
     <Sheet title="Trash" sub={items === undefined ? undefined : count === 1 ? "1 item" : `${count} items`} onClose={onClose}
       footer={count > 0 ? <Button kind="danger" icon="trash" disabled={!!busy} onClick={() => setAsking(true)}>Empty Trash…</Button> : undefined}>
       {items === undefined && <p role="status">Reading Trash…</p>}
       {error && <p class="error-note" role="alert">{error}</p>}
       <section ref={list} tabIndex={-1} class="checkpoint-list" aria-label="Items in Trash">
-        {items?.map((item, index) => <article key={item.id} data-flip-key={item.id} class="checkpoint-card trash-card">
+        <ul ref={rows} class="checkpoint-rows">{items?.map((item, index) => <li key={item.id} data-flip-key={item.id} class="checkpoint-card trash-card">
           <span class="checkpoint-main trash-main"><Icon name={item.kind === "dir" ? "folder" : "file"} /><span>
             <strong>{item.name}</strong>
             <small>From {folderOf(item.from)}{item.kind === "dir" ? "" : ` · ${formatBytes(item.size)}`} · {new Date(item.trashedAt).toLocaleString()}</small>
           </span></span>
           <Button size="sm" disabled={!!busy} label={`Put back ${item.name}`} onClick={() => { pressed.current = index; void putBack(item); }}>Put back</Button>
-        </article>)}
+        </li>)}</ul>
         {items !== undefined && !count && !error && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="trash" size={20} /></span><strong>Trash is empty</strong><span>Files and folders you move to Trash wait here until you empty it.</span></div>}
       </section>
     </Sheet>

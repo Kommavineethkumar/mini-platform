@@ -92,6 +92,39 @@ export function formatShortcut(shortcut: string, p: PlatformKind = platformKind(
   return [...unique, k].filter(Boolean).join("+");
 }
 
+const SPOKEN: Record<string, [apple: string, other: string]> = {
+  "⌘": ["Command", "Command"], "⌃": ["Control", "Control"], "⌥": ["Option", "Alt"], "⇧": ["Shift", "Shift"],
+  "↵": ["Return", "Enter"], "⏎": ["Return", "Enter"], "⇥": ["Tab", "Tab"], "⌫": ["Delete", "Backspace"], "⌦": ["Forward delete", "Delete"],
+  "⎋": ["Escape", "Escape"], "␣": ["Space", "Space"], "⇞": ["Page up", "Page up"], "⇟": ["Page down", "Page down"],
+  "↑": ["Up arrow", "Up arrow"], "↓": ["Down arrow", "Down arrow"], "←": ["Left arrow", "Left arrow"], "→": ["Right arrow", "Right arrow"],
+};
+const SPOKEN_MARKS: Record<string, string> = { ",": "Comma", ".": "Period", "/": "Slash", "\\": "Backslash", ";": "Semicolon", "'": "Quote", "`": "Backquote", "[": "Left bracket", "]": "Right bracket", "-": "Minus", "=": "Equals", "+": "Plus" };
+
+/** A shortcut that holds key glyphs, in words for a screen reader: "⇧⌘K" is "Shift Command K", "↵" is "Return" (or "Enter" off Apple devices). Undefined when there is no glyph to say. */
+export function spokenKeys(keys: string | undefined, p: PlatformKind = platformKind()): string | undefined {
+  if (!keys) return undefined;
+  const at = isApplePlatform(p) ? 0 : 1;
+  const words: string[] = [];
+  let rest = "";
+  let found = false;
+  // What stands between glyphs is kept as it is, less the "+" that joined it to the next key; a mark on its own gets its name.
+  const flush = (last: boolean) => {
+    const t = rest.trim();
+    rest = "";
+    if (!t || (t === "+" && !last)) return;
+    words.push(SPOKEN_MARKS[t] ?? (last ? t : t.replace(/\+$/, "")));
+  };
+  for (const c of keys) {
+    const named = SPOKEN[c];
+    if (!named) { rest += c; continue; }
+    flush(false);
+    found = true;
+    words.push(named[at]);
+  }
+  flush(true);
+  return found ? words.join(" ") : undefined;
+}
+
 /**
  * Words an app wrote for every computer ("⌘/Ctrl+Shift+Space", "⇧⌘Space by default"), with the keys this one has: unchanged
  * on Apple devices, "Ctrl+Shift+Space" elsewhere. For text from a manifest or a widget, which cannot ask where it is shown.

@@ -60,6 +60,12 @@ export function whenShort(iso: string, now = Date.now()): string {
   return at.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+/** The time left in words, by the minute: what a screen reader says for the dial and its progress bar. */
+export function leftInWords(seconds: number): string {
+  const m = Math.ceil(seconds / 60);
+  return seconds < 60 ? "Less than a minute left" : `${m} minutes left`;
+}
+
 function setTitle(title: string): void {
   try { mini.ui?.setTitle?.(title, APP_NAME); } catch { /* not hosted */ }
 }
@@ -127,7 +133,8 @@ function TimerDial(props: {
     <Dial state={props.paused ? "paused" : "active"} fraction={1 - progress} time={clock(seconds)} caption={props.paused ? "Paused" : "Remaining"}
       title={props.durationMin ? `${props.durationMin} min block` : undefined}
       {...(quiet ? { last: !props.paused && drawn <= 60, face: <QuietFaceView face={quiet} seconds={drawn} paused={props.paused} exact={peek.peeking ? clock(seconds) : undefined} peek={peek.on} /> } : {})} />
-    <progress class="sr-only" aria-label="Focus progress" value={progress} max={1} />
+    <progress class="sr-only" aria-label="Focus progress" aria-valuetext={leftInWords(seconds)} value={progress} max={1} />
+    <span id="focus-left" hidden>{props.paused ? `Paused, ${leftInWords(seconds).toLowerCase()}` : leftInWords(seconds)}</span>
     {!props.paused && props.deadline !== undefined && <p class={quiet === "ring" && coarse ? "ends ends-off" : "ends"}>Ends at {timeOfDay(props.deadline)}</p>}
     {props.timer && <FaceChoice timer={props.timer} />}
   </>;
@@ -165,6 +172,8 @@ function BreakDial(props: { until: number; onEnd: () => void }) {
   useEffect(() => { setTitle(title); }, [title]);
   return <Dial state="idle" fraction={seconds / (BREAK_MIN * 60)} time={clock(seconds)} caption="Break" />;
 }
+
+const presetLengthOk = (minutes: string) => { const n = Number(minutes); return Number.isInteger(n) && n >= 15 && n <= 180; };
 
 type SetupDraft = { title: string; presetTitle: string; presetMinutes: string; chosen?: Preset };
 const emptySetup: SetupDraft = { title: "", presetTitle: "", presetMinutes: "25" };
@@ -287,7 +296,7 @@ export function App() {
     const submittedMinutes = presetMinutesInput.current?.value ?? presetMinutes;
     const name = submittedName.trim();
     const minutes = Number(submittedMinutes);
-    if (!name || !Number.isInteger(minutes) || minutes < 15 || minutes > 180) {
+    if (!name || !presetLengthOk(submittedMinutes)) {
       setPresetError("Enter a name and 15–180 minutes.");
       return;
     }
@@ -300,6 +309,7 @@ export function App() {
       await mini.call("focus.presets.save.v1", { presets: next, expectedPresets: presets, expectedWorkspace: workspace.current });
       if (!alive.current || version !== generation.current || draftWorkspace !== mini.context?.workspace) return;
       setPresets(next);
+      setAnnouncement(`Preset ${name} saved, ${minutes} minutes.`);
       const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
       const unchanged = current.presetTitle === submittedName && current.presetMinutes === submittedMinutes;
       updateDraft({
@@ -571,11 +581,11 @@ export function App() {
   const afterBlock = <>
     {breakUntil !== undefined
       ? <div class="done-row">
-        <p class="done" role="status">On a break until {timeOfDay(breakUntil)}.</p>
+        <p class="done">On a break until {timeOfDay(breakUntil)}.</p>
         <button type="button" class="sec-btn quiet" onClick={() => endBreak("Break ended.")}><Icon name="x" size={13} />End break</button>
       </div>
       : completed && <div class="done-row">
-        <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>
+        <p class="done">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>
         <button type="button" class="sec-btn" onClick={startBreak} disabled={starting}><Icon name="clock" size={13} />Take a {BREAK_MIN} min break</button>
       </div>}
     {nextLab && completed && <NextStepField key={`${draftWorkspace} ${state?.session?.startedAt}`} lab={nextStep} />}
@@ -608,7 +618,7 @@ export function App() {
       <button type="button" class="sec-btn" disabled={checkingStatus} onClick={retryAll}>Try again</button>
     </div>}
     <p class="sr-only" aria-live="polite">{announcement}</p>
-    {active ? <section ref={(el) => { card.current = el; stage.current = el; }} onFocusIn={e => { had.current = e.target as HTMLElement; }} class={`stage-card timer${dryMark ? " dry-mark" : ""}`} data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" aria-keyshortcuts="Space" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
+    {active ? <section ref={(el) => { card.current = el; stage.current = el; }} onFocusIn={e => { had.current = e.target as HTMLElement; }} class={`stage-card timer${dryMark ? " dry-mark" : ""}`} data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" aria-describedby="focus-left" aria-keyshortcuts="Space" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
       <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
       <TimerDial
         paused={paused}
@@ -666,7 +676,7 @@ export function App() {
       {composing && <details class="custom" open={customOpen} onToggle={e => setCustomOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
-          <label>Name<input ref={presetNameInput} value={presetTitle} readOnly={savingPreset}
+          <label>Name<input ref={presetNameInput} aria-invalid={!!presetError && !presetTitle.trim()} aria-describedby={presetError ? "preset-error" : undefined} value={presetTitle} readOnly={savingPreset}
             onInput={e => { setPresetError(""); updateDraft({ presetTitle: e.currentTarget.value }); }}
             onCompositionStart={() => {
               if (draftWorkspace === workspace.current && draftWorkspace === mini.context?.workspace) composingPresetAt.current = generation.current;
@@ -677,12 +687,12 @@ export function App() {
               updateDraft({ presetTitle: e.currentTarget.value });
             }}
             placeholder="e.g. Writing" /></label>
-          <label class="mins">Minutes<input ref={presetMinutesInput} type="number" min="15" max="180" value={presetMinutes} readOnly={savingPreset} onInput={e => { setPresetError(""); updateDraft({ presetMinutes: e.currentTarget.value }); }} /></label>
+          <label class="mins">Minutes<input ref={presetMinutesInput} aria-invalid={!!presetError && !presetLengthOk(presetMinutes)} aria-describedby={presetError ? "preset-error" : undefined} type="number" min="15" max="180" value={presetMinutes} readOnly={savingPreset} onInput={e => { setPresetError(""); updateDraft({ presetMinutes: e.currentTarget.value }); }} /></label>
           <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{savingPreset ? "Saving preset…" : "Save"}</button>
         </div>
         {presetStatus === "loading" && <p role="status">Checking focus presets…</p>}
         {problem === "presets" && (presetError
-          ? <p role="alert" class="custom-error">{presetError}</p>
+          ? <p id="preset-error" role="alert" class="custom-error">{presetError}</p>
           : <div>
             <p role="alert" class="custom-error">{presetStatus === "stale" ? "Saved presets changed." : "Could not load presets."}{draftClause}</p>
             <button type="button" class="sec-btn" onClick={() => refreshPresets.current()}>Try again</button>
@@ -705,7 +715,8 @@ export function App() {
           {checkingDigest ? "Checking…" : "Try again"}
         </button>
       </div>}
-      {recent.length > 0 && <ul ref={blocks}>
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
+      {recent.length > 0 && <ul ref={blocks} role="list" aria-labelledby="recent-h">
         {recent.map(d => <li key={d.id} data-flip-key={d.id}><strong>{d.title || "Focus block"}</strong> · {d.focusedMin} min{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time>
           {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}</li>)}
       </ul>}

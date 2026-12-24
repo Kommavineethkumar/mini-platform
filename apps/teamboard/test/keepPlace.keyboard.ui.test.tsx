@@ -169,13 +169,13 @@ describe("board settings", () => {
     await mountSettings();
     await press(button("Edit Size"));
     const up = (i: number, label: string) => must(must([...document.querySelectorAll<HTMLElement>(".opts li")][i]).querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`));
-    await press(up(2, "Move up"));
+    await press(up(2, "Move option L up"));
     expect(options()).toEqual(["S", "L", "M"]);
-    expect([rowOf(), at()]).toEqual([1, "Move up"]);
+    expect([rowOf(), at()]).toEqual([1, "Move option L up"]);
     await act(async () => { (document.activeElement as HTMLElement).click(); });
     expect(options()).toEqual(["L", "S", "M"]);
     // At the top Move up is off, so the keyboard waits on Move down.
-    expect([rowOf(), at()]).toEqual([0, "Move down"]);
+    expect([rowOf(), at()]).toEqual([0, "Move option L down"]);
     await press(up(0, "Remove"));
     expect([rowOf(), at()]).toEqual([0, "Remove option S"]);
     await press(up(0, "Remove"));

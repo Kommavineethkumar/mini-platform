@@ -49,7 +49,7 @@ describe("Capital Backlog search", () => {
     if (!input) throw new Error("Expected the search field");
     await act(() => { input.value = "deck"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(titles()).toEqual(["Read paper", "Ship the deck"]);
-    expect(count()).toBe("2 of 3");
+    expect(count()).toBe("2 of 3 items shown");
     expect(host.querySelector(".backlog-time")?.textContent).toBe("· 45 min");
     await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(input.value).toBe("");
@@ -80,7 +80,7 @@ describe("Capital Backlog chip filters", () => {
     await act(() => { high.click(); });
     expect(chip("Energy filter", "High")?.getAttribute("aria-pressed")).toBe("true");
     expect(titles()).toEqual(["Read paper"]);
-    expect(count()).toBe("1 of 3");
+    expect(count()).toBe("1 of 3 items shown");
     expect(chip("Category filter", categories[1])?.textContent).toBe(`${categories[1]}1`);
     await act(() => { chip("Energy filter", "High")?.click(); });
     expect(titles()).toHaveLength(3);

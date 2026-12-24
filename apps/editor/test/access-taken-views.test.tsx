@@ -86,11 +86,11 @@ const call = async (name: string, input: unknown) => { let out: unknown; await a
 const openTree = async (name: string) => {
   await act(async () => { need(root.querySelector<HTMLElement>(`.trow[title="${name}"]`)).click(); });
   await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
-  await vi.waitFor(() => expect(root.querySelector(`.tab[aria-selected="true"][title="${name}"]`)).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(`.tab[data-on="true"][title="${name}"]`)).toBeTruthy());
   await flush();
 };
 const openA = () => openTree("a.txt");
-const activeTab = () => root.querySelector('.tab[aria-selected="true"]')?.getAttribute("title");
+const activeTab = () => root.querySelector('.tab[data-on="true"]')?.getAttribute("title");
 const quickType = async (text: string) => {
   const input = need(root.querySelector<HTMLInputElement>('input[aria-label="Go to file"]'));
   await act(async () => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
