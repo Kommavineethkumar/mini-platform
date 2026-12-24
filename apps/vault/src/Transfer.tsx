@@ -1,6 +1,7 @@
 // The two cards behind More → "Import…" and "Export list…". The reading, planning and writing rules are in
 // transferCore.ts; this file is the steps a person sees. A password read from a file lives in this component's state only
 // between "here is what I found" and the end of the import, is never drawn, and is dropped when the app is hidden.
+import { useGiven } from "@mini/bring/brought";
 import { BringFiles, type BroughtFile } from "@mini/bring/drop";
 import { saveCsv } from "@mini/bring/save";
 import { Banner, Button, IconButton, LinkButton } from "@mini/kit";
@@ -56,7 +57,7 @@ const SAVE_EVERY = 50;
 
 const kindsWord = (words: string[]): string => words.join(" and ").replace(/^./, (c) => c.toUpperCase());
 
-export function ImportCard({ items, hideSignal, create, onAdded, onClose, undo }: {
+export function ImportCard({ items, hideSignal, create, onAdded, onClose, undo, brought }: {
   items: Item[];
   /** Changes each time the app is hidden: a file waiting for review is dropped then. */
   hideSignal: number;
@@ -65,6 +66,8 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose, undo }
   onAdded: (created: ImportOutcome["created"]) => Promise<number> | number;
   onClose: () => void;
   undo: ImportUndo;
+  /** A file that was chosen already, on Mini's page "Bring your things". */
+  brought?: BroughtFile[] | undefined;
 }) {
   const [stage, setStage] = useState<ImportStage>({ step: "choose" });
   const current = useRef(stage);
@@ -114,6 +117,8 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose, undo }
     if (id !== reading.current) return;
     setStage(read.ok ? { step: "review", plan: read.plan } : { step: "choose", error: read.error });
   }
+
+  useGiven(brought, (files) => { if (current.current.step === "choose") return chosen(files); });
 
   async function run(plan: ImportPlan) {
     if (current.current.step !== "review") return;

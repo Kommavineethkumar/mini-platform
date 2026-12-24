@@ -1,6 +1,8 @@
 // Bringing in a CSV file: choose it, see what would be added and what is left out and why, then one button. When a file can be
 // read in two ways, the person chooses, and sees the result at once.
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, FilePicker, LinkButton, Segmented } from "@mini/kit";
+import { useGiven } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { useRef, useState } from "preact/hooks";
 import { nameOf } from "./answers";
 import type { FileChoices } from "./csv";
@@ -15,7 +17,7 @@ async function textOf(file: File): Promise<string> {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return new TextDecoder("windows-1252").decode(bytes); }
 }
 
-export function ImportDialog({ desk, onClose }: { desk: Desk; onClose: () => void }) {
+export function ImportDialog({ desk, brought, onClose }: { desk: Desk; /** A file that was chosen already, on Mini's page "Bring your things". */ brought?: BroughtFile[] | undefined; onClose: () => void }) {
   const { money, today, setup } = desk;
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [choices, setChoices] = useState<FileChoices>({});
@@ -44,6 +46,7 @@ export function ImportDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
     setPreview(null);
     await look(next, {});
   }
+  useGiven(brought, (files) => choose(files.map((f) => f.file)));
   async function run(): Promise<void> {
     if (!file) return;
     setBusy(true);

@@ -1,5 +1,7 @@
 // The app's one screen: the entry line, a month (its numbers and its entries), and search in place of the month. App holds
 // what is on screen; every change goes through the worker's actions, and what the worker answers is what is shown.
+import { useBrought } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, ToastStack, useKeepFocus } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
@@ -76,6 +78,8 @@ export function App() {
   const [newest, setNewest] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [brought, setBrought] = useState<BroughtFile[] | undefined>();
+  useBrought(mini.files?.onBrought, (files) => { setBrought(files); setPanel("import"); });
   const [editing, setEditing] = useState<EntryOut | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -244,7 +248,7 @@ export function App() {
       {panel === "limits" && <LimitsDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "categories" && <CategoriesDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "currency" && <CurrencyDialog desk={desk} onClose={() => setPanel(null)} />}
-      {panel === "import" && <ImportDialog desk={desk} onClose={() => setPanel(null)} />}
+      {panel === "import" && <ImportDialog desk={desk} brought={brought} onClose={() => { setPanel(null); setBrought(undefined); }} />}
       {editing && <EntryForm key={editing.id} desk={desk} entry={editing} onClose={() => setEditing(null)} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{
         id: told.id, text: told.text, duration: TOAST_MS, ...(told.bad ? { kind: "warn" as const, icon: "warn" } : {}),

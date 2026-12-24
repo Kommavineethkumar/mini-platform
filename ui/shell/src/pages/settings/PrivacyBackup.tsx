@@ -1,9 +1,10 @@
 // Settings, Privacy and data: encrypted backup and restore (DP8). The file is sealed with a passphrase chosen here or
 // with the recovery key; Mini never stores either. A restore looks inside first, brings back only what is ticked, leaves
 // what is here as it is unless the person asks for the newer copy, and can be undone (RestoreDialog.tsx).
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented, textPx } from "@mini/kit";
 import { api, type RestoreUndoInfo } from "../../api/client";
+import { broughtBackup, takeBackup } from "../../state/broughtBackup";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
@@ -28,6 +29,10 @@ export function BackupSection() {
   const start = (what: "make" | "restore" | "undo") => { setDone(undefined); setOpen(what); };
   const finish = (message: string) => { setOpen(undefined); setDone(message); void st.reload(); };
   const undo = st.data?.undo;
+  // A backup brought to "Bring your things" opens here.
+  const [given, setGiven] = useState<File | undefined>();
+  const waiting = broughtBackup.value;
+  useEffect(() => { const file = waiting && takeBackup(); if (file) { setGiven(file); start("restore"); } }, [waiting]);
   return (
     <SettingGroup id="backup" title="Backup and restore" sub="One encrypted file you can keep anywhere and bring back on this or another computer.">
       <Setting id="backup-make" title="Make a backup" what={BACKUP_HOLDS} sub={st.data && lastBackupLine(st.data.lastAt, Date.now())}
@@ -38,7 +43,7 @@ export function BackupSection() {
       {undo && <Setting id="backup-undo" title="Last restore" sub={undoLine(undo)} control={<Button onClick={() => start("undo")}>Undo the restore</Button>} />}
       {done && <div role="status" style={{ fontSize: textPx(12.5), padding: "0 0 var(--sp-3)" }}>{done}</div>}
       {open === "make" && <MakeBackup onClose={() => setOpen(undefined)} onDone={finish} />}
-      {open === "restore" && <RestoreDialog onClose={() => setOpen(undefined)} onDone={finish} />}
+      {open === "restore" && <RestoreDialog given={given} onClose={() => { setOpen(undefined); setGiven(undefined); }} onDone={finish} />}
       {open === "undo" && undo && <UndoRestore undo={undo} onClose={() => { setOpen(undefined); void st.reload(); }} onDone={finish} />}
     </SettingGroup>
   );

@@ -1,5 +1,6 @@
 // Bringing calendars in: choose files, see what would be added, what is here already and what is left out and why, then one
 // button. Importing only ever adds: an event already in the schedule is never overwritten. The last import can be taken back here.
+import { useGiven } from "@mini/bring/brought";
 import { BringFiles, type BroughtFile } from "@mini/bring/drop";
 import { BusyButton, Button, Checkbox, Dialog, Disclosure, ErrorNote, LinkButton, Segmented } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
@@ -19,6 +20,8 @@ export interface ImportDialogProps {
   /** Others in this shared schedule see when this person is busy with their Only me events (busy.ts). */
   othersSeeBusy?: boolean;
   last: LastImport | null;
+  /** Files that were chosen already, on Mini's page "Bring your things". */
+  brought?: BroughtFile[] | undefined;
   /** Writes the events, says what happened and closes. `left` is how many of the files' events did not come. */
   onAdd: (events: IcsEvent[], from: string, left: number, onProgress: (done: number) => void) => Promise<void>;
   onTakeBack: () => void;
@@ -29,7 +32,7 @@ export interface ImportDialogProps {
 const LISTED = 20;
 const dayWords = (ts: number): string => new Date(ts).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 
-export function ImportDialog({ host, existing, held, onlyMe, othersSeeBusy, last, onAdd, onTakeBack, onClose }: ImportDialogProps) {
+export function ImportDialog({ host, existing, held, onlyMe, othersSeeBusy, last, brought, onAdd, onTakeBack, onClose }: ImportDialogProps) {
   const [calendars, setCalendars] = useState<Calendar[] | null>(null);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [range, setRange] = useState<"today" | "all" | null>(null);
@@ -72,6 +75,7 @@ export function ImportDialog({ host, existing, held, onlyMe, othersSeeBusy, last
     setRange(null);
     setListOpen(false);
   }
+  useGiven(brought, choose);
   function tick(key: string, on: boolean): void {
     const next = new Set(off);
     if (on) next.delete(key);

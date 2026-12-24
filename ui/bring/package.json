@@ -8,7 +8,10 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./brought": "./src/brought.ts",
     "./csv": "./src/csv.ts",
+    "./kinds": "./src/kinds.ts",
+    "./look": "./src/look.ts",
     "./ics": "./src/ics.ts",
     "./text": "./src/text.ts",
     "./unzip": "./src/unzip.ts",

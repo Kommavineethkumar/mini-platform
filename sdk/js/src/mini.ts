@@ -22,6 +22,7 @@ import { makeBar, type MiniBar } from "./barPreview";
 import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { makePages } from "./pages";
+import { FILES_BROUGHT, makeFiles } from "./brought";
 import { makePhone } from "./phone";
 import { makeShared } from "./shared";
 import { sharedKeyOf } from "@mini/types/sharedItem";
@@ -900,6 +901,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (m.id) b.reply(m.id, "commandResult", { output: fromRun ? { inserted: false } : insertText(getEnv().document, m.args) });
       return;
     }
+    if (!h && name === FILES_BROUGHT) {
+      // Files the person chose on Mini's own page. Only the shell's own ask: a run's call never puts files into an app.
+      const fromRun = m.invocation !== undefined || m.task !== undefined || m.actor !== undefined;
+      const output = fromRun ? { ok: false, reason: "" } : await files.heard(m.args);
+      if (m.id) b.reply(m.id, "commandResult", { output });
+      return;
+    }
     if (!h && name === VIEW_POSITION) {
       // Passing paper: where the pane was being read goes with it. The SDK reads it by itself, for every app (./viewPosition.ts).
       if (m.id) b.reply(m.id, "commandResult", { output: positionView(getEnv().document) });
@@ -1157,6 +1165,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const duplicate = makeDuplicate((name, fn) => mini.handle(name, fn));
   const shared = makeShared({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; } });
   const pages = makePages({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; }, handle: (name, fn) => mini.handle(name, fn) });
+  const files = makeFiles();
   const phone = makePhone({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; } });
   const actionDid = makeActionDid((type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; });
   const surface = makeSurface((type, payload) => bridge?.post(type, payload), (name, fn) => mini.handle(name, fn));
@@ -1373,6 +1382,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     shared: shared.api,
     /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". */
     pages: pages.api,
+    /** Files the person hands this app from Mini's page "Bring your things": `mini.files.onBrought((files) => openImport(files))`. CONTRACT § 5, "Files the person brings". */
+    files: files.api,
     /** A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". */
     phone: phone.api,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */

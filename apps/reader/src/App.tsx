@@ -1,3 +1,4 @@
+import { useBrought } from "@mini/bring/brought";
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, sourceView } from "@mini/sdk";
@@ -1251,6 +1252,7 @@ export function App() {
     if (!isPdfPath(file.name) && file.type !== "application/pdf") { setNotice(`${file.name} is not a PDF.`); return; }
     setNotice(""); setFindText(""); await session.openFile(file);
   };
+  useBrought(mini.files?.onBrought, ([first]) => { void openFromInput(first?.file); });
   // "Find it" for the PDF that could not be opened: once it is found it opens, at the page that was asked for.
   const finder = { ...home, isHere: async (to: string) => {
     const { generation, path } = session.state, asked = session.fileMissing() && path === home.hunt?.path;

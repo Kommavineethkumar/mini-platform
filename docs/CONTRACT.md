@@ -1645,6 +1645,22 @@ mini.pages.onTake(({ pages, at }) => { put(pages, at); return { ok: true }; });
 * **From the sidebar** a dragged tab can also take the pane's place, as before: "Replace Notes" keeps the middle and the lower part of the pane, and the area is above it.
 * **Living seams** (labs) records it as a crossing, kind "drop", content "link".
 
+### Files the person brings
+
+Added 2026-12-24, additive. On Mini's page "Bring your things" (route `bring`) the person drops files, folders and ZIPs from other tools. Mini reads them in its own window, says what each is and which app takes it (`ui/bring/src/kinds.ts`, `look.ts`), and on their press opens that app with the files. The app puts them into its own import window; the page itself adds nothing. Checks: `sdk/js/src/brought.ts`, shared by the SDK and the shell. Shell: `ui/shell/src/state/bringHand.ts`.
+
+```ts
+mini.files.onBrought((files) => { openImport(files); });            // [{ file: File, path: "Trip/Day 1.md" }]
+mini.files.onBrought(() => ({ ok: false, reason: "You can only look at this board." }));
+```
+
+* **`files.brought`** (shell → app `command`; only the shell sends it, no manifest declares it, so the host never routes it). `args: {files: [{file, path}]}`: 1 to 5,000 real `File` objects, together at most 1 GB, passed by reference and not through the host. Sent once, to that one view, only on the person's press of "Open in Notes" (or another app in the row's menu). Never sent by a drop, by itself, or for a run: the SDK turns away one that carries an invocation, a task or an actor.
+* **`path`** is where the file lay in the folder or ZIP it came from, for showing and matching only. One that climbs out (`..`), is absolute or holds control characters gives way to the file's name.
+* **The answer**: `{ok: true}` once a listener has them, or `{ok: false, reason}`. The page shows `reason` (one line, at most 200 characters) on the file's row as it is. The SDK holds the files up to 10 seconds for a view that is still opening; with no listener it answers no with no reason, and the page says to update the app or choose the files there.
+* **Which apps.** The shell sends files only to the apps in its own table (`APPS` in `ui/bring/src/kinds.ts`), never to one a file or a page names. An app that is not installed is named, with the way to the Library; nothing is installed.
+* **What an app does with them** is an import like any other ([design/bring-and-keep.md](design/bring-and-keep.md)): a preview first, and nothing added before the person says so. The files are from outside: the app checks sizes and content itself.
+* **Passwords.** Of a password file the page says only that it is one and how many entries it has.
+
 ### Duplicating what a pane shows (Passing paper, labs)
 
 With Passing paper on (core setting `labs.paper`, off by default), the person may pass a pane to another Room or window on this device as a Copy. Today's Copy carries the owner's view params, so a Copy of a note opens the same note. An app may make a real duplicate instead. Types and checks: `sdk/types/viewDuplicate.ts`, shared by the SDK and the shell.

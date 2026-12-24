@@ -156,6 +156,9 @@ importers:
 
   apps/browser:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -569,6 +572,9 @@ importers:
 
   apps/files:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -709,6 +715,9 @@ importers:
 
   apps/keepintouch:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -883,6 +892,9 @@ importers:
 
   apps/reader:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -1035,6 +1047,9 @@ importers:
 
   apps/spending:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -1499,6 +1514,9 @@ importers:
       '@mini/briefs':
         specifier: workspace:*
         version: link:../briefs
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../bring
       '@mini/filetext':
         specifier: workspace:*
         version: link:../filetext

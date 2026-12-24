@@ -39,7 +39,7 @@ import { useBoardMotion } from "./boardMotion";
 import { UNDO_DELETE_MS, UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoFor, undoLive, undoMessage } from "./undo";
 import type { UndoDelete, UndoDue, UndoStep } from "./undo";
 import type { ListItem, UnsureItem } from "./TasksFromList";
-import { BringTasks, exportTasks } from "./BringTasks";
+import { BringTasks, exportTasks, NoImport } from "./BringTasks";
 import { IMPORT_VIA } from "./bringBoard";
 import { isTyping, keyIntent, nearestIndex, stepIndex } from "./keys";
 import { useKeepPlace } from "./keepPlace";
@@ -1944,6 +1944,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             say(words);
           }} onClose={() => labs.show(null)} />
       )}
+      {data && !can.write && <NoImport />}
       {data && can.write && (
         <BringTasks open={bringOpen} onOpen={() => setBringOpen(true)} onClose={() => setBringOpen(false)} data={data} api={api} change={local?.change ?? null} workspace={ctx.workspace} today={today} meId={meId}
           required={requiredDefs} agents={allAgents} isTied={(id) => !!surface.linkOf(id) || (linked.links.get(id)?.length ?? 0) > 0} onRead={async () => (await api.board()).tasks} onFound={addCard}

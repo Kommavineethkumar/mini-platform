@@ -3,6 +3,8 @@
 import type { ComponentType } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { useBrought } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { saveCsv } from "@mini/bring/save";
 import { dayStamp, fileTitle } from "@mini/bring/text";
 import type { BringDialogProps } from "./BringDialog";
@@ -15,7 +17,7 @@ import type { BoardData, Milestone } from "./core";
 import { viewStore } from "./viewStore";
 
 const UNDO = "Undo";
-type Shared = Omit<BringDialogProps, "store" | "onDone" | "onClose" | "takeBackId">;
+type Shared = Omit<BringDialogProps, "store" | "onDone" | "onClose" | "takeBackId" | "brought">;
 export interface BringTasksProps extends Shared {
   open: boolean;
   onOpen: () => void;
@@ -27,6 +29,8 @@ export interface BringTasksProps extends Shared {
 export function BringTasks({ open, onOpen, onClose, onChanged, ...p }: BringTasksProps) {
   const [Window, setWindow] = useState<ComponentType<BringDialogProps> | null>(null);
   const [back, setBack] = useState<string>();
+  const [brought, setBrought] = useState<BroughtFile[] | undefined>();
+  useBrought(mini.files?.onBrought, (files) => { setBack(undefined); setBrought(files); onOpen(); });
   const store = useMemo(() => viewStore(p.workspace), [p.workspace]);
   /** The import the toast's Undo takes back: the last one, while this board is open. */
   const last = useRef<string>();
@@ -55,7 +59,13 @@ export function BringTasks({ open, onOpen, onClose, onChanged, ...p }: BringTask
     if (cmd?.name === "toast.action" && (cmd.args as { action?: unknown } | undefined)?.action === UNDO) undoNow.current();
   }), []);
 
-  return open && Window ? <Window {...p} store={store} takeBackId={back} onDone={told} onClose={() => { setBack(undefined); onClose(); }} /> : null;
+  return open && Window ? <Window {...p} store={store} takeBackId={back} brought={brought} onDone={told} onClose={() => { setBack(undefined); setBrought(undefined); onClose(); }} /> : null;
+}
+
+/** Stands in on a board the person can only look at: files brought to it are turned away in words. */
+export function NoImport() {
+  useBrought(mini.files?.onBrought, () => ({ ok: false, reason: "You can only look at this board. Open a board you can add to, then try again." }));
+  return null;
 }
 
 /** Saves every task of the board as a CSV file, whatever is filtered on screen. */

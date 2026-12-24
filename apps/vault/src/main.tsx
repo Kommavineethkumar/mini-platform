@@ -13,6 +13,8 @@ import { CheckPassphrase } from "./CheckPassphrase";
 import { clearCopied, copyText } from "./clipboard";
 import { easyBecause } from "./easy";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
+import { useBrought } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { ExportCard, ImportCard, type ImportUndo } from "./Transfer";
 import { LAST_IMPORT_KEY, readLastImport } from "./importUndo";
 import { focusFell } from "./focus";
@@ -694,6 +696,14 @@ export function App() {
 
   function startCreate() { if (changeStays()) return; setForm(blankForm()); setFormError(""); setPasswordTyped(false); setDetailsOpen(false); setNewKind("login"); setNoteStart("blank"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
   function openPanel(next: "import" | "export") { if (changeStays()) return; closeForm(); setDetail(null); setPanel(next); }
+  // A file from "Bring your things". It waits, unread, while the person is still asked to let Vault in.
+  const [brought, setBrought] = useState<BroughtFile[] | undefined>();
+  useBrought(mini.files?.onBrought, files => {
+    if (vault.status !== "unlocked" && vault.status !== "connecting") return { ok: false, reason: "Your vault is locked. Unlock it in Mini Settings, Vault, then open the file again." };
+    if (changing) return { ok: false, reason: "A password is being changed in Vault. Finish that first, then open the file again." };
+    setBrought(files);
+  });
+  useEffect(() => { if (!brought) return; if (vault.status === "unlocked") openPanel("import"); else if (vault.status !== "connecting") setBrought(undefined); }, [brought, vault.status]);
   // What an import saved: fingerprint the passwords, read the list again, and answer how many of them are reused.
   async function imported(saved: { id: string; password: string }[]): Promise<number> {
     notePasswords(saved);
@@ -909,7 +919,7 @@ export function App() {
           </ChipGroup>}
         </div>}
 
-        {panel === "import" && <ImportCard items={vault.items} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} undo={importUndo} onClose={() => setPanel(null)} />}
+        {panel === "import" && <ImportCard items={vault.items} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} undo={importUndo} brought={brought} onClose={() => { setPanel(null); setBrought(undefined); }} />}
         {panel === "export" && <ExportCard items={vault.items} onClose={() => setPanel(null)} />}
 
         {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={onFormEscape} onInput={() => setEscapeAgain(false)}>

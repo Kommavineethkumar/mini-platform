@@ -1,5 +1,6 @@
 // The import window: choose or drop what another tool exported, see what would be added, what is here already and what stays
 // behind, then one button. With nothing chosen it also offers the way back from the last import.
+import { useGiven } from "@mini/bring/brought";
 import { BringFiles, DROP_FILES_MAX, type BroughtFile } from "@mini/bring/drop";
 import { refusalWords } from "@mini/bring/text";
 import { BusyButton, Button, Checkbox, Dialog, Disclosure, ErrorNote, LinkButton, ProgressLine, ago } from "@mini/kit";
@@ -16,12 +17,14 @@ const SAMPLE = 5, LEFT_SHOWN = 100;
 export interface ImportNotesProps {
   /** The workspace the window was opened in: nothing is written to another one. */
   workspace: string | undefined;
+  /** Files that were chosen already, on Mini's page "Bring your things". */
+  brought?: BroughtFile[];
   onAdded: (added: Added) => void;
   onTakeBack: (last: LastImport) => void;
   onClose: () => void;
 }
 
-export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }: ImportNotesProps) {
+export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, onClose }: ImportNotesProps) {
   const [chosen, setChosen] = useState<string[]>([]);
   const [reading, setReading] = useState<Reading | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
@@ -63,6 +66,8 @@ export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }:
     } catch (e) { if (now()) setError(refusalWords(e)); }
     if (now()) setProgress(null);
   };
+
+  useGiven(brought, (files) => choose(files));
 
   const run = async (): Promise<void> => {
     if (!plan || !reading || busy || stale) return;

@@ -2,6 +2,8 @@
 // folder's row goes into that folder, any other into the folder on screen.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
+import { useBrought } from "@mini/bring/brought";
+import { Button, Dialog } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { api, explain } from "../api";
 import { awayNote } from "../awayNote";
@@ -55,6 +57,9 @@ export function useAddFiles(host: AddHost): { choose: () => void; /** The hidden
       } finally { setProgress(""); }
     });
   };
+  // Files from Mini's page "Bring your things" were chosen before the person saw this folder, so it asks once where a drop does not.
+  const [asked, setAsked] = useState<{ files: File[]; folder: string } | null>(null);
+  useBrought(mini.files?.onBrought, (brought) => { setAsked({ files: brought.map((b) => b.file), folder: host.folder }); });
   const rowUnder = (e: DragEvent): string | undefined => {
     const path = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-flip-key]")?.dataset.flipKey : undefined;
     return path && host.isFolder(path) ? path : undefined;
@@ -69,6 +74,13 @@ export function useAddFiles(host: AddHost): { choose: () => void; /** The hidden
         e.currentTarget.value = "";
         add(files, host.folder);
       }} />
+      {asked && (
+        <Dialog title={asked.files.length === 1 ? "Add this file?" : `Add ${asked.files.length} files?`} width={420} onClose={() => setAsked(null)}
+          sub={`${asked.files.length === 1 ? "It is" : "They are"} copied into ${asked.folder ? leaf(asked.folder) : "the workspace folder"}. Nothing there is replaced.`}
+          footer={<><Button onClick={() => setAsked(null)}>Cancel</Button><Button kind="primary" onClick={() => { setAsked(null); add(asked.files.map((file) => incoming(file)), asked.folder); }}>{asked.files.length === 1 ? "Add file" : `Add ${asked.files.length} files`}</Button></>}>
+          <ul class="add-asked">{asked.files.slice(0, 5).map((file, i) => <li key={`${i}:${file.name}`}>{file.name}</li>)}{asked.files.length > 5 && <li class="muted">{`and ${asked.files.length - 5} more`}</li>}</ul>
+        </Dialog>
+      )}
       {held && <div class="add-drop" aria-hidden="true"><span>Add to {to ? leaf(to) : "the workspace folder"}</span></div>}
     </>,
     on: {

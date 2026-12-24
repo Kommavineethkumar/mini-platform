@@ -61,6 +61,10 @@
       "types": "./src/link.ts",
       "default": "./src/link.ts"
     },
+    "./brought": {
+      "types": "./src/brought.ts",
+      "default": "./src/brought.ts"
+    },
     "./pages": {
       "types": "./src/pages.ts",
       "default": "./src/pages.ts"

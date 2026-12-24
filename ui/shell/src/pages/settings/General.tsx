@@ -65,6 +65,8 @@ export function General(props: PageProps) {
           <Setting id="reopen-windows" title="Reopen windows and tabs" sub="Bring back what was open when you last closed Mini." control={
             <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
               onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
+          <Setting id="bring-things" title="Bring your things" sub="Files from other apps: notes, tasks, calendars, passwords and more. Mini finds the app for each."
+            control={<Button onClick={() => props.navigate("bring")}>Bring files</Button>} />
           {labMoving.value && (
             <Setting id="move-in" title="Move in from another browser" sub="Bring bookmarks from a file your old browser exported, one labelled box at a time, with an undo."
               control={<Button onClick={() => props.navigate("moving")}>Start moving in</Button>} />
