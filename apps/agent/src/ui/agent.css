@@ -993,6 +993,15 @@ button.bot-working-open:hover { background: var(--wash); }
 .diff-path { flex: 1; min-width: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .diff-scroll { max-height: 360px; overflow: auto; }
 .diff-table { width: 100%; border-collapse: collapse; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; }
+/* Footnotes: a small raised number in the text (the note is its tooltip), and the notes in a quiet numbered list. */
+.md-note-ref { padding-inline: 1px; font-size: .75em; line-height: 0; color: var(--ink2); font-variant-numeric: tabular-nums; cursor: help; }
+.md-notes { margin: var(--sp-3) 0 var(--sp-2); padding: var(--sp-2) 0 0 var(--sp-5); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--ink2); }
+.md-notes li { margin: var(--sp-05) 0; }
+/* Simple maths (mathText.tsx): the text's own font, letters slanted, raised and lowered parts that do not open the lines. */
+.md :is(sub, sup) { line-height: 0; }
+.md-math i { padding-inline-end: .04em; }
+.md-math-block { margin: var(--sp-25) var(--sp-5); font-size: calc(16px * var(--text-scale)); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.md-kbd { padding: 1px var(--sp-1); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--hair3), inset 0 -1px 0 var(--hair3); font: inherit; font-size: var(--fs-sm); }
 .diff-table td { padding: 0 var(--sp-2); white-space: pre; vertical-align: top; }
 .diff-table td:first-child, .diff-table .ln { width: 1%; color: var(--faint); text-align: right; user-select: none; }
 .diff-add { background: var(--ok-wash); color: var(--ok-ink); }
