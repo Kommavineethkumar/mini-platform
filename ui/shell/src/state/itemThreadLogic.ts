@@ -114,3 +114,25 @@ export function wireBody(text: string, picked: readonly Person[]): string {
   for (const p of picked) by.set(p.name, (by.get(p.name) ?? new Set()).add(p.address));
   return encodeMentions(text.trim(), picked.filter((p, i) => p.name && by.get(p.name)?.size === 1 && picked.findIndex((x) => x.address === p.address) === i));
 }
+
+// ---------------------------------------------------------------- one of the team's items in what is written
+
+/** An item put in what somebody writes: the box says `#` and its name, and the link goes in its place when it is sent. */
+export interface PickedLink { name: string; link: string }
+
+/** The words with the item noted. A name that already stands for another item gets a number, so that each leads to its own. */
+export function notePick(had: readonly PickedLink[] | undefined, text: string, title: string, link: string): { name: string; items: PickedLink[] } {
+  const items = (had ?? []).filter((i) => text.includes(`#${i.name}`));
+  let name = title;
+  for (let n = 2; items.some((i) => i.name === name && i.link !== link); n++) name = `${title} ${n}`;
+  return { name, items: items.some((i) => i.name === name) ? items : [...items, { name, link }] };
+}
+
+const literal = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** What is sent for `#Launch plan`: the link. A name that was changed by hand stays the words it is. */
+export function withLinks(text: string, items: readonly PickedLink[] | undefined): string {
+  let out = text;
+  for (const i of [...(items ?? [])].sort((a, b) => b.name.length - a.name.length))
+    out = out.replace(new RegExp(`(^|\\s)#${literal(i.name)}(?=$|[\\s.,!?;:)])`, "g"), (_, lead: string) => `${lead}${i.link}`);
+  return out;
+}

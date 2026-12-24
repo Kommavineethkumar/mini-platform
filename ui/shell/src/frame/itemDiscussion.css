@@ -67,6 +67,8 @@ button.idisc-dec:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .idisc-failed .mini-error-note { width: 100%; box-sizing: border-box; }
 .idisc-people { position: absolute; left: 0; right: 0; bottom: calc(100% + var(--sp-1)); z-index: 5; max-height: 220px; overflow-y: auto; padding: var(--sp-1); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); border-radius: min(var(--c-pop-r, var(--r-md)), 12px); } /* style-ok: popover radius clamp (12px) so a short panel never becomes a stadium */
 .idisc-people > div { min-height: max(28px, var(--menu-row)); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-body); cursor: default; }
+/* Why an item of the team's is in the list: quiet, and the first to be cut short. */
+.idisc-people .idisc-thing { flex: 1 9999 auto; color: var(--ink2); font-size: var(--fs-sm); }
 .idisc-people > div:hover { background: var(--c-row-hov-c, var(--hover)); }
 .idisc-people > div[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .idisc-hand h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }

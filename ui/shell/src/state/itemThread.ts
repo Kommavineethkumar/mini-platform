@@ -12,7 +12,7 @@ import { HostError, api, explain } from "../api/client";
 import { forgetHanded } from "./awayHanded";
 import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, orgPath, wroteIn } from "./itemDiscussions";
 import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
-import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, type Looked } from "./itemThreadLogic";
+import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, withLinks, type Looked, type PickedLink } from "./itemThreadLogic";
 import { itemDid, sharedRef } from "./sharedItems";
 import { eventTaps } from "./store";
 
@@ -224,7 +224,7 @@ export function followThread(): () => void {
 
 // ---------------------------------------------------------------- drafts, for as long as the window lives
 
-export interface Draft { text: string; picked: Person[]; /** The send that failed: the same words go again as the same message. */ sent?: { body: string; clientId: string } }
+export interface Draft { text: string; picked: Person[]; /** The team's items in it, by the name after "#". */ items?: PickedLink[]; /** The send that failed: the same words go again as the same message. */ sent?: { body: string; clientId: string } }
 const drafts = new Map<string, Draft>();
 export const draftOf = (ref: string): Draft => drafts.get(ref) ?? { text: "", picked: [] };
 export function keepDraft(ref: string, d: Draft): void { if (d.text) drafts.set(ref, d); else drafts.delete(ref); }
@@ -263,7 +263,7 @@ export type Said = { ok: true; warning?: string } | { ok: false; message: string
 
 /** Send what is in the composer; when it did not go, the draft is the caller's to keep. */
 export async function sendComment(t: Thread, d: Draft): Promise<Said> {
-  const body = wireBody(d.text, d.picked);
+  const body = wireBody(withLinks(d.text, d.items), d.picked);
   if (!body) return { ok: true };
   const clientId = d.sent?.body === body ? d.sent.clientId : newId();
   keepDraft(t.ref, { ...d, sent: { body, clientId } });

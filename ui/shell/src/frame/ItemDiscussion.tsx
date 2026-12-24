@@ -16,7 +16,7 @@ import { doneWords, listRows, unreadIn, withWords, type Decision, type Discussed
 import { parseQuestion } from "../state/itemQuestionLogic";
 import { askDraft, followPicks, keepAsk } from "../state/itemQuestions";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, reach, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
-import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withMention } from "../state/itemThreadLogic";
+import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withLinks, withMention } from "../state/itemThreadLogic";
 import { openUrl } from "../state/openUrl";
 import { viewsOnShow } from "../state/sharedItems";
 import { appById, connection, toast } from "../state/store";
@@ -323,7 +323,7 @@ function Composer({ t, item, still, put, onAsk, onLook }: { t: Thread; item: Dis
   };
   // What is written already is the question. One begun before is kept, and so is the comment then.
   const toQuestion = () => {
-    if (!askDraft(t.ref) && draft.text.trim()) { keepAsk(t.ref, { text: draft.text, people: draft.picked, answers: ["", ""], several: false }); keepDraft(t.ref, { text: "", picked: [] }); }
+    if (!askDraft(t.ref) && draft.text.trim()) { keepAsk(t.ref, { text: draft.text, people: draft.picked, items: draft.items, answers: ["", ""], several: false }); keepDraft(t.ref, { text: "", picked: [] }); }
     onAsk();
   };
   const onKey = (e: KeyboardEvent) => {
@@ -338,7 +338,7 @@ function Composer({ t, item, still, put, onAsk, onLook }: { t: Thread; item: Dis
       {failed && <div class="idisc-failed"><ErrorNote error={`Not sent. ${failed}`} /><Button size="sm" onClick={() => void send()}>Try again</Button></div>}
       <div class="idisc-write">
         {at.list}
-        <textarea ref={field} class="inp" rows={2} aria-label="Comment" placeholder="Comment, or mention a teammate with @" value={draft.text} readOnly={sending}
+        <textarea ref={field} class="inp" rows={2} aria-label="Comment" placeholder="Comment. Type @ for a teammate, # for a team item." value={draft.text} readOnly={sending}
           onInput={(e) => { change({ ...draft, text: e.currentTarget.value }); at.look(e.currentTarget); }} onKeyDown={onKey} {...at.field} />
       </div>
       <StatusHint scope={item.scope} item={item} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
@@ -357,7 +357,9 @@ const PEOPLE_SHOWN = 8;
 function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () => void }) {
   const [q, setQ] = useState("");
   const [who, setWho] = useState<Person | null>(null);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState<Draft>({ text: "", picked: [] });
+  const noteField = useRef<HTMLTextAreaElement>(null);
+  const at = useMentions({ t, item, field: noteField, words: note, change: setNote, only: "#" });
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -373,9 +375,9 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
     if (!who || busy) return;
     setBusy(true); setFailed(null);
     // The same person and note again is the same message: a retry never tells them twice.
-    const words = `${who.address} ${note}`;
+    const said = withLinks(note.text, note.items), words = `${who.address} ${said}`;
     if (clientId.current.words !== words) clientId.current = { words, id: newClientId() };
-    const r = await handOver({ ...t, item: { ...item, title: titleOf(item) || item.title } }, { id: who.address.slice(5), name: who.name }, note, clientId.current.id);
+    const r = await handOver({ ...t, item: { ...item, title: titleOf(item) || item.title } }, { id: who.address.slice(5), name: who.name }, said, clientId.current.id);
     setBusy(false);
     if (!r.ok) { setFailed(r.message); return; }
     if (r.warning) toast(r.warning, { icon: "warn" }); else announce(`Handed to ${who.name}.`);
@@ -392,7 +394,11 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
       </div>
       <StatusHint scope={item.scope} item={item} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />
       {covers && <div><Button size="sm" label={`Hand it to ${covers.name}, who covers for ${who?.name}`} disabled={busy} onClick={() => setWho({ address: `user:${covers.id}`, name: covers.name })}>Choose {covers.name} instead</Button></div>}
-      <textarea class="inp" rows={2} aria-label="Note" placeholder="Add a note (optional)" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
+      <div class="idisc-write">
+        {at.list}
+        <textarea ref={noteField} class="inp" rows={2} aria-label="Note" placeholder="Add a note (optional)" value={note.text}
+          onInput={(e) => { setNote({ ...note, text: e.currentTarget.value }); at.look(e.currentTarget); }} onKeyDown={(e) => { if (!e.isComposing && e.keyCode !== 229) at.key(e); }} {...at.field} />
+      </div>
       {failed && <ErrorNote error={`Not handed over. ${failed}`} />}
       <p class="idisc-quiet">{who ? `${who.name} gets a notification, and everyone here sees it is with them.` : "They get a notification, and everyone here sees who it is with."}</p>
       <div class="idisc-send">
