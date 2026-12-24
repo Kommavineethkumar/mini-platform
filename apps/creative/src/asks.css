@@ -1,0 +1,55 @@
+/* Open asks (Labs: labsAsks; Asks.tsx). One quiet section on Creative's home. Each ask wears the colour of the kind of
+   session it would become (--k from styles.css), so "A co-builder" already looks like a build session. */
+.creative-app .asks { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-3) 0; }
+.creative-app .asks-head { display: flex; align-items: center; gap: var(--sp-15); }
+.creative-app .asks-head h2 { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-app .asks-hint { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); }
+
+/* The ask being written: the line, the four kinds of help, then Post. It opens downward like a slot. */
+.creative-app .ask-form { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); animation: creative-in var(--dur-enter) var(--ease) backwards; }
+.creative-app .ask-helps { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.creative-app .ask-help-pick { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.creative-app .ask-help-pick:hover { background: var(--hover); color: var(--ink); }
+.creative-app .ask-help-pick[aria-checked="true"] { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
+.creative-app .ask-form-go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.creative-app .ask-form-hint { font-size: var(--fs-sm); }
+
+/* The asks: cards in a row that wraps, the newest live ones first. */
+.creative-app .ask-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-15); }
+.creative-app .ask-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25); overflow: hidden; border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); transition: border-color var(--dur-slow) var(--ease), background-color var(--dur-slow) var(--ease); }
+.creative-app .ask-top { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-sm); }
+.creative-app .ask-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .ask-text { font-weight: var(--fw-semibold); text-wrap: pretty; overflow-wrap: anywhere; }
+.creative-app .ask-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--hit); }
+.creative-app .ask-stand { font-size: var(--fs-sm); color: var(--muted); }
+.creative-app .ask-faces { padding-inline-start: var(--sp-05); }
+
+/* The meter: a thin line along the card's foot that fills toward the hands the ask wants, in the kind's colour. */
+.creative-app .ask-meter { position: absolute; inset-inline: 0; bottom: 0; height: 2px; background: var(--k); transform: scaleX(var(--ask-fill, 0)); transform-origin: left; opacity: .7; transition: transform var(--dur-slow) var(--ease-pop); }
+.creative-app .ask-meter:dir(rtl) { transform-origin: right; }
+
+/* Ready: as many hands as it wanted. The card warms in its colour; the asker's Start is the one strong button. */
+.creative-app .ask-card.ready { border-color: var(--k); background: linear-gradient(var(--k-wash), var(--k-wash)), var(--c-card-c, var(--raised)); }
+.creative-app .ask-card.ready .ask-meter { opacity: 1; }
+/* Live: started, and on now. The live dot breathes; the people who were in see Hop in. */
+.creative-app .ask-card.live { border-color: var(--k); }
+.creative-app .ask-card.live .ask-meter { transform: scaleX(1); opacity: 1; }
+.creative-app .ask-card.live .live-dot::after { animation: creative-ask-breathe var(--dur-loop-slow) var(--ease-in-out) infinite; }
+.creative-app .ask-card.in:not(.live) .ask-stand { color: var(--k-ink); }
+
+/* What moved: a new ask rises in, a face springs onto the card, an ask that turns live sends one ripple out. */
+.creative-app .ask-card.rise { animation: creative-ask-rise var(--dur-slow) var(--ease-pop) backwards; }
+.creative-app .ask-face.hop { animation: creative-ask-hop var(--dur-slow) var(--ease-pop) backwards; }
+.creative-app .ask-card.went-live::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--k-wash); pointer-events: none; animation: creative-ask-ripple var(--dur-loop) var(--ease) forwards; }
+@keyframes creative-ask-rise { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes creative-ask-hop { 0% { opacity: 0; transform: translateY(-10px) scale(.6); } 60% { opacity: 1; transform: translateY(1px) scale(1.08); } 100% { transform: none; } }
+@keyframes creative-ask-ripple { from { opacity: 1; transform: scale(.96); } to { opacity: 0; transform: scale(1.04); } }
+@keyframes creative-ask-breathe { 0%, 100% { opacity: 0; transform: scale(1); } 50% { opacity: .5; transform: scale(2.2); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .ask-form, .creative-app .ask-card.rise, .creative-app .ask-face.hop, .creative-app .ask-card.went-live::before, .creative-app .ask-card.live .live-dot::after { animation: none; }
+  .creative-app .ask-meter, .creative-app .ask-card, .creative-app .ask-help-pick { transition: none; }
+}
+:root[data-motion="reduced"] .creative-app .ask-form, :root[data-motion="reduced"] .creative-app .ask-card.rise, :root[data-motion="reduced"] .creative-app .ask-face.hop,
+:root[data-motion="reduced"] .creative-app .ask-card.went-live::before, :root[data-motion="reduced"] .creative-app .ask-card.live .live-dot::after { animation: none; }
+:root[data-motion="reduced"] .creative-app .ask-meter, :root[data-motion="reduced"] .creative-app .ask-card, :root[data-motion="reduced"] .creative-app .ask-help-pick { transition: none; }

@@ -1,0 +1,84 @@
+/* Zoom and board map (Labs, BoardZoom.tsx): the board as one plane in a scrolling view, a small zoom pill at the bottom left and
+   the map at the bottom right. Kit tokens only, so it reads in light and dark. The board is scaled with a transform, so the
+   cards keep every press, drag and key; the lanes stop scrolling one by one and the whole board scrolls together. */
+.creative-app .board-frame { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.creative-app .board-view { position: relative; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; cursor: grab; touch-action: pan-x pan-y; }
+.creative-app .board-view.panning { cursor: grabbing; user-select: none; }
+.creative-app .board-view.panning * { cursor: grabbing; }
+.creative-app .board-view :is(.card, button, a, input, textarea, [contenteditable]) { cursor: auto; }
+.creative-app .board-view :is(button, a) { cursor: pointer; }
+.creative-app .board-size { position: relative; margin-inline: auto; }
+.creative-app .board-world { position: absolute; top: 0; left: 0; width: var(--board-vw, 100%); transform-origin: 0 0; }
+/* As one plane the lanes grow with their cards; at 100% the board is still at least the view's height, as without the lab. */
+.creative-app .board-world > .lanes { min-height: var(--board-vh, auto); align-items: start; }
+.creative-app .board-world .lane { min-height: var(--board-vh, auto); }
+.creative-app .board-world .lane > ul { flex: none; overflow: visible; }
+/* Zoomed out, the lane titles stay readable: they grow back as the board shrinks, up to the size they would be at 75%. */
+.creative-app .board-world .lane h2 { font-size: calc(var(--fs-title) * max(1, 0.75 / var(--board-z, 1))); transform-origin: 0 50%; }
+
+/* The zoom pill: − 100% + Fit and the map's switch, quiet until you reach for it. */
+.creative-app .board-zoom {
+  position: absolute; bottom: var(--sp-2); inset-inline-start: var(--sp-2); z-index: 2; /* style-ok: local stacking, the pill floats over the board */
+  display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill);
+  background: var(--raised); box-shadow: var(--pill-shadow); color: var(--muted); font-size: var(--fs-sm);
+  opacity: var(--op-strong); transition: opacity var(--dur-fast) var(--ease);
+}
+.creative-app .board-zoom:is(:hover, :focus-within) { opacity: 1; }
+.creative-app .board-zoom :is(.board-zoom-level, .board-zoom-fit) {
+  min-width: 3.25em; height: 1.75rem; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; color: inherit;
+  font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.creative-app .board-zoom :is(.board-zoom-level, .board-zoom-fit):hover { background: var(--hover); color: var(--ink); }
+.creative-app .board-zoom :is(.board-zoom-level, .board-zoom-fit):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The map: the board in small, rising in when some of it goes out of view. */
+.creative-app .board-map {
+  position: absolute; bottom: var(--sp-2); inset-inline-end: var(--sp-3); z-index: 2; /* style-ok: local stacking, the map floats over the board */
+  display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-lg);
+  background: var(--raised); box-shadow: var(--pop-shadow); animation: board-map-in var(--dur-enter) var(--ease-pop) both;
+}
+.creative-app .board-map svg { display: block; border-radius: var(--r-md); background: var(--ground); cursor: pointer; touch-action: none; }
+.creative-app .board-map svg.dragging { cursor: grabbing; }
+.creative-app .board-map .bm-lane { fill: var(--k-wash); stroke: var(--hair); stroke-width: 1; }
+.creative-app .board-map .bm-card { fill: var(--muted); opacity: var(--op-dim); transition: fill var(--dur-slow) var(--ease), opacity var(--dur-slow) var(--ease); }
+.creative-app .board-map .bm-card.warm { fill: var(--k); opacity: var(--op-strong); }
+.creative-app .board-map .bm-heat { animation: board-map-breathe var(--dur-loop) var(--ease-in-out) infinite alternate; transform-box: fill-box; transform-origin: center; transition: opacity var(--dur-slow) var(--ease); }
+.creative-app .board-map .bm-busy { fill: none; stroke: var(--k); stroke-width: 1.5; animation: board-map-busy var(--dur-loop) var(--ease) infinite; transform-box: fill-box; transform-origin: center; }
+.creative-app .board-map .bm-view { fill: var(--hover); stroke: var(--accent); stroke-width: 1.5; }
+.creative-app .board-map .bm-person { color: var(--peer, var(--muted)); }
+.creative-app .board-map .bm-person circle { fill: currentColor; stroke: var(--raised); stroke-width: 1.5; transition: r var(--dur-fast) var(--ease-pop); }
+
+/* Jump: a face for each person looking at a card, and "Busiest". */
+.creative-app .board-map .bm-jump { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); max-width: 184px; }
+.creative-app .board-map .bm-face { border: 0; cursor: pointer; transition: transform var(--dur-fast) var(--ease-pop); }
+.creative-app .board-map .bm-face:hover { transform: scale(1.12); }
+.creative-app .board-map .bm-face:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .board-map .bm-more { font-size: var(--fs-micro); }
+.creative-app .board-map .bm-busy-go {
+  margin-inline-start: auto; display: inline-flex; align-items: center; gap: var(--sp-05); height: 1.5rem; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill);
+  background: var(--k-wash); color: var(--k-ink); font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-medium); cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.creative-app .board-map .bm-busy-go:hover { background: var(--hover); }
+.creative-app .board-map .bm-busy-go:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Arriving: a ring blooms around the card in the colour of the person you went to (or the session's colour for "Busiest"). */
+.creative-app .board-ping {
+  position: absolute; pointer-events: none; border-radius: var(--r-lg); color: var(--peer, var(--k));
+  box-shadow: 0 0 0 2px currentColor; animation: board-ping var(--dur-loop) var(--ease) both; /* style-ok: a ring around a card, not an elevation shadow */
+}
+
+@keyframes board-map-in { from { opacity: 0; transform: translateY(var(--sp-2)) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes board-map-breathe { from { transform: scale(.9); } to { transform: scale(1.08); } }
+@keyframes board-map-busy { 0% { transform: scale(.6); opacity: 1; } 100% { transform: scale(1.8); opacity: 0; } }
+@keyframes board-ping { 0% { transform: scale(1.12); opacity: 0; } 20% { transform: scale(1); opacity: 1; } 70% { opacity: 1; } 100% { transform: scale(1.04); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app :is(.board-map, .board-map .bm-heat, .board-map .bm-busy) { animation: none; }
+  .creative-app .board-ping { animation-duration: var(--dur-slow); }
+}
+:root[data-motion="reduced"] .creative-app :is(.board-map, .board-map .bm-heat, .board-map .bm-busy) { animation: none; }
+@media (forced-colors: active) {
+  .creative-app .board-map .bm-view { stroke: Highlight; }
+  .creative-app .board-ping { forced-color-adjust: auto; box-shadow: none; outline: 2px solid Highlight; } /* style-ok: forced colours */
+}

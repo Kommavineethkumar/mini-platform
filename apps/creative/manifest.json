@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -45,6 +45,14 @@
       "actions": [
         "schedule.live.upcoming.v1"
       ]
+    },
+    {
+      "id": "device.microphone",
+      "reason": "Record what you say while you hold Talk in a session's huddle (Labs), so the others in the huddle hear it. Only while Talk is held; Mini shows \"Mic in use\" whenever it does."
+    },
+    {
+      "id": "notify",
+      "reason": "Tell you when a session you rang the bell on goes live, with a toast that opens it"
     }
   ],
   "settings": [
@@ -277,6 +285,62 @@
       "type": "boolean",
       "title": "Labs: Live sessions from the Schedule",
       "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsUndoTogether",
+      "type": "boolean",
+      "title": "Labs: Undo together",
+      "description": "In a session, Ctrl+Z or ⌘Z takes back only your own last change, and anything someone changed after you stays. Changes, in the session's More menu, lists what everyone did while you were there, lets you take back any change of yours, and keeps the last 20 removed cards so anyone can put one back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLiveNotify",
+      "type": "boolean",
+      "title": "Labs: Tell me when it's live",
+      "description": "Ring the small bell on a Creative session (it shows when you point at a session on the list) and Mini tells you when someone presses Start on it: a quiet note at the foot of Creative while you are there, or one toast wherever else you are in Mini, with Hop in to open the session. Mini may also show it as a notification when no Mini window has your attention, following Do Not Disturb and Settings › Notifications. While Do Not Disturb is on nothing is said; when it ends you hear once about the sessions that are still going. Sessions that start together are told in one line, never more than one toast every minute and a half. You are never told about a session you started or one you are already in. Bells and what was told stay on this device; nobody sees that you follow a session. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTeamSpace",
+      "type": "boolean",
+      "title": "Labs: Team space",
+      "description": "Creative's header gets a Team button in a workspace or project you share. It opens the team's own page: what is going right now and who is adding to it, what is coming up, what the team made lately, who has been around, and a four-week pulse of how lively the team has been, with when it usually gathers. Reading the team never shows you inside a session. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsBoardMap",
+      "type": "boolean",
+      "title": "Labs: Zoom and board map",
+      "description": "Zoom and board map in a Creative session, on a window wide enough for the lanes side by side: the whole board becomes one plane that zooms and pans together. Pinch, or Ctrl/⌘ and scroll, zooms at the pointer; drag any empty part of the board to move it, and a quick drag throws it; double-click empty board to see the whole board or go back to 100%. The pill at the bottom left zooms out, in, to 100% and to fit (also − + 0 and Shift+1). While some of the board is out of view a small map shows the lanes, the cards, the part on screen, where each person is looking, and a soft glow where cards were just added, edited, moved or voted on; press or drag on the map to move there, press a face to fly to that person's card, or Busiest to fly to where most is happening. Under reduced motion nothing glides. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsMediaCards",
+      "type": "boolean",
+      "title": "Labs: Pictures, links and files on the board",
+      "description": "Paste or drop a picture, a link or a file onto a Creative session's board and it becomes a card everyone sees live. A picture is made small on your device first, which also leaves out where and when it was taken, and develops on the card like an instant photo; press it to see it larger. A link shows its site and the words it came with, and is never fetched. A file shows its name, kind and size, with the first lines of a text file. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRemix",
+      "type": "boolean",
+      "title": "Labs: Remix a session",
+      "description": "Remix a Creative session into a new one of your own. A Remix button under the session's title opens an invitation: choose which cards come along (every card, the ones people voted for, or just the lanes), what kind of session it becomes and its title. Every card keeps the name of the person who wrote it, and the new session says under its title which session it came from and who made it. Press that line to see how the session travelled: a family tree of every remix, back to the first one, where any of them opens. Votes, reactions and stacks stay with the original. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsHuddle",
+      "type": "boolean",
+      "title": "Labs: Huddle",
+      "description": "A huddle in a live Creative session, to talk while you work. Join it from More and your face joins a small dock at the foot of the board, in the order people came. Hold Talk or the Space bar and your face lifts with rings rippling out of it, everyone reads who is talking, and the card under your pointer or keyboard is ringed in your colour with your name on it on every screen, so “this one” means the same card for everyone. While you hold Talk, Creative records through the microphone, and when you let go everyone else in the huddle hears what you said, with your face ringing as it plays. Creative opens the microphone only while Talk is held, and only once you allow it on Creative's page in the Library; without it the huddle still shows who is talking. Mute keeps you in the huddle with Talk locked and a slashed microphone on your face. Clips are kept in the session for two minutes and are never part of the session's cards. Under reduced motion nothing ripples and a thick still ring marks who is talking. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAsks",
+      "type": "boolean",
+      "title": "Labs: Open asks",
+      "description": "Open asks on Creative's home: say what you need help with and what kind (ideas, a co-builder, a second look or a quick talk), and others press to hop in. A small meter fills as people join, and once enough have, the asker starts a session of the right kind with the ask as its first question card; everyone who hopped in sees it go live and can join with one press. The asker can mark an ask sorted or take it down, with undo. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

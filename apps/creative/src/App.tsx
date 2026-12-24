@@ -26,13 +26,17 @@ import { Session, unfinishedIn, type CardDraft } from "./Session";
 import { useSideSessions } from "./sideSessions";
 import { activityLab } from "./activity";
 import { HERE_KEY, WELCOME_SETTING } from "./liveNow";
+import { useRemixLab, type RemixHooks, type RemixStart } from "./RemixLine";
+import { writeRemixCards } from "./remix";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
 import type { TemplateSeed } from "./welcome";
+import { LiveNotify } from "./LiveNotify";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
 /** `via`: "form" when it was started from the list's title field, so coming back returns the keyboard there. */
-type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "form"; listVisit?: object };
+/** `remixed`: made just now as a remix on this device (Remix, Labs), so its cards deal in. */
+type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "form"; listVisit?: object; remixed?: true };
 
 export function App() {
   const [open, setOpen] = useState<ScopedOpening | null>(null);
@@ -378,9 +382,34 @@ export function App() {
     return room.update(session, { ...rest, title: next, by: room.scope.self ?? ME, at: Date.now() });
   }, [index.room, open]);
 
+  // Remix (Labs, RemixLine.tsx): a remix's cards go into its new room first, then the list names it with its credit line, so
+  // the session never shows up empty in someone else's list. It opens at once, its cards dealing in.
+  const remixOn = useRemixLab();
+  const startRemix = useCallback(async (r: RemixStart) => {
+    const room = index.room;
+    if (!room || !open || room.scope.key !== open.scope || mini.collab.scope().key !== open.scope || list.readOnly) throw new Error("This workspace's sessions cannot be written here.");
+    const session = newSessionId(Date.now(), Math.random());
+    await writeRemixCards(mini.collab, session, r.cards);
+    await room.update(session, { title: r.title, kind: r.kind, by: room.scope.self ?? ME, at: Date.now(), from: r.from });
+    setOpen({ opening: { session, title: r.title, kind: r.kind }, scope: room.scope.key, remixed: true });
+  }, [index.room, open, list.readOnly]);
+  const openRemix = useCallback((session: string) => {
+    const room = index.room;
+    const info = room?.get(session)?.value;
+    if (!room || !info || !open || room.scope.key !== open.scope) return;
+    setOpen({ opening: { session, title: info.title, kind: info.kind, ...(info.starts !== undefined ? { starts: info.starts } : {}), ...(info.ends !== undefined ? { ends: info.ends } : {}) }, scope: room.scope.key, from: "home" });
+  }, [index.room, open]);
+  const remixHooks = useMemo((): RemixHooks | undefined => {
+    if (!remixOn || !open || !index.room || index.room.scope.key !== open.scope) return undefined;
+    return { entries: list.entries, me: (index.room.scope.self ?? ME).id, canStart: !list.readOnly && list.status !== "loading", start: startRemix, open: openRemix, arrived: !!open.remixed };
+  }, [remixOn, open, index.room, list.entries, list.readOnly, list.status, startRemix, openRemix]);
+
   const origin = open ? started.get(open.opening.session) : undefined;
   const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
-  if (open && opening && !offer) return <>{startingNow}<SessionScope.Provider value={open.scope}>
+  // Tell me when it's live (Labs, LiveNotify.tsx): the same element on every screen, so it keeps listening as the person moves.
+  const liveNotify = <LiveNotify here={open && !offer ? open.opening.session : null} listed={(s) => index.room?.get(s)?.value}
+    onHop={(o) => { const scope = index.room?.scope.key; setOffer(null); if (scope && scope === mini.collab.scope().key) setOpen({ opening: o, scope, from: "home", listVisit }); }} />;
+  if (open && opening && !offer) return <>{liveNotify}{startingNow}<SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
@@ -392,6 +421,7 @@ export function App() {
       onDoing={activityOn ? setDoing : undefined}
       onCards={activityOn ? countCards : undefined}
       onDoor={activityOn ? setDoorShut : undefined}
+      remix={remixHooks}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
         slideOut(document.querySelector("main.creative-app.session"));
@@ -404,6 +434,7 @@ export function App() {
   </SessionScope.Provider><TrailArrive arrival={trailOn ? arrived : null} target={sessionScreen} edge /></>;
   return (
     <>
+    {liveNotify}
     {offerSheet}
     {startingNow}
     <Home ahead={aheadOn ? <LiveTickets st={ahead} onGo={goLive} listedNow={listedNow} canPlan={!list.readOnly} /> : undefined} aheadSessions={aheadOn ? aheadSessions : undefined}

@@ -21,6 +21,10 @@ import { freshRows, insideRows, placedCards, soonRows, templateTitle, type Templ
 import { KudosWallButton } from "./KudosWall";
 import { useKudosSwitch } from "./KudosLayer";
 import { ProfileButton, ProfileSheet, useProfileLab } from "./ProfileSheet";
+import { useRemixLab } from "./RemixLine";
+import { Asks, useAsksLab } from "./OpenAsks";
+import { FollowBell } from "./LiveNotify";
+import { hasTeam, TeamButton, TeamSpace, useTeamSpaceLab } from "./TeamSpace";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -182,12 +186,14 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, gone, onOpen, onForget }: {
+function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, remix, gone, onOpen, onForget }: {
   row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
   /** A card this person was writing in the session is not finished: new words, or an edit. */
   unfinished: boolean;
+  /** Remix (Labs): a remix says which session it came from. */
+  remix: boolean;
   /** The sessions that have just left the list, as Home last rendered it. */
   gone: { current: ReadonlySet<string> };
   onOpen: (row: Listed) => void; onForget: (row: Listed) => void;
@@ -211,12 +217,15 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, g
           {/* A session on now says so in a word beside its dot, and how long it has left; its times stay in the tooltip. */}
           {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
           <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
+          {remix && row.from && <span class="remix-chip" title={`Remix of ${row.from.title}`}><Icon name="branch" size={12} /><span class="remix-chip-t">{`Remix of ${row.from.title}`}</span></span>}
           {on && row.ends !== undefined && timeLeft(row.ends, now)
             ? <span class="when" title={exactText(row)}>{timeLeft(row.ends, now)}</span>
             : <span class={`when${row.starts !== undefined && startsSoon(row.starts, now) ? " soon" : ""}`} title={exactText(row)}>{whenText(row, now)}</span>}
           {unfinished && <span class="unfinished" title="What you were writing here is kept until you close Creative"><Icon name="edit" size={12} /><span class="ell">Unfinished card</span></span>}
         </span>
       </button>
+      {/* Tell me when it's live (Labs): the session's bell; nothing while the lab is off. */}
+      <FollowBell session={session} title={row.title} kind={row.kind} live={on} />
       {!readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} /></span>}
     </li>
   );
@@ -264,6 +273,16 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   // Your Creative profile (Labs; ProfileSheet.tsx): the avatar on the bar opens it.
   const profileOn = useProfileLab();
   const [profileOpen, setProfileOpen] = useState(false);
+  const remix = useRemixLab();
+  // Open asks (Labs, asks.ts): people post what they need help with; others hop in, and the asker starts a session with them.
+  const asks = useAsksLab();
+  // Team space (Labs): the team's own page, opened from the header in a workspace shared with others.
+  const teamLab = useTeamSpaceLab();
+  const teamable = teamLab && !!room && hasTeam(room.scope);
+  const [teamOpen, setTeamOpen] = useState(false);
+  const teamButton = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (!teamable) setTeamOpen(false); }, [teamable, room]);
+  const closeTeam = () => { setTeamOpen(false); requestAnimationFrame(() => teamButton.current?.focus()); };
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
@@ -584,7 +603,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              marks={marks} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} gone={gone} onOpen={onOpen} onForget={forget} />
+              marks={marks} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} remix={remix} gone={gone} onOpen={onOpen} onForget={forget} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
@@ -607,7 +626,8 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const here = useMemo(() => (welcome ? rs.peers.filter((p) => p.id !== selfId && p.id !== ME.id) : []), [welcome, rs.peers, selfId]);
 
   return (
-    <main ref={screen} class="creative-app home">
+    <>
+    <main ref={screen} class="creative-app home" inert={teamOpen || undefined}>
       <header class="bar">
         <div class="heading">
           <h1>Creative</h1>
@@ -615,6 +635,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         </div>
         <span class="grow" />
         {room && kudosOn && <KudosWallButton me={room.scope.self ?? ME} sessions={everySession} now={now} onOpen={onOpen} />}
+        {teamable && <TeamButton going={all.now.length > 0} onClick={(e) => { teamButton.current = e.currentTarget as HTMLElement; setTeamOpen(true); }} />}
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
         {profileOn && room && <ProfileButton me={room.scope.self ?? ME} onClick={() => setProfileOpen(true)} />}
         <IconButton icon="keyboard" label={SHORTCUTS_TITLE} haspopup="dialog" onClick={openKeys} />
@@ -666,6 +687,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
           onPick={(t, from) => { const typed = title.trim(); void start(typed || templateTitle(t, Date.now()), t.kind, typed !== "", from, seedOf(t)); }} />
       )}
       {rooms.length > 0 && <LiveNow rooms={rooms} rows={byId} now={now} onOpen={(row) => onOpen(row)} />}
+      {asks && room && <Asks list={rs.readOnly ? null : room} now={now} onOpen={(o) => onOpen(o)} />}
       {searchable && (
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => {
@@ -728,5 +750,10 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         />
       )}
     </main>
+    {teamOpen && teamable && room && (
+      <TeamSpace room={room} state={rs} now={now} busy={busy} onClose={closeTeam} onOpen={(o) => onOpen(o)}
+        onStart={(k) => { closeTeam(); void start(defaultTitle(k, Date.now()), k, false, teamButton.current as HTMLButtonElement | null); }} />
+    )}
+    </>
   );
 }
