@@ -7,6 +7,8 @@ import { cleanLine } from "./core/teamPages";
 
 export const PINS_ROOM = "pinned-results";
 
+const REFUSED = "A change to your pinned results did not reach the team: it was refused once you were back online.";
+
 /** Why the team did not take a change, for the screen. */
 function said(e: unknown): Error {
   const code = String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
@@ -28,7 +30,10 @@ export class TeamPins {
   private offs: (() => void)[];
 
   constructor(private room: CollabRoom<PinEntry, never>) {
-    this.offs = (["change", "status", "access", "replaced", "unsent"] as const).map((t) => room.subscribe(t, () => this.read()));
+    this.offs = [
+      ...(["change", "status", "access", "replaced", "unsent"] as const).map((t) => room.subscribe(t, () => this.read())),
+      room.subscribe("refused", () => { this.problem = REFUSED; this.tell(); }),
+    ];
     this.read();
   }
 
@@ -62,10 +67,10 @@ export class TeamPins {
   close(): void { for (const off of this.offs) off(); this.listeners.clear(); this.room.close(); }
 
   private read(): void {
-    const refused = this.room.unsent();
-    if (refused.length) {
-      this.problem = "A change to your pinned results did not reach the team: it was refused once you were back online.";
-      void this.room.discardUnsent(refused);
+    const unsent = this.room.unsent();
+    if (unsent.length) {
+      this.problem = REFUSED;
+      void this.room.discardUnsent(unsent);
     }
     this.pins = this.room.status === "access-removed" ? [] : pinsOf(this.room.entries(), this.room.scope.self?.id);
     this.tell();

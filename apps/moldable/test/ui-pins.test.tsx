@@ -25,7 +25,7 @@ beforeEach(async () => {
   pages = portal(); net = portal();
   kim = await openTeamBook(device(teamScope("member", "Kim"), pages));
   hers = await openTeamPins(device(teamScope("member", "Kim"), net));
-  id = await kim.share({ title: "Plan", snippets: [newSnippet("script", ROWS)] });
+  id = await kim.share({ title: "Plan", snippets: [newSnippet("script", ROWS), newSnippet("text", "Where we sell")] });
   part = must(kim.page(id)?.snippets[0]).id;
   ran.mockClear();
 });
@@ -118,7 +118,6 @@ describe("pinning a result", () => {
   });
 
   it("says so when the snippet went while the dialog was open, and when the team refuses", async () => {
-    await kim.insert(id, "script", "2", 1); await kim.flush();
     await open();
     await press("Run");
     await press("Pin this result…");
@@ -155,6 +154,17 @@ describe("pinning a result", () => {
     net.online("sam"); await settle();
     expect(must(pins()).textContent).not.toContain("waiting");
     expect(hers.pins).toHaveLength(1);
+  });
+
+  it("says so when the team refuses one that waited", async () => {
+    await open();
+    await press("Run");
+    net.offline("sam"); await settle();
+    await press("Pin this result…"); await press("Pin the result");
+    net.refuse(true); net.online("sam"); await settle();
+    expect(must(current).host.textContent).toContain("A change to your pinned results did not reach the team: it was refused once you were back online.");
+    expect(pins()).toBeNull();
+    expect(net.live()).toEqual({});
   });
 
   it("never happens on a page of the person's own, nor opens a room there", async () => {
