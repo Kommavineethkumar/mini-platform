@@ -1,4 +1,6 @@
 // Which words were added and which were taken away between two texts.
+import { counted, num } from "./count";
+
 export type Kind = "same" | "added" | "removed";
 export interface Part { kind: Kind; text: string }
 export interface Compared { parts: Part[]; added: number; removed: number; /** The texts differ too much to match word by word, so their middle counts as one change. */ rough: boolean }
@@ -67,5 +69,5 @@ function merged(all: readonly Part[]): Part[] {
 export const comparedLine = (c: Compared): string => {
   if (c.parts.every((p) => p.kind === "same")) return "The two texts are the same";
   if (!c.added && !c.removed) return "Only spaces or marks differ";
-  return `${c.added} ${c.added === 1 ? "word" : "words"} added, ${c.removed} taken away`;
+  return `${counted(c.added, "word")} added, ${num(c.removed)} taken away`;
 };

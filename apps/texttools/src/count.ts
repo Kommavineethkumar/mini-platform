@@ -47,7 +47,8 @@ export function sentencesOf(text: string): number {
 
 export function count(raw: string): Counts {
   const text = raw.replace(/\r\n?/g, "\n"), words = wordsOf(text), long = new Map<string, { word: string; size: number }>();
-  for (const w of words) {
+  // An address is one long run of letters, but no word.
+  for (const w of text.includes("://") ? wordsOf(text.replace(/\S+:\/\/\S+/g, " ")) : words) {
     if (/^[\p{N}.,:-]+$/u.test(w)) continue;
     const key = w.toLowerCase();
     if (!long.has(key)) long.set(key, { word: w, size: w.length });
@@ -59,5 +60,5 @@ export function count(raw: string): Counts {
 /** A number with a comma at each thousand, the same wherever it is written. */
 export const num = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 export const counted = (n: number, one: string, many = `${one}s`): string => `${num(n)} ${n === 1 ? one : many}`;
-export const readingTime = (c: Counts): string => (!c.words ? "nothing to read" : c.minutes < 1 ? "under a minute to read" : `about ${counted(c.minutes, "minute")} to read`);
+export const readingTime = (c: Counts): string => (!c.words ? "nothing to read" : c.minutes < 1 ? "under a minute to read" : `about ${c.minutes < 90 ? counted(c.minutes, "minute") : counted(Math.round(c.minutes / 60), "hour")} to read`);
 export const countLine = (c: Counts): string => [counted(c.words, "word"), counted(c.characters, "character"), counted(c.sentences, "sentence"), readingTime(c)].join(", ");

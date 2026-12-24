@@ -1,5 +1,5 @@
 // One screen: the text, what to do with it, and the result, which follows every change at once.
-import { Button, Chip, ChipGroup, Disclosure, ErrorNote, IconButton, MenuItem, MenuSep, Popover, Segmented, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
+import { Button, Chip, ChipGroup, Disclosure, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { call, copyText, words } from "./api";
@@ -91,7 +91,7 @@ export function App() {
       {tab === "compare" ? <CompareView before={text} after={after} onBefore={setText} onAfter={setAfter} /> : (
         <>
           <div class="tools">
-            {GROUPS.map((g) => <Button key={g} haspopup="menu" expanded={group === g} onClick={openMenu(g)}>{g}</Button>)}
+            {GROUPS.map((g) => <Button key={g} haspopup="menu" expanded={group === g} onClick={openMenu(g)}>{g}<Icon name="down" size={12} /></Button>)}
             <Button onClick={() => setAsking("replace")}>Find and replace</Button>
           </div>
           {steps.length > 0 && (
@@ -130,7 +130,7 @@ export function App() {
           {group && TOOLS[group].map((t) => <MenuItem key={t.do} sub={t.sub} onClick={() => add({ do: t.do })}>{t.title}</MenuItem>)}
           {group === "Lines" && <MenuItem sub="Leaves out every other line" onClick={() => { setMenu(null); setAsking("keep"); }}>Only lines with…</MenuItem>}
           {!group && <>
-            <MenuItem check={keep} sub="Off: your text is gone when you close this" onClick={() => void toggleKeep()}>Keep my text here</MenuItem>
+            <MenuItem check={keep} sub={keep ? "On: it stays on this computer" : "Off: your text is gone when you close this"} onClick={() => void toggleKeep()}>Keep my text here</MenuItem>
             <MenuSep />
             <MenuItem icon="x" disabled={!text && !after} onClick={() => { setMenu(null); const was = after; setAfter(""); const before = { text, steps }; setText(""); setSteps([]); tell("Cleared.", () => { setText(before.text); setSteps(before.steps); setAfter(was); }); }}>Clear the text</MenuItem>
           </>}

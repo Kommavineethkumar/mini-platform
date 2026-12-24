@@ -128,6 +128,10 @@ describe("count", () => {
     expect(readingTime(count(""))).toBe("nothing to read");
     expect(readingTime(count("word ".repeat(230)))).toBe("about 1 minute to read");
     expect(readingTime(count("word ".repeat(700)))).toBe("about 3 minutes to read");
+    expect(readingTime(count("word ".repeat(230 * 150)))).toBe("about 3 hours to read");
+  });
+  it("names no web address among the longest words", () => {
+    expect(count("See https://example.com/a-long-address-here please").longest).toEqual(["please", "See"]);
   });
 });
 

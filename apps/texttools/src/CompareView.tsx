@@ -10,7 +10,7 @@ export function CompareView({ before, after, onBefore, onAfter }: { before: stri
   const c = useMemo(() => (before && after ? compare(before, after) : null), [before, after]);
   return (
     <>
-      <div class="pair">
+      <div class="pair short">
         <TextBox label="Before" value={before} onText={onBefore} placeholder="Paste the earlier text" />
         <TextBox label="After" value={after} onText={onAfter} placeholder="Paste the later text" />
       </div>
