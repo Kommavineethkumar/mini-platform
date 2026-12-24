@@ -10,6 +10,9 @@
   const a = document.getElementById("a");
   a.src = toneUrl(32 * 60);
   if (navigator.mediaSession && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: "The harbour at night", artist: "Tide tables" });
+  // ?at=960 begins 16 minutes in, the first time only: a reload then starts over, as a page that remembers nothing does.
+  const at = Number(new URLSearchParams(location.search).get("at"));
+  if (at > 0 && !sessionStorage.begun) { sessionStorage.begun = "1"; a.addEventListener("loadedmetadata", () => { a.currentTime = at; }, { once: true }); }
   a.play().catch(() => {});
 </script>
 </html>

@@ -3,11 +3,13 @@
 // hidden, Mini is locked or the bar is not on screen. The answers live in this window's memory: they pass from one frame to
 // another and never reach the host, a paired device, the menu bar or another app.
 //
-// The person's own voice comes first: while Voice is up, or a mini app has the microphone through Mini, the Browser is told to let
-// what plays wait, and to go on after. Mini knows both from its own switches; nothing is listened to for this.
+// The person's own voice comes first: while Voice listens or speaks, an app is on a call, or one has the microphone through Mini, the Browser is told to let
+// what plays wait, and to go on after. Mini knows that from its own activities and switches; nothing is listened to for this.
 import { computed, effect, signal, untracked } from "@preact/signals";
 import { lockedNow, presenting, shieldFromGlance } from "../../state/audience";
 import { screenShared } from "../../state/glanceSafeStore";
+import { VOICE_ID } from "../../state/island";
+import { activityState } from "../../state/islandActivities";
 import { BROWSER_APP } from "../../state/labs";
 import { cameBack, askIn, ASK_NEW_MS, orderPlaying, readPlaying, unnamed, type PlayerDo, type Playing } from "../../state/player";
 import { playerOn, tabSounds } from "../../state/playerLab";
@@ -38,7 +40,10 @@ export const playing = computed<Playing[]>(() => {
   return orderPlaying(items.value.filter((p) => !inFront(p.id) || p.pip === "on")).map((p) => (hide ? unnamed(p) : p));
 });
 
-const voiceUp = computed(() => takeover.value !== "rest" || micActive.value !== null);
+/** Voice listens or speaks (its own activity says so for the whole session, `recording`, or `call` for any app's call), it has the
+ *  bar, or a mini app has the microphone through Mini. */
+export const voiceUp = computed(() => takeover.value !== "rest" || micActive.value !== null
+  || Object.values(activityState.value.items).some((a) => !a.endedAt && (a.kind === "call" || (a.kind === "recording" && a.appId === VOICE_ID))));
 const pageHidden = signal(typeof document !== "undefined" && document.hidden);
 const awake = computed(() => playerOn.value && !pageHidden.value && !lockedNow.value && topBarShown());
 

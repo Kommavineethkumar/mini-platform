@@ -11,7 +11,7 @@ import { audibleScript } from "./core/scripts";
 import { playerScript, type PlayerDo } from "./core/playerScript";
 import { HOLD_MAX_MS, LINGER_MS, REST_MS, clock, continueAt, mayChangeSpeed, readPlayer, stepLife, type Life, type PlayerItem, type PlayerRead, type Spot } from "./core/player";
 import { SYSTEM } from "./engines/model";
-import { quietToast } from "./live";
+import { mini } from "./mini";
 import { MediaError, controlTabMedia } from "./media";
 import { audible, authoritativeAudio, mediaPaused, muteSettled, noteSound } from "./pageAudio";
 import { answersScripts, engineOfTab, evalIn, pages, pollAudible, setTabMuted, visible } from "./pages";
@@ -88,6 +88,8 @@ async function look(id: string, now = Date.now()): Promise<Track | undefined> {
   return track;
 }
 
+let offered: { id: string; label: string } | undefined;
+
 /** Keep where a long thing is, and offer to go on from there once when its page starts again from near the beginning. */
 function remember(t: Tab, track: Track): void {
   const r = track.read;
@@ -101,7 +103,9 @@ function remember(t: Tab, track: Track): void {
   track.continueAt = go;
   // In front of the person the page itself is the player, so the offer is there; elsewhere it is in the top bar's.
   if (visible.peek() && activeTab.peek()?.id === t.id) {
-    quietToast(`This was at ${clock(go)} before.`, { label: `Continue at ${clock(go)}`, run: () => { void act(t.id, "continue"); } }, 12_000);
+    // Mini's own notice, not the Browser's: it is drawn over the page.
+    offered = { id: t.id, label: `Continue at ${clock(go)}` };
+    mini.ui.toast("The page started over.", offered.label);
   }
 }
 
@@ -247,7 +251,7 @@ export async function pipOffer(id: string): Promise<"can" | "on" | undefined> {
 export async function togglePip(id: string, on: boolean): Promise<void> {
   if (!pipHere(id)) return;
   const r = (await change(id, { do: on ? "pip" : "unpip" }))?.after;
-  if (on && r?.pip !== "on") quietToast(REFUSED.pip);
+  if (on && r?.pip !== "on") mini.ui.toastError(REFUSED.pip);
 }
 
 /** The shell's question or press (`player:…`). Every field is checked: it comes over the same bridge as an app's commands. */
@@ -265,16 +269,30 @@ export async function playerWord(action: string, a: Record<string, unknown>): Pr
   return { players: action === "player:list" ? await listPlayers(plain) : [...tracks.keys()].flatMap((id) => itemOf(id, plain) ?? []).slice(0, MAX_PLAYERS), ...(note ? { note } : {}) };
 }
 
+const AGAIN_MS = [1_500, 4_000, 9_000];
+const LEFT_MS = [4_000, 10_000, 20_000, 35_000];
+/** Whether a tab that was silent began to sound, on an engine that doesn't say so itself. */
+async function begun(id: string): Promise<void> {
+  const load = loadOf(id), wvId = pages.peek()[id]?.wvId;
+  if (!load || !wvId || authoritativeAudio.has(wvId) || audible.peek().has(id) || !answersScripts(id)) return;
+  const on = await inTime(evalIn<unknown>(id, audibleScript));
+  if (on === true && loadOf(id) === load) noteSound(id, true, tabOf(id)?.muted);
+}
+
 let stop: (() => void) | undefined;
 /**
  * Runs while the switch is on. Built-in engines tell nothing about sound by themselves, and the check that asks them stops while the
- * Browser is behind another app: so it is asked once more as the person leaves. The switch going off, a closed tab and a changed
+ * Browser is behind another app: so they are asked once more as the person leaves, and the page they left a few times after. The switch going off, a closed tab and a changed
  * workspace take away what was kept.
  */
 export function startPlayer(): void {
   if (stop) return;
   const shown = computed(() => visible.value);
   const ids = computed(() => new Set(tabs.value.tabs.map((t) => t.id)));
+  const again = computed(() => {
+    const t = activeTab.value, p = t && pages.value[t.id];
+    return t && p?.wvId && !p.loading && spots.has(t.id) && spots.get(t.id)?.load !== `${p.wvId}\u0000${p.loadStart ?? 0}` ? t.id : undefined;
+  });
   let was = shown.peek();
   const offs = [
     effect(() => {
@@ -282,12 +300,30 @@ export function startPlayer(): void {
       queueMicrotask(() => { if (!settings.peek().labsPlayer) resetPlayer(); });
     }),
     effect(() => {
-      const now = shown.value;
-      if (was && !now) void pollAudible();
+      const now = shown.value, left = was && !now;
       was = now;
+      if (!left) return;
+      void pollAudible();
+      // The page the person just left may only now begin (a slow player, an advert before it): that one tab is asked a few times more.
+      const front = activeTab.peek()?.id;
+      const timers = front ? LEFT_MS.map((ms) => setTimeout(() => void begun(front), ms)) : [];
+      return () => { for (const t of timers) clearTimeout(t); };
+    }),
+    // A long thing whose page loaded again, in front: looked at soon, so "Continue at" comes while the person is still at the start.
+    effect(() => {
+      const id = again.value;
+      if (!id) return;
+      const timers = AGAIN_MS.map((ms) => setTimeout(() => void look(id), ms));
+      return () => { for (const t of timers) clearTimeout(t); };
     }),
     effect(() => { const open = ids.value; for (const m of [tracks, spots, held]) for (const id of [...m.keys()]) if (!open.has(id)) { m.delete(id); restUntil(id, undefined); } }),
   ];
-  stop = () => { for (const off of offs) off(); };
+  const offCommand = mini.on("command", (cmd: { name: string; args?: unknown }) => {
+    if (cmd?.name !== "toast.action" || !offered || (cmd.args as { action?: unknown } | undefined)?.action !== offered.label) return;
+    const { id } = offered;
+    offered = undefined;
+    void act(id, "continue").then((note) => { if (note) mini.ui.toastError(note); });
+  });
+  stop = () => { offCommand(); offered = undefined; for (const off of offs) off(); };
 }
 export function resetPlayer(): void { stop?.(); stop = undefined; for (const id of tracks.keys()) restUntil(id, undefined); tracks.clear(); spots.clear(); held.clear(); }

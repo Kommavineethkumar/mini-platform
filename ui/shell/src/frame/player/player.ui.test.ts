@@ -11,13 +11,15 @@ vi.mock("../sidebar/commands", () => ({ sidebarQueryEach: (...a: unknown[]) => e
 vi.mock("../../state/viewRows", async () => { const { signal } = await import("@preact/signals"); return { appViewsNow: signal(new Map()), viewRows: signal(new Map()) }; });
 
 import { lockedNow, presenting } from "../../state/audience";
+import { emptyActivities } from "@mini/sdk/activities";
+import { activityState } from "../../state/islandActivities";
 import { protection } from "../../state/lock";
 import { ASK_MS, ASK_NEW_MS } from "../../state/player";
 import { playerOn } from "../../state/playerLab";
 import { sidebarEntries } from "../../state/sidebar";
 import { appViewsNow } from "../../state/viewRows";
 import { takeover } from "../voice/hostState";
-import { PlayerPill, SEEK_REST_MS } from "./PlayerPill";
+import { PlayerPill, SEEK_REST_MS, titleRoom } from "./PlayerPill";
 import { VOICE_OVER_MS, playerOpen, resetPlayerForTest, startPlayer } from "./store";
 
 const APP = "dev.mini.browser";
@@ -91,6 +93,15 @@ describe("when it shows", () => {
     await wait(ASK_MS + 5);
     expect(pill()).toBeNull();
   });
+});
+
+it("the title gives way to the island in the middle of the bar, and goes when it would say nothing", () => {
+  const at = (o: object = {}) => titleRoom({ center: 776, island: 40, right: 1270, width: 400, title: 60, ...o });
+  expect(at()).toBe(122);
+  expect(at({ title: 122, width: 462 })).toBe(122); // the same room however wide the title is now
+  expect(at({ width: 300 })).toBe(168);
+  expect(at({ width: 500 })).toBe(0);
+  expect(at({ island: 200 })).toBe(0);
 });
 
 describe("what it gives away", () => {
@@ -199,6 +210,25 @@ describe("the person's voice comes first", () => {
     act(() => { takeover.value = "rest"; });
     await wait(VOICE_OVER_MS + 5);
     expect(asked().filter((a) => a.action === "player:hold").at(-1)).toMatchObject({ on: false });
+  });
+  it("knows Voice from its own activity too, and a call of any app, but not another app's recording", async () => {
+    await start(item());
+    each.mockClear();
+    const live = (appId: string, kind: string) => act(() => { activityState.value = { ...emptyActivities(), items: { [`${appId}/x`]: { key: `${appId}/x`, appId, id: "x", kind, title: "x", priority: "normal" } } } as never; });
+    const holds = () => asked().filter((a) => a.action === "player:hold").map((a) => a.on);
+    live("dev.acme.recorder", "recording");
+    await wait(5);
+    expect(holds()).toEqual([]);
+    live("dev.mini.voice", "recording");
+    await wait(5);
+    expect(holds()).toEqual([true]);
+    act(() => { activityState.value = emptyActivities(); });
+    await wait(VOICE_OVER_MS + 5);
+    live("dev.acme.calls", "call");
+    await wait(5);
+    expect(holds()).toEqual([true, false, true]);
+    act(() => { activityState.value = emptyActivities(); });
+    await wait(VOICE_OVER_MS + 5);
   });
   it("says nothing when nothing plays", async () => {
     act(() => { rows(false); playerOn.value = true; startPlayer(); takeover.value = "bar"; });

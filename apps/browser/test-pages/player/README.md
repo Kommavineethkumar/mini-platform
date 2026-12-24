@@ -7,7 +7,8 @@ Settings › Labs › "Controls for what's playing" on:
 
 | Page | What it is | What to look for |
 |---|---|---|
-| `tone.html` | A quiet 32 minute tone with a title and artist (`mediaSession`) | The title in the top bar, back, forward, the slider, speed, mute. Reload past two minutes: "Continue at" |
+| `tone.html` | A quiet 32 minute tone with a title and artist (`mediaSession`) | The title in the top bar, back, forward, the slider, speed, mute |
+| `tone.html?at=960` | The same, beginning 16 minutes in the first time | Wait 20 seconds and reload: "Continue at 16:20" or so, once |
 | `song.html` | A three minute tone, no title of its own | The tab's title, no speed (a short sound) |
 | `film.html` | A video of two and a half minutes | Position, speed, and Picture in picture where the engine can |
 | `live.html` | A video with no end, drawn on a canvas, with sound | "Live", no slider, Picture in picture where the engine can |

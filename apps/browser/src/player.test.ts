@@ -5,8 +5,10 @@ import type { Tab } from "./core/types";
 import type { PlayerItem } from "./core/player";
 
 vi.mock("./webview", () => ({ wv: { setMuted: vi.fn(), eval: vi.fn() } }));
-const quietToast = vi.fn();
-vi.mock("./live", () => ({ quietToast: (...a: unknown[]) => quietToast(...a) }));
+vi.mock("./live", () => ({ quietToast: vi.fn() }));
+const toast = vi.fn();
+let command: ((c: unknown) => void) | undefined;
+vi.mock("./mini", async (original) => ({ ...(await original<object>()), mini: { on: (_: string, fn: (c: unknown) => void) => { command = fn; return () => { command = undefined; }; }, ui: { toast: (...a: unknown[]) => toast(...a), toastError: vi.fn() }, kv: { get: vi.fn(async () => null), set: vi.fn(async () => {}) } } }));
 
 /** A page with one player, and what each script did to it. */
 interface Page { on: boolean; at: number; length: number; rate: number; title?: string; video?: boolean; pip?: "can" | "on"; none?: boolean; keepsRate?: boolean; keepsPlace?: boolean; ended?: boolean }
@@ -67,7 +69,7 @@ const press = async (id: string, what: string, to?: number) => {
 
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(1_700_000_000_000);
-  world.clear(); scripts.length = 0; slow = undefined; quietToast.mockReset();
+  world.clear(); scripts.length = 0; slow = undefined; toast.mockReset();
   (pages as { value: unknown }).value = {};
   setTabs(tab("t1"), tab("t2"), tab("p1", { private: true }), tab("a1", { agent: true } as Partial<Tab>));
   for (const id of ["t1", "t2", "p1", "a1"]) { load(id); A.clearMediaPaused(id); }
@@ -258,23 +260,52 @@ describe("continue at", () => {
     await heard();
     load("t1", 2); world.get("t1")!.at = 3;
     expect((await heard())![0]?.continueAt).toBe(1450);
-    expect(quietToast).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
     const r = await press("t1", "continue");
     expect(r.players[0]).toMatchObject({ at: 1450 });
     expect(r.players[0]).not.toHaveProperty("continueAt");
     tabs.value = { ...tabs.value, activeId: "t1" };
     await list();
     load("t1", 3); world.get("t1")!.at = 3;
-    await heard(); await list();
-    expect(quietToast).toHaveBeenCalledTimes(1);
-    expect(quietToast.mock.calls[0]?.[1]).toMatchObject({ label: "Continue at 24:10" });
+    await wait(20_000); // nobody asked: the page in front is looked at by itself, a few times
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast.mock.calls[0]?.[1]).toBe("Continue at 24:10");
+    command?.({ name: "toast.action", args: { action: "Undo" } });
+    await wait(3000);
+    expect(world.get("t1")?.at).toBe(3);
+    command?.({ name: "toast.action", args: { action: "Continue at 24:10" } });
+    await wait(3000);
+    expect(world.get("t1")?.at).toBe(1450);
   });
 });
 
-it("asks once more what sounds as the Browser goes behind another app", async () => {
-  P.startPlayer();
-  (visible as { value: boolean }).value = false;
-  expect(pollAudible).toHaveBeenCalledTimes(1);
-  (visible as { value: boolean }).value = true;
-  expect(pollAudible).toHaveBeenCalledTimes(1);
+describe("as the Browser goes behind another app", () => {
+  const show = (on: boolean) => { (visible as { value: boolean }).value = on; };
+  afterEach(() => show(true));
+  it("asks once more what sounds, and hears the page the person left begin a little later", async () => {
+    vi.mocked(pollAudible).mockClear();
+    A.audible.value = new Set();
+    world.get("t1")!.on = false;
+    tabs.value = { ...tabs.value, activeId: "t1" };
+    P.startPlayer();
+    show(false);
+    expect(pollAudible).toHaveBeenCalledTimes(1);
+    await wait(5000);
+    expect(A.audible.value.has("t1")).toBe(false);
+    world.get("t1")!.on = true;
+    await wait(6000);
+    expect(A.audible.value.has("t1")).toBe(true);
+    scripts.length = 0;
+    await wait(120_000);
+    expect(scripts).toEqual([]);
+  });
+  it("stops asking when the person comes back", async () => {
+    A.audible.value = new Set();
+    tabs.value = { ...tabs.value, activeId: "t1" };
+    P.startPlayer();
+    show(false); show(true);
+    scripts.length = 0;
+    await wait(60_000);
+    expect(scripts).toEqual([]);
+  });
 });

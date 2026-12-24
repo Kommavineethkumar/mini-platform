@@ -43,7 +43,7 @@ The shell's own control is in every app, opens as the kit's Popover, and what a 
 | Every 15 seconds | Everything that plays is in front of the person |
 | Not at all | Nothing plays, Mini is locked, the window is hidden, or the look has no top bar |
 
-The built-in engines don't report sound. The Browser asks its pages every five seconds, but only while it is on screen, so with the switch on it asks once more as the person leaves it.
+The built-in engines don't report sound. The Browser asks its pages every five seconds, but only while it is on screen, so with the switch on it asks once more as the person leaves it, and asks the page they left four times in the half minute after, in case it only now begins. A tab in the background that begins by itself while another app is in front is noticed when the person comes back to the Browser.
 
 A page that was paused here is not put to sleep for that minute, so Play still works.
 
@@ -60,7 +60,7 @@ Pause and Play go the same way as in the sidebar (`controlTabMedia`), so both ag
 
 ## The person's own voice
 
-While Voice is up, or a mini app has the microphone through Mini, what plays is paused, and it goes on about a second after. Mini knows both from its own switches (`takeover`, `micActive`); nothing is listened to for this. Only something with an end is paused, so a call or a live stream in a tab never is. What the person pauses or starts meanwhile is left alone, and after half an hour it stays paused.
+While Voice listens or speaks, a mini app is on a call, or one has the microphone through Mini, what plays is paused, and it goes on about a second after. Mini knows it from what the apps say already, their activity in the island (Voice's `recording`, any app's `call`), and from its own microphone switch; nothing is listened to for this. Only something with an end is paused, so a call or a live stream in a tab never is. What the person pauses or starts meanwhile is left alone, and after half an hour it stays paused.
 
 It is paused and not turned down: a page's volume is the page's, and many sites draw it, keep it, or set it back.
 
@@ -68,7 +68,7 @@ A call in a website's tab is not known to Mini, so it changes nothing.
 
 ## Continue at 24:10
 
-The Browser remembers, in memory, where a video or podcast of ten minutes or more was. When its tab loads again and the page starts over, "Continue at 24:10" is offered once: in the page's own corner when the tab is in front, else in the panel. It is not offered when the site goes on by itself.
+The Browser remembers, in memory, where a video or podcast of ten minutes or more was. When its tab loads again and the page starts over, "Continue at 24:10" is offered once: in a notice when the tab is in front, else in the panel. It is not offered when the site goes on by itself.
 
 ## Picture in picture
 

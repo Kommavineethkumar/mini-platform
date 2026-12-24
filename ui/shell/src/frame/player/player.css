@@ -5,13 +5,14 @@
 .pl-pill > button:hover { background: var(--hover); color: var(--ink); }
 .pl-pill > button:focus-visible, .pl-go:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pl-title { gap: var(--sp-15); min-width: 0; padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--r-pill) 0 0 var(--r-pill); }
-.pl-title-t { max-width: 168px; overflow: hidden; text-overflow: ellipsis; }
+.pl-title-t { max-width: var(--pl-title, 168px); overflow: hidden; text-overflow: ellipsis; }
 .pl-icon { display: inline-flex; flex: none; color: var(--muted); }
 .pl-b { gap: var(--sp-05); padding: 0 var(--sp-15); }
 .pl-pill > .pl-b:last-of-type { padding-inline-end: var(--sp-2); border-radius: 0 var(--r-pill) var(--r-pill) 0; }
 .pl-n { color: var(--muted); }
-@media (max-width: 1100px) { .pl-title-t { max-width: 96px; } }
-@media (max-width: 900px) { .pl-title-t { display: none; } .pl-title { padding-inline-end: 0; } }
+/* Voice's own pill grows from the middle of the bar while it works: this one gives it room. */
+.pl-pill[data-brief] .pl-title-t, .pl-pill[data-tight] .pl-title-t, .tb-center.idle:is(:hover, :focus-within) ~ .tb-right .pl-title-t { width: 0; }
+.pl-pill[data-brief] .pl-title, .pl-pill[data-tight] .pl-title { gap: 0; }
 
 .pl-panel { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-2); font-size: var(--fs-sm); color: var(--ink); }
 .pl-head, .pl-other { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
