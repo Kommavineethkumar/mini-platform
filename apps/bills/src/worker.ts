@@ -14,7 +14,7 @@ import { findScreen, upcomingScreen, upcomingWidget } from "./glances";
 import { billDates } from "./forSchedule";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { swap, TRIES, values } from "./kv";
-import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, reminderText, type Say, toComeText, year } from "./outlook";
+import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, priceChanges, reminderText, type Say, toComeText, year } from "./outlook";
 import { lookAtPages, pageChanged } from "./pageWatch";
 import type { Look } from "./pricePage";
 import { remind } from "./remind";
@@ -113,9 +113,10 @@ async function change(ctx: WorkerCtx, id: string, make: (b: Bill, cash: Cash, da
   throw elsewhere();
 }
 /** Takes in what a page showed, for every bill it is linked to. No change of the person's, so it raises no `rev` and Undo still holds. */
-async function noteLook(ctx: WorkerCtx, url: string, look: Look): Promise<{ again: boolean; news: number }> {
+async function noteLook(ctx: WorkerCtx, url: string, look: Look): Promise<{ again: boolean; news: string[] }> {
   const day = today(), mine = (await readAll(ctx)).bills.filter((b) => b.page?.url === url && hasPrice(b, day));
-  let again = false, news = 0;
+  let again = false;
+  const news: string[] = [];
   for (const { id } of mine) {
     const key = KEY + id;
     for (let i = 0; i < TRIES; i++) {
@@ -125,7 +126,7 @@ async function noteLook(ctx: WorkerCtx, url: string, look: Look): Promise<{ agai
       const next = seenPage(b, look, cash, day);
       if (!(await swap(ctx, seen, [key], { [key]: next }))) continue;
       if (next.page?.now && !next.page.now.sure) again = true;
-      if (next.page?.now?.sure && next.page.now.amount !== (b.page.now?.sure ? b.page.now.amount : undefined)) news++;
+      if (next.page?.now?.sure && next.page.now.amount !== (b.page.now?.sure ? b.page.now.amount : undefined)) news.push(id);
       break;
     }
   }
@@ -244,11 +245,12 @@ export default defineWorker<Actions>({
 
   async "bills.price.look.v1"(_input, ctx) {
     const day = today(), { bills } = await readAll(ctx), pages = bills.flatMap((b) => (b.page && !b.page.none && hasPrice(b, day) ? [{ ...b.page, near: !readInTime(b, day) }] : []));
-    let news = 0;
-    const r = await lookAtPages(ctx, pages.map((p) => ({ url: p.url, fresh: !p.read && !p.trouble, late: p.trouble?.why === "unread" || p.near })), async (url, look) => { const n = await noteLook(ctx, url, look); news += n.news; return n; });
-    // It may be seen by others, so it names no bill and no amount. Linking the page was asking to be told.
-    if (news) await ctx.cap("notify", "toast", { text: `${news === 1 ? "1 bill has a new price" : `${news} bills have a new price`} to look at`, action: "Open", view: { viewId: "main" }, deliver: true }).catch(() => { /* the list says it */ });
-    return r;
+    return lookAtPages(ctx, pages.map((p) => ({ url: p.url, fresh: !p.read && !p.trouble, late: p.trouble?.why === "unread" || p.near })), (url, look) => noteLook(ctx, url, look), async (ids) => {
+      // One that was answered while it waited is no news any more.
+      const { bills, cash } = await readAll(ctx), news = priceChanges(bills, cash, day).filter((c) => ids.includes(c.id)).length;
+      // It may be seen by others, so it names no bill and no amount. Linking the page was asking to be told.
+      if (news) await ctx.cap("notify", "toast", { text: `${news === 1 ? "1 bill has a new price" : `${news} bills have a new price`} to look at`, action: "Open", view: { viewId: "main" }, deliver: true }).catch(() => { /* the list says it */ });
+    });
   },
 
   async "bills.price.changed.v1"(input, ctx) { return { ours: await pageChanged(ctx, input?.event) }; },

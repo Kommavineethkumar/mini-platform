@@ -105,6 +105,48 @@ describe("when the page changes", () => {
   });
 });
 
+describe("when a new price is told", () => {
+  const TOLD = "1 bill has a new price to look at";
+  /** A new price that both looks have seen, the second one on the 21st at `hour`. */
+  async function news(hour: number) {
+    await add(); await look();
+    browser.pages[PAGE] = [solo(1199)]; at(21, 8); await changed(); at(21, 8, 2); await look();
+    at(21, hour); await look();
+  }
+  it("waits for the end of quiet hours, as the Browser gives it, and goes out once then", async () => {
+    browser.app.quietUntil = new Date(2026, 11, 22, 7, 30).getTime();
+    await news(23);
+    // The list has it at once: only the notice waits.
+    expect([(await list()).priceChanges.length, mini.told.length, entry()?.spec.at]).toEqual([1, 0, "07:30"]);
+    browser.app.quietUntil = null; at(22, 7, 30); await look();
+    expect(mini.told.map((t) => t.text)).toEqual([TOLD]);
+    at(22, 9); await look();
+    expect([mini.told.length, entry()?.spec.at]).toEqual([1, "08:20"]);
+  });
+  it("keeps from 22:00 to 8:00 with a Browser that does not say", async () => {
+    browser.app.quietUntil = undefined;
+    await news(23);
+    expect([mini.told.length, entry()?.spec.at]).toEqual([0, "08:00"]);
+    at(22, 8); await look();
+    expect(mini.told).toHaveLength(1);
+  });
+  it("waits for Do Not Disturb, and looks again every hour when that has no end", async () => {
+    mini.dnd.on = true;
+    await news(15);
+    expect([mini.told.length, entry()?.spec.at]).toEqual([0, "16:00"]);
+    mini.dnd.on = false; at(21, 16); await look();
+    expect(mini.told).toHaveLength(1);
+  });
+  it("says one thing for all that waited, and nothing of what was answered meanwhile", async () => {
+    browser.app.quietUntil = new Date(2026, 11, 22, 8).getTime();
+    await add("Music, Sam"); await news(23);
+    browser.app.quietUntil = null; const [c] = (await run<{ priceChanges: { id: string; amount: number }[] }>("bills.list.v1")).priceChanges;
+    await run("bills.price.stays.v1", { id: c?.id, amount: c?.amount });
+    at(22, 8); await look();
+    expect(mini.told.map((t) => t.text)).toEqual([TOLD]);
+  });
+});
+
 describe("a page that cannot be read", () => {
   it("is tried a few times more, hours apart, and the bill says since when", async () => {
     browser.pages[PAGE] = "down"; await add(); await look();
