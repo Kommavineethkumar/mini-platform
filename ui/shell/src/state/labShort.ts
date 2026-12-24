@@ -37,6 +37,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   designpick: "Pick part of a page and tell the Agent what to change.",
   pagemarkup: "Picture a page, number what you mean and cover what is private.",
   pageguide: "Do it once on a website and get the steps with pictures.",
+  collectpage: "Save the files and pictures on a page to one folder.",
   practice: "Build and test an action for a website on a safe copy of the page.",
   pagechecks: "Do something on a page once, then have Mini repeat it and say if it still works.",
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
@@ -130,6 +131,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   doorwaycreative: "See people join a session and leave it.",
   fanoutcreative: "Send the cards marked To build to Builder and get an app for each.",
   liveahead: "Live sessions planned in Schedule show on Creative's home.",
+  elsewhere: "Find and open sessions in your other projects and workspaces.",
   trailcreative: "A session shows the boards and apps it came from.",
   // Other apps
   stream: "See everything you wrote in Notes as one timeline.",
@@ -326,6 +328,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pdfreferences: "Rest on Table 3 or [12] in a PDF to see what it points to.",
   pdfreviewmarks: "See on the page where a review's comments are.",
   teammarks: "Share your PDF highlights with teammates who have the same file.",
+  fillsign: "Fill in a PDF form, sign it, and save a copy.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",
@@ -371,6 +374,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   picturesready: "Makes small copies of your photos that don't say where they were taken.",
   zipfiles: "See and use what is in a zip without unpacking it, or make one.",
   cleanpapers: "Makes one clean PDF from photos of papers, on this device.",
+  lookphotos: "Look at a folder of photos in rows, and pick the good ones with one key each.",
+  pdfpages: "Join PDFs, or take out, turn and move their pages, on this device.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",

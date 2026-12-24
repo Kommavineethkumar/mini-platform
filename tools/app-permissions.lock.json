@@ -197,7 +197,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.20.0",
+    "version": "1.21.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -439,8 +439,13 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.10.0",
+    "version": "1.11.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "files.pdf.keep.v1"
+        ]
+      },
       "host.fs": {
         "mode": "r",
         "roots": [

@@ -28096,6 +28096,13 @@
           "title": "Labs: Live sessions from the Schedule",
           "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsElsewhere",
+          "type": "boolean",
+          "title": "Labs: Sessions in your other projects",
+          "description": "Under the list of sessions, Look in your other projects reads the lists of sessions in your other projects and workspaces, once, when you press. They show grouped by project, on now first, and opening one takes you to its project. Nothing is kept or changed, and nothing shows while you are presenting. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -28159,19 +28166,19 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.20.0",
+    "version": "1.21.0",
     "sha256": "c6a36d7fe8313552589312b9a6e849899c69917291492836b0cbde50450636a7",
     "size": 392967,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.20.0",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, move a few goals on together, put up a notice for everyone and ask a quick question with answers to choose from.",
+      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, move a few goals on together or let one count itself from tasks on Board, put up a notice for everyone and ask a quick question with answers to choose from.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -28544,7 +28551,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read what your apps' widgets show by running their read-only actions, and do what you press on them, like marking a task done or moving it to another day"
+          "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, and do what you press on them, like marking a task done or moving it to another day"
         },
         {
           "id": "activity.read",
@@ -30327,6 +30334,87 @@
           "handler": "worker"
         },
         {
+          "id": "files.page.keep.v1",
+          "title": "Save files from a web page",
+          "description": "Keeps the files a person picked on a page in the Browser (Labs, Save what's on this page) in one folder of the workspace, one call for each file or part of one. Only the Browser may call it: to write a file yourself, use files.write.v1 or files.write.many.v1. Never replaces anything: a taken name gets a number. files.write.many.undo.v1 moves all of one save to Trash.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The save this file belongs to, as the first call answered it"
+              },
+              "folder": {
+                "type": "string",
+                "description": "First call: the folder's name, at the top of the workspace"
+              },
+              "fresh": {
+                "type": "boolean",
+                "description": "First call: make a new folder, numbered when the name is taken"
+              },
+              "name": {
+                "type": "string"
+              },
+              "data": {
+                "type": "string",
+                "description": "The file, or a part of it, as plain base64: 8 MB at most"
+              },
+              "part": {
+                "type": "string",
+                "description": "The unfinished file this part belongs to"
+              },
+              "more": {
+                "type": "boolean",
+                "description": "More of this file follows"
+              },
+              "drop": {
+                "type": "boolean",
+                "description": "Forget the unfinished file"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "folder": {
+                "type": "string"
+              },
+              "part": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "number"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Files' own actions and its input, with what it does in a line.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "files.create.v1",
           "title": "Create a workspace file",
           "description": "Creates a new text file inside the workspace. Fails if the name already exists or the folder is missing.",
@@ -30975,6 +31063,58 @@
           "preview": {
             "kind": "text",
             "template": "Keeps the picture “{name}” in the Pictures folder"
+          }
+        },
+        {
+          "id": "files.pdf.keep.v1",
+          "title": "Keep a copy of a PDF beside it",
+          "description": "Saves a PDF (at most 10 MB) that an app made from one in the workspace, such as a form filled in, into the same folder. Never replaces anything: a taken name gets a number. Answers the path it was kept at. The PDF travels in the call, so an app's screen sends it with mini.cap(\"actions.invoke\", \"invoke\", { action, input }), which takes more than mini.call (2 MB in all).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "beside": {
+                "type": "string",
+                "description": "The path of the PDF it was made from. The copy goes into its folder"
+              },
+              "name": {
+                "type": "string",
+                "description": "What to call the file. Characters a file name cannot hold are taken out, and it always ends in .pdf"
+              },
+              "data": {
+                "type": "string",
+                "description": "The PDF as plain base64, with no data: in front"
+              }
+            },
+            "required": [
+              "beside",
+              "name",
+              "data"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "name",
+              "bytes"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Keeps “{name}” in the folder of {beside}"
           }
         },
         {
@@ -32119,6 +32259,20 @@
           "type": "boolean",
           "title": "Labs: Photos of papers to a PDF",
           "description": "Adds “Make a PDF from photos…” to picked photos, to a photo's More menu and to a folder that holds photos of papers. Each paper is found, straightened and cleaned on this device: shadows go, the paper is white. You put the pages in order, turn them, set the corners yourself where needed and choose the look. The PDF is saved beside the photos, which stay as they are, and one Undo takes it back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPhotos",
+          "type": "boolean",
+          "title": "Labs: Go through photos",
+          "description": "Adds “Look through photos” to a folder that is mostly photos. They stand in rows in their own shapes, day by day. Press one to see it large, and say Keep, Leave or Not sure with one key each. Shots of the same moment are shown side by side, with a hint about which is sharpest. Your choices stay on this device, so you can stop and go on another day. At the end you copy or move the kept ones to a folder, or move the others to Trash, and one Undo takes it back. No file is touched before that. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPdfPages",
+          "type": "boolean",
+          "title": "Labs: Arrange PDF pages",
+          "description": "Adds “Arrange pages…” to a PDF's More menu, and “Put into one PDF…” to picked PDFs and pictures. You see every page, drag them into order, turn them, leave some out, add another file, or split a PDF into several. Everything happens on this device. The pages are copied as they are, so nothing gets blurred and text can still be searched. It always makes a new file, your own stay as they are, and one Undo takes the new one away. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -50319,14 +50473,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "sha256": "158c1795954afdb3c5139d86491ce6b8cb078efd97df1f11a3831dc7a4d4f3c3",
     "size": 939917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51158,7 +51312,7 @@
           "key": "labsFormBlanks",
           "type": "boolean",
           "title": "Labs: Blanks in a form",
-          "description": "Use More › Blanks in this form to list the fields of a PDF form that are still empty, the required ones first, each with its name and page. Press one to go to it. The list goes by what is saved in the file; Reader does not fill in forms, and nothing you wrote in one is kept. Read on this device. Off by default; also in Settings › Labs.",
+          "description": "Use More › Blanks in this form to list the fields of a PDF form that are still empty, the required ones first, each with its name and page. Press one to go to it. The list goes by what is saved in the file. To type in a form, use Fill in and sign (Labs). Read on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -51190,6 +51344,13 @@
           "default": false
         },
         {
+          "key": "labsFillSign",
+          "type": "boolean",
+          "title": "Labs: Fill in and sign",
+          "description": "Fill in a form or a contract on its own pages: type in its boxes, or on the lines and in the squares a page only draws, tick, put today's date, and add your signature, drawn, typed or taken from a picture. A filled copy is saved beside the original, which is never changed. What you have filled in so far is kept on this device, your signature only when you ask, and your name, email, phone and address when you choose to be offered them again; no app and no agent can read them. The signature is a picture, not a certified digital signature. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsReadAloud",
           "type": "boolean",
           "title": "Labs: Read a PDF aloud",
@@ -51208,7 +51369,14 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
+          "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, and the details and signature you ask it to keep, on this device"
+        },
+        {
+          "id": "actions.invoke",
+          "actions": [
+            "files.pdf.keep.v1"
+          ],
+          "reason": "Save a filled copy of a form beside the original, through the Files app, when you press Save a filled copy (Labs)"
         },
         {
           "id": "portal.api",

@@ -253,6 +253,7 @@ export type LabId =
   | "copytable"
   | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
+  | "elsewhere"
   | "findtime"
   | "holdfocus"
   | "secondclock"
@@ -375,7 +376,11 @@ export type LabId =
   | "teamnote"
   | "notecomments"
   | "notereads"
-  | "foldercheckpoint" | "getready";
+  | "foldercheckpoint" | "getready"
+  | "lookphotos"
+  | "pdfpages"
+  | "fillsign"
+  | "collectpage";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1244,6 +1249,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Share the passages you highlight in a PDF, and your notes, with teammates who have the same file. You see each other's on the page and in the reading view, and can reply.",
     where: "Reader, with a PDF open in a team workspace: More, \"Share highlights with …\"",
     switch: { kind: "app", app: READER_APP, key: "labsTeamMarks" },
+  },
+  {
+    id: "fillsign",
+    name: "Fill in and sign",
+    sentence: "Fill in a form or a contract on its own pages: type in its boxes or on its lines, tick, put today's date and your signature, then save a filled copy beside the original.",
+    where: "Reader, with a PDF open: More, \"Fill in and sign\", or the line it shows on a form",
+    switch: { kind: "app", app: READER_APP, key: "labsFillSign" },
   },
   // Frontier (frontier.html#quiet-hour): a timed Do Not Disturb with an honest account at the end.
   {
@@ -2215,6 +2227,20 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsPapers" },
   },
   {
+    id: "lookphotos",
+    name: "Go through photos",
+    sentence: "Shows a folder of photos in rows, day by day, and helps you pick the good ones: keep, leave or not sure, one key each, with shots of the same moment side by side. No file changes until you finish.",
+    where: "Files: a folder of photos, its More, \"Look through photos\", also under the list from 12 photos on",
+    switch: { kind: "app", app: FILES_APP, key: "labsPhotos" },
+  },
+  {
+    id: "pdfpages",
+    name: "Arrange PDF pages",
+    sentence: "Puts several PDFs and pictures into one, takes pages out, turns them, changes their order or splits a PDF up, on this device. It always makes a new file, and the text in it can still be searched.",
+    where: "Files: a PDF's More, \"Arrange pages…\", or with PDFs picked, their More: \"Put into one PDF…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsPdfPages" },
+  },
+  {
     id: "grid",
     name: "Tables as a grid",
     sentence: "Opens .csv and .tsv files as a table: edit cells, add rows and columns, copy to and from a spreadsheet, and sort or filter without changing the file's order. Edit still shows the text.",
@@ -2882,6 +2908,14 @@ export const LABS: readonly Lab[] = [
     where: "Browser: the page menu, \"Make a how-to guide…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsGuide" },
   },
+  // Lives in the Browser (apps/browser src/collect/); Files keeps what it hands over (files.page.keep.v1). Off, no menu entry is shown and no page is read.
+  {
+    id: "collectpage",
+    name: "Save what's on this page",
+    sentence: "See every document, picture and recording a page holds, tick what you want, and save it all to one folder in Files. Files get readable names, nothing is replaced, and a note says where they are from. Come back later and only what is new is ticked.",
+    where: "Browser: the page menu, \"Save what's on this page…\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsCollect" },
+  },
   // Command hub, "One island (for an unfocused window)" (command.html#island): the island is a controller, not only a status
   // light. A click still opens the card; a press and hold (or a held Enter, with a visible hint) turns the island into a small
   // control centre in its own place in the band, so it never covers a pane header. Every control is a switch the shell already
@@ -3490,6 +3524,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Say I'm in, Maybe or Can't make it, and see who else is going. You get a quiet reminder five minutes before, and Starting now takes you straight in.",
     where: "Creative, the top of the list of sessions",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsLiveAhead" },
+  },
+  // Creative: Sessions in your other projects (elsewhere.ts in the Creative app). Each place's heading comes from
+  // vibrant.design's "Scrolling World Clock List" (Swami), where pointing at a place brings out what the time is there.
+  {
+    id: "elsewhere",
+    name: "Sessions in your other projects",
+    sentence: "One press under Creative's list of sessions looks at the sessions in your other projects and workspaces, and shows what is on now, what comes next and when the last one was. Opening one takes you to its project. They are read only when you press, and nothing is kept or changed.",
+    where: "Creative, under the list of sessions",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsElsewhere" },
   },
   {
     id: "togetherbuilder",
