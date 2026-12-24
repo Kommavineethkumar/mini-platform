@@ -499,15 +499,19 @@ export interface OpenedApp { id: string; name: string }
  */
 export const sendTo = (to: SenderKey, params: unknown, host: SendHost, where?: { view: string; slot?: string }): Promise<Sent> => openApp({ id: APP_ID[to], name: APP_NAME[to] }, params, host, where);
 
+/** Why an app cannot take anything now (it is missing or switched off), in words; null when it can, or the list cannot be read. */
+export async function appProblem(to: OpenedApp, host: Pick<SendHost, "request">): Promise<string | null> {
+  const apps = await host.request("GET", APPS_PATH).catch(() => null);
+  if (!Array.isArray(apps)) return null;
+  const app = apps.find((a) => rec(a)?.id === to.id) as { enabled?: unknown } | undefined;
+  return !app ? notInstalled(to.name) : app.enabled === false ? turnedOff(to.name) : null;
+}
+
 /** `sendTo` for any app, by its id and name (Add to a task… opens Board, addWork.ts). */
 export async function openApp(to: OpenedApp, params: unknown, host: SendHost, where: { view: string; slot?: string } = { view: "main" }): Promise<Sent> {
   try {
-    const apps = await host.request("GET", APPS_PATH).catch(() => null);
-    if (Array.isArray(apps)) {
-      const app = apps.find((a) => rec(a)?.id === to.id) as { enabled?: unknown } | undefined;
-      if (!app) return { ok: false, message: notInstalled(to.name) };
-      if (app.enabled === false) return { ok: false, message: turnedOff(to.name) };
-    }
+    const message = await appProblem(to, host);
+    if (message) return { ok: false, message };
     host.openView({ app: to.id, ...where, params });
     return { ok: true };
   } catch (e) {

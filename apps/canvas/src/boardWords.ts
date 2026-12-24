@@ -1,6 +1,6 @@
-// A board's words leave with their sources: the selected shapes, a frame or the whole board as one Markdown text, for "Save to Notes"
-// (Notes' own sheet opens with it, and nothing is saved until the person presses Save there) and "Ask the Agent about this" (its panel
-// opens with it attached, and nothing is asked until they write a question).
+// A board's words leave with their sources: the selected shapes, a frame or the whole board as one Markdown text, for "Ask the Agent
+// about this" (its panel opens with it attached, and nothing is asked until the person writes a question) and "Send to…". A note is
+// written up from its own outline (writeUp.ts), with the source lines made here.
 //
 // - A frame is a heading, with what it holds under it; what stands outside every frame comes first. Shapes are read top to bottom, then
 //   left to right.
@@ -12,9 +12,10 @@
 //
 // Pure; App.tsx reads the board and opens the other app.
 import { sourceKey, sourceLabel, type SourceRef } from "@mini/sdk";
-import { cut, line, readingOrder } from "./handoff";
+import { cut, line } from "./handoff";
 import { linkText, siteOf } from "./linkCards";
 import { isBox, type Doc, type ParentId, type Rect, type ShapeId, type Tree } from "./model";
+import { inReadingOrder } from "./readingFlow";
 
 /** The board as this reads it. */
 export interface WordsBoard {
@@ -26,7 +27,7 @@ export interface WordsBoard {
   frameName(id: ShapeId): string;
 }
 
-/** What Notes and the Agent take of one text; past it whole shapes are left out and counted. */
+/** What a sent text (`note`) and the Agent take of one text; past it whole shapes are left out and counted. */
 export const WORDS_MAX = { note: 90_000, agent: 30_000 } as const;
 const TITLE_MAX = 120;
 
@@ -74,10 +75,11 @@ export interface BoardWords {
 
 /** A link's card as a line of its own, for words that go without their source lines. */
 export const pageLine = (s: Extract<SourceRef, { kind: "page" }>): string => `- [${label(s.title ?? "") || siteOf(s.url)}](${s.url.replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
-const isCard = (text: string, s: SourceRef | null): s is Extract<SourceRef, { kind: "page" }> =>
+/** Whether a shape is a page's card: its title and site, with nothing or an excerpt under them. */
+export const isPageCard = (text: string, s: SourceRef | null): s is Extract<SourceRef, { kind: "page" }> =>
   s?.kind === "page" && [linkText(s.url, s.title), siteOf(s.url)].some((card) => text === card || text.startsWith(`${card}\n\n`));
 
-const quoted = (words: string): string => words.split("\n").map((l) => `> ${l}`.trimEnd()).join("\n");
+export const quoted = (words: string): string => words.split("\n").map((l) => `> ${l}`.trimEnd()).join("\n");
 const bullet = (words: string): string => `- ${words.split("\n").map((l) => l.trimEnd()).filter(Boolean).join("\n  ")}`;
 
 /**
@@ -90,8 +92,7 @@ export function boardWords(b: WordsBoard, ids: readonly ShapeId[], o: { title?: 
   const keep = new Set<ShapeId>();
   const take = (id: ShapeId) => { if (keep.has(id) || !b.doc.has(id)) return; keep.add(id); for (const c of b.tree.children.get(id) ?? []) take(c); };
   for (const id of ids) take(id);
-  const at = (id: ShapeId) => b.bounds(id) ?? { x: 0, y: 0 };
-  const inOrder = (list: readonly ShapeId[]) => [...list].sort((p, q) => readingOrder(at(p), at(q)));
+  const inOrder = (list: readonly ShapeId[]) => inReadingOrder(list, b.bounds);
   const textAt = (id: ShapeId): string => { const s = b.doc.get(id); return isBox(s) ? (s.text ?? "").trim() : ""; };
   const isFrame = (id: ShapeId) => b.doc.get(id)?.kind === "frame";
   const roots = inOrder([...keep].filter((id) => { const p: ParentId = b.tree.parents.get(id) ?? "root"; return p === "root" || !keep.has(p); }));
@@ -118,7 +119,7 @@ export function boardWords(b: WordsBoard, ids: readonly ShapeId[], o: { title?: 
     if (!text && !source) return;
     const words = ownWords(text, source);
     if (left) { left++; return; }
-    const page = o.plain && isCard(text, source) ? pageLine(source) : "";
+    const page = o.plain && isPageCard(text, source) ? pageLine(source) : "";
     const body = page ? `${page}${words ? `\n  ${words.replace(/\n+/g, "\n  ")}` : ""}` : !words ? "" : source?.quote ? quoted(words) : s.kind === "text" ? words : bullet(words);
     const key = source ? sourceKey(source) : "", under = source && !o.plain ? sourceLine(source) : "", list = body.startsWith("- "), last = blocks.at(-1);
     if (under && list && !source?.quote && last?.startsWith("- ") && last.endsWith(`\n\n${under}`) && size + body.length + 1 <= o.max) {
@@ -149,10 +150,7 @@ export function boardWords(b: WordsBoard, ids: readonly ShapeId[], o: { title?: 
   return { title: cut(line(named), TITLE_MAX), markdown: blocks.join("\n\n"), shapes, left, sources: [...from.values()] };
 }
 
-// ------------------------------------------------------------------ to Notes and to the Agent
-
-/** Notes' "Save to Notes" sheet (its view `capture`): the whole text as it is written here. */
-export const notesParams = (w: BoardWords) => ({ capture: { title: w.title, text: w.markdown || w.title, app: "Canvas", prefer: "page" as const } });
+// ------------------------------------------------------------------ to the Agent
 
 /** The Agent takes six attachments: the outline, and the places it came from. */
 const AGENT_SOURCES = 5;

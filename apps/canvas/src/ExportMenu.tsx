@@ -13,6 +13,7 @@ import { exportName, scopeIds, type ExportScope } from "./exportScope";
 import { buildTree, textOf, type Doc, type ShapeId } from "./model";
 import type { Palette } from "./render";
 import { FRAME_LABEL } from "./textLayout";
+import { WRITE_UP_LABEL } from "./WriteUpDialog";
 
 export interface ExportMenuProps {
   /** Distinguishes boards even when their copied shape IDs are identical. */
@@ -30,7 +31,7 @@ export interface ExportMenuProps {
   say: (message: string, ok: boolean) => void;
   /** Copy these shapes as a Mermaid flowchart (mermaid.tsx); none means the whole board. Absent: the item is not offered. */
   onCopyMermaid?: (ids: readonly ShapeId[]) => void;
-  /** Open Notes' sheet with the words of these shapes and where they came from (boardWords.ts). Absent: the item is not offered. */
+  /** Write these shapes up as a note (WriteUpDialog.tsx). Absent: the item is not offered. */
   onSaveNotes?: (scope: ExportScope) => void;
 }
 
@@ -195,7 +196,7 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
   const saveNotes = () => {
     if (!at || busy?.id === at.id || !close(at.id)) return;
     const scope = scopeNow(doc());
-    if (scope) onSaveNotes?.(scope); else say("Nothing to save. Choose what to save and try again.", false);
+    if (scope) onSaveNotes?.(scope); else say("Nothing to write up. Choose what to write up and try again.", false);
   };
 
   const copyMermaid = () => {
@@ -231,7 +232,7 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
           ))}
           {/* Named by its format like the rows above; the count beside it stays short, because the menu's width cuts a longer one. */}
           {slides > 0 && <MenuItem icon="present" disabled={working !== null} onClick={() => run("pptx")} sub={`${slides} ${slides === 1 ? "slide" : "slides"}`}>{working === "pptx" ? "Exporting…" : "Download PowerPoint"}</MenuItem>}
-          {onSaveNotes && <MenuItem icon="note" disabled={!canExport || working !== null} onClick={saveNotes}>Save to Notes</MenuItem>}
+          {onSaveNotes && <MenuItem icon="note" disabled={!canExport || working !== null} onClick={saveNotes}>{WRITE_UP_LABEL}</MenuItem>}
           <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyText}>Copy as text<span class="canvas-new" aria-hidden="true">New</span></MenuItem>
           {onCopyMermaid && <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
         </Popover>

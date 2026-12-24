@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabRole, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({
-  collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(), openView: vi.fn(), apps: [] as unknown,
+  call: vi.fn(async (..._: unknown[]): Promise<unknown> => ({ id: "n_1" })), collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(), openView: vi.fn(), apps: [] as unknown,
   listeners: new Map<string, Set<(data: unknown) => void>>(), handlers: new Map<string, (input: unknown) => unknown>(),
 }));
 vi.mock("@mini/sdk", async (actual) => ({
@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", async (actual) => ({
     get seam() { return undefined; }, view: { params: {} }, settings: {},
     on: (event: string, cb: (data: unknown) => void) => { const set = mocks.listeners.get(event) ?? new Set(); set.add(cb); mocks.listeners.set(event, set); return () => { set.delete(cb); }; },
     handle: (name: string, fn: (input: unknown) => unknown) => { mocks.handlers.set(name, fn); return () => { mocks.handlers.delete(name); }; },
-    request: async () => mocks.apps,
+    request: async () => mocks.apps, call: (...a: unknown[]) => mocks.call(...a),
     ui: { setTitle: vi.fn(), toast: (t: string) => mocks.toast(t), openView: (o: unknown) => mocks.openView(o) },
     activeInterval: () => () => {},
   },
@@ -233,7 +233,7 @@ describe("sources on the board", () => {
     expect(document.body.textContent).toContain("This board is view only, so what Browser sent was not added.");
   });
 
-  it("asks the Agent about the selection, and saves to Notes from Export, with the sources", async () => {
+  it("asks the Agent about the selection, and writes the board up as a note from Export, with the sources", async () => {
     await open(HERE, { "a:1": box({ text: "the unit of life", source: PAGE }), "a:2": box({ x: 300, text: "Next week" }) });
     await clickAt(20, 20);
     await press(must(await moreRow("Ask the Agent about this", host), "Ask the Agent about this"));
@@ -243,13 +243,36 @@ describe("sources on the board", () => {
     ] } });
     await press(button("Export"));
     await press(must(menuRows("Export").find((r) => rowLabel(r) === "Whole board"), "Whole board"));
-    await press(must(menuRows("Export").find((r) => rowLabel(r) === "Save to Notes"), "Save to Notes"));
-    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: {
-      title: "My space", text: `> the unit of life\n\n> — Source: [Cell biology](${WIKI}) · via Browser\n\n- Next week`, app: "Canvas", prefer: "page",
-    } } });
+    await press(must(menuRows("Export").find((r) => rowLabel(r) === "Write up as a note…"), "Write up as a note…"));
+    expect(mocks.call).not.toHaveBeenCalled();
+    await press(button("Make the note"));
+    expect(mocks.call).toHaveBeenCalledWith("notes.create.v1", {
+      text: `My space\n\n> the unit of life\n\n> — Source: [Cell biology](${WIKI}) · via Browser\n\n- Next week`, app: "Canvas", sourceTitle: "My space", back: { view: "main", params: {} }, expectedWorkspace: "ws_1",
+    }, expect.anything());
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.notes", view: "main", slot: "pane", params: { noteId: "n_1" } });
     mocks.apps = []; mocks.openView.mockReset();
     await press(must(await moreRow("Ask the Agent about this", host), "Ask the Agent about this"));
     expect(mocks.openView).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("Agent is not installed here. Install it from the Library, then try again.");
+  });
+
+  it("offers only what is new when the same note comes again, and one Undo takes that back", async () => {
+    const NOTE: SourceRef = { kind: "note", id: "n_1", title: "Cells" }, items = [{ text: "one", from: NOTE }, { text: "“ATP”", from: PDF }];
+    await open(HERE);
+    await arrive({ from: "notes", title: "Cells", groups: [{ title: "Notes", items }] });
+    const first = shapes().length;
+    await arrive({ id: "abcdefgh5678", from: "notes", title: "Cells", groups: [{ title: "Notes", items: [...items, { text: "three", from: NOTE }] }] });
+    expect(shapes()).toHaveLength(first);
+    expect(document.body.textContent).toContain("2 of its 3 notes are on this board already. 1 is new or changed.");
+    await press(button("Add what is new"));
+    // A title, the line under it, a frame and the one new sticky.
+    expect(shapes()).toHaveLength(first + 4);
+    expect(shapes().filter((s) => s.kind === "sticky").map((s) => s.text)).toEqual(["one", "“ATP”", "three"]);
+    await press(button("Undo"));
+    expect(shapes()).toHaveLength(first);
+    await arrive({ id: "abcdefgh9012", from: "notes", title: "Cells", groups: [{ title: "Notes", items }] });
+    expect(document.body.textContent).toContain("All of this note is on this board already.");
+    await press(button("Add all of it again"));
+    expect(shapes()).toHaveLength(first * 2);
   });
 });
