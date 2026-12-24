@@ -22,7 +22,7 @@ import "./messages.css";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
   mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, outsideHosts, readSeqOf, resolveRecipient, rowKey, suggest,
-  unreadOf, upsert, whoText, type KindFilter, type Names, type Person,
+  unreadOf, upsert, viaWords, whoText, type KindFilter, type Names, type Person,
 } from "@mini/sdk/conversations";
 import { Rows, useArrive, useShown } from "../moves";
 import { useFold } from "../fold";
@@ -65,14 +65,6 @@ function ConversationFace({ c, kind, title, me, item = false }: { c?: Conversati
   const other = kind === "dm" ? c?.members.find((a) => a !== me) : undefined;
   if (other && title && addressParts(other)?.kind === "user") return <Avatar name={title} size={26} />;
   return <span class="msg-row-icon" aria-hidden="true"><Icon name={item ? "chat" : KIND_ICON[kind]} size={14} /></span>;
-}
-
-/** The bot, agent or app that wrote a message for the person, in words. Portal is where people write their own messages,
- *  so it is not named; another of Mini's apps goes by its name ("Agent"), never by its id. */
-export function viaWords(via: string | undefined): string | undefined {
-  if (!via || via === "dev.mini.portal") return undefined;
-  const app = /^dev\.mini\.([a-z0-9-]+)$/.exec(via)?.[1]?.replace(/-/g, " ");
-  return app ? app.charAt(0).toUpperCase() + app.slice(1) : via;
 }
 
 const conversationFocusKey = (c: Conversation) => JSON.stringify([
