@@ -13,10 +13,16 @@ use std::sync::Arc;
 
 pub struct HostEnvImpl {
     state: S,
+    /// The person-wide store this execution may read for a run of the Agent (personscope.rs `lend`); nearly always none.
+    lend: Option<crate::personscope::Lend>,
 }
 
 pub fn host_env(state: &S) -> Arc<dyn HostEnv> {
-    Arc::new(HostEnvImpl { state: state.clone() })
+    host_env_lending(state, None)
+}
+
+pub(crate) fn host_env_lending(state: &S, lend: Option<crate::personscope::Lend>) -> Arc<dyn HostEnv> {
+    Arc::new(HostEnvImpl { state: state.clone(), lend })
 }
 
 impl HostEnvImpl {
@@ -251,6 +257,9 @@ impl HostEnv for HostEnvImpl {
 
     fn cap(&self, actor: Actor, app_id: String, context: Context, capability: String, op: String, args: Value) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let state = self.state.clone();
+        if self.lend.as_ref().is_some_and(|l| l.covers(&actor, &app_id, &capability, &op)) {
+            return Box::pin(async move { caps::call_lent(&state, actor, app_id, context, &capability, &op, args).await });
+        }
         Box::pin(async move { caps::call(&state, actor, app_id, Some(context), &capability, &op, args).await })
     }
 

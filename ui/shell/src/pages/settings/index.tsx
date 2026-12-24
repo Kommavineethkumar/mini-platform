@@ -22,6 +22,7 @@ import { Appearance } from "./Appearance";
 import { General } from "./General";
 import { VoiceSettings } from "./Voice";
 import { MenuBarSettings } from "./MenuBar";
+import { RowChanges } from "./RowChanges";
 import { TitledByLayout, focusSettingSoon } from "./SettingsUi";
 import { SECTIONS, SETTINGS_NAV, firstSection, navItemById, navItemOf, sectionEntries, sectionPath, visibleTabs, type Section } from "./nav";
 import { McpServers } from "./McpServers";
@@ -334,7 +335,7 @@ export function SettingsPage(props: PageProps) {
               {/* Another section picked (side list, tab, search, link) replaces the body under the page head: it settles into place while
                   the side list and the head stay still (useSettleSm; never on the page's first paint). */}
               <div ref={sectionBox} class="set-section">
-                {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <TitledByLayout.Provider value={true}><View key={section} {...props} /></TitledByLayout.Provider>}
+                {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <TitledByLayout.Provider value={true}><RowChanges key={section} section={section} toast={props.toast}>{(turn) => <View key={turn} {...props} />}</RowChanges></TitledByLayout.Provider>}
               </div>
             </Body>
           </div>

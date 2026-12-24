@@ -181,11 +181,15 @@ describe("a teammate", () => {
     await says("Which one are you?");
     expect(names(".who button")).toEqual(["Ben", "Cara", "Add me"]);
     expect(text()).not.toContain("You owe");
+    expect(text()).toContain("spent in all.");
+    expect(text()).not.toContain("Your share");
     await act(async () => { [...document.querySelectorAll<HTMLElement>(".who button")][0]?.click(); });
     await says("You are Ben in Flat.");
     await says("You owe ₹300");
     expect(document.querySelector(".who")).toBeNull();
     expect(text()).toContain("Asha paid");
+    expect(text()).toContain("Your share is ₹300.");
+    expect(document.activeElement?.tagName).toBe("H1");
 
     await press("Add a cost");
     // In a form the person is "Me", whatever the others read.
@@ -208,6 +212,22 @@ describe("a teammate", () => {
     await press("People");
     await press("Not you? Ben");
     await says("Which one are you?");
+  });
+  it("saves nothing they did not change, so a name a teammate changed meanwhile stays", async () => {
+    await run(asha.host, "cost.add", { group: flat, what: "Taxi", amount: 9 });
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    if (!document.querySelector("h1[tabindex]")) { await says("Shared by Asha"); const row = document.querySelector<HTMLElement>("[data-group] button"); await act(async () => { row?.click(); }); }
+    await says("Shared with Mini HQ by Asha");
+    await press("More");
+    await press("Name and currency");
+    const room = team.room(`group.${flat}`), row = room.get("g");
+    if (row) room.set("g", { ...row, value: { ...row.value, name: "Loft" }, seq: 1000 });
+    team.tell(`group.${flat}`);
+    await until("the new name", () => document.querySelector("h1")?.textContent?.includes("Loft"));
+    await press("Save");
+    await settle();
+    expect(room.get("g")?.value.name).toBe("Loft");
   });
   it("is told when the group on screen is not shared any more, and is back at the list", async () => {
     await ashaShares();

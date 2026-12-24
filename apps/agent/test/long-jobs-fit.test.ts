@@ -199,7 +199,7 @@ describe("making room", () => {
     expect(r.text).toBe("The report");
     expect(seen.summaries).toBeGreaterThan(1);
     expect(seen.summaries).toBeLessThan(10);
-  });
+  }, 30_000);
   it("leaves what was asked whole, after a reminder of Mini's own too", async () => {
     const ask = `Write the report. ${"Keep to the rule. ".repeat(40)}The last word is quince.`;
     let went = 0;

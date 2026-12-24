@@ -5642,8 +5642,8 @@ export class Controller {
    * only when they typed it here: not a mail's or a task's chat, not a worker's run), the addresses they allowed a send to
    * before in this chat (`sentRecipients`) and, kept on this device, in other chats of this workspace, and in a team
    * workspace their own address and the workspace's members as their portal lists them (ui/stainKnown.ts), and any marked
-   * address of a waiting stained step the host said is their own (`askHostOwn`). Mini has no contact book the Agent can
-   * read, so contacts stay empty.
+   * address of a waiting stained step the host said is their own (`askHostOwn`). People is no source: it
+   * answers only what the person asks for (`people.lookup.v1`), so contacts stay empty.
    */
   stainKnown(runId: string): KnownRecipients {
     const runs = this.state.runs;
