@@ -129,6 +129,9 @@ button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):
 .with-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .with-said { display: block; color: var(--muted); }
 .with-mine { display: flex; align-items: center; gap: var(--sp-2); }
+.with-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.with-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.with-end .with-who { flex: 1 1 16em; }
 .with-days { display: flex; flex-direction: column; gap: var(--sp-2); }
 .with-count { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); }
 .with-dots { list-style: none; margin: 0; padding: 0; display: flex; max-width: 320px; }

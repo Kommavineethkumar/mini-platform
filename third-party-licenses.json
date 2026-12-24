@@ -2082,7 +2082,8 @@
       ],
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "source": "crates.io",
       "repository": "https://github.com/image-rs/fdeflate",
@@ -4194,7 +4195,8 @@
       ],
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "source": "crates.io",
       "repository": "https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide",
@@ -5116,7 +5118,8 @@
       ],
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "source": "crates.io",
       "repository": "https://github.com/image-rs/image-png",
@@ -10002,7 +10005,7 @@
         "apps/reader",
         "ui/filetext"
       ],
-      "via": "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader app package and in the shell",
+      "via": "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader and Files app packages and in the shell",
       "source": "vendored",
       "repository": "https://github.com/mozilla/pdf.js",
       "homepage": "https://mozilla.github.io/pdf.js/",

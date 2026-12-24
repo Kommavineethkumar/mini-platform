@@ -72,7 +72,7 @@ it("lists several behind one line, says how many more there are, and opens the o
   mocks.call.mockResolvedValue({ tasks: [LOGIN, { id: "tsk_2", title: "Tell support", column: "To do", done: false }, { id: 4 }], total: 5 });
   await open();
   const line = bar()?.querySelector("button");
-  expect([line?.textContent, line?.getAttribute("aria-expanded")]).toEqual(["On 5 tasks", "false"]);
+  expect([line?.textContent, line?.getAttribute("aria-expanded")]).toEqual(["5 tasks on the Board", "false"]);
   await press(line);
   expect(rows().map((r) => r.querySelector(".t")?.textContent)).toEqual(["Fix login, In progress · Priya", "Tell support, To do", "3 more on the Board"]);
   await press(rows()[1]);
