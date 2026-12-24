@@ -50,6 +50,8 @@ The notice goes through Mini's own delivery (CONTRACT § 3.11, "Native notificat
 something new, unless the person turned on Show details. While Mini is locked or Presenting is on it does not even name the Browser. Pages
 in private tabs, and mail, bank, health and sign-in sites, are never watched.
 
+On the paired phone: [page-updates-phone.md](page-updates-phone.md). Nothing goes to its lock screen.
+
 ## In the sidebar and on the Dashboard
 
 The same news waits in sight until the person looks, whether or not a notice was sent. Nothing new, nothing shown; a count is only of what is

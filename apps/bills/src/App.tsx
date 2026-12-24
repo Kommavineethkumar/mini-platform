@@ -6,6 +6,7 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
 import { asksFirstStep, Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, pickReceipt, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack, RollingFigures } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AmountsProvider, sayAmount } from "./amounts";
@@ -48,6 +49,8 @@ import type { Undo } from "./worker";
 const TITLE = "Bills";
 /** Long enough to read and to take back; the stack waits while it is pointed at or has the keyboard. */
 const TOAST_MS = 8000;
+/** From this many bills on, what comes next is worth a place in sight. */
+const A_FEW = 3;
 
 type Tab = "list" | "months" | "costs" | "team";
 type Open = { kind: "add" } | { kind: "edit"; bill: BillOut } | { kind: "payment"; bill: BillOut; payment: PastPayment; paying?: boolean } | { kind: "currency" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "remind" } | { kind: "limit" } | { kind: "tell"; bill?: BillOut } | { kind: "retell"; row: Row } | { kind: "stepBack"; rows: Row[] } | { kind: "wish"; row: WishRow; start?: boolean };
@@ -113,6 +116,9 @@ export function App() {
     const waiting = list.bills.filter((b) => b.group === "to-pay").length, soon = list.bills.filter((b) => b.group === "soon").length;
     mini.ui.setTitle(TITLE, waiting ? `${waiting} to pay` : soon ? `${billsWord(soon)} this week` : undefined);
   }, [list]);
+  // The third bill, added since Bills was opened: Mini may offer to show what comes out next on the Dashboard.
+  const few = useRef(crossing()).current(workspace, !!list, (list?.bills.filter((b) => !b.cancelled).length ?? 0) >= A_FEW);
+  useEffect(() => tellFirstDone(few ? { what: "bills.few" } : null), [few]);
   const code = list?.currency.code, kept = list?.currency.keptDecimals;
   const money = useMemo(() => moneyIn({ code: code ?? "USD", scale: kept ?? 2 }), [code, kept]);
 

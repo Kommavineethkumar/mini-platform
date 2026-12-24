@@ -228,7 +228,7 @@ describe("heartbeat runs", () => {
     expect(invoked).toEqual([{ action: "agent.ask.v1", input: { prompt: "Any news?", conversationId: "conv_1", mustExist: true, mode: "ask", heartbeat: expect.objectContaining({ routineId: routine.id, by: "you" }) } }]);
     expect(rec).toMatchObject({ status: "ok", via: "schedule", routineId: routine.id, summary: "Two PRs merged since yesterday.", text: "Two PRs merged since yesterday." });
     const { routines } = await worker["recipes.routine.list.v1"]({} as never, ctx);
-    expect(routines[0]!.history).toHaveLength(1);
+    expect(routines[0].history).toHaveLength(1);
     expect(caps.some((c) => c.capability === "notify" && c.op === "toast")).toBe(true);
   });
 
@@ -333,7 +333,7 @@ describe("heartbeat runs", () => {
     // the person's routine: another app, or an agent, may not switch it back on
     await expect(worker["recipes.routine.resume.v1"]({ id: mine.routine.id }, as(other))).rejects.toMatchObject({ code: "forbidden" });
     await expect(worker["recipes.routine.resume.v1"]({ id: mine.routine.id }, as(AGENT))).rejects.toMatchObject({ code: "forbidden" });
-    expect((await worker["recipes.routine.list.v1"]({} as never, mine.ctx)).routines[0]!.enabled).toBe(false);
+    expect((await worker["recipes.routine.list.v1"]({} as never, mine.ctx)).routines[0].enabled).toBe(false);
     // the person may: Mini, Recipes' own view, Bot Studio
     for (const actor of [{ kind: "user" }, { kind: "app", appId: "dev.mini.recipes" }, { kind: "app", appId: "dev.mini.agent" }]) {
       await worker["recipes.routine.pause.v1"]({ id: mine.routine.id }, mine.ctx);

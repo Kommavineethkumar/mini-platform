@@ -4,19 +4,21 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, ListRow, MenuItem, Popover, Select, Skeleton, StepsBar, TextArea, agoInline, markWords } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { ABOUT_MAX, LOOKS_MAX, LOOK_OPEN_MS, NOTES_MAX, NOTE_MAX, PARTS, type Looked, type Note, type Part } from "@mini/types/lookBacks";
+import { ABOUT_MAX, LOOKS_MAX, LOOK_OPEN_MS, NOTES_MAX, NOTE_MAX, PARTS, lineTooLong, linesOf, type Looked, type Note, type Part } from "@mini/types/lookBacks";
 import { announce } from "../state/announce";
 import { askedRoom, loadAsked, needNames, peopleKnown } from "../state/askedRoom";
 import { reachedHere } from "../state/goalsStore";
 import type { Actor } from "../state/itemDiscussionsLogic";
 import { closeChoices, closesWords } from "../state/itemQuestionLogic";
 import { canMakeTask, openTask } from "../state/itemTask";
-import { changeNote, closeLook, closeLooks, draftLines, draftOf, dropLook, dropNote, hasDraft, keepDraft, looksHere, looksSheet, makeNext, mayWrite, nextMoved, STANDS, pressToo, readNext, reopenLook, sawLooks, shareNotes, sinceLast, standsOf, startLook, waitsForWords, type LookAt, type Looks } from "../state/lookBackStore";
+import { LONG, changeNote, closeLook, closeLooks, draftLines, draftOf, dropLook, dropNote, hasDraft, keepDraft, looksHere, looksSheet, makeNext, mayWrite, nextMoved, STANDS, pressToo, readNext, reopenLook, sawLooks, shareNotes, sinceLast, standsOf, startLook, waitsForWords, type LookAt, type Looks } from "../state/lookBackStore";
 import { placeName, placeWord } from "../state/starters";
+import { randomWord } from "../state/starterValues";
 import { eventTaps, toast } from "../state/store";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { focusFrontView } from "./focusReturn";
 import { PlaceTask } from "./PlaceTask";
+import { lookText } from "./lookBackText";
 import { cameWords, some, starterWords, wroteWords } from "./lookBackWords";
 import "./teamSheet.css";
 import "./lookBack.css";
@@ -40,16 +42,18 @@ const first = (how: LookAt, all: Looks | null, may: boolean): View => {
   if (how.at) return how.write && may && all?.open.some((l) => l.look.id === how.at) ? { at: "write", id: how.at, step: 0 } : { at: "one", id: how.at };
   return all && all.open.length === 1 && !all.over.length ? { at: "one", id: all.open[0].look.id } : { at: "list" };
 };
+const copyText = (text: string, said: string): void => { navigator.clipboard.writeText(text).then(() => toast(said, { icon: "copy" }), () => toast("Mini could not copy that.", { icon: "warn" })); };
 /** What has the keyboard, when what was pressed is gone. */
 const BOX = "box", WORDS = "textarea, input";
 
 function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
   const place = placeName(scope), word = placeWord(scope), may = mayWrite(scope), all = looksHere(scope);
   const [view, setView] = useState<View>(() => first(how, all, may)), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [read, setRead] = useState("");
-  const live = useRef(true), box = useRef<HTMLDivElement>(null), go = useRef(view.at === "start" || view.at === "write" ? WORDS : BOX);
+  const live = useRef(true), box = useRef<HTMLDivElement>(null), go = useRef(view.at === "start" || view.at === "write" ? WORDS : BOX), goIn = useRef(view);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  useEffect(() => { if (go.current && box.current) { const el = go.current === BOX ? box.current : box.current.querySelector<HTMLElement>(go.current); if (el && !el.matches(":disabled")) { go.current = ""; el.focus(); } } });
-  const show = (to: View, focus = to.at === "one" || to.at === "list" ? BOX : WORDS) => { setError(undefined); go.current = focus; setView(to); };
+  // Not before the view it is meant for is drawn: what teammates write draws the one before once more.
+  useEffect(() => { if (go.current && goIn.current === view && box.current) { const el = go.current === BOX ? box.current : box.current.querySelector<HTMLElement>(go.current); if (el && !el.matches(":disabled")) { go.current = ""; el.focus(); } } });
+  const show = (to: View, focus = to.at === "one" || to.at === "list" ? BOX : WORDS) => { setError(undefined); go.current = focus; goIn.current = to; setView(to); };
   /** Do something; the reason stands in the dialog when it did not get in. */
   const act = async (what: () => Promise<unknown>) => {
     if (busy) return;
@@ -68,7 +72,7 @@ function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
 
   const shut = busy ? undefined : closeLooks, parts = { scope, busy, act, show, error, box, shut };
   if (view.at === "start" && may) return <Start {...parts} words={how.start ?? ""} place={place} />;
-  if (view.at === "write" && l && may && l.open) return <Write {...parts} l={l} step={view.step} place={place} />;
+  if (view.at === "write" && l && may && (l.open || hasDraft(scope, l.look.id))) return <Write {...parts} l={l} step={view.step} place={place} />;
   if (view.at === "words" && l && may) return <Words {...parts} l={l} note={view.note} />;
   if (view.at === "task" && l && may) return <NextForm {...parts} l={l} note={view.note} place={place} />;
 
@@ -114,11 +118,11 @@ function Rows({ list, label, scope, onOpen }: { list: readonly Looked[]; label?:
 // ------------------------------------------------------------------ starting one
 
 function Start({ scope, busy, act, show, error, box, shut, words, place }: Parts & { words: string; place: string }) {
-  const [now] = useState(() => Date.now()), times = closeChoices(now);
+  const [now] = useState(() => Date.now()), [id] = useState(() => randomWord(12)), times = closeChoices(now);
   const [about, setAbout] = useState(() => cut(words, ABOUT_MAX)), [closes, setCloses] = useState(times.at(-1)?.id ?? "");
   const ideas = [...new Set([...reachedHere(scope).map((g) => cut(g.title, ABOUT_MAX)), ...(scope.kind === "project" ? [place] : [])])].slice(0, 3);
   const start = () => act(async () => {
-    const id = await startLook(scope, about, scope.self?.name || "A teammate", times.find((c) => c.id === closes)?.until);
+    await startLook(scope, about, scope.self?.name || "A teammate", times.find((c) => c.id === closes)?.until, id);
     toast(`Everyone in ${place} can write now`, { action: "Undo", undo: true, onAction: () => { dropLook(scope, id).then(() => announce("The look back is taken out."), (e: Error) => toast(e.message, { icon: "warn" })); } });
     show({ at: "write", id, step: 0 });
   });
@@ -144,7 +148,7 @@ function Start({ scope, busy, act, show, error, box, shut, words, place }: Parts
 
 function Write({ scope, busy, act, show, error, box, shut, l, step, place }: Parts & { l: Looked; step: number; place: string }) {
   const id = l.look.id, part = PARTS[step], w = PART_WORDS[part], last = step === PARTS.length - 1;
-  const [draft, setDraft] = useState(() => draftOf(scope, id)), n = draftLines(draft), mine = l.notes.filter((x) => x.by === scope.self?.id).length, over = mine + n > NOTES_MAX;
+  const [draft, setDraft] = useState(() => draftOf(scope, id)), n = draftLines(draft), mine = l.notes.filter((x) => x.by === scope.self?.id).length, over = mine + n > NOTES_MAX, long = lineTooLong(draft.text[part]), ended = !l.open;
   const change = (text: string) => { const next = { ...draft, text: { ...draft.text, [part]: text } }; setDraft(next); keepDraft(scope, id, next); };
   const back = () => show(step ? { at: "write", id, step: step - 1 } : { at: "one", id });
   const share = () => act(async () => {
@@ -153,17 +157,19 @@ function Write({ scope, busy, act, show, error, box, shut, l, step, place }: Par
     announce(`Shared with everyone in ${place}.`);
     show({ at: "one", id });
   });
-  const on = () => { if (busy) return; if (!last) show({ at: "write", id, step: step + 1 }); else if (n && !over) void share(); };
+  // It closed while they were writing: the words are theirs to keep, and nobody else sees them.
+  const copy = () => copyText(PARTS.flatMap((p) => { const of = linesOf(draft.text[p]); return of.length ? [[PART_WORDS[p].head, ...of.map((x) => `- ${x}`)].join("\n")] : []; }).join("\n\n"), "What you wrote is copied.");
+  const on = () => { if (busy || long) return; if (ended) copy(); else if (!last) show({ at: "write", id, step: step + 1 }); else if (n && !over) void share(); };
   return (
     <Dialog title={w.ask} sub={l.look.about} width={520} onClose={shut} footer={<>
       <Button disabled={busy} onClick={back}>Back</Button>
-      <Button kind="primary" busy={busy} disabled={busy || (last && (!n || over))} onClick={on}>{last ? "Share with everyone" : "Next"}</Button>
+      <Button kind="primary" busy={busy} disabled={busy || (ended ? !n : long || (last && (!n || over)))} onClick={on}>{ended ? "Copy" : last ? "Share with everyone" : "Next"}</Button>
     </>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys are those of the text field in it */}
       <div ref={box} class="look-form" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); on(); } }}>
         <StepsBar done={step} current={step} total={PARTS.length} label={`Question ${step + 1} of ${PARTS.length}`} />
         <TextArea key={part} ariaLabel={w.ask} rows={6} value={draft.text[part]} disabled={busy} placeholder={w.hint} hint="One thing on each line. Leave it empty if nothing comes to mind." onInput={change} />
-        <p class="look-line" role="status">{over ? `${NOTES_MAX} lines are the most for one person. Take ${some(mine + n - NOTES_MAX, "line")} out.` : last ? `Everyone in ${place} sees who wrote what.` : "Nobody sees this until you share it."}</p>
+        <p class="look-line" role="status">{ended ? "This look back closed before you shared this, so only you have it. Copy it to keep it." : long ? LONG : over ? `${NOTES_MAX} lines are the most for one person. Take ${some(mine + n - NOTES_MAX, "line")} out.` : last ? `Everyone in ${place} sees who wrote what.` : "Nobody sees this until you share it."}</p>
         <ErrorNote error={error} />
       </div>
     </Dialog>
@@ -215,12 +221,15 @@ function One({ scope, busy, act, show, error, box, shut, l, all, may, place, mor
   const drop = () => act(async () => { const { undo: back } = await dropLook(scope, id); toast("The look back is taken out.", { action: "Undo", undo: true, onAction: undo(back, "The look back is back.") }); show({ at: "list" }); });
   const out = (n: Note) => act(async () => { const { undo: back } = await dropNote(scope, n); toast("Your note is taken out.", { action: "Undo", undo: true, onAction: undo(back, "Your note is back.") }); show({ at: "one", id }); });
   const open = (task: string, title: string) => { if (openTask(scope, task)) { closeLooks(); focusFrontView(); } else toast(`“${title}” could not be opened here`, { icon: "warn" }); };
+  const copies = !held && l.notes.length > 0, heads = Object.fromEntries(PARTS.map((p) => [p, PART_WORDS[p].head])) as Record<Part, string>;
+  const copy = () => copyText(lookText(l, place, heads, (n) => { const s = standsOf(n, scope); return { title: s.title, stands: STANDS[s.is] }; }), "The look back is copied.");
   const old30 = t - l.look.asked >= LOOK_OPEN_MS;
   return (
     <Dialog class="look" title={l.look.about} sub={`${starterWords(l, scope)} asked how it went ${agoInline(l.look.asked)}. ${l.open ? (l.look.until ? closesWords(l.look.until, t) : "") : `Closed ${agoInline(l.ended ?? l.look.at)}.`}`} width={820} onClose={shut} footer={<>
       {more && <Button class="look-aside" kind="ghost" disabled={busy} onClick={() => show({ at: "list" })}>All look backs</Button>}
       <Button onClick={closeLooks} disabled={busy}>Close</Button>
       {may && l.open && <Button kind={waits ? "primary" : ""} disabled={busy} onClick={() => show({ at: "write", id, step: 0 })}>{hasDraft(scope, id) ? "Go on writing" : waits ? "Write yours" : "Write more"}</Button>}
+      {may && !l.open && hasDraft(scope, id) && <Button disabled={busy} onClick={() => show({ at: "write", id, step: 0 })}>What you had written</Button>}
     </>}>
       <div ref={box} class="look-lists" tabIndex={-1}>
         {old}
@@ -253,10 +262,11 @@ function One({ scope, busy, act, show, error, box, shut, l, all, may, place, mor
             {may && board && <Button size="sm" kind="ghost" icon="plus" disabled={busy} onClick={() => show({ at: "task", id, note: null })}>Add a next step</Button>}
           </section>
         )}
-        {own && (
+        {(own || copies) && (
           <div class="look-acts">
-            {l.open ? <Button size="sm" kind="ghost" disabled={busy} onClick={() => void close()}>Close the look back</Button> : !old30 && <Button size="sm" kind="ghost" disabled={busy || all.open.length >= LOOKS_MAX} onClick={() => void again()}>Open again</Button>}
-            <Button size="sm" kind="ghost" disabled={busy} onClick={() => void drop()}>Take out</Button>
+            {copies && <Button size="sm" kind="ghost" icon="copy" onClick={copy}>Copy</Button>}
+            {own && <>{l.open ? <Button size="sm" kind="ghost" disabled={busy} onClick={() => void close()}>Close the look back</Button> : !old30 && <Button size="sm" kind="ghost" disabled={busy || all.open.length >= LOOKS_MAX} onClick={() => void again()}>Open again</Button>}
+            <Button size="sm" kind="ghost" disabled={busy} onClick={() => void drop()}>Take out</Button></>}
           </div>
         )}
         {!may && l.open && <p class="look-line">Only people who can make changes in {place} can write.</p>}

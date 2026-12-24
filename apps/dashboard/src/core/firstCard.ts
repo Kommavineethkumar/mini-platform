@@ -1,4 +1,4 @@
-// "What do you want to do first?": what the Dashboard's first card offers (ui/FirstCard.tsx). Pure.
+// "What do you want to do?": what the Dashboard's first card offers (ui/FirstCard.tsx). Pure.
 // The goals are the shared list first run and the command bar use too (sdk/types/startGoals.ts).
 import { START_GOALS, goalGroups, goalMissing, type StartGoal } from "@mini/types";
 import type { OpenArgs } from "../client";
@@ -25,6 +25,20 @@ export function cardGoals(installed: readonly string[] | null, goals: readonly S
   const here = goals.filter((g) => !goalMissing(g, installed).length).map((goal): CardGoal => ({ goal }));
   const need = goals.filter((g) => goalMissing(g, installed).length).map((goal): CardGoal => ({ goal, gets: goalMissing(goal, installed)[0] }));
   return [...here, ...need];
+}
+
+/** What a person who did one thing may well want next, best first: another app that goes with it. */
+const FOLLOWS: Record<string, readonly string[]> = {
+  write: ["project", "week"], week: ["focus", "project"], project: ["week", "write"], read: ["learn", "write"], bills: ["spend", "week"], research: ["project", "write"],
+  focus: ["week", "project"], sheet: ["project", "write"], day: ["focus", "week"], idea: ["project", "write"], code: ["project", "focus"], tool: ["project", "write"],
+  trip: ["bills", "week"], habit: ["week", "learn"], learn: ["habit", "read"], cook: ["spend", "week"], spend: ["bills", "week"],
+};
+/** The goals left to offer, and after the first one the single goal that fits what was started last. */
+export function nextGoal(all: readonly CardGoal[], started: readonly string[]): { next?: CardGoal; rest: CardGoal[] } {
+  const rest = all.filter((g) => !started.includes(g.goal.id)), last = started.at(-1);
+  if (!last) return { rest };
+  const next = (FOLLOWS[last] ?? []).map((id) => rest.find((g) => g.goal.id === id)).find((g) => g) ?? rest[0];
+  return { next, rest: rest.filter((g) => g !== next) };
 }
 
 /** What More shows, under the same two headings as first run. */

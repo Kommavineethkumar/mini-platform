@@ -4,6 +4,7 @@
 //
 // Main window only (glanceBoot.ts). What was told is kept on this computer; the call carries a key of its own, so a second window that
 // comes to the same hand-over does not start anything twice. A routine still busy with the last one gets the next when it is done.
+import * as MINI from "@mini/types/appIds";
 import { effect, untracked } from "@preact/signals";
 import type { CollabScope } from "@mini/types";
 import { api } from "../api/client";
@@ -14,7 +15,7 @@ import { linkOf } from "./itemLinks";
 import { appById } from "./store";
 
 export const HANDED_EVENT = "platform.item.handed";
-const TRIGGER = "recipes.trigger.event.v1", RECIPES = "dev.mini.recipes";
+const TRIGGER = "recipes.trigger.event.v1", RECIPES = MINI.recipes;
 export const TOLD_KEY = "mini.handed.told.v1";
 /** A routine at work on the last one: ask again after this long, this many times. */
 export const BUSY_WAIT_MS = 15_000;

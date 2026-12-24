@@ -9,6 +9,7 @@
     "src/cutTip.ts",
     "src/windowsPointer.ts",
     "src/shiftTab.ts",
+    "src/focusBack.ts",
     "src/unfold.ts",
     "**/*.css"
   ],

@@ -72,7 +72,7 @@ describe("search", () => {
   it("is case-insensitive, has titles and snippets, honours limit", () => {
     const [hit] = searchNotes(notes, "DAIRY");
     expect(hit).toMatchObject({ id: "n_2", title: "Milk run plan" });
-    expect(hit!.snippet).toContain("dairy");
+    expect(hit.snippet).toContain("dairy");
     expect(searchNotes(notes, "milk", 1)).toHaveLength(1);
   });
   it("counts non-overlapping matches and caps their contribution to rank", () => {

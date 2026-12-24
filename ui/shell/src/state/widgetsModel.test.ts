@@ -79,9 +79,9 @@ describe("sidebar list", () => {
     expect(l).toHaveLength(1);
     l = addSidebarWidget(l, { app: "b", widget: "x" });
     const [first, second] = l;
-    expect(moveSidebarWidget(l, second!.id, -1).map((x) => x.id)).toEqual([second!.id, first!.id]);
-    expect(moveSidebarWidget(l, first!.id, -1)).toBe(l);
-    expect(removeSidebarWidget(l, first!.id).map((x) => x.app)).toEqual(["b"]);
+    expect(moveSidebarWidget(l, second.id, -1).map((x) => x.id)).toEqual([second.id, first.id]);
+    expect(moveSidebarWidget(l, first.id, -1)).toBe(l);
+    expect(removeSidebarWidget(l, first.id).map((x) => x.app)).toEqual(["b"]);
     let full = l;
     for (let i = 0; i < 10; i++) full = addSidebarWidget(full, { app: "c", widget: `w${i}` });
     expect(full).toHaveLength(SIDEBAR_WIDGETS_MAX);
@@ -141,14 +141,14 @@ describe("top-bar widgets", () => {
     expect(targetsFor(mb(), o).map((t) => t.target)).toEqual(["menubar", "dashboard"]);
     expect(targetsFor(mb(), o)[0]).toMatchObject({ label: "Add to menu bar", enabled: true });
     expect(targetsFor(mb(), { ...o, alreadyInMenubar: true })[0]).toMatchObject({ enabled: false, why: "Already in the menu bar." });
-    expect(targetsFor(mb(), { ...o, menubarFull: true })[0]!.why).toBe("The menu bar holds at most 4 widgets.");
+    expect(targetsFor(mb(), { ...o, menubarFull: true })[0].why).toBe("The menu bar holds at most 4 widgets.");
     expect(targetsFor(gw({ placements: ["menubar"], needsInput: true }), o)[0]).toMatchObject({ target: "menubar", enabled: false });
     expect(targetsFor(gw({ placements: ["menubar"] }), o).map((t) => t.target)).toEqual(["menubar"]);
   });
   it("disables it when already there or when the band is full, and says why", () => {
     const o = { teamLayout: false, canEditTeam: false };
     expect(targetsFor(top(), { ...o, alreadyInTopbar: true })[0]).toMatchObject({ enabled: false, why: "Already in the top bar." });
-    expect(targetsFor(top(), { ...o, topbarFull: true })[0]!.why).toContain(`at most ${TOPBAR_WIDGETS_MAX}`);
+    expect(targetsFor(top(), { ...o, topbarFull: true })[0].why).toContain(`at most ${TOPBAR_WIDGETS_MAX}`);
   });
   it("keeps at most three, once each, and reads the setting leniently", () => {
     let l = parseTopbarWidgets(null);
@@ -179,16 +179,16 @@ describe("sidebar widget styles (widget themes)", () => {
     const l0 = base();
     const l1 = setSidebarWidgetStyle(l0, "a", { mode: "dark", tint: "warn" });
     expect(l1.map((x) => x.id)).toEqual(["a", "b"]);
-    expect(l1[0]!.style).toEqual({ preset: "glass", mode: "dark", tint: "warn", split: true });
+    expect(l1[0].style).toEqual({ preset: "glass", mode: "dark", tint: "warn", split: true });
     expect(l1[1]).toBe(l0[1]);
     const l2 = setSidebarWidgetStyle(l1, "a", { tint: null, split: false });
-    expect(l2[0]!.style).toEqual({ preset: "glass", mode: "dark", split: false });
+    expect(l2[0].style).toEqual({ preset: "glass", mode: "dark", split: false });
     const l3 = setSidebarWidgetStyle(l2, "a", null);
-    expect("style" in l3[0]!).toBe(false);
+    expect("style" in l3[0]).toBe(false);
   });
   it("a bad patch becomes the default, an unknown id or a no-op returns the same list", () => {
     const l0 = base();
-    expect(setSidebarWidgetStyle(l0, "a", { mode: "neon", preset: "x", tint: "pink" })[0]!.style).toBeUndefined();
+    expect(setSidebarWidgetStyle(l0, "a", { mode: "neon", preset: "x", tint: "pink" })[0].style).toBeUndefined();
     expect(setSidebarWidgetStyle(l0, "zzz", { mode: "dark" })).toBe(l0);
     expect(setSidebarWidgetStyle(l0, "a", {})).toBe(l0);
     expect(setSidebarWidgetStyle(l0, "a", null)).toBe(l0);
@@ -204,20 +204,20 @@ describe("sidebar widget styles (widget themes)", () => {
       { id: "c", app: "x", widget: "w3", style: [1] },
       { id: "d", app: "x", widget: "w4", style: { mode: "bogus" } },
     ] });
-    expect(got[0]!.style).toEqual({ preset: "glass", mode: "dark", split: true });
-    for (const i of [1, 2, 3]) expect("style" in got[i]!).toBe(false);
+    expect(got[0].style).toEqual({ preset: "glass", mode: "dark", split: true });
+    for (const i of [1, 2, 3]) expect("style" in got[i]).toBe(false);
   });
   it("keeps the max-six rule when adding with a style", () => {
     let l: ReturnType<typeof parseSidebarWidgets> = [];
     for (let i = 0; i < 9; i++) l = addSidebarWidget(l, { app: "x", widget: `w${i}`, style: { mode: "dark" } });
     expect(l).toHaveLength(SIDEBAR_WIDGETS_MAX);
     expect(l.every((w) => w.style?.mode === "dark")).toBe(true);
-    expect(addSidebarWidget([], { app: "x", widget: "w", style: { mode: "zzz" } })[0]!.style).toBeUndefined();
+    expect(addSidebarWidget([], { app: "x", widget: "w", style: { mode: "zzz" } })[0].style).toBeUndefined();
     // setting a style on a full list never adds or drops one
-    expect(setSidebarWidgetStyle(l, l[0]!.id, { mode: "light" })).toHaveLength(SIDEBAR_WIDGETS_MAX);
+    expect(setSidebarWidgetStyle(l, l[0].id, { mode: "light" })).toHaveLength(SIDEBAR_WIDGETS_MAX);
   });
   it("the top bar never keeps a style: a chip is always auto", () => {
     const got = parseTopbarWidgets({ items: [{ id: "a", app: "x", widget: "w", style: { mode: "dark" } }] });
-    expect("style" in got[0]!).toBe(false);
+    expect("style" in got[0]).toBe(false);
   });
 });

@@ -14,7 +14,7 @@ function fake(replies: string[], access: "ready" | "none" | "denied" = "ready") 
   const model: HostModel = {
     complete: ((messages: { content: string }[]) => {
       prompts.push(messages.map((m) => m.content).join("\n"));
-      const text = replies[Math.min(i++, replies.length - 1)]!;
+      const text = replies[Math.min(i++, replies.length - 1)];
       return (async function* () { yield { type: "text", text }; yield { type: "done" }; })();
     }) as never,
     catalog: async () => ({ access }),

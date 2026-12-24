@@ -13,7 +13,7 @@ describe("individual tab transfers", () => {
     expect(next.layout.mode).toBe(2);
     expect(next.closed).toEqual([]);
     expect(next.layout.items[index]).toMatchObject({ params: { tabId: "tab1", adoptFrom: "a", moveTab: true } });
-    expect(next.layout.items[1 - index]!.id).toBe("a");
+    expect(next.layout.items[1 - index].id).toBe("a");
   });
   it("grows two panes to three between existing panes", () => {
     const l: ShellLayout = { mode: 2, items: [pane("a"), pane("b", "notes")] };

@@ -54,7 +54,7 @@ describe("LinkBroker", () => {
     fk.flush();
     const sig = bar.posted.filter((m) => m.kind === "signal");
     expect(sig).toHaveLength(1);
-    expect(sig[0]!.data).toEqual([4]);
+    expect(sig[0].data).toEqual([4]);
     expect(b.stats.droppedSignals).toBe(4);
   });
 

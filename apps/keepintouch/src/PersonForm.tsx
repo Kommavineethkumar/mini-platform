@@ -57,8 +57,8 @@ function CirclePicker({ value, known, fresh, onFresh: setFresh, onChange }: { va
 
 interface EditDate { key: number; title: string; parts: Parts; yearly: "yearly" | "once" }
 
-export function PersonForm({ person, known, names, today, onSave, onClose }: { person?: PersonOut; known: readonly string[]; names: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
-  const [name, setName] = useState(person?.name ?? "");
+export function PersonForm({ person, start = "", toBirthday, known, names, today, onSave, onClose }: { person?: PersonOut; /** The name somebody new begins with. */ start?: string; /** Opened to write their birthday down. */ toBirthday?: boolean; known: readonly string[]; names: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(person?.name ?? start);
   const [circles, setCircles] = useState<string[]>(person?.circles ?? []), [fresh, setFresh] = useState<string | null>(null);
   const [birthday, setBirthday] = useState(partsOf(person?.birthday));
   const [every, setEvery] = useState<string>(person?.every ?? "none");
@@ -81,9 +81,9 @@ export function PersonForm({ person, known, names, today, onSave, onClose }: { p
   const change = (key: number, v: Partial<EditDate>) => setDates((all) => all.map((d) => (d.key === key ? { ...d, ...v } : d)));
   const taken = !!name.trim() && names.some((n) => fold(n) === fold(name.trim()) && n !== person?.name);
   return (
-    <FormDialog title={person ? "Edit person" : "Add person"} width={440} save={person ? "Save changes" : "Add person"} typed={[name, circles, fresh ?? "", birthday, every, last, how, filled.map(({ key: _key, ...d }) => d), phone, email, address]} onSave={async () => save()} onClose={onClose}>
+    <FormDialog title={person ? "Edit person" : "Add person"} width={440} save={person ? "Save changes" : "Add person"} first={toBirthday ? '[aria-label="Birthday: day"]' : undefined} typed={[name, circles, fresh ?? "", birthday, every, last, how, filled.map(({ key: _key, ...d }) => d), phone, email, address]} onSave={async () => save()} onClose={onClose}>
       {(wrong) => <>
-      <Field label="Name" {...wrong} invalid={wrong.invalid && !name.trim()} value={name} onInput={setName} autoFocus hint={taken ? "Someone with this name is here already. A surname helps to tell them apart." : undefined} />
+      <Field label="Name" {...wrong} invalid={wrong.invalid && !name.trim()} value={name} onInput={setName} autoFocus={!toBirthday} hint={taken ? "Someone with this name is here already. A surname helps to tell them apart." : undefined} />
       <CirclePicker value={circles} known={known} fresh={fresh} onFresh={setFresh} onChange={setCircles} />
       <DateParts legend="Birthday" value={birthday} onInput={setBirthday} />
       <div class="kt-field">

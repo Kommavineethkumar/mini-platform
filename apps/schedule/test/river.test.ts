@@ -178,7 +178,7 @@ describe("the task list", () => {
     ];
     const list = riverTasks(items, midnight(5));
     expect(list.map((t) => [t.title, t.when])).toEqual([["Today", "due"], ["Older", "overdue"], ["Old", "overdue"], ["Later", "soon"]]);
-    expect(list[0]!.open.params).toEqual({ task: "3" });
+    expect(list[0].open.params).toEqual({ task: "3" });
   });
 
 });

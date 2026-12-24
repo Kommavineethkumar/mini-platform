@@ -76,7 +76,7 @@ describe("drafting", () => {
     let s = emptyCairn();
     for (let i = 0; i < MAX_DRAFTS + 5; i++) s = draftOf(s, web({ url: `https://e.example/${i}`, paneId: `p${i}` }), NOW + i).state;
     expect(drafts(s)).toHaveLength(MAX_DRAFTS);
-    expect(drafts(s)[0]!.where.url).toBe(`https://e.example/${MAX_DRAFTS + 4}`);
+    expect(drafts(s)[0].where.url).toBe(`https://e.example/${MAX_DRAFTS + 4}`);
   });
 });
 
@@ -86,15 +86,15 @@ describe("editing and keeping", () => {
     const s1 = editAbout(a.state, a.stone!.id, "  Compare   the two tables ");
     expect(s1.stones[0]).toMatchObject({ about: "Compare the two tables", edited: true });
     const s2 = editAbout(s1, a.stone!.id, "   ");
-    expect(s2.stones[0]!.about).toBe("Finish reading Release notes.");
-    expect(s2.stones[0]!.edited).toBeUndefined();
+    expect(s2.stones[0].about).toBe("Finish reading Release notes.");
+    expect(s2.stones[0].edited).toBeUndefined();
   });
 
   it("keeps a draft with one press, and only a draft", () => {
     const a = draftOf(emptyCairn());
     const s = keepStone(a.state, a.stone!.id, NOW + 5);
     expect(kept(s)).toHaveLength(1);
-    expect(kept(s)[0]!.keptAt).toBe(NOW + 5);
+    expect(kept(s)[0].keptAt).toBe(NOW + 5);
     expect(keepStone(s, a.stone!.id, NOW + 9)).toBe(s);
   });
 
@@ -109,9 +109,9 @@ describe("editing and keeping", () => {
     const rung = markRung(s, [a.stone!.id], when);
     expect(dueStones(rung, when + 1)).toHaveLength(0);
     const off = setTrigger(rung, a.stone!.id, undefined, when);
-    expect(off.stones[0]!.trigger).toBeUndefined();
-    expect(off.stones[0]!.rungAt).toBeUndefined();
-    expect(off.stones[0]!.state).toBe("kept");
+    expect(off.stones[0].trigger).toBeUndefined();
+    expect(off.stones[0].rungAt).toBeUndefined();
+    expect(off.stones[0].state).toBe("kept");
   });
 
   it("offers times in words", () => {
@@ -133,7 +133,7 @@ describe("dissolving and putting back", () => {
     expect(undoable(d, NOW + 1000)?.id).toBe(a.stone!.id);
     const back = putBack(d, NOW + 2000);
     expect(back.stone).toMatchObject({ state: "kept" });
-    expect(back.state.stones[0]!.ended).toBeUndefined();
+    expect(back.state.stones[0].ended).toBeUndefined();
     expect(undoable(d, NOW + 1000 + UNDO_MS)).toBeUndefined();
     expect(putBack(d, NOW + 1000 + UNDO_MS).stone).toBeNull();
   });
@@ -202,7 +202,7 @@ describe("storage", () => {
     expect(parseCairn(JSON.stringify({ v: 2, stones: [] }))).toEqual(emptyCairn());
     const bad = parseCairn(JSON.stringify({ v: 1, stones: [{ id: 1 }, { ...s.stones[0], where: { url: "file:///x" }, state: "nope" }, { ...s.stones[0], where: { url: "javascript:x" } }], notThis: [{ key: 3 }] }));
     expect(bad.stones).toHaveLength(1);
-    expect(bad.stones[0]!.where.url).toBeUndefined();
+    expect(bad.stones[0].where.url).toBeUndefined();
     expect(bad.notThis).toHaveLength(0);
   });
 
