@@ -50,7 +50,14 @@
 /* As tall as the list of places that takes its room when there are projects too. */
 .voice .deb-field > p { display: flex; align-items: center; min-height: var(--field-h); font-size: var(--fs-body); }
 .voice .deb-draft .deb-where { margin-top: calc(-1 * var(--sp-25)); }
-.voice .task-who > input.inp { flex: 0 1 180px; width: auto; min-width: 0; }
+/* Who it is for (WhoFor.tsx): the box, what is said of the name, and the people it fits. */
+.voice .who-for { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.voice .task-who > .who-for { flex: 1 1 100%; }
+.voice .who-name { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
+.voice .who-name > .inp { flex: 0 1 240px; width: auto; min-width: 0; }
+.voice .who-said { margin: 0; overflow-wrap: anywhere; }
+.voice .who-said:empty { display: none; }
+.voice :is(.who-pick .btn, .who-tell) { max-width: 100%; min-width: 0; }
 
 /* Handoffs the team shared (Handoffs.tsx): what is still open and the list under the card, and one opened. */
 .voice .ho-team { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }

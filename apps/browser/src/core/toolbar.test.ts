@@ -5,7 +5,7 @@ import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { COLLECT_ITEM, COLLECTIONS_ITEM, EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PAGE_LINKS_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
@@ -123,6 +123,13 @@ describe("toolbarItems", () => {
     expect(byId(withOffer)[LOGIN_OFFER_ITEM]).toMatchObject({ icon: "key", default: "band", text: "Use saved login" });
     expect(byId(withOffer)[LOGIN_OFFER_ITEM]?.title).toContain("northwind.example");
     const s = toolbarState(withOffer);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+  it("counts what links to this page in the band only when something does, with the whole sentence as its name", () => {
+    expect(byId(base)[PAGE_LINKS_ITEM]).toBeUndefined();
+    const linked = { ...base, pageLinks: { label: "2 in Notes", sentence: "2 things in Notes link to this page" } };
+    expect(byId(linked)[PAGE_LINKS_ITEM]).toEqual({ id: "pageLinks", name: "Links to this page", title: "2 things in Notes link to this page", icon: "link", default: "band", text: "2 in Notes" });
+    const s = toolbarState(linked);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
   it("offers to save a login in the band only after a sign-in form was sent, in words the band can hold", () => {
@@ -304,12 +311,6 @@ describe("toolbarMenu", () => {
     expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
     // No title is left over rows that went.
     expect(full.some((x) => x.id === "t2")).toBe(full.some((x) => x.id.startsWith("unsnooze:")));
-  });
-  it("lists Collections everywhere and the row that adds a page only where its page may go on one", () => {
-    expect(ids(base)).toContain(COLLECTIONS_ITEM);
-    expect(ids(base)).not.toContain(COLLECT_ITEM);
-    expect(ids({ ...base, addCard: true })).toContain(COLLECT_ITEM);
-    expect(ids({ ...base, addCard: true, web: false })).not.toContain(COLLECT_ITEM);
   });
   it("entries have unique ids", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });

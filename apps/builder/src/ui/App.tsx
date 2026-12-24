@@ -33,7 +33,7 @@ import { READY_SAY, makeReady, readyAsk, readyFrom, readyName } from "../core/re
 import { freshFollowUps } from "../core/examples";
 import { noCodeOn, withNoCode } from "../core/noCode";
 import { keptThings, screensOf } from "../core/appDetails";
-import { aboutScreen, screenLinks, type Views } from "../core/screens";
+import { screenLinks, screensSeen, type Views } from "../core/screens";
 import "./AppFirst.css";
 import { useScreenFocus } from "./keepFocus";
 import { ScreenMap, ScreenRail, useScreenPictures } from "./ScreenPictures";
@@ -56,6 +56,7 @@ import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { sendsOn } from "../core/app/sends";
+import { onSourcesPackaging, sourcesOn } from "../core/app/sourcesSwitch";
 import { showsOn } from "../core/app/shows";
 import { StorageNote } from "./StorageNote";
 import { StartScreen, appName, duplicateName, hasRecentWork } from "./StartScreen";
@@ -429,6 +430,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
   const [fsState, setFsState] = useState<FsState>("probing");
   const [loadedActions, setLoadedActions] = useState<InstalledAction[] | undefined>(host.actions);
+  // Choose what an app reads (Labs): asked when an app is packaged, so it is the switch as it is then.
+  onSourcesPackaging(() => ({ offer: sourcesOn(labs()), catalog: readCatalog(loadedActions) }));
   useEffect(() => {
     if (host.actions) { setLoadedActions(host.actions); return; }
     if (!host.actionsPromise) return;
@@ -2318,7 +2321,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {whereIs.sheet}
         {/* One banner at a time. An ask that came to nothing is said in the chat, where its words are. */}
         {storageNote ? storageNote : access === "none" ? (
-          <Banner tone="info" role="status" title={draft.app ? "Connect a model to change this app in words." : "Builder needs a model to write apps."}
+          <Banner tone="info" role="status" title={draft.app ? "Changing this app in words needs a model." : "Builder needs a model to write apps."}
             action={connectModel && <Button size="sm" onClick={connectModel}>Connect a model</Button>} />
         ) : access === "denied" ? (
           <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
@@ -2420,7 +2423,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(noCode ? { slots: { mode: modeSlot, tools: toolsSlot, ...(narrow ? { narrow } : {}) } } : {})}
                     {...(noCode ? { views: { onViews: setViews, ...(openView ? { open: openView } : {}) } } : {})}
                     {...(noCode && views.names.length > 1 ? { map: { on: mapOn, onToggle: setMapOn, node: (
-                      <ScreenMap screens={views.names.map((name) => ({ name, about: aboutScreen(name, planned) }))} at={views.at} pictures={pictures0} links={links} keeps={keeps}
+                      <ScreenMap screens={screensSeen(planned, views.names)} at={views.at} pictures={pictures0} links={links} keeps={keeps}
                         onOpen={showScreen} onChange={(name) => askFor(`On the ${name} screen, `)} onAdd={() => askFor("Add a screen that shows ")} onKeep={(list) => askFor(`In ${list}, also keep `)} />
                     ) } } : {})}
                     {...(trailLab ? { pointAt: { words: running ? null : pointedPart } } : {})}
@@ -2440,8 +2443,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {appFirst && versions > 0 && (
             <div class="bd-under-start">
               <Button size="sm" icon="history" pressed={chatOpen} onClick={() => setChatOpen(!chatOpen)}
-                title={chatOpen ? "Give your app the whole window" : "The chat, with every version and what changed in it"}>
-                {chatOpen ? "Hide the chat" : versions === 1 ? "1 version" : `${versions} versions`}
+                title={chatOpen ? "Give your app the whole window" : versions === 1 ? "What you asked for, and the version it made" : `What you asked for, and the ${versions} versions it made`}>
+                {chatOpen ? "Hide the chat" : "Chat and versions"}
               </Button>
             </div>
           )}
@@ -2476,7 +2479,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
         {aboutOpen && draft.app && (
-          <AppDetails name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, onScreen: showScreen } : {})}
+          <AppDetails name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, names: views.names, onScreen: showScreen } : {})}
             onAsk={(ask) => { setSide("chat"); fillBox(ask); }}
             // A copy to give away is a version like one that is shared: its own number, and kept, so a later one is an update to it.
             onDownload={() => {

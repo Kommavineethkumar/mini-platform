@@ -1,7 +1,7 @@
 // Pure logic shared by the Remote UI and its worker: which app the Touch Bar follows, how an app's actions are laid
 // out, the forms generated from action schemas, pins, and the status line / widget the worker returns.
 // No SDK imports here: the worker bundle must stay dependency-free.
-import { daysSaid, readDays } from "@mini/types/reminderDays";
+import { readDays, readRepeats, repeatSaid, type Repeats } from "@mini/types/reminderDays";
 import {
   REMOTE_APP_ID,
   type RemoteActionSchema,
@@ -75,19 +75,21 @@ export function timerInput(minutes: number, name: string, now = Date.now()): { t
 
 export const REMINDER_LIST = "platform.reminder.list.v1", REMINDER_REMOVE = "platform.reminder.remove.v1";
 /** A reminder kept on the computer. `repeat`: the computer's words for how it repeats, null for one that comes once. */
-export interface PhoneReminder { id: string; text: string; repeat: string | null; at: number | null; every?: string; daily?: string; days?: number[] }
+export interface PhoneReminder { id: string; text: string; repeat: string | null; at: number | null; every?: string; daily?: string; days?: number[]; repeats?: Repeats; day?: number; timeZone?: string }
 /** The answer of `platform.reminder.list.v1`, soonest first. */
 export function readReminders(out: unknown): PhoneReminder[] {
   const list = isObj(out) && Array.isArray(out.reminders) ? out.reminders : [];
   return list.flatMap((r: unknown) => (isObj(r) && typeof r.id === "string" && r.id && typeof r.text === "string"
     ? [{ id: r.id, text: r.text, repeat: r.when === "Once" ? null : typeof r.when === "string" && r.when ? r.when : "Repeats", at: typeof r.nextAt === "number" ? r.nextAt : null,
-      ...(typeof r.every === "string" ? { every: r.every } : {}), ...(typeof r.daily === "string" ? { daily: r.daily, ...(readDays(r.days) ? { days: readDays(r.days) } : {}) } : {}) }] : []))
+      ...(typeof r.every === "string" ? { every: r.every } : {}), ...(typeof r.daily === "string" ? { daily: r.daily, ...(readDays(r.days) ? { days: readDays(r.days) } : {}) } : {}),
+      ...(readRepeats(r.repeats) ? { repeats: readRepeats(r.repeats), ...(typeof r.day === "number" ? { day: r.day } : {}), ...(typeof r.timeZone === "string" ? { timeZone: r.timeZone } : {}) } : {}) }] : []))
     .sort((a, b) => (a.at ?? Number.POSITIVE_INFINITY) - (b.at ?? Number.POSITIVE_INFINITY));
 }
 /** What sets a reminder again as it was, or null when it cannot be. A daily one keeps the zone it was set in, wherever the phone is. */
 export function putBackInput(r: PhoneReminder): Record<string, unknown> | null {
   if (!r.repeat) return r.at === null ? null : { id: r.id, text: r.text, at: new Date(r.at).toISOString() };
   if (r.every) return { id: r.id, text: r.text, every: r.every };
+  if (r.repeats) return r.at === null ? null : { id: r.id, text: r.text, at: new Date(r.at).toISOString(), repeats: r.repeats, ...(r.day ? { day: r.day } : {}), ...(r.timeZone ? { timeZone: r.timeZone } : {}) };
   const t = /^(\d\d):(\d\d)$/.exec(r.daily ?? "");
   if (!t || r.at === null) return null;
   const next = new Date(r.at), off = Number(t[1]) * 60 + Number(t[2]) - (next.getUTCHours() * 60 + next.getUTCMinutes());
@@ -103,7 +105,17 @@ export function momentLabel(at: number, now = Date.now()): string {
 /** When a reminder shows, as the Reminders page on the computer says it. */
 export function reminderWhen(r: PhoneReminder, now = Date.now()): string {
   if (!r.repeat) return r.at === null ? "" : momentLabel(r.at, now);
-  return r.at === null ? r.repeat : r.daily ? `Every ${daysSaid(r.days)} at ${clockOf(r.at)}` : `${r.repeat}, next ${clockOf(r.at)}`;
+  return r.at === null ? r.repeat : repeatSaid(r, r.at, clockOf) ?? `${r.repeat}, next ${clockOf(r.at)}`;
+}
+export type HowOften = "once" | "day" | "week" | "month" | "year";
+export const HOW_OFTEN: readonly (readonly [HowOften, string])[] = [["once", "Once"], ["day", "Every day"], ["week", "Every week"], ["month", "Every month"], ["year", "Every year"]];
+/** What sets a reminder for a moment picked on the phone, and what the phone says about it. The time stays the phone's own. */
+export function reminderInput(text: string, at: number, often: HowOften): { input: Record<string, unknown>; said: string } {
+  const d = new Date(at), p = (n: number) => String(n).padStart(2, "0"), iso = d.toISOString();
+  if (often === "once") return { input: { text, at: iso }, said: momentLabel(at).replace(/^To/, "to") };
+  if (often === "month" || often === "year") return { input: { text, at: iso, repeats: often, timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone }, said: (repeatSaid({ repeats: often }, at, clockOf) ?? "").replace(/^E/, "e") };
+  const daily = `${p(d.getHours())}:${p(d.getMinutes())}`, days = often === "week" ? [d.getDay()] : undefined;
+  return { input: { text, daily, ...(days ? { days } : {}), tzOffsetMinutes: -d.getTimezoneOffset() }, said: (repeatSaid({ daily, days }, at, clockOf) ?? "").replace(/^E/, "e") };
 }
 /** The moments offered at one press: this evening while it is still ahead, and tomorrow morning. */
 export function moments(now = Date.now()): { label: string; at: number }[] {

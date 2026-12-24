@@ -78,6 +78,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-time { min-width: 2.9em; color: var(--ink2); font-size: var(--fs-body); text-align: start; }
 .tr-card :is(.mini-lr:not([data-actions]), .mini-lr-main) { align-items: baseline; padding-block: var(--sp-2); }
 .tr-lines { white-space: pre-line; }
+/* The words under it say why it is quieter. */
+.tr-card > li[data-out] :is(.mini-lr-title, .tr-time) { color: var(--muted); }
 .tr-kind { display: flex; align-items: center; justify-content: center; width: var(--icon-hit); color: var(--muted); }
 .tr-card .mini-lr-actions { opacity: 1; }
 
