@@ -634,6 +634,78 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
 .rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair); }
 
+/* Why a run started, under its line in the history. */
+.rc-why { display: block; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+
+/* Labs: a file, an event on Schedule or a download that starts a routine (ui/When.tsx). */
+.wh-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-15); }
+.wh-kind { border-radius: var(--r-md); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+.wh-kind > .mini-radio { padding: var(--sp-2) var(--sp-25); border-radius: inherit; }
+.wh-kind:hover { background: var(--hover); }
+.wh-kind[data-on] { background: var(--sel); box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
+.wh-kind-l { display: inline-flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-medium); }
+.wh-place { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.wh-folders { display: flex; flex-direction: column; gap: var(--sp-05); max-height: 220px; /* style-ok: about seven folders, then it scrolls */ overflow: auto; outline: none; }
+.wh-folder { flex: none; align-items: center; justify-content: flex-start; min-height: var(--row); }
+.wh-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wh-folder:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.wh-offer { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.rc-side .item .wh-side { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The routine as one sentence: a tile, a line, a tile. On a narrow pane the line runs down instead. */
+.wh-pair { display: flex; align-items: stretch; }
+.wh-tile { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); }
+.wh-ic { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-md); background: var(--fill2); color: var(--ink2); }
+.wh-ic.do { background: var(--ink-fill); color: var(--on-ink); }
+.wh-says { min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.wh-cap { display: block; color: var(--muted); font-size: var(--fs-meta); }
+.wh-what { font-weight: var(--fw-medium); color: var(--ink); }
+.wh-line { flex: none; align-self: center; width: var(--sp-5); height: var(--bw-md); background: var(--hair2); }
+@media (max-width: 420px) {
+  .wh-kinds { grid-template-columns: 1fr; }
+  .wh-pair { flex-direction: column; }
+  .wh-tile { flex: none; }
+  .wh-line { align-self: flex-start; width: var(--bw-md); height: var(--sp-3); margin-left: calc(var(--sp-25) + 14px); /* style-ok: under the middle of the tile's icon */ }
+}
+@keyframes wh-in { from { opacity: 0; transform: translateY(var(--sp-1)); } }
+@keyframes wh-draw { from { opacity: 0; transform: scale(0); } }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .wh-tile { animation: wh-in var(--dur-base) var(--ease) backwards; }
+  :root:not([data-motion="reduced"]) .wh-line { transform-origin: 0 0; animation: wh-draw var(--dur-base) var(--ease) calc(var(--dur-base) / 2) backwards; }
+  :root:not([data-motion="reduced"]) .wh-line + .wh-tile { animation-delay: var(--dur-base); }
+}
+@media (forced-colors: active) {
+  .wh-kind, .wh-tile { border: 1px solid CanvasText; box-shadow: none; }
+  .wh-kind[data-on] { outline: 2px solid Highlight; }
+  .wh-line { background: CanvasText; }
+}
+
+/* Labs: ready-made routines to begin from (ui/RoutineOffers.tsx). */
+.st-note { display: flex; flex-direction: column; gap: var(--sp-1); }
+.st-note p { margin: 0; }
+.rc-list > .st-fold { box-shadow: none; background: none; }
+.wh-new { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+/* "Try it" (ui/WhenTry.tsx): what would have started it, seven days in a row, and one start seen through. */
+.wt { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; outline: none; }
+.wt-wait { display: flex; flex-direction: column; gap: var(--sp-25); }
+.wt-days { margin: 0; padding: var(--sp-25) var(--sp-2); list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-1); border-radius: var(--c-group-r, var(--r-lg)); background: var(--wash); font-variant-numeric: tabular-nums; }
+.wt-col { display: flex; flex-direction: column; align-items: center; min-width: 0; font-size: var(--fs-sm); }
+.wt-marks { display: flex; flex-direction: column-reverse; gap: 3px; /* style-ok: marks this small need less than a step between them */ height: 29px; /* style-ok: four marks and the gaps between */ }
+.wt-marks > i { width: var(--sp-4); height: 5px; /* style-ok: a mark, not a control */ border-radius: var(--r-xs); background: var(--ink2); }
+.wt-n { margin-top: var(--sp-1); font-weight: var(--fw-semibold); }
+.wt-day { color: var(--muted); font-size: var(--fs-meta); }
+.wt-col[data-none] .wt-n { color: var(--muted); font-weight: var(--fw-regular); }
+.wt-list { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.wt-list > .rc-sub { padding-bottom: var(--sp-05); }
+.wt-at { color: var(--muted); font-variant-numeric: tabular-nums; }
+.wt-warn { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.wt-warn-i { flex: none; display: inline-flex; margin-top: var(--sp-05); }
+.wh-again { display: flex; flex-direction: column; border-top: 1px solid var(--hair); padding-bottom: var(--sp-2); }
+.wh-again:first-child { border-top: 0; }
+.rc-again { align-self: flex-start; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+@media (forced-colors: active) { .wt-days, .wt-warn { border: 1px solid CanvasText; } .wt-marks > i { background: CanvasText; } }
+
 /* The recipes a team shares (ui/Team.tsx). */
 .rt-lead { flex: 1; min-width: min(100%, 240px); /* style-ok: the search drops below before the words get narrower */ margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* A teammate's name can be long: it is cut short on the card, and whole in the sheet, where it wraps. */
