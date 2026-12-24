@@ -8,7 +8,7 @@ import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeopl
 import { jobsOf, jobWords } from "./jobs";
 import { platformPromptLines } from "./platform";
 import { BUILD_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
-import { tablesOf } from "./records";
+import { TEAM_PLAN_TEXT, tablesOf } from "./records";
 import { toolsOf } from "./tools";
 
 export { clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer };
@@ -127,7 +127,8 @@ HOW TO WORK (think it through silently; write only the change plan)
 WHAT MINI GIVES THE APP (nothing else exists for it)
 - One HTML file, plain JavaScript, charts and pictures as inline SVG or canvas.
 ${platformPromptLines().join("\n")}
-- Not there: accounts, sign-in, several people or devices, APIs that need a key, links to websites, camera and microphone, running programs, work while the app is closed other than reminders and scheduled jobs.
+${TEAM_PLAN_TEXT}
+- Not there: accounts, sign-in, roles or records only some people may see, APIs that need a key, links to websites, camera and microphone, running programs, work while the app is closed other than reminders and scheduled jobs.
 
 TOKEN BUDGET
 The editor's whole prompt (its instructions, the current file, the plan and your change plan) must fit in ${BUILD_PROMPT_TOKEN_BUDGET} tokens. Keep the change plan under 250 words; anything longer is cut from the end.
