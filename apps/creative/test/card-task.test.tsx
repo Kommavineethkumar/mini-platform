@@ -79,7 +79,7 @@ const back = async () => { clock += 5000; await act(async () => { window.dispatc
 it("makes a task from a card with the session's name in its notes, shows it on the card and opens it", async () => {
   await open();
   expect(calls(LIST)).toHaveLength(0);
-  expect(await menu("c1")).toEqual(["Edit", "Copy", "Select", "Label", "Move to Shortlist", "Move to Decided", "Ask someone to look…", "Make a task", "Use this card", "Delete"]);
+  expect(await menu("c1")).toEqual(["Edit", "Copy", "Select", "Label", "Move to Shortlist", "Move to Decided", "Make a task", "Ask someone to look…", "More for this card", "Delete"]);
   await press(row("Make a task"));
   expect(dialog()?.textContent).toContain("It goes on the Board in Team.");
   const title = dialog()?.querySelector<HTMLInputElement>('input:not([type="date"])'), notes = dialog()?.querySelector("textarea");

@@ -5388,7 +5388,6 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       copyable && { key: "canvas", rank: 2, row: <MenuItem icon="grid" onClick={menuDo(() => { void putOnBoard(); })}>Put on a board</MenuItem> },
       copyable && { key: "app", rank: 2, row: <MenuItem icon="puzzle" onClick={menuDo(() => { void makeApp(null); })}>Make an app from this</MenuItem> },
       canCopy() && { key: "task", rank: 2, row: <MenuItem icon={TASK_ICON} onClick={menuDo(() => { void addToTask(); })}>{ADD_TO_TASK}</MenuItem> },
-      !!looks.value.ask && { key: "ask-look", rank: 2, row: <MenuItem icon="user" onClick={menuDo(() => { looks.value.ask?.(null); })}>{ASK_TO_LOOK}</MenuItem> },
       carryOn && canCopy() && { key: "take", rank: 2, row: <MenuItem icon="popout" onClick={menuDo(() => { void takeAway(null); })}>{TAKE_SHAPE}</MenuItem> },
       bringable && otherPlaces > 0 && { key: "bring", rank: 2, row: <MenuItem icon="plus" onClick={menuDo(() => setBringing(true))}>{BRING}</MenuItem> },
       toBuild.length > 0 && { key: "fan-out", rank: 2, row: <MenuItem icon="wand" onClick={menuDo(() => { void fanOutToBuilder(); })}>{fanOutLabel(toBuild.length)}</MenuItem> },
@@ -5425,6 +5424,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       templatesOn && { key: "template", rank: 3, row: <MenuItem icon="layers" onClick={menuDo(() => setSaveOpen(true))}>{SAVE_TITLE}</MenuItem> },
       !!liveWindowLink && { key: "live-window", rank: 3, row: <MenuItem icon="link" onClick={menuDo(() => { void copyLiveWindow(); })}>{COPY_LIVE_WINDOW}</MenuItem> },
       commandsOn && { key: "commands", rank: 3, row: <MenuItem icon="search" shortcut="K" onClick={menuDo(() => { setTimeout(() => setCommandsAsked((n) => n + 1), 0); })}>{COMMANDS_TITLE}</MenuItem> },
+      !!looks.value.ask && { key: "ask-look", rank: 3, row: <MenuItem icon="user" onClick={menuDo(() => { looks.value.ask?.(null); })}>{ASK_TO_LOOK}</MenuItem> },
       { key: "keys", rank: 3, row: <MenuItem icon="keyboard" shortcut="?" onClick={menuDo(() => { setTimeout(openKeys, 0); })}>{SHORTCUTS_TITLE}</MenuItem> },
       // Tips while you learn (Labs, SessionTips.tsx): only once they were turned off.
       tipsOn && tipMemory.off && { key: "tips", rank: 3, row: <MenuItem icon="info" onClick={menuDo(showTipsAgain)}>{TIPS_AGAIN_LABEL}</MenuItem> },
