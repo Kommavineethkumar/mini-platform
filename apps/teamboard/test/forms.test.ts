@@ -84,6 +84,13 @@ describe("filling one in", () => {
     expect(task.notes).toBe("What is it *for*?\nThe launch\npage\n\nHow big?\nSmall\n\nWhen?\n2 January 2027\n\nIs it public?\nYes\n\nWhen did it start?\n1 December 2026\n\nAsked with the form “Design request”.");
     expect([column?.name, give?.name]).toEqual(["Doing", "Priya"]);
   });
+  it("gives the task a label it can take, also from a form saved when a label could be longer", () => {
+    const long = "Marketing and brand requests, 2027", saved = form({ label: long });
+    expect(readForms([{ id: ID, value: saved }])[0]?.label).toBe(long);
+    expect(requestTask(saved, { q1: "A logo", q3: "Small" }, at).task.labels).toEqual(["Marketing and brand requ"]);
+    expect(draftOf(saved).label).toBe("Marketing and brand requ");
+    expect(formOf(draft({ label: long }), { ...at, by: BY, at: 6 }).label).toHaveLength(24);
+  });
   it("goes to the first column and to nobody when what the form named has gone, and leaves out what was not answered", () => {
     const { task } = requestTask(form({ column: { id: "old", name: "Old" }, give: { id: "gone", name: "Omar" } }), { q1: "A logo", q3: "Large" }, at);
     expect(task).toMatchObject({ column: "todo" });
