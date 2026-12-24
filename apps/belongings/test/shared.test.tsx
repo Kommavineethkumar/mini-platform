@@ -36,9 +36,13 @@ function button(name: string): HTMLElement {
 }
 const press = async (name: string) => { const b = button(name); await act(async () => { b.focus(); b.click(); }); await settle(); };
 const does = async (work: () => void) => { await act(async () => { work(); }); await settle(); };
-async function type(label: string, value: string) {
+function input(label: string): HTMLInputElement {
   const el = [...document.querySelectorAll<HTMLInputElement>("input,textarea")].filter((i) => [...(i.labels ?? [])].some((l) => l.textContent === label) || i.getAttribute("aria-label") === label).pop();
   if (!el) throw new Error(`No field “${label}”`);
+  return el;
+}
+async function type(label: string, value: string) {
+  const el = input(label);
   await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
 }
 const text = () => (document.body.textContent ?? "").replace(/\u00a0/g, " ");
@@ -181,6 +185,70 @@ describe("borrowing", () => {
     await press("Save changes");
     expect(team.values()["i:1"]).toEqual({ ...camera, owner: me, place: "Safe", holder: { ...cleo, since: "2026-12-24" } });
   });
+});
+
+describe("booking", () => {
+  it("books days, says which are taken, and takes them back", async () => {
+    team.put("u1", "i:1", { ...drill, next: [{ ...cleo, from: "2027-01-03", to: "2027-01-05" }] });
+    await mount();
+    await press("Studio");
+    expect(rows("Everything shared")).toEqual([expect.stringContaining("Free until 3 Jan, then booked by Cleo")]);
+    await press("Drill");
+    expect(buttons().map(nameOf)).not.toContain("Take away Cleo, 3 to 5 Jan");
+    await press("Book days");
+    expect(text()).toContain("Taken already: 3 to 5 Jan (Cleo).");
+    // It begins with tomorrow, and the last day never stays before the first.
+    expect([input("From").value, input("Until").value]).toEqual(["2026-12-25", "2026-12-25"]);
+    await type("From", "2027-01-05");
+    expect(input("Until").value).toBe("2027-01-05");
+    await press("Book it");
+    expect(text()).toContain("Cleo has booked 3 to 5 Jan. Pick other days.");
+    await type("From", "2026-12-28");
+    await type("Until", "2026-12-29");
+    // Cleo needs it earlier after all, while the form is open: the second one hears of it and loses nothing.
+    await does(() => { team.put("u3", "i:1", { ...drill, next: [{ ...cleo, from: "2026-12-29", to: "2027-01-05" }] }); });
+    await press("Book it");
+    expect(text()).toContain("Cleo has booked 29 Dec to 5 Jan. Pick other days.");
+    await type("Until", "2026-12-28");
+    await press("Book it");
+    expect(text()).toContain("Booked 28 Dec: Drill");
+    expect(team.values()["i:1"].next).toEqual([{ ...me, from: "2026-12-28", to: "2026-12-28" }, { ...cleo, from: "2026-12-29", to: "2027-01-05" }]);
+    await press("I don't need it 28 Dec");
+    expect(team.values()["i:1"].next).toHaveLength(1);
+    // The newest message comes first.
+    await does(() => buttons().find((b) => nameOf(b) === "Undo")?.click());
+    expect(team.values()["i:1"].next).toHaveLength(2);
+  });
+  it("puts what I booked for today at the top, and one press takes it", async () => {
+    team.put("u1", "i:1", { ...drill, next: [{ ...me, from: "2026-12-24", to: "2026-12-26" }, { ...cleo, from: "2026-12-27", to: "2026-12-27" }] });
+    await mount();
+    await press("Studio");
+    expect(rows("For you")).toEqual([expect.stringContaining("You have booked it until 26 Dec")]);
+    await press("Take Drill");
+    expect(text()).toContain("You have it: Drill. Cleo has booked it from 27 Dec.");
+    expect(team.values()["i:1"]).toEqual({ ...drill, had: undefined, holder: { ...me, since: "2026-12-24", back: "2026-12-26" }, next: [{ ...cleo, from: "2026-12-27", to: "2026-12-27" }] });
+  });
+  it("tells the one who has it that the next person needs it tomorrow", async () => {
+    team.put("u1", "i:1", { ...drill, holder: { ...me, since: "2026-12-20" }, next: [{ ...cleo, from: "2026-12-25", to: "2026-12-26" }] });
+    await mount();
+    await press("Studio");
+    expect(rows("For you")).toEqual([expect.stringContaining("Cleo has booked it from tomorrow")]);
+    await press("Drill is back");
+    expect(rows("For you")).toEqual([]);
+  });
+});
+
+it("makes a second change while the first is still on its way", async () => {
+  team.put("u1", "i:1", drill);
+  await mount();
+  await press("Studio");
+  await press("Drill");
+  await act(async () => { button("Take it").click(); });
+  await act(async () => { button("It's back").click(); });
+  await settle();
+  expect(text()).not.toContain("Someone changed this first.");
+  expect(team.values()["i:1"].had).toHaveLength(1);
+  expect(team.values()["i:1"]).not.toHaveProperty("holder");
 });
 
 describe("when nothing can be changed", () => {
