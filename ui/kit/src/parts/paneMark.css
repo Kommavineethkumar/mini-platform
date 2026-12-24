@@ -13,6 +13,8 @@
   white-space: nowrap;
   transition: color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease);
 }
+/* The padding is inside max-width, or a long name pushed the mark 20 px past its header. */
+.mini-pane-mark { box-sizing: border-box; }
 .mini-pane-mark-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .mini-pane-mark-detail { color: var(--muted); font-weight: var(--fw-regular); }
 .mini-pane-mark-end { display: inline-flex; align-items: center; flex: none; }

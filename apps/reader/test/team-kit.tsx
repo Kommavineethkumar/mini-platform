@@ -17,15 +17,18 @@ type Status = "live" | "offline" | "closed";
 
 export function makeSpace() {
   const docs = new Map<string, Map<string, Raw>>(), windows = new Set<() => void>();
-  let seq = 0, refuse: string | null = null, dropped = false;
+  let seq = 0, last = 0, refuse: string | null = null, dropped = false;
   const waiting: (() => void)[] = [];
   const doc = (key: string) => { const d = docs.get(key) ?? new Map<string, Raw>(); docs.set(key, d); return d; };
   const tell = () => { for (const w of [...windows]) w(); };
   const write = (key: string, by: string, ops: Op[]) => {
     for (const o of ops) {
       if (o.op === "del") doc(key).delete(o.id);
-      // Through JSON, as over the wire, with its keys in another order.
-      else doc(key).set(o.id, { id: o.id, value: turned(JSON.parse(JSON.stringify(o.value))), by, at: ++seq, seq });
+      else {
+        last = Math.max(last + 1, Date.now());
+        // Through JSON, as over the wire, with its keys in another order.
+        doc(key).set(o.id, { id: o.id, value: turned(JSON.parse(JSON.stringify(o.value))), by, at: last, seq: ++seq });
+      }
     }
     tell();
   };
@@ -48,11 +51,16 @@ export function makeSpace() {
         const fire = (e: string) => { for (const cb of [...subs.get(e) ?? []]) cb(); };
         const heard = () => { if (status === "live") fire("change"); };
         windows.add(heard);
-        const batch = async (ops: Op[], o?: { onApplied?(index: number, seq: number): void }) => {
+        // `ifSeq` as the Portal has it: the entry must be that one still, and 0 is "there is none". Looked at and written in one go.
+        const batch = async (ops: Op[], ifSeq?: number, o?: { onApplied?(index: number, seq: number): void }) => {
           await Promise.resolve();
           if (!at.capabilities.canWrite) throw Object.assign(new Error("read only"), { code: "x", collabCode: "collab_forbidden" });
           if (refuse) throw Object.assign(new Error("refused"), { code: "x", collabCode: refuse });
-          const send = () => { batches.push({ by: me, ops }); write(key, me, ops); };
+          const send = () => {
+            if (ifSeq !== undefined && ops.some((op) => (doc(key).get(op.id)?.seq ?? 0) !== ifSeq)) throw Object.assign(new Error("changed"), { code: "x", collabCode: "collab_conflict" });
+            batches.push({ by: me, ops });
+            write(key, me, ops);
+          };
           // As the SDK does: a write that finds no connection is kept, and goes out when it is back.
           if (dropped) { waiting.push(send); return; }
           send();
@@ -62,7 +70,9 @@ export function makeSpace() {
           name, scope: at, readOnly: !at.capabilities.canWrite,
           get status() { return status; },
           get: (id: string) => doc(key).get(id), entries: () => [...doc(key).values()], arrangement: () => ({}), presence: () => [], setPresence: () => {},
-          batch, remove: (id: string) => batch([{ op: "del", id }]),
+          batch: (ops: Op[], o?: { onApplied?(index: number, seq: number): void }) => batch(ops, undefined, o),
+          update: async (id: string, value: unknown, o: { ifSeq?: number } = {}) => { await batch([{ op: "set", id, value }], o.ifSeq); return doc(key).get(id); },
+          remove: (id: string, o: { ifSeq?: number } = {}) => batch([{ op: "del", id }], o.ifSeq),
           subscribe(e: string, cb: () => void) { const s = subs.get(e) ?? new Set(); subs.set(e, s.add(cb)); return () => { s.delete(cb); }; },
           become(s: Status) { status = s; fire("status"); if (s === "live") fire("change"); },
           close() { if (status === "closed") return; status = "closed"; windows.delete(heard); rooms.delete(room); fire("status"); },
@@ -144,7 +154,7 @@ export async function openReader(mini: object, path: string, bytes: Uint8Array =
   });
   const [{ render, h }, { act }, { App }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/App")]);
   // Fetched on demand in the app; here before the next person's modules take the place of these.
-  await Promise.all([import("../src/team/TeamMarks"), import("../src/ReviewPanel"), import("../src/looks/Looks"), import("../src/looks/ReviewsHere")]);
+  await Promise.all([import("../src/team/TeamMarks"), import("../src/ReviewPanel"), import("../src/looks/Looks"), import("../src/looks/ReviewsHere"), import("../src/tasks/ReviewTasks")]);
   const root = document.createElement("div");
   document.body.append(root);
   await act(async () => { render(h(App, {}), root); });

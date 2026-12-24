@@ -73,6 +73,9 @@
    reach it. */
 :root[data-frame="sheet"]:has(.shell.traffic) { --mt-top: 36px; }
 
+/* Notices stand above the bar, not on its right half (with the bar docked at the top, --frame-bottom is 0). */
+:root[data-frame="sheet"] { --toast-bottom: max(16px, var(--frame-bottom)); }
+
 :root[data-frame="sheet"] .shell { background: var(--desk); }
 
 /* Grain: a fine texture so the flat greys read as a matte material. It lies on the chrome only (the under-layer, the sheet's margin
