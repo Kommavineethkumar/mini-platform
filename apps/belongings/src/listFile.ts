@@ -7,7 +7,7 @@
 import { otherMoney } from "@mini/bring/columns";
 import { columnKey, parseCsv, toCsv, unguard } from "@mini/bring/csv";
 import { dayOrder, readDay } from "@mini/bring/day";
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { isDay } from "./days";
 import { fromDecimal, readPrice, toDecimal } from "./money";
 import type { ThingRow } from "./rows";
