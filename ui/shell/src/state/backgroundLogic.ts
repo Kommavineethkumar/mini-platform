@@ -51,7 +51,7 @@ export function backgroundOf(body: unknown): BackgroundInfo {
 }
 
 export const LOCKED_MESSAGE = "Your organization has turned off background Mini, so Mini quits with its last window and does not start at login.";
-export const NOT_DESKTOP_MESSAGE = "Background Mini belongs to the Mini desktop app. This Mini runs without a window.";
+export const NOT_DESKTOP_MESSAGE = "Works only in the Mini app. This Mini is open in a browser.";
 export const DOCK_HELP = "On a Mac, the Dock icon hides while no window is open and comes back with the next one. Click the menu-bar icon or open Mini again to bring a window back.";
 export const WHAT_KEEPS_RUNNING = "Routines, background services, widget data and activities keep running, and notifications still reach your computer. The icon menu shows counts only, never the content of anything, and shows even less while Mini is locked.";
 

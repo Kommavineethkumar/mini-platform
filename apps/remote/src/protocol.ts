@@ -18,6 +18,7 @@ import type { SayDigest } from "./sayland";
 import type { HandDigest } from "./remotehand";
 import type { RunCardDigest } from "./runcard";
 import type { PadDigest } from "./phonepad";
+import type { TeamDigest } from "./teamcard";
 
 // ------------------------------------------------------------------ Shell <-> Host Sync
 
@@ -314,6 +315,8 @@ export interface RemoteSnapshot {
   runcard?: RunCardDigest | null;
   /** The pad an app on the computer puts on the paired phone (`mini.phone`). Taken out of `shell.statusItems` (as `PHONEPAD_STATUS`). */
   phonepad?: PadDigest | null;
+  /** What teammates handed to the person, and who asks them to join. Taken out of `shell.statusItems` (as `TEAM_STATUS`). */
+  team?: TeamDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands
