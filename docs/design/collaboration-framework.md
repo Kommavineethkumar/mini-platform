@@ -655,6 +655,7 @@ Added 2026-12-24. When a piece of work is done, a look back asks everybody in th
 
 * **Write first, then read.** Somebody who has not written yet sees how many have, and is asked to write before reading, so that people say what they saw themselves. "Read them now" shows it all the same. What a person writes stays on their device until "Share with everyone", and the three parts go out together.
 * **Something to go by.** Under each question, "What was finished and decided" opens the lines "How the week went" offers for the four weeks up to the look back (`frame/LookBackFacts.tsx`). They are read when it is opened, and nothing of them is kept or sent.
+* **Who it waits for.** Once somebody has written, whoever started an open look back reads who has not yet, counted as for a poll. Nobody else is shown this, and Mini sends no reminder.
 * **Me too** says a note is true for somebody else as well. The order does not move while people read. Once the look back is closed, what most people said comes first.
 * **What to change becomes work.** "Make a task…" on any note puts it on the board of the place, for whoever is picked, with one line on where it came from. The look back shows how each next step stands, read from the board. The next look back in the same place starts with what came of the last one.
 * **Copy** puts all of it on the clipboard as text, for whoever can read it, since only the last eight stay (`frame/lookBackText.ts`).

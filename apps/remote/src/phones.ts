@@ -17,6 +17,10 @@ export function livePhones<T extends PairedPhones | null>(p: T, now: number): T 
   return live.length === p.devices.length ? p : { ...p, devices: live };
 }
 
+/** Whether a phone is paired now that is given what the shell publishes (one for approvals only or for some apps never is). */
+export const phoneReads = (p: PairedPhones & { scope?: string }, now: number): boolean =>
+  !!livePhones(p, now).devices?.length && (p.scope === undefined || p.scope === "full" || p.scope === "read_only");
+
 /** When the next, or with `last` the last, of the phones paired now loses its access. Null when nothing says so. */
 export function phonesEnd(p: PairedPhones | null, last = false): number | null {
   if (!p) return null;
