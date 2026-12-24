@@ -379,6 +379,7 @@ function fakeCtx(respond: (args: any, n: number) => unknown, kv = new Map<string
       if (cap === "storage.kv" && op === "set") return void (args.value === undefined ? kv.delete(args.key) : kv.set(args.key, JSON.parse(JSON.stringify(args.value))));
       if (cap === "storage.kv" && op === "delete") return void kv.delete(args.key);
       if (cap === "model" && op === "complete") return respond(args, n++);
+      if (cap === "model" && op === "models") return { models: [{ id: "host", provider: "host", kind: "openai", default: true }] };
       if (cap === "actions.invoke" && op === "list") return { actions: [action("notes.create.v1", "local"), action("notes.list.v1")] };
       if (cap === "actions.invoke" && op === "invoke") return { status: "ok", output: { id: "n_1" }, invocation: "i" };
       if (cap === "actions.invoke" && (op === "endTask" || op === "skills")) return {};

@@ -291,6 +291,38 @@ fn start_install_runs_in_the_background_and_clears_itself() {
 }
 
 #[test]
+fn warm_reads_the_engine_and_the_models_once_and_leaves_nothing_behind() {
+    let w = world();
+    let warmed = Warmed::default();
+    let both = [Role::Transcribe, Role::Speak];
+    assert_eq!(warm(&w.root(), &w.catalog, &both, &warmed), (vec![], 0), "nothing installed is no error");
+    w.install("stt").unwrap();
+    let engine = (b"#!/bin/sh\n".len() * 2 + b"lib".len()) as u64;
+    let stt = (b"encoder".len() + b"t".len()) as u64;
+    assert_eq!(warm(&w.root(), &w.catalog, &both, &warmed), (vec!["stt"], engine + stt));
+    assert_eq!(warm(&w.root(), &w.catalog, &both, &warmed), (vec!["stt"], 0), "read a moment ago");
+    // A model installed since is read; the engine it shares is not read again.
+    w.install("tts").unwrap();
+    assert_eq!(warm(&w.root(), &w.catalog, &[Role::Speak], &warmed), (vec!["tts"], b"voice".len() as u64));
+    remove(&w.root(), &w.catalog, "stt", false).unwrap();
+    assert_eq!(warm(&w.root(), &w.catalog, &[Role::Transcribe], &warmed), (vec![], 0), "a removed model is not ready, however lately it was read");
+}
+
+#[cfg(unix)]
+#[test]
+fn warm_does_not_follow_a_link_out_of_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("outside");
+    fs::write(&outside, [1u8; 64]).unwrap();
+    let pack = dir.path().join("pack");
+    fs::create_dir(&pack).unwrap();
+    fs::write(pack.join("model"), b"12345").unwrap();
+    std::os::unix::fs::symlink(&outside, pack.join("link")).unwrap();
+    std::os::unix::fs::symlink(dir.path(), pack.join("loop")).unwrap();
+    assert_eq!(read_ahead(&pack).unwrap(), 5);
+}
+
+#[test]
 fn each_json_line_with_text_is_a_transcript() {
     let out = "loading\n{\"text\": \"one\"}\nnoise {\n{\"lang\": \"\", \"text\": \" Hello there. \", \"tokens\": []}\n\n";
     assert_eq!(transcripts(out), vec!["one", "Hello there."]);
