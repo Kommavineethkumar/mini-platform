@@ -196,6 +196,9 @@ describe("a list on the phone", () => {
       { text: "- plain" }, { text: "- [ ]" }, { text: "[ ] no" },
     ]);
   });
+  it("reads a heading without its marks, and a tag as it is", () => {
+    expect(linesOf("## Food\n#shop\n- [ ] Tea")).toEqual([{ text: "Food", head: true }, { text: "#shop" }, { text: "Tea", box: { indent: 0, done: false } }]);
+  });
   it("puts the ticks in what is copied, and changes nothing else", () => {
     expect(withTicks(list, [1, 2, 4, 99])).toBe("Trip\n- [x] Socks\n  - [ ] Wool\n* [ ] Tent\n- plain\n- [ ]\n[ ] no");
     expect(withTicks(list, [])).toBe(list);

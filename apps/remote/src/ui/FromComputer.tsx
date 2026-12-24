@@ -188,11 +188,11 @@ function Card({ x, from, apps, say, haptic }: { x: PhoneItem } & FromComputerPro
       {site && site !== x.title && <span class="fc-site">{site}</span>}
       {x.kind === "text" && (
         <div class={`fc-text${long && !whole ? " clipped" : ""}`}>
-          {shown.map((l, i) => l.box
+          {shown.map((l, i) => i === 0 && l.head && l.text === x.title ? null : l.box
             ? <div key={i} class="fc-tick" style={{ paddingInlineStart: `calc(${l.box.indent} * var(--sp-4))` }}>
                 <Checkbox checked={l.box.done} onChange={() => { haptic?.(); from.tick(x.id, i); }} label={<span class={l.box.done ? "fc-off" : undefined}>{l.text}</span>} />
               </div>
-            : <p key={i} class="fc-line">{l.text}</p>)}
+            : <p key={i} class={`fc-line${l.head ? " head" : ""}`}>{l.text}</p>)}
         </div>
       )}
       {long && <button type="button" class="tb-btn sm fc-all" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Show less" : "Show all"}</button>}

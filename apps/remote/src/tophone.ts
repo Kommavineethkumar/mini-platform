@@ -274,14 +274,14 @@ export function phoneWord(ua: string): string {
 
 // ---------------------------------------------------------------- a list, ticked on the phone
 
-export interface TextLine { text: string; /** A "- [ ]" line. */ box?: { indent: number; done: boolean } }
+export interface TextLine { text: string; /** A "- [ ]" line. */ box?: { indent: number; done: boolean }; /** A "# " line, without its marks. */ head?: true }
 const BOX = /^(\s*)[-*+]\s+\[([ xX])\]\s+(.*\S)\s*$/;
 
 /** The lines of a text, with its "- [ ]" lines as boxes. `flipped`: the lines the person pressed on this phone. */
 export function linesOf(text: string, flipped: readonly number[] = []): TextLine[] {
   return text.split("\n").map((l, i) => {
     const m = BOX.exec(l);
-    if (!m) return { text: l };
+    if (!m) { const h = /^#{1,6}\s+(\S.*)$/.exec(l); return h ? { text: h[1] ?? "", head: true as const } : { text: l }; }
     return { text: m[3] ?? "", box: { indent: Math.min(4, Math.floor((m[1] ?? "").replace(/\t/g, "  ").length / 2)), done: (m[2] !== " ") !== flipped.includes(i) } };
   });
 }
