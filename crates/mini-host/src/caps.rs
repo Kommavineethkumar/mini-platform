@@ -104,7 +104,7 @@ pub(crate) async fn call_in(
     };
     // A process, and the skills a run lists or reads (CONTRACT § 3.9), may name the run's own workspace and project:
     // checked like any context, so a run never lists the skills of a project the person cannot see.
-    let ctx = if cap == "host.process" && matches!(op, "run" | "start") || cap == "actions.invoke" && matches!(op, "skills" | "skill" | "skillsForResume") {
+    let ctx = if cap == "host.process" && matches!(op, "run" | "start" | "runClosed" | "startClosed" | "runOnline" | "startOnline") || cap == "actions.invoke" && matches!(op, "skills" | "skill" | "skillsForResume") {
         process_context(state, &ctx, &app_id, &args)?
     } else { ctx };
     if !mini_contract::CAPABILITIES.contains(&cap) {

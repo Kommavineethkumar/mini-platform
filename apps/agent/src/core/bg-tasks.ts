@@ -4,10 +4,26 @@ export type BgState = "running" | "exited" | "killed" | "timed_out" | "lost";
 export interface BgTask { taskId: string; runId: string; command: string; state: BgState; outputCursor: number; exitCode?: number; tail: string; notified?: boolean }
 export interface BgStatus { state: Exclude<BgState, "lost">; exitCode?: number; startedAt: number; endedAt?: number }
 export interface BgRead { data: string; cursor: number; truncatedBefore: boolean }
-export interface BgStart { command: string; args?: string[]; cwd?: string; timeoutMs?: number }
+/** How far a command reaches: the workspace folder only; that and web addresses; or everything the person can. */
+export type BgAccess = "closed" | "internet" | "computer";
+/** `access` left out reaches everything: that is for a script the person approved word for word, never for the model. */
+export interface BgStart { command: string; args?: string[]; cwd?: string; timeoutMs?: number; access?: BgAccess }
+const ACCESS: readonly BgAccess[] = ["closed", "internet", "computer"];
+/** What the model asked for; the narrowest when it did not say. */
+export function bgAccess(input: unknown): BgAccess {
+  const a = input && typeof input === "object" && "access" in input ? input.access : undefined;
+  if (a === undefined) return "closed";
+  const known = ACCESS.find((x) => x === a);
+  if (!known) throw new Error(`access must be one of: ${ACCESS.join(", ")}`);
+  return known;
+}
+/** The host.process operation for a start. Each reach has its own, so a yes to one is never a yes to a wider one. */
+export function bgOperation({ access, ...input }: BgStart): { op: "startClosed" | "startOnline" | "start"; input: Omit<BgStart, "access"> } {
+  return { op: access === "closed" ? "startClosed" : access === "internet" ? "startOnline" : "start", input };
+}
 export const BG_NAMES = new Set(["bash_background", "task_output", "task_wait", "task_kill"]);
 export const BG_SPECS: ToolSpec[] = [
-  { name: "bash_background", description: "Start an allow-listed command in the background. Supply executable and arguments separately.", inputSchema: { type: "object", properties: { command: { type: "string", minLength: 1 }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" } }, required: ["command"] } },
+  { name: "bash_background", description: "Start an allow-listed command in the background. Supply executable and arguments separately. It is held in: the workspace folder only (.git and tool settings read-only), no internet, no other programs.", inputSchema: { type: "object", properties: { command: { type: "string", minLength: 1 }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, access: { type: "string", enum: ACCESS, description: "Leave out unless the command needs more, and the person is asked for it: internet adds web addresses (installs); computer lifts every limit (a dev server they open, or a computer that cannot hold commands in)." } }, required: ["command"] } },
   ...["task_output", "task_wait", "task_kill"].map(name => ({ name, description: name === "task_wait" ? "Wait up to 120 seconds for a background task, returning its output tail and state." : name === "task_output" ? "Read new background output and state." : "Kill a background task.", inputSchema: { type: "object", properties: { taskId: { type: "string" }, cursor: { type: "integer", minimum: 0 }, timeoutMs: { type: "integer", minimum: 0, maximum: 120000 } }, required: ["taskId"] } })),
 ];
 function missing(e: unknown): boolean { return !!e && typeof e === "object" && "code" in e && e.code === "not_found"; }
@@ -41,7 +57,7 @@ export async function execBg(p: AgentPlatform, run: Run, name: string, input: un
     if (args !== undefined && (!Array.isArray(args) || !args.every((v): v is string => typeof v === "string"))) throw new Error("args must be strings");
     if (cwd !== undefined && typeof cwd !== "string") throw new Error("cwd must be a string");
     if (!p.bgStart) throw new Error("Background processes unavailable");
-    const result = await p.bgStart({ command: input.command, args, cwd }, scope);
+    const result = await p.bgStart({ command: input.command, args, cwd, access: bgAccess(input) }, scope);
     run.bgTasks ??= [];
     run.bgTasks.push({ ...result, runId: run.id, command: [input.command, ...(args ?? [])].join(" "), state: "running", outputCursor: 0, tail: "" });
     return result;

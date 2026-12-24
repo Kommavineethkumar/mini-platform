@@ -88,10 +88,18 @@ describe("platform worker", () => {
   });
 
   it("command run passes an allow-listed program and caps the timeout", async () => {
-    const { c, calls } = ctx({ "host.process/run": () => ({ code: 0, stdout: "ok", stderr: "", timedOut: false, truncated: { stdout: false, stderr: false } }) });
+    const { c, calls } = ctx({ "host.process/runClosed": () => ({ code: 0, stdout: "ok", stderr: "", timedOut: false, truncated: { stdout: false, stderr: false } }) });
     const r = await run("platform.command.run.v1", { command: "git", args: ["status"], cwd: "sub", timeoutMs: 9_999_999 }, c);
-    expect(calls[0]).toEqual({ capability: "host.process", op: "run", args: { command: "git", args: ["status"], cwd: "sub", timeoutMs: 600_000 } });
+    expect(calls[0]).toEqual({ capability: "host.process", op: "runClosed", args: { command: "git", args: ["status"], cwd: "sub", timeoutMs: 600_000 } });
     expect(r).toEqual({ code: 0, stdout: "ok", stderr: "", timedOut: false, truncated: false });
+  });
+  it("each command action has one reach, and says when files were put back", async () => {
+    const reach = { "platform.command.run.v1": "runClosed", "platform.command.online.v1": "runOnline", "platform.command.outside.v1": "run" } as const;
+    for (const [id, op] of Object.entries(reach)) {
+      const { c, calls } = ctx({ [`host.process/${op}`]: () => ({ code: null, stdout: "", stderr: "", putBack: [".mini/hooks.json"], note: "Stopped" }) });
+      expect(await run(id as keyof typeof reach, { command: "node" }, c)).toMatchObject({ putBack: [".mini/hooks.json"], note: "Stopped" });
+      expect(calls.map((x) => x.op)).toEqual([op]);
+    }
   });
   it("command run refuses a program off the list, and every shell", async () => {
     const { c, calls } = ctx();

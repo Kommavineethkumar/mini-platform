@@ -13,10 +13,14 @@ type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
 type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string };
 
+type ProgramInput = { command: string; args?: string[]; cwd?: string; timeoutMs?: number };
+type ProgramOutput = { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean; putBack?: string[]; note?: string };
 export type Actions = {
   "platform.guide.v1": { input: { capability?: string }; output: { capabilities: CapabilityGuide[] } };
   "platform.web.fetch.v1": { input: { method?: string; url: string; headers?: Record<string, string>; body?: string }; output: { status: number; headers: Json; body: string; truncated: boolean; binary: boolean } };
-  "platform.command.run.v1": { input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number }; output: { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean } };
+  "platform.command.run.v1": { input: ProgramInput; output: ProgramOutput };
+  "platform.command.online.v1": { input: ProgramInput; output: ProgramOutput };
+  "platform.command.outside.v1": { input: ProgramInput; output: ProgramOutput };
   "platform.git.status.v1": { input: Empty; output: Json };
   "platform.git.diff.v1": { input: { staged?: boolean; paths?: string[]; stat?: boolean }; output: Json };
   "platform.git.log.v1": { input: LogAsk; output: Json };
@@ -81,6 +85,16 @@ async function remindersOf(ctx: WorkerCtx): Promise<Reminder[]> {
 /** In the window, and as the computer's own notification when Mini is not in front: a reminder nobody sees is no reminder. */
 const tell = (ctx: WorkerCtx, words: string) => ctx.cap("notify", "toast", { text: `Reminder: ${words}`, deliver: true });
 
+async function program(ctx: WorkerCtx, op: "runClosed" | "runOnline" | "run", input: ProgramInput): Promise<ProgramOutput> {
+  const r = await ctx.cap<{ code: number | null; stdout?: string; stderr?: string; timedOut?: boolean; truncated?: { stdout?: boolean; stderr?: boolean }; putBack?: string[]; note?: string }>("host.process", op, commandRun(input));
+  const out = clip(r.stdout ?? ""), err = clip(r.stderr ?? "");
+  return {
+    code: r.code ?? null, stdout: out.text, stderr: err.text, timedOut: r.timedOut === true,
+    truncated: out.truncated || err.truncated || r.truncated?.stdout === true || r.truncated?.stderr === true,
+    ...(r.putBack?.length ? { putBack: r.putBack, ...(r.note ? { note: r.note } : {}) } : {}),
+  };
+}
+
 export default defineWorker<Actions>({
   async "platform.guide.v1"(input) {
     if (input.capability == null || input.capability === "") return { capabilities: Object.values(CAPABILITY_GUIDE) };
@@ -95,11 +109,10 @@ export default defineWorker<Actions>({
     return { status: r.status, headers: r.headers ?? {}, body: body.text, truncated: body.truncated, binary: r.body == null && r.bodyBase64 != null };
   },
 
-  async "platform.command.run.v1"(input, ctx) {
-    const r = await ctx.cap<{ code: number | null; stdout?: string; stderr?: string; timedOut?: boolean; truncated?: { stdout?: boolean; stderr?: boolean } }>("host.process", "run", commandRun(input));
-    const out = clip(r.stdout ?? ""), err = clip(r.stderr ?? "");
-    return { code: r.code ?? null, stdout: out.text, stderr: err.text, timedOut: r.timedOut === true, truncated: out.truncated || err.truncated || r.truncated?.stdout === true || r.truncated?.stderr === true };
-  },
+  // One action for each reach, so a yes to the narrow one never covers a wider one.
+  "platform.command.run.v1": (input, ctx) => program(ctx, "runClosed", input),
+  "platform.command.online.v1": (input, ctx) => program(ctx, "runOnline", input),
+  "platform.command.outside.v1": (input, ctx) => program(ctx, "run", input),
 
   async "platform.git.status.v1"(_input, ctx) {
     return ctx.cap<Json>("host.git", "status", {});

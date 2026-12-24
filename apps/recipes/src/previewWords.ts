@@ -23,7 +23,7 @@ const DOES: Readonly<Record<string, Does>> = {
   "teamboard.task.comment.v1": ["comment on", "task", "tasks"], "teamboard.task.delete.v1": ["delete", "task", "tasks"],
   "focus.session.start.v1": ["start", "focus block", "focus blocks"],
   "platform.notify.v1": ["show", "message", "messages"], "platform.reminder.set.v1": ["set", "reminder", "reminders"], "platform.git.commit.v1": ["make", "commit", "commits"],
-  "platform.command.run.v1": ["run", "program", "programs"], "platform.web.fetch.v1": ["fetch", "web address", "web addresses"], "platform.model.ask.v1": ["ask an AI model", "question", "questions"],
+  "platform.command.run.v1": ["run", "program", "programs"], "platform.command.online.v1": ["run", "program", "programs", "with the internet"], "platform.command.outside.v1": ["run", "program", "programs", "with full access to this computer"], "platform.web.fetch.v1": ["fetch", "web address", "web addresses"], "platform.model.ask.v1": ["ask an AI model", "question", "questions"],
   [BOT_TRIGGER]: ["start", "bot", "bots"],
 };
 const OTHER: Readonly<Record<SideEffect | "unknown", Does>> = {

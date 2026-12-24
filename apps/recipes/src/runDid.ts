@@ -54,7 +54,7 @@ const sideOf = (action: string, side: SideEffect | "unknown" | undefined): "read
 };
 
 /** They run a command on this computer: what it did there is not Mini's to take back. */
-const COMMANDS: ReadonlySet<string> = new Set(["platform.command.run.v1", "terminal.run.v1", "terminal.start.v1", "terminal.input.v1", "terminal.task.run.v1"]);
+const COMMANDS: ReadonlySet<string> = new Set(["platform.command.run.v1", "platform.command.online.v1", "platform.command.outside.v1", "terminal.run.v1", "terminal.start.v1", "terminal.input.v1", "terminal.task.run.v1"]);
 /** Ways back that check the thing is still as the run left it, and refuse when it is not. */
 const CHECKS: ReadonlySet<string> = new Set(["files.checkpoint.restore.v1", "files.trash.v1", "files.write.many.undo.v1"]);
 const guardOf = (ways: readonly StepUndo[]): "note" | "file" | undefined => (ways.some((u) => rootOf(u.action) === "notes") ? "note" : ways.some((u) => CHECKS.has(u.action)) ? "file" : undefined);
