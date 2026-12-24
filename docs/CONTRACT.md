@@ -1990,7 +1990,7 @@ export default {
 
 ### Worker globals
 
-A worker runs in QuickJS with no DOM and no network of its own. The host provides: `console`, `setTimeout`/`clearTimeout`/`queueMicrotask` (bounded by the call's deadline), `AbortController`, `TextEncoder`/`TextDecoder`, `crypto.randomUUID` and `crypto.getRandomValues`, and `Intl`. The `Intl` object is a small shim (`crates/mini-runtime/src/intl.js`), not ICU:
+A worker runs in QuickJS with no DOM and no network of its own. The host provides: `console`, `setTimeout`/`clearTimeout`/`queueMicrotask` (bounded by the call's deadline), `AbortController`, `TextEncoder`/`TextDecoder`, `structuredClone` (from this version; it copies, and transfers nothing), `crypto.randomUUID` and `crypto.getRandomValues`, and `Intl`. The `Intl` object is a small shim (`crates/mini-runtime/src/intl.js`), not ICU:
 
 - `Intl.DateTimeFormat`, `Intl.NumberFormat` and `Intl.Collator` work in English only (`en-US`, `en-GB`; any other locale tag resolves to `en-US`). `Date.prototype.toLocaleString`, `toLocaleDateString`, `toLocaleTimeString`, `Number.prototype.toLocaleString` and `String.prototype.localeCompare` go through them and honour `timeZone`.
 - Time zones are answered from the IANA database bundled in the program (the `jiff` crate), never from the machine's own zone files, so a zone gives the same answer on every platform. A name that is not an IANA zone throws `RangeError`, as in Node. The default zone is the host's.
