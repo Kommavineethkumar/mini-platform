@@ -162,7 +162,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
               {note && <Note icon="clock">{note}</Note>}
               {refreshed && refreshed.path === t.path && <Note icon="check" tone="ok">{refreshed.text}</Note>}
               {t.stamp.syncedAt !== null && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Last refresh from the repository {ago(t.stamp.syncedAt)}</div>}
-              {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty." /> : (
+              {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty" sub="Files added to it in the knowledge repository show up here after the next refresh." /> : (
                 <>
                   {t.folders.length > 0 && (
                     <ul class="portal-list" aria-label="Folders">
@@ -220,7 +220,7 @@ function EntryList({ entries, labels, onOpen, label }: { entries: (EntryHead & {
               </span>
               {e.snippet !== undefined && e.snippet !== "" && <span style={{ display: "block", fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{e.snippet}</span>}
             </span>
-            {entryTags(e).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}
+            <span class="pt-row-tags">{entryTags(e).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}</span>
           </button>
         </li>
       ))}
@@ -253,7 +253,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
   }, [org, path, tick]);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-      <div><Button icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
+      <div><Button class="pt-flush" icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
       <Async res={currentRead(res)}>
         {({ entry, stamp }) => {
           if (entry === null) return <EmptyState icon="doc" title="This entry is not available." action={<Button onClick={onFolder}>Back to its folder</Button>} />;
@@ -272,7 +272,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
                 </div>
               </div>
               {parentPath(entry.path) && <div>
-                <Button icon="folder" size="sm" kind="ghost" onClick={onFolder}>Open containing folder</Button>
+                <Button class="pt-flush" icon="folder" size="sm" kind="ghost" onClick={onFolder}>Open containing folder</Button>
               </div>}
               {entry.kind === "link" && entry.url && (
                 <div style={{ overflowWrap: "anywhere" }}>

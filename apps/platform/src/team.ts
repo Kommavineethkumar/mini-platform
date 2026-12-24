@@ -26,7 +26,7 @@ export const TEAM_WORDS: Untrusted = {
 };
 
 /** What a comment that was marked as decided says, in one line, and who marked it. */
-export interface TeamDecision { text: string; decidedBy: string; via?: string; at: string; seq: number }
+export interface TeamDecision { text: string; decidedBy: string; via?: string; at: string; seq: number; /** What was decided before, which this took the place of. */ before?: Omit<TeamDecision, "before"> }
 export interface TeamItem {
   app: string; key: string; title: string; link?: string;
   /** With `on_screen`: the one the person was in last, which "this" means. */
@@ -48,6 +48,8 @@ export interface TeamQuestion {
   several?: true;
   /** It can still be answered. Absent when that is not known. */
   open?: boolean;
+  /** When it closes by itself, or did, where whoever asked said so. */
+  closes?: string;
   /** How many people picked something. */
   people?: number;
 }
@@ -57,7 +59,7 @@ export const SHOW = ["all", "shelf", "discussions", "with_me", "decisions", "on_
 const enc = encodeURIComponent;
 export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const iso = (ms: number): string => new Date(ms).toISOString();
-export const decisionOf = (d: Decision, me: string): TeamDecision => ({ text: d.text, decidedBy: d.by.id === me ? "You" : d.by.name, ...(d.via ? { via: d.via } : {}), at: iso(d.at), seq: d.seq });
+export const decisionOf = (d: Decision, me: string): TeamDecision => ({ text: d.text, decidedBy: d.by.id === me ? "You" : d.by.name, ...(d.via ? { via: d.via } : {}), at: iso(d.at), seq: d.seq, ...(d.was ? { before: decisionOf(d.was, me) } : {}) });
 /** Set only when there are some. */
 const decidedIn = (e: DiscussionEntry | null, me: string): { decided?: TeamDecision[] } => (e?.decided?.length ? { decided: e.decided.map((d) => decisionOf(d, me)) } : {});
 
@@ -280,7 +282,7 @@ export function shownQuestion(m: Message, q: Question, slots: readonly Slot[] | 
   if (!t) return { text, answers: q.answers.map((a) => ({ text: a })), ...several };
   const who = (id: string) => `${id === me ? "You" : whoText(`user:${id}`, names)}${t.via[id] ? ` via ${t.via[id]}` : ""}`;
   // Of an old closed one the picks are tidied away: nothing is said of them, so that nobody takes it for a result.
-  return { text, answers: q.answers.map((a, i) => ({ text: a, ...(t.lost ? {} : { by: t.picked[i].map(who) }) })), ...several, open: t.open, ...(t.lost ? {} : { people: t.people }) };
+  return { text, answers: q.answers.map((a, i) => ({ text: a, ...(t.lost ? {} : { by: t.picked[i].map(who) }) })), ...several, open: t.open, ...(t.until ? { closes: new Date(t.until).toISOString() } : {}), ...(t.lost ? {} : { people: t.people }) };
 }
 export const readPicks = async (ctx: WorkerCtx, at: Place): Promise<Slot[]> => (await readRoom(ctx, at, "picks")).entries.map(parsePickSlot);
 

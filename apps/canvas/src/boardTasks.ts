@@ -14,6 +14,7 @@ import type { CollabScope } from "@mini/types";
 import { cardOf } from "./cards";
 import { isBox, textOf, type Shape, type ShapeId } from "./model";
 import { thingOf } from "./things";
+import { isTeamBoard } from "./teamBoards";
 
 export const TASKS_ROOM = "canvas-tasks";
 export const BOARD_APP = "dev.mini.teamboard";
@@ -131,12 +132,12 @@ export function standingSentence(s: Standing): string {
 
 export interface NewTask { title: string; notes?: string; assignee?: string; due?: string }
 /** The way back from a task to its shape: what `teamboard.task.create.v1` takes as `work` and shows on the task, with Open. */
-export interface TaskWork { from: "canvas"; title: string; back: { go: ShapeId } }
+export interface TaskWork { from: "canvas"; title: string; back: { go: ShapeId; /** Another of the team's boards, by its room; without it the first one. */ board?: string } }
 const WORK_TITLE_MAX = 120;
-export const madeFrom = (board: string | undefined, shape: ShapeId): TaskWork => {
+export const madeFrom = (board: string | undefined, shape: ShapeId, room?: string): TaskWork => {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the Board refuses a title with one
   const title = oneLine(`From the canvas ${board ?? ""}`.replace(/[\u0000-\u001f\u007f-\u009f]/g, " "));
-  return { from: "canvas", title: title.length > WORK_TITLE_MAX ? `${cut(title, WORK_TITLE_MAX - 1).trimEnd()}…` : title, back: { go: shape } };
+  return { from: "canvas", title: title.length > WORK_TITLE_MAX ? `${cut(title, WORK_TITLE_MAX - 1).trimEnd()}…` : title, back: { go: shape, ...(isTeamBoard(room) ? { board: room } : {}) } };
 };
 export interface LinkRoom {
   readonly status: string;
@@ -267,10 +268,18 @@ export interface BoardReads {
 /** A list of tasks that is on screen (`watch`) looks again this often: a teammate may finish one while somebody reads it. */
 export const WATCH_MS = 30_000;
 /** Coming back to the board twice in this time reads once. */
-const AGAIN_MS = 3000;
+export const AGAIN_MS = 3000;
 /** Answers that say this person may not read the Board (any more): what it said before is not shown either. */
-const REFUSED = new Set(["forbidden", "not_found", "unauthenticated", "capability_not_granted"]);
+export const REFUSED = new Set(["forbidden", "not_found", "unauthenticated", "capability_not_granted"]);
 export const onScreen = (): boolean => { try { return (mini as { visible?: boolean }).visible !== false && !(typeof document !== "undefined" && document.hidden); } catch { return true; } };
+
+/** Runs `back` when the person comes back to this view: it is shown again, or its window has the keyboard. Returns what stops it. */
+export function whenBack(back: () => void): () => void {
+  let first = true, off = () => {};
+  try { off = (mini as Partial<typeof mini>).onActive?.((active) => { if (active && !first) back(); first = false; }) ?? off; } catch { /* not hosted yet */ }
+  window.addEventListener("focus", back);
+  return () => { off(); window.removeEventListener("focus", back); };
+}
 
 /**
  * Where these tasks stand on the Board at `place`: read once for all of them when it opens, when there is one it has not read
@@ -314,13 +323,7 @@ export function useBoardReads(place: TaskPlace | undefined, tasks: readonly stri
     const timer = setInterval(() => { void self.load("back"); }, WATCH_MS);
     return () => clearInterval(timer);
   }, [self, watch, !want]);
-  useEffect(() => {
-    const back = () => { void self.load("back"); };
-    let first = true, off = () => {};
-    try { off = (mini as Partial<typeof mini>).onActive?.((active) => { if (active && !first) back(); first = false; }) ?? off; } catch { /* not hosted yet */ }
-    window.addEventListener("focus", back);
-    return () => { off(); window.removeEventListener("focus", back); };
-  }, [self]);
+  useEffect(() => whenBack(() => { void self.load("back"); }), [self]);
   const mine = state.here === here ? state : null;
   return { installed: mine?.installed ?? false, tried: (task) => mine?.tried.has(task) === true, read: mine?.read ?? null, again: () => { void self.load("asked"); } };
 }

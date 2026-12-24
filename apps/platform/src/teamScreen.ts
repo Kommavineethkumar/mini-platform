@@ -34,7 +34,7 @@ const row = (id: string, title: string, rest: Omit<LauncherItem, "id" | "title">
 const decidedRow = (d: FoundDecision): LauncherItem | null =>
   row(`d:${d.item.app}:${d.item.key}:${d.seq}`, d.text, {
     icon: "check", subtitle: joined(`Decided by ${d.decidedBy === "You" ? "you" : d.decidedBy}`, agoWords(d.at), d.item.title),
-    detail: { text: d.text, facts: facts([["Decided by", d.decidedBy], ["When", agoWords(d.at)], ["About", d.item.title]]) },
+    detail: { text: d.text, facts: facts([["Decided by", d.decidedBy], ["When", agoWords(d.at)], ["Before", d.before?.text], ["About", d.item.title]]) },
     actions: [...open(d.item.link, "Open the item", "grid"), copyWords(d.text)],
   });
 

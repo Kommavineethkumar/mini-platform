@@ -33,6 +33,7 @@ import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDi
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
 import { CONTACT_ASKED, type ContactAsk, parseContactAsk } from "@mini/types/contactPick";
+import { PLACE_ASKED, PLACE_COPIED, PLACE_SHOW, PLACE_UNDONE, type PlaceAsk, type PlaceCopied, isPlaceId, parsePlaceAsk, parsePlaceCopied, parsePlaceUndone } from "@mini/types/placeCopy";
 import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
@@ -65,8 +66,8 @@ export type AppMessage =
   | { type: "sidebar.shows"; id: string | null }
   /** The item this view shows that teammates can open too, or null (state/sharedItems.ts). */
   | { type: "shared.show"; item: ShownItem | null }
-  /** The person changed the item on show, or the one named here (a row of a list). */
-  | { type: "shared.did"; words?: string; item?: SharedItem }
+  /** The person changed the item on show, or the one named here (a row of a list). `whole`: that one is the whole workspace's, also in a project. */
+  | { type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
   | { type: "shared.ask"; act: SharedAsk }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
@@ -79,6 +80,8 @@ export type AppMessage =
   | { type: "phone.show"; pad: PhonePad | null }
   /** This view marks the team's words, and one was pressed (state/teamWordsStore.ts). */
   | { type: "words.want" }
+  /** The host refused this view's token (it is over: the computer slept). Answered with `token.refused.result {re, ok}` (frame/frameToken.ts). */
+  | { type: "token.refused"; id: string }
   | { type: "words.open"; word: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow"; beside?: true }
@@ -169,6 +172,14 @@ export type AppMessage =
   | ({ type: "contact.pick" } & ContactAsk)
   /** Projects (labs): what a drag that started in an app's list stands for; no items when it is over (frame/projectPickFrames.ts). */
   | { type: "project.carry"; items: PickItem[] }
+  /** Copy to another workspace (labs): the person pressed it in Files; the shell only asks where to (frame/placeCopyFrames.ts). */
+  | ({ type: "place.pick" } & PlaceAsk)
+  /** Copy to another workspace (labs): what Files made in the workspace it was handed, for a project there. */
+  | ({ type: "place.copied" } & PlaceCopied)
+  /** Copy to another workspace (labs): an Undo put these in that workspace's Trash. */
+  | { type: "place.undone"; id: string; paths: string[] }
+  /** Copy to another workspace (labs): the person pressed Show after a copy. */
+  | { type: "place.show"; id: string }
   /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
   | { type: "stain.show"; value: string; origin: string }
   /** Stain (labs, round one hundred and one): the Agent's memory sheet forgot a value it put into Mini; the relays ask again (frame/stainNotes.ts). */
@@ -246,6 +257,7 @@ export type AppMessage =
   | { type: "collab.local"; room: string; scopeKey: string; payload: Record<string, unknown> }
   | ({ type: "collab.status" } & CollabStatusReport)
   | { type: "collab.mode"; mode: "personal" | "team" }
+  | { type: "collab.who"; item?: string; ask?: true }
   // A sandboxed app speaking through the shell's live region (§ 6.3); the shell rate-limits it per frame.
   | { type: "announce"; text: string; priority: "polite" | "assertive" }
   // The app's own page threw after it loaded (an uncaught error or an unhandled rejection); `blank`: nothing is left on the page.
@@ -429,6 +441,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return into || d.into === null ? { type: "pages.into", into, ...(rows ? { rows } : {}) } : null;
     }
     case "words.want": return { type: "words.want" };
+    case "token.refused": return id ? { type: "token.refused", id } : null; // nothing else is read: the shell knows which token it gave
     case "words.open": return typeof d.word === "string" && d.word.trim() && d.word.length <= 200 ? { type: "words.open", word: d.word } : null;
     case "phone.show": {
       const pad = d.pad === null ? null : parsePhonePad(d.pad);
@@ -449,7 +462,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.did": {
       // Words that cannot be shown read as none: the change still happened.
       const words = parseDid(d.words), item = d.item === undefined ? undefined : parseSharedItem(d.item);
-      return item === null ? null : { type: "shared.did", ...(words ? { words } : {}), ...(item ? { item } : {}) };
+      return item === null ? null : { type: "shared.did", ...(words ? { words } : {}), ...(item ? { item } : {}), ...(item && d.whole === true ? { whole: true as const } : {}) };
     }
     case "ui/engineAction": {
       const request = parseEngineAction(d);
@@ -595,6 +608,20 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const items = parsePickItems(d.items, 0);
       return items ? { type: CARRY_SAID, items } : null;
     }
+    case PLACE_ASKED: { // Copy to another workspace (labs): read only from the Files frame in use; only opens the shell's own panel (frame/placeCopyFrames.ts)
+      const ask = parsePlaceAsk(d);
+      return ask ? { type: PLACE_ASKED, ...ask } : null;
+    }
+    case PLACE_COPIED: { // Copy to another workspace (labs): heard only for a destination the shell handed that frame
+      const said = parsePlaceCopied(d);
+      return said ? { type: PLACE_COPIED, ...said } : null;
+    }
+    case PLACE_UNDONE: { // Copy to another workspace (labs): the same
+      const said = parsePlaceUndone(d);
+      return said ? { type: PLACE_UNDONE, ...said } : null;
+    }
+    case PLACE_SHOW: // Copy to another workspace (labs): the same; opens Files there
+      return isPlaceId(d.id) ? { type: PLACE_SHOW, id: d.id } : null;
     case "stain.show": // Stain (labs): read only from Notes or the Editor, with the lab on, for a value the shell told that frame (frame/stainNotes.ts)
       return stainValue(d.value) && stainOrigin(d.origin) ? { type: "stain.show", value: d.value, origin: d.origin } : null;
     case "stain.forgot": // Stain (labs): carries nothing; heard only from an Agent frame, and only makes the Notes and Editor relays ask the Agent again (frame/stainNotes.ts)
@@ -884,6 +911,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "collab.mode":
       return d.mode === "personal" || d.mode === "team" ? { type: "collab.mode", mode: d.mode } : null;
+    case "collab.who": { // a name that cannot be shown reads as none: the view still says who can see the place
+      const item = parseSharedItem({ key: "n", title: d.item })?.title;
+      return { type: "collab.who", ...(item ? { item } : {}), ...(d.ask === true ? { ask: true } : {}) };
+    }
     case "announce": {
       const text = str(d.text, ANNOUNCE_MAX)?.trim();
       if (!text || (d.priority !== undefined && d.priority !== "polite" && d.priority !== "assertive")) return null;
