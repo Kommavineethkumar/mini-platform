@@ -10,6 +10,7 @@ import { LIST_MAX, type ListRow, ROW_WORD, type RowState, gave, likelyInput, lis
 import { api, explain } from "./api";
 import { InputsForm } from "./Detail";
 import { focusFell } from "./focus";
+import { Question } from "./Question";
 import { RunResult, copyText } from "./parts";
 
 const placeNow = (): string => { try { const c = mini.context; return JSON.stringify([c.account, c.org, c.workspace, c.project]); } catch { return ""; } };
@@ -198,14 +199,13 @@ export function RunListPanel({ list, recipe, values, onChange, onComposition, on
         {/* Said at the start, when stopping and at the end, not after every run. */}
         <div class="sr-only" role="status">{going === "stopping" ? "Stopping after this run" : going ? `Running ${times(rows.length)}` : `Finished. ${listLine(rows)}`}</div>
         {list.closing && (
-          <fieldset ref={ask} tabIndex={-1} class="rc-ask">
-            <legend class="lbl">Stop the list and close?</legend>
+          <Question box={ask} title="Stop the list and close?" onNo={list.goOn}>
             <div class="rc-sub">The run going on now finishes. {rowsIn(rows, "waiting")} would not run, and these results are not kept.</div>
             <div class="rlist-acts">
               <Button kind="primary" onClick={list.goOn}>Keep going</Button>
               <Button onClick={() => list.stopAndClose(onClose)}>Stop and close</Button>
             </div>
-          </fieldset>
+          </Question>
         )}
         {list.error && <div class="rc-err" role="alert">{list.error}</div>}
         <ol ref={runs} class="rlist-rows" aria-label="Each run">{rows.map((r) => <Row key={r.value} row={r} />)}</ol>

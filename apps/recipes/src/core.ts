@@ -212,6 +212,8 @@ export interface StepResult {
   /** Its ways back, one for each thing done and in that order, bounded (runHints.ts). `takenBack`: how many were used. */
   undos?: StepUndo[];
   takenBack?: number;
+  /** Its app did the most of it and says how many things it could not do (a backup that some files are missing from). The run is then only partly done. */
+  missed?: number;
   /** Left out because there was nothing to do (`when`, or an empty list): "skipped", and the run is none the worse. */
   quiet?: true;
   ms: number;
@@ -778,7 +780,11 @@ export function gateReason(side: SideEffect | undefined): string {
 
 /** What a step is called in a summary: its label, or the action without its app prefix and version. */
 export function stepName(s: Pick<StepResult, "action" | "label">): string {
-  return (s.label ?? s.action.replace(/\.v\d+$/, "").split(".").pop() ?? s.action).trim();
+  if (s.label?.trim()) return s.label.trim();
+  // An action's id is not for people: "notes.todo.add.v1" reads "Todo add (Notes)".
+  const [root = "", ...rest] = s.action.replace(/\.v\d+$/, "").split(".");
+  const words = (rest.length ? rest : [root]).join(" ").replace(/[-_]+/g, " ").trim();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${rest.length ? ` (${appInfo(`dev.mini.${root}`).name})` : ""}`;
 }
 
 /** The prompt handed to the agent: the rendered template plus the recipe's limits and step results. */
@@ -1385,12 +1391,21 @@ export function handoffFor(prompt: string, recipe: Recipe, steps: StepResult[]):
   const attachments = steps
     .filter((s) => s.status === "ok" && s.output !== undefined)
     .slice(0, 4)
-    .map((s) => ({ kind: "text", label: (s.label ?? s.action).slice(0, 60), text: asText(s.output).slice(0, 20_000) }));
+    .map((s) => ({ kind: "text", label: stepName(s).slice(0, 60), text: asText(s.output).slice(0, 20_000) }));
   return { app: AGENT_APP, view: "panel", params: { prompt, send: true, source: "recipes", recipe: recipe.id, mode: recipe.mode, attachments } };
 }
 
 /** Actions that work on many things at once and say in one line what came of it: "Moved 12 files in “Downloads” into 4 folders." */
 const SAYS: ReadonlySet<string> = new Set(["files.tidy.apply.v1", "files.write.many.v1"]);
+/** What an action that works on many things could not do, as it says itself (`skippedCount`, `skipped`): how many and the first one's reason. */
+export function missedOf(output: unknown): { missed: number; note: string } | undefined {
+  if (!isRecord(output) || typeof output.skippedCount !== "number" || !(output.skippedCount > 0)) return undefined;
+  const missed = output.skippedCount, first = Array.isArray(output.skipped) ? output.skipped.find(isRecord) : undefined;
+  const why = typeof first?.reason === "string" ? first.reason.trim().replace(/[.\s]+$/, "").slice(0, 200) : "";
+  const name = typeof first?.name === "string" ? cutText(first.name.replace(/\s+/g, " ").trim(), 60) : "";
+  return { missed, note: `${missed} ${missed === 1 ? "was" : "were"} left out${name ? `, ${missed === 1 ? "" : "first "}“${name}”` : ""}${why ? `: ${why}` : ""}.` };
+}
+const cutText = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 function saidOf(s: StepResult): string {
   const text = SAYS.has(s.action) && s.status === "ok" && isRecord(s.output) ? s.output.text : undefined;
   return typeof text === "string" ? (text.split("\n", 1)[0] ?? "").slice(0, 200) : "";
@@ -1410,7 +1425,9 @@ export function summarizeRun(status: RunRecord["status"], steps: StepResult[], r
     case "skipped": return "Skipped";
     case "error": return bad[0]?.error ? `Failed: ${bad[0].error}` : skipped[0] ?? `${recipe.title} failed`;
     case "partial": {
-      const notes = [...passed, ...listed(true), ...skipped, ...bad.map((b) => (b.times?.done ? `${stepName(b)}: ${b.note}` : `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`)), ...again];
+      const missed = steps.filter((s) => s.status === "ok" && s.missed).map((s) => `${saidOf(s) || stepName(s)} ${s.note ?? ""}`.trim());
+      if (missed.length && steps.every((s) => (s.status === "ok" && !(s.times && s.times.done < s.times.of)) || s.quiet)) return missed.join(" ");
+      const notes = [...passed, ...missed.map((m) => m.replace(/\.$/, "")), ...listed(true), ...skipped, ...bad.map((b) => (b.times?.done ? `${stepName(b)}: ${b.note}` : `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`)), ...again];
       return `${notes.join("; ") || head}${notes.length && head ? ` (${head})` : ""}`;
     }
     default: { const notes = [...listed(false), ...again], said = steps.map(saidOf).filter(Boolean).join(" "); if (said && !notes.length) return said; return notes.length ? `${notes.join("; ")} (${head})` : head || "Done"; }
@@ -1575,7 +1592,7 @@ export function runFailure(rec?: RunRecord | null): RunFailure | null {
   const s = rec.steps[i];
   if (s) {
     const denied = s.status === "denied";
-    return { step: i + 1, label: s.label ?? s.action, action: s.action, reason: s.error?.trim() || (denied ? "It was not allowed." : "It stopped with an error."), ...(denied ? { denied: true } : {}) };
+    return { step: i + 1, label: stepName(s), action: s.action, reason: s.error?.trim() || (denied ? "It was not allowed." : "It stopped with an error."), ...(denied ? { denied: true } : {}) };
   }
   if (rec.status === "error" || (rec.status === "partial" && rec.error)) return { reason: (rec.error ?? rec.summary ?? "").trim() || "It stopped with an error." };
   return null;

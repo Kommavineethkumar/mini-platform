@@ -9,6 +9,7 @@ import type { RunRecord } from "../core";
 import { type DidStep, type Listing, type RunDid as Did, canUndo, didLine, didOf, readLine, undoBack, undoDeleting, undoPlan, undoStays, undoneText, withUndone } from "../runDid";
 import { api, explain } from "./api";
 import { focusFell } from "./focus";
+import { Question } from "./Question";
 
 export interface RunDidProps {
   run: RunRecord;
@@ -91,14 +92,13 @@ export function RunDid({ run: given, actions, onUndone }: RunDidProps) {
       {/* What no undo takes back is said with the button, without one, and after the undo. */}
       {stays && !asking && <div class="rc-sub rdid-stays" id={`${plan}-stays`}>{!back.length && !again && "This run can’t be undone. "}{stays}</div>}
       {asking && (
-        <fieldset ref={question} tabIndex={-1} class="rc-ask">
-          <legend class="lbl">{again ? "Undo the rest?" : "Undo this run?"}</legend>
+        <Question box={question} title={again ? "Undo the rest?" : "Undo this run?"} onNo={() => setAsking(false)}>
           <div class="rc-sub">{undoPlan(did)}</div>
           <div class="rdid-acts">
             <Button kind="danger" onClick={() => void undo(deleting.map((c) => c.step))}>{again ? "Undo the rest" : "Undo this run"}</Button>
             <Button onClick={() => setAsking(false)}>Cancel</Button>
           </div>
-        </fieldset>
+        </Question>
       )}
       {/* The rows say it too, for the eye. */}
       <div class="sr-only" role="status">{said}</div>

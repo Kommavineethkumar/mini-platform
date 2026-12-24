@@ -2,7 +2,9 @@ import { Badge, Button, Field, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
+import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent, stepName } from "../core";
+import { maskSecrets } from "../readable";
+import { plainWhy } from "../whyFailed";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { isRetired, knownEvent } from "../events";
 import { resultLine, stepsToSay } from "../resultWords";
@@ -190,7 +192,7 @@ export function StepsPreview({ recipe }: { recipe: Recipe }) {
   return (
     <ol class="rc-steps">
       {recipe.steps.map((s, i) => (
-        <li key={i}><span class="n">{i + 1}</span><span><span title={s.action}>{s.label ?? s.action}</span>{s.each || s.when ? <span class="rc-sub"> · {extrasLine(s, recipe.inputs, i)}</span> : null}{s.ask ? <> · <b>asks you first</b></> : null}</span></li>
+        <li key={i}><span class="n">{i + 1}</span><span><span title={s.action}>{stepName(s)}</span>{s.each || s.when ? <span class="rc-sub"> · {extrasLine(s, recipe.inputs, i)}</span> : null}{s.ask ? <> · <b>asks you first</b></> : null}</span></li>
       ))}
       {recipe.prompt.trim() && (
         <li><span class="n agent"><Icon name="agent" size={10} /></span><span>Mini's agent does the rest{recipe.actions.length ? <>, using only <span title={recipe.actions.join(", ")}>{recipe.actions.length} {recipe.actions.length === 1 ? "action" : "actions"}</span></> : null}</span></li>
@@ -218,7 +220,7 @@ function stepLine(s: StepResult) {
   return (
     <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline" }}>
       <Icon name={icon} size={11} color={s.status === "ok" ? "var(--ok-ink)" : s.status === "skipped" ? "var(--muted)" : "var(--danger-ink)"} />
-      <span style={{ flex: 1, minWidth: 0 }}>{s.label ?? s.action}{s.error ? <span class="rc-sub"> · {s.error}</span> : null}{s.note ? <span class="rc-sub"> · {s.note}</span> : null}</span>
+      <span style={{ flex: 1, minWidth: 0 }}>{stepName(s)}{s.error ? <span class="rc-sub"> · {plainWhy(maskSecrets(s.error))}</span> : null}{s.note ? <span class="rc-sub"> · {s.note}</span> : null}</span>
       {s.status !== "skipped" && <span class="rc-mono">{s.ms} ms</span>}
     </div>
   );
@@ -252,7 +254,7 @@ export function RunResult({ run, actions = [], onUndone, share }: { run: RunReco
 
 /** A recipe's steps as a numbered plain-text list, for "Copy steps": one line each, the agent's part last. */
 export function stepsText(recipe: Recipe): string {
-  const lines = recipe.steps.map((s, i) => `${i + 1}. ${s.label ?? s.action}${s.each || s.when ? `, ${extrasLine(s, recipe.inputs, i).toLowerCase()}` : ""}${s.ask ? " (asks you first)" : ""}`);
+  const lines = recipe.steps.map((s, i) => `${i + 1}. ${stepName(s)}${s.each || s.when ? `, ${extrasLine(s, recipe.inputs, i).toLowerCase()}` : ""}${s.ask ? " (asks you first)" : ""}`);
   if (recipe.prompt.trim()) lines.push(`${lines.length + 1}. Mini's agent does the rest`);
   return lines.length ? `${recipe.title}\n${lines.join("\n")}` : "";
 }

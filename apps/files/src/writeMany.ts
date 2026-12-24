@@ -7,6 +7,7 @@
 // then takes away the folders this call made if they are empty. A file changed since stays, and the answer says so.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { contentHash, MAX_FILE_BYTES, nextFreeName, TRASH_PREFIX, type TrashItem } from "./core";
+import { diskWords } from "./diskWords";
 import { joinPath, parentPath, pathSafety, requireLeafName } from "./policy";
 import { type FilesUndo, undoTrash, undoWriteMany } from "./undo";
 import { LISTED, type Skipped } from "./tidy";
@@ -67,7 +68,7 @@ export interface Kept { id: string; at: number; folder: string; made: string[]; 
 
 const encoder = new TextEncoder();
 const coded = (code: "not_found" | "invalid_input" | "conflict", message: string) => Object.assign(new Error(message), { code });
-const why = (error: unknown) => { const message = (error as { message?: unknown } | null)?.message; return typeof message === "string" && message ? message : "It could not be written."; };
+const why = (error: unknown) => { const message = (error as { message?: unknown } | null)?.message; return typeof message === "string" && message ? diskWords(message) : "It could not be written."; };
 const place = (folder: string) => folder ? `“${folder.split("/").at(-1)}”` : "the workspace folder";
 const isKept = (v: Kept | null): v is Kept => !!v && typeof v.folder === "string" && typeof v.at === "number" && Array.isArray(v.made) && Array.isArray(v.files);
 
@@ -85,6 +86,15 @@ export function writeManyActions(host: WriteManyHost) {
     : host.read(ctx, path).then((r) => contentHash(r.content) === hash, () => false);
   const inTurns = async <T>(items: readonly T[], each: (item: T) => Promise<void>) => {
     for (let i = 0; i < items.length; i += AT_ONCE) await Promise.all(items.slice(i, i + AT_ONCE).map(each));
+  };
+
+  /** A disk that is full makes the file and then refuses its text: the empty one that is left would look like a note that was kept. */
+  const clearEmpty = async (ctx: WorkerCtx, path: string, bytes: number) => {
+    if (!bytes) return;
+    try {
+      const at = await host.stat(ctx, path) as { exists?: boolean; kind?: string; size?: number };
+      if (at.exists && at.kind === "file" && at.size === 0) await ctx.cap("host.fs", "remove", { path: host.hostPath(path) });
+    } catch { /* It is named as not written either way. */ }
   };
 
   return {
@@ -145,7 +155,7 @@ export function writeManyActions(host: WriteManyHost) {
         for (const at of missing) if ((await ctx.cap<{ created?: boolean }>("host.fs", "mkdir", { path: host.hostPath(at), recursive: false }))?.created !== false) made.push(at);
         await inTurns(plan, async (file) => {
           try { await ctx.cap("host.fs", "create", { path: host.hostPath(joinPath(folder, file.name)), content: file.content }); done.push(file); }
-          catch (error) { skipped.push({ name: file.name, reason: why(error) }); }
+          catch (error) { skipped.push({ name: file.name, reason: why(error) }); if ((error as { code?: unknown } | null)?.code !== "conflict") await clearEmpty(ctx, joinPath(folder, file.name), file.bytes); }
         });
         try { if (done.length || made.length) await host.kv.set(ctx, key, keep(done, made)); else await host.kv.remove(ctx, key); await prune(ctx); } catch { /* The first list stands. */ }
       }
@@ -199,6 +209,7 @@ export function writeManyActions(host: WriteManyHost) {
         if (!moved) {
           await host.kv.remove(ctx, TRASH_PREFIX + id); item = undefined;
           await ctx.cap("host.fs", "remove", { path: host.hostPath(slot), recursive: true }).catch(() => undefined);
+          throw Object.assign(new Error(`Nothing was moved to Trash. ${left[0] ? `${left[0].name}: ${left[0].reason}` : ""}`.trim()), { code: "upstream_error" });
         }
       }
       // Only a folder this call made, and only an empty one: without `recursive` the host refuses any other.

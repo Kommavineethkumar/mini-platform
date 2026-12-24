@@ -1,6 +1,7 @@
 // The tidy actions (files.tidy.plan.v1, .apply.v1, .undo.v1) and files.large.v1: the disk and storage side of tidy.ts.
 // An apply keeps the list of its moves in Files' own storage before the first file moves, so its Undo holds even when Mini
 // stops part way. The list is names only, for 30 days and the newest 10 tidies.
+import { diskWords } from "./diskWords";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { contentHash, nextFreeName, TRASH_DIR } from "./core";
 import { isKeptDir } from "./keepfolder/keep";
@@ -53,7 +54,7 @@ const TIDY_ID = /^tidy_[0-9a-f-]{36}$/;
 interface Kept { id: string; at: number; path: string; made: string[]; moves: [name: string, folder: string, as?: string][] }
 
 const coded = (code: "not_found" | "invalid_input" | "conflict", message: string) => Object.assign(new Error(message), { code });
-const why = (error: unknown) => { const message = (error as { message?: unknown } | null)?.message; return typeof message === "string" && message ? message : "It could not be moved."; };
+const why = (error: unknown) => { const message = (error as { message?: unknown } | null)?.message; return typeof message === "string" && message ? diskWords(message) : "It could not be moved."; };
 const LARGE_LIMITS = { items: 20_000, depth: 24, ms: 8_000, at: 6 };
 
 const isKept = (value: Kept | null): value is Kept => !!value && typeof value.path === "string" && typeof value.at === "number"

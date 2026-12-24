@@ -2,7 +2,7 @@
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Popover, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, type RunOutput, type RunRecord, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed } from "../core";
+import { type Mode, type Recipe, type RunOutput, type RunRecord, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed, stepName } from "../core";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
 import { changesSomething } from "../previewWords";
@@ -19,6 +19,7 @@ import { useLastAnswers, workspaceNow } from "./LastAnswers";
 import { RunListEntry, RunListFooter, RunListPanel, useRunList } from "./RunList";
 import { watchesPage } from "../watchPage";
 import { bringIntoView, focusFell } from "./focus";
+import { Question } from "./Question";
 import { useLab } from "./useLab";
 import { useRecipeFileMore } from "./RecipeFile";
 import { PracticeButton, PracticePanel, usePractice } from "./Practice";
@@ -356,16 +357,15 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
       )}
 
       {review !== null && (
-        <fieldset ref={ask} tabIndex={-1} class="rc-ask">
-          <legend class="lbl">{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</legend>
-          <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i]?.label ?? recipe.steps[i]?.action}</li>)}</ul>
+        <Question box={ask} title={asking.length === 1 ? "This step asks you first" : "These steps ask you first"} onNo={closeReview}>
+          <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i] ? stepName(recipe.steps[i]) : ""}</li>)}</ul>
           <div class="rc-sub">{recipe.builtin ? "Mini asks at every run." : `You confirmed ${asking.length === 1 ? "it" : "them"} when you did ${asking.length === 1 ? "it" : "them"}, so the recipe asks again each run.`} Run without {asking.length === 1 ? "it" : "them"} and {asking.length === 1 ? "it is" : "they are"} skipped.</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
             <Button kind="primary" onClick={() => void run(asking, review)}>{asking.length === 1 ? "Run it too" : "Run them too"}</Button>
             <Button onClick={() => void run([], review)}>{asking.length === 1 ? "Run without it" : "Run without them"}</Button>
             <Button kind="ghost" onClick={closeReview}>Cancel</Button>
           </div>
-        </fieldset>
+        </Question>
       )}
       {!list.on && <PracticePanel p={practice} names={names} />}
       {!list.on && (error || result) && (

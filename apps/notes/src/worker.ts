@@ -3,6 +3,7 @@
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
 import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import { withWholeText } from "@mini/sdk/wholeText";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { sentKey, wayKey } from "./board/send";
@@ -570,7 +571,7 @@ async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefin
   return found;
 }
 
-const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
+const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActions>({
   // region create
   async "notes.create.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
@@ -937,6 +938,7 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     const format = exportFormat(input?.format);
     const note = await kv.get(ctx, id);
     if (!note) throw new Error(`No note with id ${id}`);
+    if (isTrashed(note)) throw new Error("That note is in Trash, so it can't be saved as a file. Restore it first.");
     return exportNote(note, format);
   },
 
@@ -1041,6 +1043,6 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
       }
     });
   },
-});
+}));
 
 export default worker;

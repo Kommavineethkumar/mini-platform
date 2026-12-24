@@ -10,6 +10,8 @@
 //   safe   the app decides whether the thing is still as the run left it. One that refuses is reported and the others go on.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type RunRecord, APP_ID } from "./core";
+import { within } from "./clock";
+import { changeKv } from "./kvChange";
 import type { ListedAction } from "./practice";
 import { type LeftStep, type StepUndo, plainLine, tooOldToUndo, undoDeletes, undoProblem, waysBack } from "./runHints";
 import { undoneText, withUndone, withWays } from "./runDid";
@@ -73,6 +75,16 @@ function unchanged(output: unknown): boolean {
   return flags.length > 0 && flags.every((v) => v === false);
 }
 
+/** What an app's own undo of many things left as it was (`leftCount`, `left`: Files' ways back), or undefined when that was nothing. */
+function stayed(output: unknown): Omit<LeftStep, "step"> | undefined {
+  const o = (typeof output === "object" && output !== null ? output : {}) as { leftCount?: unknown; left?: unknown; putAway?: unknown; putBack?: unknown };
+  if (typeof o.leftCount !== "number" || !(o.leftCount > 0)) return undefined;
+  const first = (Array.isArray(o.left) ? o.left[0] : undefined) as { name?: unknown; reason?: unknown } | undefined;
+  const name = plainLine(first?.name, 60), reason = plainLine(first?.reason, 200)?.replace(/[.\s]+$/, "");
+  const some = [o.putAway, o.putBack].some((n) => typeof n === "number" && n > 0);
+  return { why: `${o.leftCount} ${o.leftCount === 1 ? "file" : "files"} stayed${name ? `, ${o.leftCount === 1 ? "" : "first "}“${name}”` : ""}${reason ? `: ${reason}` : ""}.`, ...(some ? { partly: true as const } : {}) };
+}
+
 /** Why an undo did not go through, in words, and whether another try could help. */
 function whyLeft(e: unknown): Omit<LeftStep, "step"> {
   const err = e as { code?: unknown; message?: unknown; detail?: Record<string, unknown> | null } | null;
@@ -88,7 +100,7 @@ function whyLeft(e: unknown): Omit<LeftStep, "step"> {
 /** One undo of a run at a time. False when another is going. */
 async function claim(ctx: WorkerCtx, d: RunUndoDeps, key: string, now: number): Promise<boolean> {
   const held = await d.get<number>(key);
-  if (held !== null && now - held < CLAIM_MS) return false;
+  if (held !== null && within(held, now, CLAIM_MS)) return false;
   try {
     const cas = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: held === null ? { present: false } : { present: true, value: held }, replacement: { present: true, value: now } });
     if (typeof cas?.swapped === "boolean") return cas.swapped;
@@ -119,8 +131,7 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
     const change = async (to: (r: RunRecord) => RunRecord) => {
       if (run) run = to(run);
       for (const key of d.keys) {
-        const list = await d.get<RunRecord[]>(key);
-        if (list?.some((r) => r.id === target.runId)) await d.set(key, list.map((r) => (r.id === target.runId ? to(r) : r)));
+        await changeKv<RunRecord[]>(ctx, key, (list) => (list?.some((r) => r.id === target.runId) ? list.map((r) => (r.id === target.runId ? to(r) : r)) : undefined));
       }
     };
     const mark = (undone: number[], left: LeftStep[]) => { const at = Date.now(); return change((r) => withUndone(r, undone, left, at)); };
@@ -129,7 +140,8 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
     /** Do one way back. Why it did not go through, or undefined when it did. */
     const back = async (undo: StepUndo): Promise<Omit<LeftStep, "step"> | undefined> => {
       try {
-        return unchanged(await ctx.invoke(undo.action, undo.input)) ? { why: "There was nothing left to undo.", final: true } : undefined;
+        const said = await ctx.invoke(undo.action, undo.input);
+        return unchanged(said) ? { why: "There was nothing left to undo.", final: true } : stayed(said);
       } catch (e) { return whyLeft(e); }
     };
     /** Take back what a step did for each thing in a list, the last one first. Undefined when all of it was. */

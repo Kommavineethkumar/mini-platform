@@ -3,6 +3,7 @@
 // whenever the recipes change; picking a row sends `sidebar.activate` back here and the view opens that recipe.
 // Pure and shared by the worker (the rows) and the views (the row id).
 import type { SidebarEntry } from "@mini/types";
+import { within } from "./clock";
 import type { RunRecord } from "./core";
 
 /** Rows for recipes run lately, besides the running ones. A handful. */
@@ -16,7 +17,13 @@ export const RUNNING_IN_SIDEBAR = 5;
 export const RUNNING_STALE_MS = 30 * 60_000;
 
 /** A run in progress, kept under `running:<runId>` from the start of its steps to its end. */
-export interface RunningMark { runId: string; recipeId: string; at: number }
+export interface RunningMark {
+  runId: string; recipeId: string; at: number;
+  /** For its record when it is cut off (cutOff.ts): whose run it is, how it began and when its call's time is up. */
+  routineId?: string; via?: RunRecord["via"]; until?: number;
+  /** "Run again" of a missed start: the host may fire the routine while it goes. */
+  again?: boolean;
+}
 
 const ROW = "recipe:";
 /** The sidebar row of a recipe. */
@@ -30,7 +37,7 @@ export const DRAFT_ROW = "draft:";
 export const draftOfRow = (id: unknown): string | undefined => (typeof id === "string" && id.startsWith(DRAFT_ROW) && id.length > DRAFT_ROW.length ? id.slice(DRAFT_ROW.length) : undefined);
 
 /** Is this mark a run still going at `now`? */
-export const isLive = (m: RunningMark, now: number): boolean => now - m.at < RUNNING_STALE_MS && m.at <= now + 60_000;
+export const isLive = (m: RunningMark, now: number): boolean => within(m.at, now, RUNNING_STALE_MS);
 
 /** What a finished run's row says: a fixed word for its outcome, never the run's own text. */
 export function outcomeWord(status: RunRecord["status"]): string | undefined {

@@ -62,6 +62,7 @@ const guardOf = (ways: readonly StepUndo[]): "note" | "file" | undefined => (way
 /** Why a step with no way back stays as it is. */
 function staysWhy(s: StepResult, side: SideEffect | "unknown" | undefined, app: string, old: boolean): string {
   if (old && waysBack(s).length) return "it ran more than 30 days ago";
+  if (side === undefined && waysBack(s).length) return `${app} is turned off or not installed`;
   if (COMMANDS.has(s.action)) return "the command has already run";
   if (s.action === BOT_TRIGGER) return "the bot has already started";
   if (rootOf(s.action) === "teamboard" && side === "external") return "your team may have seen it";

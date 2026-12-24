@@ -272,6 +272,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-err { color: var(--danger-ink); font-size: calc(12.5px * var(--text-scale)); }
 .rc-ask { margin: 0; border: 0; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); box-shadow: var(--c-group-sh, inset 0 0 0 var(--bw) var(--hair)); }
 .rc-ask legend { padding: 0; }
+@media (forced-colors: active) { .rc-ask { border: 1px solid CanvasText; } }
 .rc-ask ul { margin: 0; padding-left: var(--sp-4); }
 
 /* Sidebar view */
@@ -560,7 +561,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rd-changes li > svg { flex: none; align-self: flex-start; margin-top: var(--sp-05); color: var(--muted); }
 .rd-changes li[data-change="added"] > svg { color: var(--ok-ink); }
 .rd-changes li[data-change="gone"] > svg { color: var(--danger-ink); }
-@media (max-width: 640px) { .rc-hist .rd-open { flex-wrap: wrap; } .rc-hist .rd-open .sum { flex-basis: 100%; } }
+@media (max-width: 640px) { .rc-hist .rd-open, .rc-hist .h { flex-wrap: wrap; } .rc-hist .rd-open .sum, .rc-hist .h > .sum { flex-basis: 100%; } }
 
 /* Labs: a recipe saved as a file, and one looked over before it is added (ui/RecipeFile.tsx). */
 .rf { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; font-size: var(--fs-sm); }
