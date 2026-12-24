@@ -44,6 +44,8 @@ export interface TeamDialogProps {
   /** Goes to the version that this turn made. */
   onGoTo?: (turn: number) => void;
   onTry: (a: TeamApp) => void;
+  /** Shows the app as the team has it, with the comments marked on it. */
+  onSee?: () => void;
   /** Hands the app to one teammate, in Mini. Absent where Mini has no way to. */
   onTell?: () => void;
   onStop: () => Promise<void>;
@@ -54,7 +56,7 @@ export interface TeamDialogProps {
   onClose: () => void;
 }
 
-export function TeamDialog({ name, team, number, shown, behind, since = "", app, comments, answers, picks = [], suggested, origin, waiting = [], canWrite, busy: making, onShow, onGoTo, onTry, onTell, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
+export function TeamDialog({ name, team, number, shown, behind, since = "", app, comments, answers, picks = [], suggested, origin, waiting = [], canWrite, busy: making, onShow, onGoTo, onTry, onSee, onTell, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
   // Suggested or shown: chosen before the first time, and kept while the team has it.
   const [suggest, setSuggest] = useState(Boolean(origin));
   const forApp = shown ? Boolean(shown.of) : suggest && Boolean(origin);
@@ -157,6 +159,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
       </Dialog>
     );
   }
+  const placed = open.some((c) => c.part && c.version === shown.version);
   // Most of them prefer the version that is not the one here.
   const best = pickLines(picks)[0], back = best && best.version === shown.other?.version ? had : undefined;
   return (
@@ -189,7 +192,13 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
         <TeamPicked picks={picks} />
         {back && onGoTo && <div class="bd-team-newer"><p class="muted small">Your app is at version {number}.</p><Button size="sm" disabled={making} onClick={() => onGoTo(back.index)}>Go to version {back.number}</Button></div>}
         <TeamAnswers answers={answers} version={shown.version} />
-        {canWrite && open.length > 1 && <div class="bd-team-newer"><p class="muted small">{open.length} comments are open.</p><Button size="sm" title="Puts them in the box as one change, for you to read first" onClick={() => onChange(open)}>Change all {open.length}</Button></div>}
+        {((onSee && placed) || (canWrite && open.length > 1)) && (
+          <div class="bd-team-newer">
+            <p class="muted small">{open.length === 1 ? "1 comment is open." : `${open.length} comments are open.`}</p>
+            {onSee && placed && <Button size="sm" onClick={onSee}>See {open.length === 1 ? "it" : "them"} on the app</Button>}
+            {canWrite && open.length > 1 && <Button size="sm" title="Puts them in the box as one change, for you to read first" onClick={() => onChange(open)}>Change all {open.length}</Button>}
+          </div>
+        )}
         {comments.length
           ? <TeamComments comments={comments} number={shown.number} onChange={(c) => onChange([c])} {...(canWrite ? { onDone: (c, done) => void run(() => onDone(c, done)), onReply: (c, text) => run(() => onReply(c, text)) } : {})} />
           : <p class="muted">{answers.length ? "No comments." : "No comments yet."} {forApp ? `The team finds it beside ${origin?.app.name ?? "the app you copied"}.` : `The team finds the app on Builder's first screen, under “Shown in ${team}”.`}</p>}
