@@ -233,3 +233,9 @@ mention-history.e2e.mjs
 # lighting a row, one inside the closed fold). 8 of 8 checks, twice in a row against a debug binary built from the same tree.
 # About 40 seconds.
 settings-tabs.e2e.mjs
+
+# Added 2026-12-24: giving an app made in Builder to other people: one portal, a workspace admin, two members and someone with no
+# account, each in Mini's real shell, with a stand-in model on this computer. Share with one person, add from the inbox, a newer
+# version, records, stopping, asking an admin, and the app as a file. 9 of 9 checks against a debug binary built from the same
+# tree. About a minute.
+builder-share.e2e.mjs

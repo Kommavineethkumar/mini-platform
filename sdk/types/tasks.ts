@@ -86,6 +86,25 @@ export interface OrgNotificationBase {
 }
 
 /**
+ * A row about a shared app (docs/design/builder-share.md), given only to who asks for them (`?apps=1`): someone shared an app
+ * with the reader, someone asks the reader to let one be shared, or the reader's own request was answered. `title` is the app's name.
+ */
+export interface AppNotification extends OrgNotificationBase {
+  kind: "app_shared" | "app_review" | "app_decided";
+  listingId: string;
+  packageId: string;
+  version: string;
+  /** The listing now: `approved`, `pending`, `rejected` or `blocked`. */
+  status: string;
+}
+export const isAppNotification = (n: OrgNotification | AppNotification): n is AppNotification => n.kind === "app_shared" || n.kind === "app_review" || n.kind === "app_decided";
+
+/** {@link notificationWords} for a row about an app. */
+export function appNotificationWords(n: AppNotification): { who: string; action: string } {
+  return { who: n.sender, action: n.kind === "app_shared" ? "shared an app with you" : n.kind === "app_review" ? "asks to share an app" : n.status === "approved" ? "said yes to sharing" : "said no to sharing" };
+}
+
+/**
  * How an inbox words a row: who did it (`who`, a person's name, or for bot work "<owner>'s bot") and what (`action`), shown
  * before the task's or the conversation's title. Bot work names the bot and what came of it, never "your task": it also
  * reaches someone who gave the task's parent to the bot's owner.

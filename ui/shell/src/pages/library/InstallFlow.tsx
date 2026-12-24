@@ -7,7 +7,7 @@ import { api, HostError, type ExistingApp, type InstallReview, type ShellApp } f
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
 import { useAction } from "../common/hooks";
-import { firstEnabled, installScopes, scopeLabel } from "../common/scopes";
+import { findActive, firstEnabled, installScopes, scopeLabel } from "../common/scopes";
 import { AppIcon } from "../common/ui";
 import { CapabilityMap } from "../common/CapabilityMap";
 import { AUTO_GRANTED, diffSentences, keepCurrentText, reachSentence, updateDiff, withDropped, type TouchLine } from "../common/touchMap";
@@ -18,7 +18,7 @@ import { openApp } from "../../state/launcher";
 import { noteUpdated } from "../../state/updates";
 import { REPLACE_LOSSES, acceptedIds, existingText, keptLines, reviewLines, sourceText, takenBy, type ReviewLine } from "./logic";
 import { reviewCells, type ReviewCells } from "./reviewCells";
-import { addedLines, confirmCopy, forWhom } from "./installSteps";
+import { addedLines, confirmCopy, forWhom, needsConsent } from "./installSteps";
 import { UNDO_GLYPH, UNDO_TONE } from "../../state/trustModel";
 import { elsewhereHeading } from "./incomingWords";
 import { TurnOnBackground } from "./TurnOnBackground";
@@ -46,6 +46,10 @@ export interface InstallTarget {
   local?: boolean;
   /** A local build of an app that is here, sent only to change its name or icon. It decides the words, never what is asked. */
   naming?: boolean;
+  /** Someone here shared it (docs/design/builder-share.md): `by` is who. It is added for the person alone, with one press, and ends on Open. */
+  shared?: { by: string };
+  /** What the app says it is, in its own words. */
+  about?: string;
 }
 
 /** BLD-10: the words of a local build's review and of the note after it. */
@@ -57,7 +61,7 @@ export const LOCAL_BUILD = {
   kept: "Local build · just you. What it keeps stays, and so does what you allowed.",
   renamed: (from: string, to: string) => (from === to ? `${to} has its new icon` : `${from} is now ${to}`),
   note: "Installed on this computer only. Not signed, not shared.",
-  next: "When you're happy, use Library › Publish.",
+  next: "To give it to other people, press Share in Builder.",
 } as const;
 
 export function InstallFlow(props: {
@@ -66,7 +70,13 @@ export function InstallFlow(props: {
 }) {
   const { target, tree } = props;
   const opts = installScopes(tree);
-  const fixed: Scope | undefined = target.updating?.scope ?? (target.local ? { kind: "user" } : undefined);
+  // An app from a file, where the person is alone or may add it for nobody else: there is nothing to choose.
+  const fromFile = target.source.kind === "file" || target.source.kind === "bytes";
+  const solo = fromFile && !target.updating && (findActive(tree)?.local === true || opts.filter((o) => !o.disabled).length < 2);
+  const fixed: Scope | undefined = target.updating?.scope ?? (target.local || target.shared || solo ? { kind: "user" } : undefined);
+  // A shared app that asks for something goes straight to its review, which has the Install press. One that asks for nothing would
+  // install at once, so it waits for a press here.
+  const pressFirst = Boolean(target.shared) && needsConsent(target.asks) !== true;
   const [pick, setPick] = useState(firstEnabled(opts)?.value ?? "user");
   const [review, setReview] = useState<{ r: InstallReview; lines: ReviewLine[]; had?: ShellApp } | undefined>();
   /** Set when the host refused because the package's app id belongs to an app from someone else (SEC1). */
@@ -89,7 +99,7 @@ export function InstallFlow(props: {
     if (target.local && !target.updating) { setLocal(app); return; }
     // A service from outside Mini does nothing until it is turned on: the ready screen says so and offers it.
     const offers = review?.r.background?.needsEnable ?? (Boolean(app?.manifest?.background) && (app as { firstParty?: boolean }).firstParty !== true);
-    if ((labTouch.value || offers) && !target.updating) { setReady({ app, reach: reach ?? autoReach(app) }); return; }
+    if ((labTouch.value || offers || target.shared || fromFile) && !target.updating) { setReady({ app, reach: reach ?? autoReach(app) }); return; }
     props.onDone(app);
   };
 
@@ -117,10 +127,10 @@ export function InstallFlow(props: {
   };
 
   // Updates keep their scope, so go straight to the permission review.
-  useEffect(() => { if (fixed) void start(); }, []);
+  useEffect(() => { if (fixed && !pressFirst) void start(); }, []);
 
   if (local) return <LocalDoneDialog app={local} name={target.name} onDone={() => props.onDone(local)} />;
-  if (ready) return <ReadyDialog app={ready.app} reach={ready.reach} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
+  if (ready) return <ReadyDialog app={ready.app} reach={ready.reach} plain={Boolean(target.shared)} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
 
   const pickedScope: Scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
   const where = scopeLabel(pickedScope, tree);
@@ -149,6 +159,24 @@ export function InstallFlow(props: {
       onCheckUpdates={confirmation.stale ? props.onCheckUpdates ?? props.onClose : undefined} onClose={props.onClose} />;
   }
 
+  if (target.shared && pressFirst) {
+    return (
+      <Dialog title={`Add ${target.name}?`} sub={`Shared by ${target.shared.by}`} width={460} onClose={props.onClose}
+        footer={<>
+          <Button onClick={props.onClose} disabled={act.busy}>Not now</Button>
+          <Button kind="primary" onClick={() => start(false, true)} disabled={act.busy}>{act.busy ? "Checking…" : "Add"}</Button>
+        </>}>
+        <div data-testid="install-shared" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
+          <AppIcon icon={target.icon} name={target.name} category={target.category} size={44} />
+          <div style={{ flex: 1, minWidth: 0, fontSize: textPx(13.5) }}>{target.about || "It is added to your Mini, for you only."}</div>
+        </div>
+        <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>{target.asks ? "It asks for nothing outside itself." : "If it asks for anything, you choose what to allow first."}</p>
+        <MissingNote line={target.missing} />
+        <ErrorNote error={act.error} />
+      </Dialog>
+    );
+  }
+
   const confirmable = !fixed && !target.updating && Boolean(target.version);
   if (confirming && confirmable && target.version) {
     const copy = confirmCopy({ name: target.name, version: target.version, where, asks: target.asks });
@@ -172,13 +200,13 @@ export function InstallFlow(props: {
   }
 
   return (
-    <Dialog title={fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={target.local && !target.updating ? LOCAL_BUILD.sub : fixed ? `Stays installed for ${scopeLabel(fixed, tree)}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={props.onClose}
+    <Dialog title={fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={target.local && !target.updating ? LOCAL_BUILD.sub : target.shared ? `Shared by ${target.shared.by}` : solo ? "For you only." : fixed ? `Stays installed for ${scopeLabel(fixed, tree)}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={props.onClose}
       footer={<>
         <Button onClick={props.onClose} disabled={act.busy && !fixed}>Cancel</Button>
         {fixed ? act.error && <Button kind="primary" onClick={() => start()}>Try again</Button>
           : <Button kind="primary" onClick={() => (confirmable ? setConfirming(true) : void start())} disabled={act.busy}>{act.busy ? "Checking…" : "Continue"}</Button>}
       </>}>
-      {fixed && !act.error && <div class="muted" role="status" style={{ fontSize: "var(--fs-body)" }}>{target.local && !target.updating ? "Checking what it asks for…" : "Checking what changed in this version…"}</div>}
+      {fixed && !act.error && <div class="muted" role="status" style={{ fontSize: "var(--fs-body)" }}>{!target.updating ? "Checking what it asks for…" : "Checking what changed in this version…"}</div>}
       {!fixed && (
         <div role="radiogroup" aria-label="Install for" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {opts.map((o) => (
@@ -466,7 +494,7 @@ const autoReach = (app: InstalledApp): string[] => (app?.manifest?.capabilities 
  * The installed screen (LIB-03, LIB-05), with the "What it can touch" lab: the app is ready, for whom, and in one line what
  * it can reach. Open is offered once the app is in the shell's list with a view to open; nothing else happens on its own.
  */
-export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]; name: string; tree: ContextsTree | undefined; onDone: () => void }) {
+export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]; /** Leave out the parts it added: someone who was given an app wants to open it. */ plain?: boolean; name: string; tree: ContextsTree | undefined; onDone: () => void }) {
   const { app } = props;
   const name = app?.manifest?.name || props.name;
   const shell = app?.id ? appById.value.get(app.id) : undefined;
@@ -474,7 +502,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
   const doneRef = useRef<HTMLSpanElement>(null);
   useEffect(() => { doneRef.current?.querySelector("button")?.focus(); }, []);
   const scope = app?.scope ? forWhom(scopeLabel(app.scope, props.tree)) : undefined;
-  const added = addedLines(shell?.manifest ?? app?.manifest);
+  const added = props.plain ? [] : addedLines(shell?.manifest ?? app?.manifest);
   return (
     <Dialog title={`${name} is ready`} sub={scope ? `Installed for ${scope}.` : "Installed."} width={460} onClose={props.onDone}
       footer={<>

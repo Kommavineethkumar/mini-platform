@@ -7,7 +7,7 @@ import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
 import { focusIsLost } from "../common/keepPlace";
 import { useAction, useLoad, useSettleSm } from "../common/hooks";
-import { scopeLabel } from "../common/scopes";
+import { installScopes, scopeLabel } from "../common/scopes";
 import { AppIcon, Body, Chips, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { apps as appsSignal, catalogVersion } from "../../state";
@@ -52,7 +52,7 @@ import { BlockWords } from "./BlockWords";
 import { AddsToFoot } from "./AddOnParts";
 import { ThemeShelf } from "./ThemeShelf";
 import { InstalledUseLine } from "./InstalledUseLine";
-import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
 import { openLedgerLinkOr } from "../../frame/PaneTouch";
 import { labGroupId } from "../settings/labsGroups";
 
@@ -330,6 +330,21 @@ export function LibraryPage(props: PageProps) {
     shownFor.current = props.params;
     setSelected(catalogKey(e));
   }, [showId, entries, props.params]); // eslint-disable-line react-hooks/exhaustive-deps
+  // `library {tab: "apps", add: <package id>}` (the inbox's "Asha shared an app with you"): that app's Add window, with one press left.
+  // The catalogue may have been read before the app was shared, so it is read once more before saying the app is not here.
+  const addId = typeof p.add === "string" ? p.add : undefined;
+  const adding = useRef<{ params?: unknown; readAgain: boolean; settled: boolean }>({ readAgain: false, settled: false });
+  useEffect(() => {
+    if (adding.current.params !== props.params) adding.current = { params: props.params, readAgain: false, settled: false };
+    const at = adding.current;
+    if (!addId || at.settled || !catalog.data || catalog.loading || checkingContext) return;
+    const e = entries.find((x) => x.packageId === addId && !(x as WithSaved<RichEntry>).savedAt);
+    if (!e && !at.readAgain) { at.readAgain = true; void catalog.reload(); return; }
+    at.settled = true;
+    if (!e) props.toast("That app is not shared with you here any more.");
+    else if (e.installed) openSettings(e.packageId);
+    else getNow(e, true);
+  }, [addId, entries, catalog.data, catalog.loading, checkingContext, props.params]); // eslint-disable-line react-hooks/exhaustive-deps
   // A kind with nothing in it is not a filter yet: its chip shows once it has apps, or while it is the one pressed.
   const kindChips = KIND_CHIPS.filter((c) => c.value === "all" || counts[c.value] > 0 || kind === c.value);
   const tabEntries = tab === "updates" ? updates : entries;
@@ -338,6 +353,9 @@ export function LibraryPage(props: PageProps) {
   useEffect(() => { if (sort === "used") void loadUsage(); }, [sort]);
   const opens = useMemo(() => new Map((usageInfo.value?.apps ?? []).map((u) => [u.app, u.opens])), [usageInfo.value]); // eslint-disable-line react-hooks/exhaustive-deps
   const listed = useMemo(() => (tab === "apps" ? sortCatalog(shown, sort, opens) : shown), [shown, sort, opens, tab]);
+  // Apps people here share that are not added yet: on top of the Apps tab, where someone told about one looks first.
+  const sharedHere = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" ? listed.filter((e) => isShared(e) && !e.installed && !isSharedByMe(e, tree.data)) : []), [listed, tab, query, scope, kind, tree.data]);
+  const restListed = sharedHere.length ? listed.filter((e) => !sharedHere.includes(e)) : listed;
   const appsTotal = useMemo(() => filterCatalog(entries, { tab: "apps", scope: "all", query: "", kind: "all", tree: tree.data }).length, [entries, tree.data]);
   // Recently viewed: an app whose details open goes to the front of the row (kept on this device).
   useEffect(() => { if (selected && tab === "apps" && entries.some((e) => catalogKey(e) === selected)) setRecentViewed(rememberViewed(selected)); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -371,8 +389,10 @@ export function LibraryPage(props: PageProps) {
     if (e.savedAt) { props.toast(`${e.name} can’t be installed while ${sourceLabel(e.source, tree.data)} is offline.`, undefined, "error"); return; }
     getNow(e);
   };
-  const getNow = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e), missing: missingLine(missingFor(e, hostStatus.value?.capabilityAvailability)),
-    ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }) }) });
+  const getNow = (e: RichEntry, just = false) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e), missing: missingLine(missingFor(e, hostStatus.value?.capabilityAvailability)),
+    ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }) }),
+    // Someone here shared it: added for the person alone, without asking who it is for. Whoever may add it for a whole workspace still chooses.
+    ...(!e.installed && isShared(e) && (just || installScopes(tree.data).filter((o) => !o.disabled).length < 2) ? { shared: { by: e.publisher || "someone here" }, about: e.summary || e.description } : {}) });
   const update = (e: RichEntry) => {
     if (catalog.error || !mayStartUpdate(e)) return;
     const cur = apps.data?.find((a) => a.id === e.packageId);
@@ -478,7 +498,12 @@ export function LibraryPage(props: PageProps) {
     if (streetOn && tab === "apps" && streetMode === "street") {
       return <StreetView entries={listed} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
-    return <CatalogGrid query={query} entries={listed} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
+    const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} query={query} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
+    if (!sharedHere.length) return grid(listed);
+    return <>
+      <section class="lib-shared" aria-labelledby="lib-shared-h"><h3 id="lib-shared-h">Shared with you</h3>{grid(sharedHere, "Shared with you")}</section>
+      {restListed.length > 0 && <section class="lib-shared" aria-labelledby="lib-rest-h"><h3 id="lib-rest-h">Everything else</h3>{grid(restListed)}</section>}
+    </>;
   };
 
   return (
@@ -595,7 +620,7 @@ export function LibraryPage(props: PageProps) {
         openApp={(id, view, params) => props.openApp(id, view, params)} onChanged={refresh} toast={props.toast} />}
       {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => { setFlow(undefined); setBackToEngine(false); }} onCheckUpdates={() => { setFlow(undefined); refresh(); }}
         onDone={() => { setFlow(undefined); refresh(); if (backToEngine) { setBackToEngine(false); openEngineSettings(); } }} />}
-      {fileDlg && <FileDialog onClose={() => setFileDlg(false)} onInstall={(path) => { setFileDlg(false); setFlow({ source: { kind: "file", path }, name: path.split(/[\\/]/).pop()?.replace(/\.minipkg$/i, "") || "package" }); }} />}
+      {fileDlg && <FileDialog onClose={() => setFileDlg(false)} onInstall={(source, name) => { setFileDlg(false); setFlow({ source, name }); }} />}
       {sourcesDlg && <CatalogSourcesDialog rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} onClose={() => setSourcesDlg(false)}
         goAccounts={() => { setSourcesDlg(false); props.navigate("settings", { section: "accounts" }); }} />}
       {publishDlg && <PublishDialog tree={tree.data} onClose={() => setPublishDlg(false)} goAccounts={() => props.navigate("settings", { section: "accounts" })}
@@ -612,7 +637,8 @@ export function LibraryPage(props: PageProps) {
  * grid reflows with the window), Home and End go to a row's ends (the grid's with Ctrl or ⌘), Enter or Space opens a card's
  * details. Tab from the focused card reaches its own Get or Update button, then leaves the grid.
  */
-export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate, query }: {
+export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate, query, label }: {
+  label?: string;
   /** The search typed in the Library: the part of each name it matches is marked. */
   query?: string;
   /** Every entry, filters aside: an add-on's foot names its host app from them (LIB-14). */
@@ -629,7 +655,7 @@ export function CatalogGrid({ entries, all, sources, tree, apps, engines, select
   const grid = useRovingGrid(visible.length);
   return (
     <>
-      <div {...grid.props} class="lib-grid" role="list" aria-label="Apps">
+      <div {...grid.props} class="lib-grid" role="list" aria-label={label ?? "Apps"}>
         {visible.map((e, i) => (
           <CatalogCard key={catalogKey(e)} entry={e} engine={enginePackView(e, engines)} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
             query={query} tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} mayStartUpdate={mayStartUpdate ? () => mayStartUpdate(e) : undefined} />
@@ -693,7 +719,8 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
         {tags.map((t) => <span key={t.id} data-tag={t.id} title={t.title}><Pill kind={t.kind}>{t.label}</Pill></span>)}
         {/* A service is the kind that works in the background, so that tag already says it in plain words. */}
         {kindOf(e) !== "app" && !(kindOf(e) === "service" && tags.some((t) => t.id === "background")) && <Pill>{kindLabel(e)}</Pill>}
-        {!(sources.length === 1 && sources[0] === "local") && sources.map((s) => <span key={s} class="lib-src" data-source={s} title={s === e.source ? (e.savedAt ? `Saved from ${sourceLabel(s, tree)}` : `From ${sourceLabel(s, tree)}`) : `Also offered by ${sourceLabel(s, tree)}`}><Pill>{sourceLabel(s, tree)}</Pill></span>)}
+        {/* A shared app says who shares it; the address of the Portal it comes through is on its details. */}
+        {!(sources.length === 1 && (sources[0] === "local" || isShared(e))) && sources.map((s) => <span key={s} class="lib-src" data-source={s} title={s === e.source ? (e.savedAt ? `Saved from ${sourceLabel(s, tree)}` : `From ${sourceLabel(s, tree)}`) : `Also offered by ${sourceLabel(s, tree)}`}><Pill>{sourceLabel(s, tree)}</Pill></span>)}
         {e.slots && e.slots.length > 0 && <Chips items={e.slots} />}
       </div>
       <AddsToFoot entry={e} all={all} />

@@ -225,7 +225,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
         ) : inboxError.value && !rows.length ? (
           <StatePanel kind="error" title="Mini cannot load your inbox" message={inboxError.value} action={{ label: "Try again", onClick: () => { void refreshInbox(); } }} />
         ) : !rows.length ? (
-          <Empty icon="bell" title="No notifications yet" sub="When a teammate mentions you, gives you a task or asks for a review, it shows up here." />
+          <Empty icon="bell" title="No notifications yet" sub="When a teammate mentions you, gives you a task, shares an app or asks for a review, it shows up here." />
         ) : (
           <>
             {inboxError.value && <Banner layout="bleed" tone="warn" role="alert" action={<Button size="sm" onClick={() => { void refreshInbox(); }}>Try again</Button>}>{inboxError.value}</Banner>}

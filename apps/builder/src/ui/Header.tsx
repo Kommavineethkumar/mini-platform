@@ -46,7 +46,7 @@ export function moreRows(scope: MoreScope): MoreRow[] {
   if (scope.app) {
     const rows: (MoreRow | false)[] = [
       { label: "About this app", to: "about", icon: "info" },
-      scope.org && { label: "Share with my team", to: "workshop", icon: "users" },
+      scope.org && { label: "Project reviews", to: "workshop", icon: "users" },
       scope.send === true && { label: "Send to…", to: "send", icon: "send" },
       { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },
       { label: "Code", to: "code", icon: "code", dev: true },
@@ -61,7 +61,7 @@ export function moreRows(scope: MoreScope): MoreRow[] {
     { label: "Check before sharing", to: "readiness", icon: "check" },
     { label: "What it can access", to: "problems", icon: "shield" },
     { label: "Export a copy", to: "ship", icon: "download" },
-    scope.org && { label: "Share with my team", to: "workshop", icon: "users" },
+    scope.org && { label: "Project reviews", to: "workshop", icon: "users" },
     scope.send === true && !scope.visual && { label: "Send to…", to: "send", icon: "send" },
     { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },
     { label: "Code", to: "code", icon: "code", dev: true },
@@ -87,13 +87,15 @@ export interface HeaderProps {
   onOpen: (to: MoreTarget) => void;
   /** The Publish button and its menu (PublishMenu.tsx). */
   publish: ComponentChildren;
+  /** The Share button (ShareButton.tsx). Absent where Mini cannot share: Builder open on its own. */
+  share?: ComponentChildren;
   /** Send the open app to Creative or Canvas ("Send to…", core/handoff.ts). */
   onSend?: (to: "creative" | "canvas") => void;
 }
 
 /**
  * The working screen's header: Apps (back to Start, where the other apps and a new one are), the app name with its version,
- * Undo, Redo, More and Publish. Publish is the only filled one. Undo and Redo are words, not arrows: arrows read as back and
+ * Undo, Redo, More, Share and Publish. Publish is the only filled one. Undo and Redo are words, not arrows: arrows read as back and
  * forward, and the kit's curved arrows are the Reload glyph. Undo, Redo and Publish wait for an app to use them on.
  */
 export function Header(p: HeaderProps) {
@@ -128,6 +130,7 @@ export function Header(p: HeaderProps) {
           setSending(false);
           setMenu(menu ? null : { x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
         }} />
+      {!p.scope.empty && p.share}
       {!p.scope.empty && p.publish}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={sending ? "Send to" : "More"} onClose={close}>

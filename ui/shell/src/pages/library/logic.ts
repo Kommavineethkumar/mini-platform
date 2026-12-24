@@ -248,12 +248,19 @@ export function entryStatus(e: RichEntry, tree: ContextsTree | undefined): Statu
   return undefined;
 }
 
+/** An app someone shares with the people of a workspace or a project, as the catalogue lists it. */
+export const isShared = (e: Pick<CatalogEntry, "source" | "scopeKind">): boolean => e.source !== "local" && (e.scopeKind === "workspace" || e.scopeKind === "project");
+
+/** The reader shares it themselves. The catalogue names who shares an app, not their id, so a namesake's app reads as one's own too. */
+export const isSharedByMe = (e: Pick<CatalogEntry, "source" | "scopeKind" | "publisher">, tree: ContextsTree | undefined): boolean =>
+  isShared(e) && !!e.publisher && tree?.accounts.find((a) => `portal:${a.id}` === e.source)?.user.name === e.publisher;
+
 export function entryByline(e: CatalogEntry, tree: ContextsTree | undefined): string {
+  if (isSharedByMe(e, tree)) return "Shared by you";
+  if (isShared(e)) return `Shared by ${e.publisher || "someone here"}`;
   const first = e.source === "local"; // the bundled catalogue is Mini's; the publisher in a manifest proves nothing
   const where = first ? "comes with Mini"
     : e.scopeKind === "org" ? "org"
-    : e.scopeKind === "workspace" ? "workspace"
-    : e.scopeKind === "project" ? "project"
     : e.scopeKind === "user" ? "private"
     : e.source === "local" ? "local" : "portal";
   const pub = e.scopeKind === "org" && orgName(tree, e.scopeId) ? orgName(tree, e.scopeId)! : e.publisher;

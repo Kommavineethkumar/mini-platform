@@ -1818,6 +1818,7 @@ pub async fn publish(
     scope_kind: &str,
     scope_id: Option<&str>,
     availability: Option<&str>,
+    people: Option<&[String]>,
 ) -> MiniResult<Value> {
     let pkg = apps::parse_package(bytes)?;
     let acct = account(state, account_id)?;
@@ -1832,6 +1833,9 @@ pub async fn publish(
     }
     if let Some(a) = availability {
         field("availability", a);
+    }
+    if let Some(p) = people {
+        field("people", &p.join(","));
     }
     body.extend_from_slice(
         format!(
