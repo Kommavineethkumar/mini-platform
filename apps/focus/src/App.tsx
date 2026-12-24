@@ -132,6 +132,12 @@ function Dial(props: { fraction: number; time: string; caption: string; state: "
   </div>;
 }
 
+/** During an interruption: when the block would end if the person went on now. It moves with the clock. */
+function EndsIfResumed({ seconds }: { seconds: number }) {
+  const now = useMinute(true);
+  return <p class="ends">Resume now to end at {timeOfDay(Math.max(now, Date.now()) + seconds * 1000)}</p>;
+}
+
 function TimerDial(props: {
   paused: boolean;
   deadline: number | undefined;
@@ -181,6 +187,7 @@ function TimerDial(props: {
     <span id="focus-left" hidden>{props.paused ? `Paused, ${leftInWords(seconds).toLowerCase()}` : leftInWords(seconds)}</span>
     <div class={quiet === "ring" ? "ends-row ends-below" : "ends-row"}>
       {!props.paused && props.deadline !== undefined && <p class={quiet === "ring" && coarse ? "ends ends-off" : "ends"}>Ends at {timeOfDay(props.deadline)}</p>}
+      {props.paused && <EndsIfResumed seconds={props.remainingSeconds} />}
       {props.more}
     </div>
     {props.timer && <FaceChoice timer={props.timer} />}
