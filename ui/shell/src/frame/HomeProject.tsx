@@ -17,6 +17,7 @@ import { appById, failToast } from "../state/store";
 import { HomeSection, menuProps, type OnMenu } from "./HomeSection";
 import { sidebarCommand, sidebarCreate } from "./sidebar/commands";
 import { canAskAboutProject, startChat } from "./sidebar/projectAsk";
+import { mayMake } from "../state/teamWrites";
 import { ProjectTile } from "./sidebar/Projects";
 import { canStartTerminal, startTerminal } from "./sidebar/projectSetup";
 import { EntryIcon } from "./sidebar/rows";
@@ -41,7 +42,7 @@ export function ProjectHello({ p }: { p: Project }) {
 export function ProjectStart({ p }: { p: Project }) {
   const has = (id: string) => !!appById.value.get(id)?.enabled;
   const env = p.env?.folder && canStartTerminal(p.env) ? p.env : null;
-  const chat = canAskAboutProject(), note = !env && has(NOTES_APP), tab = has(BROWSER_APP);
+  const chat = canAskAboutProject(), note = !env && has(NOTES_APP) && mayMake(NOTES_APP), tab = has(BROWSER_APP);
   if (!chat && !env && !note && !tab) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of buttons, not a form; a fieldset brings a form's box and disabled semantics

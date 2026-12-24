@@ -60,28 +60,28 @@ export function checkPick(date: string, time: string, now: number): PickCheck {
   return { ok: true, until };
 }
 
-/** The person's time zone, as the system names it (`Asia/Kolkata`), or "" when the runtime cannot say. */
-export function zoneName(): string {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone ?? ""; } catch { return ""; }
-}
-
-/** The moment in the person's own words, clock and zone: `Friday, December 12, 9:00 AM GMT+5:30` (locale-dependent). */
+/** The moment in the person's own words and clock: `Friday, December 12 at 9:00 AM` (locale-dependent). */
 export function pickWords(until: number): string {
   try {
-    return new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(until);
+    return new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(until);
   } catch {
     return new Date(until).toString();
   }
 }
 
-/** How long until it comes back, in rough words: `in 45 min`, `in 3 hours`, `in 2 days`. */
-export function pickAhead(until: number, now: number): string {
-  const min = Math.round((until - now) / 60_000);
-  if (min < 60) return `in ${Math.max(1, min)} min`;
-  const hours = Math.round(min / 60);
-  if (hours < 36) return `in ${hours} ${hours === 1 ? "hour" : "hours"}`;
-  const days = Math.round(hours / 24);
-  return `in ${days} ${days === 1 ? "day" : "days"}`;
+/**
+ * The same said beside the fields it was picked in, which show the date already: the day by its name and how far off it is.
+ * `Tomorrow at 9:00 AM`, `Today at 6:00 PM, in 5 hours`, `Saturday at 9:00 AM, in 9 days`.
+ */
+export function pickSaid(until: number, now: number): string {
+  const at = new Date(until), from = new Date(now);
+  // Days on the calendar, not 24-hour stretches: a clock change makes a day an hour longer or shorter.
+  const days = Math.round((Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 86_400_000);
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (days === 1) return `Tomorrow at ${time}`;
+  if (days > 1) return `${at.toLocaleDateString([], { weekday: "long" })} at ${time}, in ${days} days`;
+  const min = Math.max(1, Math.round((until - now) / 60_000)), hours = Math.round(min / 60);
+  return `Today at ${time}, in ${min < 60 ? `${min} min` : hours === 1 ? "1 hour" : `${hours} hours`}`;
 }
 
 // ---------------------------------------------------------------- repeat
@@ -165,5 +165,3 @@ export function checkChange(d: ChangeDraft, now: number): Exclude<PickCheck, { o
   return d.dated ? checkPick(d.date, d.time, now) : { ok: true, until: null };
 }
 
-/** "Every weekday at 9:00 AM": the rule as a sentence's start. */
-export const repeatWords = (r: SnoozeRepeat): string => { const s = repeatSaid(r); return s.charAt(0).toUpperCase() + s.slice(1); };

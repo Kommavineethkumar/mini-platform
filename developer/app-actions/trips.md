@@ -1229,7 +1229,7 @@ const out = await ctx.invoke("trips.import.undo.v1", { id: "<its id>" });
 
 `trips.reminder.set.v1`
 
-Turns Trips' own morning reminder on or off, and sets its time. It says when a trip is about to start and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+Turns Trips' own morning reminder on or off, and sets its time. It says when a trip starts tomorrow and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 
