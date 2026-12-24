@@ -3,3 +3,4 @@
 
 pub const AGENT: &str = "dev.mini.agent";
 pub const BROWSER: &str = "dev.mini.browser";
+pub const NOTES: &str = "dev.mini.notes";

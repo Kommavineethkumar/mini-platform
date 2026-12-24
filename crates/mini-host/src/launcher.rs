@@ -8,7 +8,7 @@
 use crate::apps;
 use crate::state::S;
 use mini_contract::launcher::{launcher_hidden, launcher_line_ok};
-use mini_contract::{Actor, CapCall, CapOutput, Event, InstalledApp, MiniError, MiniResult};
+use mini_contract::{app_ids, Actor, CapCall, CapOutput, Event, InstalledApp, MiniError, MiniResult};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -223,7 +223,7 @@ fn change(mut s: Settings, c: &Value) -> Result<Settings, String> {
     let what = c["do"].as_str().unwrap_or_default();
     let row = c["row"].as_str().unwrap_or_default().to_string();
     if matches!(what, "alias" | "hide" | "show" | "pin" | "unpin") && !row_ok(&row) {
-        return Err("row must be a launcher row id such as app:com.acme.notes".into());
+        return Err(format!("row must be a launcher row id such as app:{}", app_ids::NOTES));
     }
     let drop = |l: &mut Vec<String>, row: &str| l.retain(|x| x != row);
     match what {
@@ -421,7 +421,7 @@ fn open(state: &S, call: &CapCall, relay_session: Option<&str>) -> MiniResult<Va
     let mut show = json!({ "by": call.actor });
     if let Some(row) = call.args.get("row").filter(|v| !v.is_null()) {
         if !row.as_str().is_some_and(row_ok) {
-            return Err(MiniError::invalid("row must be a launcher row id such as app:com.acme.notes."));
+            return Err(MiniError::invalid(format!("row must be a launcher row id such as app:{}.", app_ids::NOTES)));
         }
         show["row"] = row.clone();
     }
