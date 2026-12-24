@@ -102,7 +102,7 @@ const mayGo = (tab: RowTab | null | undefined): tab is RowTab => !!tab && !tab.p
 export function canFollow(tab: RowTab | null | undefined): boolean {
   if (!mayGo(tab)) return false;
   // Without Articles no page is asked for its feed, so the address alone says whether there may be posts.
-  if (!here.value.follow) return likelyHasFeed(tab.url) && canWatch(tab);
+  if (!here.value.follow) return likelyHasFeed(tab.url) && canWatch({ ...tab, title: tab.title ?? "" });
   // Compared by address only: a menu is drawn from this, and must not be drawn again on every page event. `followSite` checks fully.
   const n = named.value;
   return likelyHasFeed(tab.url) || (!!n?.feed && n.source.tabId === tab.id && n.source.url === tab.url);

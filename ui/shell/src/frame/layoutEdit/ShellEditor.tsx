@@ -12,7 +12,7 @@ import {
 } from "../../state/layoutEdit";
 import { strip } from "../../state/topbarActions";
 import { EdIcon } from "./icons";
-import { Bar, UI_ATTR, boxOf, elInScope, isContainer, markScope, measure, parentRegion, regionIdOf, regionOf, siblingAxis, siblingsOf, skeletonBits } from "./shellRegions";
+import { type Bar, UI_ATTR, boxOf, elInScope, isContainer, markScope, measure, parentRegion, regionIdOf, regionOf, siblingAxis, siblingsOf, skeletonBits } from "./shellRegions";
 
 /** The shell element of the selection (the inspector reads it too). */
 export const selectedEl = signal<HTMLElement | null>(null);
