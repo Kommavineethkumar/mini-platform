@@ -1,0 +1,65 @@
+// One shared thing: who has it, what can be done about that now, who asks for it, and who had it before.
+import { Button, IconButton, MenuItem, MenuSep, Popover, useKeepFocus } from "@mini/kit";
+import { useRef, useState } from "preact/hooks";
+import { dateText, fullDate } from "./days";
+import { askWhom, type AskRow, has, looksAfter, mayHand, mayTake, type Row, stateText } from "./equipment";
+import type { Equipment } from "./useEquipment";
+
+const MENU = 230;
+
+export interface SharedPageProps {
+  row: Row; today: string; shared: Equipment;
+  /** It is on this person's own list too. */
+  onOwn?: () => void;
+  onTake: (row: Row) => void; onBack: (row: Row) => void; onDay: (row: Row) => void; onAsk: (row: Row) => void; onUnask: (row: Row) => void;
+  onHand: (row: Row, to: AskRow) => void; onNotNow: (row: Row, to: AskRow) => void; onEdit: (row: Row) => void; onStop: (row: Row) => void;
+}
+
+export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, onAsk, onUnask, onHand, onNotNow, onEdit, onStop }: SharedPageProps) {
+  const { me, can, team } = shared, { item } = row, holder = item.holder, iHave = has(item, me);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  useKeepFocus(page);
+  const pick = (what: (row: Row) => void) => () => { setMenu(null); what(row); };
+  const keeper = looksAfter(item, me), asked = row.mine && !row.mine.no;
+  const others = row.asks.filter((a) => a.id !== me.id), decides = mayHand(item, me);
+  const facts = [
+    ["Kept in", item.place], ["Looked after by", item.owner.id === me.id ? "You" : item.owner.name],
+    ["To take it", item.ask ? (item.owner.id === me.id ? "People ask you first" : `Ask ${item.owner.name} first`) : "Anyone takes it when it is free"],
+  ].filter(([, v]) => v);
+  const whom = askWhom(item);
+  return (
+    <div ref={page} class="bl-page">
+      <p class="bl-state" data-first>{stateText(item, me, today)}</p>
+      {row.mine?.no ? <p class="bl-state">{`${row.mine.no} said not now. You can ask again.`}</p>
+        : asked && !mayTake(item, me) && <p class="bl-state">{`You asked for it. ${whom.id === me.id ? "" : `${whom.name} sees that here.`}`}</p>}
+      {can && <div class="bl-acts">
+        {iHave ? <><Button icon="check" onClick={() => onBack(row)}>It's back</Button><Button haspopup="dialog" onClick={() => onDay(row)}>{holder?.back ? "Change the day" : "Say when it's back"}</Button></>
+          : mayTake(item, me) ? <Button onClick={() => onTake(row)}>Take it</Button>
+          : asked ? <Button onClick={() => onUnask(row)}>I don't need it any more</Button>
+          : <Button haspopup="dialog" onClick={() => onAsk(row)}>{row.mine?.no ? "Ask again" : "Ask for it"}</Button>}
+        {(keeper || onOwn) && <IconButton icon="more" label={`More for ${item.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />}
+      </div>}
+      {others.length > 0 && <section>
+        <h3 class="bl-group">Asked for by</h3>
+        <ul class="bl-asks">{others.map((a) => <li key={a.key} class="bl-asker">
+          <span class="bl-ask"><b>{a.name}</b>{a.note && <span>{a.note}</span>}</span>
+          {can && decides && <span class="bl-acts"><Button size="sm" label={`Hand it to ${a.name}`} onClick={() => onHand(row, a)}>Hand it over</Button><Button size="sm" kind="ghost" label={`Not now, ${a.name}`} onClick={() => onNotNow(row, a)}>Not now</Button></span>}
+        </li>)}</ul>
+        {decides && holder && !iHave && <p class="hint">{`${holder.name} still has it. Hand it over once it has changed hands.`}</p>}
+      </section>}
+      <dl class="bl-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {item.about && <section><h3 class="bl-group">Good to know</h3><p class="bl-notes">{item.about}</p></section>}
+      {!!item.had?.length && <section>
+        <h3 class="bl-group">Had it before</h3>
+        <ul class="bl-past">{item.had.map((h, i) => <li key={i} class="bl-loan"><span>{h.id === me.id ? "You" : h.name}</span><span class="muted">{h.since === h.until ? fullDate(h.since) : `${dateText(h.since, h.until)} to ${fullDate(h.until)}`}</span></li>)}</ul>
+      </section>}
+      <p class="hint">{`Everyone in ${team} sees this page.`}</p>
+      {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${item.name}`} onClose={() => setMenu(null)}>
+        {keeper && holder && !iHave && <><MenuItem icon="check" onClick={pick(onBack)}>{`${holder.name} brought it back`}</MenuItem><MenuSep /></>}
+        {onOwn && <MenuItem icon="box" onClick={() => { setMenu(null); onOwn(); }}>Open it in My things</MenuItem>}
+        {keeper && <><MenuItem icon="edit" onClick={pick(onEdit)}>{`Change what ${team} sees…`}</MenuItem><MenuItem icon="x" danger onClick={pick(onStop)}>Stop sharing</MenuItem></>}
+      </Popover>}
+    </div>
+  );
+}

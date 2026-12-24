@@ -26,7 +26,7 @@ function Row({ row, line, id, version, openId, onOpen, onBack }: RowActions & { 
 }
 
 /** Up and Down go to the same control of the next row, or to its name when it has no such control; Tab still visits every one. */
-function moveRows(e: KeyboardEvent): void {
+export function moveRows(e: KeyboardEvent): void {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
   if (!from || !row) return;
