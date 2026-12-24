@@ -9,7 +9,7 @@ vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(awa
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
 import { App } from "../src/App";
 import { bringKey } from "../src/bring";
-import { stepId } from "../src/cameOfIt";
+import { doneId, stepId, taskId } from "../src/cameOfIt";
 import type { ScheduleEvent } from "../src/model";
 import { pointId } from "../src/talk";
 
@@ -67,6 +67,26 @@ it("sends what came of it, with the way back to that meeting, to the app the per
   await openEvent("Review");
   await press("Send what came of it…");
   expect(lab.sendIntent).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { title: "Review", text: expect.stringContaining("Next steps\n- Send the numbers (Ben)"), back: { view: "main", params: { eventId: "a", day: "2024-02-07" } } } });
+});
+
+it("makes tasks of all its next steps with one press, and stops with the reason when the Board does not take one", async () => {
+  const more = (n: number, text: string) => ({ id: stepId(key(n), asha.id), seq: n, by: asha.id, value: { text, ...place, at: n, name: "Asha", who: ben } });
+  lab.talk.rows = [...lab.talk.rows, more(3, "Book the room"), more(4, "Ask legal"), { id: doneId(stepId(key(4), asha.id)), seq: 9, by: ben.id, value: { done: true, at: 9, name: "Ben" } }];
+  lab.actions = [{ id: "teamboard.task.create.v1" }];
+  const said: string[] = [];
+  lab.toast = (text) => { said.push(text); };
+  let left = 1;
+  lab.call.mockImplementation(async (action, input) => { if (action !== "teamboard.task.create.v1") return {}; if (left-- <= 0) throw new Error("This board is closed."); return { task: { id: `t-${(input as { title: string }).title}` } }; });
+  await start();
+  await openEvent("Review");
+  await vi.waitFor(() => expect(button("Make 2 tasks")).toBeTruthy());
+  await press("Make 2 tasks");
+  await vi.waitFor(() => expect(said).toHaveLength(1));
+  expect(said[0]).toContain("1 next step is on the Board.");
+  expect(said[0]).toContain("This board is closed.");
+  expect(button("Make 2 tasks")).toBeFalsy();
+  expect(lab.talk.get(taskId(stepId(key(2), asha.id)))?.value).toMatchObject({ state: "made", task: "t-Send the numbers" });
+  expect(lab.talk.get(taskId(stepId(key(3), asha.id)))).toBeUndefined();
 });
 
 it("offers a follow-up of an Only me event, which stays with the person, and nothing to send", async () => {

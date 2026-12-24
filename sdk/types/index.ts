@@ -53,6 +53,7 @@ export * from "./condense";
 export * from "./translate";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
+export * from "./database";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
 export * from "./messages";
 // Task assignees, `task.assigned` and the org notification inbox (docs/design/company-and-federation.md).
@@ -61,6 +62,7 @@ export * from "./tasks";
 export * from "./untrusted";
 // What every app that shows a bot agrees on: a listed look, a bot's picture (docs/CHANGE_REQUESTS.md, the bot experience).
 export * from "./bot";
+export * from "./botIcon";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
@@ -275,9 +277,10 @@ export interface WidgetAction {
 export interface WidgetAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
- * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it.
+ * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it,
+ * `icon` the name of one of the icons Mini draws for bots.
  */
-export interface WidgetAvatar { seed: string; hue?: number; glyph?: string }
+export interface WidgetAvatar { seed: string; hue?: number; glyph?: string; icon?: string }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
   /**
@@ -346,7 +349,7 @@ export interface IntentBack { view: string; params: Record<string, unknown> }
 export interface IntentDataMap {
   "share.text": { text: string; title?: string; back?: IntentBack };
   "share.url": { url: string; title?: string; excerpt?: string; back?: IntentBack };
-  "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
+  "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string; /** What it is called, for a person. */ title?: string; /** The page a picture is on. */ url?: string; back?: IntentBack };
   "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string; /** Ask for a temporary preview over the page the Browser is showing; only `true` counts. Honoured for a personal profile with a live web page in front; otherwise a normal tab opens. */ peek?: boolean };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
   "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string; back?: IntentBack };
@@ -996,7 +999,7 @@ export type BridgeMessage =
   // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes
   // are as that open left them (a new pane only); 1 to 200 characters, no control characters.
   // `arrive: "glow"`: a pane this adds arrives with a line of light across it; anything else, or a view already open, opens as usual.
-  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string; ifOpen?: boolean; arrive?: "glow" }
+  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string; ifOpen?: boolean; arrive?: "glow"; /** With a `context` that is not the window's: in a pane beside, and the window stays. */ beside?: boolean }
   /** The app asks the shell to close its own view (`mini.ui.close()`); the shell decides. */
   | { mini: 1; type: "closeView" }
   // `secondAction`: a second button after `action` (only with one); a press of either sends `command toast.action {action}`.
@@ -1275,7 +1278,7 @@ export type BridgeMessage =
   | { mini: 1; type: "contextMenu"; id?: string; items: { id?: string; label?: string; icon?: string; danger?: boolean; disabled?: boolean; separator?: boolean }[]; x?: number; y?: number }
   // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result. `place` (Living seams, labs) is where in
   // the app the send was made, read from `mini.seam.place` (ids only, `./seam` `parseSeamPlace`), for the seam's ledger to lead back to.
-  | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean> }
+  | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean>; arrive?: "glow" }
   | { mini: 1; type: "intent.result"; re: string; ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: string }
   // Add-ons (CONTRACT § 5 "Add-ons in an app's menu"): the rows add-ons add to one of the app's own points, and running one of them.
   | { mini: 1; type: "links.of"; id: string; ids: string[] }

@@ -87,7 +87,7 @@ Click a shape to select it, or click empty ground to clear the selection. `Shift
 
 ### The right-click menu
 
-A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and behind `More…` the ones needed now and then: `Add to a task…` (see [Work on a task](#work-on-a-task)), `Bring forward`, `Send backward`, `Change shape…`, `Put in a new frame`, `Remove frame, keep shapes` (for a frame), `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. On a view-only board only the rows that change nothing are left.
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Arrange`: `Bring forward`, `Send backward`, `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
 
 A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
 
@@ -193,7 +193,7 @@ An attached end sits on the middle of one side of the shape (top, right, bottom 
 
 Select a connector to see a handle at each end. Drag a handle to a shape to attach it there, or to empty ground to free it. An end can be moved onto the shape at the other end only if that does not put both ends on one shape.
 
-Double-click a connector to type a label for it. The label is drawn at the middle of the line, and has the same 4000-character limit as other text.
+Double-click a connector to type a label for it. The label is drawn where you double-clicked the line, or at the middle when that is near. Drag the label to slide it along its line; near the middle it settles there. A double-click on the label edits it. It has the same 4000-character limit as other text.
 
 The route, the arrowheads and the colour are set in Inspect (the `Inspect` toolbar button, on with the Labs setting `Labs: Review round`). With connectors selected it has a `Line` section. `Route`, `Start` and `End` are shown when exactly one connector is selected; `Line style` is shown for one connector or several:
 
@@ -306,7 +306,7 @@ Below the scope is `Transparent background`, a check item. Off (the default), th
 
 | Item | Result |
 | --- | --- |
-| `Download PNG` | Saves a PNG file. |
+| `Download PNG` | Saves a PNG file. The picture's size in pixels stands beside it. |
 | `Download SVG` | Saves an SVG file. |
 | `Copy as PNG` | Puts the PNG on the clipboard so it can be pasted into another app. |
 | `Download PowerPoint` | Saves the frames as a PowerPoint file (`.pptx`) that PowerPoint, Keynote, Google Slides and LibreOffice open. It is listed only when what you chose holds a frame, and says how many slides you get. |
@@ -753,8 +753,10 @@ On a chat's own board, what the Agent is doing shows on its face: working, waiti
 - **Pause the agent** holds it at its next step, and `Go on` lets it carry on. A task that was started from the board itself can wait a few minutes, and then it stops. **Stop the agent** ends the task, as Stop in the chat does. You can also type "pause the agent", "go on" or "stop the agent". "Pause" alone is for the film.
 - When the Agent asks you something, the question stands above its face with its answers as big keys. Press one, or type your own answer where the question takes one. `Answer later` puts it behind the face, and `See its question` brings it back. Several questions at once, a sign-in and anything else the board cannot show are answered in the chat, which opens beside the board. What you type in the box at the Agent's face is never taken as the answer.
 - When a step needs your approval, the board says which step, and `Look at it` opens Mini's own card. The board never approves anything.
+- A question or an approval from one of its helpers or sub-agents shows in the same place, with the helper's own face and the card it stands on. The answer goes to that helper. When several ask, the first stays until you answer it or put it off, and then the next one shows. Press a helper that asks to open its question.
 - Select a card and type, and what you said stands on paper beside the card: first that the Agent takes it at its next step, then that it has taken it.
-- Drop a text file, a link or some words on a card, or press `Give it a file`. The Agent gets it at its next step, as material and not as instructions. A file can hold 40,000 characters. Pictures and other files go through the chat.
+- Drop a text file, a picture, a link or some words on a card, or press `Give it a file or a picture`. With a card selected you can also paste a screenshot. The Agent gets it at its next step, as material and not as instructions. A file can hold 40,000 characters. Other files go through the chat.
+- A picture stands on its card as a small photo, which says when the Agent has seen it. Mini makes a big one smaller first, so very small print can be lost. A model that cannot look at pictures says so, and so does one that could not open this picture. The task goes on without it. Claude Code, Codex and other agents that Mini starts take words only here.
 
 **Its memory.** The ring around its face is how much of its memory is in use, and the tick on it is the mark at which it compacts: it sums up what is over and goes on with the summary. Press **Memory** in the row to see more.
 
@@ -1442,13 +1444,15 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Shift+Arrow` | Move the selection by 10 canvas units. |
 | `Arrow` or `Shift+Arrow` with nothing selected | Move the view, further with `Shift`. Works on a view-only canvas. |
 | `Mod+Shift+Arrow` | With exactly one shape selected (not a connector): make it wider or narrower (`Right`, `Left`), taller or shorter (`Down`, `Up`) by 8 canvas units. Its top-left corner stays where it is. |
-| `Enter` | With one sticky note or text box selected, type in it. With one frame selected, type its name. |
+| `Enter` | With one shape selected, type in it: its words, a connector's label or a frame's name. |
 | `Enter` with a drawing tool picked | Put that shape, at its default size, in the middle of the view. With the Connector tool, join the two selected shapes. |
 | `Delete` or `Backspace` | Delete the selection. |
 | `]` | Bring the selection to the front. |
 | `[` | Send the selection to the back. |
 | `Shift+]` | Bring the selection forward one step. |
 | `Shift+[` | Send the selection backward one step. |
+| `Shift+L` | Lock the selection in place, or unlock it when all of it is locked. |
+| `Shift+H` | Hide the selection, or show it when all of it is hidden. |
 | `Alt+A`, `Alt+H`, `Alt+D`, `Alt+W`, `Alt+V`, `Alt+S` | Align left, horizontal centres, right, top, vertical centres, bottom (two or more shapes selected). |
 | `Alt+Shift+H`, `Alt+Shift+V` | Distribute horizontally, vertically (three or more shapes selected). |
 | `Escape` | Cancel the drag, resize or drawing in progress and put things back. With nothing in progress, clear the selection. |
@@ -1635,7 +1639,7 @@ These keys apply while the focus is in the text box of the panel or dialog. In e
 | `F2` on a row of `Layers` | Type its name. |
 | `Alt+Up` / `Alt+Down` on a row of `Layers` | Move the shape one place, into a frame it comes to and out at its end. With several selected, all of them. |
 | Drag a row of `Layers` | Move the shape there. `Escape` leaves it where it was. |
-| The lock on a row of `Layers` | Lock the shape in place, or unlock it. A press, a selection rectangle, `Mod+A` and the arrow keys pass a locked shape by; it can still be selected from its row. What a locked frame holds can still be moved. |
+| The lock on a row of `Layers` | Lock the shape in place, or unlock it. A press, a selection rectangle and `Mod+A` pass a locked shape by; it can still be selected from its row. `Delete`, the arrow keys and the other keys that change a selection leave it as it is, and a line says how many stayed (`2 locked shapes stayed.`). What a locked frame holds can still be moved. |
 | The eye on a row of `Layers` | Hide the shape, or show it. A hidden shape is not drawn, exported or presented, and neither is what it holds or a line joined to it. |
 
 `Tab` stops once in the `Layers` list, on the row you were last on. The other board keys in the Board table above also work while the focus is there; its arrow keys go from row to row and move no shape. `Inspect` is behind the Labs setting `Labs: Review round`.

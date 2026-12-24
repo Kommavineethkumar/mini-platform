@@ -46,7 +46,7 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     when: "Read, search, create or change files in the workspace folder. Read before you write; prefer a small edit over a rewrite.",
     tools: ["files.*", "editor.read.v1", "editor.write.v1"],
     // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder
-    build: '{"id":"host.fs","roots":["${workspace}"],"mode":"r"|"rw","reason":"…"}; ctx.cap("host.fs","read"|"write"|"list"|"stat"|"mkdir"|"remove",{path,…}). Files over 10 MB are refused.',
+    build: '{"id":"host.fs","roots":["${workspace}"],"mode":"r"|"rw","reason":"…"}; ctx.cap("host.fs","read"|"write"|"list"|"stat"|"mkdir"|"remove",{path,…}). Files over 10 MB are refused. From a view, mini.db reads a SQLite file (tables, rows, a SELECT); agents may not.',
   },
   "host.git": {
     id: "host.git", title: "Git", does: "Looks at and changes git repositories in declared folders, without a shell.",
@@ -62,10 +62,10 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     build: '{"id":"host.pty","reason":"…"}; mini.pty.spawn({cols,rows}) then mini.pty.connect(id) in a view.',
   },
   "host.process": {
-    id: "host.process", title: "Run a program", does: "Runs one allow-listed program with arguments and returns its output; no shell, a timeout, output capped at 1 MB.",
+    id: "host.process", title: "Run a program", does: "Runs one allow-listed program with arguments and returns its output; no shell, a timeout, output capped at 1 MB. It can be held in: the workspace folder only, no internet.",
     when: "A one-off command whose output you need (a test run, a build, a version check). A timeout is a normal result. The person is usually asked first.",
-    tools: ["platform.command.run.v1"],
-    build: '{"id":"host.process","commands":["git"],"reason":"…"}; ctx.cap("host.process","run",{command,args,cwd?,timeoutMs?}) gives {code,stdout,stderr,timedOut}. Name commands exactly; avoid "sh".',
+    tools: ["platform.command.run.v1", "platform.command.online.v1", "platform.command.outside.v1"],
+    build: '{"id":"host.process","commands":["git"],"reason":"…"}; ctx.cap("host.process","run",{command,args,cwd?,timeoutMs?}) gives {code,stdout,stderr,timedOut}. Prefer "runClosed" (the granted folder only, no internet) or "runOnline" (and web addresses); "run" reaches everything the person can. Name commands exactly; avoid "sh".',
   },
   "net.fetch": {
     id: "net.fetch", title: "Network", does: "HTTP requests made by the host to declared hosts; private addresses are refused unless named, or asked about with `askLocal`; 10 MB and 30 seconds per request.",

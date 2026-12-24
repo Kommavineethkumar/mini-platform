@@ -26,6 +26,11 @@ it("gives a trip over its days, and what has a time on it, without a code or an 
   expect((await dates("2027-05-20", "2027-06-20")).dates.map((d) => d.title)).toEqual(["Tuscany"]);
   expect((await dates("2027-05-22", "2027-06-20")).dates).toEqual([]);
 });
+it("says which of it is not booked yet", async () => {
+  const { trip } = await run("trips.add.v1", { name: "Tuscany", from: "2027-05-14", to: "2027-05-21" });
+  await run("trips.booking.add.v1", { trip: trip.id, type: "stay", title: "Hotel in Pisa", bookedBy: "", from: "2027-05-15", fromTime: "15:00" });
+  expect((await dates("2027-05-15", "2027-05-15")).dates).toContainEqual(expect.objectContaining({ title: "Hotel in Pisa: check in", detail: "Not booked yet, Tuscany" }));
+});
 it("answers only Schedule and the person", async () => {
   for (const who of [{ actor: { kind: "app", appId: "dev.mini.notes" } }, { actor: { kind: "agent", appId: "dev.mini.agent", runId: "r1" } }, { ...SCHEDULE, task: "run_1" }]) await expect(dates("2027-05-01", "2027-05-31", who)).rejects.toThrow("only for the person and their Schedule");
   await expect(dates("2027-05-01", "2027-05-31", {})).resolves.toMatchObject({ dates: [] });

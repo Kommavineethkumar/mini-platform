@@ -94,6 +94,20 @@ describe("what the line says", () => {
   it("asks a teammate, and says their own records stay theirs", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });
   });
+  it("leads whoever may change something to where a change to the app is suggested, and says why when that did not open", async () => {
+    const on = { shared: true, using: "team" as const }, team = {} as never, state = fakeTeam(on).team.state();
+    const labels = (s: Partial<TeamState>) => barView({ ...state, ...s }, "manage", 0, team, { suggest: async () => {} })?.choices.map((c) => c.label);
+    expect(labels({})?.[0]).toBe("Suggest a change to this app…");
+    for (const s of [{ readOnly: true }, { offline: true }]) expect(labels(s)).not.toContain("Suggest a change to this app…");
+    const suggest = vi.fn(async () => { throw Error("Builder did not open. Try again."); });
+    off = mountTeamBar(fakeTeam(on).team, document, undefined, { suggest }); await tick();
+    await press("Manage"); await press("Suggest a change to this app…");
+    expect(suggest).toHaveBeenCalledOnce();
+    expect(bar()?.querySelector('[role="alert"]')?.textContent).toBe("Builder did not open. Try again.");
+    suggest.mockResolvedValueOnce(undefined as never);
+    await press("Suggest a change to this app…");
+    expect(bar()?.textContent).toBe("Shared with DesignManage");
+  });
   it("offers stopping and deleting only to those who may", () => {
     const on = { shared: true, using: "team" as const };
     expect(says(on)?.buttons).toEqual(["Manage"]);
@@ -128,6 +142,55 @@ describe("what teammates changed", () => {
     expect(row({ table: "ideas", value: { text: "  \n " } })).toBe("Asha added an idea");
     expect(row({ table: "other" })).toBe("Asha added a record");
     expect(row({ value: { name: "x".repeat(99) } })).toHaveLength("Asha added ".length + 60);
+  });
+  it("says which fields are different now, in a person's words", () => {
+    const w = { deals: { one: "deal", title: "name", fields: [["name", "text"], ["stage", "choice"], ["dueDate", "date"], ["paid", "yesno"], ["notes", "long"], ["customer", "link"], ["value", "number"]].map(([name = "", type = ""]) => ({ name, type })) } };
+    const was = { name: "Acme", stage: "New", dueDate: "2027-01-04", paid: false, notes: "a", customer: "c1", value: 1 };
+    const more = (now: object, over: Partial<TeamChange> = {}) => newsRow(change({ added: false, was, value: { ...was, ...now }, ...over }), w, Date.now()).more;
+    expect(more({ stage: "Won" })).toBe("Stage: Won");
+    expect(more({ dueDate: "2027-01-05" })).toBe(`Due date: ${new Date("2027-01-05T00:00").toLocaleString([], { day: "numeric", month: "short", year: "numeric" })}`);
+    expect(more({ paid: true, notes: "b" })).toBe("Paid: yes, Notes");
+    expect(more({ stage: "", customer: "c2", value: 1200, paid: true })).toBe("Stage: empty, Paid: yes and 2 more");
+    expect(more({ name: "x".repeat(99) })).toHaveLength("Name: ".length + 40);
+    // Nothing the person sees is different, it is new, or nothing is known of what it was.
+    expect(more({ addedBy: "Ben" })).toBeUndefined();
+    expect(more({ stage: "Won" }, { added: true })).toBeUndefined();
+    expect(newsRow(change({ added: false }), w, 0).more).toBeUndefined();
+  });
+  it("offers to put back what someone removed, beside it, and keeps the rest on screen", async () => {
+    const gone = change({ id: "g", by: "Ben", added: false, gone: true }), other = change({ id: "b", value: { name: "Beta" } });
+    let rows = [gone, other];
+    const { team, to } = fakeTeam({ ...on, news: 2 });
+    const putBack = vi.fn(async () => { rows = [other]; to({ news: 1 }); });
+    Object.assign(team, { news: () => rows, putBack });
+    off = mountTeamBar(team, document, undefined, { words, open: vi.fn() }); await tick();
+    await press("2 new changes");
+    const first = () => bar()?.querySelector("li");
+    expect(first()?.textContent).toContain("Ben removed Acme");
+    // It is not there, so there is nothing to open.
+    expect([...(first()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Put it back: Ben removed Acme"]);
+    first()?.querySelector("button")?.click(); await tick();
+    expect(putBack).not.toHaveBeenCalled();
+    await press("Put it back");
+    expect(putBack).toHaveBeenCalledWith("deals", "g");
+    expect(bar()?.textContent).toContain("Asha added Beta");
+    expect(bar()?.textContent).not.toContain("Acme");
+    // The keyboard stays in the line.
+    expect(bar()?.contains(document.activeElement)).toBe(true);
+    rows = [gone, change({ id: "p", by: "Lee", added: false, back: true, value: { name: "Cedar" } })];
+    for (const why of [{ readOnly: true }, { readOnly: false, offline: true }]) {
+      to({ news: 2, ...why }); await tick();
+      expect(bar()?.textContent).toContain("Lee put back Cedar");
+      expect(bar()?.textContent).not.toContain("Put it back");
+    }
+  });
+  it("says why it could not be put back", async () => {
+    const { team } = fakeTeam({ ...on, news: 1 });
+    Object.assign(team, { news: () => [change({ added: false, gone: true })], putBack: async () => { throw new Error("There is no more room."); } });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    await press("1 new change"); await press("Put it back");
+    expect(bar()?.querySelector("[role=alert]")?.textContent).toBe("There is no more room.");
+    expect(bar()?.textContent).toContain("Asha removed Acme");
   });
   it("lists them, opens one in the app, and is gone once read", async () => {
     const many = Array.from({ length: 10 }, (_, i) => change({ id: `r${i}`, value: { name: i ? `Deal ${i}` : "<b>Acme</b>" } }));

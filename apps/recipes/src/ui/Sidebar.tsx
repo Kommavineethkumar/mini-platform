@@ -80,7 +80,7 @@ export function Sidebar() {
           <div class="item" key={r.id}>
             <Icon name={r.icon || appInfo(r.apps[0] ?? "").icon} size={12} color="var(--muted)" />
             <button type="button" class="t" onClick={() => openMain({ recipeId: r.id })} title={r.description ? `${r.title}: ${r.description}` : r.title}>{r.title}</button>
-            <IconButton icon="play" label={`Run ${r.title}`} onClick={() => void run(r)} disabled={busy.has(r.id)} size={13} />
+            <IconButton icon="play" label={`Run ${r.title}`} onClick={() => void run(r)} disabled={busy.has(r.id)} size={14} />
           </div>
         ))}
         {recipeRows && more((d.recipes?.length ?? 0) - recipeRows.length, () => setShowAllRecipes(true))}
