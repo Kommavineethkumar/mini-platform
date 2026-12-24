@@ -55,7 +55,7 @@ it("after a run that left some of a long list, runs the next ones from there; an
   await detail();
   await press("Run");
   await press("Run the next 10");
-  expect(call.mock.calls[1]).toEqual(["c", { files: "a\nb" }, false, [], undefined, "run_1"]);
+  expect(call.mock.calls[1]).toEqual(["c", { files: "a\nb" }, false, [], [], undefined, "run_1"]);
   expect(button("Run the next 10")).toBeUndefined();
 });
 

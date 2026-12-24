@@ -31,7 +31,7 @@ beforeEach(() => {
   (vi.spyOn(mini.kv as { getPrefix: () => unknown }, "getPrefix")).mockImplementation((async (p: string) => [...store].filter(([key]) => key.startsWith(p)).map(([key, value]) => ({ key, value }))) as never);
   vi.spyOn(mini.kv, "set").mockResolvedValue();
   vi.spyOn(api, "actions").mockResolvedValue(data.actions as never);
-  vi.spyOn(api, "run").mockImplementation(async (id, inputs, _h, _c, list) => {
+  vi.spyOn(api, "run").mockImplementation(async (id, inputs, _h, _c, _t, list) => {
     if (inputs.file === "docs/1.md") throw new Error("It is gone.");
     const run: RunOutput = { id: `run_${list?.n ?? "x"}`, recipeId: id, at: Date.now(), durationMs: 1, via: "manual", status: "ok", summary: "1/1 steps done", ...(list ? { list } : {}),
       steps: [{ action: "files.copy.v1", label: "Copy it", status: "ok", ms: 1, output: { path: "x" }, undo: { action: "files.trash.v1", input: { path: `${inputs.file} copy` } } }] };

@@ -29,7 +29,7 @@ type Going = "checking" | "running" | "stopping" | null;
 export interface GivenThings { ticks: Ticks; left: Picked["left"]; /** The next ones, offered when these are done, and the line that says so. */ more?: Picked["more"]; next?: string; /** Choose another recipe for them. */ onOther?: () => void }
 
 /** `same`: the inputs as typed right now. `blocked`: a single run, a question or a practice is going on. `given`: run on these, not on a pasted list. */
-export function useRunList(recipe: Recipe, same: () => Record<string, string>, blocked: () => boolean, actions: readonly ActionInfo[] = [], given?: GivenThings) {
+export function useRunList(recipe: Recipe, same: () => Record<string, string>, blocked: () => boolean, /** The inputs that hold what teammates answered. */ fromTeam: () => string[], actions: readonly ActionInfo[] = [], given?: GivenThings) {
   const offer = listOffer(recipe);
   const [on, setOn] = useState(!!given);
   /** The list the rows are of, and whether it is one from before, which can be read and undone but not run again. */
@@ -64,7 +64,7 @@ export function useRunList(recipe: Recipe, same: () => Record<string, string>, b
     if (job.current || undo.going || !alive.current || blocked() || !start.some((r) => r.state === "waiting")) return;
     const mine = { stop: false };
     job.current = mine;
-    const what = whatRuns(recipe), place = placeNow();
+    const what = whatRuns(recipe), place = placeNow(), theirs = fromTeam();
     setError(null); setRows(start);
     const put = (i: number, row: ListRow) => setRows((rowsNow.current ?? start).map((r, n) => (n === i ? row : r)));
     /** Why the rest must not run, if something changed under the list. */
@@ -89,7 +89,7 @@ export function useRunList(recipe: Recipe, same: () => Record<string, string>, b
         if (mine.stop || ended) break;
         put(i, { ...row, state: "running" });
         // One failure does not stop the others.
-        put(i, await api.run(recipe.id, row.inputs, false, [], { id: list, n: i, name: row.name ?? row.value }).then((run) => rowAfter(row, run), (e: unknown): ListRow => ({ ...row, state: "failed", why: explain(e) })));
+        put(i, await api.run(recipe.id, row.inputs, false, [], theirs, { id: list, n: i, name: row.name ?? row.value }).then((run) => rowAfter(row, run), (e: unknown): ListRow => ({ ...row, state: "failed", why: explain(e) })));
       }
       setRows((rowsNow.current ?? start).map((r) => (r.state === "waiting" ? { ...r, state: "left" } : r)));
       if (ended) setError(ended);

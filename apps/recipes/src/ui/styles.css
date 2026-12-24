@@ -785,6 +785,10 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rs-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .rs-text { font-size: var(--fs-body); line-height: var(--lh-loose); color: var(--ink); }
 .rs-start { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What the team is asked before a run, and its answers (ui/Asks.tsx). */
+.ta-in { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.ta-answer { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.ta-who { color: var(--ink2); font-weight: var(--fw-medium); }
 /* No recipe holds every word: what comes close, then the ways on. */
 .rc-none { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .rc-none-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

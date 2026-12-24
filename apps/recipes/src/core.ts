@@ -1269,6 +1269,8 @@ export interface RunInput {
   list?: ListPart;
   /** Go on from this kept run: what its steps tried of their lists is left out (eachRest.ts). From the person or Recipes' own view. */
   next?: string;
+  /** The inputs, by name, that hold what teammates answered (teamAsks.ts): the agent is told that these are data. */
+  fromTeam?: string[];
   /** Set on a run that a recipe's own step asked for: what waits for this recipe is not started (chain.ts). */
   alone?: boolean;
 }

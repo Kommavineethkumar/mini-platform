@@ -118,8 +118,8 @@ export const api = {
   },
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
   /** `confirmed`: the steps that ask first which the person said yes to for this run. `list`: the list it is one of (../listRuns.ts). `next`: the run it goes on from (../eachRest.ts). */
-  run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = [], list?: ListPart, next?: string): Promise<RunOutput> =>
-    recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}), ...(list ? { list } : {}), ...(next ? { next } : {}) }),
+  run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = [], /** The inputs that hold what teammates answered. */ fromTeam: string[] = [], list?: ListPart, next?: string): Promise<RunOutput> =>
+    recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}), ...(fromTeam.length ? { fromTeam } : {}), ...(list ? { list } : {}), ...(next ? { next } : {}) }),
   /** The kept runs of a recipe's last list (../listRuns.ts), as storage has them now: `kv.get` may answer from a moment ago, before an undo. */
   listRuns: async (id: string): Promise<unknown> => mini.kv.getPrefix
     ? (await mini.kv.getPrefix<unknown>(KEY.listRuns + id, 20)).find((e) => e.key === KEY.listRuns + id)?.value : mini.kv.get<unknown>(KEY.listRuns + id),
