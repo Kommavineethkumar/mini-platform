@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "preact": "10.29.8",
+    "@mini/briefs": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/types": "workspace:*",
     "@mini/sdk": "workspace:*"
