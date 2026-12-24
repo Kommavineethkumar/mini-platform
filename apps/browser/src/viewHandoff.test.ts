@@ -26,6 +26,7 @@ vi.mock("./elementPop", () => {
 const { handleViewParams, setHandoffKvForTests } = await import("./viewHandoff");
 const { recordKey } = await import("./handoffClaim");
 const { elementView } = await import("./elementView");
+const siteCardsModule = await import("./siteCards");
 import type { Transition } from "./handoffClaim";
 import { recentPagesWidget } from "./widgets";
 /** App KV for the move transaction: the owners map is the test's `owners`, records live here. */
@@ -496,4 +497,26 @@ it.each([
     tabs.value = before;
     activate.mockReset();
   }
+});
+
+describe("a live card asked for in Builder", () => {
+  const ask = { url: "https://a.example/", liveCard: "order status" };
+  const { cardEditAsked, siteCardsOn } = siteCardsModule;
+  beforeEach(() => { cardEditAsked.value = null; siteCardsOn.value = true; tabs.value = { tabs: [{ id: "a", url: "https://a.example/orders", lastActive: 1 }], activeId: "a" }; });
+  afterEach(() => { cardEditAsked.value = null; siteCardsOn.value = false; tabs.value = { tabs: [{ id: "a", url: "https://a.example/" }] }; });
+  it("uses the tab open on that site, and opens the card's dialog with the words", async () => {
+    await handleViewParams(ask);
+    expect(activate).toHaveBeenCalledWith("a"); expect(openTab).not.toHaveBeenCalled();
+    expect(cardEditAsked.value).toEqual({ tabId: "a", want: "order status" });
+  });
+  it("opens the page when none is", async () => {
+    openTab.mockImplementationOnce(async () => { tabs.value = { ...tabs.value, activeId: "new" }; return "new"; });
+    await handleViewParams({ url: "https://b.example/", liveCard: "" });
+    expect(openTab).toHaveBeenCalledWith("https://b.example/");
+    expect(cardEditAsked.value).toEqual({ tabId: "new" });
+  });
+  it("only opens the page while the lab is off, and does nothing again on a resume", async () => {
+    siteCardsOn.value = false; await handleViewParams(ask); expect(cardEditAsked.value).toBeNull(); expect(openTab).toHaveBeenCalledWith("https://a.example/");
+    siteCardsOn.value = true; await handleViewParams(ask, { resume: true }); expect(cardEditAsked.value).toBeNull();
+  });
 });
