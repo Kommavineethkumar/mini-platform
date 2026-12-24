@@ -25,6 +25,8 @@ export interface Download {
   keepId?: string;
   /** The copy made of it, if any. */
   kept?: Kept;
+  /** One of several files saved together (pageFiles.ts): one line speaks for all of them, so this one says nothing on its own. Never saved. */
+  batch?: true;
 }
 
 export interface DownloadEvent { id?: string; keepId?: string; downloadId?: string; suggestedFilename?: string; nameCleaned?: boolean; receivedBytes?: number; totalBytes?: number; state?: string; url?: string; path?: string | null; filename?: string | null; name?: string | null }
@@ -206,7 +208,7 @@ export function sourceAddress(d: Pick<Download, "url" | "pageUrl">): string | un
 }
 
 /** Persisted list: never private downloads, never the page a download came from, and no in-progress rows (the app may have closed mid-way). */
-export const storable = (list: Download[]): Download[] => list.filter((d) => !d.private).slice(0, MAX_DOWNLOADS).map(({ pageUrl: _page, ...d }) => (d.state === "started" ? { ...d, state: "failed" as const, endedAt: d.endedAt ?? d.startedAt } : d));
+export const storable = (list: Download[]): Download[] => list.filter((d) => !d.private).slice(0, MAX_DOWNLOADS).map(({ pageUrl: _page, batch: _batch, ...d }) => (d.state === "started" ? { ...d, state: "failed" as const, endedAt: d.endedAt ?? d.startedAt } : d));
 
 /** The top-bar status item while downloads run (CONTRACT § 5, `notify/status`), or null when none do. */
 export function downloadStatus(list: Download[]): { icon: string; text: string; tooltip: string; tint: "accent" } | null {

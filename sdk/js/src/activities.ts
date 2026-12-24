@@ -35,6 +35,8 @@ export interface ActivityAction {
   action?: string;
   /** The action's input, an object. */
   input?: unknown;
+  /** Said once the button's `action` worked ("5 minutes added"), at most 80 characters. Without it, a press says nothing unless it can be undone. */
+  done?: string;
   /** Set when the shell shows the card with its actions switched off (the screen is locked, or someone else may be looking). */
   disabled?: boolean;
 }
@@ -95,7 +97,7 @@ export interface ProactiveInfo { activity: string; trigger: string; privacy: Pro
 
 const FIELDS = ["op", "id", "kind", "title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint", "compact", "expanded", "final", "dismissAfterMs"];
 const SHARED = ["title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint", "compact", "expanded"];
-const LIMIT = { id: 64, title: 80, subtitle: 120, actions: 3, actionLabel: 24, actionName: 128, compactText: 24, body: 300, rows: 4, rowLabel: 32, rowValue: 80, bytes: 4096, time: 4_102_444_800_000, dismiss: 30_000 };
+const LIMIT = { id: 64, title: 80, subtitle: 120, actions: 3, actionLabel: 24, actionName: 128, actionDone: 80, compactText: 24, body: 300, rows: 4, rowLabel: 32, rowValue: 80, bytes: 4096, time: 4_102_444_800_000, dismiss: 30_000 };
 export const DISMISS_DEFAULT_MS = 5000;
 const ID = /^[A-Za-z0-9._:\-]{1,64}$/;
 const ACTION_ID = /^[a-z0-9._-]{1,64}$/;
@@ -127,6 +129,7 @@ function actions(v: unknown): ActivityAction[] {
       if (typeof o.action !== "string" || !o.action || [...o.action].length > LIMIT.actionName) bad("an action's `action` must name one of the app's own actions");
       one.action = o.action as string;
       if (o.input != null) one.input = isRecord(o.input) ? o.input : bad("an action's `input` must be an object");
+      if (o.done != null) { const done = text(o.done, "done", LIMIT.actionDone); if (done) one.done = done; }
     }
     out.push(one);
   }
