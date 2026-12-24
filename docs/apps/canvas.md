@@ -431,7 +431,8 @@ same words and icons those apps use ([cross-app flow](../design/cross-app-flow.m
   see, nothing lands until `Put on this board` is pressed in that notice.
 - `Ask the Agent about this`, under those two, opens the Agent beside the board with the selection attached: its words as an
   outline, and up to five of the places they came from, each with its source, so the Agent can open and cite them. Nothing is
-  asked until you write your question.
+  asked until you write your question. When a shape came from a page, a PDF or a note, the answer rests on the selection alone: each
+  source says whether the Agent has its whole text or only the quote, and `Put on the board` under the answer puts it here as notes.
 - The Browser, the Reader, Notes and the Agent put notes on a board the same way Creative and Builder do (next), and each note
   keeps where it came from. The heading's line reads `From Browser · 24 December 2026`.
 - `Put on a board` in Creative (a session's lanes and cards) or Builder (an app's name, first ask, headings, buttons and fields)
@@ -1728,7 +1729,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
 | Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |
 | Where a shape came from | `apps/canvas/src/shapeSource.ts`, `useShapeSources.tsx`, `edits.ts` (`prepare`) |
-| Save to Notes, Ask the Agent about this | `apps/canvas/src/boardWords.ts` |
+| Save to Notes, Ask the Agent about this | `apps/canvas/src/boardWords.ts`, `askSources.ts` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
 | Changing a shape's kind | `apps/canvas/src/reshape.ts` |
 | A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |

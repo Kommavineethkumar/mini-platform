@@ -60,6 +60,9 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   In a note other people can open, a PDF is named by its title and page, never its path, and what an app keeps for the person
   alone with no page or PDF behind it (Agent memory) is not offered. The same quote can start a note, or go into one the person
   picks, from a row opened in the sources list.
+* **Ask about these**, in Sources in this note and under ticked rows of Your sources, opens the Agent beside the note with exactly those
+  sources attached and the question left to the person. "Put in the note" under the answer brings it back as text with a source line for
+  each place, where the person was writing (`apps/notes/src/askset/`; cross-app-flow.md, "Ask about these sources").
 * **A quote added to a note** whose last quote is from the same place (the same citation to the letter) joins it above that one
   line, so the citation stays the last line, where Stream reads it (`apps/notes/src/capture/add.ts`).
 

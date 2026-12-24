@@ -269,7 +269,32 @@ private tabs out before it builds anything.
 | `apps/agent/src/ui/boardFromAnswer.ts` `answerBoard`, `MessageMenu.tsx` | an answer's ⋯ menu, "Put on a board", from three points on | `from: "agent"`: a group for each heading, an item for each point, `from` the page it links to when the run read it, else `{ kind: "chat", id, title }`; then "Sources", an item for each page, PDF or note read (`keptSources`) | Canvas | not offered for a run that used a private tab, ran Incognito or is walled in a Room (`runMayShare`); the question, steps and what was only found or linked stay | `apps/agent/test/answer-sources.test.tsx` |
 | `apps/canvas/src/useShapeSources.tsx`, `App.tsx` (`sourceView`) | the button under a selected shape; command menu, "Open where this came from" | the SDK's `sourceView`: `{ url, quote? }`, `{ path, page?, quote? }`, `{ noteId }` or `{ conversationId }` | the Browser, Reader, Notes or Agent | a shared board's non-page source is never offered (`sourceOf`) | `apps/canvas/test/shapeSource.test.ts`, `shapeSource.ui.test.tsx` |
 | `apps/canvas/src/boardWords.ts` `notesParams`, `App.tsx` `sendWords` | Export, "Save to Notes" (selection, frame or whole board); command menu | `{ capture: { title, text, app: "Canvas", prefer: "page" } }`, `text` Markdown of at most 90,000 characters with a source line under what has one | Notes' `capture` view, saved only when the person presses Save there | who wrote what, comments, votes a session hides, shapes' and the board's ids, a note's or chat's id | `apps/canvas/test/boardWords.test.ts`, `shapeSource.ui.test.tsx` |
-| `apps/canvas/src/boardWords.ts` `agentParams`, `App.tsx` `sendWords` | More, "Ask the Agent about this" (with a selection only); command menu | `{ source: "canvas", attachments[] }`: first `{ kind: "text", title, text }`, the same Markdown of at most 30,000 characters; then at most five `{ kind: "page" \| "file" \| "text", title, text, url?, from }`, `from` a `SourceRef` | the Agent's `panel` view; nothing is sent to a model until the person sends | as above; no question is filled in | as above |
+| `apps/canvas/src/boardWords.ts` `agentParams`, `App.tsx` `sendWords` | More, "Ask the Agent about this" (with a selection only); command menu. When a shape came from somewhere it goes as a set instead (next) | `{ source: "canvas", attachments[] }`: first `{ kind: "text", title, text }`, the same Markdown of at most 30,000 characters; then at most five `{ kind: "page" \| "file" \| "text", title, text, url?, from }`, `from` a `SourceRef` | the Agent's `panel` view; nothing is sent to a model until the person sends | as above; no question is filled in | as above |
+
+### Ask about these sources
+
+A question for exactly the sources a person gathered, from where they gathered them. The SDK's `askSources` (`sdk/js/src/askSources.ts`)
+builds it and the Agent reads it as any other hand-off (`core/launch.ts` `parseLaunch`): its own attachments, at most six, one for
+each page, PDF or note with all the words kept from it. Two fields make them a set: `askedIn` beside the attachments
+(`{ app: "notes", id?, title }` or `{ app: "canvas", title }`) says where they were gathered, and `part` on each says how much of the
+source it holds (`quote`, `quotes`, or `bare` when no words were kept).
+
+* **Nothing is sent.** They wait on a new chat's message; `send` is ignored. What did not fit is said where the person pressed.
+* **The rest is read on this device.** The Agent reads a workspace PDF (`reader.text.v1`) or a personal note (`notes.get.v1`) whole and puts
+  the text after the kept words (`ui/askSetReads.ts`). Each chip says what it has: "whole text", "start of the text" or "quote only". A web
+  page stays its quote: the pages a person saved are for them alone (Articles and the Browser refuse the Agent). A page with no words kept is left out.
+* **The answer stays with them** (`core/askSet.ts`). The model is told to answer from the attached text alone, to name the source after each
+  statement and to say what they do not cover, unless the person's message asks to look further. A follow-up in that chat holds to it until
+  something else is attached. It is an instruction, not a lock: a run that looked further shows what it read under "Sources".
+* **It goes back with one press** (`ui/PutBack.tsx`): "Put in the note" or "Put on the board", under the answer.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/notes/src/askset/ask.ts` `askAbout` | "Ask about these" in Sources in this note, and in Your sources with rows ticked | `{ source: "sources", askedIn, attachments[] }`, each `{ kind, title, text, from?, part }`: the quotes, with `[Page 3]` over a PDF's | the Agent's `panel` view; a draft the person sends | the rest of the note; who else reads it | `sdk/js/test/askSources.test.ts`, `apps/notes/test/askset.test.ts`, `askset.ui.test.tsx`, `gather.ui.test.tsx` |
+| `apps/canvas/src/askSources.ts` `askParams`, `App.tsx` `sendWords` | More, "Ask the Agent about this", with a shape selected that came from somewhere; command menu | the same, with the shapes' own words first (`{ kind: "text", title, text }`) and at most five sources | as above | as "Ask the Agent about this"; nothing is written on the board | `apps/canvas/test/boardWords.test.ts`, `shapeSource.ui.test.tsx` |
+| `apps/agent/src/ui/PutBack.tsx` `putInNoteView` | "Put in the note" under such an answer | `{ noteId, answer: { v: 1, id, at, text, sources }, kinFrom }`: the answer and the sources it rests on, as `SourceRef`s | Notes, which adds it where the person was last writing, else at the end, once, with Undo. It takes this only when Mini stamped `kinFrom` with the Agent, and not in a view-only note. In a note other people read a PDF is its title and page, never its path | not offered for a run that used a private tab, ran Incognito or is walled in a Room; the question and the steps stay | `apps/agent/test/ask-set.test.tsx`, `apps/notes/test/askset.test.ts`, `askset.ui.test.tsx` |
+
+"Put on the board" is `answerBoard` above, from one point on. On a board other people see, a PDF's path stays on this device as always.
 
 ### Run a recipe on this
 
