@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PasteBooking } from "./BookingForm";
 import { isAhead, type TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
+import { ImportTrip } from "./ImportTrip";
 import { useScreenSettles } from "./motion";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { attempt, explain, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
@@ -28,12 +29,13 @@ export function App() {
   const [place, setPlace] = useState<Place | null>(null);
   const [adding, setAdding] = useState<{ name?: string } | null>(null);
   const [deleted, setDeleted] = useState(false);
+  const [importing, setImporting] = useState<{ trip?: string } | null>(null);
   /** Text another app sent, for a booking, and which of them it is. */
   const [arrived, setArrived] = useState<{ text: string; n: number; /** Added for it just now. */ to?: TripRow } | null>(null);
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
-  const page = useRef<HTMLElement>(null), toastId = useRef(0), came = useRef<string | null>(null);
+  const page = useRef<HTMLElement>(null), quiet = useRef(false), toastId = useRef(0), came = useRef<string | null>(null);
 
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
   const say = (t: Omit<StackToast, "id" | "duration">) => { const id = ++toastId.current; setToasts((all) => [...all, { ...t, id, duration: TOAST_MS }]); return id; };
@@ -41,7 +43,7 @@ export function App() {
   const again = useRef<() => void>(() => {});
   const team = useTeam(() => again.current(), (text) => { say({ text, kind: "warn" }); });
   // A trip that a team no longer shares says so itself.
-  const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => !team || team.personal, (was) => { setPlace(null); if (!was?.trip.shared) fail("That trip is not there any more."); });
+  const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => !team || team.personal, (was) => { setPlace(null); if (!was?.trip.shared && !quiet.current) fail("That trip is not there any more."); });
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     again.current = () => { clearTimeout(timer); timer = setTimeout(() => void reload(), GATHER_MS); };
@@ -56,13 +58,28 @@ export function App() {
   } : null;
 
   const desk: Desk = {
-    fail, reload, fixed: !!named && !sharing?.canWrite,
+    fail, reload, fixed: !!named && !sharing?.canWrite, 
+    takingBack: async (work) => {
+      quiet.current = true;
+      try {
+        const r = await work();
+        // Reads that are on their way still ask for the trip that went, so it stays no news until another one is opened.
+        if (r?.deletedTrip === undefined) quiet.current = false; else if (r.deletedTrip === place?.trip) setPlace(null);
+        return r;
+      } catch (e) { quiet.current = false; throw e; }
+    },
     tell: (text, undo, sub) => {
       const id: number = say({ text, ...(sub ? { sub } : {}), ...(undo ? { actions: [{ label: "Undo", run: async () => {
         drop(id);
         // The undone thing may be the trip on screen: a copy that goes away again.
         const leaving = undo.action === "trips.delete.v1" && undo.input.trip === place?.trip;
-        try { await trips.call(undo.action as "trips.remove.v1", undo.input as { items: string[] }, { undo: true }); if (leaving) setPlace(null); await reload(); } catch (e) { fail(e); }
+        try {
+          const r = await desk.takingBack(async (): Promise<{ message?: string; deletedTrip?: string } | null> => (await trips.call(undo.action as "trips.import.undo.v1", undo.input as { id: string }, { undo: true })) ?? null);
+          if (leaving) setPlace(null);
+          await reload();
+          // An import says what it left, because the person had changed it.
+          if (undo.action === "trips.import.undo.v1" && typeof r?.message === "string") say({ text: r.message });
+        } catch (e) { fail(e); }
       } }] } : {}) });
     },
   };
@@ -97,6 +114,7 @@ export function App() {
   const { screen, tab } = at.current;
   useKeepFocus(column);
   useScreenSettles(column, screen);
+  useEffect(() => { if (place) quiet.current = false; }, [place?.trip]);
   // Each page and each tab starts at its top.
   useEffect(() => page.current?.scrollTo?.(0, 0), [screen, tab]);
   // Back in the list, the keyboard is on the trip that was open.
@@ -110,8 +128,8 @@ export function App() {
   // Where a booking can go: not to a trip that can only be looked at.
   const mine = (list?.trips ?? []).filter((t) => !t.shared || sharing?.canWrite), into = arrived?.to ?? mine.find(isAhead);
   const open = (id: string, tab: Tab = "plan") => setPlace({ trip: id, tab });
-  if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
-    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} onAdd={(name) => setAdding({ ...(name ? { name } : {}) })} onMore={(e) => setMenu(under(e, MENU))} /></>;
+  if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
+    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} onAdd={(name) => setAdding({ ...(name ? { name } : {}) })} onImport={() => setImporting({})} onMore={(e) => setMenu(under(e, MENU))} /></>;
   return (
     <main ref={page} class="mini-root trips" data-page-scroll>
       <div ref={column} class="tr-column" aria-busy={waiting ? true : undefined}>
@@ -122,6 +140,7 @@ export function App() {
       </div>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>
         {!!list?.trips.length && <MenuItem icon="bell" check={reminder.on} onClick={() => { setMenu(null); setReminding(true); }}>Remind me in the morning</MenuItem>}
+        <MenuItem icon="upload" onClick={() => { setMenu(null); setImporting({}); }}>Import a calendar file…</MenuItem>
         {!!list?.deleted.length && <MenuItem icon="trash" onClick={() => { setMenu(null); setDeleted(true); }}>Deleted trips…</MenuItem>}
       </Popover>}
       {adding && <TripForm name={adding.name} onClose={() => setAdding(null)} onSave={async (v) => {
@@ -130,6 +149,7 @@ export function App() {
         open(r.trip.id);
         desk.tell(`Added: ${r.trip.name}`, r.undo);
       }} />}
+      {importing && <ImportTrip trip={importing.trip} desk={desk} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
       {arrived && list && (into
         ? <PasteBooking key={arrived.n} trip={into} trips={mine} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {

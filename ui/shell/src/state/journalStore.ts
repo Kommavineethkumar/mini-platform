@@ -366,7 +366,7 @@ export function forgetJournal(): boolean {
   if (!before.entries.length && !before.quiet.length) return false;
   commit(clearJournal());
   flushJournal();
-  toast("Forgot the journal.", { action: "Undo", ttl: UNDO_MS, icon: "trash", onAction: () => { commit(before); } });
+  toast("Deleted the journal.", { action: "Undo", ttl: UNDO_MS, icon: "trash", onAction: () => { commit(before); } });
   return true;
 }
 

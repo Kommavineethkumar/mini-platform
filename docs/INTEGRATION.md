@@ -165,7 +165,7 @@ Status: v1, 2026-12, part of Labs (Schedule, "Dates from your apps"). The full p
 A trip, a bill, a chore or a birthday has a day, and Schedule is where a person looks at days. Each app keeps its things and
 answers one read-only worker action, `<ns>.dates.list.v1` with `{ from, to }`, consumed by action for the same reasons as
 `kept.items`: no window needs to be open, the provider's own rules apply, and the host logs the call. Trips, Bills, Chores,
-Keep in touch, Cookbook and the Portal (project target dates and milestones) provide it; Schedule consumes it, `optional`.
+Keep in touch, Cookbook, Shared costs (the costs that come every month) and the Portal (project target dates and milestones) provide it; Schedule consumes it, `optional`.
 
 What is different from `kept.items`:
 

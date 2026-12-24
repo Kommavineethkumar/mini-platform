@@ -22,6 +22,7 @@ pub mod kv;
 pub mod model;
 pub mod net;
 pub mod notify;
+pub mod notify_live;
 pub mod process;
 pub mod pty;
 #[cfg(unix)]

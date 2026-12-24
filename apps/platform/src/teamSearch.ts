@@ -10,7 +10,7 @@ import { decidedRows, parseEntry, type DiscussionEntry } from "@mini/types/discu
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { parseShelfEntry, type ShelfEntry } from "@mini/types/teamShelf";
 import { bounded, coded } from "./core";
-import { askedPerson, decisionOf, linkTo, orgPath, placeOf, portal, readRoom, teamItems, TEAM_WORDS, words, type Place, type TeamItem, type Untrusted } from "./team";
+import { BOARD, askedPerson, decisionOf, linkTo, orgPath, placeOf, portal, readRoom, teamItems, TEAM_WORDS, words, type Place, type TeamItem, type Untrusted } from "./team";
 
 /** `look` and `back`: how many discussions, and messages of each, are read one by one where the Portal cannot search. */
 const MAX = { decisions: 10, items: 10, tasks: 10, text: 700, names: 5, look: 20, back: 100 };
@@ -33,8 +33,6 @@ export interface TeamFound {
   gaps: string[]; note?: string; untrusted: Untrusted;
 }
 
-/** The app a task opens in; its key there is `task:<id>` (apps/teamboard/src/Board.tsx, `taskOfKey`). */
-const BOARD = "dev.mini.teamboard";
 const enc = encodeURIComponent;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isObj) : []);

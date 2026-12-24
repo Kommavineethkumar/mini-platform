@@ -13,7 +13,8 @@ export const conflict = (message: string): Error => problem("conflict", message)
 export interface Details { name?: string; every?: Every; days?: string[]; times?: number; amount?: number; unit?: string; from?: string; ticksWith?: { app: Ticker | "none"; name?: string } }
 export interface Which { id?: string; name?: string }
 
-const YEARS_BACK = 10;
+/** How far back a habit may start, and a day may be marked. */
+export const YEARS_BACK = 10;
 
 export function cleanName(v: unknown): string {
   const name = oneLine(v, Number.MAX_SAFE_INTEGER);
