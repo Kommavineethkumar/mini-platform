@@ -118,6 +118,8 @@ export interface StartScreenProps {
   onUseReady?: (id: string) => Promise<void>;
   /** The apps that teammates show while they make them (ui/TeamShelf.tsx), under "Your apps". */
   team?: ComponentChildren;
+  /** What the team already has that is like the words in the box (ui/TeamSame.tsx), right under it. */
+  same?: (text: string) => ComponentChildren;
   /** Opens the template picker (the studio's "What are you making?" sheet). */
   onTemplate?: () => void;
   /** A problem with the list (opening, renaming or deleting an app), in plain words. */
@@ -256,6 +258,7 @@ export function StartScreen(p: StartScreenProps) {
             <Button kind={noModel ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
           </div>
         </div>
+        {p.same?.(text)}
         {/* An idea only fills the box, which needs a model: until there is one, its picture makes the ready-made app, above. */}
         {!noModel && <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
           <div class="bd-start-ideas-head">
