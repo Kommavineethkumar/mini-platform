@@ -162,7 +162,7 @@ export function Shortcuts(props: PageProps) {
       const n = shown.length;
       say(`Copied ${n} ${n === 1 ? "action" : "actions"} and their keys.`);
       props.toast(`Copied ${n} ${n === 1 ? "action" : "actions"} and their keys.`);
-    } catch { say("Mini could not copy to the clipboard."); props.toast("Mini could not copy to the clipboard."); }
+    } catch { say("Mini could not copy to the clipboard."); props.toast("Mini could not copy to the clipboard.", undefined, "error"); }
   };
 
   const recorder = (r: Recording) => (

@@ -1,6 +1,6 @@
 // A note's Markdown as vnodes: nothing is ever set as HTML, and a link is only a link when its URL passes `safeUrl`.
 // Task lines carry their line number, so ticking a box in the preview changes exactly that line of the note.
-import { Component, type ComponentChildren } from "preact";
+import { Component, isValidElement, type ComponentChildren } from "preact";
 import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
 import { trimBareLinkTail } from "./kinLinks";
@@ -133,6 +133,26 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
   return out;
 }
 
+/** A ticked task's words, for the line through them: it ends with the words and never runs on over the space beside a tag's pill. */
+function doneWords(kids: ComponentChildren[]): ComponentChildren[] {
+  const out: ComponentChildren[] = [];
+  let run: ComponentChildren[] = [];
+  const end = () => {
+    let before = "", after = "";
+    while (typeof run[0] === "string") { const words = run[0].trimStart(); before += run[0].slice(0, run[0].length - words.length); if (words) { run[0] = words; break; } run.shift(); }
+    for (let last = run.at(-1); typeof last === "string"; last = run.at(-1)) { const words = last.trimEnd(); after = last.slice(words.length) + after; if (words) { run[run.length - 1] = words; break; } run.pop(); }
+    if (before) out.push(before);
+    if (run.length) out.push(<span class="md-done-words">{run}</span>);
+    if (after) out.push(after);
+    run = [];
+  };
+  for (const kid of kids) {
+    if (isValidElement(kid) && (kid.props as { class?: string }).class === "md-tag") { end(); out.push(kid); } else run.push(kid);
+  }
+  end();
+  return out;
+}
+
 const cells = (row: string): string[] => row.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((s) => s.trim().replace(/\\\|/g, "|"));
 const alignOf = (rule: string): "left" | "center" | "right" | undefined => {
   const r = rule.trim();
@@ -223,7 +243,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
           const body = task[3]!.slice(1).trim();
           items.push(
             <li class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n} data-block-line={line.n}>
-              <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? inline(body, c) : <span class="md-faint">Empty task</span>}</span>} />
+              <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? (done ? doneWords(inline(body, c)) : inline(body, c)) : <span class="md-faint">Empty task</span>}</span>} />
             </li>,
           );
         } else {

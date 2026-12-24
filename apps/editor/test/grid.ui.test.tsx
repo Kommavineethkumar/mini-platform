@@ -220,3 +220,18 @@ it("an empty file starts with a name typed, or a table pasted", async () => {
   expect(doc()).toBe("name,due\nAna,Monday\n");
   expect(shown()).toEqual([["Ana", "Monday"]]);
 });
+
+it("an empty file has no bar over its first column, and gets one with its first cell", async () => {
+  disk = "";
+  await open("items.csv"); await ready();
+  expect(root.querySelector(".g-bar")).toBeNull();
+  await type("name");
+  await vi.waitFor(() => expect(root.querySelector(".g-bar")).not.toBeNull());
+});
+
+it("marks the row and the column of the cell in front", async () => {
+  await open("items.csv"); await ready();
+  await key("ArrowDown"); await key("ArrowRight");
+  expect([...grid().querySelectorAll(".g-head .in .g-tx")].map((h) => h.textContent)).toEqual(["owner"]);
+  expect([...grid().querySelectorAll(".g-num.in")].map((h) => h.textContent)).toEqual(["1"]);
+});
