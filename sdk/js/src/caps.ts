@@ -20,8 +20,8 @@ export interface Kv {
   /** Fetch the first `limit` (default 500, at most 2000) `(key, value)` pairs starting with `prefix`, in key order, in a single round-trip. `expectedWorkspace` guards it as it does `get`. */
   getPrefix?<T = unknown>(prefix?: string, limit?: number, expectedWorkspace?: string): Promise<Array<{ key: string; value: T }>>;
   set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>;
-  /** Atomically write multiple key-value pairs in a single round-trip. */
-  setMany?(entries: Record<string, unknown>): Promise<void>;
+  /** Atomically write up to 500 key-value pairs in a single round-trip. `expectedWorkspace` guards it as it does `get`. */
+  setMany?(entries: Record<string, unknown>, expectedWorkspace?: string): Promise<void>;
   delete(key: string, expectedWorkspace?: string): Promise<void>;
   /** Atomically delete multiple keys in a single round-trip. */
   deleteMany?(keys: string[]): Promise<void>;
@@ -40,7 +40,7 @@ export interface KvInternal extends Kv {
 }
 const MAX_KV_CACHE = 512;
 const DEFAULT_KV_CACHE_TTL_MS = 2000;
-const isUnknownOp = (e: unknown): boolean =>
+export const isUnknownOp = (e: unknown): boolean =>
   e instanceof MiniApiError && /has no operation|unknown capability op|unknown operation/i.test(e.message)
   || (e instanceof Error && /has no operation|unknown capability op|unknown operation/i.test(e.message));
 
@@ -229,10 +229,10 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
       await c.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key, value, expectedWorkspace });
       invalidate(key);
     },
-    async setMany(entries) {
+    async setMany(entries, expectedWorkspace) {
       const keys = Object.keys(entries);
       if (!keys.length) return;
-      await c.cap("storage.kv", "setMany", { entries });
+      await c.cap("storage.kv", "setMany", { entries, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
       for (const k of keys) invalidate(k);
     },
     async delete(key, expectedWorkspace) {

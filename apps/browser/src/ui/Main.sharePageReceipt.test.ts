@@ -20,15 +20,15 @@ const source: Tab = {
 };
 let root: HTMLDivElement;
 const press = async (button: HTMLButtonElement | undefined | null) => {
-  if (!button) throw new Error("Missing Share page control");
+  if (!button) throw new Error("Missing Send to… control");
   await act(async () => { button.click(); });
 };
 const share = async () => {
   await press(root.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
-  // Share page waits behind "More…" in the menu.
+  // Send to… waits behind "More…" in the menu.
   await press([...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find(button => button.textContent?.includes("More…")));
   await press([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
-    .find(button => button.textContent?.trim() === "Share page…"));
+    .find(button => button.textContent?.trim() === "Send to…"));
 };
 
 beforeEach(async () => {
@@ -54,10 +54,10 @@ it.each([
   { status: "error", message: "Browser couldn’t share this page." },
   { status: "cancelled", message: null },
   { status: "pending", message: null },
-] as const)("reports an honest Share page result ($status)", async ({ status, message }) => {
+] as const)("reports an honest Send to… result ($status)", async ({ status, message }) => {
   const send = vi.spyOn(mini.intents, "send").mockResolvedValueOnce({ ok: false, handler: null, status });
   await share();
-  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.url", data: { url: source.url, title: source.title } });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.url", choose: true, data: { url: source.url, title: source.title, back: { view: "main", params: { url: source.url } } } });
   const notice = root.querySelector(".quiet-toast");
   expect(notice?.textContent ?? null).toBe(message);
 });

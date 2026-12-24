@@ -28,6 +28,7 @@ import {
   appStatusLabel,
   BROWSER_APP,
   entryHint,
+  entrySub,
   paneKind,
   SplitButton,
   TabCloseButton,
@@ -116,13 +117,14 @@ function useRoving(box: RefObject<HTMLElement>) {
 
 /** A row of the card: its dot (current, working, new), its title and hint, and for a tab a close control. */
 function CardRow({ e, current, onPick, onClose }: { e: SbEntry; current: boolean; onPick: (e: SbEntry) => void; onClose: (e: SbEntry) => void }) {
+  const sub = entrySub(e);
   return (
     <li data-on={current ? "" : undefined} data-st={rowState(e)}>
       <button type="button" class="dl-row" data-pick="" data-key={keyOf(e)} title={entryHint(e)}
         aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <i class="dl-pd" aria-hidden="true" />
         <span class="dl-rt">{e.title}</span>
-        {e.subtitle && <em>{e.subtitle}</em>}
+        {sub && <em>{sub}</em>}
       </button>
       <TabCloseButton entry={e} class="dl-x" size={14} onClose={onClose} />
     </li>

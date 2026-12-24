@@ -1,7 +1,7 @@
 import { act } from "preact/test-utils";
 
 /** Folder actions live in the bar's More; file actions in the preview header's "More for <file>". */
-const FILE_ROWS = new Set(["Find in this file", "Copy file name", "Rename file", "Create checkpoint", "Duplicate", "Copy to…", "Move to…", "Move to Trash"]);
+const FILE_ROWS = new Set(["Find in this file", "Copy file name", "Rename file", "Create checkpoint", "Duplicate", "Copy to…", "Move to…", "Send to…", "Move to Trash"]);
 
 /** A row of an open menu by its name (the menu is portalled to the overlay host, outside the app root). */
 export function menuItem(text: string): HTMLButtonElement | null {
