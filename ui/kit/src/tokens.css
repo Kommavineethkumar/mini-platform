@@ -431,6 +431,8 @@ button, input, textarea, select {
 .inp::placeholder{color:var(--faint)}
 .lbl{font-size:var(--fs-sm);font-weight:600;color:var(--ink);display:block;margin-bottom:5px}
 .hint{font-size:var(--fs-sm);color:var(--muted);margin-top:4px}
+/* An unbroken run in a hint, an error or a card (a path, an address) wraps instead of running past the edge. */
+.hint, .card { overflow-wrap: break-word; }
 .card{background:var(--c-card-c, var(--raised));border-radius:var(--c-card-r, var(--r-xl));box-shadow:var(--c-card-sh, var(--card-shadow))}
 .tbl-fit{display:contents}
 .tbl-fit[data-wide]{display:block;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
@@ -742,10 +744,10 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-listbox { display: flex; align-items: center; gap: 7px; text-align: left; cursor: default; }
 .mini-listbox:disabled { opacity: var(--op-disabled); }
 .mini-listbox .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mini-listbox-caret { display: flex; flex: none; color: var(--muted); }
-.mini-opt-lead { display: flex; flex: none; }
 /* The words shown before anything is chosen are as quiet as a text field's placeholder. */
 .mini-listbox .t[data-placeholder] { color: var(--muted); }
+.mini-listbox-caret { display: flex; flex: none; color: var(--muted); }
+.mini-opt-lead { display: flex; flex: none; }
 .mi.mini-opt { padding-top: 4px; padding-bottom: 4px; }
 .mini-opt-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .mini-opt-text .t { flex: none; }
@@ -762,13 +764,13 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-dialog .dh { display: flex; align-items: flex-start; gap: 10px; padding: 18px 16px 0 20px; }
 .mini-dialog .dh .tt, .mini-sheet .dh .tt { font-family: var(--font-display); font-size: var(--fs-lead); font-weight: 650; letter-spacing: var(--track-title); line-height: 1.3; }
 .mini-dialog .dh .st, .mini-sheet .dh .st { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); margin-top: 2px; }
+/* The close button is level with the title's first line, at every text size and target size: its box is taller than the line, so it sat 3 px
+   lower with a mouse and 9 px lower under a finger. */
+:is(.mini-dialog, .mini-sheet) > .dh > .mini-ib { margin-top: calc(1px + round((var(--fs-lead) * 1.3 - var(--icon-hit)) / 2, 1px)); }
 /* One unbroken word (a path, an address, a name without spaces) wraps instead of running under the edge. */
 .mini-dialog :is(.dh .tt, .dh .st, .db), .mini-sheet :is(.dh .tt, .dh .st, .db) { overflow-wrap: break-word; }
 .mini-dialog .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
 .mini-dialog .df, .mini-sheet .df { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 16px 12px 20px; border-top: 1px solid var(--hair-0); background: color-mix(in srgb, var(--wash) 55%, transparent); }
-/* The close button is level with the title's first line, at every text size and target size: its box is taller than the line, so it sat 3 px
-   lower with a mouse and 9 px lower under a finger. */
-:is(.mini-dialog, .mini-sheet) > .dh > .mini-ib { margin-top: calc(1px + round((var(--fs-lead) * 1.3 - var(--icon-hit)) / 2, 1px)); }
 .mini-sheet { position: absolute; right: 10px; top: 10px; bottom: max(10px, var(--kb)); max-width: calc(100% - 20px); border-radius: var(--c-dlg-r, var(--r-xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow));
   display: flex; flex-direction: column; overflow: hidden; z-index: 30; outline: none; animation: mini-sheet var(--dur-layout) var(--ease); }
 .mini-sheet .dh { display: flex; align-items: flex-start; gap: 10px; padding: 16px 14px 12px 18px; border-bottom: 1px solid var(--hair-0); }
@@ -1200,10 +1202,10 @@ button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { 
 .live-people > li[data-me="true"] { background: var(--sel); }
 .live-person-name { flex: 1 1 48px; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-person-focus { order: 1; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
-.live-person-react { font-size: var(--fs-lead); line-height: 1; }
-:root[data-motion="reduced"] .live-burst { animation: none; }
 /* Under the name, not under the chip. */
 .live-person-focus { padding-inline-start: calc(40px + var(--sp-2)); }
+.live-person-react { font-size: var(--fs-lead); line-height: 1; }
+:root[data-motion="reduced"] .live-burst { animation: none; }
 
 .snap-guide { background: var(--guide); }
 @media (forced-colors: active) {

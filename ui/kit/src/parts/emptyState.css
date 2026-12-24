@@ -20,6 +20,8 @@
 .mini-empty-panel-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); margin-top: var(--sp-1); text-wrap: balance; overflow-wrap: anywhere; }
 .mini-empty-panel-body { font-size: var(--fs-body); color: var(--muted); line-height: var(--lh); letter-spacing: var(--track-body); text-wrap: pretty; overflow-wrap: anywhere; }
 .mini-empty-panel-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-2); margin-top: var(--sp-15); }
+/* A long label wraps inside its button, as in the kit's other empty state. */
+.mini-empty-panel-actions > .btn:not(.mini-linkbtn) { max-width: 100%; white-space: normal; overflow-wrap: break-word; padding-block: var(--sp-1); line-height: var(--lh-tight); }
 /* Under the actions: a keyboard hint, a form, a recent list. */
 .mini-empty-panel-extra { min-width: 0; margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); text-wrap: pretty; overflow-wrap: anywhere; }
 
@@ -42,6 +44,9 @@
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-art[data-icon] { width: auto; height: auto; border-radius: 0; background: transparent; box-shadow: none; color: var(--faint); }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-art[data-icon] > svg { width: var(--sp-35); height: var(--sp-35); }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-text { flex: auto; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-1); max-width: none; }
+/* The icon keeps its place before the first line when the words wrap; without a limit the whole text dropped under it. */
+.mini-empty-panel[data-size="inline"] .mini-empty-panel-art[data-icon] { align-self: flex-start; height: calc(var(--fs-sm) * var(--lh-tight)); }
+.mini-empty-panel[data-size="inline"] .mini-empty-panel-art + .mini-empty-panel-text { max-width: calc(100% - var(--sp-35) - var(--sp-2)); }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-title { font-size: var(--fs-sm); font-weight: var(--fw-medium); letter-spacing: var(--track-body); color: var(--muted); margin-top: 0; }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-body { font-size: var(--fs-sm); color: var(--faint); }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-actions { justify-content: flex-start; gap: var(--sp-1); margin-top: 0; }

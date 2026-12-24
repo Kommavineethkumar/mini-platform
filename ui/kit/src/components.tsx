@@ -141,13 +141,16 @@ export function IconButton(props: IconButtonProps) {
   );
 }
 
+/** A pill longer than its place ends in an ellipsis. The padding (taken back by the margin) keeps the tails of g and y, which a line this tight would clip. */
+const PILL_WORDS: JSX.CSSProperties = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", paddingBlock: "var(--sp-05)", marginBlock: "calc(-1 * var(--sp-05))" };
+
 export function Pill({ children, kind = "neutral", dot, icon }: { children?: ComponentChildren; kind?: Kind; dot?: boolean; icon?: IconName | string }) {
   const [bg, fg] = KIND[kind];
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "var(--fs-meta)", lineHeight: 1, padding: "var(--sp-1) var(--sp-2)", borderRadius: "var(--r-pill)", background: bg, color: fg, boxShadow: kind === "neutral" ? "inset 0 0 0 var(--bw) var(--hair)" : undefined, whiteSpace: "nowrap", flex: "none", fontWeight: "var(--fw-semibold)" }}>
-      {dot && <span style={{ width: 6, height: 6, borderRadius: "var(--r-round)", background: fg }} />}
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "var(--fs-meta)", lineHeight: 1, padding: "var(--sp-1) var(--sp-2)", borderRadius: "var(--r-pill)", background: bg, color: fg, boxShadow: kind === "neutral" ? "inset 0 0 0 var(--bw) var(--hair)" : undefined, whiteSpace: "nowrap", flex: "none", maxWidth: "100%", boxSizing: "border-box", fontWeight: "var(--fw-semibold)" }}>
+      {dot && <span style={{ width: 6, height: 6, flex: "none", borderRadius: "var(--r-round)", background: fg }} />}
       {icon && <Icon name={icon} size={11} />}
-      {children}
+      {typeof children === "string" ? <span style={PILL_WORDS}>{children}</span> : children}
     </span>
   );
 }
@@ -177,6 +180,9 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
   );
 }
 
+/** The words beside a checkbox or radio: an unbroken name (a file, an address) wraps instead of leaving its row. */
+const LABEL_WORDS: JSX.CSSProperties = { minWidth: 0, overflowWrap: "break-word" };
+
 export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean; id?: string; inputRef?: (el: HTMLInputElement | null) => void }) {
   // The tick pops in only after the person has changed this box (motion.css): a page of ticked boxes does not move when it opens.
   const [touched, setTouched] = useState(false);
@@ -186,7 +192,7 @@ export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef
       <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
         {checked && <Icon name="check" size={11} />}
       </span>
-      <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
+      <span style={LABEL_WORDS}>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
     </label>
   );
 }
@@ -198,7 +204,7 @@ export function Radio({ checked, onChange, label, sub, name, disabled }: { check
     <label class={`mini-radio${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
       <input type="radio" name={name} checked={checked} disabled={disabled} onChange={() => onChange?.()} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none" }} />
-      <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
+      <span style={LABEL_WORDS}>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
     </label>
   );
 }
@@ -349,12 +355,6 @@ export function fieldSpellcheck(type?: string, mono?: boolean): boolean {
   return !mono && !NON_PROSE_TYPES.has((type ?? "text").toLowerCase());
 }
 
-export function Field(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; onCompositionStart?: () => void; onCompositionEnd?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string; /** Said as "required"; the form's own check still decides. */ required?: boolean }) {
-  const id = useFieldId();
-  return (
-    <div style={{ width: props.width }}>
-      {props.label && <label class="lbl" for={id}>{props.label}</label>}
-      <div style={{ position: "relative" }}>
 /**
  * Keeps a field's words clear of what sits at its end (a clear button, "Save" and "Cancel"): the input's end padding is at least that wide.
  * An app that already set more room keeps its own.
@@ -376,10 +376,16 @@ function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
   }, [on]);
 }
 
-        {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
-        <input id={id} name={props.name} class="inp" type={props.type ?? "text"} spellcheck={fieldSpellcheck(props.type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
+export function Field(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; onCompositionStart?: () => void; onCompositionEnd?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string; /** Said as "required"; the form's own check still decides. */ required?: boolean }) {
+  const id = useFieldId();
   const end = useRef<HTMLSpanElement>(null);
   useTrailingRoom(end, !!props.trailing);
+  return (
+    <div style={{ width: props.width }}>
+      {props.label && <label class="lbl" for={id}>{props.label}</label>}
+      <div style={{ position: "relative" }}>
+        {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
+        <input id={id} name={props.name} class="inp" type={props.type ?? "text"} spellcheck={fieldSpellcheck(props.type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
           aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-required={props.required || undefined} aria-invalid={props.error || props.invalid ? true : undefined} aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
           onCompositionStart={props.onCompositionStart} onCompositionEnd={(e) => props.onCompositionEnd?.(e.currentTarget.value)}
@@ -511,7 +517,7 @@ export function Avatar({ name, size = 24, color }: { name: string; size?: number
 }
 
 export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25, minWidth: 0, overflowWrap: "break-word" }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
 export function Tile({ icon, size = 28, color, bg, radius, svg, tone }: { icon?: IconName | string; size?: number; color?: string; bg?: string; radius?: number; svg?: string; tone?: "accent" }) {
@@ -640,7 +646,7 @@ export function Section({ title, sub, right, children, gap = 10 }: { title: Comp
 export function SettingRow({ title, sub, control, first }: { title: ComponentChildren; sub?: ComponentChildren; control?: ComponentChildren; first?: boolean }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-4)", padding: "var(--sp-3) 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ flex: 1, minWidth: 0, overflowWrap: "break-word" }}>
         <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{title}</div>
         {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{sub}</div>}
       </div>
@@ -1455,9 +1461,9 @@ export const MenuSep = () => <div role="separator" class="mi-sep" />;
 /** One toast (the stack lives in toasts.tsx). */
 export function Toast({ text, action, onAction, icon = "check", sub, onDismiss }: { text: ComponentChildren; action?: string; onAction?: () => void; icon?: IconName | string; sub?: ComponentChildren; onDismiss?: () => void }) {
   return (
-    <div role="status" class="mini-toast" style={{ minWidth: 300, maxWidth: 480 }}>
+    <div role="status" class="mini-toast" style={{ minWidth: "min(300px, 100vw - 32px)", maxWidth: 480 }}>
       <span class="ti"><Icon name={icon} size={15} /></span>
-      <span class="tt">{text}{sub && <span class="ts">{sub}</span>}</span>
+      <span class="tt">{sub ? <><span class="tl">{text}</span><span class="ts">{sub}</span></> : text}</span>
       {action && <span class="ta"><Button size="sm" onClick={onAction}>{action}</Button></span>}
       {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}
     </div>

@@ -118,6 +118,7 @@ button.mk-metric-pill:active { transform: scale(var(--press-scale)); }
 @media (max-resolution: 1.99dppx) { .mk-setup-item:not(.done) .mk-setup-mark { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hair3), var(--ink) 16%); } }
 .mk-setup-item.done .mk-setup-mark { background: var(--ok-fill); box-shadow: none; }
 .mk-setup-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mk-setup-text { overflow-wrap: break-word; }
 .mk-setup-text .t { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .mk-setup-text .d { font-size: var(--fs-sm); color: var(--muted); }
 .mk-setup-item.done .mk-setup-text .t { color: var(--muted); }

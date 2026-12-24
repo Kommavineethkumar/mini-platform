@@ -281,6 +281,18 @@ const ADDED_RULES: readonly string[] = [
   // What a person is looking at stands under their name; a widget row's icon and face take one place (tokens.css, widgets.css).
   ".live-person-focus{padding-inline-start: calc(40px + var(--sp-2));}",
   ".wv-row > .wv-ic{min-width: 16px;}",
+  // Long names stay inside: cards, hints, pills, the approval card's buttons and badge, empty states, the pane mark and the setup card.
+  ".conn-pill .conn-word{flex: none;}",
+  ".conn-pill .conn-note{min-width: 0;overflow: hidden;text-overflow: ellipsis;}",
+  ".mini-approval-badge{display: inline-block;line-height: var(--sp-5);}",
+  ".mini-approval{grid-template-columns: minmax(0, 1fr);}",
+  ".mini-approval-verbs > .btn{max-width: 100%;white-space: normal;overflow-wrap: break-word;padding-block: var(--sp-1);line-height: var(--lh-tight);}",
+  ".mini-empty-panel-actions > .btn:not(.mini-linkbtn){max-width: 100%;white-space: normal;overflow-wrap: break-word;padding-block: var(--sp-1);line-height: var(--lh-tight);}",
+  '.mini-empty-panel[data-size="inline"] .mini-empty-panel-art[data-icon]{align-self: flex-start;height: calc(var(--fs-sm) * var(--lh-tight));}',
+  '.mini-empty-panel[data-size="inline"] .mini-empty-panel-art + .mini-empty-panel-text{max-width: calc(100% - var(--sp-35) - var(--sp-2));}',
+  ".mini-pane-mark{box-sizing: border-box;}",
+  ".mk-setup-text{overflow-wrap: break-word;}",
+  ".hint, .card{overflow-wrap: break-word;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
