@@ -465,6 +465,9 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
   return tokens.length > 1 || listed.length <= LIST_MAX ? listed : listed.filter((i) => i.kind !== "action" || --actions >= 0);
 }
 
+/** What a page of Settings is called on its own: "labs" of "Settings · Advanced › Labs". */
+const settingName = (title: string): string => norm(title.slice(Math.max(title.lastIndexOf("›"), title.lastIndexOf("·")) + 1)).trim();
+
 /**
  * A shell command or a Mini page (Settings, Library, Requests …) whose title the query spells out is what the person asked
  * for: its section moves first and it leads it, so Enter opens it rather than a fuzzy action match ("Settings" must open
@@ -476,6 +479,7 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
  * A command whose title ends with the query as a whole word counts as a beginning ("inbox" leads with "Open inbox"), and
  * so does a command (shell or system) whose title words the query names in any order ("toggle theme"). An app ranks like
  * a page: typing its name opens it ("Vault" opens Vault, not the "Vault status widget" action).
+ * A page of Settings leads by its own name ("labs"), after the commands.
  * Last comes the row an ordinary word stands for ("web" opens the Browser, state/otherWords.ts).
  * An app's action leads only when its whole title is typed ("open trash" runs Open Trash, not "Open a file in the editor: trash").
  * Otherwise the groups are returned unchanged.
@@ -510,6 +514,8 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     if (t === q) return page || app ? 3 : 4;
     if (q.length >= (app ? 2 : 4) && t.startsWith(q)) return page || app ? 1 : 2;
     if (app) return 0;
+    // a page of Settings named by its own name ("labs" for "Settings · Advanced › Labs"), whatever else lists the word
+    if (i.kind === "setting" && page && q.length >= 4 && settingName(i.title) === q) return 1.5;
     // a command named by its object ("inbox" for "Open inbox"): frames without a top bar reach it only from here
     if (!page && tailNeedle && t.endsWith(tailNeedle)) return 2;
     // a command named in its own words, in any order ("toggle theme" for "Toggle Light / Dark Appearance", whose

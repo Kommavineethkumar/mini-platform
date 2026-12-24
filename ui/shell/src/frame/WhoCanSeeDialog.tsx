@@ -36,7 +36,7 @@ function WhoCanSee({ scope, item, ask }: { scope: CollabScope; item?: string; as
   if (asking && lists && me && !may && lift.length) return <Ask scope={scope} item={item} me={me} lift={lift} onBack={() => setAsking(false)} />;
   const act = (d: Deed) => {
     const means = deedMeans(d, names, place);
-    if (means) askConfirm({ ...means, danger: d.kind === "out", run: () => doDeed(scope, d) }); else void doDeed(scope, d);
+    if (means) askConfirm({ ...means, danger: d.kind === "out", run: async () => { await doDeed(scope, d); } }); else void doDeed(scope, d);
   };
   const found = seen ? findSeers(seen.people, q) : [];
   const group = (title: string, people: Seer[]) => people.length > 0 && (

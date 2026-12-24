@@ -102,6 +102,11 @@ function appOf(words: string, known: TeamKnown): ByTeam["app"] | null {
   const found = known.apps.filter((a) => { const n = fold(a.name); return same.has(n) || variantsOf(n).includes(words); });
   return found[0] ? { ids: found.map((a) => a.id), name: found[0].name } : null;
 }
+/** Words that end by saying which app: "launch in notes". */
+function inApp(words: string, known: TeamKnown): Thing {
+  const m = /^(.+) in (?:the )?(.+)$/.exec(words), app = m?.[2] ? appOf(m[2], known) : null;
+  return m?.[1] && app ? { app, words: m[1] } : { words };
+}
 /** Which things: any, an app's, or those with these words in their name. Null: it begins like something to do. */
 function thingOf(text: string, known: TeamKnown): Thing | null {
   const s = without(text, /^(?:(?:the|all|any|my|new|latest|recent|which|what) )+/);
@@ -189,7 +194,7 @@ export function readByTeam(typed: string, r: ByTimeReading, known: TeamKnown): B
   if (line.length < 4 || line.length > LONGEST || !line.includes(" ")) return null;
   const spoken = SPOKEN.exec(line)?.[1];
   if (spoken) {
-    for (const { rest, span } of times(spoken, r)) if (rest && rest.split(" ").length <= WORDS_MOST) return { by: { who: "all" }, what: "said", words: rest, span };
+    for (const { rest, span } of times(spoken, r)) if (rest && rest.split(" ").length <= WORDS_MOST) return { by: { who: "all" }, what: "said", ...inApp(rest, known), span };
     return null;
   }
   const whose = WHOSE.exec(line);
@@ -202,7 +207,7 @@ export function readByTeam(typed: string, r: ByTimeReading, known: TeamKnown): B
   for (const { rest, span } of times(about[2], r)) {
     if (!rest) continue;
     const b = base(about[1]) ?? (span || /^(?:the |our )?(?:decisions|comments|discussions)$/.test(about[1]) ? readCored(about[1], true, known) : null);
-    if (b && !(b.span && span)) return { ...b, words: rest, span: span ?? b.span };
+    if (b && !(b.span && span)) return { ...b, ...(b.app ? { words: rest } : inApp(rest, known)), span: span ?? b.span };
   }
   return null;
 }

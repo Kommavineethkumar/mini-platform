@@ -2,7 +2,7 @@
 // who picked what, what came of it, a decision's line, and which open questions to look for. What a question, a pick and a count are
 // is sdk/types/itemQuestion.ts, which agents' tools read too. `itemQuestions.ts` feeds these.
 import type { Message } from "@mini/types";
-import { isOpenAsk, questionText, winnerOf, type Question, type Slot, type Tally } from "@mini/types/itemQuestion";
+import { OPEN_MS, isOpenAsk, parseQuestion, questionText, tallyOf, winnerOf, type Question, type Slot, type Tally } from "@mini/types/itemQuestion";
 import { SHARED_TITLE_MAX } from "@mini/types/sharedItem";
 import { previewText } from "@mini/sdk/conversations";
 import { untilChoices } from "./inboxSnoozeLogic";
@@ -38,6 +38,12 @@ export function resultWords(q: Question, t: Tally): string {
 /** When a question can close by itself: the times the inbox puts a row off to, each once. */
 export const closeChoices = (now: number): { id: string; label: string; until: number }[] =>
   untilChoices(now).filter((c, i, all) => all.findIndex((x) => x.until === c.until) === i).map((c) => ({ id: c.id, label: c.at ? `${c.words}, ${c.at}` : c.words, until: c.until }));
+/** The same for a question already asked, as what a press does: "Close tomorrow, 9:00 AM". Only what is within the 30 days of a question; none when those are over. */
+export const endChoices = (m: Pick<Message, "at">, now: number): { id: string; label: string; until?: number }[] => {
+  const last = m.at + OPEN_MS;
+  if (now >= last) return [];
+  return [...closeChoices(now).filter((c) => c.until < last).map((c) => ({ ...c, label: `Close ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`.replace(/^Close weekend/, "Close at the weekend") })), { id: "self", label: "Close it myself" }];
+};
 /** "Closes tomorrow at 9:00 AM.", with the time written as beside a comment. */
 export function closesWords(until: number, now: number): string {
   const day = snoozeLabel(until, now).replace(clock(until), "").trim().replace(/^To/, "to");
@@ -60,20 +66,43 @@ export function answerIn(q: Question, text: string): number | null {
   return found ? found.i : null;
 }
 
+// ------------------------------------------------------------------ what came of one's own
+
+/** This long after a question closed by itself, whoever asked it is told what came of it. */
+const ENDED_MS = 7 * 86_400_000;
+/** Does this entry say that a question of theirs closed by itself, and that they have not been to see it? Going there closes it by hand. */
+export const isEndedAsk = (s: Slot, me: string | undefined, now: number): boolean => s.kind === "ask" && s.by === me && !s.closed && !!s.until && s.until <= now && now - s.until < ENDED_MS;
+/** Those among these messages, the newest first, with how they stand. */
+export function endedOf(messages: Iterable<Message>, slots: Iterable<Slot>, me: string | undefined, now: number): { m: Message; q: Question; t: Tally }[] {
+  const all = [...slots], mine = new Set(all.flatMap((s) => (s.kind === "ask" && isEndedAsk(s, me, now) ? [s.message] : []))), out = new Map<string, { m: Message; q: Question; t: Tally }>();
+  for (const m of messages) {
+    const q = mine.has(m.id) && m.from === `user:${me}` ? parseQuestion(m) : null, t = q && tallyOf(m, q, all, now);
+    if (q && t && !t.open) out.set(m.id, { m, q, t });
+  }
+  return [...out.values()].sort((a, b) => b.m.seq - a.m.seq);
+}
+/** "Friday has the most: 2 of 3 people." */
+export const outcomeWords = (q: Question, t: Tally): string => resultWords(q, t).replace("This question is closed. ", "");
+
 /** The most questions looked for past the messages on screen. */
 const LOOK = 10;
-/** Open questions of this discussion whose message is not at hand, newest first: only whoever asked can say there is one. */
-export const askedElsewhere = (conversation: string, slots: Iterable<Slot>, have: (id: string) => boolean, now: number): { id: string; seq: number }[] =>
-  [...slots].flatMap((s) => (isOpenAsk(s, now) && s.conversation === conversation && !have(s.message) ? [{ id: s.message, seq: s.place }] : []))
+/** Open questions of this discussion whose message is not at hand, and this person's own that closed by themselves, newest first: only whoever asked can say there is one. */
+export const askedElsewhere = (conversation: string, slots: Iterable<Slot>, have: (id: string) => boolean, now: number, me?: string): { id: string; seq: number }[] =>
+  [...slots].flatMap((s) => (s.kind === "ask" && (isOpenAsk(s, now) || isEndedAsk(s, me, now)) && s.conversation === conversation && !have(s.message) ? [{ id: s.message, seq: s.place }] : []))
     .sort((a, b) => b.seq - a.seq).slice(0, LOOK);
 
-/** What the list "Discussions" says of the open questions of each discussion, by conversation, from the entries alone: no message is read for a list. How many people answered is told when there is one question. */
-export function openQuestionWords(slots: Iterable<Slot>, now: number): Map<string, string> {
+/** What the list "Discussions" says of the open questions of each discussion, by conversation, from the entries alone: no message is read for a list. How many people answered is told when there is one question. One of this person's own that closed by itself comes first. */
+export function openQuestionWords(slots: Iterable<Slot>, now: number, me?: string): Map<string, string> {
   const all = [...slots], asks = new Map<string, string[]>(), out = new Map<string, string>();
   for (const s of all) if (isOpenAsk(s, now)) asks.set(s.conversation, [...(asks.get(s.conversation) ?? []), s.message]);
+  const answersTo = (message: string, conversation: string, until = Number.POSITIVE_INFINITY) => all.filter((s) => s.kind === "pick" && s.message === message && s.conversation === conversation && s.picks.length > 0 && s.at < until).length;
   for (const [conversation, open] of asks) {
-    const n = all.filter((s) => s.kind === "pick" && s.message === open[0] && s.conversation === conversation && s.picks.length > 0).length;
+    const n = answersTo(open[0], conversation);
     out.set(conversation, open.length > 1 ? `${open.length} open questions` : `1 open question, ${n ? `${n} ${n === 1 ? "answer" : "answers"}` : "no answer yet"}`);
+  }
+  for (const s of all) if (s.kind === "ask" && isEndedAsk(s, me, now)) {
+    const n = answersTo(s.message, s.conversation, s.until);
+    out.set(s.conversation, `Your question closed, ${n ? `${n} ${n === 1 ? "answer" : "answers"}` : "no answers"}`);
   }
   return out;
 }
