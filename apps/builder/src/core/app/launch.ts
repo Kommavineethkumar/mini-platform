@@ -311,10 +311,10 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
    */
   const quickRow = (t: TableSpec, got: QuickRead, own: AppRecord[], shared: boolean): Row | null => {
     const use = verbs(t, shared), name = one(got.name, 120);
-    if (!use || !name) return null;
+    if (!use || (!name && got.said.length === 0)) return null;
     const there = own.find((r) => t.fields.some((f) => f.unique && got.values[f.name] !== undefined && fold(String(r[f.name] ?? "")).trim() === fold(String(got.values[f.name])).trim()));
-    if (there) return { id: `quick:${t.name}`, title: one(`Already in ${app}: ${tools.title(t, there) || name}`, 200), subtitle: one(`No two ${t.many} can have the same ${t.fields.filter((f) => f.unique).map((f) => tools.say(f)).join(" or ")}`, 200), icon: "info", actions: [{ do: "open", title: one(`Open ${t.one}`, 60), icon: "right", view: "main", params: { table: t.name, record: there.id } }] };
-    const again = own.some((r) => fold(tools.title(t, r)) === fold(got.name));
+    if (there) return { id: `quick:${t.name}`, title: one(`Already in ${app}: ${tools.title(t, there) || t.one}`, 200), subtitle: one(`No two ${t.many} can have the same ${t.fields.filter((f) => f.unique).map((f) => tools.say(f)).join(" or ")}`, 200), icon: "info", actions: [{ do: "open", title: one(`Open ${t.one}`, 60), icon: "right", view: "main", params: { table: t.name, record: there.id } }] };
+    const again = name !== "" && own.some((r) => fold(tools.title(t, r)) === fold(got.name));
     const lacks = got.missing.map((f) => tools.say(f)).slice(0, 3).join(", ");
     const facts = got.said.map((x) => ({ label: one(x.label, 40) || "Field", value: one(x.value, 300) })).filter((x) => x.value);
     const second = [
@@ -322,13 +322,14 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       ...(lacks ? [`Still needs: ${lacks}`] : []),
       ...(again ? [`There is already ${an(t.one)} with this name`] : []),
     ].join(" \u00b7 ");
-    const form: Row = { do: "form", title: one(lacks ? `Fill in the rest` : `Change it before adding`, 60), icon: "edit", action: use.add, input: got.values };
+    // The form's own button says this too.
+    const form: Row = { do: "form", title: one(lacks ? `Add ${an(t.one)}` : "Add with changes", 60), icon: "edit", action: use.add, input: got.values };
     return {
       id: `quick:${t.name}`,
-      title: one(`Add to ${one(app, 60)}: ${name}`, 200),
+      title: name ? one(`Add to ${one(app, 60)}: ${name}`, 200) : one(`Add ${an(t.one)} to ${app}`, 200),
       ...(second ? { subtitle: one(second, 290) } : {}),
       icon: "plus",
-      detail: { facts: [{ label: one(cap(t.one), 40) || "Name", value: one(got.name, 300) }, ...facts].slice(0, 20) },
+      detail: { facts: [...(name ? [{ label: one(cap(t.one), 40) || "Name", value: one(got.name, 300) }] : []), ...facts].slice(0, 20) },
       actions: lacks ? [form] : [{ do: "run", title: one(`Add ${an(t.one)}`, 60), icon: "plus", action: use.add, input: got.values }, form],
     };
   };
@@ -346,7 +347,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       if (Date.now() - r.createdAt > cfg.limits.undo) throw new Error(`This ${t.one} was added a while ago. Open ${app} to remove it.`);
       for (const o of tables) for (const f of o.fields) if (f.type === "link" && f.table === t.name && (await makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records.prefix).load(o.name, (v) => tools.read(o, v)?.[f.name] === r.id)).some(Boolean)) throw new Error(`Some ${o.many} belong to this ${t.one} now, so it was left as it is.`);
       await ctx.cap("storage.kv", "delete", { key });
-      return { message: `Took ${one(tools.title(t, r), 80) || `the ${t.one}`} out of ${app} again.` };
+      return { message: `Took ${(t.fields.some((f) => f.name === t.title && (f.type === "text" || f.type === "long")) && one(tools.title(t, r), 80)) || `the ${t.one}`} out of ${app} again.` };
     },
     [cfg.action]: async (input, ctx) => {
       const q = (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Row;
@@ -406,7 +407,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
         const { own, find, found: all, card: make } = await cards(t, rowsOf, linked, typed, !!copy);
         const got = await readAs(t, typed, rowsOf, linked, !!copy);
         // "customer Kim" may mean the one there is, who is shown before a row that would add another.
-        const found = all.length === 0 && got?.named && got.said.length === 0 ? find(got.name) : all;
+        const found = all.length === 0 && got?.named && got.name && got.said.length === 0 ? find(got.name) : all;
         const n = got ? (got.named ? 100 : 0) + (got.fits ? 10 : 0) + got.matched - got.missing.length : 0;
         if (got && (!best || n > best.n) && (got.named || got.said.length > 0)) {
           const row = quickRow(t, got, own, !!copy);

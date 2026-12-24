@@ -101,6 +101,9 @@
 .pal-list > .pal-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); min-height: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
 .lp-empty > svg { margin-bottom: var(--sp-1); }
 .lp-empty > button { margin-top: var(--sp-2); }
+/* A row that adds what was typed: all that was understood shows before the press, on as many lines as it takes. */
+.pal-list .pal-item.adds .tl { flex-flow: column nowrap; gap: var(--sp-05); max-height: none; }
+.pal-list .pal-item.adds .tl :is(.a, .b) { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 /* An alias on its row. */
 .lp-alias { flex: none; padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-sm); color: var(--muted); font-size: var(--fs-meta); }
 @media (max-width: 760px) { .lp-crumb { max-width: 60%; } }

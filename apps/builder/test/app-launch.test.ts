@@ -270,7 +270,7 @@ describe("adding from the words that were typed (core/app/quickWords.ts)", () =>
     const it = (await w.screen({ query: "Ana Ruiz, ana@cedar.example, Regular, vip, likes tea" })).items;
     expect(it.map((i) => i.title)).toEqual(["Add to Shop: Ana Ruiz"]);
     expect(it[0]?.subtitle).toBe("Email ana@cedar.example \u00b7 Stage Regular \u00b7 Vip Yes \u00b7 Notes likes tea");
-    expect(it[0]?.actions?.map((a) => [a.do, a.title])).toEqual([["run", "Add a customer"], ["form", "Change it before adding"]]);
+    expect(it[0]?.actions?.map((a) => [a.do, a.title])).toEqual([["run", "Add a customer"], ["form", "Add with changes"]]);
     // Looking adds nothing.
     expect(kv.size).toBe(before);
     const go = it[0]?.actions?.[0] as { action: string; input: object };
@@ -333,7 +333,15 @@ describe("adding from the words that were typed (core/app/quickWords.ts)", () =>
     const need = page({ visits: { one: "visit", title: "what", fields: { what: "text!", customer: "link!: customers", at: "date" } }, customers: { one: "customer", title: "name", fields: { name: "text!" } } }, 'mini.table("visits");');
     const it = await row("visit Measure windows, 2027-01-08", new Map(), draft(need));
     expect(it?.subtitle).toBe("At Fri 8 January 2027 \u00b7 Still needs: customer");
-    expect(it?.actions).toEqual([{ do: "form", title: "Fill in the rest", icon: "edit", action: "com.acme.shop.visits.add.v1", input: { what: "Measure windows", at: "2027-01-08" } }]);
+    expect(it?.actions).toEqual([{ do: "form", title: "Add a visit", icon: "edit", action: "com.acme.shop.visits.add.v1", input: { what: "Measure windows", at: "2027-01-08" } }]);
+  });
+
+  it("a record that goes by a choice is called what it is", async () => {
+    const need = page({ checks: { one: "check", title: "result", fields: { on: "date!", result: "choice: Fine | Not safe" } } }, 'mini.table("checks");');
+    const w = worker(new Map(), draft(need)), it = (await w.screen({ query: "check Friday, not safe" })).items[0];
+    expect(it?.title).toBe("Add a check to Shop");
+    expect(it?.subtitle).toMatch(/^On Fri .+ \u00b7 Result Not safe$/);
+    expect((await w.run("checks.add", (it?.actions?.[0] as { input: object }).input, "user")).message).toBe("Added the check to Shop.");
   });
 
   it("the same name again is said, and what no two may share opens the one there is", async () => {

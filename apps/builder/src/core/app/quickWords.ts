@@ -18,9 +18,9 @@ export interface QuickAsk {
 export interface QuickRead {
   /** What the add action is given. */
   values: Record<string, unknown>;
-  /** What names the record, as a person reads it. */
+  /** What names the record, as a person reads it; "" where records go by no words of their own (a visit by its result). */
   name: string;
-  /** Every other field with its value, in words, in the order they were typed. */
+  /** Every field with its value, but the name, in words, in the order they were typed. */
   said: { label: string; value: string }[];
   /** Fields that must be given and were not: the form is opened for these. */
   missing: TableField[];
@@ -335,8 +335,8 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
     if (words) values[head.name] = name;
     return {
       values,
-      name: Object.hasOwn(values, head.name) ? show(head, values[head.name], ask.now) : first.text,
-      said: said.filter((x) => x.f !== head).map(({ label, value }) => ({ label, value })),
+      name: words ? name : "",
+      said: said.map(({ label, value }) => ({ label, value })),
       missing: t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno" && !Object.hasOwn(values, f.name)),
       named,
       fits: more > 0 && (own > 0 || (left === 0 && matched > 1)),

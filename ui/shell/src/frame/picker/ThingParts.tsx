@@ -10,6 +10,9 @@ export function thingMark(it: PaletteItem, size: number) {
   return item && (item.color || item.mark || item.image) ? <Mark it={item} size={size} /> : null;
 }
 
+/** A press on it adds or changes something, so its row shows its whole second line: that is what will be done. */
+export const thingChanges = (it: PaletteItem): boolean => thingOf(it)?.changes === true;
+
 export function ThingDetail({ it }: { it: PaletteItem }) {
   const thing = thingOf(it), typed = typedOf(it);
   if (thing) return <>{thing.item.detail && <Detail key={thing.item.id} d={thing.item.detail} bare />}<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{thing.changes ? "Nothing changes until you press Enter." : `Found in ${thing.search.appName}.`}</div></>;

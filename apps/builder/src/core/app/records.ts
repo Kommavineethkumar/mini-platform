@@ -1430,7 +1430,8 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const item = show(r, linked, true);
       if (ctx.actor?.kind !== "user") return { item };
       // The person's own call, from Mini's launcher: what Mini says about it, with Undo (CONTRACT "Undo from the bar", launch.ts).
-      const name = tools.text(tools.title(t, r), 80, false) || `the ${t.one}`;
+      const worded = t.fields.some((f) => f.name === t.title && (f.type === "text" || f.type === "long"));
+      const name = (worded && tools.text(tools.title(t, r), 80, false)) || `the ${t.one}`;
       return { item, message: `Added ${name} to ${cfg.app}.`, undo: { action: cfg.undo, input: { table: t.name, id: r.id }, title: `Take ${name} out again` } };
     };
 

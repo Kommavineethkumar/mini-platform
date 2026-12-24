@@ -134,10 +134,10 @@ describe("what is missing or cannot be", () => {
     expect(as("visits", "Measure windows, 2027-01-08")).toMatchObject({ values: { what: "Measure windows", at: "2027-01-08T09:00" }, missing: [{ name: "customer" }] });
   });
   it("a record that goes by a day, a link or a choice reads every piece", () => {
-    expect(as("days", "Friday, soup")).toMatchObject({ name: "Fri 25 December", values: { day: "2026-12-25", meals: "soup" } });
-    expect(as("days", "soup, Friday")).toMatchObject({ name: "Fri 25 December", said: [{ label: "Meals", value: "soup" }] });
-    expect(as("days", "soup")).toMatchObject({ values: { meals: "soup" }, name: "soup", missing: [{ name: "day" }] });
-    expect(as("checks", "check Ana Ruiz, Friday")).toMatchObject({ values: { customer: "Ana Ruiz", on: "2026-12-25" }, name: "Ana Ruiz", missing: [], named: true });
+    expect(as("days", "Friday, soup")).toMatchObject({ name: "", values: { day: "2026-12-25", meals: "soup" } });
+    expect(as("days", "soup, Friday")).toMatchObject({ said: [{ label: "Day", value: "Fri 25 December" }, { label: "Meals", value: "soup" }] });
+    expect(as("days", "soup")).toMatchObject({ values: { meals: "soup" }, name: "", missing: [{ name: "day" }] });
+    expect(as("checks", "check Ana Ruiz, Friday")).toMatchObject({ values: { customer: "Ana Ruiz", on: "2026-12-25" }, name: "", missing: [], named: true });
     expect(as("checks", "check nothing we know")).toBeNull();
   });
   it.each(["", "   ", ",,;", "!!!", '""'])("nothing to read in %j", (typed) => {
