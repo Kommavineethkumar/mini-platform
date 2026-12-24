@@ -72,6 +72,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(typeof r.copyOf === "string" && r.copyOf ? { copyOf: r.copyOf } : {}),
     ...(visual ? { visual } : {}),
     ...(app ? { app } : {}),
+    ...(typeof r.asked === "string" && r.asked ? { asked: r.asked } : {}),
     id: str(r.id, base.id), name: str(r.name, base.name), version: str(r.version, base.version), description: str(r.description, base.description),
     publisherId: str(r.publisherId, base.publisherId), publisherName: str(r.publisherName, base.publisherName),
     surfaces, capabilities: caps,

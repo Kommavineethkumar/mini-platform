@@ -150,12 +150,12 @@ describe("making things from the menu bar", () => {
     expect(t.asker.madePlace()).toEqual({ to: "notes", id: "n1" });
   });
 
-  it("starts an app draft and says what could not be made", async () => {
+  it("leaves the words in Builder and says what to press there", async () => {
     const t = rig();
     t.asker.ask("builder", "A habit tracker");
     expect(t.last().r).toEqual({ action: "builder.draft.create.v1", input: { sentence: "A habit tracker" } });
     t.last().yes(ok({ draftId: "d1", name: "Habits", notMade: ["a chart"] })); await settle();
-    expect(t.made.value).toMatchObject({ title: "Habits", canOpen: true, line: expect.stringContaining("One thing") });
+    expect(t.made.value).toMatchObject({ title: "Habits", canOpen: true, line: "In Builder. Open it, then press Make it." });
     expect(t.asker.madePlace()).toEqual({ to: "builder", id: "d1" });
   });
 

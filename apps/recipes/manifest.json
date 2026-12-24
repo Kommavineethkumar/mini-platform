@@ -65,7 +65,14 @@
           "recipes": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "description": {"type": "string"},
+                "category": {"type": "string"},
+                "prompt": {"type": "string"}
+              }
             }
           }
         },
