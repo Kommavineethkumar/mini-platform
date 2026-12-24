@@ -10,7 +10,8 @@ const toasts = vi.hoisted(() => [] as { text: string; action?: { label: string; 
 vi.mock("../live", async (real) => ({ ...(await real<object>()), quietToast: (text: string, action?: { label: string; run(): void }) => { toasts.push({ text, ...(action ? { action } : {}) }); } }));
 
 import { pageHtml, watchHost } from "../test-support/watchHost";
-import { startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
+import { startWatch, startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
+import { watchOffer } from "../watchOfferNow";
 import { LOG_KV } from "../watch/log/log";
 import { WatchedPages } from "./WatchedPages";
 
@@ -31,6 +32,19 @@ beforeEach(async () => {
   stop = startWatched();
 });
 afterEach(() => { stop(); render(null, root); root.remove(); document.body.innerHTML = ""; });
+
+describe("starting one", () => {
+  it("takes away the line that offers to watch that page, and no other", async () => {
+    const offer = (url: string) => ({ tabId: "t", url, title: "Lamp", why: "sold-out" as const, mark: "m", workspace: undefined });
+    const choice = { ask: "when it’s back in stock", every: 60, at: null, once: true, rightAway: true, allowModel: false };
+    watchOffer.value = offer("https://other.example/page");
+    await startWatch({ url: "https://lamp.example/page" }, choice);
+    expect(watchOffer.value).not.toBeNull();
+    watchOffer.value = offer("https://desk.example/page");
+    await startWatch({ url: "https://desk.example/page" }, choice);
+    expect(watchOffer.value).toBeNull();
+  });
+});
 
 describe("the list", () => {
   it("is empty with one way to begin", async () => {
