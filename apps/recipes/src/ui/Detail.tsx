@@ -265,9 +265,9 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
   </div>;
   const does = <>
     <StepsPreview recipe={recipe} />
-    {byHand && <div class="rc-sub">Press Run when you want to check the page. Checking it by itself, at set times, is still being tried out: turn on “Check a web page by itself” in Settings › Labs.</div>}
     <div class="rc-sub rc-mode"><span title={`${MODE_INFO[recipe.mode].label} mode`}>{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_WORDS[recipe.mode]}</span>{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
       installed.size === 0 ? " No actions are listed here." : agentMissing ? " No Agent actions are listed here." : ""}</div>
+    {byHand && <div class="rc-sub rc-mode">Press Run when you want to check the page. Checking it by itself, at set times, is still being tried out: turn on “Check a web page by itself” in Settings › Labs.</div>}
   </>;
   const tiles = <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={20} />;
   const close = () => { if (visible.current) { visible.current = false; closeReview(); onClose(); } };

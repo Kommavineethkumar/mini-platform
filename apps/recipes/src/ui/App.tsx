@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, runFailure } from "../core";
 import { eventPast, fillFor, needsEvent } from "../events";
-import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain } from "./api";
+import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain, openLibrary } from "./api";
 import { Detail } from "./Detail";
 import { type DeletedItem, UNDO } from "../recentlyDeleted";
 import { newDraftKey, openAnother, useDrafts } from "./drafts";
@@ -31,6 +31,7 @@ import { nextRunOf, skipping } from "../skip";
 import { RecentlyDeleted, putBackLine } from "./RecentlyDeleted";
 import { searchRecipes } from "../gallery";
 import { inWords, lastRunWords, startWords } from "../routineWords";
+import { fixStep, plainWhy } from "../whyFailed";
 import { canUndo } from "../runDid";
 import { RoutineOffers } from "./RoutineOffers";
 import { SkipRuns } from "./SkipRuns";
@@ -491,6 +492,10 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
         const runs = r.host?.runs ?? r.history.length;
         const createdBy = r.createdBy === "agent" ? "Created by the agent" : r.createdBy?.startsWith("app:") ? `Created by ${appInfo(r.createdBy.slice(4)).name}` : "";
         const failed = runFailure(last);
+        // it ran by itself with nobody there, so its row says why it stopped and offers the one step that puts it right
+        const why = failed && plainWhy(failed.reason);
+        const fix = failed && editable ? fixStep(failed, recipe) : null;
+        const doFix = () => { if (fix?.kind === "open") mini.ui.openView({ app: fix.app, view: "main" }); else if (fix?.kind === "library") openLibrary(fix.q); else if (fix) onEdit(r); };
         const runLabel = failed ? "Run again" : "Run now";
         const did = menu?.id === r.id && last ? changedOf(last, actions) : null;
         // it takes an answer from what happens, so there is nothing to run it with by hand
@@ -536,16 +541,24 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                 <MenuItem icon="trash" danger disabled={busy === r.id || mutating} onClick={() => { if (running.current.has(r.id) || toggling.current.has(r.id)) return; setMenu(null); setAsking(r); }}>Delete…</MenuItem>
               </Popover>
             )}
+            {failed && !expanded && (
+              <div class="rc-row-fix">
+                <span>{why}</span>
+                {fix ? <Button size="sm" icon={FIX_ICON[fix.kind]} label={`${fix.label}, for ${r.label}`} onClick={doFix}>{fix.label}</Button>
+                  : !waits && <Button size="sm" icon="refresh" label={`Run ${r.label} again`} onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : "Run again"}</Button>}
+              </div>
+            )}
             {expanded && failed && (
               <section class="rc-fail mini-settle-sm" aria-label={`Why ${r.label} did not finish`}>
                 <div class="rc-fail-t">{failed.step ? `Step ${failed.step} ${failed.denied ? "was not allowed" : "failed"}: ${failed.label}` : "The run did not finish"}</div>
-                <div class="rc-fail-why">{failed.reason}</div>
+                <div class="rc-fail-why">{why}</div>
                 {failed.action && failed.action !== failed.label && (
                   <details class="rc-more"><summary>Technical details</summary><code class="rc-mono">{failed.action}</code></details>
                 )}
                 <div class="rc-fail-acts">
+                  {fix && fix.kind !== "edit" && <Button size="sm" icon={FIX_ICON[fix.kind]} onClick={doFix}>{fix.label}</Button>}
                   {!waits && <Button size="sm" icon="refresh" onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : "Run again"}</Button>}
-                  <Button size="sm" icon={note ? "note" : "edit"} onClick={() => onEdit(r)} disabled={!editable}>{hb ? "Edit" : note ? "Open the note" : "Edit inputs"}</Button>
+                  <Button size="sm" icon={note ? "note" : "edit"} onClick={() => onEdit(r)} disabled={!editable}>{hb ? "Edit" : note ? "Open the note" : fix?.kind === "edit" ? fix.label : "Edit inputs"}</Button>
                 </div>
               </section>
             )}
@@ -595,6 +608,8 @@ function lastLine(run: RunRecord): string {
   const when = ago(run.at, Math.max(Date.now(), run.at)), how = lastRunWords(run);
   return `Last run ${/^(Just now|Yesterday)$/.test(when) ? when.toLowerCase() : when}${how ? `, ${how}` : ""}`;
 }
+
+const FIX_ICON = { open: "popout", library: "search", edit: "edit" } as const;
 
 const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
