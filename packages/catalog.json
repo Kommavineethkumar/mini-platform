@@ -18793,14 +18793,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.12.0",
+    "version": "0.13.0",
     "sha256": "c5328b69a1f2b5656386f2bc054451c7344de7025abdd81aa693b9639784712b",
     "size": 828124,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26626,14 +26626,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "sha256": "8afb7becd69d192123b0c6a97966a1c8f4b34cd1312d096a8f6c1241f32f330b",
     "size": 401038,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -44646,14 +44646,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.9.1",
+    "version": "0.10.0",
     "sha256": "1fd00349114dfdf0f6e63701a2c3aff023e00036da5f85dbc2bcabd84378e887",
     "size": 1546948,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.9.1",
+      "version": "0.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

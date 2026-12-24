@@ -1,7 +1,7 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Chip, ChipGroup, Dialog, Field, IconButton, KV, LinkButton, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
+import { Button, Chip, ChipGroup, Dialog, Field, IconButton, KV, LinkButton, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, QuietSelect, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useLive, useSession } from "../session";
