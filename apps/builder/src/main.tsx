@@ -3,7 +3,7 @@ import { h, render } from "preact";
 import { mini, workFeedbackSource, workHereSource, type MiniLink } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
-import { HANDOFF_SEEN_KEY, projectParam } from "./core/handoff";
+import { HANDOFF_SEEN_KEY, projectParam, startParam } from "./core/handoff";
 import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
@@ -46,6 +46,9 @@ function teamScope(): ScopeLike | null {
 
 async function openInitialDraft(inside: boolean, store: Store) {
   let draft = draftOf(DEFAULT_BLUEPRINT);
+  // A view opened for a new app (another view of Builder is building) starts with none: a copy of the last app here would be
+  // older than the one being built there.
+  if (inside && startParam(mini.view.params)) return draft;
   try { draft = await store.open(); } catch { /* the studio opens on the first blueprint */ }
   if (inside) {
     const p = mini.view.params;

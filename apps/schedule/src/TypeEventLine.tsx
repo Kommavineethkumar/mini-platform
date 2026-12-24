@@ -1,0 +1,55 @@
+// "Type an event" (Labs, typeEvent.ts): the line New event opens first. It shows what it understood while a person types and
+// hands a filled draft to the ordinary event form. Nothing is written from here.
+import { useMemo, useState } from "preact/hooks";
+import { Button, Dialog, Field, Icon, Pill } from "@mini/kit";
+import type { Draft } from "./form";
+import type { WeekStart } from "./model";
+import { NOTHING_FOUND, chipsOf, opensAs, readLine, typedDraft, understood } from "./typeEvent";
+
+export interface TypeEventProps {
+  /** The draft a plain New event would open with: what the line leaves out comes from it. */
+  base: (now: number) => Draft;
+  names: string[];
+  now: number;
+  weekStart: WeekStart;
+  hour12: boolean;
+  /** The draft as the form will show it, when it starts out with other times ("End a little early"). */
+  asOpened: (draft: Draft, exact: boolean) => Draft;
+  /** Opens the form. `exact`: the line said how long the event is, or when it ends. */
+  onOpen: (draft: Draft, exact: boolean) => void;
+  onClose: () => void;
+}
+
+export function TypeEventLine({ base, names, now, weekStart, hour12, asOpened, onOpen, onClose }: TypeEventProps) {
+  const [line, setLine] = useState("");
+  const typed = useMemo(() => readLine(line, { now, weekStart, names }), [line, now, weekStart, names]);
+  const draft = asOpened(typedDraft(base(now), typed), typed.length !== null);
+  const chips = chipsOf(typed, now, hour12);
+  const open = () => {
+    // The clock may have moved on since the line was last drawn: "in 20 min" counts from the press.
+    const at = Date.now();
+    const t = readLine(line, { now: at, weekStart, names });
+    onOpen(typedDraft(base(at), t), t.length !== null);
+  };
+  return (
+    <Dialog title="New event" width={480} onClose={onClose} footer={<>
+      <span class="grow" />
+      <Button onClick={onClose}>Cancel</Button>
+      <Button kind="primary" onClick={open}>{line.trim() ? "Open the filled form" : "Open the form"}</Button>
+    </>}>
+      <div class="type-line">
+        <Field label="Type an event" value={line} onInput={setLine} onEnter={open} placeholder="Design review Tue 3pm 45 min"
+          hint="In English: a day, a time, how long, “with” someone on this schedule, “every weekday”. Nothing is saved until you save the form." />
+        {chips.length > 0 && <ul class="type-chips" aria-label="Understood">
+          {chips.map((c, i) => <li key={i}><Pill icon={c.icon}>{c.text}</Pill></li>)}
+        </ul>}
+        <div class="type-said" role="status">
+          {line.trim() !== "" && (understood(typed)
+            ? <p>{opensAs(draft, now, hour12)} {typed.title ? <>Title: <strong>{typed.title}</strong></> : "It has no title yet."}</p>
+            : <p>{NOTHING_FOUND}</p>)}
+          {typed.notes.map((n) => <p key={n}><Icon name="info" size={12} /><span>{n}</span></p>)}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
