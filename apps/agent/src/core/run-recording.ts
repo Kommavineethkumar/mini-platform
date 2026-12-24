@@ -17,6 +17,8 @@ import { DELEGATE_PARALLEL_TOOL, SEARCH_APPS } from "./virtual-names";
 
 export const RECORDING_KIND = "mini.agent-run";
 export const RECORDING_VERSION = 1;
+/** It went on after an answer. What sent it back is a setting or a goal of the person's, which the file does not hold: a replay ends at that answer. */
+export const SENT_BACK = "Something sent it back to work after an answer, such as an automatic check. A replay ends at that answer.";
 
 /** What a step gave back. */
 export interface RecordedResult {
@@ -37,6 +39,8 @@ export interface RecordedUse {
   /** Absent when no step of the run belongs to the call: the loop answers it by itself. */
   action?: string;
   result?: RecordedResult;
+  /** The changes a list of changes made by itself (core/together.ts), each with its own result. */
+  parts?: { id: string; action: string; input: unknown; result: RecordedResult }[];
   /** The helper this call started, in `helpers`. */
   helpers?: string[];
 }
@@ -109,11 +113,19 @@ function toolName(step: Step): string {
   return sanitizeToolName(step.action ?? step.title);
 }
 
+/** The steps a list of changes made: calls of the loop's own, never the model's. */
+const partsOf = (s: Step): string[] => (s.together?.changes ?? []).flatMap((c) => (c.stepId ? [c.stepId] : []));
+/** The run's steps the model called for. */
+function called(run: Run): Step[] {
+  const made = new Set(run.steps.flatMap(partsOf));
+  return run.steps.filter((s) => s.toolUseId && !made.has(s.id));
+}
+
 interface Said { text: string; uses: { id: string; name: string; input: unknown }[] }
 
 /** The run's own replies in the chat's history: from its prompt on, as many as it had, or nothing when some are no longer there. */
 function saidInChat(run: Run, history: readonly ModelMessage[], wanted: number): Said[] | undefined {
-  const mine = new Set(run.steps.flatMap((s) => (s.toolUseId ? [s.toolUseId] : [])));
+  const mine = new Set(called(run).map((s) => s.toolUseId ?? ""));
   const prompt = run.prompt.trim();
   for (let i = history.length - 1; i >= 0; i--) {
     const m = history[i];
@@ -143,10 +155,10 @@ function saidInRun(run: Run): Said[] {
     if (g.type !== "text") continue;
     if (steps) { texts.push(g.text); steps = false; } else texts[texts.length - 1] += g.text;
   }
-  const out: (Said & { at: string[] })[] = [];
+  const out: (Said & { at: string[] })[] = [], mine = new Set(called(run));
   for (const s of run.steps) {
     if (isTurn(s)) { if (s.status === "ok") out.push({ text: "", uses: [], at: [] }); }
-    else if (s.kind === "tool" && s.toolUseId) out[out.length - 1]?.uses.push({ id: s.toolUseId, name: toolName(s), input: s.input ?? {} });
+    else if (s.kind === "tool" && s.toolUseId && mine.has(s)) out[out.length - 1]?.uses.push({ id: s.toolUseId, name: toolName(s), input: s.input ?? {} });
   }
   const last = out[out.length - 1];
   // Which turn wrote which words is not kept: the answer is the last turn's, the rest go to the turns before it in order.
@@ -184,6 +196,14 @@ async function recordOne(run: Run, src: RecordingSource, history: readonly Model
   if (said.length < calls.length) gaps.add("Some of its looks for more tools are left out.");
   const told = toldIn(history);
   const byUse = new Map(run.steps.flatMap((s) => (s.toolUseId ? [[s.toolUseId, s] as const] : [])));
+  const resultOf = async (s: Step): Promise<RecordedResult> => {
+    const was = told.get(s.toolUseId ?? ""), output = await wholeOutput(s, src, was?.text), cut = isCut(output);
+    if (cut) gaps.add("Some long results were kept only in part.");
+    return {
+      status: s.status, ...(output === undefined ? {} : { output }), ...(s.error ? { error: s.error } : {}), ...(was?.code ? { code: was.code } : {}),
+      ...(s.waits?.length ? { asked: s.status === "denied" ? "denied" as const : "allowed" as const } : {}), ...(cut ? { cut: true as const } : {}),
+    };
+  };
   const turns: RecordedTurn[] = [];
   for (const [i, t] of said.entries()) {
     const call = inChat ? calls[i] : undefined;
@@ -192,21 +212,17 @@ async function recordOne(run: Run, src: RecordingSource, history: readonly Model
       const s = byUse.get(u.id);
       if (isCut(u.input)) gaps.add("Some long inputs were kept only in part.");
       if (!s) { uses.push(u); continue; }
-      const output = await wholeOutput(s, src, told.get(u.id)?.text);
-      const cut = isCut(output);
-      if (cut) gaps.add("Some long results were kept only in part.");
+      const parts: NonNullable<RecordedUse["parts"]> = [];
+      for (const id of partsOf(s)) {
+        const part = run.steps.find((x) => x.id === id);
+        if (part?.action) parts.push({ id, action: part.action, input: part.input, result: await resultOf(part) });
+      }
       const helpers = [s.subRunId, ...(s.children ?? []).map((k) => k.subRunId)].filter((x): x is string => !!x);
-      uses.push({
-        ...u, ...(s.action ? { action: s.action } : {}),
-        result: {
-          status: s.status, ...(output === undefined ? {} : { output }), ...(s.error ? { error: s.error } : {}), ...(told.get(u.id)?.code ? { code: told.get(u.id)?.code } : {}),
-          ...(s.waits?.length ? { asked: s.status === "denied" ? "denied" as const : "allowed" as const } : {}), ...(cut ? { cut: true as const } : {}),
-        },
-        ...(helpers.length ? { helpers } : {}),
-      });
+      uses.push({ ...u, ...(s.action ? { action: s.action } : {}), result: await resultOf(s), ...(parts.length ? { parts } : {}), ...(helpers.length ? { helpers } : {}) });
     }
     turns.push({ text: t.text, uses, ...(call?.tokens ? { usage: call.tokens } : {}), ...(call?.endedAt ? { ms: call.endedAt - call.startedAt } : {}) });
   }
+  if (turns.some((t, i) => i < turns.length - 1 && !t.uses.length && t.text.trim())) gaps.add(SENT_BACK);
   const last = run.steps.filter(isTurn).at(-1);
   const failed = run.status === "error" && last?.status === "error" ? { message: run.error ?? last.error ?? "The model call failed.", ...(run.attempts?.at(-1)?.errorClass ? { errorClass: run.attempts.at(-1)?.errorClass } : {}) } : undefined;
   if (run.segments.some((g) => g.type === "steer")) gaps.add("Messages sent while it worked are left out.");
@@ -237,7 +253,7 @@ export async function recordingOf(src: RecordingSource): Promise<RunRecording> {
     helpers.push(made);
     wanted.push(...made.turns.flatMap((t) => t.uses.flatMap((u) => u.helpers ?? [])));
   }
-  const used = new Set([main, ...helpers].flatMap((r) => r.turns.flatMap((t) => t.uses.flatMap((u) => (u.action ? [u.action] : [])))));
+  const used = new Set([main, ...helpers].flatMap((r) => r.turns.flatMap((t) => t.uses.flatMap((u) => [...(u.action ? [u.action] : []), ...(u.parts ?? []).map((p) => p.action)]))));
   // One look over many apps asks each of them by itself: it is only on offer where those are.
   if (used.has(COMING_UP)) for (const x of SOURCES) used.add(x.list);
   if (used.has(virtualActionId(SEARCH_APPS))) { for (const id of searchedBy(src.actions)) used.add(id); gaps.add("What each app answered to a search over all of them is left out."); }

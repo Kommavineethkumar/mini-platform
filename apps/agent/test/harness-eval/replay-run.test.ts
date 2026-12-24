@@ -2,7 +2,7 @@
 // person would save it (See steps, Technical details, Save for replay), and replayed from the file alone.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentStore } from "../../src/core/store";
-import { readRecording, recordingOf, type RunRecording } from "../../src/core/run-recording";
+import { readRecording, recordingOf, SENT_BACK, type RunRecording } from "../../src/core/run-recording";
 import { replayRun } from "./replay-run";
 import { runTask } from "./tasks/run";
 import { TASKS, type EvalTask } from "./tasks/tasks";
@@ -12,7 +12,13 @@ import type { World } from "./tasks/world";
 /** Every run of the task as its file, read back from text as the tool reads it. */
 async function saved(task: EvalTask | Job): Promise<{ files: RunRecording[]; world: World }> {
   let w: World | undefined;
-  const prepare = (x: never) => { w = x; (task.prepare as ((x: never) => void) | undefined)?.(x); };
+  const prepare = (x: never) => {
+    w = x;
+    // The pretend apps answer with the things they keep. A real answer is a copy: what changes later doesn't change it.
+    const made: World = x, { invoke } = made;
+    made.invoke = async (...a) => structuredClone(await invoke.apply(made, a));
+    (task.prepare as ((x: never) => void) | undefined)?.(x);
+  };
   await runTask({ ...task, prepare } as EvalTask);
   if (!w) throw new Error(`${task.id} has no world`);
   const store = new AgentStore(w.store), { actions, store: kv } = w;
@@ -50,15 +56,18 @@ afterEach(() => vi.unstubAllGlobals());
 describe("a saved run, replayed offline", () => {
   it("takes the same steps to the same ending, for every task and every job", async () => {
     const all = [...TASKS, ...(await jobFiles()).flatMap((f) => f.jobs)];
-    let runs = 0;
+    let runs = 0, sentBack = 0;
     const off: string[] = [];
     for (const t of all) for (const rec of (await saved(t)).files) {
       runs++;
       const r = await replayRun(rec);
+      // One that an automatic check sent back has no such check here: the file says so, and the steps are the same up to there.
+      if (rec.gaps.includes(SENT_BACK) && r.steps.every((x) => x.same) && r.unused) { sentBack++; continue; }
       if (!r.same) off.push(`${t.id}: ${r.was.status} ${r.was.reason ?? ""}, now ${r.now.status} ${r.now.reason ?? ""}; ${r.unused} unused, ${r.extra} extra, unknown ${r.unknown.join()}; ${r.steps.filter((s) => !s.same).map((s) => `${s.name} was ${s.was}, now ${s.now} ${s.why ?? ""}`).join("; ")}`);
     }
     expect(off).toEqual([]);
     expect(runs).toBeGreaterThanOrEqual(all.length);
+    expect(sentBack).toBeLessThan(runs / 10);
     expect(net).not.toHaveBeenCalled();
   }, 110_000);
 

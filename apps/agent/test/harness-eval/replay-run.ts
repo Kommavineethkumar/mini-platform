@@ -8,7 +8,7 @@ import { runTurn } from "../../src/core/loop";
 import type { RecordedResult, RecordedRun, RecordedTurn, RecordedUse, RunRecording } from "../../src/core/run-recording";
 import { estimateTokens } from "../../src/core/compact";
 import { MemoryKv } from "../../src/core/store";
-import { toolNameWords } from "../../src/core/virtual-names";
+import { CHANGE_TOGETHER, toolNameWords } from "../../src/core/virtual-names";
 import type { ActionInfo, AgentPlatform, MiniError, AskQuestion, AskResult, CompleteRequest, ContentBlock, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, RunContext, RunOptions, Step } from "../../src/core/types";
 import { AGENT_APP_ID } from "../../src/core/types";
 
@@ -38,7 +38,7 @@ const blocksOf = (content: string | ContentBlock[]): ContentBlock[] => (typeof c
 const key = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as object).sort(([a], [b]) => (a < b ? -1 : 1))) : x)) ?? "";
 
 interface Track { run: RecordedRun; at: number }
-interface Held { use: RecordedUse; result: RecordedResult; asked: boolean; used: boolean }
+interface Held { use: Pick<RecordedUse, "id" | "action" | "input">; result: RecordedResult; asked: boolean; used: boolean }
 
 class ReplayPlatform implements AgentPlatform {
   store = new MemoryKv();
@@ -56,7 +56,7 @@ class ReplayPlatform implements AgentPlatform {
   constructor(private readonly rec: RunRecording) {
     const all = [rec, ...rec.helpers];
     this.tracks = all.map((run) => ({ run, at: 0 }));
-    this.held = all.flatMap((r) => r.turns.flatMap((t) => t.uses.flatMap((use) => (use.result ? [{ use, result: use.result, asked: false, used: false }] : []))));
+    this.held = all.flatMap((r) => r.turns.flatMap((t) => t.uses.flatMap((use) => [...(use.result ? [{ use, result: use.result, asked: false, used: false }] : []), ...(use.parts ?? []).map((p) => ({ use: p, result: p.result, asked: false, used: false }))])));
     this.answers = all.flatMap((r) => r.answers);
     this.clock = rec.startedAt;
   }
@@ -99,11 +99,13 @@ class ReplayPlatform implements AgentPlatform {
     yield { type: "done", stopReason: turn.uses.length ? "tool_use" : "end_turn", ...(turn.usage ? { usage: { ...turn.usage } } : {}) };
   }
 
-  async invoke(action: string, input: unknown, _task: string | undefined, _mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+  async invoke(action: string, input: unknown, task: string | undefined, _mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
     // The loop looks at what a write is about to replace, for the undo. The file does not hold that.
     if ((extra as { beforeWrite?: boolean } | undefined)?.beforeWrite) throw refuse("unavailable", "Not in the saved run.");
     const mine = this.held.filter((h) => !h.used && h.use.action === action);
     const held = mine.find((h) => key(h.use.input) === key(input)) ?? mine[0];
+    // Putting back what a list of changes made is Mini's own call, for no task. The file has no result for it, and needs none.
+    if (!held && task === undefined) return { status: "ok", output: {}, invocation: this.newId("inv") };
     if (!held) { this.unknown.push(action); throw refuse("not_recorded", `The saved run has no result for ${action}, so nothing was done.`); }
     if (held.result.asked && !held.asked) {
       held.asked = true;
@@ -118,6 +120,15 @@ class ReplayPlatform implements AgentPlatform {
     if (status !== "ok" && output === undefined) throw refuse(code ?? "invoke_failed", error ?? "It failed.");
     return { status: "ok", output, invocation: this.newId("inv") };
   }
+  /** The one question for a list of changes, when the person was asked it. */
+  changeTogether: AgentPlatform["changeTogether"] = async (_task, o) => {
+    const list = this.held.find((h) => !h.used && (h.use as RecordedUse).name === CHANGE_TOGETHER);
+    if (!list?.result.asked) { if (list) list.used = true; return { changes: o.changes.map(() => ({ asks: "no" as const })) }; }
+    list.used = true;
+    const request = this.newId("req");
+    this.requests.set(request, list);
+    return { request, expiresAt: 0, changes: o.changes.map(() => ({ asks: "list" as const })) };
+  };
   async waitRequest(id: string) {
     const held = this.requests.get(id);
     if (held?.result.asked !== "denied") return { status: "allowed" as const, execution: "not_run" as const };
