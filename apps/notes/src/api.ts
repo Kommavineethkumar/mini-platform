@@ -1,6 +1,6 @@
 // The UI talks to the same actions an agent would: one code path (src/worker.ts) for both.
 import { mini } from "@mini/sdk";
-import type { NoteKind, NotesActions } from "./core";
+import type { AgentAccess, NoteKind, NotesActions } from "./core";
 import type { ImportFile } from "./portable";
 
 const notes = mini.typed<NotesActions>();
@@ -16,7 +16,7 @@ export const api = {
     text, pinned, expectedWorkspace, ...(forkOf ? { forkOf } : {}), ...(kind ? { kind } : {}),
   }),
   /** `expectedUpdatedAt`: refuse the write when the note changed after that time (a change made from a text read earlier). */
-  update: (id: string, patch: { text?: string; pinned?: boolean; kind?: NoteKind }, expectedWorkspace?: string, expectedUpdatedAt?: number) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace, ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}) }).then((r) => r.note),
+  update: (id: string, patch: { text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess }, expectedWorkspace?: string, expectedUpdatedAt?: number) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace, ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}) }).then((r) => r.note),
   /** Moves the note to Trash; `permanent` deletes it for good. */
   remove: (id: string, expectedWorkspace?: string, permanent = false, expectedTrashedAt?: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true, expectedTrashedAt } : {}) }).then((r) => r.deleted),
   restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),

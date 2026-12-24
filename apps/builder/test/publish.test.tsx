@@ -141,10 +141,10 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     const one = await appDraft();
     const app = await commit(one.app, { html: page.replace("<main>", "<main><p>Two</p>"), header, ask: "Add two", status: "done", reply: "@@SAY done", at: 2 });
     const first = app.turns[0]?.id ?? "";
-    const d: Draft = { ...withApp(one, app), id: "com.acme.tally-a1b2c3", version: "1.0.1", sent: { version: "1.0.1", turn: first } };
+    const d: Draft = { ...withApp(one, app), id: "com.acme.tally-a1b2c3", version: "1.0.1", sent: [{ version: "1.0.2", turn: "not accepted" }, { version: "1.0.1", turn: first }] };
     expect(installedTurn(d, { id: d.id, version: "1.0.1" })).toEqual({ n: 1, same: false });
     expect(installedTurn(d, { id: d.id, version: "1.0.0" })).toBeNull();
-    expect(installedTurn({ ...d, sent: { version: "1.0.1", turn: "gone" } }, { id: d.id, version: "1.0.1" })).toBeNull();
+    expect(installedTurn({ ...d, sent: [{ version: "1.0.1", turn: "gone" }] }, { id: d.id, version: "1.0.1" })).toBeNull();
     await mount({ openView: vi.fn(), installed: async () => [{ id: d.id, version: "1.0.1" }] }, d);
     await act(async () => { publishButton()?.click(); });
     await settle();
@@ -154,9 +154,12 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
   });
 
   it("keeps what was sent with the draft, and drops a broken record of it", () => {
-    const d = { ...draftOf("focus"), sent: { version: "1.0.1", turn: "t1" } };
-    expect(revive(JSON.parse(JSON.stringify(d)), "focus").sent).toEqual(d.sent);
-    expect(revive({ ...d, sent: { version: 3 } }, "focus").sent).toBeUndefined();
+    const one = { version: "1.0.1", turn: "t1" };
+    const d = { ...draftOf("focus"), sent: [one] };
+    expect(revive(JSON.parse(JSON.stringify(d)), "focus").sent).toEqual([one]);
+    // The first Builder that kept this kept one, not a list.
+    expect(revive({ ...d, sent: one }, "focus").sent).toEqual([one]);
+    expect(revive({ ...d, sent: [{ version: 3 }] }, "focus").sent).toBeUndefined();
   });
 
   it("does not take another app in this Mini for it", async () => {
@@ -165,6 +168,20 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     await settle();
     expect(panel()?.textContent).toContain("Not in your Mini yet");
     expect(addRow()?.textContent?.trim()).toBe("Add to my Mini");
+  });
+
+  it("shows the first three things an app does in Mini, and the rest on a press", async () => {
+    const busy = page.replace("</head>", `<script type="application/json" data-mini-tables>{"deals":{"one":"deal","title":"name","fields":{"name":"text!"}}}</script></head>`)
+      .replace("</main>", `</main><script>mini.table("deals").all(); mini.inbox(function(){}); localStorage.setItem("app:widget","{}"); localStorage.setItem("app:reminders","[]");</script>`);
+    const app = await commit(undefined, { html: busy, header, ask: "Deals", status: "done", reply: "@@SAY done", at: 1 });
+    await mount({}, { ...(await appDraft()), ...withApp(draftOf("focus"), app), id: "com.acme.projectabc123", name: "Tally" });
+    await act(async () => { publishButton()?.click(); });
+    const lines = () => panel()?.querySelectorAll(".bd-about-rows > li:not(:has(button))").length;
+    expect(lines()).toBe(3);
+    const more = buttons(panel() ?? root).find((b) => /more things? it does in Mini/.test(b.textContent ?? ""));
+    expect(more).toBeTruthy();
+    await act(async () => { more?.click(); });
+    expect(lines()).toBeGreaterThan(3);
   });
 
   it("an app that only keeps its own data gets the plain note", async () => {

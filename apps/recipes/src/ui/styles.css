@@ -312,3 +312,92 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 @media (forced-colors: active) {
   .rc-day[aria-pressed="true"], .rc-evt-opt[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
+/* Labs: a readable value (ui/Readable.tsx), used by a practice and by a run's details. */
+.rv-rows, .rv-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.rv-row { display: grid; grid-template-columns: minmax(0, 96px) minmax(0, 1fr); /* style-ok: one column for the field names */ gap: var(--sp-2); align-items: baseline; }
+.rv-row dt { color: var(--muted); overflow-wrap: anywhere; }
+.rv-row dd { margin: 0; min-width: 0; }
+.rv-muted dd { color: var(--muted); font-size: var(--fs-meta); }
+.rv-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
+.rv-wrap > .rv-rows, .rv-wrap > .rv-list { width: 100%; }
+/* A row inside a row, or inside a list, keeps its names above its values: there is no width left for a second column. */
+.rv-row .rv-row, .rv-list .rv-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.rv-list > li { padding-left: var(--sp-2); border-left: var(--bw-strong) solid var(--hair2); min-width: 0; }
+.rv-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rv-quiet { color: var(--muted); }
+.rv-quiet > svg { vertical-align: -1px; }
+.rv-later { padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--fill2); color: var(--ink2); }
+
+/* Labs: a practice in the recipe's sheet (ui/Practice.tsx). Its two groups of buttons wrap, as there is one more than fits. */
+.rc-foot { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); }
+.rc-foot > div { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rc-foot > div:last-child { margin-left: auto; justify-content: flex-end; }
+.pr { font-size: var(--fs-sm); }
+.pr-title { margin: 0; }
+.pr-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.pr-step { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair); min-width: 0; }
+.pr-head { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
+.pr-head > :first-child { flex: none; align-self: center; }
+.pr-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-medium); }
+.pr-fate { flex: none; color: var(--ink2); }
+.pr-step[data-fate="read"] :is(.pr-head > :first-child, .pr-fate) { color: var(--ok-ink); }
+.pr-step:is([data-fate="missing"], [data-fate="failed"]) :is(.pr-head > :first-child, .pr-fate) { color: var(--danger-ink); }
+.pr-step[data-fate="agent"] .pr-head > :first-child { color: var(--agent-ink); }
+.pr-body { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.pr-cap { font-weight: var(--fw-medium); color: var(--ink2); }
+.pr-stale { color: var(--warn-ink); }
+.pr-line { padding-top: var(--sp-2); border-top: var(--bw) solid var(--hair); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) { .rv-later { outline: 1px solid CanvasText; } }
+
+/* Labs: the week of routines (ui/Week.tsx): a column per day where there is room, a stacked agenda where there is not. */
+.wk-switch { display: flex; }
+.wk { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; container: rc-week / inline-size; }
+.wk-days { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-2); }
+.wk-day { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); }
+.wk-day.today { box-shadow: 0 0 0 var(--bw-md) var(--hair2); }
+.wk-date { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); font-variant-numeric: tabular-nums; }
+.wk-day.today .wk-date { color: var(--ink); }
+.wk-list { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); min-width: 0; }
+.wk-entry, .wk-band { display: flex; gap: var(--sp-15); align-items: baseline; width: 100%; min-width: 0; margin: 0; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: default; }
+.wk-entry { flex-direction: column; gap: 0; }
+.wk-entry:hover, .wk-band:hover { background: var(--hover); }
+.wk-entry:focus-visible, .wk-band:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.wk-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wk-what { display: flex; flex-direction: column; min-width: 0; }
+.wk-name { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wk-sub { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.wk-ran { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.wk-entry.ran .wk-name { color: var(--ink2); }
+.wk-entry:is([data-ran="error"], [data-ran="partial"]) .wk-ran, .wk-band.bad .wk-sub { color: var(--danger-ink); }
+.wk-band > svg { flex: none; align-self: flex-start; margin-top: var(--sp-05); color: var(--muted); }
+.wk-now { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-15); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.wk-now::after { content: ""; flex: 1; height: var(--bw-md); background: var(--accent); }
+.wk-clash { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); background: var(--wash); box-shadow: var(--c-group-sh, 0 0 0 var(--bw) var(--hair)); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.wk-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.wk-acts .btn { max-width: 100%; white-space: normal; flex: 0 1 auto; }
+.wk-more { display: flex; flex-direction: column; gap: var(--sp-05); }
+@container rc-week (max-width: 860px) {
+  .wk-days { grid-template-columns: minmax(0, 1fr); }
+  .wk-day { flex-direction: row; gap: var(--sp-2); }
+  .wk-date { flex: none; width: 76px; padding: var(--sp-1) 0; }
+  .wk-list { flex: 1; }
+  .wk-entry { flex-direction: row; gap: var(--sp-2); }
+  .wk-list > .wk-sub { padding: var(--sp-1) var(--sp-15); }
+}
+@media (forced-colors: active) { .wk-day, .wk-clash { border: 1px solid CanvasText; box-shadow: none; } .wk-now::after { background: Highlight; } }
+
+/* Labs: a run in the history that opens (ui/RunDetail.tsx). */
+.rd { border-top: var(--bw) solid var(--hair); }
+.rc-hist > .rd:first-child { border-top: 0; }
+.rc-hist .rd-open { width: 100%; margin: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: default; }
+.rd-open:hover { background: var(--hover); }
+.rd-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.rd-open .chev { flex: none; align-self: center; display: inline-flex; color: var(--muted); }
+.rd-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-2) var(--sp-5); font-size: var(--fs-sm); min-width: 0; }
+.rd-diff { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); }
+.rd-changes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.rd-changes li { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
+.rd-changes li > svg { flex: none; align-self: flex-start; margin-top: var(--sp-05); color: var(--muted); }
+.rd-changes li[data-change="added"] > svg { color: var(--ok-ink); }
+.rd-changes li[data-change="gone"] > svg { color: var(--danger-ink); }
+@media (max-width: 640px) { .rc-hist .rd-open { flex-wrap: wrap; } .rc-hist .rd-open .sum { flex-basis: 100%; } }

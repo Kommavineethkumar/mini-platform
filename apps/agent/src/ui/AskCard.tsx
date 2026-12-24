@@ -4,9 +4,9 @@ import { ApprovalCard, Button, Icon, LinkButton, Pill, Spinner, type ApprovalCel
 import type { JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { numbersMasked } from "../core/stain-number";
-import type { AskQuestionPart, RiskClass, Step } from "../core/types";
+import type { AskQuestionPart, RiskClass, Run, Step } from "../core/types";
 import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionReply } from "./askBridge";
-import { openRequests, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
+import { openRequests, openView, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
 import type { Controller } from "./controller";
 import { DiffView } from "./DiffView";
 import { StainValues } from "./StainValues";
@@ -145,6 +145,14 @@ export function requestSource(c: Pick<Controller, "state"> | undefined, source?:
 }
 
 /** The line under a request card: where else it is waiting, and where it is answered. */
+/**
+ * Why a change inside Mini still asks in a chat set to make changes (Vibe): the host uses the stricter of the chat's mode and
+ * Mini's own agent mode, which starts as Ask, and rules can ask too. The run's own drop to Ask first (a page tried to
+ * instruct it) has its own words elsewhere.
+ */
+export const heldByMini = (run: Pick<Run, "mode" | "guard"> | undefined, risk: RiskClass | undefined): boolean =>
+  run?.mode === "full" && !run.guard?.downgradedFrom && risk === "write_local";
+
 export const REQUEST_NOTE = "This is also in Requests. You allow or deny it in the review.";
 
 /**
@@ -290,6 +298,12 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steerOpen.current)}>Deny & steer…</Button>
           {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
         </> : undefined} />
+      {heldByMini(runId ? c.state?.runs?.[runId] : undefined, riskClass) && (
+        <div class="muted" role="note" style={{ fontSize: "var(--fs-meta)" }}>
+          This chat may make changes, but Mini's own agent setting or a rule asks first.{" "}
+          <LinkButton onClick={() => openView(c, { app: "core", view: "settings", params: { section: "agent", row: "agent-mode" } })}>Open the setting</LinkButton>
+        </div>
+      )}
       {/* Round two hundred and twenty-one: the diff is what the call would write; a card or routing number in it is shown masked. */}
       {step.diff && <DiffView diff={step.diff} collapsedLines={12} maskNumbers />}
       <StainValues step={step} c={c} runId={runId} />

@@ -12,7 +12,9 @@ export const useStore = (): Store => useContext(StoreCtx);
 export type Modal =
   | { t: "gallery" } | { t: "io" } | { t: "reset" } | { t: "presets" }
   | { t: "builder"; edit?: { custom: CustomWidget; instanceId: string }; seed?: { decl?: WidgetDecl } }
-  | { t: "settings"; instance: Instance };
+  | { t: "settings"; instance: Instance }
+  /** Look closer (Labs, `labsLookcloser`): one tile, large. */
+  | { t: "look"; id: string };
 export const modal = signal<Modal | null>(null);
 /** The Edit widget popover: which tile, and where. */
 export const editing = signal<{ id: string; x: number; y: number } | null>(null);
@@ -20,6 +22,12 @@ export const editing = signal<{ id: string; x: number; y: number } | null>(null)
 export const catalogDrag = signal<{ over: "grid" | "sidebar" | null; ok: boolean; sidebar: boolean } | null>(null);
 /** The grid's controller, for the catalog's drags (one grid per page). */
 export const gridRef: { current: import("./gridctl").GridCtl | null } = { current: null };
+
+/** The wrap-up card (Labs, `labsWrapup`) is open: the suggestion shelves wait behind one button meanwhile. */
+export const wrapOpen = signal(false);
+
+/** Only what changed (Labs, `labsCalmboard`): tiles that say the same as the last look today, and those that do not. Empty while it is off. */
+export const calmMarks = signal<ReadonlyMap<string, "same" | "changed">>(new Map());
 
 /** Re-render only when a prop changed (props are immutable here, so identity is enough). */
 export function pure<P extends object>(C: FunctionComponent<P>, name = "Pure"): FunctionComponent<P> {

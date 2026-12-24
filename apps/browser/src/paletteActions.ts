@@ -1,4 +1,4 @@
-// Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Copy page
+// Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Let agents only read this page, Copy page
 // link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Pause or resume playing tabs. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
@@ -9,13 +9,15 @@ import { canCloseUnpinned, closeUnpinnedWithUndo } from "./closeUndo";
 import { toggleAllMedia } from "./media";
 import { handleSidebarCommand } from "./sidebar";
 import { siteMutedFor, siteMutes } from "./siteMute";
+import { loadReadPages, readOnlyFor, readPages, setReadPage } from "./agentReadPages";
+import { quietToast } from "./live";
 import { recentTabs } from "./core/recentTabs";
 import { activeTab, settings, tabs } from "./state";
 import { isAway } from "./core/place";
 import { activate, newTab, switchableTabs } from "./tabActions";
 
 export const PALETTE_ACTION_IDS = [
-  "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1",
+  "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1",
   "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1",
   "browser.tabs.backToPin.v1", "browser.tabs.newInGroup.v1", "browser.media.control.v1",
 ] as const;
@@ -24,7 +26,7 @@ type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 const refuse = (text: string) => new MiniApiError("conflict", text);
 
 /** One command bar action. Failures are plain sentences the shell shows as they are. */
-export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<{ ok: boolean } | { muted: boolean }> {
+export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<{ ok: boolean } | { muted: boolean } | { readOnly: boolean }> {
   // Only the person at the command bar. Stricter than `openAction` on purpose: these close tabs and change site rules, so an
   // assistant, another app, an outside caller or the system is refused, and so is any call that belongs to a task.
   // A call with no context at all is the person (a direct call from the view itself).
@@ -45,6 +47,13 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       const muted = siteMutedFor(siteMutes.peek(), tab.url);
       await handleSidebarCommand("sidebar.action", { id: tab.id, action: muted ? "unmuteSite" : "muteSite" });
       return { muted: !muted };
+    }
+    case "browser.page.agentsRead.v1": {
+      await loadReadPages();
+      const r = await setReadPage(tab ?? undefined, !readOnlyFor(readPages.peek(), tab?.url)).catch((e: unknown) => { throw refuse((e as Error).message); });
+      if (!r) throw refuse(tab?.private ? "Agents can't see a private tab, so there is nothing to mark." : "Open a web page first.");
+      quietToast(r.on ? "Agents can only read this page now." : "Agents can use this page again, as your rules allow.");
+      return { readOnly: r.on };
     }
     case "browser.page.copyMarkdownLink.v1":
       if (!tab) throw refuse("Open a web page first.");

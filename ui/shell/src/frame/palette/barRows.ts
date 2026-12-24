@@ -55,9 +55,9 @@ export function selectionItems(sel: BarSelection, question: string, actions: rea
     });
   }
   const note = actions.find((a) => a.id === NOTE_CREATE);
-  if (note) out.push({ id: "sel:note", kind: "verb", icon: "note", title: "Save the selected text as a note", sub: note.appName || "Notes", data: { action: note, input: { text: sel.text } } });
+  if (note) out.push({ id: "sel:note", kind: "verb", icon: "note", title: "Save the selected text as a note", sub: `In ${note.appName || "Notes"}`, data: { action: note, input: { text: sel.text } } });
   const task = actions.find((a) => a.id === TASK_CREATE);
-  if (task) out.push({ id: "sel:task", kind: "verb", icon: "kanban", title: "Add the selected text as a board task", sub: task.appName || "Board", data: { action: task, input: { title: sel.text.replace(/\s+/g, " ").slice(0, 200) } } });
+  if (task) out.push({ id: "sel:task", kind: "verb", icon: "kanban", title: "Add the selected text as a board task", sub: `In ${task.appName || "Board"}`, data: { action: task, input: { title: sel.text.replace(/\s+/g, " ").slice(0, 200) } } });
   return out;
 }
 
@@ -132,7 +132,7 @@ export function becomeItems(sel: BarSelection, actions: readonly ActionInfo[], p
       if (out.length >= SEL_OWN_CAP) break;
       if (a.appId !== paneAppId || HAS_ROW.has(a.id)) continue;
       const key = selectionKey(a, sel.text.length);
-      if (key) out.push({ id: `sel:act:${a.id}`, kind: "verb", icon: "zap", title: `${a.title}: "${short}"`, sub: a.appName || a.title, data: { action: a, input: { [key]: sel.text } } });
+      if (key) out.push({ id: `sel:act:${a.id}`, kind: "verb", icon: "zap", title: `${a.title}: "${short}"`, sub: a.appName ? `In ${a.appName}` : "In this app", data: { action: a, input: { [key]: sel.text } } });
     }
   }
   const url = selectionUrl(sel.text);
@@ -144,7 +144,7 @@ export function becomeItems(sel: BarSelection, actions: readonly ActionInfo[], p
   const query = selectionQuery(sel.text);
   if (query) {
     out.push({ id: SEL_FIND_ID, kind: "view", icon: "search", title: "Find the selected text in Mini", sub: "Searches your tabs, notes, files and more", data: { query } });
-    if (!url) out.push({ id: SEL_WEB_ID, kind: "web", icon: "globe", title: "Search the web for the selected text", sub: "duckduckgo.com", data: { url: webSearchUrl(query) } });
+    if (!url) out.push({ id: SEL_WEB_ID, kind: "web", icon: "globe", title: "Search the web for the selected text", sub: "With DuckDuckGo, in the Browser", data: { url: webSearchUrl(query) } });
   }
   return out;
 }
@@ -158,7 +158,7 @@ export const webSearchUrl = (q: string): string => `${WEB_SEARCH}${encodeURIComp
 export function webItem(q: string): PaletteItem {
   const t = q.trim();
   const short = t.length > 40 ? `${t.slice(0, 40)}…` : t;
-  return { id: "web:search", kind: "web", icon: "globe", title: `Search the web for "${short}"`, sub: "duckduckgo.com", data: { url: webSearchUrl(t) } };
+  return { id: "web:search", kind: "web", icon: "globe", title: `Search the web for "${short}"`, sub: "With DuckDuckGo, in the Browser", data: { url: webSearchUrl(t) } };
 }
 
 /** Rows that are offered for any text: they do not count as something in Mini matching. */

@@ -61,8 +61,23 @@ describe("in the Browser layout", () => {
     press(root.querySelector('[aria-label="Unfold Canvas"]'));
     expect(root.querySelector('[aria-label="Roadmap"]')).not.toBeNull();
     expect(layout.value.items[0]?.appId).toBe("notes");
+    // How many rows it draws, so a long list gives up its room first and a short one never keeps more than it uses (openApps.css).
+    expect(root.querySelector<HTMLElement>(".sb-appitems")?.style.getPropertyValue("--rows")).toBe("2");
     press(root.querySelector('[aria-label="Roadmap"]'));
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Roadmap" }), "activate");
+  });
+
+  it("shows its buttons while the pointer is on the row, and the plus of the app in front all the time", () => {
+    apps.value = apps.value.map((x) => (x.id === "canvas" || x.id === "builder" ? { ...x, manifest: { ...x.manifest, capabilities: [{ id: "shell.sidebar", reason: "r", create: "New one" }] } } : x)) as never;
+    open("builder", "canvas");
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    for (const id of ["builder", "canvas"]) {
+      // quiet.css brings a control marked data-rest="hover" out only inside a data-rest-scope.
+      for (const b of row(id).querySelectorAll('[data-rest="hover"]')) expect(b.closest("[data-rest-scope]")).toBe(row(id));
+      expect(row(id).querySelector(`[aria-label^="Close"]`)?.getAttribute("data-rest")).toBe("hover");
+    }
+    expect(row("builder").querySelector('[aria-label="New one"]')?.getAttribute("data-rest")).toBe("hover");
+    expect(row("canvas").querySelector('[aria-label="New one"]')?.hasAttribute("data-rest")).toBe(false);
   });
 
   it("says on a folded app that one of its items has something new", () => {

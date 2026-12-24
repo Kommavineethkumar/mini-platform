@@ -60,6 +60,15 @@ export function place(vw: number, vh: number, safeLeft: number): Place {
 }
 
 /** Where the orb is for these layers. */
+/** Where the bar's wave goes: from after the words to before the chip, never behind either. No room for a wave: none. */
+export function waveSpan(wordsRight: number, chipLeft: number): { left: number; width: number } {
+  const left = Math.round(wordsRight + WAVE_GAP), width = Math.floor(chipLeft - WAVE_GAP - left);
+  return { left, width: width >= WAVE_MIN ? width : 0 };
+}
+const WAVE_GAP = 16;
+/** Narrower than this it is a few dots, not a wave. */
+const WAVE_MIN = 48;
+
 export function orbAt(p: Place, l: Layers) {
   const x = p.stage.x + (p.bar.x - p.stage.x) * l.orbX;
   const y = p.stage.y + (p.bar.y - p.stage.y) * l.orbY;

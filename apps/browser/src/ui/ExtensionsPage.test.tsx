@@ -74,7 +74,7 @@ describe("ExtensionsPage", () => {
     expect(rows.find((r) => r.startsWith("Password manager"))).toContain("Vault · Built in");
     expect(rows.find((r) => r.startsWith("Ad and tracker blocker"))).toContain("X-ray · Labs");
     expect(rows.find((r) => r.startsWith("Translator"))).toContain("no translator built in yet");
-    expect(text()).toContain("designed but not built");
+    expect(text()).toContain("planned but not ready yet");
   });
 });
 

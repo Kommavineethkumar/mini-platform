@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Fold, layersAt, orbAt, place } from "../src/ui/fold";
+import { Fold, layersAt, orbAt, place, waveSpan } from "../src/ui/fold";
 
 describe("layers", () => {
   it("at the stage: night and stage words, no bar", () => {
@@ -85,5 +85,16 @@ describe("Fold", () => {
     const f = new Fold(0);
     f.start(1, 160, true, 0);
     expect(f.tick(80)).toBeCloseTo(0.5, 6);
+  });
+});
+
+describe("the wave in the bar", () => {
+  it("lies between the words and the Mic in use chip, clear of both, and is not there without room", () => {
+    const { left, width } = waveSpan(320, 700);
+    expect(left).toBeGreaterThan(320);
+    expect(left + width).toBeLessThan(700);
+    expect(width).toBeGreaterThan(300);
+    expect(waveSpan(640, 700).width).toBe(0);
+    expect(waveSpan(900, 700).width).toBe(0);
   });
 });

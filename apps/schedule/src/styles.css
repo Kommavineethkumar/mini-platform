@@ -420,3 +420,31 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .river-pool.over { outline-color: Highlight; }
   .schedule-app .more-dot { forced-color-adjust: none; background: CanvasText; }
 }
+
+/* ---------------------------------------------------------------- type an event (Labs: labsTypeEvent) */
+.type-line { display: flex; flex-direction: column; gap: var(--sp-25); }
+.type-line .type-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+/* A long list of names is cut at the edge; the form shows them all. */
+.type-line .type-chips li { max-width: 100%; overflow: hidden; border-radius: var(--r-pill); }
+.type-line .type-said { display: flex; flex-direction: column; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* Empty, it stays in the page so that what appears in it is announced. */
+.type-line .type-said:empty { margin-top: calc(-1 * var(--sp-25)); }
+.type-line .type-said p { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1); margin: 0; overflow-wrap: anywhere; }
+.type-line .type-said p:has(> svg) { flex-wrap: nowrap; }
+.type-line .type-said svg { flex: none; align-self: center; }
+.type-line .type-said strong { min-width: 0; color: var(--ink); font-weight: var(--fw-semibold); }
+
+/* ---------------------------------------------------------------- how full each day is (Labs: labsDayLoad), in Week's day heads */
+.schedule-app .with-loads .day-head { flex-wrap: wrap; row-gap: var(--sp-05); }
+.schedule-app .day-load { flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: 0 var(--sp-1); }
+.schedule-app .load-bar { height: 3px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
+.schedule-app .load-fill { display: block; height: 100%; border-radius: inherit; background: var(--progress); transform-origin: left; }
+.schedule-app .load-words { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; letter-spacing: 0; text-align: center; text-overflow: ellipsis; text-transform: none; white-space: nowrap; }
+.schedule-app .load-said { flex: none; margin: 0; padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+/* Too narrow for the words: the bar stays, and the words are in its tooltip and for a screen reader. */
+@container sched-app (max-width: 640px) { .schedule-app .load-words { display: none; } }
+/* The bar's colours are dropped where the system chooses them: it takes the system's own. */
+@media (forced-colors: active) { .schedule-app .load-bar { outline: 1px solid CanvasText; } .schedule-app .load-fill { background: Highlight; } }
+
+/* ---------------------------------------------------------------- end a little early (Labs: labsEndEarly), under the form's times */
+.event-form .early-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); margin: calc(-1 * var(--sp-15)) 0 0; color: var(--muted); font-size: var(--fs-sm); }

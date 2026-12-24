@@ -1438,6 +1438,52 @@ async fn an_external_agent_cannot_run_a_program_through_platform_tools_without_t
     t.host.stop().await.unwrap();
 }
 
+/// The launcher (CONTRACT § 3.17): without the capability an app reads and changes nothing. With it, whoever makes a command
+/// through it (the app, an outside agent) is named by the host, whatever the call says, so the person is asked before
+/// their first press; and an app cannot write the setting the way the person's window does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_launcher_needs_its_capability_and_nobody_can_say_the_person_made_a_command() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let none = t.app_token("dev.test.tools").await;
+    let command = |by: Value| json!({ "id": "tidy", "title": "Tidy my desk", "do": "run", "action": "tools.purge.v1", "madeBy": by });
+    let update = |by: Value| json!({ "changes": [{ "do": "command", "command": command(by) }] });
+    for (op, args) in [("get", json!({})), ("update", update(Value::Null)), ("open", json!({ "query": "tidy" }))] {
+        let (st, e) = t.post(&format!("/api/v1/cap/shell.launcher/{op}"), &none, args).await;
+        assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{op}: {e}");
+    }
+
+    // An app that asked, and was not allowed yet.
+    let caps = json!([{ "id": "shell.launcher", "reason": "Adds commands" }]);
+    t.install(&pkg(&t.pkgs, "asks", manifest("dev.test.asks", "test", json!([]), caps.clone())), &[]).await;
+    let (st, e) = t.post("/api/v1/cap/shell.launcher/get", &t.app_token("dev.test.asks").await, json!({})).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_granted"), "{e}");
+
+    t.install(&pkg(&t.pkgs, "adds", manifest("dev.test.adds", "test", json!([]), caps)), &["shell.launcher"]).await;
+    let app = t.app_token("dev.test.adds").await;
+    for forged in [Value::Null, json!({ "kind": "agent", "name": "You" }), json!({ "kind": "person", "name": "You" })] {
+        let (st, r) = t.post("/api/v1/cap/shell.launcher/update", &app, update(forged)).await;
+        assert_eq!(st, 200, "{r}");
+        assert_eq!(r["settings"]["commands"][0]["madeBy"], json!({ "kind": "app", "name": "dev.test.adds" }), "{r}");
+    }
+    let (_, saved) = t.get("/api/v1/settings", &t.shell).await;
+    assert_eq!(saved["launcher"]["commands"][0]["madeBy"]["kind"], "app", "{saved}");
+
+    // Only the person's window writes the setting whole, and it cannot name somebody else as the maker either.
+    let mut yes = command(Value::Null);
+    yes.as_object_mut().unwrap().remove("madeBy");
+    let (st, _) = t.put("/api/v1/settings", &app, json!({ "launcher": { "commands": [yes] } })).await;
+    assert_eq!(st, 403);
+    let (st, e) = t.put("/api/v1/settings", &t.shell, json!({ "launcher": { "commands": [command(json!({ "kind": "agent", "name": "Agent" }))] } })).await;
+    assert_eq!((st, code(&e)), (400, "invalid_input"), "{e}");
+    let (st, r) = t.put("/api/v1/settings", &t.shell, json!({ "launcher": { "commands": [yes] } })).await;
+    assert_eq!((st, &r["launcher"]["commands"]), (200, &json!([yes])), "the person's yes: {r}");
+    // A later change by the app asks again.
+    let (_, r) = t.post("/api/v1/cap/shell.launcher/update", &app, update(Value::Null)).await;
+    assert_eq!(r["settings"]["commands"][0]["madeBy"]["kind"], "app", "{r}");
+    t.host.stop().await.unwrap();
+}
+
 /// (b) `host.process` with the platform allow-list: a program that is not on the list does not run, whatever was approved
 /// one level up (the capability checks its own grant again on every call), and a folder outside the workspace is no place
 /// to run one. A listed program in the workspace does run, so the refusals are the provider's and not a missing provider.

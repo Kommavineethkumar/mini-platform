@@ -7,7 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Run, Step } from "../src/core/types";
-import { REQUEST_NOTE, RequestCard, sameAsTitle } from "../src/ui/AskCard";
+import { heldByMini, REQUEST_NOTE, RequestCard, sameAsTitle } from "../src/ui/AskCard";
 import { Controller } from "../src/ui/controller";
 import { SECRET_HIDDEN, agentIdOf, fetchThreadCard, threadCardOf } from "../src/ui/threadCard";
 
@@ -23,6 +23,16 @@ const hostCard = (over: Record<string, unknown> = {}) => ({
   flags: [], routedTo: "user", expiresAt: 600_000, ...over,
 });
 const request = (card: unknown, over: Record<string, unknown> = {}) => ({ id: "req_1", kind: "action", risk: "medium", status: "pending", detail: card === undefined ? { input: {} } : { card }, ...over });
+
+describe("why a chat that may make changes is still asked", () => {
+  it("is Mini's own setting or a rule, only for a change inside Mini in such a chat", () => {
+    expect(heldByMini({ mode: "full" }, "write_local")).toBe(true);
+    expect(heldByMini({ mode: "ask" }, "write_local")).toBe(false);
+    for (const risk of ["write_external", "send_publish", "destructive"] as const) expect(heldByMini({ mode: "full" }, risk)).toBe(false);
+    expect(heldByMini({ mode: "full", guard: { flagged: true, reasons: [], downgradedFrom: "full", at: 1 } }, "write_local")).toBe(false);
+    expect(heldByMini(undefined, "write_local")).toBe(false);
+  });
+});
 
 describe("reading the host's card for the thread", () => {
   it("keeps the title, risk, What, Where and Undo, and drops the sub lines", () => {

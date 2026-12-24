@@ -214,6 +214,10 @@ describe("AGT-17 · the inspector's Rules and Health tabs", () => {
     const { c, mini, calls } = await openOn("health", chat({ bot: true, botModel: "test::fake" }), run());
     const rows = () => dl(byLabel("Health", q(".ag-inspector-body")));
     expect(rows()).toMatchObject({ Model: "Fake", Provider: "test · set up" });
+    // Opening a bot's chat reads its responsibilities once, from a chunk loaded on demand, so it may land late: wait for it, then
+    // hold Health to no calls at all.
+    await vi.waitFor(() => expect(c.state.routines).toMatchObject({ convId: "conv_1", loading: false }));
+    expect(calls.splice(0)).toEqual(["recipes.routine.list.v1"]);
 
     const read = vi.spyOn(mini.model, "models").mockRejectedValueOnce(new Error("Private fixture catalogue diagnostic."));
     const model = vi.spyOn(mini, "capStream"), write = vi.spyOn(mini.kv, "set");

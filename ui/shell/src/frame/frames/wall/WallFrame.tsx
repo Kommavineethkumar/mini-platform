@@ -5,29 +5,32 @@
 // working, butter something new. At the narrow width the wall is a 64px rail of shapes with no drawer: names become tooltips.
 // Styles: wall.css, all under :root[data-frame="wall"].
 import { useEffect, useRef } from "preact/hooks";
-import { AppIcon, Icon, formatShortcut } from "@mini/kit";
+import { AppIcon, Icon } from "@mini/kit";
 import { api } from "../../../api/client";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
-import { categoryIcon, openApp } from "../../../state/launcher";
-import { apps as installed, focused, itemTitle } from "../../../state/store";
+import { categoryIcon } from "../../../state/launcher";
+import { apps as installed, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { AccountMenuButton, attention, MoreActionsButton, openPalette, trafficProps, useAppButton, useSplit } from "../actions";
 import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { InboxButton } from "../../Inbox";
 import { useIndicator } from "../indicator";
-import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
+import { frameApps, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { useOptimisticCurrent } from "../useCurrent";
+import {
+  appStatusLabel,
+  entryHint,
+  paneKind,
+  SCROLL_MARGIN,
+  SplitButton,
+  TabCloseButton,
+  useFrameLists,
+  useScrollMore,
+  WorkingStatusPill,
+} from "../shared";
 import { Shape, shapesOf, type ShapeName } from "./shapes";
-
-const AGENT = "dev.mini.agent";
-const BROWSER = "dev.mini.browser";
-// The current row keeps this much room above and below it when the lists scroll to show it.
-const SCROLL_MARGIN = 28;
-// Tabs and chats are shown for every app; the focused app's own lists come after them, where the mock's Bookmarks stand.
-const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
 
 /** Every installed app's shape, by its place in the store's list, so a shape stays with its app whatever is enabled or open. */
 function useShapeOf(): (appId: string | undefined) => ShapeName {
@@ -39,7 +42,7 @@ function AppCell({ entry, shape }: { entry: ChromeApp; shape: ShapeName }) {
   const { app, open, current, working } = entry;
   const { props, menu } = useAppButton(app);
   const needs = attention(app.id);
-  const label = `${app.manifest.name}${open ? ", open" : ""}${working ? ", working" : needs ? ", needs attention" : ""}`;
+  const label = appStatusLabel(entry, needs);
   return (
     <li class="wall-cell">
       <button type="button" class="wall-app" aria-label={label} title={label} aria-current={current ? "true" : undefined}
@@ -55,7 +58,7 @@ function AppCell({ entry, shape }: { entry: ChromeApp; shape: ShapeName }) {
 
 /** A list's row: a pill led by its app's shape, which activates the entry; a tab also has a close button. */
 function ListRow({ e, shape, current, onPick }: { e: SbEntry; shape: ShapeName; current: boolean; onPick: (e: SbEntry) => void }) {
-  const hint = e.subtitle ? `${e.title}, ${e.subtitle}` : e.title;
+  const hint = entryHint(e);
   return (
     <li class="wall-row" data-st={rowState(e)}>
       <button type="button" class="wall-hit" aria-label={hint} title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
@@ -63,11 +66,7 @@ function ListRow({ e, shape, current, onPick }: { e: SbEntry; shape: ShapeName; 
         <span class="wall-lb">{e.title}</span>
         {e.kind === "chat" && e.subtitle && <em class="wall-hint">{e.subtitle}</em>}
       </button>
-      {e.kind === "tab" && (
-        <button type="button" class="frame-hit wall-x" aria-label={`Close ${e.title}`} title="Close tab" onClick={() => void closeEntry(e)}>
-          <Icon name="x" size={12} stroke={2} />
-        </button>
-      )}
+      <TabCloseButton entry={e} class="wall-x" size={12} />
     </li>
   );
 }
@@ -100,60 +99,14 @@ function Wall() {
   const run = useRef<HTMLDivElement>(null);
   const noMark = useRef<HTMLElement>(null);
   const shapeOf = useShapeOf();
-
-  const f = focused.value;
-  const appId = f?.appId ?? null;
-  const lists = frameLists.value;
-  const rows = focusedRows(lists, appId);
-  const { currentKey, activate } = useOptimisticCurrent(rows, appId);
-  const globalLists = lists.filter((l) => GLOBAL_KINDS.has(l.kind));
-  const ownLists = lists.filter((l) => !GLOBAL_KINDS.has(l.kind));
-  // The "+" sits on the first list holding an app's rows (its tabs or its chats), the list that app's "new" action adds to.
-  const newOf = useNewActionOf();
-  const adds = new Map<ChromeList["kind"], { label: string; press: () => void }>();
-  const claimed = new Set<string>();
-  for (const l of [...globalLists, ...ownLists]) {
-    const owner = l.entries[0]?.appId;
-    if (owner === undefined || claimed.has(owner)) continue;
-    claimed.add(owner);
-    const a = newOf(owner);
-    if (a) adds.set(l.kind, a);
-  }
-  const apps = frameApps.value.filter((a) => a.app.enabled);
-  const name = frameUserName.value;
-  const context = frameContextName.value;
-  const palette = formatShortcut("Mod+K");
+  const { appId, currentKey, activate, globalLists, ownLists, adds, apps, name, context, palette } = useFrameLists();
 
   // No sliding mark (the current row is a white pill); the hook only scrolls the current row into view when it changes.
-  // The list scrolls with no scrollbar (as in the mock). When rows run past the footer, its lower edge fades so the cut
-  // reads as "more below" rather than a row sliced in half (SHAPES-8).
-  useEffect(() => {
-    const el = run.current;
-    if (!el) return;
-    const sync = () => { el.dataset.more = String(el.scrollTop + el.clientHeight < el.scrollHeight - 1); };
-    sync();
-    el.addEventListener("scroll", sync, { passive: true });
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    for (const c of el.children) ro.observe(c);
-    return () => { el.removeEventListener("scroll", sync); ro.disconnect(); };
-  }, []);
+  useScrollMore(run, [], "string", true);
   useIndicator(run, noMark, '.wall-hit[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
-  // The apps scroll in their own box when they outnumber the room (one column at the narrow width, 44px a cell): the lists and the
-  // footer keep their place instead of being pushed out of the window, and the cells stay below the window buttons. The same
-  // fade marks the cut; the current app is brought into view without moving anything but this box.
   const appsBox = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    const el = appsBox.current;
-    if (!el) return;
-    const sync = () => { el.dataset.more = String(el.scrollTop + el.clientHeight < el.scrollHeight - 1); };
-    sync();
-    el.addEventListener("scroll", sync, { passive: true });
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    return () => { el.removeEventListener("scroll", sync); ro.disconnect(); };
-  }, []);
+  useScrollMore(appsBox, [], "string", false);
   useEffect(() => {
     const box = appsBox.current;
     const cell = box?.querySelector<HTMLElement>('.wall-app[aria-current="true"]');
@@ -201,27 +154,12 @@ export function WallChrome() {
 
 // ───────────── a pane head: the app's shape and the title, the tools, and Browser's field as a pill ─────────────
 
-/**
- * "<App> is working" as the mock's status pill while the pane's app has a working island entry, for any app, and never inside
- * the Agent's own pane, which shows its own work.
- */
-function WorkingStatus({ item }: { item: PaneHeadProps["item"] }) {
-  const entry = frameApps.value.find((a) => a.app.id === item.appId);
-  if (!entry?.working || item.appId === AGENT) return null;
-  const label = `${entry.app.manifest.name} is working`;
-  return (
-    <button type="button" class="frame-hit wall-status" aria-label={label} title={label} onClick={() => openApp(entry.app)}>
-      <Shape name="clover" class="wall-sh wall-spin" /><span>{label}</span>
-    </button>
-  );
-}
-
 export function WallPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHeadProps) {
   const shapeOf = useShapeOf();
   const app = itemTitle(item).app;
   const title = viewTitle(item) || app;
   const split = useSplit();
-  const kind = item.appId === BROWSER ? "browser" : item.appId === AGENT ? "agent" : "app";
+  const kind = paneKind(item.appId);
   const working = frameApps.value.find((a) => a.app.id === item.appId)?.working ?? false;
   return (
     <div class="wall-head" data-app={kind} data-working={working ? "" : undefined} data-aside={multi && !focusedPane ? "" : undefined} onPointerDown={onPointerDown}
@@ -235,12 +173,8 @@ export function WallPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHe
         {/* The Agent draws its own composer at the foot of its view, so its head has no field. */}
         {kind !== "agent" && <FrameField item={item} class="wall-field" />}
         <div class="wall-tools">
-          {focusedPane && <WorkingStatus item={item} />}
-          {split && (
-            <button type="button" class="frame-hit wall-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-              <Icon name="split" size={18} stroke={1.6} />
-            </button>
-          )}
+          {focusedPane && <WorkingStatusPill item={item} class="wall-status" marker={<Shape name="clover" class="wall-sh wall-spin" />} />}
+          <SplitButton split={split} class="frame-hit wall-ib" size={18} stroke={1.6} />
           <MoreActionsButton class="frame-hit wall-ib">
             <Icon name="more" size={18} stroke={1.6} />
           </MoreActionsButton>
