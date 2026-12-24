@@ -45,7 +45,7 @@ export const ENFORCEMENT: Record<string, Enforcer> = {
   "apps.autoUpdate": "host", "apps.pins": "host",
   "background.allow": "host", "services.allowThirdParty": "host",
   "notifications.details": "host",
-  "publishing.publishRequires": "portal", "publishing.approverCanApproveOrg": "portal",
+  "publishing.publishRequires": "portal", "publishing.approverCanApproveOrg": "portal", "publishing.memberShare": "portal",
 };
 /**
  * Keys the portal server applies itself that the host's table does not list yet (it has nothing to do on devices).
@@ -213,6 +213,8 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
   publishing: [
     { kind: "select", key: "publishRequires", title: "Who may publish", sub: "Guests can never publish. Developers and above is stricter than any member.", options: [{ value: "member", label: "Any member except guests" }, { value: "developer", label: "Developers and above" }], default: "member" },
     { kind: "toggle", key: "approverCanApproveOrg", title: "Approvers may approve organisation listings", sub: "Off means only owners and admins can approve apps for the whole organisation.", default: false },
+    // The same switch as Settings › Accounts and organisations in the shell (ui/shell/src/pages/settings/MemberSharing.tsx).
+    { kind: "toggle", key: "memberShare", title: "Members share their own apps", sub: "When on, a member can share their own app in their workspace right away. When off, an admin approves it first. Apps already shared stay shared.", default: true },
   ],
 };
 

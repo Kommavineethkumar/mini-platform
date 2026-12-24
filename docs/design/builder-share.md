@@ -71,13 +71,15 @@ the inbox one press adds it, for that person only, and the end offers Open. An a
 - Chosen people are at most 50, and in the same workspace or project. For anyone else there is the file.
 - Records are shared with the whole workspace, never with chosen people only. The window says so where it matters.
 - A file cannot be taken back and has no updates.
-- The switch that asks an admin first (`memberShare: false`) has no row in Settings yet; it is set with the publishing policy.
+- An owner or admin decides whether an admin is asked first: **Members share their own apps**, in Settings › Accounts and
+  organisations, and in the Portal app under Policies › Publishing. Both are the one key `memberShare`. Turning it off takes
+  back nothing that is shared; turning it on does not let in what is already waiting for an answer.
 
 ## Other ways, and what a switch would take
 
 | Way | For | Against | To switch later |
 | --- | --- | --- | --- |
 | **Listings with people; a member shares alone in their workspace** (this, D154) | No waiting, as D26 and D31 say | Apps nobody else looked at reach the whole workspace, though each person still chooses to add one | |
-| An admin lets every member's app in | Someone looks first | A member waits for an admin | Easy: `memberShare: false` in the publishing policy |
+| An admin lets every member's app in | Someone looks first | A member waits for an admin | One switch in Settings: Members share their own apps |
 | A link anyone can open | Simplest for people outside | Code from a stranger, one press away; needs signing and a public Portal first | Large |
 | Updates by themselves | Nobody runs an old version | An app could change under someone's hands | Moderate; the update rules exist (`updates`) |

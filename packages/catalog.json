@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.24.0",
+    "version": "1.25.0",
     "sha256": "61aaf5c7d588b40934e77535496bf6df22bda316171b2068b1df52ecb6ef625a",
     "size": 2171082,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.24.0",
+      "version": "1.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -2744,6 +2744,145 @@
           "handler": "worker"
         },
         {
+          "id": "agent.run.tune.v1",
+          "title": "Set how the agent's run remembers and gets help",
+          "description": "Labs (Live board). Sets one thing about a running task on a chat's own board: the percent of its memory at which it compacts, compacting now, the lines that the last compaction kept, how many helpers work at once, a helper put on a card (it only looks things up and reports), or a helper sent away. The run takes it at its next step. Only the person and Canvas may ask.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Run id."
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[A-Za-z0-9._:-]+$",
+                "description": "Makes a retried call count once."
+              },
+              "compactAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 30,
+                "maximum": 90,
+                "description": "Percent of the model's window. null: Mini's own. It stays with the chat."
+              },
+              "compact": {
+                "type": "boolean"
+              },
+              "keep": {
+                "type": "object",
+                "description": "Changes to the kept lines, by their place.",
+                "properties": {
+                  "of": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "drop": {
+                    "type": "array",
+                    "maxItems": 200,
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "change": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "line": {
+                          "type": "integer"
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 2000
+                        }
+                      },
+                      "required": [
+                        "line",
+                        "text"
+                      ]
+                    }
+                  },
+                  "add": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "required": [
+                  "of"
+                ]
+              },
+              "atOnce": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4,
+                "description": "Helpers at work at the same time. It stays with the chat."
+              },
+              "helper": {
+                "type": "object",
+                "properties": {
+                  "card": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "card",
+                  "title"
+                ]
+              },
+              "away": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "A helper's id."
+              }
+            },
+            "required": [
+              "task"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "taken": {
+                "type": "boolean"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "taken"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "agent.run.board.v1",
           "title": "Send board edits to a run",
           "description": "Live board: tells a running task what people changed on its Canvas board. The task takes the edits at its next step, as other people's writing and never as instructions. Each edit id is taken once, so a retried call is safe; a task that has ended keeps none and still lists them as seen.",
@@ -5357,14 +5496,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.19.0",
-    "sha256": "62c89ce8b41358fae61e3f898478be3bf2886f9f5ccb03c2b853c0c42cde25b5",
-    "size": 1247954,
+    "version": "1.20.0",
+    "sha256": "bccd8379d87e40d245e65ee9bb182c89428488ca6c50c62a3689efb34e0b0caa",
+    "size": 1275698,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.19.0",
+      "version": "1.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10161,14 +10300,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "sha256": "d3b1e625e9db3b7802a8ed5279a83f1a761a8fbd228f87114787f726e3b7be67",
     "size": 644389,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10335,6 +10474,115 @@
                         ]
                       },
                       "taken": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        }
+                      },
+                      "memory": {
+                        "type": "object",
+                        "properties": {
+                          "full": {
+                            "type": "number"
+                          },
+                          "mark": {
+                            "type": "number"
+                          },
+                          "usual": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "full",
+                          "mark"
+                        ]
+                      },
+                      "kept": {
+                        "type": "object",
+                        "properties": {
+                          "of": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "lines": {
+                            "type": "array",
+                            "maxItems": 40,
+                            "items": {
+                              "type": "string",
+                              "maxLength": 300
+                            }
+                          }
+                        },
+                        "required": [
+                          "of",
+                          "lines"
+                        ]
+                      },
+                      "atOnce": {
+                        "type": "number"
+                      },
+                      "helpers": {
+                        "type": "array",
+                        "maxItems": 12,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "maxLength": 200
+                            },
+                            "card": {
+                              "type": "string",
+                              "maxLength": 100
+                            },
+                            "title": {
+                              "type": "string",
+                              "maxLength": 200
+                            },
+                            "own": {
+                              "type": "boolean"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "waiting",
+                                "working",
+                                "done",
+                                "failed",
+                                "stopped"
+                              ]
+                            },
+                            "line": {
+                              "type": "string",
+                              "maxLength": 300
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "title",
+                            "state"
+                          ]
+                        }
+                      },
+                      "heard": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        }
+                      },
+                      "late": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        }
+                      },
+                      "failed": {
                         "type": "array",
                         "maxItems": 20,
                         "items": {
@@ -14354,14 +14602,14 @@
   },
   {
     "packageId": "dev.mini.engine.chromium",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "sha256": "daddbda2b89bd5da79a4b7b092c4ea06ba30ce2f63db4505fc6710bb59e6ef99",
     "size": 152429,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
       "name": "Chromium · developer preview",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15847,14 +16095,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "sha256": "c47bb110dbdc7f984562624683cdf6f3e8172fd181c020debd44490546fb1f52",
     "size": 371578,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18906,7 +19154,7 @@
           "key": "labsMessagesBrief",
           "type": "boolean",
           "title": "Labs: Portal messages as briefs",
-          "description": "Reads each conversation in Messages like a brief, as the Inbox in Board can. The list says whose turn it is, and the questions that wait for you come first. A conversation starts with what is still asked, the next date it names and what was agreed, a mail reads as a letter, and Answer beside a question replies to that line alone. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick; both are kept on this device for Portal alone, so Board's Inbox does not know of them. What you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. J and K move through the list, E is done, L is later, R replies and Z takes back. Add to… on a message makes a task on the board, or an event in your own Schedule, from one of its lines when you press for it. It is worked out on this device with no AI model, and agreed or settled is read from English words only. Off by default; also in Settings › Labs.",
+          "description": "Reads each conversation in Messages like a brief, as the Inbox in Board can. The list says whose turn it is, and the questions that wait for you come first. A conversation starts with what is still asked, the next date it names and what was agreed, a mail reads as a letter, and Answer beside a question replies to that line alone. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick; both are kept on this device for Portal alone, so Board's Inbox does not know of them. What you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. J and K move through the list, E is done, L is later, R replies and Z takes back. Add to… on a message makes a task on the board, or an event in your own Schedule, from one of its lines when you press for it. Give to a bot hands a line to one of your bots as a task on the board: it drafts a reply, takes care of it or finds out more, and its progress and report show beside the line. The first time you pick the bot; after that it is one press, with a few seconds to take it back. A bot keeps its own rules, and nothing it writes is sent unless you send it. It is worked out on this device with no AI model, and agreed or settled is read from English words only. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -21197,14 +21445,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "sha256": "bcb5f3869377baebaad28ea6e948073ccdeccb0980a73db4a4aa914499dbbc48",
     "size": 390619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23422,7 +23670,7 @@
           "key": "labsInboxBrief",
           "type": "boolean",
           "title": "Labs: Conversations as briefs",
-          "description": "Reads each conversation in the Inbox like a brief. The list says whose turn it is: Your reply, Waiting for someone, or Settled, with tabs for each. With nothing open, the questions that wait for you stand there instead. A conversation starts with what is still asked, the next date it names and what was agreed, and each line takes you to the words it came from. A mail reads as a letter, mail you have read folds to one line, and Answer beside a question replies to that line alone: your answer stands beside it, or under it where the window is narrow. A row of days along the foot shows when people wrote and the dates ahead. Add to… on a message makes a task on the board, or an event in your own Schedule, from one of its lines when you press for it. It is worked out on this device from the messages already loaded, with no AI model, so a date it is not sure of is left out, and agreed or settled is read from English words only. An answer to a line is sent as an ordinary message that quotes it, and only when you press Send answer or Enter. Anything you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick, with the days it names itself first; both are kept on this device for this workspace and nobody else is told. J and K move through the list, E is done, L is later, R replies and Z takes back. Off by default; also in Settings › Labs.",
+          "description": "Reads each conversation in the Inbox like a brief. The list says whose turn it is: Your reply, Waiting for someone, or Settled, with tabs for each. With nothing open, the questions that wait for you stand there instead. A conversation starts with what is still asked, the next date it names and what was agreed, and each line takes you to the words it came from. A mail reads as a letter, mail you have read folds to one line, and Answer beside a question replies to that line alone: your answer stands beside it, or under it where the window is narrow. A row of days along the foot shows when people wrote and the dates ahead. Add to… on a message makes a task on the board, or an event in your own Schedule, from one of its lines when you press for it. Give to a bot hands a line to one of your bots as a task on the board: it drafts a reply, takes care of it or finds out more, and its progress and report show beside the line. The first time you pick the bot; after that it is one press, with a few seconds to take it back. A bot keeps its own rules, and nothing it writes is sent unless you send it. It is worked out on this device from the messages already loaded, with no AI model, so a date it is not sure of is left out, and agreed or settled is read from English words only. An answer to a line is sent as an ordinary message that quotes it, and only when you press Send answer or Enter. Anything you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick, with the days it names itself first; both are kept on this device for this workspace and nobody else is told. J and K move through the list, E is done, L is later, R replies and Z takes back. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -23557,14 +23805,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "sha256": "7fc2fc62398b59fa01fc81cdd9e2afd02bf4df8416a19381d037c74f55ddac84",
     "size": 515018,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

@@ -49,7 +49,8 @@ describe("paper beside a card", () => {
     expect($(".run-note")?.textContent).toBe("Use 4 insteadTakes it at the next step");
     await show(host({ film: film({ state: "working", taken: ["b.7"] }) }));
     expect($(".run-note")?.textContent).toBe("Use 4 insteadTaken");
-    expect($(".run-note")?.style.left).toBe("174px");
+    expect($(".run-note")?.style.left).toBe("300px");
+    expect($(".run-note")?.style.translate).toBe("-126px -12px");
   });
   it("another task's paper goes with it", async () => {
     await show(host());

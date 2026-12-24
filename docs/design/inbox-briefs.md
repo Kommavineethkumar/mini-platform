@@ -54,7 +54,27 @@ it before anything is added.
   of the workspace that is open and holds only the title and the day in the form: not who wrote, not the message, not a link back.
 * **Schedule** uses `schedule.event.create.v1`: an Only me event of 30 minutes, nobody invited.
 
-A line that was added says so, on this device. One that waits for an approval does not say so. The Agent has no part in it.
+A line that was added says so, on this device. One that waits for an approval does not say so. 
+
+## A line given to a bot
+
+**Give to a bot** stands beside an open question, and on any other message among its actions; **Add to…** has it too. It writes a task on the open
+workspace's board with the bot as its assignee, which is all it takes: the bot's owner's device picks it up, as with any task a person gives a bot on
+Board (`docs/design/company-and-federation.md` § 2). No run is started from here, and no rule of the bot is changed.
+
+* **One press**, once a bot was chosen. The line waits five seconds with an Undo, then the task is made. The first time, and from Add to…, a form asks
+  which bot, what it should do (draft my reply, take care of it, find out more) and what else it should know.
+* **What the bot gets** is written out in the form, word for word: the ask, what the person added, and the line as a quote marked as someone else's
+  words. The rest of the message goes only when asked for. The task and the report can be read by everyone on that board, and the form says so.
+* **Whose work it is.** The task is the person's own: they read the line and pressed. So their bot starts by itself under its rule for its owner's
+  tasks, held to Ask like every run from a task, and the task's text reaches it as data. Someone else's bot waits for its owner as before.
+* **Following it.** The note beside the line, the chip in the list and "With your bots" on the first screen all read the task on Board
+  (`GET /tasks/{id}`), on its events and every 15 seconds while it is unfinished. A step that needs a yes opens the Agent, where it is given.
+* **The report** is the bot's own newest comment on the task. **Use as my answer** puts the part after "Reply:" into the answer box; sending it is the
+  person's. **Ask again** adds words to the task and queues the same bot (`done` or `failed` back to `queued`).
+
+Which line a task came from is kept on this device; the task itself is on Board. The parts: `bots.ts` (words and reading), `useBots.ts` (following),
+`BotLine.tsx` (drawing), and each app's way to the board in `inboxBots.ts` (Board) and `messageBots.ts` (Portal).
 
 ## Not yet
 

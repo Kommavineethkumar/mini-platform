@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { useFocusScope } from "@mini/kit";
 import { mini as sdkMini, type Mini, type MiniPoint } from "@mini/sdk";
 import { createLinkSource, createMiniSource, defaultLinkEnv, isLinkPage, resolveBootstrap, type LinkEnv, type LinkOptions, type LinkSource, type MiniApi, type MiniSourceOptions, type RemoteSource } from "../client";
-import { layoutFor, resolveTarget, type Layout } from "../model";
+import { isObj, layoutFor, resolveTarget, type Layout } from "../model";
 import type { RemoteSnapshot } from "../protocol";
 import { ActionSheet } from "./ActionSheet";
 import { ConnBanner } from "./bits";
@@ -64,6 +64,15 @@ function useViewport(slot: string | null, stripPref: boolean, link: boolean): La
   return layout;
 }
 
+/** The pairing dialog with its code needs about this much height. */
+const PAIR_MIN_H = 420;
+/** A view opened to pair a phone says when it was asked, so opening Mini again later does not bring the dialog back. */
+const PAIR_PARAM = "pairAt";
+export function asksToPair(params: unknown, now = Date.now()): boolean {
+  const at = isObj(params) ? params[PAIR_PARAM] : undefined;
+  return typeof at === "number" && Math.abs(now - at) < 15_000;
+}
+
 const STRIP_KEY = "mini.remote.stripMode";
 const readStrip = () => { try { return globalThis.localStorage?.getItem(STRIP_KEY) === "1"; } catch { return false; } };
 
@@ -94,7 +103,8 @@ export interface RemoteAppProps {
 export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProps) {
   const ctl = useRemote({ source, store, slot: slot ?? null, settings: settings ?? null });
   const [stripPref, setStripPrefState] = useState(readStrip);
-  const [pairOpen, setPairOpen] = useState(false);
+  const [pairOpen, setPairOpen] = useState(() => asksToPair(mini?.view?.params));
+  useEffect(() => mini?.on?.("params", (p: unknown) => { if (asksToPair(p)) setPairOpen(true); }), [mini]);
   const link = source.via !== "mini";
   const layout = useViewport(ctl.slot, stripPref, link);
 
@@ -133,7 +143,11 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
 
   const inMini = !!mini && !link;
   const openWindow = () => mini?.ui.openView({ view: "main", slot: "window" });
-  const onPair = inMini && source.pairing ? () => setPairOpen(true) : undefined;
+  // The bar at the bottom of the window is too low for the code a phone reads, so it opens the full Remote for it.
+  const onPair = !inMini || !source.pairing ? undefined : () => {
+    if (layout === "strip" && window.innerHeight < PAIR_MIN_H) mini?.ui.openView({ view: "main", slot: "full-page", params: { [PAIR_PARAM]: Date.now() } });
+    else setPairOpen(true);
+  };
   let onExpand: (() => void) | undefined, expandLabel: string | undefined, onDetach: (() => void) | undefined;
   if (inMini && layout === "strip") {
     if (stripPref && ctl.slot !== "dock") { onExpand = () => setStripPref(false); expandLabel = "Show control deck"; }

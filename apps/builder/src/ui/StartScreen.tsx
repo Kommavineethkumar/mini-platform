@@ -1,8 +1,7 @@
-import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useProjectHere } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, WORK_STARTERS, surprise } from "../core/examples";
@@ -16,6 +15,7 @@ import { rowOf } from "../core/sideRows";
 import { copyText } from "./clipboard";
 import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
+import { useFolds } from "./motion";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
 
 /** Whether the person has worked on this draft, so Start offers "Continue <name>": a saved project, or a blueprint they changed. */
@@ -127,6 +127,7 @@ export function StartScreen(p: StartScreenProps) {
   };
   const boxRef = useEnterSend(send);
   const [moreIdeas, setMoreIdeas] = useState(false);
+  const fold = useFolds();
   // The open app is a card under Your apps. Continue is for work that has no card: a draft with no app yet, or one not in the list.
   const openCard = p.openId !== undefined && p.apps?.some((a) => a.id === p.openId) === true;
   const resume = recent !== undefined && !openCard && !(p.openId !== undefined && p.apps === null);
@@ -203,7 +204,7 @@ export function StartScreen(p: StartScreenProps) {
           <div class="bd-start-ideas-head">
             <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">Or start from an idea</h2>
             <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>
-            <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={() => setMoreIdeas(!moreIdeas)}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
+            <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={(e) => { fold((e.currentTarget as HTMLElement).closest<HTMLElement>(".bd-start-ideas"), moreIdeas, ".bd-start-chips"); setMoreIdeas(!moreIdeas); }}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
           </div>
           <ul class="bd-start-cards">
             {WORK_STARTERS.map((ex) => (
@@ -299,8 +300,7 @@ export function openFirst(apps: readonly ProjectInfo[], openId: string | undefin
 function moveAmongApps(e: KeyboardEvent) {
   const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
   if (!step || !(e.target instanceof HTMLElement) || !e.target.classList.contains("bd-app-open")) return;
-  // Through every part of the list: a project's apps and the others are two grids.
-  const all = [...((e.currentTarget as HTMLElement).closest(".bd-apps") ?? (e.currentTarget as HTMLElement)).querySelectorAll<HTMLElement>(".bd-app-open")];
+  const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(".bd-app-open")];
   const at = all.indexOf(e.target);
   const next = all[at + step];
   if (next) { e.preventDefault(); next.focus(); }
@@ -376,6 +376,12 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
   // In a project (labs): its apps first, under its name. A search looks through all of them in one list.
   const project = useProjectHere();
   const { inside, rest } = inProjectFirst(list ?? [], query.trim() ? null : project, (a) => rowOf(a.id));
+  const grouped = (part: readonly ProjectInfo[]) => (ways ? groupWays(part) : part.map((app) => ({ app, ways: [] as ProjectInfo[] })));
+  const mine = grouped(inside), groups = list && [...mine, ...grouped(rest)];
+  const waysShown = (g: { app: ProjectInfo; ways: readonly ProjectInfo[] }) => g.ways.length > 0 && (family === undefined ? g.ways.some((w) => w.id === openId) : family === g.app.id);
+  // Duplicate, Delete, Undo, a pin and another order are seen to happen: the card comes, goes or travels, and the others follow.
+  const grid = useRef<HTMLUListElement>(null);
+  useListMotion(grid, (groups ?? []).flatMap((g) => (waysShown(g) ? [g.app.id, `${g.app.id}-ways`] : [g.app.id])), { view: query.trim() });
   // One app's name (or, for another way of an app, its short label), when it was changed, and its More menu.
   const appBody = (a: ProjectInfo, label?: string) => (
     <>
@@ -433,26 +439,25 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
         )}
       </div>
       {notice && <Banner tone="warn" role="status" title={notice} />}
-      {list === null ? (
+      {groups === null ? (
         <div class="bd-apps-grid" role="status" aria-label="Loading your apps">
           <Skeleton height={56} />
           <Skeleton height={56} />
         </div>
-      ) : list.length === 0 ? (
+      ) : groups.length === 0 ? (
         <p class="bd-apps-empty muted" role="status">
           No apps match “{query.trim()}”. <Button kind="ghost" size="sm" onClick={() => setQuery("")}>Clear search</Button>
           {onMakeFrom && <Button kind="ghost" size="sm" icon="plus" onClick={() => onMakeFrom(query.trim())}>Make “{query.trim()}”</Button>}
         </p>
       ) : (
-        (inside.length && project ? [{ part: inside, label: inProjectLabel(project) }, { part: rest, label: "Other apps" }] : [{ part: rest, label: "" }]).filter((g) => g.part.length > 0).map((g) => (
-        <Fragment key={g.label}>
-        {g.label && <h3 class="bd-apps-part">{g.part === inside && <i class="mini-project-dot" style={{ background: project?.color }} aria-hidden="true" />}{g.label}</h3>}
-        <ul class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} aria-label={g.label || undefined} onKeyDown={moveAmongApps}>
-          {(ways ? groupWays(g.part) : g.part.map((app) => ({ app, ways: [] as ProjectInfo[] }))).map(({ app: a, ways: copies }) => {
+        <ul ref={grid} class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} onKeyDown={moveAmongApps}>
+          {groups.map(({ app: a, ways: copies }, i) => {
             const pic = pictures?.[a.id];
-            const shown = copies.length > 0 && (family === undefined ? copies.some((w) => w.id === openId) : family === a.id);
+            const shown = waysShown({ app: a, ways: copies });
+            const part = !mine.length ? "" : i === 0 && project ? inProjectLabel(project) : i === mine.length ? "Other apps" : "";
             return [
-            <li key={a.id} class={pic ? "bd-app has-pic" : "bd-app"} style={pic?.accent ? { "--app-accent": pic.accent } : undefined}>
+            part && <li key={`part-${i}`} class="bd-apps-part"><h3>{i === 0 && <i class="mini-project-dot" style={{ background: project?.color }} aria-hidden="true" />}{part}</h3></li>,
+            <li key={a.id} data-flip-key={a.id} class={pic ? "bd-app has-pic" : "bd-app"} style={pic?.accent ? { "--app-accent": pic.accent } : undefined}>
               {/* The picture is only a look at the app: the Open button below stretches over it, so a press anywhere opens. */}
               {pic && (
                 <span class="bd-app-pic" aria-hidden="true">
@@ -468,7 +473,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
               )}
             </li>,
             shown && (
-              <li key={`${a.id}-ways`} class="bd-app-ways" id={`bd-ways-${a.id}`}>
+              <li key={`${a.id}-ways`} data-flip-key={`${a.id}-ways`} class="bd-app-ways" id={`bd-ways-${a.id}`}>
                 <ul aria-label={`Other ways of ${appName(a)}`}>
                   {copies.map((w) => <li key={w.id} class="bd-app is-way">{appBody(w, wayLabel(w))}</li>)}
                 </ul>
@@ -477,8 +482,6 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
             ];
           })}
         </ul>
-        </Fragment>
-        ))
       )}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="App" onClose={() => setMenu(null)}>

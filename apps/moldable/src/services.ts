@@ -62,6 +62,8 @@ export interface FolderAccess {
   gate: FolderGate;
   /** Opens Moldable's own page in the Library. It only opens the page; nothing is asked or granted. */
   openLibrary(): void;
+  /** Opens Settings where a workspace gets its folder. */
+  chooseFolder?(): void;
 }
 
 /** Moldable's Labs switches (its own manifest settings), followed live. */

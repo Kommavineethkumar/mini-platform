@@ -55,6 +55,9 @@ export function App() {
   }, [offer?.id]);
   const [offerBusy, setOfferBusy] = useState(false);
   const [handoffProblem, setHandoffProblem] = useState<string | undefined>(undefined);
+  // Words typed in a lane's add field and not added yet, by session and lane: they are there again when the person comes back
+  // to the session. Kept in this view's memory only, for this person in this workspace.
+  const unsent = useRef(new Map<string, string>());
   const [started, setStarted] = useState<Map<string, { from: string; title: string; back?: Back; cards: string[]; seeds?: SeedCard[] }>>(() => new Map());
   // Trail (Labs, trail.ts): Creative's own `labsTrail` setting, followed live. On, a session started from a hand-off keeps the
   // path the work came by (on this device) and shows it under its title; off, no trail is read, kept or sent.
@@ -85,6 +88,7 @@ export function App() {
       if (key !== scope?.key || next.self?.id !== scope?.self?.id) {
         offerReturnPress.current = null;
         setOfferReturnProblem(undefined);
+        unsent.current.clear();
       }
       scope = next;
       setOpen(current => current?.scope === key ? current : null);
@@ -345,7 +349,7 @@ export function App() {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
         ...(origin.back ? { back: origin.back } : {}),
       }}
-      trail={kept.length ? kept : undefined}
+      trail={kept.length ? kept : undefined} unsent={unsent.current}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
         slideOut(document.querySelector("main.creative-app.session"));

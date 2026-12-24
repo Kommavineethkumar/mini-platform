@@ -436,3 +436,31 @@ describe("a line kept as a task (Labs)", () => {
     expect(host.querySelectorAll(".brief-kept")).toHaveLength(1);
   });
 });
+
+describe("a line given to a bot (Labs)", () => {
+  const SCOUT = "bot:usr_me/scout";
+  beforeEach(async () => { seed(); fake.kv.clear(); await lab(true); });
+  afterEach(async () => { await lab(false); });
+
+  it("makes the task the board would make, on the open workspace's board, after a moment to take it back", async () => {
+    fake.portal = { ...fake.portal, "/orgs/org1/bots/members": { bots: [{ address: SCOUT, name: "Scout", mine: true, acceptsFrom: "owner" }] }, "/workspaces/ws1/tasks": { task: { id: "t9" } },
+      "/tasks/t9": { task: { id: "t9", assignee: SCOUT, notes: "", work: { state: "running" } }, comments: [] } };
+    fake.kv.set(`inbox-bot:acct/org1/${ME}`, SCOUT);
+    await mount(TEAM);
+    await open("c1");
+    sdk.mini.portal.request.mockClear();
+    await click(host.querySelector(".brief-give"));
+    expect(host.querySelector(".brief-held")?.textContent).toContain("Giving it to Scout");
+    expect(sdk.mini.portal.request.mock.calls.filter((c) => c[1] === "POST")).toEqual([]);
+    await act(async () => { window.dispatchEvent(new Event("pagehide")); });
+    await wait(60);
+    const made = sdk.mini.portal.request.mock.calls.filter((c) => c[1] === "POST") as unknown[][];
+    expect(made).toHaveLength(1);
+    expect(made[0]?.[2]).toBe("workspaces/ws1/tasks");
+    expect(made[0]?.[3]).toMatchObject({ title: "Draft a reply: Can we move the tasting to 28 December?", assignee: SCOUT });
+    expect(made[0]?.[3]).not.toHaveProperty("via");
+    expect(host.querySelector(".brief-given")?.textContent).toBe("Scout is on it");
+    expect(host.querySelector(".brief-bot")?.textContent).toContain("Working on it");
+    expect(fake.sent).toEqual([]);
+  });
+});

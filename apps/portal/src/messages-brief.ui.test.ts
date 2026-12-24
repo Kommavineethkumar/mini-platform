@@ -4,11 +4,11 @@
 // words back, putting aside, and what only Portal has: its own "not delivered" line, a bot's via, and a link to one message.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "./session";
 
 const w = vi.hoisted(() => ({
-  convs: [] as any[], hist: {} as Record<string, any[]>, sent: [] as any[], kv: new Map<string, unknown>(), on: new Map<string, Set<(e: any) => void>>(), refuse: false, asked: [] as any[], answer: { ok: true, status: "ok" } as any,
+  convs: [] as any[], hist: {} as Record<string, any[]>, sent: [] as any[], kv: new Map<string, unknown>(), on: new Map<string, Set<(e: any) => void>>(), refuse: false, asked: [] as any[], bots: [] as any[], tasks: new Map<string, any>(), calls: [] as any[], lose: null as any, answer: { ok: true, status: "ok" } as any,
   settings: {} as Record<string, unknown>,
 }));
 vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), people: async () => null, orgFederation: async () => null }));
@@ -32,6 +32,17 @@ vi.mock("@mini/sdk", async (orig) => {
     messages, context: { account: "acct", org: "org1", workspace: "acct/ws1" },
     get settings() { return w.settings; },
     on(type: string, cb: (e: any) => void) { const s = w.on.get(type) ?? new Set(); s.add(cb); w.on.set(type, s); return () => s.delete(cb); },
+    ui: { openView: (o: any) => { w.asked.push(o); } },
+    portal: { request: async (_a: string, method: string, path: string, body?: any) => {
+      if (path === "/orgs/org1/bots/members") return { bots: w.bots };
+      w.calls.push({ method, path, body });
+      if (w.lose) throw w.lose;
+      if (method === "POST" && path === "/workspaces/ws1/tasks") { const task = { id: `t${w.tasks.size + 1}`, work: { state: "queued" }, comments: [], ...body }; w.tasks.set(task.id, task); return { task }; }
+      const [, id, work] = /^\/tasks\/([^/]+)(\/work)?$/.exec(path) ?? [], task = w.tasks.get(id ?? "");
+      if (!task) throw Object.assign(new Error("Not found"), { code: "not_found", status: 404 });
+      if (work) task.work = { state: body.to }; else if (method === "PATCH") Object.assign(task, body);
+      return { task, comments: task.comments };
+    } },
     intents: { send: async (r: any) => { w.asked.push(r); return w.answer; } },
     invoke: async (action: string, input: any) => { w.asked.push({ action, input }); return w.answer; },
     kv: { get: async (k: string) => w.kv.get(k), set: async (k: string, v: unknown) => { w.kv.set(k, v); }, delete: async (k: string) => { w.kv.delete(k); }, list: async (p = "") => [...w.kv.keys()].filter((k) => k.startsWith(p)) },
@@ -55,15 +66,17 @@ async function mount(params: Record<string, string> = {}) {
   const { SessionProvider } = await import("./session");
   const { Messages } = await import("./sections/Messages");
   const person = (userId: string, name: string) => ({ userId, name, email: `${userId}@acme.test`, role: "member", status: "active" });
-  const session = { account: "acct", role: "member", org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [] }, me: { user: { id: "amy", name: "Amy", email: "amy@acme.test" }, orgs: [] },
+  const session = { account: "acct", role: "member", org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [{ id: "acct/ws1", name: "Studio", role: "member", projects: [] }] }, me: { user: { id: "amy", name: "Amy", email: "amy@acme.test" }, orgs: [] },
     people: [person("amy", "Amy"), person("bea", "Bea Lund"), person("cal", "Cal Ito")], nav: { section: "messages", params }, go: vi.fn() } as unknown as Session;
   await act(async () => { render(h(SessionProvider, { session }, h(Messages, {})), root); });
   await settle(20);
 }
 
+// The screen is large: loading it is not part of any one test's time.
+beforeAll(async () => { await import("./sections/Messages"); }, 60_000);
 beforeEach(() => {
   const now = Date.now(), day = 864e5;
-  w.sent = []; w.kv.clear(); w.on.clear(); w.refuse = false; w.asked = []; w.answer = { ok: true, status: "ok" }; w.settings = { labsMessagesBrief: true };
+  w.sent = []; w.kv.clear(); w.on.clear(); w.refuse = false; w.asked = []; w.bots = []; w.tasks.clear(); w.calls = []; w.lose = null; w.answer = { ok: true, status: "ok" }; w.settings = { labsMessagesBrief: true };
   const m = (c: string, seq: number, from: string, body: string, at: number, o = {}) => ({ id: `${c}-m${seq}`, conversation: c, seq, from, body, mentions: [], hops: 0, at, ...o });
   w.hist = {
     c1: [m("c1", 1, ME, "Hi both, here is the plan.", now - 3 * day), m("c1", 2, "system:federation", "", now - 2 * day, { replyTo: "c1-m1", notice: { code: "not_delivered", message: "c1-m1", to: [CAL], reasons: [] } }),
@@ -212,4 +225,110 @@ it("puts a line in the person's own Schedule, and shows Schedule's own answer wh
   await press(/^Add event$/);
   expect(w.asked.at(-1)).toEqual({ action: "schedule.event.create.v1", input: { title: "Can we move it to 28 December?", date: expect.stringMatching(/-12-28$/), time: "09:00" } });
   expect(root.querySelector(".brief-kept")?.textContent).toBe("In your Schedule");
+});
+
+const SCOUT = "bot:amy/scout";
+const later = async (ms: number) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); await settle(); };
+const news = async () => { await act(async () => { for (const f of w.on.get("portal.event") ?? []) f({ action: "task.work" }); }); await later(560); };
+const chips = () => [...root.querySelectorAll(".brief-give")].map((b) => b.textContent);
+const note = () => root.querySelector<HTMLElement>(".brief-bot");
+const inNote = (name: RegExp) => [...(note()?.querySelectorAll("button") ?? [])].find((b) => name.test(b.textContent ?? ""));
+
+it("offers no bot to someone who has none that takes work, and says how to get one", async () => {
+  await mount();
+  await open("c1");
+  expect(chips()).toEqual([]);
+  await addTo("c1-m3");
+  await press(/^A bot$/);
+  expect(document.querySelector(".brief-keep")?.textContent).toContain("Can take work");
+  expect(w.calls).toEqual([]);
+});
+
+it("asks which bot the first time and shows exactly what it gets; after that one press gives a line, and Undo takes it back", async () => {
+  w.bots = [{ address: SCOUT, name: "Scout", mine: true }];
+  await mount();
+  await open("c1");
+  expect(chips()).toEqual(["Give to a bot", "Give to a bot"]);
+  await click(root.querySelector(".brief-give"));
+  const form = document.querySelector<HTMLFormElement>(".brief-bot-form")!;
+  expect(form.textContent).toContain("Everyone there can read it");
+  await type(form.querySelector("textarea"), "Not before noon.");
+  const shown = form.querySelector(".brief-bot-gets > div")?.textContent ?? "";
+  await click(form.querySelector('button[type="submit"]'));
+  expect(root.querySelector(".brief-held")?.textContent).toContain("Giving it to Scout");
+  expect(w.calls).toEqual([]);
+  await leave();
+  expect(w.calls[0]).toEqual({ method: "POST", path: "/workspaces/ws1/tasks", body: { title: "Draft a reply: Can we move it to 28 December?", notes: expect.stringContaining("Not before noon."), assignee: SCOUT } });
+  expect(shown).toBe(`${w.calls[0].body.title}\n\n${w.calls[0].body.notes}`);
+  expect(root.querySelector(".brief-given")?.textContent).toBe("Scout is on it");
+  w.calls = [];
+  expect(chips()).toEqual(["Give to Scout"]);
+  await click(root.querySelector(".brief-give"));
+  expect(document.querySelector(".brief-bot-form")).toBeNull();
+  await click(root.querySelector(".brief-held button"));
+  await leave();
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
+  expect(chips()).toEqual(["Give to Scout"]);
+});
+
+it("follows the work on Board, and puts the drafted reply in the answer box without sending it", async () => {
+  w.bots = [{ address: SCOUT, name: "Scout", mine: true }];
+  w.kv.set(`inbox-bot:acct/org1/${ME}`, SCOUT);
+  await mount();
+  await open("c1");
+  await click(root.querySelector(".brief-give"));
+  await leave();
+  expect(note()?.textContent).toContain("Waiting to start");
+  expect(chip("c1")).toBe("Scout is on it");
+  const task = w.tasks.get("t1");
+  task.work = { state: "waiting_owner", wait: "approval" };
+  await news();
+  expect(note()?.textContent).toContain("Needs your yes for a step");
+  expect(chip("c1")).toBe("Scout needs you");
+  await click(inNote(/^Open Agent$/));
+  expect(w.asked.at(-1)).toEqual({ app: "dev.mini.agent", view: "main", params: { conversationId: "scout" } });
+  task.work = { state: "done" };
+  task.comments = [{ from: null, body: "A person's comment", createdAt: 9 }, { from: SCOUT, body: "The hall is free.\n\nReply: Yes, the 28th works.", createdAt: 5 }];
+  await news();
+  expect(note()?.querySelector(".brief-bot-report")?.textContent).toBe("Yes, the 28th works.");
+  await click(inNote(/^Use as my answer$/));
+  await later(30);
+  expect(root.querySelector<HTMLTextAreaElement>(".brief-box textarea")?.value).toBe("Yes, the 28th works.");
+  expect(note()).toBeNull();
+  expect(chip("c1")).toBe("Your reply");
+  expect(w.sent).toEqual([]);
+});
+
+it("asks the same bot again with more to go on, and shows its work on the first screen", async () => {
+  w.bots = [{ address: SCOUT, name: "Scout", mine: true }];
+  w.kv.set(`inbox-bots:acct/org1/${ME}/c1`, { v: 1, lines: { "c1-m3:0": { task: "t1", bot: SCOUT, name: "Scout", job: "reply", words: "Can we move it?", at: 1 } } });
+  w.tasks.set("t1", { id: "t1", assignee: SCOUT, notes: "The notes", work: { state: "done" }, comments: [{ from: SCOUT, body: "Reply: No.", createdAt: 5 }] });
+  await mount();
+  expect(root.querySelector(".brief-with")?.textContent).toContain("Reply drafted");
+  await click(root.querySelector(".brief-with li button"));
+  await later(60);
+  await click(inNote(/^Ask again$/));
+  await type(note()!.querySelector("textarea"), "Kinder, please");
+  await click(inNote(/^Ask again$/));
+  expect(w.calls.filter((c) => c.method !== "GET")).toEqual([
+    { method: "PATCH", path: "/tasks/t1", body: { notes: "The notes\n\nMore from me:\nKinder, please" } },
+    { method: "POST", path: "/tasks/t1/work", body: { from: "done", to: "queued", host: "messages" } },
+  ]);
+  expect(note()?.textContent).toContain("Waiting to start");
+});
+
+it("forgets a task that is gone or was given to someone else, and keeps the words of one that did not arrive", async () => {
+  w.bots = [{ address: SCOUT, name: "Scout", mine: true }];
+  w.kv.set(`inbox-bot:acct/org1/${ME}`, SCOUT);
+  w.kv.set(`inbox-bots:acct/org1/${ME}/c1`, { v: 1, lines: { "c1-m3:0": { task: "gone", bot: SCOUT, name: "Scout", job: "reply", words: "Can we move it?", at: 1 } } });
+  await mount();
+  await open("c1");
+  expect(note()).toBeNull();
+  expect(chip("c1")).toBe("Your reply");
+  expect(chips()).toEqual(["Give to Scout", "Give to Scout"]); // the line can be given again
+  w.lose = Object.assign(new Error("Priority is required."), { code: "invalid_input", status: 400 });
+  await click([...root.querySelectorAll(".brief-give")].at(-1));
+  await leave();
+  expect(root.querySelector(".brief-given")).toBeNull();
+  expect(w.tasks.size).toBe(0);
 });

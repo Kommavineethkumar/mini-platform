@@ -48,6 +48,7 @@ import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, 
 import { boardForgetter } from "./core/liveboard/forget";
 import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
 import { nowOf } from "./core/liveboard/now";
+import { helperRun, leaveTune, parseTune } from "./core/liveboard/tune";
 import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
 import { liveBoardOptions } from "./core/liveboard/view";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
@@ -2857,6 +2858,28 @@ export default {
       headless: run.origin === "worker",
       ...(run.origin === "worker" ? { note: "The run takes the message at its next step." } : { note: "This run is open in a view; the view takes the message at its next step." }),
     };
+  },
+
+  /**
+   * Live board (Labs): what the person sets on a chat's own board about the run itself: when it compacts, to compact now, what
+   * that keeps, how many helpers work at once, a helper on a card, or one sent away (core/liveboard/tune.ts). The run takes it at
+   * its next step and says so in `now.heard`. Only the person and Canvas may ask.
+   */
+  async "agent.run.tune.v1"(input: Record<string, unknown>, ctx: WorkerCtx) {
+    if (!(ctx.actor?.kind === "user" || (ctx.actor?.kind === "app" && ctx.actor.appId === CANVAS_APP_ID))) throw Object.assign(new Error("Only the person can set this, on the board or in the Agent."), { code: "denied" });
+    const task = trimmed(input?.task, 200);
+    if (!task) throw invalid("task is required (the run to set)");
+    if (input.id !== undefined && (typeof input.id !== "string" || !/^[A-Za-z0-9._:-]{1,100}$/.test(input.id))) throw invalid("id must be letters, digits and . _ : - (at most 100)");
+    const id = (input.id as string | undefined) ?? newId("tune"), ask = parseTune(input, id, Date.now());
+    if ("error" in ask) throw invalid(ask.error);
+    if (!readSettings(ctx.settings).labsLiveBoard) return { taken: false, reason: "off" };
+    const found = await findRun(ctx, task);
+    if ("result" in found) return { taken: false, runId: task, reason: found.result.reason };
+    const store = createWorkerPlatform(ctx).store, child = ask.away ? helperRun(found.run, ask.away) : undefined;
+    await leaveTune(store, found.run.id, ask);
+    // A helper at work hears its own stop: the run that started it may be between steps for a while.
+    if (child) await store.set(K.stop(child), Date.now());
+    return { taken: true, runId: found.run.id, id };
   },
 
   /**

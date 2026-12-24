@@ -13,9 +13,10 @@ import {
   activeBindings, mapButtonHeld, mapKeepLit, recordingChord, rowWantsKey, saveShortcutPrefs, shortcutOs, shortcutPrefs,
 } from "../../state/shortcuts";
 import {
-  assign, bindingOf, buildCatalog, checkChord, chordFromEvent, chordKeys, conflicts, eventKey, findActions, formatChord, groupCatalog,
+  assign, bindingOf, buildCatalog, canonical, checkChord, chordFromEvent, chordKeys, conflicts, eventKey, findActions, formatChord, groupCatalog,
   hyperKeys, isModifierKey, resetTo, spokenChord, type CatalogEntry, type Check, type Os, type Slot,
 } from "../../state/shortcutsModel";
+import { keyForms, looksLikeKeys } from "../../state/shortcutsSheetModel";
 import { loadCommands } from "../../frame/commandsLoader";
 import { LAUNCHER_GROUP, cmdForRow, rowEntries } from "../../frame/picker/rowKeys";
 import { launcherSettings, wireLauncherSettings } from "../../state/launcherSettings";
@@ -71,6 +72,22 @@ export function countText(shown: number, total: number, q: string, filtered = fa
   return shown ? `${shown} of ${total} ${total === 1 ? "action" : "actions"} match` : "";
 }
 
+/** Do the keys typed in Find ("cmd k", "ctrl+shift+a", "⌘K") name one of these chords? Words never do. */
+export function keysMatch(q: string, chords: readonly string[], os: Os): boolean {
+  if (!looksLikeKeys(q)) return false;
+  const typed = q.toLowerCase().replace(/[\s+]+/g, "");
+  return chords.some((c) => keyForms(c, os).some((f) => f.includes(typed)));
+}
+
+/** What a pressed chord does, in a sentence: the actions it runs, who has it instead, or that it is free. */
+export function lookText(chord: string, runs: readonly string[], check: Check, titleOf: (cmd: string) => string, os: Os): string {
+  const c = formatChord(chord, os);
+  if (runs.length) return `${c} is the key for ${runs.join(" and ")}.`;
+  if (check.kind === "reserved") return `${c} belongs to ${check.owner}. ${check.note}`;
+  if (check.kind === "taken") return `${c} is the key for ${titleOf(check.by.cmd)}.`;
+  return check.kind === "invalid" ? `No action uses ${c}. ${check.reason}` : `No action uses ${c}. It is free.`;
+}
+
 function Keys({ chord, os }: { chord: string | null; os: Os }) {
   if (!chord) return <span class="muted sc-none">No key</span>;
   return <span class="sc-keys" aria-label={spokenChord(chord, os)}>{chordKeys(chord, os).map((k, i) => <Kbd key={i}>{k}</Kbd>)}</span>;
@@ -88,6 +105,9 @@ export function Shortcuts(props: PageProps) {
   const [q, setQ] = useState("");
   const [only, setOnly] = useState<ShowOnly>("all");
   const [rec, setRec] = useState<Recording | null>(null);
+  // Find by key: waiting for a press, then the chord that was pressed.
+  const [looking, setLooking] = useState(false);
+  const [pressed, setPressed] = useState<string | null>(null);
   const [notesOs, setNotesOs] = useState<Os>(os);
   const [status, setStatus] = useState("");
   const box = useRef<HTMLSpanElement>(null);
@@ -114,13 +134,13 @@ export function Shortcuts(props: PageProps) {
     if (!wanted || !actions) return;
     rowWantsKey.value = null;
     setAsked((l) => (l.includes(wanted) ? l : [...l, wanted]));
-    setQ(""); setOnly("all"); setRec(null);
+    setQ(""); setOnly("all"); setRec(null); setLooking(false); setPressed(null);
     const cmd = cmdForRow(wanted, (c) => actions.some((e) => e.cmd === c));
     clearTimeout(recordSoon.current);
     recordSoon.current = setTimeout(() => { setRec({ cmd, slot: "key" }); say("Press the new chord. Esc cancels."); }, 80);
   }, [wanted, actions]);
   // No key runs anything while a chord is being recorded; leaving the page ends recording and the lit map.
-  useEffect(() => { recordingChord.value = !!rec; }, [rec]);
+  useEffect(() => { recordingChord.value = !!rec || looking; }, [rec, looking]);
   useEffect(() => () => { recordingChord.value = false; mapKeepLit.value = false; mapButtonHeld.value = false; }, []);
   // "/" anywhere on the page jumps to Find an action. Typing in a field keeps its "/".
   useSlashFind(findBox, () => recordingChord.peek());
@@ -136,9 +156,20 @@ export function Shortcuts(props: PageProps) {
     if (row && (!a || a === document.body || row.contains(a))) row.querySelector<HTMLElement>(".sc-ctl button")?.focus();
   }, [rec?.cmd]);
 
+  // Find by key takes the keyboard while it waits, and gives it back to its button afterwards.
+  const lookWas = useRef(false);
+  useLayoutEffect(() => {
+    const was = lookWas.current;
+    lookWas.current = looking;
+    if (looking) { findBox.current?.querySelector<HTMLElement>(".sc-look-box")?.focus(); return; }
+    const a = document.activeElement;
+    if (was && (!a || a === document.body)) findBox.current?.querySelector<HTMLElement>(".sc-look-btn")?.focus();
+  }, [looking]);
+
   const opts = { os, hyper };
   const titleOf = (cmd: string) => catalog?.find((e) => e.cmd === cmd)?.title ?? cmd;
-  const keyText = (cmd: string) => [bindingOf(prefs.overrides, cmd, "key", opts), bindingOf(prefs.overrides, cmd, "hyper", opts)].filter((c): c is string => !!c).map((c) => formatChord(c, os)).join(" ");
+  const chordsOf = (cmd: string) => [bindingOf(prefs.overrides, cmd, "key", opts), bindingOf(prefs.overrides, cmd, "hyper", opts)].filter((c): c is string => !!c);
+  const keyText = (cmd: string) => chordsOf(cmd).map((c) => formatChord(c, os)).join(" ");
   const say = (text: string) => setStatus(text);
 
   const save = async (overrides: typeof prefs.overrides, done: string, undo?: typeof prefs.overrides) => {
@@ -179,20 +210,40 @@ export function Shortcuts(props: PageProps) {
     }
   };
 
-  const startRecord = (cmd: string, slot: Slot) => { setRec({ cmd, slot }); say(slot === "hyper" ? `Recording a Hyper chord for ${titleOf(cmd)}. Press a key. Esc cancels.` : `Recording a key for ${titleOf(cmd)}. Press the new chord. Esc cancels.`); };
+  const stopLooking = () => { setLooking(false); say("Find by key cancelled."); };
+  const toggleLook = () => {
+    if (looking) { stopLooking(); return; }
+    setQ(""); setOnly("all"); setPressed(null); setRec(null); setLooking(true);
+    say("Press the keys to find what they do. Esc cancels.");
+  };
+  const onLookKey = (e: KeyboardEvent) => {
+    if (isTab(e) && !e.ctrlKey && !e.metaKey && !e.altKey) return; // Tab moves on, as everywhere
+    e.preventDefault(); e.stopPropagation();
+    if (e.repeat || isModifierKey(e)) return;
+    if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { stopLooking(); return; }
+    const chord = chordFromEvent(e, os, false);
+    if (!chord) return;
+    const c = canonical(chord, os) ?? chord;
+    setPressed(c); setLooking(false); say(saidOf(c));
+  };
+
+  const startRecord = (cmd: string, slot: Slot) => { setLooking(false); setRec({ cmd, slot }); say(slot === "hyper" ? `Recording a Hyper chord for ${titleOf(cmd)}. Press a key. Esc cancels.` : `Recording a key for ${titleOf(cmd)}. Press the new chord. Esc cancels.`); };
   const removeKey = (cmd: string, slot: Slot) => { const before = prefs.overrides; void save(assign(before, cmd, slot, null, opts), `${titleOf(cmd)} has no ${slot === "hyper" ? "Hyper chord" : "key"} now.`, before); };
   const resetOne = (cmd: string) => { const before = prefs.overrides; void save(resetTo(before, cmd), `${titleOf(cmd)} is back to its default key.`, before); };
   const resetAll = () => { const before = prefs.overrides; void save(resetTo(before), "Every key is back to its default.", before); };
 
   const clash = conflicts(list);
-  const found = catalog ? findActions(catalog, q, keyText) : [];
+  const runsOf = (chord: string) => (catalog ?? []).filter((e) => chordsOf(e.cmd).includes(chord));
+  const saidOf = (chord: string) => lookText(chord, runsOf(chord).map((e) => e.title), checkChord(chord, "", "key", prefs.overrides, opts), titleOf, os);
+  const byWords = new Set(catalog ? findActions(catalog, q, keyText) : []);
+  const found = pressed ? runsOf(pressed) : (catalog ?? []).filter((e) => byWords.has(e) || keysMatch(q, chordsOf(e.cmd), os));
   const facts = (e: CatalogEntry) => ({ changed: !!prefs.overrides[e.cmd], hasKey: !!bindingOf(prefs.overrides, e.cmd, "key", opts) });
   const tally = countShowOnly(found.map(facts));
   const shown = found.filter((e) => keepFor(only, facts(e)));
   const groups = groupCatalog(shown);
   // A chip picked settles the list; a key removed or reset under Changed or No key takes its row out of what is shown.
   const rowsBox = useRef<HTMLDivElement>(null);
-  useRowMotion(rowsBox, catalog ? groups.flatMap(([, rows]) => rows.map((e) => e.cmd)) : undefined, { view: `${only}|${q}` });
+  useRowMotion(rowsBox, catalog ? groups.flatMap(([, rows]) => rows.map((e) => e.cmd)) : undefined, { view: `${only}|${q}|${pressed ?? ""}` });
 
   // A plain-text sheet of what the list shows, by app, to paste in a note or send to someone.
   const copyList = async () => {
@@ -268,7 +319,7 @@ export function Shortcuts(props: PageProps) {
           {clash.map((c) => (
             <div key={c.chord} class="set-row">
               <div class="tx"><div class="ti"><Keys chord={c.chord} os={os} /></div><div class="su">{titleOf(c.winner.cmd)} wins over {c.others.map((o) => titleOf(o.cmd)).join(", ")}.</div></div>
-              <Button size="sm" onClick={() => { setQ(""); startRecord(c.others[0]!.cmd, c.others[0]!.slot); }}>Record a new key for {titleOf(c.others[0]!.cmd)}</Button>
+              <Button size="sm" onClick={() => { setQ(""); setOnly("all"); setPressed(null); startRecord(c.others[0]!.cmd, c.others[0]!.slot); }}>Record a new key for {titleOf(c.others[0]!.cmd)}</Button>
             </div>
           ))}
         </SettingGroup>
@@ -306,11 +357,31 @@ export function Shortcuts(props: PageProps) {
 
       <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Press Record, then the keys you want.">
         <div class="sc-find" data-setting="find-action" ref={findBox}
-          onKeyDown={(e) => { if (e.key === "Escape" && q && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setQ(""); say("Find cleared."); } }}>
-          <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={setQ}
-            trailing={q ? undefined : <span class="sc-slash" title="Press / to find an action" aria-hidden="true"><Kbd>/</Kbd></span>} />
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            if (looking) { e.preventDefault(); e.stopPropagation(); stopLooking(); }
+            else if ((q || pressed) && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setQ(""); setPressed(null); say("Find cleared."); }
+          }}
+          onMouseDown={(e) => { if (looking && (e.target as HTMLElement).closest(".sc-look-btn")) e.preventDefault(); /* Cancel takes the press before the box loses the keyboard */ }}
+          onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (!to || !e.currentTarget.contains(to)) setLooking(false); }}>
+          <div class="sc-find-f">
+            {looking ? (
+              // biome-ignore lint/a11y/useSemanticElements: it hears a chord, which a text field would type or act on
+              <span class="inp sc-rec-box sc-look-box" tabIndex={0} role="textbox" aria-readonly="true" aria-label="Press the keys to find what they do" onKeyDown={onLookKey as never}>Press the keys</span>
+            ) : (
+              <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={(v) => { setQ(v); setPressed(null); }}
+                trailing={q ? undefined : <span class="sc-slash" title="Press / to find an action" aria-hidden="true"><Kbd>/</Kbd></span>} />
+            )}
+          </div>
+          <Button class="sc-look-btn" title="Press a key to see what it does" onClick={toggleLook}>{looking ? "Cancel" : "Find by key"}</Button>
         </div>
-        {catalog && (
+        {pressed && catalog && (
+          <div class="sc-look">
+            <Chip onRemove={() => { setPressed(null); say("Showing every action."); }} removeLabel="Show every action">{formatChord(pressed, os)}</Chip>
+            <span>{saidOf(pressed)}</span>
+          </div>
+        )}
+        {catalog && !pressed && (
           <div class="sc-count-row">
             {(tally.changed > 0 || tally.noKey > 0 || only !== "all") && (
               <ChipGroup label="Show" class="sc-chips">
@@ -332,7 +403,7 @@ export function Shortcuts(props: PageProps) {
             <li>Other keys you change work while the sidebar or Mini's own window has the keyboard.</li>
           </ul>
         </details>
-        {catalog && !shown.length && (q.trim() || only === "all"
+        {catalog && !pressed && !shown.length && (q.trim() || only === "all"
           ? <div class="muted sc-pad" role="status">No action matches “{q.trim()}”{only === "all" ? "" : " here"}. Try “pane”, “agent” or “room”.</div>
           : <div class="muted sc-pad" role="status">{only === "changed" ? "No key is changed." : "Every action has a key."} <button type="button" class="btn ghost sm" onClick={() => setOnly("all")}>Show all</button></div>)}
         {catalog && hyper && shown.length > 0 && <div class="sc-head" aria-hidden="true"><span>Action</span><span class="sc-col">Chord</span><span class="sc-col sc-hcol">Hyper</span></div>}

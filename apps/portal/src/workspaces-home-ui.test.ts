@@ -1109,3 +1109,53 @@ it("keeps the exact visible workspace name after opening and switching between s
   expect(root.textContent).not.toContain("Mixed (other-team)");
   expect(state.requests.every((r) => r.startsWith("GET "))).toBe(true);
 });
+
+const eight = ["Product", "Platform", "Support", "Finance", "Legal", "Sales", "Studio", "Labs"].map((name) => ws(name.toLowerCase(), name, "member"));
+const findField = () => root.querySelector<HTMLInputElement>('input[placeholder="Find a workspace or project"]');
+const search = (value: string) => act(() => {
+  const field = findField();
+  if (!field) throw new Error("Missing the workspace search");
+  field.value = value;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+it("finds a workspace by its name or by a project in it, once the list is long", async () => {
+  state.workspaces = eight;
+  state.meWorkspaces = eight.map((w) => ({ ...w, projects: w.id === "legal" ? [{ id: "nda", name: "Partner contracts" }] : [] }));
+  mount();
+  await findText("Labs");
+  const names = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "").filter((t) => t.startsWith("Open "));
+  expect(names()).toHaveLength(8);
+  await search("fin");
+  expect(names()).toEqual(["Open Finance"]);
+  await search("contracts");
+  expect(names()).toEqual(["Open Legal"]);
+  await search("nowhere");
+  expect(root.textContent).toContain("No workspaces match");
+  // Not found is not the same as not a member.
+  expect(root.textContent).not.toContain("You are not a member of any workspace yet");
+  click("Show all workspaces");
+  expect(names()).toHaveLength(8);
+});
+
+it("narrows an admin's workspace list, says which project matched, and leaves the open workspace open", async () => {
+  state.role = "admin";
+  state.workspaces = eight;
+  state.meWorkspaces = eight.map((w) => ({ ...w, projects: w.id === "legal" ? [{ id: "nda", name: "Partner contracts" }] : [] }));
+  mount();
+  await findText("Labs");
+  const list = () => [...root.querySelectorAll('ul[aria-label="Workspaces"] > li')].map((li) => li.textContent);
+  expect(list()).toHaveLength(8);
+  await search("contracts");
+  expect(list()).toEqual(["LegalProject: Partner contracts"]);
+  expect(root.querySelector(".adm-title")?.textContent).toContain("Product");
+  await search("nowhere");
+  expect(root.textContent).toContain("No workspace or project matches “nowhere”.");
+});
+
+it("shows no search over a short list of workspaces", async () => {
+  state.workspaces = eight.slice(0, 7);
+  mount();
+  await findText("Studio");
+  expect(findField()).toBeNull();
+});

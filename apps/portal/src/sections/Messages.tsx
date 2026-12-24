@@ -5,7 +5,7 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
-import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper,
+import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
@@ -23,6 +23,7 @@ import {
   unreadOf, upsert, whoText, type KindFilter, type Names, type Person,
 } from "@mini/sdk/conversations";
 import { Rows, useArrive, useShown } from "../moves";
+import { messageDesk } from "./messageBots";
 
 /** The messages client aimed at the org this Portal shows (it may not be the shell's context org). */
 export function messagesFor(s: Pick<Session, "account" | "org">): MiniMessages {
@@ -331,6 +332,9 @@ export function Messages() {
     onLost: () => toast("This device could not keep that. It lasts only until Messages closes.", "error") });
   // Labs: a line of the open conversation made into a task or an event, when the reader presses for it.
   const keep = useKeep(brief && !!openId, `${s.account}/${org}/${me}`, mini.context?.workspace ?? "", openId ?? "", (words) => toast(words));
+  // Labs: lines given to a bot, as tasks on Board; Board keeps the work.
+  const desk = useMemo(() => (brief ? messageDesk(s) : null), [brief, s.account, s.org.id, s.org.workspaces, mini.context?.workspace]);
+  const bots = useBots({ on: brief, desk, scope: `${s.account}/${org}/${me}`, workspace: mini.context?.workspace ?? "", say: (words) => toast(words) });
   const part = useMemo(() => (!brief ? convs : attention === "unread" && triage.place === "in" ? triage.inside.filter(c => unreadOf(c, me) > 0) : triageRows(triage, convs, attention, !!q.trim())),
     [brief, convs, attention, q, me, triage.standings, triage.place, triage.inside, triage.away]);
   const shown = useMemo(() => {
@@ -478,6 +482,10 @@ export function Messages() {
   };
   /** Labs: the question pressed on the way in, so the conversation opens at it and not at its end. */
   const landing = useRef<{ id: string; message: string; line?: { start: number } }>();
+  const openLine = (id: string, at: { message: string; line: { start: number } } | null, event: MouseEvent) => {
+    landing.current = at ? { id, ...at } : undefined;
+    pick(id, convs.find(c => c.id === id), event);
+  };
   const openQuestion = (id: string, event: MouseEvent) => {
     const ask = triage.standings.get(id)?.ask;
     landing.current = ask ? { id, message: ask.message, line: ask.line } : undefined;
@@ -577,7 +585,7 @@ export function Messages() {
             const mail = c.kind === "mail" && c.last?.seq === c.head ? c.last : undefined;
             const cached = previews[c.id];
             const message = cached && !cached.pending && cached.seq === c.head && cached.conversation === c.id ? cached : undefined;
-            const chip = brief ? triage.chipOf(c) : null;
+            const chip = brief ? (!triage.away.has(c.id) && bots.chipOf(c.id)) || triage.chipOf(c) : null;
             const stored = message && !message.pending ? message : undefined;
             const line = c.head !== head ? "" : brief && stored ? lastLine(lastWords(stored), names, me) : mail ? `${whoText(mail.from, names, me)}: ${mail.preview}` : lastLine(message, names, me);
             const remote = c.members.some((a) => addressParts(a)?.host);
@@ -609,14 +617,14 @@ export function Messages() {
   );
 
   const thread = openId ? (
-    <Thread key={openId} brief={brief} keep={keep} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
+    <Thread key={openId} brief={brief} keep={keep} {...(desk ? { botLines: bots.lines(openId) } : {})} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
       aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} box={pane} id={openId} summary={open} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])} contextOwner={confirmedReads}
       names={names} learn={learn} directory={directory} focus={focus}
       onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} onDm={dm}
       onLeft={() => { setOpenId(null); void load(); }} onChanged={load} />
   ) : (
     <div class="msg-thread msg-thread-empty">{brief && state === "ready" && convs.length
-      ? <TriageFirst t={triage} convs={convs} names={names} me={me} onAsk={openQuestion} onOpen={(id, e) => pick(id, convs.find(c => c.id === id), e)} onTheirs={() => { setKind("all"); setQ(""); setAttention("theirs"); }} />
+      ? <TriageFirst t={triage} convs={convs} names={names} me={me} bots={bots} onLine={openLine} onAsk={openQuestion} onOpen={(id, e) => pick(id, convs.find(c => c.id === id), e)} onTheirs={() => { setKind("all"); setQ(""); setAttention("theirs"); }} />
       : state === "ready" && !error && !convs.length
       ? <p class="muted msg-none">Conversations you start or are added to open here.</p>
       : <Empty icon="mail" title="Pick a conversation" sub="Choose one from the list, or start a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} />}</div>
@@ -648,8 +656,8 @@ interface Written { draft: string; subject: string; picked: Person[] }
 const unsent = new Map<string, Written>();
 const joined = (a: Written, b: Written): Written => ({ draft: [a.draft, b.draft].filter(x => x.trim()).join("\n\n"), subject: b.subject || a.subject, picked: [...a.picked, ...b.picked] });
 
-function Thread({ brief, keep, turn, land, aside, box, id, summary, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
-  brief: boolean; keep: Keeper; turn: Turn | null; land?: { message: string; line?: { start: number } }; aside?: ThreadAside;
+function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
+  brief: boolean; keep: Keeper; botLines?: BotLines; turn: Turn | null; land?: { message: string; line?: { start: number } }; aside?: ThreadAside;
   /** The pane's own element: it settles when another conversation is opened. */
   box: RefObject<HTMLElement>;
   receiptTarget: string;
@@ -992,7 +1000,7 @@ function Thread({ brief, keep, turn, land, aside, box, id, summary, msgs, me, re
           </div>
         )}
         {status === "ready" && !items.length && <p class="msg-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
-        {brief ? <BriefItems b={b} items={shownItems} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={member} onDm={onDm} onAnswer={answer} keep={keep} via={viaWords}
+        {brief ? <BriefItems b={b} items={shownItems} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={member} onDm={onDm} onAnswer={answer} keep={keep} bots={botLines} via={viaWords}
           extra={m => <><ShareRef text={m.body} /><ReceivedPartnerProposal message={m} conversationId={id} kind={kind} me={me} /></>} /> : <ol class="msg-items">
           {items.map(m => {
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
@@ -1003,6 +1011,7 @@ function Thread({ brief, keep, turn, land, aside, box, id, summary, msgs, me, re
         </ol>}
       </div>
       {brief && later.held && <HeldStrip held={later.held} onUndo={() => { later.undo(); }} />}
+      {brief && botLines && <GivingStrip bots={botLines} />}
       {brief && <Days b={b} names={names} me={me} />}
       {status === "ready" && linkFailure?.focus === focus && <div class="msg-note" role="status">
         {linkFailure.reason === "more" ? "Earlier messages remain to be checked." : "Earlier messages could not be checked."}{" "}

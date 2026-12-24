@@ -104,23 +104,44 @@ const SHORT: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", da
 const DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
 const TIME: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
+/** How many calendar days from `now` to `at`: 0 today, 1 tomorrow, -1 yesterday. */
+function daysAway(at: number, now: number): number {
+  return Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000);
+}
+
+/** A planned session this close to its start says how long that is. */
+export const SOON_MS = 60 * 60_000;
+/** Whether a planned session starts within the hour. */
+export const startsSoon = (starts: number, now: number): boolean => starts > now && starts - now <= SOON_MS;
+
+/** When a planned session is, said from now: "In 12 min · 3:00 PM – 4:00 PM" within the hour, then "Today, …", "Tomorrow, …" or
+ *  "Yesterday, …", else its date. */
+export function plannedText(starts: number, ends: number, now: number): string {
+  const hours = `${dateText(starts, TIME)} – ${dateText(ends, TIME)}`;
+  if (startsSoon(starts, now)) return `In ${Math.ceil((starts - now) / 60_000)} min · ${hours}`;
+  const day = ({ "-1": "Yesterday", "0": "Today", "1": "Tomorrow" } as Record<string, string>)[String(daysAway(starts, now))];
+  return day ? `${day}, ${hours}` : `${dateText(starts, SHORT)} – ${dateText(ends, TIME)}`;
+}
+
 /** When a session without set times was started, in the plainest words that fit: a few minutes ago, today, yesterday,
  *  else the date. */
 export function startedText(at: number, now: number): string {
   const ago = now - at;
   if (ago >= 0 && ago < 60_000) return "Started here just now";
   if (ago >= 0 && ago < 60 * 60_000) return `Started here ${Math.floor(ago / 60_000)} min ago`;
-  const day = (t: number) => new Date(t).toDateString();
-  if (day(at) === day(now)) return `Started here today at ${dateText(at, TIME)}`;
-  if (day(at) === day(now - 86_400_000)) return "Started here yesterday";
+  const days = daysAway(at, now);
+  if (days === 0) return `Started here today at ${dateText(at, TIME)}`;
+  if (days === -1) return "Started here yesterday";
   return `Started here ${dateText(at, DAY)}`;
 }
 
 function whenText(row: Listed, now: number): string {
-  if (row.starts === undefined || row.ends === undefined) return startedText(row.at, now);
-  const end = dateText(row.ends, TIME);
-  return `${dateText(row.starts, SHORT)} – ${end}`;
+  return row.starts === undefined || row.ends === undefined ? startedText(row.at, now) : plannedText(row.starts, row.ends, now);
 }
+
+/** A planned session's exact date and times, for the tooltip of its plainer words. */
+const exactText = (row: Listed): string | undefined =>
+  row.starts === undefined || row.ends === undefined ? undefined : `${dateText(row.starts, SHORT)} – ${dateText(row.ends, TIME)}`;
 
 /** How many sessions of each kind the list holds. */
 export function countKinds(list: SessionList): Record<Kind, number> {
@@ -178,8 +199,8 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, gone, onOpen,
           {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
           <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
           {on && row.ends !== undefined && timeLeft(row.ends, now)
-            ? <span class="when" title={whenText(row, now)}>{timeLeft(row.ends, now)}</span>
-            : <span class="when">{whenText(row, now)}</span>}
+            ? <span class="when" title={exactText(row)}>{timeLeft(row.ends, now)}</span>
+            : <span class={`when${row.starts !== undefined && startsSoon(row.starts, now) ? " soon" : ""}`} title={exactText(row)}>{whenText(row, now)}</span>}
         </span>
       </button>
       {!readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} /></span>}
@@ -306,6 +327,24 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   useHelpKey(openKeys);
   // A personal workspace is named by its id, which says nothing to the person reading it.
   const place = !room ? "" : room.scope.kind === "personal" ? "on this device" : `in ${room.scope.label.project ?? room.scope.label.workspace}`;
+
+  // "N" on Home goes to the title of a new session, for someone who can start one; its field says so with a small key hint.
+  const canStart = !!room && !rs.readOnly;
+  useEffect(() => {
+    if (!canStart) return;
+    titleInput()?.setAttribute("aria-keyshortcuts", KEYS.create.toUpperCase());
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== KEYS.create || e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || typingIn(e.target)) return;
+      if (document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"]')) return;
+      const input = titleInput();
+      if (!input) return;
+      e.preventDefault();
+      input.focus();
+      input.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [canStart]);
 
   // With no sessions yet, the only thing to do is name one: the pointer starts in that field, once per list, and only
   // when nothing else on the page has the keyboard.
@@ -541,7 +580,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
           {/* The placeholder suggests a title for the chosen kind; Open session with the field empty uses it, as a start
               card does. */}
           <Field label="New session" value={title} onInput={(v) => { setTitle(v.slice(0, LIMITS.title)); setFailed(false); }} placeholder={defaultTitle(kind, now)}
-            invalid={failed} describedBy={failedId} />
+            invalid={failed} describedBy={failedId}
+            trailing={title === "" ? <span class="kbd key-hint new-key" aria-hidden="true" title="Press N to name a new session">N</span> : undefined} />
           {/* While it starts, the button says so with a spinner in the icon's place; both words share one slot, so its width holds. */}
           <Button kind="primary" type="submit" class="start-go" busy={busy} disabled={busy}>
             <span class="start-go-icon" aria-hidden="true">{busy ? <Spinner size={14} color="currentColor" /> : <Icon name="plus" size={14} />}</span>

@@ -1701,7 +1701,7 @@ export function App() {
             {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => chatPanes.has(id) && !ended.has(id)).map(([id, r]) => {
               const view = sessions.find((s) => s.id === id);
               return (
-                <ChatView key={`chat-${id}`} agent={view?.agent ?? null} ended={!!view?.ended} onTerminal={() => setChat(id, false)}
+                <ChatView key={`chat-${id}`} agent={view?.agent ?? null} ended={!!view?.ended} busy={!!cmdRuns[id] && cmdRuns[id].took === undefined} onTerminal={() => setChat(id, false)}
                   source={{ read: () => live.current.get(id)?.text(2000) ?? "", type: (data) => live.current.get(id)?.type(data), transcript: view?.agent?.id === "claude" ? () => readTranscript(id) : undefined }}
                   style={{ left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }} />
               );

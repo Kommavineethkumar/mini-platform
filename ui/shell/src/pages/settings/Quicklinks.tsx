@@ -12,6 +12,17 @@ type Draft = { title: string; url: string; icon?: string };
 type Held = Draft & { key: string };
 let made = 0;
 const held = (d: Draft): Held => ({ ...d, key: `ql${++made}` });
+const link = ({ title, url, icon }: Draft): Quicklink => ({ title, url, ...(icon ? { icon } : {}) });
+
+const BARE_SITE = /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)*\.\p{L}[\p{L}\p{N}-]*(:\d+)?([/?#].*)?$/u;
+
+/** An address typed the way people say it ("github.com") with the https:// it needs; anything else as it was typed. */
+export function completeUrl(url: string): string {
+  const u = url.trim();
+  return BARE_SITE.test(u) ? `https://${u}` : u;
+}
+
+const notYet = (n: number) => `${n} ${n === 1 ? "is" : "are"} not finished, so not saved yet.`;
 
 /** Problems with a draft row, or undefined when it can be saved. */
 export function quicklinkError(d: Draft, all: readonly Draft[]): string | undefined {
@@ -29,6 +40,12 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
   const pendingName = useRef<{ row: Held; opener: HTMLButtonElement }>();
   const nameField = useRef<HTMLInputElement>(null);
   const untouched = useRef(new WeakSet<Held>());
+  // The row being worked on says what is wrong only once the person leaves it, not from the first letter.
+  const [typing, setTyping] = useState<string>();
+  // What is stored now, whole and by row: a row that is not finished keeps what it had, and the others save without it.
+  const stored = useRef(JSON.stringify(parseQuicklinks(value)));
+  const kept = useRef<Map<string, Quicklink>>();
+  kept.current ??= new Map(rows.map((r) => [r.key, link(r)]));
 
   useLayoutEffect(() => {
     const pending = pendingName.current;
@@ -39,13 +56,32 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
     if (doc.hasFocus() && doc.activeElement === pending.opener && nameField.current?.isConnected) nameField.current.focus();
   }, [rows]);
 
-  const commit = async (next: Held[]) => {
-    if (next.some((d) => quicklinkError(d, next))) return;
-    const clean: Quicklink[] = parseQuicklinks(next.filter((d) => d.title.trim() && d.url.trim()));
-    try { await save(QUICKLINKS_KEY, clean); setStatus(`Saved ${clean.length} ${clean.length === 1 ? "quicklink" : "quicklinks"}.`); }
-    catch { setStatus("Mini could not save quicklinks."); }
+  const commit = async (next: Held[], inRow = false) => {
+    const links = new Map(kept.current);
+    let waiting = 0;
+    for (const d of next) {
+      if (quicklinkError(d, next)) waiting++;
+      else if (d.title.trim() && d.url.trim()) links.set(d.key, link(d));
+      else links.delete(d.key);
+    }
+    const clean = parseQuicklinks(next.flatMap((d) => links.get(d.key) ?? []));
+    const now = JSON.stringify(clean);
+    if (now === stored.current) { setStatus(waiting && !inRow ? notYet(waiting) : ""); return; }
+    try {
+      await save(QUICKLINKS_KEY, clean);
+      stored.current = now;
+      kept.current = links;
+      setStatus(`Saved ${clean.length} ${clean.length === 1 ? "quicklink" : "quicklinks"}.${waiting && !inRow ? ` ${notYet(waiting)}` : ""}`);
+    } catch { setStatus("Mini could not save quicklinks."); }
   };
-  const edit = (i: number, patch: Partial<Draft>) => setRows((r) => r.map((d, j) => (j === i ? { ...d, ...patch } : d)));
+  const edit = (i: number, patch: Partial<Draft>) => { setTyping(rows[i]?.key); setRows((r) => r.map((d, j) => (j === i ? { ...d, ...patch } : d))); };
+  /** Leaving a field, or Return in the address: the address gets its https://, and what is finished is saved. */
+  const done = (row: Held, inRow = false) => {
+    setTyping(inRow ? row.key : undefined);
+    const next = rows.map((d) => (d.key === row.key && d.url !== completeUrl(d.url) ? { ...d, url: completeUrl(d.url) } : d));
+    setRows(next);
+    void commit(next, inRow);
+  };
   const add = (e: MouseEvent) => {
     const row = held({ title: "", url: "" });
     const opener = e.currentTarget;
@@ -56,7 +92,11 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
     }
     setRows((r) => [...r, row]);
   };
-  const blur = (row: Held) => { if (!untouched.current.has(row)) void commit(rows); };
+  const blur = (row: Held, e: { currentTarget: HTMLInputElement; relatedTarget: EventTarget | null }) => {
+    if (untouched.current.has(row)) return;
+    const to = e.relatedTarget;
+    done(row, to instanceof HTMLInputElement && to.closest(".ql-row") === e.currentTarget.closest(".ql-row"));
+  };
   // The row after a removed one takes the keyboard, on its own Remove, when the pressed one had it.
   const box = useRef<HTMLDivElement>(null);
   const nextRemove = useRef<number>();
@@ -77,17 +117,18 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
   return (
     <div class="ql-ed" ref={box} role="group" aria-label="Quicklinks">
       {rows.map((d, i) => {
-        const err = quicklinkError(d, rows);
+        const wrong = quicklinkError({ ...d, url: completeUrl(d.url) }, rows);
+        const err = typing === d.key ? undefined : wrong;
         return (
           <div class="ql-row" key={d.key} data-flip-key={d.key}>
             <input class="inp ql-t" ref={pendingName.current?.row === d ? nameField : undefined} value={d.title} placeholder="Name" aria-label={`Quicklink ${i + 1} name`} aria-invalid={!!err && !d.title.trim()}
-              onInput={(e) => edit(i, { title: (e.target as HTMLInputElement).value })} onBlur={() => blur(d)} />
+              onInput={(e) => edit(i, { title: (e.target as HTMLInputElement).value })} onBlur={(e) => blur(d, e)} />
             <input class="inp ql-u mono" value={d.url} placeholder="https://example.com/search?q={query}" aria-label={`Quicklink ${i + 1} address`} aria-invalid={!!err && !!d.title.trim()}
               aria-describedby={err ? `ql-err-${i}` : undefined} spellcheck={false}
-              onInput={(e) => edit(i, { url: (e.target as HTMLInputElement).value })} onBlur={() => blur(d)} onKeyDown={(e) => { if (e.key === "Enter") void commit(rows); }} />
+              onInput={(e) => edit(i, { url: (e.target as HTMLInputElement).value })} onBlur={(e) => blur(d, e)} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) done(d); }} />
             <IconButton icon="trash" label={`Remove ${d.title || "quicklink"}`} onClick={(e) => remove(i, e)} />
             {err ? <div class="hint ql-err" id={`ql-err-${i}`} role="alert">{err}</div>
-              : d.url && <div class="hint ql-hint">{hasQuery(d.url) ? `Type "${d.title || "name"} something" in ${formatShortcut("Mod+K")}.` : `Type "${d.title || "name"}" in ${formatShortcut("Mod+K")}.`}</div>}
+              : !wrong && d.url && <div class="hint ql-hint">{hasQuery(d.url) ? `Type "${d.title || "name"} something" in ${formatShortcut("Mod+K")}.` : `Type "${d.title || "name"}" in ${formatShortcut("Mod+K")}.`}</div>}
           </div>
         );
       })}

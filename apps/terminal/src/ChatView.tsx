@@ -11,6 +11,14 @@ import { parseClaudeJsonl } from "./chatTranscript";
 import { choiceQuestion, parseChoices, type Choice } from "./chatChoices";
 import { Markdown } from "./chatMarkdown";
 
+/** What starts Claude Code, as a person would type it. */
+const START_CLAUDE = "claude\r";
+/** How long "Starting" is shown for an agent that has not reported itself. */
+const START_WAIT_MS = 12_000;
+/** The shell's own way of saying the `claude` command is not there (bash, zsh, fish, PowerShell and cmd). */
+export const claudeMissing = (text: string): boolean =>
+  /claude['"]?: (?:command )?not found|not found: claude|unknown command:? ['"]?claude|['"]?claude['"]? (?:is not recognized|: The term)|The term ['"]claude['"] is not/i.test(text.trimEnd().split("\n").slice(-6).join("\n"));
+
 export interface ChatSource {
   /** The pane's recent scrollback as plain text. */
   read: () => string;
@@ -22,7 +30,7 @@ export interface ChatSource {
 
 const sameItems = (a: ChatItem[], b: ChatItem[]) => a.length === b.length && a.every((x, i) => x.kind === b[i].kind && x.text === b[i].text && x.detail === b[i].detail);
 
-export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended: boolean; style: Record<string, string | number>; onTerminal: () => void }) {
+export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended: boolean; busy?: boolean; style: Record<string, string | number>; onTerminal: () => void }) {
   const [screen, setScreen] = useState<ChatItem[]>(() => parseTranscript(p.source.read()));
   // The agent's own record is exact and complete; the screen is the fallback (an older host, another agent, no file yet).
   const [record, setRecord] = useState<ChatItem[] | null>(null);
@@ -35,6 +43,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
   // Scrolled up to read: new messages no longer pull the view down, and a button offers the way back.
   const [away, setAway] = useState(false);
   const toLatest = () => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; stick.current = true; setAway(false); };
+  const [start, setStart] = useState<"no" | "starting" | "missing">("no");
   const source = useRef(p.source);
   source.current = p.source;
 
@@ -60,6 +69,15 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
     const t = setInterval(tick, 600);
     return () => { dead = true; clearInterval(t); };
   }, []);
+  // Start Claude Code was pressed: the agent shows up by itself, or the shell says it has no such command.
+  const running = !!p.agent;
+  useEffect(() => {
+    if (start !== "starting") return;
+    if (running) { setStart("no"); return; }
+    const look = setInterval(() => { if (claudeMissing(source.current.read())) setStart("missing"); }, 300);
+    const stop = setTimeout(() => setStart("no"), START_WAIT_MS);
+    return () => { clearInterval(look); clearTimeout(stop); };
+  }, [start, running]);
   // Follow new messages unless the person scrolled up to read.
   useLayoutEffect(() => { const el = list.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [items]);
   useEffect(() => { box.current?.focus(); }, []);
@@ -96,7 +114,14 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
             <div class="chat-empty">
               <span class="chat-mark" aria-hidden="true"><Icon name="agent" size={20} /></span>
               <h2>{p.agent ? `Chat with ${name}` : "No agent here yet"}</h2>
-              <p>{p.agent ? "Write a message below. It goes to the same session you see in the terminal." : "Start Claude Code in this terminal (type claude and press Enter), then chat with it here."}</p>
+              <p>{p.agent ? "Write a message below. It goes to the same session you see in the terminal." : start === "missing" ? "Claude Code is not installed on this computer yet. Install it, then start it here." : p.busy && start !== "starting" ? "A command is running in this terminal. When it ends, you can start Claude Code here." : "Start Claude Code in this terminal, then chat with it here."}</p>
+              {!p.agent && !p.ended && (!p.busy || start === "starting") && (
+                <div class="chat-start">
+                  <Button kind="primary" icon={start === "starting" ? undefined : "play"} disabled={start === "starting"} onClick={(e) => { p.source.type(START_CLAUDE); setStart("starting"); thenWrite(e); }}>
+                    {start === "starting" ? "Starting Claude Code…" : start === "missing" ? "Try again" : "Start Claude Code"}</Button>
+                  {start === "missing" && <Button onClick={p.onTerminal}>See it in the terminal</Button>}
+                </div>
+              )}
             </div>
           )}
           {shown.map((it, i) => it.kind === "user"

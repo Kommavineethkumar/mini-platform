@@ -10,11 +10,24 @@ export const KEYS = {
   help: "?",
   /** Anywhere outside a field, while a card is on screen: Full view. */
   full: "f",
+  /** In a session, outside a field: the search for a card, when it shows. */
+  search: "s",
+  /** On the list, outside a field: the title of a new session. */
+  create: "n",
   /** On a card. */
   vote: "v",
   edit: "e",
   label: "l",
 } as const;
+
+/** On a card: these keys delete it (the key a Mac calls "delete" is Backspace). Undo is offered, as from the card's menu. */
+export const DELETE_KEYS: readonly string[] = ["Delete", "Backspace"];
+
+/** On a card: 1, 2 or 3 moves it to that lane, counted from the first. Which lane a key names, or null for any other key. */
+export function laneOfKey(key: string, lanes: number): number | null {
+  const n = /^[1-9]$/.test(key) ? Number(key) : 0;
+  return n >= 1 && n <= lanes ? n - 1 : null;
+}
 
 export interface Shortcut {
   /** The keys as they are written on the screen ("Shift+Enter", "V"). Two or more are alternatives. */
@@ -34,6 +47,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
     title: "Anywhere",
     rows: [
       { keys: [KEYS.find], what: "Go to the add field of the first lane shown", writes: true },
+      { keys: [shown(KEYS.search)], what: "Go to Find a card, when it shows" },
       { keys: [KEYS.help], what: "Show these keyboard shortcuts" },
       { keys: [shown(KEYS.full)], what: "Open or close Full view, while a card is on screen" },
     ],
@@ -46,6 +60,8 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [shown(KEYS.vote)], what: "Vote, or take your vote back", writes: true },
       { keys: [shown(KEYS.edit)], what: "Edit the card", writes: true },
       { keys: [shown(KEYS.label)], what: "Change the label: Idea, Question, Risk, Action, none", writes: true },
+      { keys: ["1", "2", "3"], what: "Move the card to the first, second or third lane", writes: true },
+      { keys: DELETE_KEYS, what: "Delete the card; Undo shows for a few seconds", writes: true },
     ],
   },
   {
@@ -71,6 +87,7 @@ export const HOME_SHORTCUTS: readonly ShortcutGroup[] = [
   {
     title: "The list of sessions",
     rows: [
+      { keys: [shown(KEYS.create)], what: "Go to New session, to name one", writes: true },
       { keys: [KEYS.find], what: "Go to Search sessions, when it shows" },
       { keys: ["Escape"], what: "Clear the search" },
       { keys: ["Arrow keys"], what: "Choose another kind of session" },

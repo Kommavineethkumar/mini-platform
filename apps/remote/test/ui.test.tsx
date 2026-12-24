@@ -85,7 +85,7 @@ const m = vi.hoisted(() => {
 vi.mock("@mini/sdk", () => ({ mini: m.mini }));
 
 import { GUARD_MS } from "@mini/kit";
-import { mount } from "../src/ui/App";
+import { asksToPair, mount } from "../src/ui/App";
 import { PairEntry } from "../src/ui/PairEntry";
 import type { LinkSource } from "../src/client";
 
@@ -214,13 +214,13 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(follow().getAttribute("aria-pressed")).toBe("true");
     const box = host.querySelector<HTMLTextAreaElement>(".deck-sec textarea")!;
     await type(box as unknown as HTMLInputElement, "Summarize my notes");
-    await click(btn("Send to desktop"));
+    await click(btn("Send"));
     // Following: the desktop brings Agent forward, and the prompt says the desktop should follow its chat.
     expect(acts("focus_app").at(-1)).toMatchObject({ appId: "dev.mini.agent", openIfClosed: true });
     expect(acts("invoke_action").at(-1)).toMatchObject({ action: "agent.ask.v1", input: { prompt: "Summarize my notes" }, follow: true });
     // The next prompt goes on in the chat the first one started, and the desktop is asked to show that chat.
     await type(box as unknown as HTMLInputElement, "And the oldest one?");
-    await click(btn("Send to desktop"));
+    await click(btn("Send"));
     expect(acts("focus_app").at(-1)).toMatchObject({ params: { conversationId: "c_new" } });
     expect(acts("invoke_action").at(-1)).toMatchObject({ input: { prompt: "And the oldest one?", conversationId: "c_new" }, follow: true });
     // Not following: no focus change on the desktop, and the host is told not to switch chats.
@@ -228,7 +228,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(follow().getAttribute("aria-pressed")).toBe("false");
     const focusBefore = acts("focus_app").length;
     await type(box as unknown as HTMLInputElement, "One more");
-    await click(btn("Send to desktop"));
+    await click(btn("Send"));
     expect(acts("focus_app").length).toBe(focusBefore);
     expect(acts("invoke_action").at(-1)).toMatchObject({ follow: false });
   });
@@ -491,6 +491,16 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(byLabel("More").getAttribute("role")).toBe("toolbar");
     await click(btn("Open control deck"));
     expect(m.mini.ui.openView).toHaveBeenCalledWith({ view: "main", slot: "window" });
+    // The bar is too low for the code a phone reads: pairing opens the full Remote, which shows it.
+    const tall = window.innerHeight;
+    window.innerHeight = 160;
+    await click(byLabel("Pair a phone"));
+    window.innerHeight = tall;
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    const asked = m.mini.ui.openView.mock.calls.at(-1)?.[0];
+    expect(asked).toMatchObject({ view: "main", slot: "full-page" });
+    expect(asksToPair(asked.params)).toBe(true);
+    expect(asksToPair(asked.params, Date.now() + 60_000)).toBe(false);
     // A control's details replace the strip, Touch Bar style.
     await click(btn("Search notes…"));
     expect(host.querySelector(".tb.sub form.sheet.compact")).toBeTruthy();

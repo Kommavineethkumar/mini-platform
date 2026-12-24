@@ -45,7 +45,7 @@ describe("Play", () => {
     await settle();
     const pane = panes()[0]!;
     expect(pane.getAttribute("aria-label")).toBe("Array(2), pane 1 of 1");
-    expect(current!.q('.mo-tabs [role="tab"][aria-selected="true"]')!.textContent).toBe("Raw");
+    expect(current!.q('.mo-tabs [role="tab"][aria-selected="true"]')!.textContent).toBe("Table");
     expect(current!.qa('.mo-tabs [role="tab"]').map((t) => t.textContent)).toEqual(expect.arrayContaining(["Table", "Items", "Raw", "Meta"]));
   });
 
@@ -137,6 +137,9 @@ describe("inspector dock", () => {
   async function openRaw() {
     await open("[{ a: 1 }, { a: 2 }]");
     runKey(true);
+    await settle();
+    // A list of records opens on Table; these tests walk the tree in Raw.
+    click(current!.byText('.mo-tabs [role="tab"]', "Raw"));
     await settle();
   }
   const rows = (pane: number) => panes()[pane]!.querySelectorAll<HTMLElement>('[role="row"]');

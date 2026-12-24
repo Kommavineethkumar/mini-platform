@@ -101,6 +101,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes canvas-edit-in { from { opacity: .55; transform: scale(.985); } to { opacity: 1; transform: none; } }
 .canvas-app .text-edit { transform-origin: top left; animation: canvas-edit-in var(--dur-base, 100ms) var(--ease, ease-out) both; }
 .canvas-app .text-edit::placeholder { color: var(--muted); opacity: 1; }
+/* A frame's name: one line on the board's ground, so what the frame stands over does not show through the letters. */
+.canvas-app .text-edit[data-frame-name] { background: var(--ground); white-space: nowrap; }
 
 .canvas-app .layers-pane { flex: none; display: flex; flex-direction: column; width: 220px; max-width: 45%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
 /* The title starts where a top-level row's name does (the row's 8 px indent plus its own padding). */

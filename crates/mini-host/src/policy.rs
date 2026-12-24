@@ -67,6 +67,7 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("dashboard.proactive", "host"),
     ("publishing.publishRequires", "portal"),
     ("publishing.approverCanApproveOrg", "portal"),
+    ("publishing.memberShare", "portal"),
 ];
 
 #[derive(Debug, Clone, Default)]

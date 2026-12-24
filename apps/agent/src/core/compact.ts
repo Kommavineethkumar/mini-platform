@@ -78,7 +78,7 @@ export function estimateTokens(messages: ModelMessage[], system = "", tools: Too
   return Math.ceil(chars / CHARS_PER_TOKEN);
 }
 
-export const shouldCompact = (used: number, window: number | undefined) => !!window && window > 0 && used >= window * AUTO_COMPACT_AT;
+export const shouldCompact = (used: number, window: number | undefined, at = AUTO_COMPACT_AT) => !!window && window > 0 && used >= window * at;
 
 /** How full the next request will be: the larger of our estimate and what the provider reported for the last one. */
 export function contextUsed(estimate: number, last?: Usage): number {
@@ -149,9 +149,19 @@ export function cutIndex(history: ModelMessage[]): number | undefined {
   return undefined;
 }
 
+/**
+ * Index to cut at inside the turn under way: right before one of the agent's own messages, so that no call loses its
+ * result, with the newest few messages kept. `undefined` when too little of the turn is over.
+ */
+export function cutWithin(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES): number | undefined {
+  const start = cutIndex(history) ?? 0;
+  for (let i = history.length - keepRecent; i >= start + 3; i--) if (history[i].role === "assistant") return i;
+  return undefined;
+}
+
 /** Whether compacting could change anything: older messages to summarise, or old tool output to shorten. */
-export function compactable(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES): boolean {
-  if (cutIndex(history) !== undefined) return true;
+export function compactable(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES, within = false): boolean {
+  if (cutIndex(history) !== undefined || (within && cutWithin(history, keepRecent) !== undefined)) return true;
   const end = Math.max(0, history.length - keepRecent);
   return history.slice(0, end).some((m) => typeof m.content !== "string" && m.content.some((b) => b.type === "image" || (b.type === "tool_result" && (toolContentText(b.content).length > SHRUNK_RESULT_CHARS * 2 || (Array.isArray(b.content) && b.content.some((part) => part.type === "image"))))));
 }
@@ -218,6 +228,15 @@ export interface CompactOptions {
   /** Extra emphasis from `/compact <focus>`. */
   focus?: string;
   auto?: boolean;
+  /**
+   * Also summarise what is over of the turn under way, keeping the message that started it. Only when the person asked
+   * for it or chose when: left out, a long turn keeps its messages and only its old tool output is shortened.
+   */
+  within?: boolean;
+  /** With `within`: what the person said while the turn ran. It stays whole and in order after the message that started it. */
+  said?: readonly string[];
+  /** Lines the person wrote into what is kept. They come after the summary as they are. */
+  own?: readonly string[];
   /** Why it compacts, for the `beforeCompact` hook (default: `threshold` when `auto`, else `manual`). */
   reason?: "manual" | "threshold" | "overflow";
   hooks?: Pick<AgentHooks, "beforeCompact">;
@@ -356,6 +375,52 @@ export function pinnedFacts(messages: readonly ModelMessage[]): string {
 const SUMMARY_HEAD = summaryMessage("").split("\n")[0] ?? "";
 const STATE_HEAD = "[Structured conversation state at compaction";
 
+/** The person's own words among these messages: a steer stands in the same message as the results it came with. */
+const saidIn = (messages: readonly ModelMessage[], said: readonly string[] = []): ContentBlock[] =>
+  said.length ? messages.flatMap((m) => (m.role === "user" ? blocksOf(m).filter((b) => b.type === "text" && said.some((t) => t && b.text.startsWith(t))) : [])) : [];
+
+/** One of the blocks a compaction puts in front of a message: the summary, the exact values, the state. */
+const isMemoryBlock = (b: ContentBlock): boolean => b.type === "text" && [SUMMARY_HEAD, FACTS_NOTE, STATE_HEAD].some((h) => b.text.startsWith(h));
+
+// ---- what the summary keeps, as lines a person can read and change
+
+const BULLET = /^\s*(?:[-*•]|\d{1,3}[.)])\s+/;
+/** The newest summary in the history, when there is one. `held`: it is kept in one Room, and is read there only. */
+function summaryBlock(history: readonly ModelMessage[]): { block: Extract<ContentBlock, { type: "text" }>; held: boolean } | undefined {
+  for (const m of history) for (const b of typeof m.content === "string" ? [] : m.content) if (b.type === "text" && b.text.startsWith(SUMMARY_HEAD)) return { block: b, held: "room" in b };
+  return undefined;
+}
+const linesOf = (text: string): string[] => (/<summary>\n([\s\S]*)\n<\/summary>/.exec(text)?.[1] ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+
+/** The summary's lines without their bullets, or nothing when there is none that may be shown. */
+export function keptLines(history: readonly ModelMessage[]): string[] | undefined {
+  const found = summaryBlock(history);
+  return found && !found.held ? linesOf(found.block.text).map((l) => l.replace(BULLET, "")) : undefined;
+}
+
+/** What the person changed in the kept lines, by their place in `keptLines`: a line nobody touched keeps every character. */
+export interface KeptEdit { drop?: number[]; change?: { line: number; text: string }[]; add?: string[] }
+/** Writes the person's changes into the stored summary. Their own lines say so. False: there was nothing to change. */
+const BY_PERSON = " (written by the person)";
+const plain = (line: string): string => line.replace(BULLET, "").replace(/\s+/g, " ").replaceAll(BY_PERSON, "").replaceAll(BY_PERSON.trim(), "").trim();
+const ownLine = (text: string): string => `- ${plain(text)}${BY_PERSON}`;
+/** Answers with the person's own lines as they are now, or nothing when there was nothing to change. */
+export function editKept(history: ModelMessage[], edit: KeptEdit, own: readonly string[] = []): string[] | undefined {
+  const found = summaryBlock(history);
+  if (!found || found.held) return undefined;
+  const was = linesOf(found.block.text), drop = new Set(edit.drop), change = new Map(edit.change?.map((c) => [c.line, c.text]));
+  const next = [...was.flatMap((l, i) => (drop.has(i) ? [] : change.has(i) ? [ownLine(change.get(i)!)] : [l])), ...(edit.add ?? []).map(ownLine)];
+  if (next.length === was.length && next.every((l, i) => l === was[i])) return undefined;
+  found.block.text = summaryMessage(next.join("\n"));
+  const gone = new Set(was.filter((_, i) => drop.has(i) || change.has(i)).map(plain));
+  return [...new Set([...own.filter((l) => !gone.has(plain(l))), ...(edit.change ?? []).filter((c) => !drop.has(c.line)).map((c) => plain(c.text)), ...(edit.add ?? []).map(plain)])].slice(-40);
+}
+/** The model's summary with the person's own lines after it. Only those carry the words that say so, whatever the summary says of itself. */
+function withOwn(summary: string, own: readonly string[]): string {
+  const said = new Set(own.map(plain));
+  return [...summary.split("\n").map((l) => l.replaceAll(BY_PERSON, "").trimEnd()).filter((l) => !said.has(plain(l))), ...own.map(ownLine)].join("\n").trim();
+}
+
 /** Restore conversation state from its authoritative fields, independent of the model's summary. */
 function structuredState(conv: Conversation, files: readonly string[]): string {
   if (!conv.todo?.length && !conv.activePlan && !conv.goal && !files.length) return "";
@@ -399,7 +464,8 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
     if (h?.skip) return undefined;
     if (h?.focus?.trim()) o = { ...o, focus: [o.focus?.trim(), h.focus.trim()].filter(Boolean).join("; ") };
   }
-  const cut = cutIndex(conv.history);
+  const inside = o.within ? cutWithin(conv.history) : undefined;
+  const cut = inside ?? cutIndex(conv.history);
   let summary = "";
   let usage: Usage = { inputTokens: 0, outputTokens: 0 };
   let replaced = 0;
@@ -409,21 +475,23 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
     try {
       // Customs (labs): a summary of a history kept in one Room is kept in it; one of several Rooms is written without any.
       const r = await summarize(p, summarySource(conv.history, cut, room), o, preservationHint(conv, o.files));
-      summary = r.text;
+      summary = o.own?.length && r.text ? withOwn(r.text, o.own) : r.text;
       usage = r.usage;
     } catch (e) {
       failure = e;
     }
     if (o.signal?.aborted) return undefined;
     if (summary) {
-      const head = conv.history[cut];
+      // Cut inside a turn, the message that started it stays, less the summary an earlier compaction put into it.
+      const start = inside === undefined ? cut : cutIndex(conv.history) ?? 0;
+      const head = inside === undefined ? conv.history[cut] : { ...conv.history[start], content: [...blocksOf(conv.history[start]).filter((b) => !isMemoryBlock(b)), ...saidIn(conv.history.slice(start + 1, inside), o.said)] };
       const state = structuredState(conv, o.files ?? []);
       // Pinned facts live in the stored summary message, which only changes when compaction happens (prompt cache stays valid).
       const facts = pinnedFacts(summarySource(conv.history, cut, room));
       head.content = [...keptIn([{ type: "text", text: summaryMessage(summary) }, ...(facts ? [{ type: "text" as const, text: facts }] : [])], room), ...(state ?[{ type: "text" as const, text: state }] : []), ...blocksOf(head)];
       replaced = cut;
-      conv.history = conv.history.slice(cut);
-      const note = { kind: "note" as const, id: o.newId("note"), at: o.now, text: `${o.auto ? "Context was nearly full: " : ""}${replaced} earlier message${replaced === 1 ? "" : "s"} summarized` };
+      conv.history = inside === undefined ? conv.history.slice(cut) : [head, ...conv.history.slice(inside)];
+      const note = { kind: "note" as const, id: o.newId("note"), at: o.now, text: `${!o.auto || o.reason === "manual" ? "" : o.within ? "Context reached your mark: " : "Context was nearly full: "}${replaced} earlier message${replaced === 1 ? "" : "s"} summarized` };
       // Automatic compaction happens inside a run: show the note above the message that started it.
       const lastUser = o.auto ? conv.items.map((i) => i.kind).lastIndexOf("user") : -1;
       if (lastUser >= 0) conv.items.splice(lastUser, 0, note);
