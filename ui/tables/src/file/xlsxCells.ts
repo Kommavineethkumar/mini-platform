@@ -4,7 +4,7 @@
 
 import type { How, NumberLook, Tally } from "./column";
 import { keyOf } from "./column";
-import { decimalsOf, type Format, general, toMs, toSerial } from "./formats";
+import { decimalsOf, type Format, toMs, toSerial } from "./formats";
 import type { Peek } from "./heading";
 import { peekText } from "./heading";
 import { MAX_ROWS } from "./limits";
@@ -42,7 +42,9 @@ export class Cells {
     let column = this.blocks[col];
     if (!column) { column = []; this.blocks[col] = column; }
     const i = row >> 10;
-    return column[i] ??= { value: new Float64Array(STEP), meta: new Uint32Array(STEP) };
+    let b = column[i];
+    if (!b) { b = { value: new Float64Array(STEP), meta: new Uint32Array(STEP) }; column[i] = b; }
+    return b;
   }
   put(row: number, col: number, type: number, style: number, value: number, formula: number): void {
     const b = this.block(row, col), i = row & (STEP - 1);
@@ -111,7 +113,7 @@ function tallyNumber(t: Tally, value: number, f: Format, way: 1 | -1): void {
   if (f.is === "date") { if (value >= 0 && value < 2_958_466) t.date(f.timed && !Number.isInteger(value), way); else t.other(false, way); return; }
   if (f.is === "time") { t.other(false, way); return; }
   const look: NumberLook = f;
-  t.number(look, f.decimals >= 0 ? f.decimals : Number.isInteger(value) ? 0 : decimalsOf(general(value)), way);
+  t.number(look, f.decimals >= 0 ? f.decimals : decimalsOf(value), way);
 }
 function keyNumber(value: number, f: Format, how: How, since1904: boolean): number | null {
   if (how.kind === "date") return f.is === "date" && value >= 0 && value < 2_958_466 ? toMs(value, since1904) : null;
@@ -199,7 +201,8 @@ export class XlsxCells implements Source {
 /** A cell for the choice of the heading row. */
 export function peekCell(cells: Cells, row: number, col: number): Peek {
   const type = cells.type(row, col);
-  if (type === NONE || type === UNKNOWN) return { text: "", kind: "" };
+  if (type === NONE) return { text: "", kind: "" };
+  if (type === UNKNOWN) return { text: "?", kind: "" };
   const text = cells.text(row, col);
   if (type === ERROR) return { text, kind: "" };
   if (type === YESNO) return { text, kind: "yesno" };

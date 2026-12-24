@@ -36,10 +36,11 @@ export function findHeading(cell: (row: number, col: number) => Peek, rows: numb
   }
   const wide = [...filled].sort((a, b) => a - b)[Math.floor(n / 2)];
   const words = (r: number): boolean => seen[r].every((p) => p.kind === "" || p.kind === "text");
+  const start = (r: number): number => seen[r].findIndex((p) => p.text !== "");
   const title = (r: number): boolean => {
     if (wide < 2) return false;
     // A list of names and figures may leave its first name empty; only a lone first cell is a title there.
-    if (wide === 2) return filled[r] === 1 && seen[r][0].text !== "" && seen[r + 1][0].text !== "" && filled[r + 1] >= 2;
+    if (wide === 2) return filled[r] === 1 && filled[r + 1] >= 2 && start(r) <= start(r + 1);
     if (filled[r] < wide / 2) return true;
     return filled[r] < wide * 0.75 && filled[r + 1] >= wide * 0.9 && words(r + 1) && r + 2 < n && filled[r + 2] >= wide * 0.75 && !words(r + 2);
   };

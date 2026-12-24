@@ -4,7 +4,7 @@ import { type FileSheet, TableError, type TableFile } from "../types";
 import { builtIn, type Format, makeFormat, toSerial } from "./formats";
 import { findHeading, LOOKED_AT } from "./heading";
 import { cannotSave, damaged, leftOut, MAX_COLS, MAX_ROWS, passedOver, tooBig } from "./limits";
-import { eachCell, eachRow, readRows, runsOf } from "./rows";
+import { eachCell, eachRow, MAX_HELD, readRows, runsOf } from "./rows";
 import { type OpenSheet, openSheet } from "./sheet";
 import { readWhen } from "./values";
 import type { Work } from "./work";
@@ -52,6 +52,8 @@ export interface BookSheet { sheet: OpenSheet; cells: XlsxCells; tables: readonl
 export class Book {
   readonly sheets: SheetPart[] = [];
   since1904 = false;
+  /** The file asks for its formulas to be worked out again: the results in it may be older than its figures. */
+  stale = false;
   styles: Styles = { formats: [], open: [] };
   private words: Promise<string[]> | undefined;
   private readonly read = new Map<number, Promise<BookSheet>>();
@@ -68,6 +70,7 @@ export class Book {
     if (/macroEnabled/i.test(types) || zip.has("xl/vbaProject.bin")) throw new TableError("not-a-table", "This file can run macros, so it is not opened here. Save a copy as .xlsx in Excel, then open that file.");
     const book = await zip.whole(WORKBOOK), rels = await relsOf(zip, WORKBOOK);
     this.since1904 = tags(book, "workbookPr").some((t) => /^(?:1|true)$/i.test(t.attrs.date1904 ?? ""));
+    this.stale = tags(book, "calcPr").some((t) => /^(?:1|true)$/i.test(t.attrs.fullCalcOnLoad ?? ""));
     for (const [place, { attrs }] of tags(book, "sheet").entries()) {
       const id = Object.entries(attrs).find(([k]) => /:id$/.test(k))?.[1], rel = rels.find((r) => r.id === id);
       // Sheets that only hold a chart have no cells, and a hidden sheet was hidden by someone.
@@ -115,6 +118,7 @@ export class Book {
       }
       if (out.length > MAX_STRINGS) throw tooBig();
       held = held.slice(done);
+      if (held.length > MAX_HELD) throw damaged();
     };
     let waiting: string[] = [], size = 0;
     for await (const s of zip.text(part, MAX_WORDS)) {
@@ -171,7 +175,7 @@ export class Book {
           else if (c.type === "str") { const text = cellText(v); if (text) { type = OWN; value = cells.keep(own(text)); } }
           else if (c.type === "d") { const when = readWhen(v.replace(/\.\d+/, "")); if (when?.day != null) { type = NUMBER; value = toSerial(when.day, since1904); } else { type = OWN; value = cells.keep(cellText(v)); } }
           else { value = Number(v); type = NUMBER; if (!Number.isFinite(value) || !v.trim()) { type = v.trim() ? OWN : NONE; value = type === OWN ? cells.keep(cellText(v)) : 0; } }
-        } else if (formula && c.v < 0) { type = UNKNOWN; cells.unknown++; }
+        } else if (formula && c.type !== "str") { type = UNKNOWN; cells.unknown++; }
         if (type === NONE && !formula && !c.style) return;
         if (type !== NONE) filled = true;
         cells.put(row, c.col, type, c.style, value, formula);
@@ -221,6 +225,7 @@ export class Book {
     const notes = [...leftOut(over, wider), ...passedOver(head < 0 ? from : head)];
     if (hidden.length) notes.push(hidden.length === 1 ? "One row that is hidden in the file is shown here." : `${hidden.length.toLocaleString("en-US")} rows that are hidden in the file are shown here.`);
     if (cells.unknown) notes.push("Some cells are worked out by formulas that have no result yet. Open the file in Excel and save it to see them.");
+    else if (this.stale && cells.formulaCols.size) notes.push("Some cells are worked out by formulas and may be out of date. Open the file in Excel and save it to bring them up to date.");
     if (source.rows > 1 && !over && totalsRow(source, tables)) notes.push("The last row adds up the ones above it, so a total of all rows counts them twice.");
     if (isProtected) notes.push("This sheet is protected in Excel, so most of it can't be changed here.");
     work.part(0.85, 1);

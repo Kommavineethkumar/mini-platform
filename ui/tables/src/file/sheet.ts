@@ -119,7 +119,8 @@ class TypedSheet implements FileSheet {
       if (row >= rows) rows = row + 1;
       let column = typed.get(col);
       if (!column) { column = new Map(); typed.set(col, column); }
-      column.set(row, text);
+      // A line break is one character in a file, however the text came to be typed or pasted.
+      column.set(row, text.includes("\r") ? text.replace(/\r\n?/g, "\n") : text);
     }
     this.rows = rows;
     this.parts = base.parts.map((part, c) => {

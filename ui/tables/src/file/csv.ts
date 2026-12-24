@@ -116,11 +116,12 @@ class Places {
  * Cell `c` of row `r` is `text.slice(from[first[r] + c], from[first[r] + c + 1] - 1)`: each row's places end with one past its
  * last cell. Rows with nothing in them are left out, as are cells past the last column that is opened.
  */
-interface Cells { from: Uint32Array; first: Uint32Array; rows: number; width: number; wider: boolean; more: boolean; /** Where the last row with something in it ends, before its line break. */ end: number }
+interface Cells { from: Uint32Array; first: Uint32Array; rows: number; width: number; wider: boolean; more: boolean; /** Where the last row with something in it ends, before its line break. */ end: number; /** The file's own line break. */ eol: string }
 
 async function split(text: string, start: number, delim: string, work: Work): Promise<Cells> {
   const d = delim.charCodeAt(0), n = text.length, limit = MAX_ROWS + 25;
   const from = new Places(n / 8), first = new Places(n / 64);
+  let eol = "";
   let i = start, width = 0, wider = false, more = false, end = start, rows = 0, turns = 0, quotes = true;
   // The first character of a flattened text: joined pieces are put together here, once.
   text.charCodeAt(0);
@@ -160,11 +161,11 @@ async function split(text: string, start: number, delim: string, work: Work): Pr
       if (rows < limit) { if (cols <= MAX_COLS) from.push(i + 1); first.push(at); rows++; if (cols > width) width = Math.min(cols, MAX_COLS); }
       else { more = true; from.length = at; }
     } else from.length = at;
-    if (i < n) i += text.charCodeAt(i) === CR && text.charCodeAt(i + 1) === LF ? 2 : 1;
+    if (i < n) { const long = text.charCodeAt(i) === CR && text.charCodeAt(i + 1) === LF ? 2 : 1; eol ||= text.slice(i, i + long); i += long; }
     if ((++turns & 255) === 0 && work.due()) await work.rest(i / n);
   }
   first.push(from.length);
-  return { from: from.done(), first: first.done(), rows, width, wider, more, end };
+  return { from: from.done(), first: first.done(), rows, width, wider, more, end, eol: eol || "\n" };
 }
 
 const unquoted = (raw: string): string => {
@@ -179,7 +180,7 @@ const unquoted = (raw: string): string => {
 
 class CsvCells implements Source {
   base = 0;
-  constructor(readonly file: string, readonly cells: Cells, private readonly head: number) {}
+  constructor(readonly file: string, readonly cells: Cells, readonly head: number) {}
   get rows(): number { return Math.min(MAX_ROWS, this.cells.rows - this.base); }
   get width(): number { return this.cells.width; }
   /** The cell as it stands in the file, quotes and all. Null where the row is too short to have it. */
@@ -199,16 +200,17 @@ class CsvCells implements Source {
 
 // ---------------------------------------------------------------------------------------------- saving
 
+const needsQuotes = (v: string, delim: string): boolean => v.includes(delim) || v.includes('"') || v.includes("\n") || v.includes("\r");
 /** A value as it is written: in quotes when it needs them, or when its neighbours have them. */
 function written(value: string, delim: string, quoted: boolean): string {
   const v = value.replace(/\r\n?/g, "\n");
-  return quoted || v.includes(delim) || v.includes('"') || v.includes("\n") ? `"${v.replaceAll('"', '""')}"` : v;
+  return quoted || needsQuotes(v, delim) ? `"${v.replaceAll('"', '""')}"` : v;
 }
 
 interface Splice { from: number; to: number; insert: string }
 
 function splices(source: CsvCells, sheet: OpenSheet, delim: string, cells: SheetChanges["cells"]): Splice[] {
-  const rows = new Map<number, Map<number, string>>(), out: Splice[] = [], { file } = source;
+  const rows = new Map<number, Map<number, string>>(), out: Splice[] = [];
   for (const { row, col, text } of cells) {
     const part = sheet.parts[col];
     if (!part || row < 0 || !Number.isInteger(row)) throw cannotSave("This file has no such cell.");
@@ -216,8 +218,7 @@ function splices(source: CsvCells, sheet: OpenSheet, delim: string, cells: Sheet
     if (!r) { r = new Map(); rows.set(row, r); }
     r.set(part.col, text);
   }
-  const isQuoted = (p: { from: number; to: number } | null): boolean => !!p && file.charCodeAt(p.from) === QUOTE && p.to - p.from > 1;
-  const lines: string[] = [];
+    const lines: string[] = [];
   for (const [row, typed] of [...rows].sort((a, b) => a[0] - b[0])) {
     if (row < source.rows) {
       const line = row + source.base, { first, from } = source.cells, wide = first[line + 1] - first[line] - 1;
@@ -225,43 +226,35 @@ function splices(source: CsvCells, sheet: OpenSheet, delim: string, cells: Sheet
       for (const [col, text] of [...typed].sort((a, b) => a[0] - b[0])) {
         if (source.line(line, col) === text) continue;
         const p = source.place(line, col);
-        if (p) out.push({ from: p.from, to: p.to, insert: written(text, delim, isQuoted(p)) || (wide === 1 ? '""' : "") });
-        else { tail += delim.repeat(col - width + 1) + written(text, delim, false); width = col + 1; }
+        if (p) out.push({ from: p.from, to: p.to, insert: written(text, delim, quotes(source, line, col, delim) ?? quotedColumn(source, col, delim)) || (wide === 1 ? '""' : "") });
+        else { tail += delim.repeat(col - width + 1) + written(text, delim, quotedColumn(source, col, delim)); width = col + 1; }
       }
       if (tail) { const at = from[first[line] + wide] - 1; out.push({ from: at, to: at, insert: tail }); }
       continue;
     }
     // A new row with nothing in it would be an empty line, which is no row when the file is opened again.
     if (![...typed.values()].some((t) => t.trim())) continue;
-    const wide = Math.max(source.width, ...typed.keys(), 1);
-    lines.push(Array.from({ length: wide }, (_, col) => written(typed.get(col) ?? "", delim, quotedAbove(source, col, isQuoted))).join(delim));
+    lines.push(Array.from({ length: source.width }, (_, col) => written(typed.get(col) ?? "", delim, quotedColumn(source, col, delim))).join(delim) || '""');
   }
   if (lines.length) {
     // The new rows go right after the last one that holds something, so the file ends as it did: with a line break or without.
-    const eol = lineEnd(file), at = source.cells.end;
+    const { eol, end: at } = source.cells;
     out.push({ from: at, to: at, insert: lines.map((l) => eol + l).join("") });
   }
   return out;
 }
 
-/** Whether this column writes its cells in quotes, going by the last one that says. */
-function quotedAbove(source: CsvCells, col: number, isQuoted: (p: { from: number; to: number } | null) => boolean): boolean {
-  for (let line = source.cells.rows - 1, stop = Math.max(source.rows ? source.base : 0, line - 50); line >= stop; line--) {
-    const p = source.place(line, col);
-    if (!p || p.to === p.from) continue;
-    // Quotes that the cell itself needed say nothing about the ones that do not.
-    const cell = source.line(line, col);
-    if (isQuoted(p) && /[",;\t|\n]/.test(cell)) continue;
-    return isQuoted(p);
-  }
-  return false;
+/** Whether a cell stands in quotes it could do without. Null when it says nothing: it is empty, or it needs them. */
+function quotes(source: CsvCells, line: number, col: number, delim: string): boolean | null {
+  const p = source.place(line, col);
+  if (!p || p.to === p.from) return null;
+  if (source.file.charCodeAt(p.from) !== QUOTE) return false;
+  return needsQuotes(source.line(line, col), delim) ? null : true;
 }
-
-/** The file's own line break: the first one that is not inside a quoted cell, near enough. */
-function lineEnd(text: string): string {
-  const lf = text.indexOf("\n"), cr = text.indexOf("\r");
-  if (cr >= 0 && cr + 1 === lf) return "\r\n";
-  return lf < 0 && cr >= 0 ? "\r" : "\n";
+/** Whether this column writes every cell in quotes, going by the last cell that says, or else by its name. */
+function quotedColumn(source: CsvCells, col: number, delim: string): boolean {
+  for (let line = source.cells.rows - 1, stop = Math.max(source.base, line - 50); line >= stop; line--) { const q = quotes(source, line, col, delim); if (q !== null) return q; }
+  return source.head >= 0 && quotes(source, source.head, col, delim) === true;
 }
 
 // ---------------------------------------------------------------------------------------------- the file

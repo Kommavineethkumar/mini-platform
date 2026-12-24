@@ -61,6 +61,23 @@ function join(chunks: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
+/**
+ * Packed bytes, handed over a little at a time. WebKit unpacks each piece it is given in one go and as one result, so a whole
+ * part at once would hold the window, and a small part made to unpack to gigabytes would do so before anyone could count.
+ * Nothing packs tighter than about 1,000 to 1, so a piece never becomes more than 32 MB.
+ */
+const PIECE_IN = 1 << 15, PIECE_OUT = 1 << 17;
+function inPieces(data: Uint8Array): ReadableStream<Uint8Array> {
+  let at = 0;
+  return new ReadableStream<Uint8Array>({
+    pull(to) {
+      if (at >= data.length) { to.close(); return; }
+      to.enqueue(data.slice(at, at + PIECE_IN));
+      at += PIECE_IN;
+    },
+  });
+}
+
 export class Zip {
   private readonly view: DataView;
   private readonly entries = new Map<string, Entry>();
@@ -69,7 +86,8 @@ export class Zip {
 
   /** Reads the list of parts and checks that each lies where it says, without unpacking anything. */
   constructor(readonly bytes: Uint8Array) {
-    const v = this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    this.view = v;
     let end = -1;
     for (let i = bytes.length - 22, stop = Math.max(0, i - 0xffff); i >= stop; i--) if (v.getUint32(i, true) === END && i + 22 + v.getUint16(i + 20, true) <= bytes.length) { end = i; break; }
     if (end < 0) throw damaged();
@@ -114,13 +132,13 @@ export class Zip {
     if (e.size > cap) throw swollen();
     if (e.method === 0) {
       if (e.packed !== e.size) throw damaged();
-      for (let i = 0; i < data.length; i += 1 << 18) yield say(data.subarray(i, i + (1 << 18)));
+      for (let i = 0; i < data.length; i += PIECE_OUT) yield say(data.subarray(i, i + PIECE_OUT));
       yield say();
       return;
     }
     if (e.method !== 8) throw packed();
     if (typeof DecompressionStream === "undefined") throw new TableError("damaged", "This window can't open Excel files. Update Mini, then try again.");
-    const reader = (new Blob([data as unknown as BlobPart]).stream() as ReadableStream<Uint8Array>).pipeThrough(new DecompressionStream("deflate-raw") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>).getReader();
+    const reader = inPieces(data).pipeThrough(new DecompressionStream("deflate-raw") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>).getReader();
     let size = 0, finished = false;
     try {
       for (;;) {
@@ -131,7 +149,7 @@ export class Zip {
         // The size in the list is only a claim: a part that grows past it, or past the cap, is stopped here.
         if (size > cap) throw swollen();
         if (size > e.size) throw damaged();
-        yield say(next.value);
+        for (let i = 0; i < next.value.length; i += PIECE_OUT) yield say(next.value.subarray(i, i + PIECE_OUT));
       }
       finished = true;
     } finally { if (!finished) reader.cancel().catch(() => undefined); }

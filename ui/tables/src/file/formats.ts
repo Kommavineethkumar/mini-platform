@@ -54,7 +54,15 @@ export function general(n: number): string {
   const whole = a < 1 ? 1 : Math.floor(Math.log10(a)) + 1;
   return trimZeros(fixed(n, Math.max(0, Math.min(9, 10 - whole))));
 }
-export const decimalsOf = (shown: string): number => { const at = shown.indexOf("."); return at < 0 || shown.includes("E") ? 0 : shown.length - at - 1; };
+/** How many decimals General shows of a number. */
+export function decimalsOf(n: number): number {
+  const a = Math.abs(n);
+  if (Number.isInteger(n)) return 0;
+  // One, two or three are nearly every number there is, and need no text.
+  if (a < 1e6 && a > 1e-3) for (let d = 1, scaled = a * 10; d < 4; d++, scaled *= 10) if (Math.abs(scaled - Math.round(scaled)) < 1e-7) return d;
+  const shown = general(n), at = shown.indexOf(".");
+  return at < 0 || shown.includes("E") ? 0 : shown.length - at - 1;
+}
 
 // ---------------------------------------------------------------------------------------------- the pieces of a format
 
@@ -245,11 +253,11 @@ export function makeFormat(code: string, since1904: boolean): Format {
   if (sections.length === 1 && at) return { ...GENERAL, is: "text", words };
   if (first.clock) {
     const isMinute = minutes(first), units = first.pieces.filter((p): p is Extract<Piece, { is: "clock" }> => p.is === "clock");
-    const months = units.filter((p) => p.unit === "m" && !isMinute.has(p)), day = units.findIndex((p) => p.unit === "d" && p.n < 3), month = units.findIndex((p) => p === months[0]);
+    const months = units.filter((p) => p.unit === "m" && !isMinute.has(p)), day = units.findIndex((p) => p.unit === "d" && p.n < 3), month = units.indexOf(months[0]);
     const dated = months.length > 0 || units.some((p) => p.unit === "y" || p.unit === "d");
     return {
       ...PLAIN, is: dated ? "date" : "time", decimals: 0, timed: dated && units.some((p) => p.unit === "h"), words,
-      dayFirst: day >= 0 && months[0] && months[0].n < 3 ? day < month : undefined,
+      dayFirst: day >= 0 && months[0] && months[0].n < 3 && units[0].unit !== "y" ? day < month : undefined,
       // A day before 1900 or after 9999 is no day: Excel fills the cell with #, which helps no one.
       show: (v) => (v < 0 || v >= LAST ? general(v) : showClock(v, first, since1904, isMinute)),
     };

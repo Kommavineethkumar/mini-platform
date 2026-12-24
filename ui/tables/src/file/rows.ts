@@ -4,7 +4,7 @@
 import { damaged } from "./limits";
 import { attrsAt, type Attrs } from "./xml";
 
-const GT = 62, SLASH = 47, EQ = 61;
+const GT = 62, SLASH = 47;
 
 /** One `<c>`, as places in the text being read. The same object is used again for the next cell. */
 export interface CellAt {
@@ -103,7 +103,7 @@ export interface Rows {
 }
 
 /** The most text that is held while waiting for the end of one row, or of the part before or after them. */
-const MAX_HELD = 32 * 1024 * 1024;
+export const MAX_HELD = 32 * 1024 * 1024;
 /** Text is taken in stretches of about this many characters. */
 const STRETCH = 1 << 17;
 

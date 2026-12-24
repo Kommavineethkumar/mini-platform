@@ -67,7 +67,7 @@ async function lastLine(book: Book, part: string, work: Work): Promise<number> {
     rows: async (s, from, to, pre) => {
       before = eachRow(s, from, to, pre, before, (r) => {
         let filled = false;
-        if (!r.empty) eachCell(s, r.open, r.innerEnd, pre, (c) => { filled ||= c.vEnd > c.v && c.v >= 0 || c.is >= 0; });
+        if (!r.empty) eachCell(s, r.open, r.innerEnd, pre, (c) => { filled ||= (c.v >= 0 && c.vEnd > c.v) || c.is >= 0 || (c.f >= 0 && c.type !== "str"); });
         if (filled) last = r.row;
         return true;
       });
@@ -163,6 +163,7 @@ async function editSheet(book: Book, at: BookSheet, part: string, edits: Edits, 
       await out.add(head);
     },
     rows: async (s, from, to, pre) => {
+      if (next >= todo.length) { await out.add(s.slice(from, to)); if (work.due()) await work.rest(0); return true; }
       let kept = from, text = "";
       before = eachRow(s, from, to, pre, before, (r) => {
         if (next >= todo.length) return true;
