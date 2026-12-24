@@ -184,6 +184,16 @@ describe("a teammate", () => {
     expect(room()).not.toMatch(/"brought":\["u2"|"open","u2"/);
     await press("Undo");
     await until("Ben in the room", async () => (await run(host, "get", { trip: lisbon }) as unknown as TripOut).bring?.[0]?.who === "u2");
+    // Whoever does something for the trip again goes again, too.
+    await says("You and Asha are going");
+    await press("More"); await press("I’m not going"); await press("I’m not going");
+    await says("Left to the others: 2 things");
+    await trips.writer().fresh(lisbon);
+    await trips.run((ctx) => updateBring(ctx, lisbon, tents, { who: "u1" }));
+    await press("Undo");
+    await says("“Tents” was taken or changed since, so it was left as it is.");
+    await says("You and Asha are going");
+    expect(room()).toMatch(/"open",\{"id":"u2"/);
   });
   it("says which ideas they want, and no idea moves away while they do", async () => {
     await ashaShares();

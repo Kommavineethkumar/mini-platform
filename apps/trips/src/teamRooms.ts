@@ -7,7 +7,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { didWords } from "./did";
 import { PLAN_MAX, problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
-import { changesFrom, fromRoom, goingIn, goingRow, isForAll, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, onDay, readListed, reads, roomOf, rowsFor, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
+import { changesFrom, fromRoom, goingIn, goingRow, isForAll, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Change, type Listed, onDay, readListed, reads, roomOf, rowsFor, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
 
 type Value = Record<string, unknown>;
 type Room = CollabRoom<Value, never>;
@@ -377,12 +377,21 @@ export class TeamTrips {
         // What a newer Trips keeps in the entry, and this one does not know, stays in it.
         ops.push(c.value ? { op: "set", id: c.id, value: { ...there?.value, ...c.value }, ...on } : { op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) });
       }
-      try { await this.send(r, ops); } catch (e) { if (codeOf(e) === "collab_conflict" && changes.length === 1 && changes[0]?.claims) return false; throw e; }
-      for (const c of changes) {
+      const wrote = (c: Change): void => {
         const { others, by } = met.get(c.id) ?? { others: 0, by: null }, mine = `${id}/${c.id}`;
         this.wrote.set(mine, { sent: reads(c.id, c.value ?? undefined), others, by });
         if (!made.undo) made.seen?.set(mine, others);
+      };
+      const landed = new Set<Change>();
+      try { await this.send(r, ops, (i) => { const c = changes[i]; if (c) landed.add(c); }); } catch (e) {
+        // The team may have taken some of them all the same.
+        for (const c of landed) wrote(c);
+        if (codeOf(e) !== "collab_conflict" || !changes.every((c) => c.claims)) throw e;
+        // Who does what is decided again on what is there now.
+        this.did(r, id, didWords([...landed], made.undo));
+        return false;
       }
+      changes.forEach(wrote);
       if (changes.some((c) => c.id === "t")) await this.rename(after.trip);
       this.did(r, id, didWords(changes, made.undo));
       await this.mirror(id);
@@ -419,6 +428,8 @@ export class TeamTrips {
         }));
         done = true;
         this.copies.add(id);
+        // An undo from before the sharing gives way to what a teammate does from now on, too.
+        for (const x of rows) this.wrote.set(`${id}/${x.id}`, { sent: reads(x.id, x.value), others: 0, by: null });
         this.readAt.set(id, Date.now());
         this.deps.did(id, "shared it");
       } finally { if (!done) { if (list.get(id)) await list.remove(id).catch(() => {}); await this.clear(r); } }

@@ -69,6 +69,23 @@ describe("trips", () => {
     expect(t.outside).toEqual([]);
     expect(t.days[6]?.entries[0]?.text).toBe("Uffizi");
   });
+  it("changes one detail back and leaves the ones changed later", async () => {
+    const { id } = await add();
+    const renamed = await run("trips.update.v1", { trip: id, name: "Umbria" });
+    const noted = await run("trips.update.v1", { trip: id, note: "Bring boots", from: "2027-05-15" });
+    await undo(renamed.undo);
+    expect((await get()).trip).toMatchObject({ name: "Tuscany", note: "Bring boots", from: "2027-05-15" });
+    await run("trips.update.v1", { trip: id, places: "Pisa" });
+    await undo(noted.undo);
+    expect((await get()).trip).toMatchObject({ from: "2027-05-14", to: "2027-05-21", places: "Pisa" });
+    expect((await get()).trip.note).toBeUndefined();
+  });
+  it("brings the words for when it is back with the dates", async () => {
+    const { id } = await add("Grandma", { from: undefined, to: undefined, when: "Some time in May" });
+    const { undo: back } = await run("trips.update.v1", { trip: id, from: "2027-05-15" });
+    await undo(back);
+    expect((await get(id)).trip).toMatchObject({ status: "open", when: "Some time in May" });
+  });
   it("moves the plan along with the first day when asked, and back", async () => {
     const { trip } = await run("trips.add.v1", { name: "Oslo", from: "2027-06-01", to: "2027-06-03" });
     await run("trips.plan.add.v1", { trip: trip.id, text: "09:30 ferry", day: "2027-06-02" }); await run("trips.plan.add.v1", { trip: trip.id, text: "A sauna" });

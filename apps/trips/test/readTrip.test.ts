@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { daysText, readTripLine, tripStarters } from "../src/readTrip";
 
 const TODAY = "2026-12-24"; // a Thursday
-const read = (line: string) => { const r = readTripLine(line, TODAY); return r.ok ? [r.name, r.from, r.to] : r.help; };
+const read = (line: string, today = TODAY) => { const r = readTripLine(line, today); return r.ok ? [r.name, r.from, r.to] : r.help; };
 
 describe("a trip in one line", () => {
   it.each([
@@ -21,8 +21,68 @@ describe("a trip in one line", () => {
     ["Route 66", ["Route 66", undefined, undefined]],
     ["Summer in May", ["Summer in May", undefined, undefined]],
     ["Marchfield 24 to 26 dec", ["Marchfield", "2026-12-24", "2026-12-26"]],
+    ["Lisbon 3 May to May 7", ["Lisbon", "2027-05-03", "2027-05-07"]],
+    ["Oslo Dec 28 - 3 Jan", ["Oslo", "2026-12-28", "2027-01-03"]],
+    ["Lisbon Mon 3 May to Fri 7 May", ["Lisbon", "2027-05-03", "2027-05-07"]],
+    ["Lisbon from Monday, 3 to Friday 7 May", ["Lisbon", "2027-05-03", "2027-05-07"]],
+    ["Lisbon Mon May 3 to 7", ["Lisbon", "2027-05-03", "2027-05-07"]],
+    ["İstanbul 3 to 7 May", ["İstanbul", "2027-05-03", "2027-05-07"]],
+    ["İSTANBUL 3 MAY FOR A WEEK", ["İSTANBUL", "2027-05-03", "2027-05-10"]],
+    ["24/7 Fitness camp 3 to 7 May", ["24/7 Fitness camp", "2027-05-03", "2027-05-07"]],
+    ["Lisbon v2.0 3 May", ["Lisbon v2.0", "2027-05-03", "2027-05-03"]],
+    ["Hiking 29 Feb to 3 March", ["Hiking", "2028-02-29", "2028-03-03"]],
+    ["March for climate", ["March for climate", undefined, undefined]],
+    ["Lisbon May 2027", ["Lisbon May 2027", undefined, undefined]],
+    ["Area 51 May 3 to 7", ["Area 51", "2027-05-03", "2027-05-07"]],
+    ["Area 51 - 3 May", ["Area 51", "2027-05-03", "2027-05-03"]],
+    ["Route 31 June 3", ["Route 31", "2027-06-03", "2027-06-03"]],
+    ["June and Mark 3 to 7 May", ["June and Mark", "2027-05-03", "2027-05-07"]],
   ])("%s", (line, want) => { expect(read(line)).toEqual(want); });
 
+  it.each([
+    ["2026-05-05", "Lisbon 3 to 7 May", "2026-05-03", "2026-05-07"],
+    ["2026-05-07", "Lisbon May 3 to 7", "2026-05-03", "2026-05-07"],
+    ["2026-05-08", "Lisbon 3 to 7 May", "2027-05-03", "2027-05-07"],
+    ["2026-05-05", "Lisbon 3 May for a week", "2026-05-03", "2026-05-10"],
+    ["2026-05-05", "Lisbon 3 May", "2027-05-03", "2027-05-03"],
+    ["2027-01-02", "Oslo 28 Dec to 3 Jan", "2026-12-28", "2027-01-03"],
+    ["2027-01-02", "Oslo 28 Dec for 10 nights", "2026-12-28", "2027-01-07"],
+    ["2027-01-02", "Oslo 28 Dec to 3 Jan 2027", "2026-12-28", "2027-01-03"],
+    [TODAY, "Oslo 28 Dec to 3 Jan 2028", "2027-12-28", "2028-01-03"],
+    [TODAY, "Oslo 28 Dec 2027 to 3 Jan", "2027-12-28", "2028-01-03"],
+    [TODAY, "Oslo 28 Dec 2027 to 3 Jan 2028", "2027-12-28", "2028-01-03"],
+    [TODAY, "Oslo 3 to 7 May 2025", "2025-05-03", "2025-05-07"],
+  ])("on %s, %s", (today, line, from, to) => { expect(read(line, today).slice(1)).toEqual([from, to]); });
+
+  it.each([
+    ["Monday", "2026-12-21", "2026-12-26", "2027-01-02"],
+    ["Friday", "2026-12-25", "2026-12-26", "2027-01-02"],
+    ["Saturday", "2026-12-26", "2026-12-26", "2027-01-02"],
+    ["Sunday", "2026-12-27", "2026-12-26", "2027-01-02"],
+  ])("knows which weekend is meant on a %s", (_, today, here, next) => {
+    expect(read("Ana this weekend", today)[1]).toBe(here);
+    expect(read("Ana Next Weekend", today)[1]).toBe(next);
+  });
+
+  it.each([
+    ["Paris 28 to 31 April", "April has 30 days."],
+    ["Paris April 28 to 31", "April has 30 days."],
+    ["Paris 31 April to 3 May", "April has 30 days."],
+    ["Paris 3 May to 45 May", "May has 31 days."],
+    ["Paris 31 April", "April has 30 days."],
+    ["Paris 28 to 30 Feb", "February has 28 or 29 days."],
+    ["Paris 25 to 29 Feb 2027", "February 2027 has 28 days."],
+    ["Paris 2027-04-28 to 2027-04-31", "April 2027 has 30 days."],
+  ])("says that a day is not there: %s", (line, help) => { expect(read(line)).toBe(help); });
+
+  it("asks for a month in words when a day is in numbers", () => {
+    for (const line of ["Lisbon 3/5 to 7/5", "Lisbon 3.5.2027", "Lisbon 3/7 May", "Lisbon 28/4 to 3 May", "Lisbon 3 May to 7/5"]) expect(read(line)).toBe("Write the days with their month in words, like 3 to 7 May.");
+  });
+  it("reads long odd text quickly", () => {
+    const from = performance.now();
+    for (const bit of [",", ", ", "from ", "on, ", "mon ", "3 ", "3 may ", "may 3 to ", "3 to ", "3/", "- "]) readTripLine(`x${bit.repeat(1000)}x`, TODAY);
+    expect(performance.now() - from).toBeLessThan(2000);
+  });
   it("says what is not clear", () => {
     expect(read("Lisbon 3/5")).toBe("Write the days with their month in words, like 3 to 7 May.");
     expect(read("3 to 7 May")).toBe("Say where to, like Lisbon 3 to 7 May.");
