@@ -202,7 +202,6 @@ body { overflow: hidden; background: var(--ground); }
 /* A task is a line of the note like any other: the kit's checkbox sets its label a size smaller and its box for that size,
    so here the label takes the note's text and the box sits in the middle of its first line. */
 .notes .md .md-task { --fs-body: 1em; align-items: flex-start; }
-.notes .md .md-task > .mini-check > .box { position: relative; top: calc(.5lh - var(--sp-2) - var(--bw)); }
 .notes .md .md-task.done .md-task-text { color: var(--muted); }
 .notes .md .md-done-words { text-decoration: line-through; text-decoration-color: var(--hair3); }
 /* Read only (Trash, a view-only space, a quote): the box is dimmed, since it cannot be ticked; the words are there to be read. */
