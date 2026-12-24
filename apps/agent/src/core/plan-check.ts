@@ -24,7 +24,7 @@ export function parsePlanCheck(input: unknown, plan: Pick<PlanArtifact, "steps">
   }
   const missing = plan.steps.filter((s) => !out.has(s.id)).map((s) => s.id);
   if (missing.length) return { error: `Every step needs an entry. Missing: ${missing.join(", ")}.` };
-  return { steps: plan.steps.map((s) => out.get(s.id)!) };
+  return { steps: plan.steps.flatMap((s) => out.get(s.id) ?? []) };
 }
 
 /**

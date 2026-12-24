@@ -118,7 +118,8 @@ function Card({ plan, actions = {}, busy, noAsk }: PlanCardProps) {
     toButton.current = !!root.current?.querySelector("form")?.contains(document.activeElement);
     show(undefined);
   };
-  const start = (mode?: Mode) => void decide(actions.start && (() => actions.start!(plan, mode)), "Started.", "start");
+  const { start: onStart, edit: onEdit, revise: onRevise, drop: onDrop, finish: onFinish } = actions;
+  const start = (mode?: Mode) => void decide(onStart && (() => onStart(plan, mode)), "Started.", "start");
   const said = checking ? "One moment…" : unconfirmed || sent;
   const details = draft ? steps.filter((s) => s.files?.length || s.verification) : [];
   return (
@@ -137,7 +138,7 @@ function Card({ plan, actions = {}, busy, noAsk }: PlanCardProps) {
         </div>
       )}
       {part === "edit" && draft && can ? (
-        <Steps steps={steps} off={off} onCancel={back} onSave={(rows) => at.current === "edit" && void decide(actions.edit && (() => actions.edit!(plan, rows)), "Saved.", "change")} />
+        <Steps steps={steps} off={off} onCancel={back} onSave={(rows) => at.current === "edit" && void decide(onEdit && (() => onEdit(plan, rows)), "Saved.", "change")} />
       ) : steps.length > 0 && (
         <ol class="plan-steps">
           {steps.map((s, i) => (
@@ -171,7 +172,7 @@ function Card({ plan, actions = {}, busy, noAsk }: PlanCardProps) {
           ))}</ul>
         </details>
       )}
-      {draft && can && part === "words" && actions.revise && <Words text={words} setText={setWords} off={off} onCancel={back} onSend={(t) => { if (at.current !== "words" || busy || decided.current) return; attempted.current = true; void decide(() => actions.revise!(plan, t), "Sent. A new plan is on its way.", "message"); }} />}
+      {draft && can && part === "words" && onRevise && <Words text={words} setText={setWords} off={off} onCancel={back} onSend={(t) => { if (at.current !== "words" || busy || decided.current) return; attempted.current = true; void decide(() => onRevise(plan, t), "Sent. A new plan is on its way.", "message"); }} />}
       {draft && can && !part && (actions.start || actions.edit || actions.revise) && (
         <div class="plan-acts">
           {actions.start && <Button size="sm" kind="primary" icon="play" disabled={off} onClick={() => start()}>Start</Button>}
@@ -187,14 +188,14 @@ function Card({ plan, actions = {}, busy, noAsk }: PlanCardProps) {
             <Popover x={menu.x} y={menu.y} width={250} label="More for this plan" onClose={() => setMenu(undefined)}>
               {actions.start && !noAsk && <MenuItem icon="play" sub="Still asks before anything leaves Mini or is deleted" onClick={() => { setMenu(undefined); start("full"); }}>Start and don’t ask at each step</MenuItem>}
               {actions.edit && actions.revise && <MenuItem icon="chat" sub="Say what to change; you get a new plan" onClick={() => { setMenu(undefined); show("words"); }}>Ask for a different plan</MenuItem>}
-              {actions.drop && <MenuItem icon="x" onClick={() => { setMenu(undefined); void decide(() => actions.drop!(plan), "Not used. Nothing was changed.", "change"); }}>Not now</MenuItem>}
+              {onDrop && <MenuItem icon="x" onClick={() => { setMenu(undefined); void decide(() => onDrop(plan), "Not used. Nothing was changed.", "change"); }}>Not now</MenuItem>}
             </Popover>
           )}
           {actions.start && <span class="plan-note">{plan.before?.length ? "Nothing more changes until you start it." : "Nothing changes until you start it."}</span>}
         </div>
       )}
       {over && left > 0 && can && actions.finish && (
-        <div class="plan-acts"><Button size="sm" icon="play" disabled={off} onClick={() => void decide(() => actions.finish!(plan), "Started.", "start")}>Do what is left</Button></div>
+        <div class="plan-acts"><Button size="sm" icon="play" disabled={off} onClick={() => void decide(() => onFinish(plan), "Started.", "start")}>Do what is left</Button></div>
       )}
       {open && !busy && !plan.skill && can && actions.drop && (
         <div class="plan-acts"><Button size="sm" kind="ghost" disabled={off} onClick={() => void decide(() => actions.drop!(plan), "This plan will not go on. What it did stays.", "change")}>Do not go on with this plan</Button></div>
