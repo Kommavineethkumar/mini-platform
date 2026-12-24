@@ -1,0 +1,124 @@
+// What is left over in the end, and whether the whole is sure enough to say so.
+import type { Filter, Question } from "../../types";
+import { fits } from "../fits";
+import { ALIKE, MEMBERS, PEOPLE, QUIET, SPENDING } from "../lexicon";
+import { plain } from "../line";
+import { isMoneyColumn, isPieces, outgoing, single, splitName } from "../names";
+import { namedInPart } from "../vocabulary";
+import { type Draft } from "./draft";
+import { ROWS, SPEND } from "./words";
+
+export interface Reading { question: Question | null; sure: boolean; missed: string[] }
+
+export function settle(draft: Draft): void {
+  const { line, sheet } = draft;
+  // "Paid orders", "how many are present": a yes/no column named on its own is a yes.
+  line.take("(?:(?:that|which|where|if|when|is|has|with) )*(C\\d+)", (m, at) => {
+    const ref = line.ref(m[1], "col"), c = ref?.cols.find((i) => draft.kind(i) === "yesno");
+    if (c === undefined || draft.by?.column === c) return null;
+    // "How much was paid" may only be a way to ask how much.
+    if (draft.measure?.of === "sum" && SPENDING.has(line.raws[line.marks.indexOf(m[1])]?.toLowerCase())) draft.doubt = true;
+    return draft.where(at, { column: c, is: "any", values: [draft.yesno(c, true)] });
+  });
+  // "The total of open orders": the orders are the rows. So are the people in "the average age of remote people".
+  if (draft.measure) line.take("C\\d+", (m) => {
+    const ref = line.ref(m[0], "col"), raw = single(line.raws[line.marks.indexOf(m[0])]?.toLowerCase() ?? "");
+    return ref?.part || (draft.measure?.of !== "rows" && draft.measure?.of !== "different" && (PEOPLE.has(raw) || MEMBERS.has(raw)) && draft.only.length) ? ";" : null;
+  });
+  // "Started since 2020", "due this week": the word that says which date.
+  for (const { filter } of draft.only) if (draft.kind(filter.column) === "date") {
+    const names = splitName(sheet.columns[filter.column].name).map(single).filter((w) => w.length > 2 && !/^(date|day|time)$/.test(w));
+    line.take("\\p{Ll}{3,}", (m) => names.some((w) => m[0].startsWith(w)) ? ";" : null);
+  }
+  // The figure or the group named a second time.
+  line.take("C\\d+", (m) => { const cols = line.ref(m[0], "col")?.cols ?? [], used = [draft.by?.column, draft.measure && "column" in draft.measure ? draft.measure.column : undefined]; return cols.length === 1 && used.includes(cols[0]) ? ";" : null; });
+
+  const of = draft.measure && "column" in draft.measure ? draft.measure.column : null, rich = sheet.columns.some((_, i) => isMoneyColumn(sheet, i)), counts = !draft.measure || draft.measure.of === "rows" || draft.measure.of === "different", money = of !== null && !counts ? isMoneyColumn(sheet, of) : rich;
+  if (draft.by) line.take("(?:break|broken|split|breakdown)(?: down)?", () => ";");
+  if (counts && rich) line.take("(?:ordered|purchased)", () => ";");
+  if (draft.measure && money) line.take(`(${SPEND}|money|amount)`, (m) => {
+    // "How much was paid", in a table that says what is paid and what is not.
+    if (namedInPart(sheet, [m[1]]).some((c) => draft.kind(c) === "yesno")) draft.doubt = true;
+    return ";";
+  });
+  if (draft.measure) line.take("(?:amount|value)(?: of)?", () => ";");
+  const name = of === null ? [] : splitName(sheet.columns[of].name).map(single);
+  if (draft.measure?.of === "sum" || draft.measure?.of === "average") line.take("(?:in |of |the )*total(?= (?!C))", () => draft.measure?.of === "sum" ? ";" : null);
+  if (draft.measure?.of === "rows") line.take("in total", () => ";");
+  for (const { filter } of draft.only) name.push(...splitName(sheet.columns[filter.column].name).map(single));
+  if (name.some((w) => /^(hour|hr|time|shift|day)$/.test(w))) line.take("(?:work|worked|working|put in|log|logged)", () => ";");
+  if (name.some((w) => ALIKE.some((l) => l.includes("quantity") && l.includes(w)))) line.take("(?:sold|sell|ordered|buy|bought)", () => ";");
+  if (draft.measure?.of === "rows") {
+    line.take(`(?:${ROWS}|times?)`, (m) => draft.rowsAre(m[0]) || /^times?$/.test(m[0]) ? ";" : null);
+  }
+  line.take("(?:(?:that|which|who|what) )(?:(?:is|has|did|do|was) )*(?=F )F", () => "F");
+  line.take("(?:where|by|only|with|but|and|per|not only) F", (m) => m[0].startsWith("per") || m[0].startsWith("not") ? null : "F");
+  line.take("F (?:only|alone|or) F", (m) => { if (/ or /.test(m[0])) { draft.doubt = true; return null; } return "F"; });
+  line.take("how(?= (?:is|did|do) )", () => null);
+  if (draft.which) line.take("which", () => ";");
+}
+
+/** Whether a condition was typed in the plural: "chairs", where the cells say "Chair". */
+export function manyOf(draft: Draft, f: Filter): boolean {
+  if (f.is !== "any") return false;
+  const said = plain(draft.typed);
+  return f.values.some((v) => { const last = plain(v).pop() ?? ""; return !said.includes(last) && said.some((w) => single(w) === last); });
+}
+
+export function finish(draft: Draft, typed: string): Reading {
+  const { line, sheet } = draft, missed = line.marks.flatMap((w, i) => QUIET.has(w) || w === "?" && !line.raws[i] ? [] : [line.raws[i]]).filter((w, i, all) => w && all.indexOf(w) === i);
+  const understood = draft.measure || draft.by || draft.only.length;
+  if (!understood) return { question: null, sure: false, missed: missed.length ? missed : plain(typed) };
+  if (!draft.measure) {
+    // Something has to be worked out: what the table is about, or how many rows there are. Either is a guess.
+    draft.doubt = true;
+    const f = draft.by && draft.order ? draft.figure(false) : null;
+    draft.measure = f ? { of: "sum", column: f.col } : { of: "rows" };
+  }
+  // "Paid" was said, in a table that knows what is paid, and has come to nothing.
+  const said = plain(typed);
+  sheet.columns.forEach((c, i) => { if (c.kind === "yesno" && draft.by?.column !== i && !draft.only.some((o) => o.filter.column === i) && splitName(c.name).every((w) => said.includes(w))) draft.doubt = true; });
+  // "Money in march": the column "Money in", or money, in March?
+  if (draft.torn) draft.doubt = true;
+  // "Money out and in": something was still to come.
+  if (new RegExp(`(?:^| )(?:and|or|,)(?: (?!; |F )(?:${[...QUIET].filter((w) => /^\p{Ll}+$/u.test(w)).join("|")}))+ *$`, "u").test(line.marks.join(" ")) || /(?:^| )(?:and|or)$/.test(line.marks.join(" "))) draft.doubt = true;
+  if (draft.unsaidLimit && (draft.by || draft.measure.of === "different")) draft.doubt = true;
+  const dated = draft.by && draft.kind(draft.by.column) === "date", dates = draft.measure.of !== "rows" && draft.kind(draft.measure.column) === "date";
+  if (draft.sorted === "latest" || draft.sorted === "earliest") {
+    if (dates) draft.order = draft.sorted === "latest" ? "most" : "least";
+    else if (dated && draft.sorted === "earliest") draft.order = "own";
+    else missed.push(`${draft.sorted} first`);
+  } else if (draft.sorted) { if (draft.by) draft.order = draft.sorted; else missed.push("first"); }
+  // The first five of nothing.
+  if (draft.top !== undefined && !draft.by) missed.push(`top ${draft.top}`);
+  // Chairs are pieces where a table knows how many pieces a row is.
+  if (draft.measure.of === "rows" && !/\b(rows?|lines?|entries|records|times|often)\b/.test(draft.typed) && draft.only.some((o) => o.filter.is === "any" && manyOf(draft, o.filter))) {
+    const pieces = sheet.columns.flatMap((_, i) => isPieces(sheet, i) ? [i] : []);
+    if (pieces.length) { draft.doubt = true; draft.measure = { of: "sum", column: pieces[0] }; }
+  }
+  // In a table of money in and money out, spending is what went out.
+  const out = outgoing(sheet);
+  if (out && draft.measure.of !== "rows" && draft.measure.of !== "different" && draft.measure.column !== out.col && said.some((w) => /^(spen[dt]|spending|costs?|paid|pay)$/.test(w)) && draft.by?.column !== out.col && !draft.only.some((o) => o.filter.column === out.col)) {
+    if (said.some((w) => /^(costs?|paid|pay)$/.test(w))) draft.doubt = true;
+    draft.only.push({ at: -1, filter: { column: out.col, is: "any", values: [out.value] } });
+  }
+  // "Over 10 and under 50" is one span.
+  for (let i = 0; i < draft.only.length; i++) for (let k = i + 1; k < draft.only.length; k++) {
+    const a = draft.only[i].filter, b = draft.only[k].filter;
+    if (a.is !== "between" || b.is !== "between" || a.column !== b.column) continue;
+    const [low, high] = a.from !== undefined && a.to === undefined ? [a, b] : [b, a];
+    if (low.from === undefined || low.to !== undefined || high.to === undefined || high.from !== undefined || low.from > high.to) continue;
+    draft.only[i].filter = { column: a.column, is: "between", from: low.from, to: high.to };
+    draft.only.splice(k, 1);
+    k--;
+  }
+  // The same column cannot be over 10 in one place and under 5 in another without someone having meant "or".
+  const spans = draft.only.filter((o) => o.filter.is === "between").map((o) => o.filter.column);
+  if (new Set(spans).size < spans.length) draft.doubt = true;
+
+  const question = fits(sheet, {
+    measure: draft.measure, ...(draft.by ? { by: draft.by } : {}), only: draft.only.sort((a, b) => a.at - b.at).map((o) => o.filter),
+    ...(draft.by && draft.order ? { order: draft.order } : {}), ...(draft.by && draft.top !== undefined ? { top: draft.top } : {}),
+  });
+  return { question, sure: !!question && !draft.doubt && !missed.length, missed };
+}
