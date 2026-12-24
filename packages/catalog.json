@@ -60441,14 +60441,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.47.0",
-    "sha256": "73bad34b7616f6e8900cbebcf7e773d909c11982384407fbd880c7b281049472",
-    "size": 459833,
+    "version": "0.48.0",
+    "sha256": "92c60aba426a7bdb69dca498c63f83798c72b1b81a0bb483e1a13dd30bc063a2",
+    "size": 443763,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.47.0",
+      "version": "0.48.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62102,6 +62102,13 @@
           "type": "boolean",
           "title": "Labs: Your next steps",
           "description": "Adds “Your next steps…” to More: what you said you would do in the meetings on this schedule, what is due first, and below it what others took on in your meetings or because you wrote it down for them. Tick a step off there or in its event, make it a task on the Board, or open the meeting it came from. Everyone on the schedule sees in the event that a step is done, and who said so. A step that is a task already is left to the Board. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsFindSaid",
+          "type": "boolean",
+          "title": "Labs: Find what was said",
+          "description": "The search in Schedule also looks through what was written down in the meetings of this schedule: decisions, next steps with who has them, and what there was to talk about. The latest meeting comes first, each line says which meeting it is from, and a press opens that meeting. It finds only what you can read in the events already, as far back as meetings keep it. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

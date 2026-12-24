@@ -104,6 +104,8 @@ async "captour.process.v1"(input, ctx) {
 },
 ```
 
+`runClosed` and `runOnline` take the same arguments and hold the program in: it changes files only in the granted folder (`roots`, the workspace folder when left out), and has no internet (`runClosed`) or only web addresses (`runOnline`). Prefer them for anything an agent or a project's own files decide. They are refused, never run openly, on a computer that cannot enforce the limits (Windows today); ask `limits` first if you want to say so yourself. `run` reaches everything the person can.
+
 Name commands exactly; `["git"]` allows `git`, not `/usr/bin/git`. Prefer a specific command over a shell: a `sh` entry lets the app run anything. The review reads "Run programs on this computer".
 
 ## host.git
