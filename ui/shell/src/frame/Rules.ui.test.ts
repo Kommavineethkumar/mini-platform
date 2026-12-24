@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { ruleId, ruleValue, runValue, type RuleWords } from "@mini/types/teamRules";
 import { apps, contexts, status, toasts } from "../state/store";
-import { openRules, rulesHeard, rulesSheet } from "../state/teamRulesOpen";
+import { openRules, openRulesFor, rulesHeard, rulesSheet } from "../state/teamRulesOpen";
 import { forgetRules } from "../state/teamRulesStore";
 import { paletteCommands } from "./commands";
 import { RulesDialog } from "./RulesDialog";
@@ -88,6 +88,15 @@ describe("setting a rule", () => {
     expect((document.activeElement as HTMLElement | null)?.tagName).toBe("H3");
     await act(async () => { must(toasts.value.at(-1)?.onAction)(); }); await flush();
     expect(kept()).toEqual([]);
+  });
+  it("opens over an app that asks for it, for the team in front, and leaves every other page to Settings", async () => {
+    await act(async () => { render(h(RulesDialog, {}), root); });
+    expect([openRulesFor({ section: "general" }), openRulesFor(null), rulesSheet.value]).toEqual([false, false, null]);
+    await act(async () => { expect(openRulesFor({ section: "team-rules", did: true })).toBe(true); }); await flush();
+    expect(dialog()?.textContent).toContain("Team rules in Design");
+    expect(rulesSheet.value?.did).toBe(true);
+    contexts.value = { active: { workspace: "local:me" }, local: [{ id: "local:me", name: "Mine" }], accounts: [] } as never; await flush();
+    expect(openRulesFor({ section: "team-rules" })).toBe(false);
   });
   it("starts from a rule many teams want", async () => {
     await open();
