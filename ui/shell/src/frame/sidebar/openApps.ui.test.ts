@@ -150,4 +150,22 @@ describe("in the other layouts", () => {
     expect(layout.value.items.map((i) => i.appId)).toEqual(["notes"]);
     expect(row("notes").querySelector(".sb-r")?.getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("says how many rows it draws, and keeps the app in front in sight once the rows scroll", () => {
+    sidebarLayout.value = "thread";
+    open("canvas", "builder", "agent", "notes");
+    act(() => render(h(Sidebar, { sheet: true }), root));
+    const box = root.querySelector<HTMLElement>(".sb-openapps");
+    if (!box) throw new Error("no open apps");
+    // openApps.css: the box gives up height to the list, down to two of these.
+    expect(box.style.getPropertyValue("--rows")).toBe("4");
+    // Room for two of the four: rows of 40 in a box from 0 to 80.
+    const span = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 200, width: 200, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+    box.getBoundingClientRect = () => span(0, 80);
+    for (const [i, id] of ["canvas", "builder", "agent", "notes"].entries()) row(id).getBoundingClientRect = () => span(i * 40 - box.scrollTop, (i + 1) * 40 - box.scrollTop);
+    press(row("agent").querySelector(".sb-r"));
+    expect(box.scrollTop).toBe(40);
+    press(row("canvas").querySelector(".sb-r"));
+    expect(box.scrollTop).toBe(0);
+  });
 });
