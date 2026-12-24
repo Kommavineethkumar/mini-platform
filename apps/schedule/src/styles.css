@@ -137,6 +137,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .ev.dragging { z-index: 4; }
 .schedule-app .ev.dragging .ev-body { box-shadow: var(--pop-shadow); cursor: grabbing; }
 .schedule-app .drag-time { position: absolute; top: calc(100% + var(--sp-05)); left: 1px; padding: 1px var(--sp-15); border-radius: var(--r-sm); background: var(--ink); color: var(--ground); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.schedule-app .ev:has(> .drag-time) .ev-time { display: none; }
 .schedule-app .ev.from-before .ev-body { border-top-left-radius: 0; border-top-right-radius: 0; }
 .schedule-app .ev.runs-on .ev-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* Three at the same hour leave each about 40px: the title takes it, and the marks wait for a wider day (they are in the tooltip and the event). */
