@@ -40,9 +40,9 @@ describe("fuzzy quick open", () => {
   it("ranks basename matches first", () => {
     const top = rankFiles(files, "manif", 4).map((m) => m.path);
     expect(top).toEqual(expect.arrayContaining(["crates/mini-host/manifest.rs", "apps/counter/manifest.json", "crates/mini-sdk/manifest.schema.json"]));
-    expect(rankFiles(files, "lib")[0]!.path).toBe("crates/mini-host/src/lib.rs");
-    expect(rankFiles(files, "readme")[0]!.path).toBe("README.md");
-    expect(rankFiles(files, "app")[0]!.path).toBe("ui/shell/src/App.tsx");
+    expect(rankFiles(files, "lib")[0].path).toBe("crates/mini-host/src/lib.rs");
+    expect(rankFiles(files, "readme")[0].path).toBe("README.md");
+    expect(rankFiles(files, "app")[0].path).toBe("ui/shell/src/App.tsx");
   });
   it("matches subsequences and path fragments, rejects non-matches", () => {
     expect(rankFiles(files, "mhl").map((m) => m.path)).toContain("crates/mini-host/src/lib.rs");
@@ -50,7 +50,7 @@ describe("fuzzy quick open", () => {
     expect(fuzzy("", "a")?.score).toBe(0);
   });
   it("an exact file name beats partial ones, and positions point at the matched letters", () => {
-    expect(rankFiles(["a/main.rs", "a/domain.rs", "b/main.rs.bak"], "main.rs")[0]!.path).toBe("a/main.rs");
+    expect(rankFiles(["a/main.rs", "a/domain.rs", "b/main.rs.bak"], "main.rs")[0].path).toBe("a/main.rs");
     const m = fuzzy("lib", "src/lib.rs")!;
     expect(m.positions.map((i) => "src/lib.rs"[i]).join("")).toBe("lib");
   });
@@ -62,7 +62,7 @@ describe("fuzzy quick open", () => {
   });
   it("is case-insensitive and honours the limit", () => {
     expect(rankFiles(files, "APP", 1)).toHaveLength(1);
-    expect(rankFiles(files, "READ")[0]!.path).toBe("README.md");
+    expect(rankFiles(files, "READ")[0].path).toBe("README.md");
   });
 });
 
@@ -84,7 +84,7 @@ function ctxWith(files: Record<string, string>) {
       calls.push({ op, args });
       if (cap !== "host.fs") throw new Error("undeclared");
       const rel = String(args.path).replace("${workspace}/", "");
-      if (op === "stat") { if (rel in files) return { kind: "file", size: files[rel]!.length }; if (rel === "dir") return { kind: "dir", size: 0 }; throw Object.assign(new Error("not found"), { code: "not_found" }); }
+      if (op === "stat") { if (rel in files) return { kind: "file", size: files[rel].length }; if (rel === "dir") return { kind: "dir", size: 0 }; throw Object.assign(new Error("not found"), { code: "not_found" }); }
       if (op === "read") return { content: files[rel] };
       if (op === "write") { files[rel] = args.content; return {}; }
       throw new Error(`op ${op}`);
@@ -99,7 +99,7 @@ describe("editor worker", () => {
     expect(manifest.actions.find((a) => a.id === "editor.write.v1")!.sideEffect).toBe("local");
     expect(manifest.actions.find((a) => a.id === "editor.read.v1")!.sideEffect).toBe("none");
     expect(manifest.actions.find((a) => a.id === "editor.open.v1")!.handler).toBe("ui");
-    expect(manifest.capabilities).toEqual([{ id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "host.git", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "model", reason: expect.stringMatching(/nothing in your file changes until you press Keep/) }, { id: "actions.invoke", reason: expect.any(String) }, { id: "storage.kv", reason: expect.any(String) }, { id: "host.service", commands: SERVERS.flatMap((x) => x.commands.map((c) => c.command)), reason: expect.any(String) }, { id: "shell.sidebar", reason: expect.any(String), privacy: "private" }]);
+    expect(manifest.capabilities).toEqual([{ id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "host.git", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "model", reason: expect.stringMatching(/nothing in your file changes until you press Keep/) }, { id: "actions.invoke", reason: expect.any(String) }, { id: "storage.kv", reason: expect.any(String) }, { id: "shell.views", reason: expect.any(String) }, { id: "host.service", commands: SERVERS.flatMap((x) => x.commands.map((c) => c.command)), reason: expect.any(String) }, { id: "shell.sidebar", reason: expect.any(String), privacy: "private" }]);
   });
   it("reads relative paths through host.fs with the workspace placeholder", async () => {
     const { ctx, calls } = ctxWith({ "src/a.ts": "export {}" });
@@ -118,7 +118,7 @@ describe("editor worker", () => {
     const { ctx, files, calls } = ctxWith({});
     expect(await worker["editor.write.v1"]({ path: "notes/é.md", content: "héllo", createDirs: true }, ctx)).toEqual({ path: "notes/é.md", bytes: 6 });
     expect(files["notes/é.md"]).toBe("héllo");
-    expect(calls[0]!.args).toEqual({ path: "${workspace}/notes/é.md", content: "héllo", createDirs: true });
+    expect(calls[0].args).toEqual({ path: "${workspace}/notes/é.md", content: "héllo", createDirs: true });
     await expect(worker["editor.write.v1"]({ path: "a", content: 5 as any }, ctx)).rejects.toThrow(/content/);
   });
 });

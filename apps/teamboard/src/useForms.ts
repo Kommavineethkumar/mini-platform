@@ -5,11 +5,13 @@ import { useCollabRoom } from "@mini/kit";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { bare, type Ctx } from "./core";
 import {
-  FORMS_FULL, FORMS_OFFLINE, FORMS_ROOM, FORM_CHANGED, FORM_FAILED, FORM_GONE, MAX_FORMS, NO_REQUESTS, REQUESTS_ROOM,
-  formOf, formProblem, newFormId, readForms, requestKey, requestOf, requestProblem, requestsByTask,
+  FORMS_FULL, FORMS_LOOK_ONLY, FORMS_OFFLINE, FORMS_ROOM, FORM_CHANGED, FORM_FAILED, FORM_GONE, MAX_FORMS, NO_REQUESTS, REQUESTS_ROOM,
+  formOf, formProblem, newFormId, readForms, requestKey, requestOf, requestProblem, requestsByTask, sameForm,
   type FormDraft, type FormEntry, type Named, type RequestForm, type RequestsByTask, type StoredRequest,
 } from "./forms";
+import { atOnce } from "./roomNow";
 import type { TakeBack } from "./useSavedViews";
+import { useTakeBack } from "./useTakeBack";
 import { useTidyWork } from "./useTidyWork";
 
 /** What a form may name on this board. */
@@ -24,12 +26,16 @@ export interface FormStore {
   requests: RequestsByTask;
   /** Each gives null when nothing was changed; the person was told why. */
   add(d: FormDraft, at: FormPlace): Promise<RequestForm | null>;
-  /** `was`: the form as this person opened it. A change somebody made since is not written over. */
+  /** `was`: the form as this person opened it. A change somebody made since is not written over; that it was stopped or opened again is kept. */
   change(was: RequestForm, d: FormDraft, at: FormPlace): Promise<RequestForm | null>;
   shut(was: RequestForm, shut: boolean): Promise<TakeBack | null>;
   remove(was: RequestForm): Promise<TakeBack | null>;
+  /** Says what was done, with an Undo that works for as long as the message stays, whatever is closed meanwhile. */
+  told(text: string, back: TakeBack): void;
   /** This person's request became this task. False when that could not be kept: the task is there all the same. */
   asked(task: string, form: Named): Promise<boolean>;
+  /** `asked` can be kept now. */
+  mayAsk: boolean;
   forget(task: string): void;
 }
 
@@ -77,6 +83,7 @@ export function useForms({ on, ctx, meId, canWrite, tasks, isGone }: {
     /** One change on what the room holds this moment; null, with the reason said, when it was not made. */
     const write = async <T extends true | object>(what: (r: CollabRoom<FormEntry, never>) => Promise<T | No>): Promise<T | null> => {
       const r = live.current.room;
+      if (r?.status === "live" && r.readOnly) { mini.ui.toastError(FORMS_LOOK_ONLY); return null; }
       if (!r || r.readOnly || r.status !== "live") { mini.ui.toastError(FORMS_OFFLINE); return null; }
       try {
         const out = await what(r);
@@ -93,29 +100,32 @@ export function useForms({ on, ctx, meId, canWrite, tasks, isGone }: {
       await r.remove(id).catch(() => {});
       return new No(FORMS_OFFLINE);
     };
-    /** Write over the form saved at `at`, and over nothing newer. */
-    const over = (id: string, at: number, make: (r: CollabRoom<FormEntry, never>, now: FormEntry) => FormEntry) => write<RequestForm>(async (r) => {
-      const now = r.get(id);
-      if (!now) return new No(FORM_GONE);
-      if (now.value.at !== at) return new No(FORM_CHANGED);
-      const value = make(r, now.value);
-      await r.update(id, value, { ifSeq: now.seq });
-      return { ...value, id };
+    /** Write over the form that is still `as` it was, and over nothing newer. */
+    const over = (id: string, as: (now: FormEntry) => boolean, make: (r: CollabRoom<FormEntry, never>, now: FormEntry) => FormEntry) => write<RequestForm>(async (r) => {
+      for (let again = false; ; again = true) {
+        const now = r.get(id);
+        if (!now) return new No(FORM_GONE);
+        if (!as(now.value)) return new No(FORM_CHANGED);
+        const value = make(r, now.value);
+        try { await atOnce(r, { op: "set", id, value, ifSeq: now.seq }, () => live.current.room === r); return { ...value, id }; }
+        // A teammate was first. What they changed is here now, and it may leave these words as they were.
+        catch (e) { if (again || !["collab_conflict", "collab_invalid"].includes(String(codeOf(e)))) throw e; }
+      }
     });
     const later = (at: number): number => Math.max(Date.now(), at + 1);
-    const setShut = (id: string, at: number, shut: boolean) => over(id, at, (_, { shut: __, ...now }) => ({ ...now, ...(shut ? { shut: true as const } : {}), at: later(at) }));
+    const setShut = (id: string, at: number, shut: boolean) => over(id, (f) => f.at === at, (_, { shut: __, ...now }) => ({ ...now, ...(shut ? { shut: true as const } : {}), at: later(at) }));
     return {
       add: (d, at) => write<RequestForm>(async (r) => {
         const id = newFormId(), value = formOf(d, { ...at, by: by(r), at: Date.now() }), done = await put(r, id, value);
         return done === true ? { ...value, id } : done;
       }),
-      change: (was, d, at) => over(was.id, was.at, (r, now) => formOf(d, { ...at, was: now, by: by(r), at: later(was.at) })),
+      change: (was, d, at) => over(was.id, (f) => f.at === was.at || sameForm(f, was), (r, now) => formOf(d, { ...at, was: now, by: by(r), at: later(now.at) })),
       shut: async (was, shut) => { const now = await setShut(was.id, was.at, shut); return now && (async () => !!(await setShut(was.id, now.at, !shut))); },
       remove: (form) => write<TakeBack>(async (r) => {
         const seen = r.get(form.id), was = seen?.value;
         if (!was) return new No(FORM_GONE);
         if (was.at !== form.at) return new No(FORM_CHANGED);
-        await r.remove(form.id, { ifSeq: seen.seq });
+        await atOnce(r, { op: "del", id: form.id, ifSeq: seen.seq }, () => live.current.room === r);
         return async () => (await write<true>(async (to) => (to.scope.key !== r.scope.key || to.get(form.id) ? true : put(to, form.id, was)))) === true;
       }),
     };
@@ -129,8 +139,9 @@ export function useForms({ on, ctx, meId, canWrite, tasks, isGone }: {
     const r = live.current.asks;
     if (r && !r.readOnly && live.current.requests.has(task)) void r.remove(requestKey(task)).catch(() => {});
   }, []);
+  const told = useTakeBack();
   const mayWrite = canWrite && known && !rs.readOnly;
   const links = useMemo(() => new Map([...requests].map(([task, r]) => [task, [r]] as const)), [requests]);
   useTidyWork({ on: mayWrite && requests.size > 0, tasks, isGone, forget, read: () => { const r = live.current.asks; return r && { links, same: () => live.current.asks === r }; } });
-  return { list, known, mayWrite, requests, ...acts.current, asked, forget };
+  return { list, known, mayWrite, mayAsk: !!asks && !qs.readOnly, requests, ...acts.current, told, asked, forget };
 }

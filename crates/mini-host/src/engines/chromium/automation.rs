@@ -72,9 +72,29 @@ impl Chromium {
     }
 
     /// `create {stayOut}`: from now on no document of this page is asked for at such an address.
-    pub(super) fn keep_out(&self, id: &str, rule: StayOut) {
-        self.stay_out.lock().unwrap().insert(id.to_string(), StaysOut { rule: Arc::new(rule), refused: None });
+    pub(super) fn keep_out(&self, id: &str, rule: StayOut, way: Option<OwnWay>) {
+        self.stay_out.lock().unwrap().insert(id.to_string(), StaysOut { rule: Arc::new(rule), refused: None, asked: None, _way: way });
         self.note_blocked();
+    }
+
+    /// A browser context for one page, whose connections all go through a way out that looks at each (`engines/guarded_way.rs`).
+    /// It takes no downloads: nobody is there to keep one.
+    pub(super) async fn own_way(self: &Arc<Self>, b: &Arc<Browser>, id: &str, rule: &StayOut) -> MiniResult<OwnWay> {
+        let (engine, page) = (Arc::downgrade(self), id.to_string());
+        let way = GuardedWay::open(rule.clone(), Arc::new(move |host, why| {
+            let Some(engine) = engine.upgrade() else { return };
+            let mut pages = engine.stay_out.lock().unwrap();
+            if let Some(p) = pages.get_mut(&page).filter(|p| p.asked.as_deref() == Some(host)) {
+                p.refused = Some(why);
+            }
+        }))
+        .await
+        .map_err(|e| MiniError::internal(format!("the page's way out could not be opened: {e}")))?;
+        // Chromium goes to this computer directly unless told otherwise.
+        let r = b.cdp.send("Target.createBrowserContext", json!({ "disposeOnDetach": true, "proxyServer": format!("socks5://127.0.0.1:{}", way.port()), "proxyBypassList": "<-loopback>" }), None).await?;
+        let context = r["browserContextId"].as_str().ok_or_else(|| upstream("The engine did not open a page."))?.to_string();
+        let _ = b.cdp.send("Browser.setDownloadBehavior", json!({ "behavior": "deny", "browserContextId": context }), None).await;
+        Ok(OwnWay { _way: way, cdp: b.cdp.clone(), context })
     }
 
     /// Why the page was last kept from an address, if it was.
@@ -92,11 +112,13 @@ impl Chromium {
         let Some((id, target)) = found else { return false };
         let mut pages = self.stay_out.lock().unwrap();
         let Some(page) = pages.get_mut(&id) else { return false };
-        let Some(why) = page.rule.refuses(p["request"]["url"].as_str().unwrap_or("")) else { return false };
-        if p["frameId"].as_str() == Some(target.as_str()) {
-            page.refused = Some(why);
+        let url = p["request"]["url"].as_str().unwrap_or("");
+        let (why, main) = (page.rule.refuses(url), p["frameId"].as_str() == Some(target.as_str()));
+        if main {
+            page.asked = crate::engines::sites::origin_of(url).and_then(|o| crate::engines::sites::host_of_origin(&o).map(str::to_string));
+            page.refused = why;
         }
-        true
+        why.is_some()
     }
 
     /// Whether third-party cookies are blocked for pages of `store`.

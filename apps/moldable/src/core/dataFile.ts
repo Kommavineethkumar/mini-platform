@@ -9,7 +9,7 @@ export function csvFields(text: string, separator: string): string[][] {
   let row: string[] = [], field = "", quoted = false, i = 0;
   const endRow = () => { row.push(field); field = ""; if (row.length > 1 || row[0]) out.push(row); row = []; };
   for (; i < text.length; i++) {
-    const c = text[i]!;
+    const c = text[i];
     if (quoted) {
       if (c !== '"') field += c;
       else if (text[i + 1] === '"') { field += '"'; i++; }
@@ -77,8 +77,8 @@ export function pastedTable(text: string, before = ""): Record<string, unknown>[
   if (!text.includes("\t")) return null;
   const rows = csvFields(text, "\t"), width = rows[0]?.length ?? 0;
   if (rows.length < 2 || width < 2) return null;
-  if (rows.some((r) => r.length !== width || CODE.test(r[0]!)) || rows.every((r) => !r[0]!.trim())) return null;
-  const named = rows[0]!.every((c) => c.trim() && typeof cellValue(c.trim()) === "string");
+  if (rows.some((r) => r.length !== width || CODE.test(r[0])) || rows.every((r) => !r[0].trim())) return null;
+  const named = rows[0].every((c) => c.trim() && typeof cellValue(c.trim()) === "string");
   return records(named ? rows : [[], ...rows]);
 }
 
@@ -116,7 +116,7 @@ const RESERVED = new Set("break case catch class const continue default delete d
 /** A script's name for the file: "Orders 2026.csv" is `orders2026`. */
 export function variableFor(name: string, taken: (n: string) => boolean = () => false): string {
   const words = name.replace(/\.[a-z]+$/i, "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").split(/[^a-zA-Z0-9]+/).filter(Boolean);
-  const joined = words.map((w, i) => (i ? w[0]!.toUpperCase() + w.slice(1) : /^[A-Z]+$/.test(w) ? w.toLowerCase() : w[0]!.toLowerCase() + w.slice(1))).join("");
+  const joined = words.map((w, i) => (i ? w[0].toUpperCase() + w.slice(1) : /^[A-Z]+$/.test(w) ? w.toLowerCase() : w[0].toLowerCase() + w.slice(1))).join("");
   const id = !joined ? "data" : /^\d/.test(joined) ? `data${joined}` : joined;
   return RESERVED.has(id) || taken(id) ? `${id}Data` : id;
 }

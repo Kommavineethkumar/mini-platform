@@ -43,7 +43,7 @@ const Reg = await import("./engines/registry");
 const { DEFAULT_SETTINGS } = await import("./core/types");
 
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
-const ready = async (tabId: string) => { await vi.waitFor(() => expect(P.pages.value[tabId]?.wvId, tabId).toBeTruthy()); return P.pages.value[tabId]!.wvId!; };
+const ready = async (tabId: string) => { await vi.waitFor(() => expect(P.pages.value[tabId]?.wvId, tabId).toBeTruthy()); return P.pages.value[tabId].wvId!; };
 const tabOf = (id: string) => S.tabs.value.tabs.find((t) => t.id === id)!;
 const flush = () => new Promise((r) => setTimeout(r, 0));
 

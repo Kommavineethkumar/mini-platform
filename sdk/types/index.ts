@@ -1313,7 +1313,7 @@ export type BridgeMessage =
   // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
   | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }
   | { mini: 1; type: "widgets.suggest.result"; re: string; accepted: boolean; reason?: string }
-  | { mini: 1; type: "suggestions"; cards: SuggestionCard[] }
+  | { mini: 1; type: "suggestions"; cards: SuggestionCard[]; /** The goals started in this workspace (startGoals.ts), oldest first. */ goals?: string[] }
   | { mini: 1; type: "suggestion.act"; card: string; op: SuggestionOp }
   | { mini: 1; type: "suggestions.watch"; visible: boolean }
   // Dashboard that writes itself (labs.dashwrite): shell → the Dashboard `dashwrite {on, hints}` (what Mini noticed on this device, per
@@ -1408,7 +1408,10 @@ export type BridgeMessage =
   // App → shell: the app's own navigation bar for the top band (`./toolbar`, docs/design/browser-chrome-in-topbar.md). `state: null` takes it back;
   // `toolbar.omnibox` asks the band to open its address field. The shell answers nothing; it sends `command`s named `toolbar.*` for presses.
   | { mini: 1; type: "toolbar.state"; state: ToolbarState | null }
+  // `toolbar.page` (`focus`): a menu, a dialog or Find closed, so the page this view shows gets the keyboard back; `button`: the band
+  // button that was pressed by key to open it does. `shown`: a page came up, which gets it only when no control has it.
   | { mini: 1; type: "toolbar.omnibox"; op: "focus" }
+  | { mini: 1; type: "toolbar.page"; op: "focus" | "button" | "shown" }
   // App → shell: a context menu at `x`,`y` (iframe coordinates, default 24,24). With an `id` the shell answers `commandResult {re: id, output: {selected: <item id> | null}}`.
   | { mini: 1; type: "contextMenu"; id?: string; items: { id?: string; label?: string; icon?: string; danger?: boolean; disabled?: boolean; separator?: boolean }[]; x?: number; y?: number }
   // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result. `place` (Living seams, labs) is where in
@@ -1452,6 +1455,7 @@ export type BridgeMessage =
   | { mini: 1; type: "collab.scope.get"; id: string }
   | { mini: 1; type: "collab.local"; room: string; scopeKey: string; payload: WireLocal }
   | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; /** Changes kept on this device until the Portal takes them; left out when there are none. */ waiting?: number; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }
+  | { mini: 1; type: "collab.keeps"; /** What the app calls it, up to 64 characters. */ room: string; /** Team changes the app keeps by itself, outside a room, until the Portal takes them; 0 when there are none. */ waiting: number }
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
   | { mini: 1; type: "collab.who"; item?: string; ask?: boolean }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).

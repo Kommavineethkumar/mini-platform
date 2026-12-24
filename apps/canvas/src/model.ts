@@ -106,6 +106,8 @@ export interface BoxShape {
    * the rest of the shape stands. A build that does not know the field keeps it and shows no button.
    */
   source?: unknown;
+  /** Set on a rectangle that is a card of code from the Editor (codemap/look.ts): what kind of card. Its words are the shape's `text`. A build that does not know the field draws them on a plain rectangle. */
+  code?: unknown;
   /**
    * Set on a frame that is a timeline (Time on the board, Labs, timeline.ts), and only on a frame: `{ v: 1, from, by, count, w? }`, the days its
    * columns cover, and how wide the frame was when they were laid out. A thing in it is dated by where it stands, and no date is written anywhere else. It is the board's: everyone sees
@@ -228,6 +230,8 @@ export interface Connector {
    * in its way. A build that does not know the field keeps it and draws the plain connector.
    */
   cable?: string;
+  /** Set on an arrow of a map of code (codemap/way.ts): the points it goes through, in its parent's space. A build that does not know the field draws the plain connector. */
+  via?: unknown;
   /** As on a box (`BoxShape`). */
   locked?: boolean;
   hidden?: boolean;
@@ -279,8 +283,8 @@ const SHAPE_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 export const isShapeId = (s: unknown): s is ShapeId => typeof s === "string" && SHAPE_ID.test(s);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "locked", "hidden"]);
-const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable"]);
+const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "via", "locked", "hidden"]);
+const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable", "via"]);
 /** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
 export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
 const own = (o: object) => Object.keys(o).sort().join();
@@ -293,7 +297,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -406,7 +410,7 @@ const HISTORY_MAX = 200;
 /** A new change: its inverse goes on the undo stack and the redo stack is dropped. `extend` folds it into the last step (a drag written in parts). */
 export function record(h: History, inverse: DocOp[], extend = false): History {
   if (!inverse.length) return h;
-  if (extend && h.undo.length) return { undo: [...h.undo.slice(0, -1), squash([...inverse, ...h.undo[h.undo.length - 1]!])], redo: [] };
+  if (extend && h.undo.length) return { undo: [...h.undo.slice(0, -1), squash([...inverse, ...h.undo[h.undo.length - 1]])], redo: [] };
   return { undo: [...h.undo, inverse].slice(-HISTORY_MAX), redo: [] };
 }
 
@@ -513,7 +517,7 @@ export function withContents(tree: Tree, ids: ShapeId[]): ShapeId[] {
 export function edgePos(doc: Doc, tree: Tree, parent: ParentId, side: "front" | "back"): string {
   const list = tree.children.get(parent) ?? [];
   if (!list.length) return between(null, null);
-  return side === "front" ? between(doc.get(list[list.length - 1]!)!.parent.pos, null) : between(null, doc.get(list[0]!)!.parent.pos);
+  return side === "front" ? between(doc.get(list[list.length - 1])!.parent.pos, null) : between(null, doc.get(list[0])!.parent.pos);
 }
 
 /** Bring to front or send to back, keeping the shapes' order among themselves. */
@@ -611,7 +615,7 @@ export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set())
     return best;
   }
   for (let i = tree.order.length - 1; i >= 0; i--) {
-    const id = tree.order[i]!, s = doc.get(id)!;
+    const id = tree.order[i], s = doc.get(id)!;
     if (!isBox(s) || s.kind !== "frame" || skip.has(id)) continue;
     const q = apply(invert(w.transform(id)!), p);
     if (q.x >= 0 && q.x <= s.w && q.y >= 0 && q.y <= s.h && inClips(w.clipOf(id), p)) return id;

@@ -488,7 +488,7 @@ describe("agent.conversations.search.v1", () => {
     seedChats(kv, chats);
     const out = await worker["agent.conversations.search.v1"]({ q: "oslo WINTER" }, ctx as never);
     expect(out.conversations.map((c) => c.id)).toEqual(["c_trip"]);
-    const hit = out.conversations[0]!;
+    const hit = out.conversations[0];
     expect(hit).toMatchObject({ id: "c_trip", title: "Trip planning", bot: false, updatedAt: 300 });
     expect(hit.preview.toLowerCase()).toContain("oslo");
     expect(hit.preview.toLowerCase()).toContain("winter");
@@ -502,7 +502,7 @@ describe("agent.conversations.search.v1", () => {
     seedChats(kv, chats);
     const out = await worker["agent.conversations.search.v1"]({ query: "fjord glacier notes" }, ctx as never);
     expect(out.conversations.map((c) => c.id)).toEqual(["c_scattered"]);
-    const hit = out.conversations[0]!;
+    const hit = out.conversations[0];
     expect(paletteMatches("fjord glacier notes", hit.title, hit.summary, hit.preview)).toBe(true);
     expect(hit.preview).toMatch(/Fjord/);
     expect(hit.preview).toMatch(/glacier/);

@@ -184,7 +184,8 @@ export function ownApp(app: OwnApp): ReadySpec {
   const many = line(app.many ?? "", 40) || plural(one);
   const title = titleOf(all, app.title);
   const rest = all.filter((f) => f !== title);
-  const table = keyOf(many) && !/^\d/.test(keyOf(many)) ? keyOf(many).slice(0, 24) : "records";
+  // A table's name is kept in small letters (records.ts `readTables`), so "House plants" is houseplants everywhere.
+  const table = keyOf(many) && !/^\d/.test(keyOf(many)) ? keyOf(many).slice(0, 24).toLowerCase() : "records";
   const own = `own(${J(table)})`;
 
   const choices = rest.filter((f) => f.type === "choice");

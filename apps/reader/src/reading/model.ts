@@ -67,7 +67,7 @@ const NUM_RE = /^(\d{1,3}[.)])\s+/;
 const finite = (n: number) => Number.isFinite(n);
 function median(values: number[], fallback: number): number {
   const sorted = values.filter(finite).sort((a, b) => a - b);
-  return sorted.length ? sorted[Math.floor(sorted.length / 2)]! : fallback;
+  return sorted.length ? sorted[Math.floor(sorted.length / 2)] : fallback;
 }
 export const normalizeText = (value: string) => value.replace(/\s+/g, " ").trim();
 
@@ -112,11 +112,11 @@ export function normalizeSpans(spans: Span[]): Span[] {
   }
   for (const s of out) s.t = s.t.replace(/\s+/g, " ");
   // Whitespace may now sit at a seam between two spans: collapse it and trim the ends.
-  for (let i = 1; i < out.length; i++) if (/\s$/.test(out[i - 1]!.t) && /^\s/.test(out[i]!.t)) out[i]!.t = out[i]!.t.replace(/^\s+/, "");
-  while (out.length && !out[0]!.t.trimStart()) out.shift();
-  if (out.length) out[0]!.t = out[0]!.t.trimStart();
-  while (out.length && !out[out.length - 1]!.t.trimEnd()) out.pop();
-  if (out.length) out[out.length - 1]!.t = out[out.length - 1]!.t.trimEnd();
+  for (let i = 1; i < out.length; i++) if (/\s$/.test(out[i - 1].t) && /^\s/.test(out[i].t)) out[i].t = out[i].t.replace(/^\s+/, "");
+  while (out.length && !out[0].t.trimStart()) out.shift();
+  if (out.length) out[0].t = out[0].t.trimStart();
+  while (out.length && !out[out.length - 1].t.trimEnd()) out.pop();
+  if (out.length) out[out.length - 1].t = out[out.length - 1].t.trimEnd();
   return out.filter((s) => s.t);
 }
 export const spansText = (spans: Span[]) => spans.map((s) => s.t).join("");
@@ -126,9 +126,9 @@ function joinSpans(a: Span[], b: Span[]): Span[] {
   if (!a.length) return b.map((s) => ({ ...s }));
   if (!b.length) return a.map((s) => ({ ...s }));
   const left = a.map((s) => ({ ...s }));
-  const last = left[left.length - 1]!;
+  const last = left[left.length - 1];
   const right = b.map((s) => ({ ...s }));
-  if (/\w-$/.test(last.t) && /^\w/.test(right[0]!.t)) { last.t = last.t.slice(0, -1); return normalizeSpans([...left, ...right]); }
+  if (/\w-$/.test(last.t) && /^\w/.test(right[0].t)) { last.t = last.t.slice(0, -1); return normalizeSpans([...left, ...right]); }
   return normalizeSpans([...left, { t: " " }, ...right]);
 }
 /** Drop a leading list marker from a line's spans. */
@@ -236,7 +236,7 @@ function toRuns(items: TextRun[]): Run[] {
     if (typeof it.str !== "string" || !Array.isArray(it.transform) || it.transform.length < 6) return;
     const t = it.transform;
     runs.push({
-      x: t[4]!, y: t[5]!, w: Math.max(0, it.width || 0), h: Math.hypot(t[2]!, t[3]!) || Math.abs(t[3]!) || 10,
+      x: t[4], y: t[5], w: Math.max(0, it.width || 0), h: Math.hypot(t[2], t[3]) || Math.abs(t[3]) || 10,
       str: it.str, dir: it.dir || "ltr", sourceIndex, style: styleFromFontName(it.fontName),
     });
   });
@@ -317,8 +317,8 @@ function orderLines(lines: Line[], pageW: number, yTol: number): Line[] {
   for (const line of lines) {
     if (spanSet.has(line)) continue;
     let band = 0;
-    while (band < spans.length && line.y < spans[band]!.y - yTol) band++;
-    bands[band]!.push(line);
+    while (band < spans.length && line.y < spans[band].y - yTol) band++;
+    bands[band].push(line);
   }
   const ordered: Line[] = [];
   bands.forEach((band, bi) => {
@@ -327,7 +327,7 @@ function orderLines(lines: Line[], pageW: number, yTol: number): Line[] {
     left.sort(topDown).forEach((l) => { l.flowGroup = `band-${bi}-left`; });
     right.sort(topDown).forEach((l) => { l.flowGroup = `band-${bi}-right`; });
     ordered.push(...left, ...right);
-    if (bi < spans.length) { spans[bi]!.flowGroup = `band-${bi}-span`; ordered.push(spans[bi]!); }
+    if (bi < spans.length) { spans[bi].flowGroup = `band-${bi}-span`; ordered.push(spans[bi]); }
   });
   return ordered;
 }
@@ -351,7 +351,7 @@ export function pageLines(page: PageInput, running: Set<string>): PageLines {
     kept = real.map((l) => {
       if (!(l.y >= topBand || l.y <= botBand) || l.parts.length < 2) return l;
       // A margin page number far to the right of a running title: strip just the number.
-      const last = l.parts[l.parts.length - 1]!, prev = l.parts[l.parts.length - 2]!;
+      const last = l.parts[l.parts.length - 1], prev = l.parts[l.parts.length - 2];
       if (/^\d{1,4}$/.test(last.str.trim()) && last.x - (prev.x + prev.w) > 60) {
         const rest = l.parts.slice(0, -1);
         const next = { ...l, parts: rest };
@@ -385,6 +385,10 @@ type Draft =
   | { type: "table"; rows: { header: boolean; spans: Span[] }[][] };
 
 const CODE_KW = /^(?:def |class |return\b|import |from \w|for \w|while |if |elif |else:|try:|except|finally:|with |async |await |yield |lambda |print\(|raise |assert |@\w|#include|public |private |protected |static |void |func |fn |let |const |var |package |select\b|insert\b|update\b|delete\b|create\b|alter\b|drop\b|#!\/|\$\s|>\s)/i;
+
+/** Most of those words begin ordinary sentences too: "For two years the field…", "If rain is late…". Outside a code font, a line this long
+ *  with nothing in it that only code has is read as prose. SQL in capitals keeps its place. */
+const readsAsProse = (t: string, words: number): boolean => words >= 6 && !/^(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/.test(t) && !/^[@#$>]/.test(t) && !/[={}`]|\w[([]|->|=>|[;:{]\s*$|\w_\w/.test(t);
 
 /** The paragraph/list/code/table state machine. */
 export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
@@ -420,7 +424,7 @@ export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
     const minX = Math.min(...codeBlock.map((l) => l.x0));
     const xs = [...new Set(codeBlock.map((l) => Math.round(l.x0)))].sort((a, b) => a - b);
     let unit = Infinity;
-    for (let i = 1; i < xs.length; i++) unit = Math.min(unit, xs[i]! - xs[i - 1]!);
+    for (let i = 1; i < xs.length; i++) unit = Math.min(unit, xs[i] - xs[i - 1]);
     if (!(finite(unit) && unit >= 6)) unit = 18;
     out.push({ type: "code", code: codeBlock.map((l) => "  ".repeat(Math.max(0, Math.round((l.x0 - minX) / unit))) + l.text).join("\n") });
     codeBlock = [];
@@ -454,7 +458,7 @@ export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
     if (/^\d{1,3}\s+[A-Z][a-z]/.test(t) && !/[(){}=;]/.test(t)) return false;
     if (/:$/.test(t) && !/[(){}=;[\]]|->|=>/.test(t) && words.length <= 8) return false;
     if (ln.mono && words.length <= 18) return true;
-    if (CODE_KW.test(t)) return true;
+    if (CODE_KW.test(t) && (ln.mono || !readsAsProse(t, words.length))) return true;
     if (/^<\/?[A-Za-z][^>]*>$/.test(t) || /^\s*["'][^"']+["']\s*:\s*.+[,}]?$/.test(t)) return true;
     const ops = /(\w+\s*=\s*\w|\w+\([^)]*\)|=>|->|::|\{\s*$|\}\s*$|;\s*$|:\s*$)/.test(t);
     const sentence = /[a-z], [a-z]/.test(t) || /\b(the|and|that|with|this|which|for the|of the|to be)\b/i.test(t);
@@ -478,11 +482,11 @@ export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
   const isQuote = (ln: Line) => /^(?:>|❝|❞|“)/.test(ln.text.trim());
 
   const baselineRow = (start: number) => {
-    const first = lines[start]!;
+    const first = lines[start];
     const cells = [first];
     let next = start + 1;
     const tol = Math.max(2, bodyH * 0.38);
-    while (next < lines.length && lines[next]!.flowGroup === first.flowGroup && Math.abs(lines[next]!.y - first.y) <= tol) cells.push(lines[next++]!);
+    while (next < lines.length && lines[next].flowGroup === first.flowGroup && Math.abs(lines[next].y - first.y) <= tol) cells.push(lines[next++]);
     return { cells, next };
   };
   const tableAt = (start: number) => {
@@ -490,25 +494,25 @@ export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
     if (first.cells.length < 2 || first.cells.length > 6 || first.cells.some((c) => c.mono || c.text.length > 90)) return null;
     const rows = [first.cells];
     const baseXs = first.cells.map((c) => c.x0);
-    let next = first.next, prevY = first.cells[0]!.y;
+    let next = first.next, prevY = first.cells[0].y;
     while (next < lines.length && rows.length < 20) {
       const row = baselineRow(next);
       if (row.cells.length !== baseXs.length || row.cells.some((c) => c.mono || c.text.length > 120)) break;
-      if (Math.abs(prevY - row.cells[0]!.y) > bodyH * 2.2) break;
-      if (!row.cells.every((c, i) => Math.abs(c.x0 - baseXs[i]!) <= bodyH * 4.5)) break;
+      if (Math.abs(prevY - row.cells[0].y) > bodyH * 2.2) break;
+      if (!row.cells.every((c, i) => Math.abs(c.x0 - baseXs[i]) <= bodyH * 4.5)) break;
       rows.push(row.cells);
-      prevY = row.cells[0]!.y;
+      prevY = row.cells[0].y;
       next = row.next;
     }
     return rows.length >= 2 ? { rows, next } : null;
   };
 
   for (let i = 0; i < lines.length; i++) {
-    const ln = lines[i]!, prev = lines[i - 1], next = lines[i + 1];
+    const ln = lines[i], prev = lines[i - 1], next = lines[i + 1];
     const table = tableAt(i);
     if (table) {
       flushCode(); flushPara(); closeList();
-      const head = table.rows[0]!;
+      const head = table.rows[0];
       const hasHeader = head.filter((c) => c.bold).length >= Math.ceil(head.length / 2);
       out.push({ type: "table", rows: table.rows.map((row, ri) => row.map((c) => ({ header: hasHeader && ri === 0, spans: c.spans }))) });
       i = table.next - 1;
@@ -530,7 +534,7 @@ export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
     if (isQuote(ln)) {
       flushPara(); closeList();
       let spans = ln.spans, q = i + 1;
-      while (q < lines.length && lines[q]!.flowGroup === ln.flowGroup && isQuote(lines[q]!)) { spans = joinSpans(spans, lines[q]!.spans); q++; }
+      while (q < lines.length && lines[q].flowGroup === ln.flowGroup && isQuote(lines[q])) { spans = joinSpans(spans, lines[q].spans); q++; }
       out.push({ type: "quote", spans });
       i = q - 1;
       continue;
@@ -544,7 +548,8 @@ export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
     if (prev) {
       const flowChange = prev.flowGroup !== ln.flowGroup;
       const gap = flowChange ? Infinity : Math.abs(prev.y - ln.y);
-      const bigGap = flowChange || gap > bodyH * 1.8;
+      // Measured in its own size where the text is larger than the body: a two-line lead stands further apart and is one paragraph.
+      const bigGap = flowChange || gap > (heading ? bodyH : Math.max(bodyH, Math.min(prev.h, ln.h))) * 1.8;
       const roleChange = para.length > 0 && (paraRole !== "p") !== heading;
       const sizeShift = !heading && para.length > 0 && Math.abs(ln.h - paraScale * bodyH) > bodyH * 0.18;
       if ((bigGap || roleChange || sizeShift) && !isList) flushPara();
@@ -562,7 +567,7 @@ export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
       const sameFlow = ln.flowGroup === listFlow;
       const gap = prev && sameFlow ? Math.abs(prev.y - ln.y) : Infinity;
       if (sameFlow && role === "p" && gap <= bodyH * 1.7 && listIndent !== null && ln.x0 >= listIndent + bodyH * 0.35) {
-        listItems[listItems.length - 1] = joinSpans(listItems[listItems.length - 1]!, ln.spans);
+        listItems[listItems.length - 1] = joinSpans(listItems[listItems.length - 1], ln.spans);
         continue;
       }
       closeList();

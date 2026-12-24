@@ -10,11 +10,13 @@ export function seenEnds(key: string): SeenEnds {
   // Another window may have added some since.
   const kept = (): string[] | null => { try { const v: unknown = JSON.parse(ls?.getItem(key) ?? "null"); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null; } catch { return null; } };
   const seen = signal<string[]>(kept() ?? []);
+  // Only the other windows are told of what one of them keeps.
+  if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === key) seen.value = kept() ?? []; });
   return {
     has: (mark) => seen.value.includes(mark),
     add: (marks) => {
       const have = kept() ?? seen.peek(), more = marks.filter((m) => !have.includes(m));
-      if (!more.length) return;
+      if (!more.length) { if (marks.some((m) => !seen.peek().includes(m))) seen.value = have; return; }
       seen.value = [...have, ...more].slice(-KEPT);
       try { ls?.setItem(key, JSON.stringify(seen.peek())); } catch { /* kept for this window */ }
     },

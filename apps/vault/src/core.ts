@@ -14,7 +14,7 @@ export function filterItems(items: Item[], query: string, filter: Filter): Item[
   const q = query.trim().toLocaleLowerCase();
   const out: Item[] = [];
   for (let i = 0; i < items.length; i++) {
-    const item = items[i]!;
+    const item = items[i];
     if (passes(item, filter) && matchesQuery(item, q)) out.push(item);
   }
   return out;
@@ -22,7 +22,7 @@ export function filterItems(items: Item[], query: string, filter: Filter): Item[
 /** Single-pass counts for every requested chip under `query`. */
 export function countFilterChips(items: Item[], query: string, chips: readonly Filter[]): Partial<Record<Filter, number>> {
   const counts: Partial<Record<Filter, number>> = {};
-  for (let i = 0; i < chips.length; i++) counts[chips[i]!] = 0;
+  for (let i = 0; i < chips.length; i++) counts[chips[i]] = 0;
   const q = query.trim().toLocaleLowerCase();
   const wantAll = counts.all !== undefined;
   const wantLogin = counts.login !== undefined;
@@ -31,7 +31,7 @@ export function countFilterChips(items: Item[], query: string, chips: readonly F
   const wantTotp = counts.totp !== undefined;
   const wantOld = counts.old !== undefined;
   for (let i = 0; i < items.length; i++) {
-    const item = items[i]!;
+    const item = items[i];
     if (!matchesQuery(item, q)) continue;
     if (wantAll) counts.all!++;
     if (wantLogin && item.kind === "login") counts.login!++;
@@ -58,6 +58,12 @@ export function siteLabel(site: string): string {
     const host = new URL(site.trim()).hostname;
     return host ? host.replace(/^www\./, "") : site;
   } catch { return site; }
+}
+/** The line under a name in the list: the site, or for a login named after its site the username, which the name does not say. */
+export function itemLine(item: Pick<Item, "name" | "site" | "username" | "kind">): string {
+  const site = item.site ? siteLabel(item.site) : "";
+  if (item.kind === "login" && site && item.name.toLowerCase() === site.toLowerCase()) return item.username || kindLabel(item.kind);
+  return site || item.username || (item.kind === "login" ? kindLabel(item.kind) : "");
 }
 /** The address Open site goes to: a web page only, "github.com" as https. Null for anything else a site field can hold. */
 export function siteUrl(site: string | undefined): string | null {
@@ -91,7 +97,7 @@ export function visibleFilters(items: Item[], selected: Filter): Filter[] {
   const total = items.length;
   let login = 0, apiKey = 0, note = 0, totp = 0, old = 0;
   for (let i = 0; i < total; i++) {
-    const item = items[i]!;
+    const item = items[i];
     if (item.kind === "login") login++;
     else if (item.kind === "api_key") apiKey++;
     else if (item.kind === "note") note++;
@@ -101,7 +107,7 @@ export function visibleFilters(items: Item[], selected: Filter): Filter[] {
   const byFilter: Record<Exclude<Filter, "all">, number> = { login, api_key: apiKey, note, totp, old };
   const out: Filter[] = ["all"];
   for (let i = 0; i < filterOrder.length; i++) {
-    const f = filterOrder[i]! as Exclude<Filter, "all">;
+    const f = filterOrder[i] as Exclude<Filter, "all">;
     if (f === selected) { out.push(f); continue; }
     const n = byFilter[f];
     if (n > 0 && (f === "old" || n < total)) out.push(f);

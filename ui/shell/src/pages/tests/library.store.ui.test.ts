@@ -1293,6 +1293,13 @@ describe("Library · local build", () => {
     expect(done).toHaveBeenCalledTimes(1);
   });
 
+  it("an update of one that is here does not say it is not shared: it may well be", async () => {
+    const manifest = { name: "Focus timer", capabilities: [] };
+    act(() => render(h(LocalDoneDialog, { app: { id: "com.acme.focus", version: "0.1.1", scope: { kind: "user" }, manifest } as never, had: manifest as never, name: "Focus timer", onDone: () => {} }), env.root));
+    expect(text()).toContain("Updated on this computer only.");
+    expect(text()).not.toContain("not shared");
+  });
+
   it("an app from the catalogue keeps the scope question", () => {
     act(() => render(h(InstallFlow, { target: { source: { kind: "catalog", packageId: "com.acme.focus" }, name: "Focus timer" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), env.root));
     expect(text()).toContain("Who is this for?");
@@ -1470,13 +1477,13 @@ describe("Library · publish", () => {
       const cards = [...group.querySelectorAll("[role=radio]")] as HTMLElement[];
       expect(cards.length).toBe(3);
       expect(cards.map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
-      expect(cards[0]!.textContent).toContain("Just me");
-      expect(cards[0]!.textContent).toContain("Only you can install it.");
-      await act(async () => { cards[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+      expect(cards[0].textContent).toContain("Just me");
+      expect(cards[0].textContent).toContain("Only you can install it.");
+      await act(async () => { cards[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
       const now = [...group.querySelectorAll("[role=radio]")] as HTMLElement[];
       expect(now.map((c) => c.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
       expect(now.map((c) => c.tabIndex)).toEqual([-1, 0, -1]);
-      await act(async () => { now[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); });
+      await act(async () => { now[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); });
       expect((group.querySelectorAll("[role=radio]")[0] as HTMLElement).getAttribute("aria-checked")).toBe("true");
     });
 
@@ -1635,7 +1642,7 @@ describe("Library · publish", () => {
       const accounts = [{ id: "acc1", portalUrl: "https://portal.example", user: { id: "u1", email: "me@fixture.test" },
         orgs: [org, { ...org, id: "org2" }] }];
       let available = false;
-      const later = { ...raw.listings[0]!, id: "l5", name: "Teammate checklist" };
+      const later = { ...raw.listings[0], id: "l5", name: "Teammate checklist" };
       const portal = vi.spyOn(api, "portal").mockImplementation(async (_account, _method, path) => {
         if (path === "orgs/org1/listings") return raw;
         if (path === "orgs/org2/listings") return available ? [later] : {};

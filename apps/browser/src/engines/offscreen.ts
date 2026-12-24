@@ -6,6 +6,7 @@
 import { mini } from "../mini";
 import { copyText } from "../clipboard";
 import { wv } from "../webview";
+import { postShell } from "../shell";
 import { InputQueue, isAppShortcut, keyEvent, mouseEvent, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
 import { parseWireFrame } from "./frameWire";
 
@@ -404,7 +405,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
       if (touch) { touch.multi = true; touch.longPressed = false; }
       return;
     }
-    const t = list[0]!;
+    const t = list[0];
     touch = {
       id: t.identifier ?? 0, startX: t.clientX, startY: t.clientY, lastX: t.clientX, lastY: t.clientY,
       lastTime: performance.now(), vx: 0, vy: 0, panning: wasCoasting, longPressed: false, multi: false,
@@ -423,7 +424,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     if (e.cancelable) e.preventDefault();
     const list = e.touches ? Array.from(e.touches) : [];
     if (list.length !== 1) { clearLongPress(); touch.multi = true; return; }
-    const t = list.find((x) => (x.identifier ?? 0) === touch!.id) ?? list[0]!;
+    const t = list.find((x) => (x.identifier ?? 0) === touch!.id) ?? list[0];
     if (!touch.panning) {
       if (Math.hypot(t.clientX - touch.startX, t.clientY - touch.startY) < TOUCH_SLOP) return;
       touch.panning = true;
@@ -671,5 +672,7 @@ export function focusSurface(wvId: string | undefined, opts: { passive?: boolean
   if (opts.passive && active && active !== document.body && !active.matches(".eng-ime")) return;
   if (active?.matches("input, textarea:not(.eng-ime), [contenteditable=true]")) return;
   const surface = [...document.querySelectorAll<HTMLElement>(".eng-surface")].find((el) => el.dataset.wv === wvId);
-  surface?.querySelector<HTMLTextAreaElement>(".eng-ime:not(:disabled)")?.focus({ preventScroll: true });
+  if (surface) surface.querySelector<HTMLTextAreaElement>(".eng-ime:not(:disabled)")?.focus({ preventScroll: true });
+  // A page the system draws is not in this document: the shell has the desktop hand it the keyboard.
+  else postShell({ type: "toolbar.page", op: opts.passive ? "shown" : "focus" });
 }

@@ -16,8 +16,8 @@ const DEVICE_STEM = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\.|$)/i;
 function trimEdges(s: string, endOnly = false): string {
   let start = 0;
   let end = s.length;
-  while (end > 0 && isEdge(s[end - 1]!)) end--;
-  if (!endOnly) while (start < end && isEdge(s[start]!)) start++;
+  while (end > 0 && isEdge(s[end - 1])) end--;
+  if (!endOnly) while (start < end && isEdge(s[start])) start++;
   return s.slice(start, end);
 }
 

@@ -763,7 +763,7 @@ describe("a thread", () => {
         log.scrollTop = 410;
         await act(() => { log.dispatchEvent(new Event("scroll")); });
       }
-      await act(() => { frames[0]!(0); });
+      await act(() => { frames[0](0); });
       expect(log.scrollTop, newerScroll ? "Do not overwrite a newer message scroll" : "Preserve the original prepend anchor").toBe(newerScroll ? 410 : 500);
     } finally {
       raf.mockRestore();
@@ -1673,6 +1673,22 @@ describe("members and links", () => {
     expect(world.calls).toContainEqual(["create", expect.objectContaining({ title: "Posters", members: ["user:bea"] })]);
   });
 
+  it("starts a channel only where the person may write, and says so when that is nowhere", async () => {
+    const places = () => [...document.querySelectorAll<HTMLSelectElement>("[role='dialog'] select")].flatMap((x) => [...x.options].map((o) => o.textContent));
+    const s = session({ channel: "p1", at: "1" });
+    s.org.workspaces[0].role = "viewer";
+    s.org.workspaces.push({ id: "acct/ws2", name: "Field", role: "member", projects: [] } as unknown as Session["org"]["workspaces"][number]);
+    await mount(s);
+    expect(places()).toContain("Field");
+    expect(places()).not.toContain("Studio");
+    await act(() => render(null, root));
+    const only = session({ channel: "p1", at: "1" });
+    for (const w of only.org.workspaces) { w.role = "viewer"; for (const p of w.projects ?? []) p.role = "viewer"; }
+    await mount(only);
+    expect(places()).toEqual([]);
+    expect(document.querySelector("[role='dialog']")?.textContent).toContain("You can only look in the workspaces and projects you are in, so you cannot start a channel there.");
+  });
+
   it("holds the button until they are in the field, and leaves them out when another place is picked meanwhile", async () => {
     let answer!: (people: Awaited<ReturnType<typeof import("./portal").scopeMembers>>) => void;
     world.onPlace = () => new Promise((done) => { answer = done; });
@@ -1956,7 +1972,7 @@ it.skipIf(!liveChannel)("creates the exact project channel once on a real dispos
   const [author, peer, control] = await Promise.all([read(f.author.token), read(f.peer.token), read(f.control.token)]);
   expect(writes).toEqual([expect.objectContaining({ kind: "channel", scope: { kind: "project", id: f.project } })]);
   expect(author.conversations).toHaveLength(1);
-  expect(peer.conversations.map(c => [c.id, c.title, c.scope])).toEqual([[author.conversations[0]!.id, "Exact fixture channel", { kind: "project", id: f.project, workspaceId: f.workspace }]]);
+  expect(peer.conversations.map(c => [c.id, c.title, c.scope])).toEqual([[author.conversations[0].id, "Exact fixture channel", { kind: "project", id: f.project, workspaceId: f.workspace }]]);
   expect(control.conversations).toHaveLength(0);
 });
 

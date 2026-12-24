@@ -70,7 +70,7 @@ describe("bot and skill pack blueprint", () => {
     expect(Object.keys(files)).not.toContain("src/main.tsx"); // headless until the view is switched on
     expect(files["README.md"]).toContain("## Set up the bot");
     expect(files["README.md"]).toContain("static/bots/support-desk.bot.json");
-    const m = JSON.parse(files["manifest.json"]!);
+    const m = JSON.parse(files["manifest.json"]);
     expect(checkManifest(m)).toEqual([]);
     expect(m.skills).toBe("skills/");
     expect(m.entry).toEqual({ worker: "worker.js" });
@@ -78,13 +78,13 @@ describe("bot and skill pack blueprint", () => {
   });
 
   it("the bot pack has a persona, triggers and handoffs, and uses the pack's skill", () => {
-    const { bots, problems } = parseBotPack(files["static/bots/support-desk.bot.json"]!);
+    const { bots, problems } = parseBotPack(files["static/bots/support-desk.bot.json"]);
     expect(problems).toEqual([]);
     expect(bots).toHaveLength(1);
     expect(bots[0]).toMatchObject({ id: "support-desk-bot", preset: "friendly", skills: ["support-desk"] });
-    expect(bots[0]!.instructions.length).toBeGreaterThan(40);
-    expect(bots[0]!.triggers.map((t) => [t.kind, t.enabled])).toEqual([["schedule", false], ["mention", true]]);
-    expect(bots[0]!.handoffs.map((h) => h.on)).toEqual(["keyword", "escalation"]);
+    expect(bots[0].instructions.length).toBeGreaterThan(40);
+    expect(bots[0].triggers.map((t) => [t.kind, t.enabled])).toEqual([["schedule", false], ["mention", true]]);
+    expect(bots[0].handoffs.map((h) => h.on)).toEqual(["keyword", "escalation"]);
   });
 
   it("the actions the skill names exist and run", async () => {

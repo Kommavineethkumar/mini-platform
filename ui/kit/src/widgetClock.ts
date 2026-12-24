@@ -40,7 +40,7 @@ export function clocked<T>(d: T, now: number): T {
     const hour = Math.floor((there % DAY_MIN) / 60);
     return { ...it, badge: clockIn(it.clock!, now), subtitle: apartWords(there, here), icon: it.icon ?? (hour >= 6 && hour < 18 ? "sun" : "moon") };
   });
-  const first = items[0]!;
+  const first = items[0];
   if (!first.clock || !first.badge) return { ...c, items } as T;
   return {
     ...c, items,

@@ -23,7 +23,7 @@ export const NOTE_MAX = 1000;
 export const VEHICLES_MAX = 30;
 /** One read of the storage brings this many. */
 export const ENTRIES_MAX = 2000;
-const NUMBER_MAX = 10_000_000;
+export const NUMBER_MAX = 10_000_000;
 const SOON_DAYS = 30;
 const SOON_DISTANCE = 1000;
 
@@ -32,7 +32,8 @@ export const problem = (message: string, code: "invalid_input" | "not_found" | "
 // ------------------------------------------------------------------ numbers
 
 const FUEL_WORDS: Record<Fuel, { unit: string; one: string; many: string }> = {
-  l: { unit: "l", one: "litre", many: "Litres" }, gal: { unit: "gal", one: "gallon", many: "Gallons" }, kg: { unit: "kg", one: "kg", many: "Kilograms" }, kwh: { unit: "kWh", one: "kWh", many: "kWh" },
+  // A capital: "31 l" read as 311.
+  l: { unit: "L", one: "litre", many: "Litres" }, gal: { unit: "gal", one: "gallon", many: "Gallons" }, kg: { unit: "kg", one: "kg", many: "Kilograms" }, kwh: { unit: "kWh", one: "kWh", many: "kWh" },
 };
 export const fuelWords = (f: Fuel) => FUEL_WORDS[f];
 export const distanceWord = (d: Distance): string => (d === "km" ? "km" : "miles");

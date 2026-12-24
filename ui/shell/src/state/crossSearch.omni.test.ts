@@ -47,6 +47,8 @@ describe("providers", () => {
     expect(hitsFromTasks({ board, tasks: [{ id: "T", title: "x", column: "To do", columnId: "a", due: "" }] }, "x", "t")[0]?.facts)
       .toEqual({ column: "a", due: null, columns: board.columns, reviewed: "b", readOnly: true });
     expect(hitsFromTasks(OUT["teamboard.tasks.list.v1"], "roadmap", "t")[0]).not.toHaveProperty("facts");
+    // The cards a new board starts with are not the person's own.
+    expect(hitsFromTasks({ board, tasks: [{ id: "S", title: "Hand a task to the Agent", columnId: "a", starter: true }] }, "agent", "t")).toEqual([]);
     expect(hitsFromNotes({ notes: [{ id: "n", title: "x", pinned: true }] }, "x", "n")[0]?.facts).toEqual({ pinned: true });
     expect(hitsFromBookmarks({ bookmarks: [{ id: "1", title: "x", url: "https://a.dev", private: true }, { id: "2", title: "x", url: "https://b.dev" }] }, "x", "b").map((h) => h.facts)).toEqual([{ private: true }, undefined]);
     // A recipe with a part for the agent, a box to fill or a step that asks first is opened, not run.

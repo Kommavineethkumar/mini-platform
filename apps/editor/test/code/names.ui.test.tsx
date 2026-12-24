@@ -193,8 +193,8 @@ it("a slow program: what is found by name is shown and said to be, and the exact
   await key("F12", { shiftKey: true });
   await until(() => expect(q(".names .qo-list")?.textContent).toContain("Asking typescript-language-server…"));
   await until(() => expect(q(".names-by")?.textContent).toBe("Found by name. typescript-language-server is taking longer."));
-  const byName = rows(".names").length;
-  expect(byName).toBeGreaterThan(2);
+  const byName = 9; // all that is found by name; on a busy computer the last ones come after the line above
+  await until(() => expect(rows(".names").length).toBe(byName));
   await act(async () => { for (const go of late) go(); });
   await until(() => expect(button("Show the exact 2 from typescript-language-server")).toBeTruthy());
   expect(rows(".names").length).toBe(byName); // nothing moves by itself

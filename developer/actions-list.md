@@ -59,10 +59,10 @@ try {
 | [Belongings](app-actions/belongings.md) | Remembers what you own: where it is, its serial number and warranty, and who borrowed it. | 25 |
 | [Bills](app-actions/bills.md) | See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. | 28 |
 | [Board](app-actions/teamboard.md) | Your organisation's shared task board. | 19 |
-| [Browser](app-actions/browser.md) | Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. | 49 |
+| [Browser](app-actions/browser.md) | Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. | 50 |
 | [Canvas](app-actions/canvas.md) | A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. | 9 |
 | [Capital](app-actions/capital.md) | Plan and review your hours privately. | 23 |
-| [Car and bike](app-actions/vehicles.md) | For the car, scooter or bike at home: fill-ups and how far a litre goes, work done and what it cost, and which papers run out next. | 8 |
+| [Car and bike](app-actions/vehicles.md) | For the car, scooter or bike at home: fill-ups and how far a litre goes, work done and what it cost, and which papers run out next. | 13 |
 | [Check-ins](app-actions/checkin.md) | Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, bring it to a meeting so that everyone sees where it will be talked about, turn a blocker into a task, hand over what is yours before you are away, not wait for whoever is away, go round them together, and sign off a release. | 12 |
 | [Chores](app-actions/chores.md) | Remembers when you last did the things that come round again, and says what is due. | 20 |
 | [Cookbook](app-actions/cookbook.md) | Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. | 30 |
@@ -96,7 +96,7 @@ try {
 | [Vault](app-actions/vault.md) | Keep logins, API keys and private notes locked on this computer, make strong passwords, and get your 2FA codes. | 1 |
 | [Voice](app-actions/voice.md) | Talk to Mini, and have it read to you. | 5 |
 | [Watch and read](app-actions/watchread.md) | One list for the films, series, books, podcasts and games people tell you about. | 12 |
-| [Workouts](app-actions/workouts.md) | Write down your sets, runs and other exercise in seconds, see what you did last time beside today, and look back at how each exercise is going. | 23 |
+| [Workouts](app-actions/workouts.md) | Write down your sets, runs and other exercise in seconds, see what you did last time beside today, and look back at how each exercise is going. | 27 |
 
 ## Apps made in Builder
 

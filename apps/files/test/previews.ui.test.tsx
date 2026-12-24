@@ -10,7 +10,7 @@ const TEXT = "# Plan\n\nSee [notes](notes.md), [site](https://example.com) and [
 const file = (path: string, size = 100) => ({ path, name: path, kind: "file", size, mtime: 1, hidden: false, blocked: false });
 const h = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>, workspace: "one", listeners: new Map<string, Set<(v: unknown) => void>>(),
-  read: vi.fn(), openView: vi.fn(), send: vi.fn(async () => ({ ok: true })), entries: [] as unknown[],
+  read: vi.fn(), send: vi.fn(async () => ({ ok: true })), entries: [] as unknown[],
 }));
 vi.mock("../src/api", () => ({ explain: String, api: {
   list: async (path: string) => ({ path, entries: h.entries }),
@@ -20,7 +20,7 @@ vi.mock("../src/api", () => ({ explain: String, api: {
 vi.mock("@mini/sdk", () => ({ mini: {
   get settings() { return h.settings; }, get context() { return { workspace: h.workspace }; }, view: { params: {}, slot: "full-page" },
   on: (name: string, fn: (v: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); set.add(fn); h.listeners.set(name, set); return () => { set.delete(fn); }; },
-  handle: () => () => {}, ui: { setTitle: () => {}, openView: h.openView, toast: () => {}, toastError: () => {} }, intents: { send: h.send },
+  handle: () => () => {}, ui: { setTitle: () => {}, toast: () => {}, toastError: () => {} }, intents: { send: h.send },
   fs: { watch: async () => () => {}, read: h.read },
 } }));
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -42,41 +42,42 @@ const press = (el: Element | null | undefined) => act(async () => { (el as HTMLE
 const row = (name: string) => [...root.querySelectorAll(".file-row")].find((r) => r.textContent?.includes(name));
 const button = (name: string, within: ParentNode = root) => [...within.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
 
-it("shows nothing new while it is off, and follows the switch both ways while Files is open", async () => {
+it("shows a picture and a Markdown page with no switch on, and keeps the grid for its lab", async () => {
   await mount();
-  expect(root.querySelector("pre.markdown")?.textContent).toBe(TEXT);
-  expect(root.querySelector(".outline button, .pv")).toBeNull();
+  expect(root.querySelector(".pv-page h1")?.textContent).toBe("Plan");
   expect(button("Pictures")).toBeUndefined();
   await press(row("a.png"));
-  expect(root.textContent).toContain("To see pictures here, turn on “See files, not just names” in Labs.");
-  await press(button("Open Labs"));
-  expect(h.openView).toHaveBeenCalledExactlyOnceWith({ app: "core", view: "settings", params: { section: "labs", row: "lab-filepreviews" } });
-  expect(h.read).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(root.querySelector(".pv-stage img")?.getAttribute("alt")).toBe("a.png"));
 
   await flip(true);
-  await vi.waitFor(() => expect(root.querySelector(".pv-stage img")).toBeTruthy());
-  expect(button("Open Labs")).toBeUndefined();
   await press(button("Pictures"));
   expect(root.querySelector('ul[aria-label="Pictures"]')).toBeTruthy();
   await flip(false);
-  expect(root.querySelector(".pv, .pv-grid")).toBeNull();
+  expect(root.querySelector(".pv-grid")).toBeNull();
+  expect(root.querySelector(".pv-stage img")).toBeTruthy();
   expect(button("All")?.getAttribute("aria-pressed")).toBe("true");
   expect(row("plan.md")).toBeTruthy();
+  act(() => render(null, root));
   expect(new Set(revoked)).toEqual(new Set(made));
 });
 
-it("does not lose an edit when it is switched on", async () => {
+it("edits the text itself, and says plainly why a broken picture is not shown", async () => {
   await mount();
   await press(button("Edit"));
-  const area = root.querySelector("textarea");
-  await act(() => { if (area) { area.value = "mine"; area.dispatchEvent(new Event("input", { bubbles: true })); } });
-  await flip(true);
-  expect(root.querySelector("textarea")).toBe(area);
-  expect(root.querySelector("textarea")?.value).toBe("mine");
+  expect(root.querySelector("textarea")?.value).toBe(TEXT);
+  expect(root.querySelector(".pv")).toBeNull();
+  await press(button("Cancel"));
+  await press(row("b.svg"));
+  await vi.waitFor(() => expect(root.querySelector(".pv-stage img")).toBeTruthy());
+  // An SVG is only ever a picture: a blob in an <img>, where nothing in it can run.
+  expect(root.querySelector<HTMLImageElement>(".pv-stage img")?.src).toMatch(/^blob:/);
+  expect(root.querySelector(".pv-stage :is(svg, object, iframe)")).toBeNull();
+  await act(() => { root.querySelector(".pv-stage img")?.dispatchEvent(new Event("error")); });
+  expect(root.querySelector(".pv")?.textContent).toContain("This picture can't be shown");
+  expect(root.querySelector(".pv")?.textContent).toContain("The file may be damaged");
 });
 
 it("lays Markdown out from plain elements, and opens links the way other apps do", async () => {
-  h.settings = { labsPreviews: true };
   await mount();
   const page = root.querySelector(".pv-page");
   expect(page?.querySelector("h1")?.textContent).toBe("Plan");
@@ -96,7 +97,6 @@ it("lays Markdown out from plain elements, and opens links the way other apps do
 });
 
 it("reads a picture once, drops a late answer, and does not read one that is too large or in another workspace", async () => {
-  h.settings = { labsPreviews: true };
   await mount();
   let late: (v: string) => void = () => {};
   h.read.mockImplementationOnce(() => new Promise((ok) => { late = ok; }));
@@ -138,6 +138,17 @@ it("offers the grid only in a folder with pictures, and says which cannot be sho
   h.entries = [file("plan.md")];
   await mount();
   expect(button("Pictures")).toBeUndefined();
+});
+
+it("opens a very long page as text, and lays it out on a press", async () => {
+  const { PageView } = await import("../src/previews/PageView");
+  const text = `# Long\n\n${"Words and more words. ".repeat(10_000)}\n`;
+  await act(() => render(<PageView path="long.md" text={text} size={text.length} openFile={() => {}} />, root));
+  expect(root.querySelector("pre.markdown")).toBeTruthy();
+  await press(button("Page"));
+  expect(root.querySelector(".pv-page h1")?.textContent).toBe("Long");
+  await act(() => render(<PageView key="next" path="short.md" text="# Short" size={7} openFile={() => {}} />, root));
+  expect(root.querySelector(".pv-page h1")?.textContent).toBe("Short");
 });
 
 it("puts a shell block's commands at a prompt in the page's folder, one at a time, and leaves other code as it was", async () => {
