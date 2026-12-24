@@ -20653,14 +20653,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.20.0",
+    "version": "0.20.1",
     "sha256": "7b5ed8b3833923c6b818eea4d6b69917573f5b1e9171fb273c16b1ec0b5cada3",
     "size": 787755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.20.0",
+      "version": "0.20.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20722,7 +20722,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, and read when the meetings that have a frame on the canvas are)"
+          "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
         },
         {
           "id": "model",
@@ -20730,7 +20730,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
+          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
         },
         {
           "id": "shell.sidebar",
@@ -20787,6 +20787,35 @@
             },
             "required": [
               "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "canvas.page.links.v1",
+          "title": "Pages your boards link to",
+          "description": "Which of your boards name a web page, for the Browser's count of what links to the page in front. Answers only the Browser acting for you; everyone else hears nothing.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "more": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "items"
             ]
           },
           "sideEffect": "none",
@@ -22431,7 +22460,7 @@
           "key": "labsBoardTime",
           "type": "boolean",
           "title": "Labs: Time on the board",
-          "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Needs Schedule. Off by default; also in Settings › Labs.",
+          "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. On a team's or project's board, Make an event for everyone opens Schedule's form filled in from the shape, and everyone on the board then sees when it is. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Needs Schedule. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -22532,6 +22561,11 @@
             "list",
             "about"
           ]
+        },
+        {
+          "id": "page.links",
+          "version": "1.0.0",
+          "features": []
         },
         {
           "id": "work.here.canvas",
@@ -74617,14 +74651,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.34.0",
+    "version": "1.34.1",
     "sha256": "0c1455479333dd2fcc7954145030eefee4c876a98cab9733b40bbc4963045352",
     "size": 698347,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.34.0",
+      "version": "1.34.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -74684,21 +74718,28 @@
             "properties": {
               "assignee": {
                 "type": "string",
-                "description": "\"me\", \"unassigned\", \"bots\" (any bot or agent), \"mybots\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), or \"agent:<name>\""
+                "title": "Whose tasks",
+                "description": "me, unassigned, or a person’s name or email. For bots and agents: \"bots\" (any), \"mybots\", an address (user:<id> or bot:<ownerId>/<botId>) or \"agent:<name>\""
               },
               "column": {
                 "type": "string",
-                "description": "Column name or id, e.g. \"Doing\""
+                "title": "Only in this column",
+                "description": "A column by its name, like Doing, or its id"
               },
               "label": {
-                "type": "string"
+                "type": "string",
+                "title": "Only with this label",
+                "description": "A label on the task"
               },
               "query": {
                 "type": "string",
-                "description": "Words that must appear in the title or notes"
+                "title": "Words to look for",
+                "description": "Words that must be in the title or the notes"
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
+                "description": "The most tasks to list",
                 "minimum": 1,
                 "maximum": 500
               },
@@ -74896,17 +74937,20 @@
             "properties": {
               "days": {
                 "type": "integer",
+                "title": "How many days",
                 "minimum": 1,
                 "maximum": 90,
-                "description": "How many days back for finished tasks and ahead for due ones. Default 7. 1 is today for finished tasks, today and tomorrow for due ones."
+                "description": "How many days back for finished tasks and ahead for due ones. 7 when left out. 1 is today for finished tasks, today and tomorrow for due ones."
               },
               "project": {
                 "type": "string",
-                "description": "A project id from teamboard.projects.list.v1. Default the current board. Leave out on a personal board."
+                "title": "Project",
+                "description": "A project id from teamboard.projects.list.v1. Left out, the board that is open. A personal board has none."
               },
               "assignee": {
                 "type": "string",
-                "description": "\"me\", or a person's name or email: only their tasks. Default everyone's. On a personal board every task is yours."
+                "title": "Whose tasks",
+                "description": "me, or a person’s name or email. Left out, everyone’s. On a personal board every task is yours."
               }
             }
           },
@@ -75100,6 +75144,35 @@
           "handler": "worker"
         },
         {
+          "id": "teamboard.page.links.v1",
+          "title": "Pages your tasks link to",
+          "description": "For the Browser's count of what links to the page in front: the tasks on the current board that name a web page, and which pages. Answers only the Browser acting for you; everyone else hears nothing.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "more": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "teamboard.portfolio.schedule.v1",
           "title": "Read shared Portfolio dates for Schedule",
           "description": "Schedule only: list Portfolios available to the current organization, or read one explicitly selected Portfolio's live open milestone dates for one week. Does not post, plan, or change anything.",
@@ -75208,25 +75281,33 @@
             "properties": {
               "title": {
                 "type": "string",
-                "description": "What needs doing (up to 200 characters)"
+                "title": "What needs doing",
+                "description": "The task in a few words, up to 200 characters"
               },
               "notes": {
-                "type": "string"
+                "type": "string",
+                "title": "Notes",
+                "description": "Anything else to know about the task"
               },
               "column": {
                 "type": "string",
-                "description": "Column name or id (default: the first column, To do)"
+                "title": "Column",
+                "description": "A column by its name or id. Left out, the first one, To do"
               },
               "assignee": {
                 "type": "string",
-                "description": "\"me\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), or \"agent:<name>\""
+                "title": "Who does it",
+                "description": "me, or a person’s name or email. For bots and agents: an address (user:<id> or bot:<ownerId>/<botId>) or \"agent:<name>\""
               },
               "due": {
                 "type": "string",
-                "description": "Due date, YYYY-MM-DD, or today, tomorrow or in a week"
+                "title": "Due",
+                "description": "A day like 2026-12-24 (YYYY-MM-DD), or today, tomorrow or in a week"
               },
               "labels": {
                 "type": "array",
+                "title": "Labels",
+                "description": "Words to find the task by, one in each line",
                 "items": {
                   "type": "string"
                 }
@@ -76039,6 +76120,40 @@
           "handler": "worker"
         },
         {
+          "id": "teamboard.today.todo.tick.v1",
+          "title": "Tick a to-do you picked for today",
+          "description": "Ticks a to-do from a note that is in the person's Plan today list, in its note, or opens it again with done false. If the note no longer has the line, nothing is changed. Only for the person, and for the Dashboard when they press for it; agents and other apps are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The to-do's id in the list"
+              },
+              "done": {
+                "type": "boolean",
+                "description": "true to tick it (the default), false to open it again"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "done"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "teamboard.launcher.tasks.v1",
           "title": "Search tasks in the launcher",
           "description": "The board's tasks as a screen of Mini's launcher. To read tasks, use teamboard.tasks.list.v1.",
@@ -76311,6 +76426,7 @@
               "id": "teamboard.task.create.v1",
               "label": "Add a task for today",
               "field": "title",
+              "day": "due",
               "input": {
                 "due": "today"
               },
@@ -76459,6 +76575,7 @@
               "id": "teamboard.task.create.v1",
               "label": "Add a task",
               "field": "title",
+              "day": "due",
               "input": {
                 "assignee": "me"
               },
@@ -76469,7 +76586,7 @@
         {
           "id": "today",
           "title": "Today's tasks",
-          "description": "The tasks you picked for today with Plan today (Labs)",
+          "description": "The tasks and to-dos you picked for today with Plan today (Labs). Tick one to finish it",
           "action": "teamboard.widget.today.v1",
           "sizes": [
             "s",
@@ -76494,10 +76611,15 @@
                 "title": "Send the invoice",
                 "subtitle": "30 min · To do",
                 "icon": "kanban"
+              },
+              {
+                "title": "Call the bank",
+                "subtitle": "15 min · Notes",
+                "icon": "note"
               }
             ],
             "footer": {
-              "text": "0 of 2 done"
+              "text": "0 of 3 done"
             }
           }
         }
@@ -76770,7 +76892,14 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0"
+      "minHost": "0.1.0",
+      "provides": [
+        {
+          "id": "page.links",
+          "version": "1.0.0",
+          "features": []
+        }
+      ]
     }
   },
   {
