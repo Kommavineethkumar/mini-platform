@@ -58,7 +58,7 @@
 .creative-app .launch-swatch[aria-checked="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
 .creative-app .launch-swatch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .creative-app .launch-credit-list h4 { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
-.creative-app .launch-credit-list ul { display: grid; gap: var(--sp-05); max-height: 160px; margin: 0; padding: 0; overflow: auto; list-style: none; font-size: var(--fs-sm); }
+.creative-app .launch-credit-list ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); max-height: 160px; margin: 0; padding: 0; overflow: auto; list-style: none; font-size: var(--fs-sm); }
 .creative-app .launch-credit-list li { display: flex; justify-content: space-between; gap: var(--sp-2); }
 .creative-app .launch-credit-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .launch-credit-note { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); }

@@ -10,7 +10,7 @@ import { useAction, useLoad, useWatch } from "../common/hooks";
 import { plural } from "../common/format";
 import { Code, ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { DEMO_COMMAND, accountStatus, roleWord, canChangeSessions, signOutElsewhereError, signedOutElsewhereText, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, PASSWORD_MIN, passwordChangedText, validateConnect, validatePasswordChange, type ConnectForm } from "./accountsLogic";
+import { DEMO_COMMAND, accountStatus, roleWord, canChangeSessions, signOutElsewhereError, signedOutElsewhereText, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, PASSWORD_MIN, passwordChangedText, validateConnect, validatePasswordChange, joinFrom, type ConnectForm } from "./accountsLogic";
 import { MemberSharing } from "./MemberSharing";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
@@ -24,6 +24,14 @@ export function Accounts(props: PageProps) {
   const tree = useContexts();
   const [connect, setConnect] = useState<Partial<ConnectForm> | false>(false);
   const [leaving, setLeaving] = useState<AccountNode | undefined>();
+  // "Join with a link" in the Portal opens the form itself: params {join: "invite", n: <time>}. Each such opening is taken once.
+  const join = joinFrom(props.params);
+  const joinTaken = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!join || joinTaken.current === join.key) return;
+    joinTaken.current = join.key;
+    setConnect({ mode: join.mode });
+  }, [join?.key]);
   const act = useAction();
   const rules = useLoad(() => api.rules(), []);
   useWatch(() => rulesTick.value, () => { void rules.reload(); });
@@ -340,7 +348,7 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
       {(f.mode === "create" || f.mode === "invite") && <Field label="Your name" name="name" onEnter={go} value={f.name} onInput={(v) => set({ name: v })} error={errs.name} />}
       <Field label="Email" name="email" invalid={c.atFault.includes("email")} describedBy={CONNECT_ERROR_ID} type="email" onEnter={go} value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
       <Field label={f.mode === "signin" ? "Password" : "Choose a password"} name="password" invalid={c.atFault.includes("password")} describedBy={CONNECT_ERROR_ID} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
-        hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Your portal token is kept in the vault.</span>} />
+        hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Mini keeps you signed in. Your sign-in is sealed on this computer.</span>} />
       {f.mode === "signin" && <div class="hint" data-testid="forgot-password">Forgot your local portal password? Ask the server operator to verify your identity and issue a one-time recovery code, then choose Recover account. For single sign-on, contact your identity provider.</div>}
       {f.mode === "recover" && <Field label="One-time recovery code" name="recoveryCode" type="password" value={f.recoveryCode ?? ""} onInput={(v) => set({ recoveryCode: v })} onEnter={go} error={errs.recoveryCode} hint="The operator gives this to you privately. It expires in 15 minutes. If sign-in fails after a reset, sign in with your new password instead of retrying the code." />}
       {f.mode === "create" && <Field label="Setup code (optional)" name="setupCode" type="password" value={f.setupCode ?? ""} onInput={(v) => set({ setupCode: v })} onEnter={go}
