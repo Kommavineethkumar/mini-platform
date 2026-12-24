@@ -910,6 +910,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .portal-policy-delta > li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); overflow-wrap: anywhere; }
 .portal-policy-delta-what { flex: 0 1 240px; font-weight: var(--fw-medium); }
 .portal-policy-delta-how { flex: 1 1 200px; min-width: 0; }
+.portal-policy-delta-was { display: block; }
 .portal-policy-pick { display: none; }
 .portal-policy-pick select { width: 100%; }
 @container (max-width: 640px) {
