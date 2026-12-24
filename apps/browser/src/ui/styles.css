@@ -615,6 +615,10 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .engine-progress.banner { background: var(--fill); border-bottom: 1px solid var(--hair); }
 .engine-progress-detail { flex: 1; min-width: 0; overflow-wrap: anywhere; display: grid; gap: var(--sp-1); }
 .engine-progress progress { width: 100%; height: 4px; accent-color: var(--progress); }
+/* Drawn with the app's own track: the engine's default one is black on black in dark. */
+.engine-progress progress[value] { appearance: none; -webkit-appearance: none; border: 0; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.engine-progress progress[value]::-webkit-progress-bar { background: var(--fill2); }
+.engine-progress progress[value]::-webkit-progress-value { background: var(--progress); border-radius: var(--r-pill); }
 .engine-progress small { color: var(--muted); }
 .engine-progress button { min-height: 24px; border: 0; border-radius: var(--c-btn-r, 5px); padding: var(--sp-1) var(--sp-15); background: var(--fill2); color: var(--ink); font: inherit; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .engine-progress button:hover:not(:disabled) { background: var(--sel-strong); }
