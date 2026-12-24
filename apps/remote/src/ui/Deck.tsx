@@ -5,13 +5,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
-<<<<<<< HEAD
-import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural } from "../model";
-import { AppGlyph, FeedbackIcon, useHoldFocus } from "./bits";
-=======
 import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural, controllableApps } from "../model";
-import { AppGlyph, FeedbackIcon } from "./bits";
->>>>>>> origin/main
+import { AppGlyph, FeedbackIcon, useHoldFocus } from "./bits";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList } from "./Topbar";
@@ -421,12 +416,8 @@ export function Deck({ ctl, top }: { ctl: RemoteCtl; top?: ComponentChildren }) 
   const deck = useRef<HTMLDivElement>(null);
   useHoldFocus(deck);
   return (
-<<<<<<< HEAD
     <div class="deck" ref={deck}>
-=======
-    <div class="deck">
       {top}
->>>>>>> origin/main
       {needs > 0 && <Section id="needs" title="Needs you" icon="bell" right={<Badge kind="warn">{needs}</Badge>}><NeedsList ctl={ctl} /></Section>}
       <Section id="focused" title={app ? app.name : "Focused app"} icon="cursor"><FocusedApp ctl={ctl} /></Section>
       {app && <Section id="actions" title="Actions" icon="zap"><ActionsList ctl={ctl} /></Section>}
