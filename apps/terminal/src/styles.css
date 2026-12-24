@@ -346,6 +346,8 @@ body { overflow: hidden; }
 .term .snippick .snipname { grid-area: name; min-width: 0; font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-medium); color: var(--ink); display: flex; gap: var(--sp-15); align-items: center; }
 .term .snippick .snipname > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term .snippick .snipmore { flex: none; font-weight: var(--fw-regular); font-size: var(--fs-meta); color: var(--muted); }
+.term .snippick .snipmore.by { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .snippick .snipgroup { padding: var(--sp-2) var(--sp-2) var(--sp-05); }
 .term .snippick .sniprow .cmd { grid-area: cmd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Commands from the history, offered under the saved ones. */
 .term .snippick .snipoffers { display: grid; flex: none; }

@@ -24,6 +24,7 @@ import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
 import { PEOPLE_COMMANDS, PEOPLE_PALETTE_COMMANDS, PEOPLE_PREFIX, peoplePaletteCommands, runPeopleCommand } from "./peopleCommands";
 import { SIDEBAR_KEY_COMMANDS, SIDEBAR_KEY_PALETTE_COMMANDS } from "./sidebarKey";
+import { TOAST_KEY_COMMANDS, TOAST_KEY_PALETTE_COMMANDS } from "./toastKey";
 import { SPLIT_ADD_COMMANDS, SPLIT_ADD_PALETTE_COMMANDS } from "./splitAddCommands";
 
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
@@ -332,6 +333,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...PEOPLE_COMMANDS,
   // Into the sidebar with the keyboard, and back (frame/sidebarKey.ts).
   ...SIDEBAR_KEY_COMMANDS,
+  // To the newest notification's button, and back (frame/toastKey.ts).
+  ...TOAST_KEY_COMMANDS,
 
   // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
   ...RIM_COMMANDS,
@@ -476,6 +479,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...OPEN_APPS_PALETTE_COMMANDS,
   ...PEOPLE_PALETTE_COMMANDS,
   ...SIDEBAR_KEY_PALETTE_COMMANDS,
+  ...TOAST_KEY_PALETTE_COMMANDS,
 
 
   ...RIM_PALETTE_COMMANDS,
