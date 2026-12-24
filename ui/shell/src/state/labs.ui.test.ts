@@ -203,7 +203,7 @@ describe("labs", () => {
     expect(coreLabsFrom({ "labs.acrossDay": true }).acrossday).toBe(true);
     expect(SECTION_KEYWORDS.labs).toContain("Today across your workspaces");
     expect(ROW_IDS.labs?.["today across your workspaces"]).toBe(labRowId("acrossday"));
-    expect(ROW_IDS.labs?.["events that clash"]).toBe(labRowId("acrossday"));
+    expect(ROW_IDS.labs?.["events in all my workspaces"]).toBe(labRowId("acrossday"));
   });
 
   it("Molt is a core switch, off by default, just before This site does not allow embedding, and found in Settings", () => {
