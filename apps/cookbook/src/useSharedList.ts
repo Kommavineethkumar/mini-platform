@@ -8,7 +8,7 @@ import { typedText, counted } from "./sentences";
 import { backTo, entryProblem, gotKey, keyOf, lineKey, myName, opsBetween, type Person, readShared, PARTS_MAX, ROOM, SHARED_MAX, type SharedEntry, sharedOut, type SharedOp, type SharedValue, signed } from "./shared";
 import { capital, changeLine, isLeft, type Line, lineText, linesOf, type Need, type Put, put, takeOut, type Shopping, THING_MAX, typedNeeds } from "./shopping";
 import { foodKey, groupName } from "./food";
-import { codeOf, problem, roomError, useTeamRoom } from "./useTeamRoom";
+import { codeOf, placeName, problem, roomError, useTeamRoom } from "./useTeamRoom";
 
 export interface SharedShopping {
   /** The workspace's or project's name. */
@@ -70,7 +70,7 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
   const lineIn = (s: Shopping, id: string): Line => { const l = s.lines[id]; if (!l) throw problem(GONE, "not_found"); return l; };
 
   return {
-    place: team.label.project ?? team.label.workspace, live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
+    place: placeName(team), live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
     async take(lines) {
       const { back } = await change((s) => {
         // Each part goes along with its dish and day. An amount set by hand stays one part.

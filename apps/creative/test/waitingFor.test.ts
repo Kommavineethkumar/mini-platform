@@ -20,21 +20,22 @@ const waits = (entries: Entry<Item>[], o: Partial<WaitingIn> = {}) => waitingIn(
 
 describe("what a row says", () => {
   it("counts cards others wrote since the last look, and never one's own", () => {
-    expect(waits([card("a", 90), card("b", 110), card("c", 120), card("d", 130, { by: ME })], { looked: 100 })).toBeNull();
+    expect(waits([card("a", 90), card("b", 110), card("c", 120), card("d", 130, { by: ME })], { looked: 100 })).toMatchObject({ quiet: true });
     expect(waits([card("a", 90), card("b", 110), card("c", 120)])).toEqual({ text: "2 new cards since you looked" });
     expect(waits([card("b", 110)])?.text).toBe("1 new card since you looked");
-    expect(waits([card("b", 110, { by: ME })])).toBeNull();
+    expect(waits([card("b", 110, { by: ME })])).toMatchObject({ quiet: true });
   });
-  it("says how many cards a session never opened has, and nothing of an empty one", () => {
-    expect(waits([card("a", 1), card("b", 2)], { looked: null })).toEqual({ text: "2 cards" });
+  it("says, quietly, what a session came to when nothing waits there, and nothing of an empty one", () => {
+    expect(waits([card("a", 1), card("b", 2)], { looked: null })).toEqual({ text: "2 work well", quiet: true });
+    expect(waits([card("a", 1, { lane: "change" }), card("b", 2)])).toEqual({ text: "1 to change, 1 works well", quiet: true });
     expect(waits([], { looked: null })).toBeNull();
     // A vote from another device is a trace of having been there.
-    expect(waits([card("a", 1), { id: "v:a:u_me", value: { t: "vote", card: "a", by: ME, at: 5 } }], { looked: null })).toBeNull();
+    expect(waits([card("a", 1), { id: "v:a:u_me", value: { t: "vote", card: "a", by: ME, at: 5 } }], { looked: null })).toMatchObject({ quiet: true });
   });
   it("says others' open questions, the oldest being where to land; one's own waits for others, not for you", () => {
     expect(waits([question("q1", 20), question("q0", 10), question("mine", 5, ME), answer("done", 9), question("done", 8)])).toEqual({ text: "2 questions open", to: { card: "q0" } });
-    expect(waits([question("mine", 5, ME)])).toBeNull();
-    expect(waits([question("q", 5)], { kind: "meeting" })).toBeNull();
+    expect(waits([question("mine", 5, ME)])).toMatchObject({ quiet: true });
+    expect(waits([question("q", 5)], { kind: "meeting" })).toMatchObject({ quiet: true });
   });
   it("leaves out questions that lie face down in a writing round", () => {
     const round: Entry<Item> = { id: ROUND_ID, value: { t: "round", starts: 500, ends: 2000, by: BEN, at: 500 } as Item };
@@ -47,7 +48,7 @@ describe("what a row says", () => {
     expect(waits(entries, { looked: 200 })?.text).toBe("1 question open");
     expect(waits([...entries, question("m2", 7, ME), answer("m2", 160)])).toEqual({ text: "2 of your questions were answered", to: { card: "m2" } });
     // Answering oneself is no news.
-    expect(waits([question("mine", 5, ME), answer("mine", 150, ME)])).toBeNull();
+    expect(waits([question("mine", 5, ME), answer("mine", 150, ME)])).toMatchObject({ quiet: true });
   });
   it("says a mention first of all, until it is read, answered or resolved", () => {
     const entries = [question("mine", 5, ME), answer("mine", 150)];

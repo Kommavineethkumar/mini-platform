@@ -78,6 +78,20 @@ An app that keeps records for a team can't be judged by one person alone: does t
    everyone, and asks first. They also go when the maker stops showing the app.
 4. Without that press the app is tried alone, as before: what is typed in it stays in its frame and is not kept.
 
+### Handing an app over
+
+For when someone goes on leave, changes teams or has done their part.
+
+1. **Hand it over…** in the maker's window asks everyone there whether they can carry on with the app, with a note for whoever does. The
+   card on Start says "Can you carry on with this app?". **Ask a teammate** tells one person. **Keep it yourself** takes it back.
+2. A teammate opens the app, reads the note and presses **Carry on with it**. They get an app of their own that starts from the version
+   the team has, with the open comments in the box as one change to ask for. The first one to press has it; the maker reads "Ben carries
+   on with this app". Until Ben's is shown, **Give it back** is there.
+3. Once Ben's is shown, it takes the place of Asha's in the list. The comments that were open there stand under Ben's, as said "on Asha's
+   version 4", and are Ben's to tick off. In Asha's window, **See theirs** opens it.
+4. Asha's app and the chat with Builder behind it stay where they are. When the app keeps records, its key for shared ones goes along
+   ([shared records](builder-team-data.md)): what the workspace shares in it opens in Ben's too.
+
 ### Asking for an app
 
 Under the apps shown, **Asked for in Garden** has what someone needs an app for and has not made.
@@ -102,6 +116,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 | The rooms, and what is taken from them | `apps/builder/src/core/teamApps.ts` |
 | What is asked for, who wants it and who makes it | `src/core/teamAsks.ts`, `src/ui/TeamAsks.tsx` |
 | The marks on the parts that were commented on | `src/core/teamSpots.ts` |
+| Handing an app over, and who carries on | `src/core/teamHand.ts` |
 | What people add while they try it together | `src/core/teamTry.ts`, `src/ui/TeamTogether.tsx` |
 | What the answers say, in words | `src/core/teamAnswers.ts` |
 | Two versions to choose from, and who prefers which | `src/core/teamPicks.ts` |
@@ -142,6 +157,8 @@ to a teammate. Only an app that its maker shows is ever named there.
   has nothing to compare it with.
 - A mark stands on the part at the place where it was when the comment was written, in that version only. In an app that lists things
   in another order by then, that can be another one of them. A comment on another version has no mark.
+- An app that was handed over is a new app: it starts at version 1, and people who added Asha's to their Mini get Ben's only once they
+  add that one. Versions that were suggested for Asha's stay with that one. When Asha stops showing it, its comments go too, also from Ben's.
 - A picture or file added while an app is tried together stays with the person who added it; the others see its name. An app that keeps
   what it has with `localStorage` instead of tables can't be tried together.
 - Showing needs a connection. A comment written offline waits on the device and says so.
