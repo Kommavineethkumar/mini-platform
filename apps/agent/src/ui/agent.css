@@ -1836,12 +1836,16 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail-addr code { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--wash); color: var(--ink); user-select: all; }
 .ag-mail { max-width: 760px; margin: 0 auto; padding: 22px var(--sp-6) 28px; display: flex; flex-direction: column; gap: var(--sp-4); }
 .ag-mail-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; font-size: var(--fs-sm); }
+/* The bots' cards sit in one panel (it settles when the tab changes), so the page's own gap no longer reaches between them. */
+.ag-mail-panel { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.ag-mail-panel > p { margin: 0; font-size: var(--fs-sm); }
 .ag-mail-bot { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .ag-mail-bot header { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .ag-mail-bot h3 { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ink); }
 .ag-mail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .ag-mail-list li { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr) auto auto; align-items: center; gap: var(--sp-25); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
 .ag-mail-list li:first-child { border-top: 0; }
+.ag-mail-bot > p { margin: 0; font-size: var(--fs-sm); }
 .ag-mail-from { font-family: var(--mono); font-size: var(--fs-meta); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mail-subject { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mail-acts { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
