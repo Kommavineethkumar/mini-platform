@@ -198,7 +198,9 @@ async "notes.create.v1"(input, ctx) {
   const way = wayOfCreate(input, ctx.actor);
   if (way) try { await ctx.cap("storage.kv", "set", { key: wayKey(note.id), value: way }); } catch (e) { ctx.log("way back not kept", String((e as Error)?.message ?? e)); }
   await publishSidebar(ctx);
-  return { id: note.id, note: view(note), undo: undoCreate(note) };
+  // With a sum of its words: a line added since and taken out again leaves it the note that was made, and it can still go.
+  const undo = undoCreate(note);
+  return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } } };
 },
 ```
 

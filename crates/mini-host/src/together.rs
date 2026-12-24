@@ -398,6 +398,7 @@ fn request(actor: &Actor, app: &InstalledApp, task: &str, ctx: &Context, apps: &
         blocked: None,
         flags: Vec::new(),
         note: None,
+        private: None,
         via: None,
         routed_to: r.routed_to.clone(),
         expires_at: r.expires_at,

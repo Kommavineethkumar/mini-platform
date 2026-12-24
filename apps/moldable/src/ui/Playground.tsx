@@ -103,12 +103,12 @@ export function Playground({ services, inspect, active = true, incoming, announc
       inspect(value, name);
     } catch (e) { setData({ error: `Couldn't open ${file.name}. ${e instanceof Error ? e.message : ""}`.trim() }); }
   };
-  /** Cells from a spreadsheet are data, not a script: they open like a file, and one press puts them in the script after all. */
+  /** Cells from a spreadsheet and JSON records are data, not a script: they open like a file, and one press puts them in the script after all. */
   const pasteTable = (cells: string, from: number, to: number): boolean => {
-    const rows = pastedTable(cells);
+    const was = text.current ?? "", rows = pastedTable(cells, was.slice(0, from));
     if (!rows) return false;
     pasted.current += 1;
-    const name = session.addData(pasted.current > 1 ? `pasted${pasted.current}` : "pasted", rows), was = text.current ?? "";
+    const name = session.addData(pasted.current > 1 ? `pasted${pasted.current}` : "pasted", rows);
     setData({
       said: `Your pasted table is open, ${rows.length} ${rows.length === 1 ? "row" : "rows"}. Scripts can use it as`, name,
       asText: () => { edit(was.slice(0, from) + cells + was.slice(to)); setData({}); },

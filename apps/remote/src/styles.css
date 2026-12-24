@@ -99,6 +99,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 /* A group has its own quiet fill; one button alone is only itself, not a button inside a second box. */
 .live:has(> :nth-child(2)) { padding: var(--sp-05); border-radius: var(--r-xl); background: var(--fill); }
 .live-main { color: var(--tint, var(--ink)); }
+.keep-offer { flex: none; animation: remote-in var(--dur-base) var(--ease); }
+.keep-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-1) var(--sp-15); font-size: var(--fs-sm); }
+.keep-row > .muted { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mini-bar { width: 42px; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
 .mini-bar > span { display: block; height: 100%; background: var(--tint, var(--progress)); }
 
@@ -661,11 +664,11 @@ fieldset.rc-panel { padding: 0; background: none; }
 .actv.stale .bar > span { background: var(--muted); }
 
 /* Reduced motion chosen in Mini (html[data-motion]), not only in the system: the slides, the pop and the bars that glide. */
-:root[data-motion="reduced"] :is(.panel, .pocket-stop, .pocket-scrim, .fb-ok) { animation: none; }
+:root[data-motion="reduced"] :is(.panel, .pocket-stop, .pocket-scrim, .fb-ok, .keep-offer) { animation: none; }
 :root[data-motion="reduced"] :is(.rc-bar > i, .actv .bar > span) { transition: none; }
 :root[data-motion="reduced"] .notice { transition: opacity var(--dur-fast) var(--ease); }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) :is(.panel, .fb-ok) { animation: none; }
+  :root:not([data-motion="full"]) :is(.panel, .fb-ok, .keep-offer) { animation: none; }
   :root:not([data-motion="full"]) .notice { transition: opacity var(--dur-fast) var(--ease); }
 }
 

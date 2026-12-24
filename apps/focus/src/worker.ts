@@ -127,8 +127,10 @@ async function finish(c: WorkerCtx, s: Session, i: Input) {
   await set(c,"focus.session",next,i);
  }
  await disarm(c);
- await record(c,s,now,i);
- const k=`focus.count.${new Date().toLocaleDateString()}`;
+ // A block that ran out while Mini was closed is settled later, even days later: it counts on the day it ended.
+ const ended=s.status === "active" && remaining(s) === 0 ? s.endsAt : now;
+ await record(c,s,ended,i);
+ const k=`focus.count.${new Date(ended).toLocaleDateString()}`;
  await set(c,k,(await get<number>(c,k) ?? 0)+1,i);
  await showBlock(c,{state:"done",minutes:Math.round((s.durationMin*60000-remaining(s))/60000)});
  await tellEnded(c,s,remaining(s) === 0);

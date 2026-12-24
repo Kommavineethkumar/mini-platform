@@ -6,6 +6,7 @@
 //   </DL><p>
 // Pure: a small tag scanner and JSON.parse, no DOM, so it runs anywhere and never executes or loads anything from the file.
 import { addFolder, bookmarkUrlKey } from "./bookmarks";
+import { savedPages } from "./savedPages";
 import type { BookmarksState } from "./types";
 import { hostOf, parseUrl } from "./url";
 
@@ -238,6 +239,13 @@ export function parseBookmarkFile(text: string, opts: { existing?: Iterable<stri
   if (/^\uFEFF?\s*\{/.test(text.slice(0, 16))) {
     if (text.length > MAX_INPUT) return empty();
     try { return fromJson(JSON.parse(text.replace(/^\uFEFF/, "")), opts); } catch { /* not JSON after all: try it as a web page below */ }
+  }
+  // Pocket's, Instapaper's and Readwise's lists of saved pages (savedPages.ts).
+  const saved = text.length > MAX_INPUT ? null : savedPages(text);
+  if (saved) {
+    const out = collector(opts);
+    for (const p of saved) out.add(p.url, clean(p.title, MAX_TITLE), clean(p.folder, MAX_FOLDER), [clean(p.folder, MAX_FOLDER)], p.at);
+    return out.done();
   }
   return parseBookmarkHtml(text, opts);
 }
