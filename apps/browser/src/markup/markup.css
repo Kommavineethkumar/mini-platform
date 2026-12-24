@@ -1,4 +1,4 @@
-/* Mark up a page (Labs, labsMarkup). The picture is a web page, not Mini's theme, so its marks take the light tokens in both themes
+/* Mark up a page (labsMarkup). The picture is a web page, not Mini's theme, so its marks take the light tokens in both themes
    (`.mini` on .mkp-paper and .mkp-num) and carry a halo: they read on a light page and on a dark one. */
 .mkp { position: absolute; inset: 0; z-index: 5; /* style-ok: over the page area, under its toasts */ display: flex; flex-direction: column; min-height: 0; background: var(--ground-solid); color: var(--ink); outline: none; animation: mini-fade var(--dur-fast) var(--ease); }
 .mkp-bar { flex: none; display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
