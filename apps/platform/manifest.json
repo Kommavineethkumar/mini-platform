@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Lets your agents use what Mini itself can do: fetch a web address, run a program, look at git, keep small values, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. Every use goes through Mini's rules, and you are asked first where it matters.",
+  "description": "Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. Every use goes through Mini's rules, and you are asked first where it matters.",
   "icon": "icon.svg",
   "category": "admin",
   "entry": {
@@ -557,7 +557,7 @@
     },
     {
       "id": "platform.git.diff.v1",
-      "title": "Show a git diff",
+      "title": "Show the changes git sees, line by line",
       "description": "The changes in the workspace's git repository as a patch, with per-file line counts. Use it to check your own edits or to see what a person changed. Set staged for what is about to be committed, stat for counts only.",
       "input": {
         "type": "object",
@@ -740,7 +740,7 @@
     },
     {
       "id": "platform.store.get.v1",
-      "title": "Read a kept value",
+      "title": "Read something it saved earlier",
       "description": "Reads one value you kept earlier with platform.store.set.v1, by key. Use it to pick up where an earlier step or run stopped.",
       "input": {
         "type": "object",
@@ -777,7 +777,7 @@
     },
     {
       "id": "platform.store.list.v1",
-      "title": "List kept keys",
+      "title": "List what it saved",
       "description": "The keys of the values you kept, optionally only those that start with a prefix.",
       "input": {
         "type": "object",
@@ -809,7 +809,7 @@
     },
     {
       "id": "platform.store.set.v1",
-      "title": "Keep a value",
+      "title": "Save something for later",
       "description": "Keeps a small JSON value under a key, for this workspace, so a later step or run can read it: a cursor, a list of seen ids, a draft. Up to 100 KB a key. Not for a person's notes or files (use Notes or Files) and not for facts about the person (use memory).",
       "input": {
         "type": "object",
@@ -845,7 +845,7 @@
     },
     {
       "id": "platform.store.delete.v1",
-      "title": "Delete a kept value",
+      "title": "Delete something it saved",
       "description": "Deletes one value you kept, by key.",
       "input": {
         "type": "object",
@@ -4720,7 +4720,7 @@
       "roots": [
         "${workspace}"
       ],
-      "reason": "Run a program from this fixed list in your workspace folder when an agent asks, with no shell, bounded output and a timeout"
+      "reason": "Run a program from this fixed list, and no other, in your workspace folder when an agent asks. One that takes too long is stopped"
     },
     {
       "id": "host.git",
@@ -4736,7 +4736,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Keep small values an agent saves between steps, the text of your reminders and the cities on your World clock"
+      "reason": "Keep small notes an agent saves between steps, the text of your reminders and the cities on your World clock"
     },
     {
       "id": "model",
