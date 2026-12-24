@@ -16,11 +16,11 @@ import type { Together } from "./useTogether";
 /** What is not due today folds away, unless there is nothing else. */
 export const restShows = (open: boolean, due: readonly HabitView[]): boolean => open || !due.length;
 
-interface RowsProps { habits: HabitView[]; label: string; today: number; together?: Together; onTick: OnTick; onDay: OnDay; onCommand: OnCommand; onOpen: (h: HabitView) => void }
+interface RowsProps { habits: HabitView[]; label: string; today: number; now: number; together?: Together; onTick: OnTick; onDay: OnDay; onCommand: OnCommand; onOpen: (h: HabitView) => void }
 
 /** `folded`: the rows are not on screen, so nothing travels to them (App.tsx moves the rows). */
-function Rows({ habits, label, folded, today, together, onTick, onDay, onCommand, onOpen }: RowsProps & { folded?: boolean }) {
-  const withOthers = (h: HabitView) => { const group = together?.of.get(h.id)?.group, note = group && noteWith(group, today); return note ? <> · {note}</> : null; };
+function Rows({ habits, label, folded, today, now, together, onTick, onDay, onCommand, onOpen }: RowsProps & { folded?: boolean }) {
+  const withOthers = (h: HabitView) => { const group = together?.of.get(h.id)?.group, note = group && noteWith(group, today, now); return note ? <> · {note}</> : null; };
   return (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
     <ul class="rows" role="list" aria-label={label} onKeyDown={moveRows}>
