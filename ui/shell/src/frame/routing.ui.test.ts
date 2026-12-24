@@ -250,6 +250,11 @@ it("routes AppFrame openView messages through to split panes, targeted params, a
     const as = vi.spyOn(api, "openViewAs").mockResolvedValue({} as never);
     await send({ app: "dev.mini.editor", params: { path: "a.ts", kinFrom: "t7" } });
     await vi.waitFor(() => expect(as).toHaveBeenCalledWith("app-token", expect.objectContaining({ appId: "dev.mini.editor", params: { path: "a.ts", kinFrom: { id: "t7", appId } } })));
+    // A teammate's item in another app: opened as this app, so the host checks its grant, with the key and nothing else.
+    as.mockClear();
+    const team = { account: "acc", org: "org", workspace: "acc/ws" };
+    await send({ type: "shared.open", app: "dev.mini.canvas", key: "launch", context: team, params: { path: "/etc" }, view: "save" });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledWith("app-token", { appId: "dev.mini.canvas", params: { sharedItem: "launch" }, context: team }));
     // `arrive: "glow"`: the app's own view is marked at once. Another app's goes through the host, whose request does not
     // carry it: the shell keeps the ask for the open that comes back, and drops it when the host says no.
     await send({ slot: "pane", newInstance: true, params: { tabId: "lit" }, arrive: "glow" });
