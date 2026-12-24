@@ -50,7 +50,7 @@ export const emptyState = (): LogState => ({ v: 1, waiting: [], written: 0 });
 export function rowValue(watch: Pick<Watch, "rule">, check: Check, lines: readonly string[] | undefined, when: LogWhen): string | null {
   if (check.result === "failed" || check.result === "again") return null;
   // A short page is its own value, also when it is a bare figure, which is no "change" by itself for the watch.
-  if (lines && isValue(lines)) return tidy(lines.join(" · "));
+  if (lines && isValue(lines) && watch.rule.kind !== "posts") return tidy(lines.join(" · "));
   const { rule } = watch, matched = check.result === "match";
   // The answer itself: the page's line it stands on, or that there is none.
   if (rule.kind === "answer") return !matched && when === "changes" && check.result !== "first" ? null : check.result === "unsure" ? "Not sure" : tidy(check.quote ?? "Not on the page");

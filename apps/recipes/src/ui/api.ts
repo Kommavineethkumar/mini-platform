@@ -23,6 +23,7 @@ import {
   type SideEffect,
   deviceTzOffset,
   defaultCatchUp,
+  nameApps,
   type ListPart,
 } from "../core";
 import { isLookedFor } from "../appLooks";
@@ -33,7 +34,8 @@ import { isCalendarKind } from "../calendar";
 import { onceMissedWords, onceOver } from "../once";
 import { ended } from "../skip";
 import { chainProblem, mayOf } from "../chain";
-import { FINISHED, knownEvent } from "../events";
+import { FINISHED, RECORD, knownEvent } from "../events";
+import { nameMade } from "../made";
 import { type DeletedItem, deletedItems, deletedReason } from "../recentlyDeleted";
 import { KEPT_RECIPE, type KeptRoutine } from "../undo";
 import { type EarlierVersion, earlierVersions } from "../versions";
@@ -180,7 +182,8 @@ export const api = {
     // UI labels can distinguish an explicit list from a reply normalized to an empty list; callers still get the same data.
     onCatalogueChecked?.(Array.isArray(r?.actions) && r.actions.every((a) =>
       typeof a?.appId === "string" && a.appId.length > 0 && typeof a.id === "string" && a.id.length > 0));
-    return r?.actions ?? [];
+    nameApps(r?.actions ?? []);
+    return nameMade(r?.actions ?? []);
   },
 
   routines: async (): Promise<RoutineRow[]> => {
@@ -210,7 +213,7 @@ export const api = {
       // A deleted one-time routine put back after its day has nothing to run for: it comes back off, and says so.
       if (r.enabled && onceOver(r, Date.now())) { r.enabled = false; r.pausedReason = onceMissedWords(r, Date.now()); }
       // Checked against what is there now, whatever the sheet knew: another window may have made the other half of a circle.
-      if (r.enabled && (r.triggerOnEvent === FINISHED || knownEvent(r.triggerOnEvent)?.causes)) {
+      if (r.enabled && (r.triggerOnEvent === FINISHED || r.triggerOnEvent === RECORD || knownEvent(r.triggerOnEvent)?.causes)) {
         const circle = chainProblem(r, await api.routines(), mayOf(await api.list()));
         if (circle) throw new Error(circle);
       }

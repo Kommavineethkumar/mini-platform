@@ -1,0 +1,123 @@
+// The core room `asked` of the workspace or project in front: polls (pollsStore.ts) and look backs (lookBackStore.ts), kept live for as
+// long as the window shows the place, so that a teammate's question is seen without opening Home. One small read for each place.
+import { effect, signal, untracked } from "@preact/signals";
+import type { CollabScope, MiniEvent } from "@mini/types";
+import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
+import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom } from "./coreRooms";
+import { peopleOf } from "./firstDayStore";
+import { activeTeamScope, eventIn } from "./itemDiscussions";
+import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
+import { CORE } from "./layout";
+import { selfWindowId } from "./runtimeBus";
+import { connection, eventTaps } from "./store";
+
+export interface AskedRoom { scope: CollabScope; head: number; /** `failed`: the Portal did not answer, and `entries` is what was known before. */ status: "loading" | "ready" | "failed"; entries: ReadonlyMap<string, CoreEntry> }
+export const askedRoom = signal<AskedRoom | null>(null);
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const same = (e: CoreEntry): CoreEntry => e;
+
+function put(scope: CollabScope, change: Partial<AskedRoom>): void {
+  const cur = askedRoom.peek();
+  if (cur?.scope.key === scope.key) askedRoom.value = { ...cur, ...change };
+}
+
+const reads = new Map<string, Promise<void>>();
+/** Read what is new. One read of a place at a time. */
+export function loadAsked(scope: CollabScope): Promise<void> {
+  const under = reads.get(scope.key);
+  if (under) return under;
+  const read = (async () => {
+    const have = askedRoom.peek(), since = have?.scope.key === scope.key && have.status === "ready" ? have.head : 0;
+    const lost = () => { const now = askedRoom.peek(); return now?.scope.key === scope.key && startedOver(since, now); };
+    let again = false;
+    try {
+      const doc = await readCoreRoom(scope, "asked", since), cur = askedRoom.peek();
+      again = lost();
+      if (!again && doc && cur?.scope.key === scope.key) put(scope, { status: "ready", ...afterRead(cur, since, doc, same) });
+    } catch (e) {
+      again = lost();
+      // Out of reach: what is known stays. No longer this person's to see: nothing.
+      if (!again) put(scope, { status: "failed", ...(roomClosed(e) ? { head: 0, entries: new Map() } : {}) });
+    } finally { reads.delete(scope.key); if (again) await loadAsked(scope); }
+  })();
+  reads.set(scope.key, read);
+  return read;
+}
+/** Something changed that a read under way may have missed: read once more after it. */
+export const readAskedAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.then(() => loadAsked(scope)) ?? loadAsked(scope);
+
+/** Told of what teammates just wrote, not of what a read brought: those entries may be days old. */
+export const askedNews = new Set<(scope: CollabScope, entries: readonly CoreEntry[]) => void>();
+export function onAskedEvent(ev: MiniEvent): void {
+  const r = askedRoom.peek();
+  if (!r) return;
+  if (ev.type === "portal.resync" || ev.type === "events.lagged") {
+    if (ev.type === "events.lagged" || !ev.account || ev.account === r.scope.account) void readAskedAgain(r.scope);
+    return;
+  }
+  if (ev.type !== "portal.collab.ops" || !isObj(ev.target) || ev.target.id !== `${CORE}/asked` || !eventIn(ev, r.scope)) return;
+  const ops = isObj(ev.data) && Array.isArray(ev.data.ops) ? ev.data.ops : null, doc = parseCoreDoc(ev.data);
+  if (!ops || r.status !== "ready" || missedOps(r.head, doc, ops.length)) { void readAskedAgain(r.scope); return; }
+  const fresh = doc.entries.filter((e) => !r.entries.has(e.id));
+  put(r.scope, { head: Math.max(r.head, doc.head), entries: patchEntries(r.entries, doc, same) });
+  if (fresh.length) for (const tell of askedNews) tell(r.scope, fresh);
+}
+
+const session = `asked-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100);
+/** The Portal takes this many changes in one request. */
+const OPS = 50;
+/**
+ * Write, and show what the Portal took at once. The answer has the seq of each change that got in, by its place in `ops`; one that is
+ * missing met a teammate's. Throws what the Portal says when it takes none (view only, full, out of reach).
+ */
+export async function writeAsked(scope: CollabScope, ops: readonly CoreOp[]): Promise<Map<number, number>> {
+  const took = new Map<number, number>();
+  for (let from = 0; from < ops.length; from += OPS) {
+    const part = ops.slice(from, from + OPS), r = await writeCoreRoom(scope, "asked", session, part), cur = askedRoom.peek();
+    for (const { i, seq } of r?.applied ?? []) took.set(from + i, seq);
+    if (!r?.applied.length || cur?.scope.key !== scope.key) continue;
+    const entries = new Map(cur.entries);
+    for (const { i, seq } of r.applied) {
+      const op = part[i];
+      if (!op || (entries.get(op.id)?.seq ?? 0) >= seq) continue;
+      if (op.op === "del") entries.delete(op.id); else entries.set(op.id, { id: op.id, value: op.value, seq, by: scope.self?.id ?? "", at: Date.now() });
+    }
+    // The head stays: a change between ours and the last one read has still to arrive.
+    put(scope, { entries });
+  }
+  return took;
+}
+
+/** Who is in a place, by user id, once a name was needed. */
+const names = signal<ReadonlyMap<string, ReadonlyMap<string, string>>>(new Map());
+const looked = new Map<string, number>();
+const NAMES_MS = 60_000;
+/** Read who is here when one of `ids` is not known yet. Asked at most once a minute: somebody who has left is known to nobody. */
+export function needNames(scope: CollabScope, ids: Iterable<string>): void {
+  const have = names.peek().get(scope.key), me = scope.self?.id ?? "";
+  if (![...ids].some((id) => id !== me && !have?.has(id)) || Date.now() - (looked.get(scope.key) ?? 0) < NAMES_MS) return;
+  looked.set(scope.key, Date.now());
+  void peopleOf(scope, me).then((all) => { names.value = new Map(names.peek()).set(scope.key, new Map(all.map((m) => [m.userId, m.name]))); }, () => { looked.delete(scope.key); });
+}
+export const peopleKnown = (scope: CollabScope): ReadonlyMap<string, string> => names.value.get(scope.key) ?? new Map();
+
+let wired = false;
+/** Once per window: the room of the place in front, live. */
+export function wireAsked(): void {
+  if (wired) return;
+  wired = true;
+  eventTaps.add(onAskedEvent);
+  effect(() => {
+    const scope = activeTeamScope.value, online = connection.value === "online";
+    untracked(() => {
+      const cur = askedRoom.peek();
+      if (cur?.scope.key !== scope?.key) askedRoom.value = scope?.self ? { scope, head: 0, status: "loading", entries: new Map() } : null;
+      // The same place with other rights: a person who may write now, or no longer.
+      else if (cur && scope && cur.scope !== scope) put(scope, { scope });
+      if (scope?.self && online && askedRoom.peek()?.status !== "ready") void loadAsked(scope);
+    });
+  });
+}
+
+/** For tests: forget everything this window holds. */
+export function resetAskedForTests(): void { askedRoom.value = null; reads.clear(); names.value = new Map(); looked.clear(); }
