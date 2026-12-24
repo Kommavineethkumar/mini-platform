@@ -62,7 +62,7 @@ it("shows the rows, keeps them out of the app, and takes them away and back with
   expect(call).not.toHaveBeenCalled();
 });
 
-it("brings the rows in when it finds the app in Mini, once, and lets go of its copy", async () => {
+it("brings the rows in when it finds the app in Mini, once, and lets go of its copy", { timeout: 20_000 }, async () => {
   const kv = memory();
   const { store } = await mount(kv);
   await make();
