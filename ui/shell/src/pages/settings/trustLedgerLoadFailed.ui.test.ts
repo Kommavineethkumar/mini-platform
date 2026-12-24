@@ -62,7 +62,7 @@ const retry = () => must([...must(card()).querySelectorAll<HTMLButtonElement>("b
 const summaryLine = () => root.querySelector(".tl-summary")?.textContent ?? "";
 const said = () => root.querySelector('[role="status"].tl-said')?.textContent ?? "";
 const rows = () => [...root.querySelectorAll<HTMLElement>("li.tl-row:not(.static)")];
-const exportButton = () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Export lines"));
+const exportButton = () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Export this list"));
 const pressRetry = async () => { const b = retry(); b.focus(); act(() => { b.click(); }); await flush(); await flush(); await flush(); };
 const nothingChanged = () => { expect(revoke).not.toHaveBeenCalled(); expect(deleteRule).not.toHaveBeenCalled(); };
 
@@ -75,23 +75,23 @@ describe("the Trust ledger when its first read fails", () => {
     expect(c.querySelector('[role="alert"]')).not.toBeNull();
     expect(retry()).toBeTruthy();
     expect(rows()).toHaveLength(1);
-    expect(summaryLine()).toBe("Until the ledger loads, only the 1 yes from your rules is shown.");
+    expect(summaryLine()).toBe("Until the list loads, only the 1 permission from your rules is shown.");
     // The error is said once, by the card, not again under the list.
     expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
     expect(exportButton().disabled).toBe(true);
-    expect(root.textContent).not.toContain("Add a line");
+    expect(root.textContent).not.toContain("Add a permission");
     nothingChanged();
   });
 
-  it("never says there are no lasting yeses when the rules hold none", async () => {
+  it("never says there are no lasting permissions when the rules hold none", async () => {
     await mount();
     expect(card()).not.toBeNull();
-    expect(root.textContent).not.toContain("No lasting yeses");
+    expect(root.textContent).not.toContain("Nothing yet");
     expect(root.querySelector(".tl-mode")).toBeNull();
-    expect(summaryLine()).toBe("Until the ledger loads, only your rules can be read, and they hold no lasting yes.");
-    act(() => { must([...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === "Blocks")).click(); });
-    expect(root.textContent).not.toContain("No blocks.");
-    expect(summaryLine()).toBe("Until the ledger loads, only your rules can be read, and they hold no block.");
+    expect(summaryLine()).toBe("Until the list loads, only your rules can be read, and they hold no permission.");
+    act(() => { must([...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === "Blocked")).click(); });
+    expect(root.textContent).not.toContain("Nothing is blocked.");
+    expect(summaryLine()).toBe("Until the list loads, only your rules can be read, and they hold no blocked action.");
   });
 
   it("reads again on Try again and, once it works, shows every line with the keyboard on the first row", async () => {
@@ -105,7 +105,7 @@ describe("the Trust ledger when its first read fails", () => {
     expect(said()).toBe(LOADED_AFTER_FAILING);
     // The task's yes was there all along: it is not said as added elsewhere.
     expect(said()).not.toContain("elsewhere");
-    expect(summaryLine()).not.toContain("Until the ledger loads");
+    expect(summaryLine()).not.toContain("Until the list loads");
     expect(exportButton().disabled).toBe(false);
     nothingChanged();
   });
@@ -126,13 +126,13 @@ describe("the Trust ledger when its first read fails", () => {
     answers.push(ok([]));
     await pressRetry();
     expect(card()).toBeNull();
-    expect(root.textContent).toContain("No lasting yeses");
+    expect(root.textContent).toContain("Nothing yet");
     expect(document.activeElement).toBe(root.querySelector("button.tl-mode"));
   });
 
   it("leaves the keyboard where it was when a read works without the card holding it", async () => {
     await mount({ rules: [rule()] });
-    const box = must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]'));
+    const box = must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]'));
     box.focus();
     answers.push(ok(HOST_LINES));
     await act(async () => { window.dispatchEvent(new Event("focus")); });
@@ -176,7 +176,7 @@ describe("the Trust ledger when its first read fails", () => {
     answers.push(() => Promise.resolve(null));
     await mount({ rules: [rule()] });
     expect(card()).toBeNull();
-    expect(summaryLine()).not.toContain("Until the ledger loads");
+    expect(summaryLine()).not.toContain("Until the list loads");
     expect(rows()).toHaveLength(1);
   });
 });

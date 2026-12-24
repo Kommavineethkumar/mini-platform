@@ -1,9 +1,9 @@
 // Settings › General › Tabs: how tabs open, sleep and tidy up. The values are the Browser's own settings (dev.mini.browser), so the
 // card and the Browser (and the Library page for it) show one stored value. The one row that is the shell's own, the Tidy line in the
 // sidebar, is a core setting (state/tidyOffer.ts) and sits under More options.
-// Toggles and the choice save when changed; a number saves when you leave the field or press Enter, never per keystroke.
+// Everything saves when changed.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ErrorNote, NumberField, Select, Toggle } from "@mini/kit";
+import { ErrorNote, Select, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { appById, eventTaps } from "../../state/store";
 import { setTidyOfferMin, tidyOfferMin } from "../../state/tidyOffer";
@@ -13,38 +13,10 @@ import type { PageProps } from "../common/shell";
 import { ErrorState, Loading } from "../common/ui";
 import { BROWSER_APP } from "./engineLogic";
 import { AppMissing } from "./AppMissing";
-import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
-import { OFFER_CHOICES, STRIP_CHOICES, STRIP_HINTS, TAB_LIMITS, checkWhole, tabValues, type TabKey, type TabNumberKey, type TabStrip } from "./tabsModel";
+import { MoreOptions, SectionHead, Setting, SettingGroup, useWanted } from "./SettingsUi";
+import { OFFER_CHOICES, STRIP_CHOICES, STRIP_HINTS, countOptions, tabValues, type TabKey, type TabNumberKey, type TabStrip } from "./tabsModel";
 
 type Saved = Record<string, unknown>;
-
-/** A count that is saved when the person leaves the field or presses Enter. Anything that is not a whole number in range stays typed, with the reason, until corrected or Escape. */
-function WholeField({ label, unit, value, max, onCommit }: { label: string; unit: string; value: number; max: number; onCommit: (n: number) => void }) {
-  const [draft, setDraft] = useState<number | null | undefined>(undefined);
-  const [problem, setProblem] = useState<string | undefined>();
-  const stop = () => { setDraft(undefined); setProblem(undefined); };
-  const commit = () => {
-    if (draft === undefined) return;
-    const checked = checkWhole(draft, max);
-    if (!checked) return stop();
-    if (!checked.ok) return setProblem(checked.message);
-    stop();
-    if (checked.value !== value) onCommit(checked.value);
-  };
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the box only hears leaving and Enter/Escape from the number field inside it; the field is the control
-    <div
-      onFocusOut={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") { e.preventDefault(); commit(); }
-        else if (e.key === "Escape" && draft !== undefined) { e.preventDefault(); e.stopPropagation(); stop(); }
-      }}
-    >
-      <NumberField ariaLabel={label} unit={unit} min={0} max={max} width={130} value={draft === undefined ? value : draft} error={problem}
-        onInput={(v) => { setDraft(v); setProblem(undefined); }} />
-    </div>
-  );
-}
 
 export function TabsSettings(props: PageProps) {
   const installed = appById.value.has(BROWSER_APP);
@@ -54,6 +26,7 @@ export function TabsSettings(props: PageProps) {
   const [want, setWant] = useState<Saved>({});
   const [failure, setFailure] = useState<string | undefined>();
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const tidyAsked = useWanted("tab-tidy-auto");
 
   useEffect(() => { if (load.data) setSaved(load.data); }, [load.data]);
   // Another window, or the Library page, changed the Browser's settings: follow it.
@@ -99,8 +72,8 @@ export function TabsSettings(props: PageProps) {
       setWant(settle);
     });
   };
-  const count = (key: TabNumberKey, label: string, unit: string) => (
-    <WholeField label={label} unit={unit} value={v[key]} max={TAB_LIMITS[key]} onCommit={(n) => save(key, n)} />
+  const count = (key: TabNumberKey, label: string) => (
+    <Select<string> width={220} ariaLabel={label} value={String(v[key])} options={countOptions(key, v[key])} onChange={(x) => save(key, Number(x))} />
   );
 
   return (
@@ -113,17 +86,18 @@ export function TabsSettings(props: PageProps) {
           control={<Toggle on={v.newTabsOnTop} label="Open new tabs at the top" onChange={(x) => save("newTabsOnTop", x)} />} />
         <Setting id="tab-new-group" title="Open new tabs in the current group" sub={v.newTabsInGroup ? "A new tab joins the group you are in." : "A new tab starts outside any group."}
           control={<Toggle on={v.newTabsInGroup} label="Open new tabs in the current group" onChange={(x) => save("newTabsInGroup", x)} />} />
-        <Setting id="tab-sleep" title="Sleep idle tabs after" sub="Sleeping tabs free their memory and wake when you click them. 0 turns this off."
-          control={count("sleepAfterMinutes", "Sleep idle tabs after", "minutes")} />
-        <Setting id="tab-tidy-days" title="Count tabs as inactive after" sub="1 to 365. Pinned, grouped and private tabs never count. 0 turns this off."
-          control={count("tidyAfterDays", "Count tabs as inactive after", "days")} />
-        <Setting id="tab-tidy-auto" title="Tidy inactive tabs automatically"
-          sub={v.tidyAfterDays === 0 ? "Set the days above first." : "Once a day, close a few inactive tabs and say so, with a way to bring them back."}
-          control={<Toggle on={v.autoTidy} label="Tidy inactive tabs automatically" disabled={v.tidyAfterDays === 0 && !v.autoTidy} onChange={(x) => save("autoTidy", x)} />} />
+        <Setting id="tab-sleep" title="Sleep idle tabs after" sub="A sleeping tab wakes when you click it."
+          control={count("sleepAfterMinutes", "Sleep idle tabs after")} />
+        <Setting id="tab-tidy-days" title="Count tabs as inactive after" sub="Pinned, grouped and private tabs never count."
+          control={count("tidyAfterDays", "Count tabs as inactive after")} />
+        {/* No tab counts as inactive until the row above has a number of days, so there is nothing to tidy until then. */}
+        {(v.tidyAfterDays > 0 || v.autoTidy || tidyAsked) && <Setting id="tab-tidy-auto" title="Tidy inactive tabs automatically"
+          sub={v.tidyAfterDays === 0 ? "Set the days above first." : "Once a day, Mini closes a few and offers to bring them back."}
+          control={<Toggle on={v.autoTidy} label="Tidy inactive tabs automatically" disabled={v.tidyAfterDays === 0 && !v.autoTidy} onChange={(x) => save("autoTidy", x)} />} />}
         <MoreOptions summary="More options" name="tabs-more">
-          <Setting id="tab-memory" title="Tabs kept awake" sub="Idle tabs beyond this many sleep. 0 means no limit."
-            control={count("maxLiveTabs", "Tabs kept awake", "tabs")} />
-          <Setting id="tab-tidy-offer" title="Offer to tidy untouched tabs" sub="A quiet line above your ungrouped tabs. It only offers; nothing moves until you press Group all."
+          <Setting id="tab-memory" title="Tabs kept awake" sub="Idle tabs beyond this many go to sleep."
+            control={count("maxLiveTabs", "Tabs kept awake")} />
+          <Setting id="tab-tidy-offer" title="Offer to tidy untouched tabs" sub="A line above your ungrouped tabs. Nothing moves until you press Group all."
             control={<Select<string> width={220} ariaLabel="Offer to tidy untouched tabs" value={String(tidyOfferMin.value)} options={[...OFFER_CHOICES]} onChange={(x) => setTidyOfferMin(Number(x))} />} />
         </MoreOptions>
       </SettingGroup>

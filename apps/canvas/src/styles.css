@@ -128,6 +128,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .layers-find-count { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
 /* A panel with nothing in it yet (the kit's empty state): one plain sentence and where to go next, in the middle of the space. */
 .canvas-app .panel-empty { display: block; padding: var(--sp-6) var(--sp-3); }
+/* An empty chat says so in the same ink as the other panels: the title is not a note. */
+.canvas-app .chat-note.panel-empty { color: var(--ink); }
 .canvas-app .panel-empty .mini-empty { animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .layers { flex: 1; min-height: 0; margin: 0; padding: var(--sp-15) 0; overflow: auto; list-style: none; }
 .canvas-app .layers button { display: flex; align-items: center; gap: var(--sp-2); width: calc(100% - 8px); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
@@ -864,7 +866,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .canvas-app .find-bar { animation: none; }
 /* The name of a board of the person's own (BoardName.tsx): plain text in the header until it is pressed. */
 .board-name { max-width: 200px; padding: 0 var(--sp-2); height: 24px; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; font-weight: var(--fw-medium); cursor: text; }
-.board-name:hover { background: var(--hover); }
+span.board-name { cursor: default; line-height: 24px; }
+button.board-name:hover { background: var(--hover); }
 .board-name-in { width: 180px; height: 24px; }
 /* The Add pill (Labs, pour) shares the top middle with these notes: it waits under the note, not half hidden behind it.
    The colour bar moves with the selection, so where it covers the pill the pill fades out until the bar has gone. */
@@ -874,6 +877,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A note with an answer to give: its words on the left, its button on the right, what it is about below. */
 .canvas-app div.cap-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); }
 .canvas-app div.cap-note > span { flex: 1 1 20em; }
+/* A new board (NewBoardDialog.tsx): under its name, who it is for and what that means. */
+.new-board-who { display: grid; justify-items: start; gap: var(--sp-2); margin-top: var(--sp-3); }
+.new-board-means { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .canvas-app div.cap-note > details { flex-basis: 100%; }
 .canvas-app .cap-note > p { margin: 0 0 var(--sp-15); }
 .canvas-app .cap-note > textarea.inp { display: block; height: auto; min-height: 0; max-width: 60em; padding-block: var(--sp-15); line-height: 1.4; resize: none; }
