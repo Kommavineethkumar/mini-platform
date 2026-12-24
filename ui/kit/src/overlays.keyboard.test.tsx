@@ -119,6 +119,24 @@ describe("Tab inside a dialog", () => {
   });
 });
 
+describe("a dialog in a frame that may not move its own focus yet", () => {
+  // WebKit, for a frame from another origin that no key or pointer was pressed in: focus() does nothing.
+  it("puts the keyboard where it starts with the first key, once", () => {
+    const blocked = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => {});
+    draw(<Dialog title="T" first=".df .btn.primary" footer={<button type="button" id="go" class="btn primary">Go</button>}><input id="one" /><input id="two" /></Dialog>);
+    expect(document.activeElement).toBe(document.body);
+    blocked.mockRestore();
+    const press = (repeat = false) => act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, repeat })); });
+    press(true); // still held from the press that opened it
+    expect(document.activeElement).toBe(document.body);
+    press();
+    expect(at()?.id).toBe("go");
+    act(() => el("#two").focus());
+    press();
+    expect(at()?.id).toBe("two");
+  });
+});
+
 describe("where focus lands when a dialog opens", () => {
   it("skips a field that is off or not shown", () => {
     draw(<Dialog label="T"><select disabled /><input type="hidden" /><details><summary>x</summary><input id="folded" /></details><button type="button" id="b">B</button></Dialog>);

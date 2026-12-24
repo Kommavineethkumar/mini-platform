@@ -1,6 +1,6 @@
 // A shared deck on screen: the line on its page, the decks to add from the workspace, and the two questions before others see
 // something or stop seeing it.
-import { BusyButton, ErrorNote, ListRow } from "@mini/kit";
+import { Button, BusyButton, ErrorNote, ListRow } from "@mini/kit";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { words } from "./api";
 import { counted } from "./days";
@@ -19,6 +19,24 @@ export function SharedNote({ deck, team }: { deck: DeckRow; team?: TeamDecks }) 
       {team.mayWrite ? `Shared with ${where}. The cards are everyone's, and your reviews are only yours.` : `Shared with ${where}. You can look there, so what you change stays in your copy.`}
       {at?.behind ? ` ${where} cannot be reached right now, so this may be behind.` : team.mayWrite && at && at.here > 0 ? ` There is no room there for ${counted(at.here, "card")} of yours.` : ""}
     </p>
+  );
+}
+
+/** A live round that somebody started, with the way in. `only`: of this deck. */
+export function LiveRounds({ team, only, onJoin }: { team: TeamDecks; only?: string; onJoin: (round: { id: string; name: string }) => void }) {
+  const on = team.rounds.filter((r) => !only || r.id === only);
+  return (
+    <div class="live-rounds" role="status">
+      {on.map((r) => (
+        <section class="due-now live" key={r.id} aria-label={`Live round: ${r.name}`}>
+          <div>
+            <p class="due-title">{only ? "A live round is on" : <Words>{r.name}</Words>}</p>
+            <p class="muted">{only ? "" : "Live round. "}Started by <bdi>{r.who}</bdi>.</p>
+          </div>
+          <Button size="lg" label={`${team.mayWrite ? "Join" : "Watch"} the live round of ${r.name}`} onClick={() => onJoin(r)}>{team.mayWrite ? "Join" : "Watch"}</Button>
+        </section>
+      ))}
+    </div>
   );
 }
 

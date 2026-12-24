@@ -153,6 +153,8 @@ export interface LiveBoardState {
 
 /** `RunOptions.liveBoard`: present only with the Labs switch on. */
 export interface LiveBoardOptions {
+  /** The host's own choice of model, by name, for a run that names none: what it costs is shown on the board. */
+  model?: string;
   mode: BoardMode;
   /** The side of the Chat | Canvas switch that a new chat starts on. A chat that exists keeps it itself (`Conversation.canvas`). */
   canvas?: boolean;
