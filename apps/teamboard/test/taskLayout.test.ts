@@ -40,4 +40,4 @@ it("gives the notes the rows their words take, from three to twelve", () => {
   expect([notesRows(""), notesRows("One\nTwo\nThree\nFour\n\n"), notesRows("x".repeat(62 * 5 + 1)), notesRows("a\n".repeat(80))]).toEqual([3, 4, 6, 12]);
 });
 
-it("says what Mini knows in one fixed order", () => { expect(ABOUT).toEqual(["created", "origin", "note", "planned", "focused", "elsewhere"]); });
+it("says what Mini knows in one fixed order", () => { expect(ABOUT).toEqual(["created", "origin", "note", "planned", "focused", "went", "elsewhere"]); });

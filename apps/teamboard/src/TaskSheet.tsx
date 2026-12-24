@@ -993,6 +993,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
     note: <FromNotes task={task} />,
     planned: planning.line,
     focused: focusing.said && <p class="focus-row"><Icon name="clock" size={12} />{focusing.said}</p>,
+    went: wentTo.went.length > 0 && <div><WentTo went={wentTo.went} /></div>,
     elsewhere,
   };
 
@@ -1074,7 +1075,6 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:el.id===COMMENT_BOX?null:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>{ writing.stop(); presenceRoom?.setPresence({editing:null}); }}>
           {linked}
-          <WentTo went={wentTo.went} />
           {hand.top}
           {how.top}
           <FinishedNote task={task} data={data} comments={comments} />

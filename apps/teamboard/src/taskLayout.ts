@@ -50,8 +50,8 @@ export function placeParts(parts: readonly Part[], sight: ReadonlySet<PartId>): 
   return { shown: parts.filter((p) => sight.has(p.id)).map((p) => p.id), folded: folded.map((p) => p.id), open: folded.some((p) => p.filled || p.needed) };
 }
 
-/** What Mini knows about a task, always in this order: who made it, what it came from, when it is planned, where else it is. */
-export const ABOUT = ["created", "origin", "note", "planned", "focused", "elsewhere"] as const;
+/** What Mini knows about a task, always in this order: who made it, what it came from, when it is planned, where it was sent, where else it is. */
+export const ABOUT = ["created", "origin", "note", "planned", "focused", "went", "elsewhere"] as const;
 export type AboutId = (typeof ABOUT)[number];
 
 /**
