@@ -143,6 +143,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .repeat-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .repeat-row .unit { color: var(--muted); font-size: var(--fs-sm); pointer-events: none; padding-right: var(--sp-1); }
 .event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* "From Notes: Launch plan" under the title of an event another app sent: quiet, one line, and a press when it can be opened again. */
+.event-form .origin-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); min-width: 0; margin-top: calc(-1 * var(--sp-15)); }
+.event-form .origin-open { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: 24px; max-width: calc(100% - 32px); padding: 0 var(--sp-15); margin-left: calc(-1 * var(--sp-15)); border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.event-form button.origin-open:hover { background: var(--hover); color: var(--ink); }
+.event-form .origin-open .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event-form .origin-open svg { flex: none; }
+.event-form .origin-line .when-said { flex-basis: 100%; margin: 0; }
 .audience { display: inline-flex; align-items: center; gap: 5px; }
 .mini-dialog .confirm { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
 .mini-dialog .grow { flex: 1; }

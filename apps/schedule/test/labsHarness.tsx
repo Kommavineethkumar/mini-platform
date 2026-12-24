@@ -41,8 +41,13 @@ export const lab = {
   onVisibility: undefined as ((v: boolean) => void) | undefined,
   /** What other apps answer, and which apps are here. */
   call: vi.fn(async (_action: string, _input: unknown): Promise<unknown> => ({})),
-  apps: [] as { id: string }[],
+  apps: [] as { id: string; name?: string; enabled?: boolean }[],
   openView: vi.fn(),
+  /** Who listens for view params, the pane the view is in, and what was handed to other apps or said in a toast. */
+  onParams: new Set<(p: Record<string, unknown>, h: { initial: boolean }) => unknown>(),
+  instance: "pane-1",
+  send: vi.fn(async (_req: unknown): Promise<unknown> => ({ ok: true, handler: null })),
+  toast: vi.fn(),
   kind: "workspace",
   shared: new FakeRoom({}),
   mine: new FakeRoom({}),
@@ -70,7 +75,9 @@ export const sdkMock = (real: object) => ({
       lab.onSettings = cb;
       return () => { lab.onSettings = undefined; };
     },
-    onViewParams: () => () => {},
+    view: { get instance() { return lab.instance; } },
+    onViewParams: (fn: (p: Record<string, unknown>, h: { initial: boolean }) => unknown) => { lab.onParams.add(fn); return () => { lab.onParams.delete(fn); }; },
+    intents: { send: (req: unknown) => lab.send(req) },
     collab: {
       room: async (name: string) => {
         if (name === "schedule") return lab.shared;
@@ -80,7 +87,7 @@ export const sdkMock = (real: object) => ({
       onScope: () => () => {},
       scope: () => lab.shared.scope,
     },
-    ui: { setTitle: () => {}, openView: lab.openView },
+    ui: { setTitle: () => {}, openView: lab.openView, toast: lab.toast, toastError: lab.toast },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: lab.cap,
     call: (action: string, input: unknown) => lab.call(action, input),
@@ -126,6 +133,10 @@ export function setUp(now: number, width = 1200) {
   lab.call.mockReset().mockResolvedValue({});
   lab.apps = [];
   lab.openView.mockReset();
+  lab.onParams.clear();
+  lab.instance = "pane-1";
+  lab.send.mockClear();
+  lab.toast.mockReset();
   root = document.createElement("div");
   document.body.append(root);
 }
@@ -153,4 +164,8 @@ export const type = async (label: string, text: string) => {
 export const setLabs = async (settings: Record<string, unknown>) => {
   lab.settings = settings;
   await act(async () => { need(lab.onSettings, "settings listener")(settings); });
+};
+/** Another app hands something over: view params, as the shell delivers them (`initial`: the view was opened, or restored, with them). */
+export const handOver = async (params: Record<string, unknown>, initial = false) => {
+  await act(async () => { await Promise.all([...lab.onParams].map((fn) => fn(params, { initial }))); await new Promise((r) => setTimeout(r, 0)); });
 };

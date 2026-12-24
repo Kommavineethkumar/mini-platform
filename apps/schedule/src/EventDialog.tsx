@@ -3,11 +3,13 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
-import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
+import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, Popover, Segmented, Select, TextArea } from "@mini/kit";
 import { countProblem, dateInput, endsNextDay, eventOf, everyProblem, minuteOfInput, timeInput, untilProblem, type Draft, type Visibility } from "./form";
 import { meetingLinks, type MeetingLinks } from "./meetingLinks";
 import type { EndEarly } from "./endEarly";
 import { useEndEarly } from "./EndEarlyNote";
+import { OriginLine } from "./OriginLine";
+import type { AppHere, Origin } from "./origin";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
 import { KINDS, KIND_ICON, KIND_LABEL, DAY_MINUTES, LIMITS, MINUTE, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
 
@@ -62,7 +64,19 @@ export interface EventDialogProps {
   early?: EndEarly | undefined;
   /** "Type an event" (Labs): the draft before what was typed was put into it, so closing asks about that as about anything typed here. */
   blank?: Draft | undefined;
+  /** What the date and the times were read from, when another app sent words and not a time. Gone once they are changed. */
+  said?: string | undefined;
+  /** The apps here, for the name of the one an event came from. */
+  apps?: AppHere[] | null;
+  /** Opens the thing the event was made from. */
+  onOpenOrigin?: (origin: Origin) => void;
+  /** "Send to…": the event as the form shows it, to an app the person picks. */
+  onSend?: ((value: ScheduleEvent) => void) | undefined;
+  /** Write notes about the event in Notes. `near`: it is about to start, on, or over, so the button is in sight and not in the menu. */
+  notes?: { near: boolean; open: () => void } | undefined;
 }
+/** The dialog's More menu, in pixels. */
+const MORE_WIDTH = 220;
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k, label: <span class="kind-item"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span> }));
 const REPEAT_OPTIONS = REPEATS.map((r) => ({ value: r, label: REPEAT_LABEL[r] }));
@@ -88,7 +102,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, finder, elsewhere, early, blank }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, finder, elsewhere, early, blank, said, apps = null, onOpenOrigin, onSend, notes }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
   const openingDraft = useRef(blank ?? initial);
@@ -328,6 +342,25 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const finding = finder && !readOnly && value && value.attendees.length > 0
     ? finder(value, (span) => patch({ date: dateInput(span.start), start: timeInput(span.start), end: timeInput(span.end) }), series && draft.repeat !== "none") : null;
 
+  // More: what can be done with an event that is already there. It closes back onto its button.
+  const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
+  const moreWrap = useRef<HTMLSpanElement>(null);
+  const closeMore = () => { setMoreAt(null); moreWrap.current?.querySelector("button")?.focus({ preventScroll: true }); };
+  const menuNotes = notes && !notes.near ? notes : undefined;
+  const sendable = value && !clockError && !eventProblem(value) ? value : base;
+  const more = (onSend && sendable || menuNotes) && <span class="more-wrap" ref={moreWrap}>
+    <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreAt} disabled={busy !== null} onClick={(e) => {
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      setMoreAt(moreAt ? null : { x: r.left, y: r.top - 4 });
+    }} />
+    {moreAt && <Popover x={moreAt.x} y={moreAt.y} up width={MORE_WIDTH} label="More" onClose={closeMore}>
+      {onSend && sendable && <MenuItem icon="send" onClick={() => { closeMore(); onSend(sendable); }}>Send to…</MenuItem>}
+      {menuNotes && <MenuItem icon="note" onClick={() => { closeMore(); menuNotes.open(); }}>Write notes about it</MenuItem>}
+    </Popover>}
+  </span>;
+  // What was read from the text is said while the form still holds it.
+  const stillSaid = said && draft.date === initial.date && draft.start === initial.start && draft.end === initial.end ? said : undefined;
+
   const notesId = useId(), timesId = useId(), askId = useId();
   // Show the already-open shared notes as readable text, not an editor. A role change must not present a private draft as shared.
   const showSharedNotes = readOnly && sharedEvent && mode === "edit" && draft.notes === openingDraft.current.notes && !!draft.notes.trim();
@@ -348,7 +381,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           <span class="confirm" id={askId}>Discard unsaved changes to this event?</span>
           <button ref={keep} type="button" class="btn" aria-describedby={askId} onClick={() => settleDiscard(discard, false)}>Keep editing</button>
           <Button kind="danger" onClick={() => settleDiscard(discard, true)}>Discard draft</Button>
-        </> : readOnly ? <Button onClick={dismiss}>Close</Button> : confirming ? (
+        </> : readOnly ? <>{more}<span class="grow" /><Button onClick={dismiss}>Close</Button></> : confirming ? (
           <>
             <span class="confirm" id={askId}>
               {series ? `Delete only ${occurrence ?? "this one"}, or every time it happens?`
@@ -361,6 +394,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
         ) : (
           <>
             {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (active.current && !writing.current && !composing.current && !currentDiscard.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
+            {more}
             <span class="grow" />
             <Button onClick={dismiss} disabled={busy !== null}>Cancel</Button>
             <Button kind="primary" onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : mode === "new" ? "Create event" : "Save"}</Button>
@@ -396,6 +430,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
               inside an app's frame (it is cross-origin to the shell) with a console error. */}
           <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} name="schedule-title" />
+          {/* After the title, so the title keeps the first focus. */}
+          {draft.from && <OriginLine origin={draft.from} apps={apps} shared={mode === "new" && !audience.startsWith("Only")} onOpen={(o) => onOpenOrigin?.(o)}
+            onRemove={readOnly ? undefined : () => { patch({ from: undefined }); form.current?.querySelector("input")?.focus(); }} />}
           <div class="kind-row">
             <span class="lbl" id="schedule-kind">Kind</span>
             {readOnly
@@ -412,6 +449,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
             <Field label="Ends" type="time" value={draft.end} onInput={(end) => { ending.settle(); patch({ end }); }} disabled={readOnly} hint={endHint} invalid={timesRefused} describedBy={timesId} />
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
+          {stillSaid && <p class="when-said">{stillSaid}</p>}
           {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
           {ending.note}
           {!moreOpen && finding}
@@ -486,6 +524,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
             </section>
           )}
           {linksNote && <p class="when-said" role="status">{linksNote}</p>}
+          {notes?.near && <button type="button" class="btn ghost sm" onClick={notes.open}><Icon name="note" size={12} /> Write notes about it</button>}
         </fieldset>
         {/* The title, the link and the end of a repeat have their own messages; anything else the event is refused for is said here. */}
         {showProblem && <ErrorNote id={timesId} error={problem} />}

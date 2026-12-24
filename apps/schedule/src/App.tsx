@@ -34,9 +34,12 @@ import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
+import { appName, appsHere, opensWith, type AppHere, type Origin } from "./origin";
+import { DONE_KEY, handoffKey, readDone, readEventRef, readSent, sentDraft, withDone, type EventRef, type Sent } from "./sentIn";
+import { NOTES_KEY, eventBack, eventText, noteAbout, noteKey, notesAreNear, occurrenceOn, readNoteIds, withNoteId } from "./sendOut";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
-  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
+  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
   monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOfMonth, statusOf, upNext, validEvent, weekDays,
   type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
@@ -54,7 +57,10 @@ import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft };
+type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** The hand-off it was opened for, and what was read from its words. */ sent?: { key: string; said: string } };
+/** What another app sent, or asked to be shown, until the screen can show it. */
+type Arrival = { key: string } & ({ sent: Sent } | { ref: EventRef });
+const NOTES_APP = "dev.mini.notes";
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
 type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
@@ -89,6 +95,9 @@ const openMeetingLinks: NonNullable<EventDialogProps["openLinks"]> = (urls, name
   invoke: (action, input) => mini.call(action, input) as Promise<never>,
   openView: (o) => mini.ui.openView(o),
 }, urls, name, current);
+
+/** A line at the foot of the screen, where a dialog does not cover it. */
+const toast = (text: string, failed = false): void => { try { if (failed) mini.ui.toastError(text); else mini.ui.toast(text); } catch { /* not hosted */ } };
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 const explain = (e: unknown): string =>
@@ -241,6 +250,7 @@ export function App() {
   /** "Everyone's day" (Labs): Day has a column for each person. */
   const [together, setTogether] = useState(false);
   const filePicker = useRef<HTMLInputElement>(null);
+  const notesFlight = useRef(false);
   const createAttempts = useRef(new WeakMap<NewEvent, Room>());
   const [hour12] = useState(localeHour12);
   const [weekStart] = useState(localeWeekStart);
@@ -251,6 +261,8 @@ export function App() {
   const [overlayResult, setGathered] = useState<Gathered | null>(null);
   const ownsOverlayRoom = () => !!room && roomRef.current === room && roomContext.current === scheduleContext();
   const gathered = ownsOverlayRoom() ? overlayResult : null;
+  /** The apps here, as the overlays' own reading found them: the name of the one an event came from, and whether Notes can take notes. */
+  const [apps, setApps] = useState<AppHere[] | null>(null);
   // Polls and More menu reads share one freshness counter per source.
   const overlayReads = useRef({ board: 0, focus: 0, capital: 0, notes: 0 });
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
@@ -478,6 +490,11 @@ export function App() {
       ...overlayClient,
       // The app list can finish after changing scope. Don't dispatch old reads in the new scope.
       invoke: (action, input) => currentRoom() ? overlayClient.invoke(action, input) : Promise.reject(new Error("Schedule scope changed.")),
+      installed: async () => {
+        const list = await mini.request<unknown>("GET", APPS_PATH);
+        if (currentRoom()) setApps(appsHere(list));
+        return installedApps(list);
+      },
     };
     const ask = () => {
       if (!currentRoom()) return;
@@ -670,6 +687,36 @@ export function App() {
     if (rs.readOnly) { setNotice("Your role cannot add events to this schedule, so the live session was not planned."); return; }
     setOpen({ mode: "new", id: crypto.randomUUID(), draft: liveDraft(livePlan, now) });
   }, [livePlan, room, rs.status, rs.readOnly, open]);
+
+  // "Add to Schedule" (sentIn.ts): another app sent words, a page or an event, and the New event form opens filled in. Or a view was
+  // opened for one event (`{ event }`: the way back from a thing it was sent to). View params come back when a frame reloads, so one
+  // that was dealt with (the form was closed or saved, the event was opened) is remembered and left alone.
+  const [arrival, setArrival] = useState<Arrival | null>(null);
+  useEffect(() => {
+    try {
+      return mini.onViewParams(async (p, h) => {
+        const sent = readSent(p), ref = sent ? null : readEventRef(p);
+        if (!sent && !ref) return;
+        const key = handoffKey(mini.view?.instance, p);
+        if (h?.initial) {
+          const done = await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: DONE_KEY }).then((r) => readDone(r?.value), (): string[] => []);
+          if (done.includes(key)) return;
+        }
+        setArrival(sent ? { key, sent } : ref ? { key, ref } : null);
+      });
+    } catch { return undefined; }
+  }, []);
+  const settleArrival = (key: string) => {
+    mini.cap<{ value?: unknown }>("storage.kv", "get", { key: DONE_KEY })
+      .then((r) => mini.cap("storage.kv", "set", { key: DONE_KEY, value: withDone(readDone(r?.value), key) }))
+      .catch(() => { /* not remembered: a reload shows it once more, and nothing is saved by that */ });
+  };
+  const toldWaiting = useRef<Arrival>();
+  const arrive = useRef<(() => void) | null>(null);
+  arrive.current = null;
+  const waiting = !!(open || importReview || sharing);
+  useEffect(() => { if (arrival) arrive.current?.(); }, [arrival, waiting, room, rs.status, rs.readOnly, privateRoom, ps.status, privateRecovery, stored]);
+
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
     <ErrorNote error={openFailure.message} />
     {openFailure.retry && <Button size="sm" kind="primary" onClick={openFailure.retry}>Retry opening Schedule</Button>}
@@ -769,6 +816,85 @@ export function App() {
     setOpen({ mode: "edit", day: o.day, seq: entry.seq,
       reviewed: { id: entry.id, value: entry.value, private: o.private, readOnly: o.readOnly }, ...(timing ? { timing } : {}) });
   };
+
+  // What another app sent, once the schedule and the Only me events are open (Only me is where a shared schedule this role cannot
+  // change puts it). One form at a time: with another open, it waits for that one to close.
+  const privateSettled = scope.kind === "personal" || (privateRoom ? ps.status !== "loading" : privateRecovery !== null && privateRecovery !== "loading");
+  arrive.current = () => {
+    if (!arrival || rs.status === "loading") return;
+    if ("ref" in arrival) {
+      const s = stored.find((x) => x.id === arrival.ref.event);
+      if (!s && !privateSettled) return;
+      if (waiting) { if (open?.mode === "edit" && open.reviewed.id === arrival.ref.event) setArrival(null); return; }
+      setArrival(null);
+      settleArrival(arrival.key);
+      const occ = s && (occurrenceOn(s, arrival.ref.day, Date.now()) ?? occurrenceOn(s, undefined, Date.now()));
+      if (!occ) { setNotice("That event is not on this schedule. It may have been deleted, or be in another workspace."); return; }
+      setAnchor(startOfDay(occ.value.start));
+      openOccurrence(occ);
+      return;
+    }
+    if (waiting) {
+      if (toldWaiting.current === arrival) return;
+      toldWaiting.current = arrival;
+      toast(`“${arrival.sent.title || arrival.sent.origin?.title || "What you sent"}” opens here once you close this.`);
+      return;
+    }
+    if (!canCreate) {
+      if (!privateSettled) return;
+      setArrival(null);
+      settleArrival(arrival.key);
+      setNotice("Your role cannot add events to this schedule, so nothing was added.");
+      return;
+    }
+    const t = Date.now();
+    const filled = sentDraft(arrival.sent, { base: newDraft(t, undefined, defaultVisibility), now: t, weekStart, hour12 });
+    setArrival(null);
+    setNotice(null);
+    // The week behind the form is the one the event would land in.
+    setAnchor(dayFromKey(filled.draft.date) ?? startOfDay(t));
+    setOpen({ mode: "new", id: crypto.randomUUID(), ...early(filled.draft, filled.exact), sent: { key: arrival.key, said: filled.said } });
+  };
+  const closeNew = (request: NewEvent) => { if (request.sent) settleArrival(request.sent.key); setOpen(null); };
+
+  /** Opens what an event was made from: the thing in its own app, else the page it was about. */
+  const openOrigin = (o: Origin) => {
+    try {
+      if (opensWith(o, apps) === "back" && o.back) mini.ui.openView({ app: o.app, view: o.back.view, params: o.back.params });
+      else if (o.url) void mini.intents.send({ intent: "open.url", data: { url: o.url } });
+    } catch (e) { toast(`Could not open ${appName(o.app, apps)}: ${explain(e)}`, true); }
+  };
+  /** The event as the form shows it, on the day that was opened. */
+  const asOpened = (s: Stored, value: ScheduleEvent, day: string): ScheduleEvent => occurrenceOn({ ...s, value }, day, Date.now())?.value ?? value;
+  const sendEvent = async (s: Stored, value: ScheduleEvent, day: string) => {
+    const v = asOpened(s, value, day);
+    const data = { title: v.title, text: eventText(v, hour12), back: eventBack(s.id, (s.value.repeat ?? "none") === "none" ? undefined : day) };
+    try {
+      await mini.intents.send({ intent: "share.text", choose: true, data });
+    } catch (e) { toast(`Could not send the event: ${explain(e)}`, true); }
+  };
+  /** Opens the note about this time of the event, making it the first time. The person writes it; nobody is told. */
+  const writeNotes = async (s: Stored, day: string) => {
+    const at = noteKey(s.id, day), context = scheduleContext();
+    if (notesFlight.current) return;
+    notesFlight.current = true;
+    try {
+      const kept = await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: NOTES_KEY }).then((r) => readNoteIds(r?.value), () => []);
+      let id = kept.find(([k]) => k === at)?.[1];
+      // One that was thrown away since is not opened: a new one is started.
+      if (id !== undefined && !(await mini.call<{ note?: unknown }>("notes.get.v1", { id }).then((r) => !!r?.note, () => false))) id = undefined;
+      if (scheduleContext() !== context) return;
+      if (id === undefined) {
+        const made = await mini.call<{ id?: unknown }>("notes.create.v1", { text: noteAbout(asOpened(s, s.value, day), hour12), ...(mini.context?.workspace ? { expectedWorkspace: mini.context.workspace } : {}) });
+        if (typeof made?.id !== "string") throw new Error("Notes did not make the note.");
+        id = made.id;
+        await mini.cap("storage.kv", "set", { key: NOTES_KEY, value: withNoteId(kept, at, id) }).catch(() => { /* the next press makes another */ });
+      }
+      mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: id, mode: "write" } });
+    } catch (e) { toast(`Could not open the notes: ${explain(e)}`, true); }
+    finally { notesFlight.current = false; }
+  };
+  const notesHere = apps === null ? false : apps.some((a) => a.id === NOTES_APP && a.enabled);
 
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
   const change = (id: string, to: ScheduleEvent) => {
@@ -1460,7 +1586,8 @@ export function App() {
           finder={finderFor(open.id)}
           early={labs.endEarly ? open.early : undefined}
           elsewhere={elsewhere}
-          onClose={() => setOpen(null)}
+          said={open.sent?.said} apps={apps} onOpenOrigin={openOrigin}
+          onClose={() => closeNew(open)}
         />
       )}
       {open?.mode === "edit" && editing && (
@@ -1476,6 +1603,9 @@ export function App() {
           openLinks={openMeetingLinks}
           finder={finderFor(editing.id)}
           elsewhere={elsewhere}
+          apps={apps} onOpenOrigin={openOrigin}
+          onSend={(value) => void sendEvent(editing, value, open.day)}
+          notes={notesHere ? { near: notesAreNear(asOpened(editing, editing.value, open.day), now), open: () => void writeNotes(editing, open.day) } : undefined}
           onClose={() => setOpen(null)}
         />
       )}

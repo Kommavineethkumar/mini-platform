@@ -5,6 +5,8 @@
 // Times are epoch milliseconds. Day and week boundaries are taken in the viewer's local time and built from calendar
 // fields (never by adding 24 hours), so a daylight-saving day still starts and ends at midnight.
 
+import type { Origin } from "./origin";
+
 export const SCHEDULE_ROOM = "schedule";
 /** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. */
 export const PRIVATE_ROOM = "schedule-private";
@@ -55,6 +57,9 @@ export interface ScheduleEvent {
   skipped?: string[];
   /** Held as a live session inside Mini (never set on an "Only me" event: nobody else could join). */
   live?: boolean;
+  /** Where it was made from, when another app sent it here ("From Notes: Launch plan"). Never refused for what it holds: it is read
+   *  with `readOrigin` wherever it is shown, and an event without it, or a Schedule that does not know it, is as before. */
+  from?: Origin;
 }
 
 export interface Span { start: number; end: number }
