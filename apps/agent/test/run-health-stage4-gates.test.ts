@@ -228,7 +228,10 @@ describe("run health stage 4 gates", () => {
       "agent.bot.import.v1", "agent.delegate.parallel.v1", "agent.chat.fork.v1", "agent.chat.export.v1", "agent.run.steer.v1", "agent.run.tune.v1", "agent.run.moments.v1", "agent.run.board.v1", "agent.run.get.v1", "agent.ready.v1", "agent.runs.list.v1",
       "agent.health.printout.v1", "agent.conversations.list.v1", "agent.conversations.search.v1", "agent.conversations.read.v1", "agent.bots.list.v1", "agent.bot.picture.v1", "agent.stain.notes.v1",
       "agent.stain.carried.forget.v1", "agent.stain.carried.restore.v1", "agent.stain.copies.v1", "agent.stain.places.v1",
-      "agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1",
+      "agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1",
+      // the days ahead, joined from every app: read-only, offered only when there are apps to join
+      "agent.coming.list.v1",
+      "agent.memory.files.v1", "agent.skill.read.v1",
       "agent.widget.runs.v1", "agent.widget.needs.v1", "agent.widget.bots.v1", "agent.chat.new.v1",
       // page.links for the Browser: read-only, answers no agent, and never offered to Mini's own model either
       "agent.page.links.v1",

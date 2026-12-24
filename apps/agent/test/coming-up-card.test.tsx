@@ -46,7 +46,7 @@ describe("a run", () => {
     expect(p.invocations.map((i) => i.action)).toEqual([COMING_UP]);
     // Whose chat it is and the person's clock are Mini's to say, never the model's.
     expect(p.invocations[0]?.input).toMatchObject({ tzOffsetMinutes: 330 });
-    expect((p.invocations[0]?.input as { unattended?: boolean }).unattended).not.toBe(true);
+    expect((p.invocations[0]?.input as { unattended?: boolean } | undefined)?.unattended).not.toBe(true);
     expect(r.run.steps.find((s) => s.action === COMING_UP)?.output).toEqual(output);
   });
   it("tells the model of the card only in the person's own chat", async () => {
