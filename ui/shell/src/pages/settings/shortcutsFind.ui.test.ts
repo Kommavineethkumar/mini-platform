@@ -79,7 +79,7 @@ describe("find an action", () => {
 describe("find by key", () => {
   const mod = shortcutOs === "mac" ? { metaKey: true } : { ctrlKey: true };
   const box = () => root.querySelector<HTMLElement>(".sc-look-box");
-  const press = (code: string, key: string, m: KeyboardEventInit = {}) => act(() => { box()!.dispatchEvent(new KeyboardEvent("keydown", { code, key, bubbles: true, cancelable: true, ...m })); });
+  const press = (code: string, key: string, m: KeyboardEventInit = {}) => act(() => { box()?.dispatchEvent(new KeyboardEvent("keydown", { code, key, bubbles: true, cancelable: true, ...m })); });
   const cmds = () => [...root.querySelectorAll("[data-cmd]")].map((r) => r.getAttribute("data-cmd"));
   const said = () => root.querySelector(".sc-look")?.textContent ?? "";
   const k = formatChord("Mod+K", shortcutOs);
@@ -119,7 +119,7 @@ describe("find by key", () => {
     click("Cancel");
     expect(box()).toBeNull();
     click("Find by key");
-    act(() => { box()!.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null })); });
+    act(() => { box()?.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null })); });
     expect(box()).toBeNull();
     expect(recordingChord.value).toBe(false);
     click("Find by key");
@@ -170,7 +170,7 @@ describe("show only", () => {
     expect(cmds()).toContain("togglePalette");
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: { closeView: { key: "Mod+Shift+J" } } };
     await flush();
-    act(() => chip("Changed")!.click());
+    act(() => chip("Changed")?.click());
     expect(cmds()).toEqual(["closeView"]);
     expect(root.querySelector(".sc-count")?.textContent).toMatch(/^1 of \d+ actions match$/);
   });

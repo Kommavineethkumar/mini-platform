@@ -366,6 +366,7 @@ export function Shortcuts(props: PageProps) {
           onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (!to || !e.currentTarget.contains(to)) setLooking(false); }}>
           <div class="sc-find-f">
             {looking ? (
+              // biome-ignore lint/a11y/useSemanticElements: it hears a chord, which a text field would type or act on
               <span class="inp sc-rec-box sc-look-box" tabIndex={0} role="textbox" aria-readonly="true" aria-label="Press the keys to find what they do" onKeyDown={onLookKey as never}>Press the keys</span>
             ) : (
               <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={(v) => { setQ(v); setPressed(null); }}

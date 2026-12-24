@@ -93,6 +93,8 @@ const rightClick = async (x: number, y: number, pointerType = "mouse") => {
   const at = { clientX: x + 40, clientY: y + 40, bubbles: true, cancelable: true, button: 2 };
   const e = new MouseEvent("contextmenu", at);
   await act(async () => { stage().dispatchEvent(new PointerEvent("pointerdown", { ...at, pointerId: 1, pointerType })); stage().dispatchEvent(e); });
+  // The button comes up over the menu, not over the board.
+  await act(async () => { window.dispatchEvent(new PointerEvent("pointerup", { ...at, pointerId: 1, pointerType })); });
   await tick();
   return e.defaultPrevented;
 };

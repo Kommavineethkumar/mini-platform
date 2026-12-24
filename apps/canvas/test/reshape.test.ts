@@ -13,23 +13,23 @@ const doc: Doc = new Map<ShapeId, Shape>([
   [L, connector({ from: { shape: A, side: "auto" }, to: { shape: S, side: "auto" } })],
 ]);
 const all = [A, S, T, F, L];
-const after = (kind: Parameters<typeof reshapeOps>[2], from: Doc = doc) => transact(from, reshapeOps(from, all, kind)).doc;
+const applied = (kind: Parameters<typeof reshapeOps>[2], from: Doc = doc) => transact(from, reshapeOps(from, all, kind)).doc;
 
 describe("changing a shape's kind", () => {
   it("changes the kind and nothing else of a shape with an outline", () => {
-    expect(after("diamond").get(A)).toEqual({ ...doc.get(A), kind: "diamond" });
+    expect(applied("diamond").get(A)).toEqual({ ...doc.get(A), kind: "diamond" });
   });
 
   it("gives a sticky the outline it never had, in its own colour, and takes the outline off a new sticky", () => {
-    expect(after("rect").get(S)).toMatchObject({ kind: "rect", text: "Idea", fill: "danger", stroke: "danger" });
-    expect(after("sticky").get(A)).toMatchObject({ kind: "sticky", text: "Go?", fill: "ok", stroke: "none" });
+    expect(applied("rect").get(S)).toMatchObject({ kind: "rect", text: "Idea", fill: "danger", stroke: "danger" });
+    expect(applied("sticky").get(A)).toMatchObject({ kind: "sticky", text: "Go?", fill: "ok", stroke: "none" });
     const hollow: Doc = new Map([[A, rect({ fill: "none", stroke: "private" })]]);
-    expect(after("sticky", hollow).get(A)).toMatchObject({ fill: "private", stroke: "none" });
+    expect(applied("sticky", hollow).get(A)).toMatchObject({ fill: "private", stroke: "none" });
   });
 
   it("leaves text, frames and lines as they are, and every result is a shape the board takes", () => {
     for (const kind of RESHAPE_KINDS) {
-      const now = after(kind);
+      const now = applied(kind);
       for (const id of [T, F, L]) expect(now.get(id)).toBe(doc.get(id));
       for (const [id, s] of now) expect(validShape(id, s)).toBeNull();
     }

@@ -130,7 +130,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card-find-field { flex: 0 1 32ch; min-width: 0; }
 .creative-app .card-find-labels { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .creative-app .card-find-count { margin: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.creative-app .card-find .card-text-toggle { align-self: center; }
 .creative-app .card-find:focus-within .search-key { opacity: 0; }
 /* Both searches are pills, as the chips beside them are. */
 .creative-app :is(.session-search, .card-find) .inp { border-radius: var(--r-pill); }
@@ -356,6 +355,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    card just grows, and the cards below slide down with the lane's reorder motion). Words, not a colour, say it. */
 .creative-app .card-text.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
 .creative-app .card-text-toggle { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; transition: color var(--dur-fast) var(--ease); }
+.creative-app .card-find .card-text-toggle { align-self: center; }
 .creative-app .card-text-toggle:hover { color: var(--ink); }
 .creative-app .card-text-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 @media (prefers-reduced-motion: reduce) { .creative-app .card-text-toggle { transition: none; animation: none; } }

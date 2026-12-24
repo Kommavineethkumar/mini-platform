@@ -120,7 +120,6 @@ function SettingsSearch({ q, setQ, hits, near, slash, sections, onPick: open, in
     </button>
   );
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: only hears the keyboard leave the field and its list; every control is inside it
     <div class="set-search" onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (!to || !e.currentTarget.contains(to)) setHere(false); }}>
       <div class="set-search-f">
         <Icon name="search" size={13} />

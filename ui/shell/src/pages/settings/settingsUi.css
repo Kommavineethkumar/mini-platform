@@ -107,6 +107,7 @@
 .set-layout > nav[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); }
 /* The search field's edge lines up with the "Settings" heading and the section icons (the kit's SubNav insets both by
    --sp-35), and keeps the same inset on the right, in every pack (PEARL-6). */
+.set-search { position: relative; }
 .set-layout > nav .set-search { padding-left: var(--sp-35); padding-right: var(--sp-35); }
 /* A titled part of a section (SettingsSubsection): title over its line, then the cards. */
 .set-sub { display: flex; flex-direction: column; gap: var(--sp-25); }
@@ -195,7 +196,6 @@
 .set-search-k { position: absolute; right: var(--sp-15); display: inline-flex; pointer-events: none; color: var(--faint); }
 :root[data-pointer="coarse"] .set-search-k { display: none; }
 /* Settings opened lately, under the empty field: over the section list, so nothing under the pointer moves. */
-.set-search { position: relative; }
 .set-recent { position: absolute; z-index: 5; /* style-ok: over the section list below it, under menus and dialogs */ top: calc(100% - var(--sp-1)); left: var(--sp-2); right: var(--sp-2); padding: var(--sp-15); border-radius: var(--r-lg); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
 .set-recent-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-left: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .set-recent-l { display: flex; flex-direction: column; gap: 1px; }

@@ -79,7 +79,7 @@ export function unframeOps(layout: Layout, id: ShapeId): { ops: DocOp[]; kept: S
     const s = doc.get(child), m = layout.transform(child);
     if (!s || gone.includes(child)) continue;
     last = between(last, above !== null && above > last ? above : null);
-    const at: Partial<Shape> = isConnector(s) ? endsIn(s, from, space) : m && (isBox(s) || isPlaceholderBox(s)) ? placeIn(space, m, { rot: 0, ...s } as BoxShape) : {};
+    const at: Partial<Shape> = isConnector(s) ? endsIn(s, from, space) : m && (isBox(s) || isPlaceholderBox(s)) ? placeIn(space, m, { ...s, rot: (s as Partial<BoxShape>).rot ?? 0 } as BoxShape) : {};
     ops.push({ op: "update", id: child, patch: { ...at, parent: { id: parent, pos: last } } as Partial<Shape> });
     kept.push(child);
   }

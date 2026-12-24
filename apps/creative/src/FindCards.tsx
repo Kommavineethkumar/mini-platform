@@ -59,6 +59,7 @@ export function FindCards({ find, onFind, counts, found, total, onGo }: {
             : <span class="kbd key-hint search-key" aria-hidden="true" title="Press S to find a card">S</span>} />
       </div>
       {chips.length > 0 && (
+        // biome-ignore lint/a11y/useSemanticElements: a named group of buttons, not a form's fieldset
         <div class="card-find-labels" role="group" aria-label="Show cards with one label">
           <button type="button" class="filter-chip" aria-pressed={find.label === null} onClick={() => onFind({ ...find, label: null })}>All<span class="n">{total}</span></button>
           {chips.map((l) => (
