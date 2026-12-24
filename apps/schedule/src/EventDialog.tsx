@@ -3,7 +3,7 @@
 // what Mini knows about the event stands under them as one group (EventKnown.tsx, in the order of dialogLayout.ts).
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { CollabConflictError } from "@mini/sdk";
+import { CollabConflictError, openLinksLabel } from "@mini/sdk";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import { ADD_TO_PROJECT, addName, Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, PickContact, Popover, Segmented, Select, TextArea } from "@mini/kit";
 import { asWhole, countProblem, dateInput, dayOfInput, endsNextDay, eventOf, everyProblem, lastDayProblem, minuteOfInput, onDate, startMoved, timeInput, untilProblem, type Draft, type Visibility } from "./form";
@@ -77,6 +77,8 @@ export interface EventDialogProps {
   onClose: () => void;
   /** Opens addresses in Browser as one named tab group. Without it the dialog has no links button. */
   openLinks?: (urls: string[], name: string, current: () => boolean) => Promise<OpenedLinks>;
+  /** "Open links together" (Labs): two links or more open the group this event already has, so the button does not say a new one. */
+  linksTogether?: boolean;
   /**
    * Who is coming (RepliesView.tsx) and who leads (TurnsView.tsx). While this person is asked (`asks`) the dialog opens on the question, above
    * the form; otherwise it is folded under the fields with the rest. `said`: what the folded line says.
@@ -150,6 +152,8 @@ export interface Doing {
   focus?: { hint: string; off: boolean; offered: boolean; start: () => Promise<string> } | undefined;
 }
 /** The dialog's More menu, in pixels. */
+/** The fields where Enter saves the event. In "People" it may mean the next name, so it does nothing there. */
+const ENTER_SAVES = new Set(["title", "date", "last", "start", "end", "every", "until", "count", "link"].map((n) => `schedule-${n}`));
 const MORE_WIDTH = 220;
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k, label: <span class="kind-item"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span> }));
@@ -173,7 +177,7 @@ const linksSaid = (r: OpenedLinks, name: string): string | null =>
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -515,7 +519,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     ...(doing?.makeTasks ? { makeTasks: { icon: "kanban", label: `Make ${doing.makeTasks.count} tasks`, title: "Everyone here can see the Board", busy: doing.makeTasks.busy, run: doing.makeTasks.run } } : {}),
     ...(doing?.sendLeft ? { sendLeft: { icon: "send", label: "Send what came of it…", run: doing.sendLeft } } : {}),
     ...(links && links.urls.length > 0 ? { links: { icon: "link", waits: opening, asking: !!asking, run: askLinks,
-      label: opening ? "Opening…" : `Open ${links.urls.length} ${links.urls.length === 1 ? "link" : "links"} in a new group` } } : {}),
+      label: opening ? "Opening…" : linksTogether && links.urls.length > 1 ? openLinksLabel(links.urls.length) : `Open ${links.urls.length} ${links.urls.length === 1 ? "link" : "links"} in a new group` } } : {}),
     ...(draft.from && onReadyThere ? { readyThere: { icon: "link", label: "Have it ready at a meeting", run: () => onReadyThere(currentDraft.current) } } : {}),
     ...(several ? { several: { icon: "cal", label: `Add them as ${several.days} events`, run: several.open } } : {}),
     ...(asksTimes ? { askTimes: { icon: "users", label: "Ask which time suits", run: () => onAskTimes(currentDraft.current) } } : {}),
@@ -627,7 +631,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
         onKeyDown={(e) => {
           if (e.defaultPrevented || e.key !== "Enter" || composing.current || e.isComposing || e.keyCode === 229) return;
           if (!(e.target instanceof HTMLInputElement)) return;
-          if (e.repeat || e.target.name === "schedule-title") {
+          if (e.repeat || ENTER_SAVES.has(e.target.name)) {
             e.preventDefault();
             if (!e.repeat) save();
           }
@@ -660,10 +664,10 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
               : oneDate ? `The other dates stay as they are.${who ? " Everyone is asked again whether they are coming that day." : ""}` : "The date below is the first day it happens."}</p>
           </div>}
           <div class={`when-row${allDay ? " whole" : ""}`}>
-            <Field label={readOnly && selectedOccurrence ? "Series starts" : allDay && draft.repeat === "none" ? "First day" : "Date"} type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
-            {allDay ? draft.repeat === "none" && <Field label="Last day" type="date" value={draft.lastDay ?? ""} onInput={(lastDay) => patch({ lastDay })} disabled={readOnly} error={lastError} invalid={timesRefused} describedBy={timesId} /> : <>
-            <Field label="Starts" type="time" value={draft.start} onInput={moveStart} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
-            <Field label="Ends" type="time" value={draft.end} onInput={(end) => { ending.settle(); patch({ end }); }} disabled={readOnly} hint={endHint} invalid={timesRefused} describedBy={timesId} />
+            <Field label={readOnly && selectedOccurrence ? "Series starts" : allDay && draft.repeat === "none" ? "First day" : "Date"} name="schedule-date" type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
+            {allDay ? draft.repeat === "none" && <Field label="Last day" name="schedule-last" type="date" value={draft.lastDay ?? ""} onInput={(lastDay) => patch({ lastDay })} disabled={readOnly} error={lastError} invalid={timesRefused} describedBy={timesId} /> : <>
+            <Field label="Starts" name="schedule-start" type="time" value={draft.start} onInput={moveStart} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
+            <Field label="Ends" name="schedule-end" type="time" value={draft.end} onInput={(end) => { ending.settle(); patch({ end }); }} disabled={readOnly} hint={endHint} invalid={timesRefused} describedBy={timesId} />
             </>}
           </div>
           <div class="when-lines">
@@ -705,15 +709,15 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
             {!oneDate && <div class="repeat-row">
               <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
               {everyUnit && (
-                <div class="every"><Field label="Every" type="number" value={draft.every} onInput={(every) => patch({ every })} disabled={readOnly} error={everyError}
+                <div class="every"><Field label="Every" name="schedule-every" type="number" value={draft.every} onInput={(every) => patch({ every })} disabled={readOnly} error={everyError}
                   trailing={<span class="unit">{draft.every.trim() === "1" || !draft.every.trim() ? everyUnit : `${everyUnit}s`}</span>} /></div>
               )}
             </div>}
             {repeats && (
               <div class="repeat-row ends">
-                <Field label="Until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem}
+                <Field label="Until" name="schedule-until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem}
                   hint={draft.until.trim() && draft.count.trim() ? "It ends on whichever comes first" : draft.until.trim() || draft.count.trim() ? undefined : "Leave both empty to repeat for ever"} />
-                <Field label="Or stop after" type="number" value={draft.count} onInput={(count) => patch({ count })} disabled={readOnly} error={countError}
+                <Field label="Or stop after" name="schedule-count" type="number" value={draft.count} onInput={(count) => patch({ count })} disabled={readOnly} error={countError}
                   trailing={<span class="unit">{draft.count.trim() === "1" ? "time" : "times"}</span>} />
               </div>
             )}

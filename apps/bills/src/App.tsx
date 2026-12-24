@@ -42,7 +42,7 @@ import { bills, explain, useBills, useWide } from "./useBills";
 import { usePrices } from "./usePrices";
 import { useSpending } from "./useSpending";
 import { type Back, useTeamSubs } from "./useTeamSubs";
-import { moneyIn } from "./viewMoney";
+import { moneyIn } from "@mini/sdk/view-money";
 import type { Undo } from "./worker";
 
 const TITLE = "Bills";
@@ -125,7 +125,7 @@ export function App() {
     if (t?.holds && t.of) { markActed(); hold(t.of); }
     setToasts((all) => all.filter((x) => x.id !== id));
   }
-  /** Says what was done, with a way back. A bill has one such message: only its last change can be undone. */
+  /** Says what was done, with a way back. A bill has one such message, and so do imports: only the last change can be undone. */
   function say(text: string, about: { sub?: string; undo?: Undo | null; of?: string; holds?: boolean; also?: { label: string; run: () => Promise<void> } } = {}) {
     const { sub, undo, of, holds, also } = about, id = ++toastId.current;
     const back = undo && (async () => {
@@ -357,7 +357,7 @@ export function App() {
     <AmountsProvider value={money}>
     <main class="mini-root bills" data-beside={wide && shown ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
-      {!list ? (error ? <EmptyPanel kind="error" title="Your bills could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bi-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
+      {!list ? (error ? <EmptyPanel fill kind="error" title="Your bills could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bi-main" aria-hidden="true"><Skeleton width="40%" height={24} /><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /></div>)
         : <div ref={main} class="bi-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
           {/* The tabs stay where they were pressed: on top while there are no bills of one's own, below the sum when there are. */}
@@ -375,8 +375,10 @@ export function App() {
                 <p class="bi-to-come">{running ? <RollingFigures text={toComeText(list, inWords)} /> : "No bills are running now"}</p>
                 {running && <p class="muted"><RollingFigures text={averageText(list, inWords)} /></p>}
               </div>
-              <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => add()}>Add bill</Button>
-              <IconButton icon="more" label="More" haspopup="menu" onClick={openMore} />
+              <span class="bi-head-acts">
+                <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => add()}>Add bill</Button>
+                <IconButton icon="more" label="More" haspopup="menu" onClick={openMore} />
+              </span>
             </header>
             {lined && <BillLine today={list.today} asked={0} onAdd={addLine} onClose={() => setLined(false)} />}
             {tabs}
@@ -421,7 +423,7 @@ export function App() {
       {dialog?.kind === "edit" && <BillForm bill={dialog.bill} spending={spending} watches={watches} onSave={(v) => saveBill(v, dialog.bill)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "payment" && <PaymentDialog bill={dialog.bill} payment={dialog.payment} paying={dialog.paying} today={list?.today ?? ""} spending={spending} onSave={(v) => savePayment(dialog.bill, v, dialog.paying)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "currency" && list && <CurrencyDialog code={list.currency.code} hasBills={all.length > 0} onSave={saveCurrency} onClose={() => setDialog(null)} />}
-      {dialog?.kind === "import" && <ImportBills brought={dialog.brought} onDone={async (message, undo) => { await reload(); say(message, undo ? { undo } : {}); }} onFail={failed} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "import" && <ImportBills brought={dialog.brought} onDone={async (message, undo) => { await reload(); say(message, { undo, of: "import" }); }} onFail={failed} onClose={() => setDialog(null)} />}
       {dialog?.kind === "remind" && <RemindDialog was={reminder} onClose={() => setDialog(null)} onSave={async (r) => { await setReminder(r); setDialog(null); say(r.on ? `Reminder on, at ${clock(r.at)}` : "Reminder off"); }} />}
       {dialog?.kind === "tell" && list && team && <TeamDialog team={team} bill={dialog.bill} currency={list.currency.code} today={today} onSave={(t, asks) => (asks ? askFor(t) : shareSub(t, dialog.bill))} onClose={() => setDialog(null)} />}
       {dialog?.kind === "wish" && list && team && <TeamDialog team={team} wish={dialog.row.wish} start={dialog.start} currency={list.currency.code} today={today} onSave={(t) => saveWish(t, dialog.row, dialog.start)} onClose={() => setDialog(null)} />}

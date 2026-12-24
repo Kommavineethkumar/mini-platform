@@ -23,6 +23,7 @@ import type { SortSession } from "../palette/sortRun";
 import { ActionsMenu, type RowAction } from "./Actions";
 import { idsOf, paged, sameQuestion, useStaysCurrent, type Question } from "./current";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
+import { groupStarts, listJump } from "./listKeys";
 import { Detail, FilterButton, Mark, Nothing, Waiting, scrollDetail } from "./ScreenParts";
 import { screenActions } from "./screenActions";
 
@@ -350,7 +351,8 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
     if (e.key === "Enter") { stop(); if (!stale) actions[0]?.run(); return; }
     const digit = /^[1-9]$/.test(e.key) && keyIs(`Mod+${e.key}`, e) ? Number(e.key) - 1 : -1;
     if (digit >= 0) { stop(); const it = behind || slipped("ids") ? undefined : items[digit]; if (it) { select(digit); if (it.actions?.[0]) void press(it.actions[0], it.title); } return; }
-    const to = moveBy(e.key, at, items.length, grid ? columns(list.current) : 1);
+    const cols = grid ? columns(list.current) : 1;
+    const to = listJump(e, { at, count: items.length, starts: groupStarts(sections.map((s) => s.items.length)), list: list.current, cols }) ?? moveBy(e.key, at, items.length, cols);
     if (to !== null && !(q && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) { stop(); go(to); return; }
     const own = actions.find((a) => a.key && keyIs(a.key, e));
     if (own) { stop(); own.run(); }
@@ -375,7 +377,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
             {sections.map((s, i) => (
               <div key={i} role="group" aria-label={s.title ?? title} class="lp-sec">
                 {s.title && <div class="pal-sec" aria-hidden="true">{s.title}</div>}
-                {s.items.map((it) => <Row key={it.id} id={itemId(it)} it={it} grid={grid} selected={it === cur} onHover={() => { if (it !== cur) select(items.indexOf(it)); }} onPress={() => { select(items.indexOf(it)); if (it.actions?.[0] && !slipped("ids")) void press(it.actions[0], it.title); }} onMenu={() => { select(items.indexOf(it)); openMenu(it, rowActions(it.actions ?? [])); }} />)}
+                {s.items.map((it) => <Row key={it.id} id={itemId(it)} it={it} grid={grid} adds={!host.ours(place.appId) && (it.actions?.[0]?.do === "run" || it.actions?.[0]?.do === "form")} selected={it === cur} onHover={() => { if (it !== cur) select(items.indexOf(it)); }} onPress={() => { select(items.indexOf(it)); if (it.actions?.[0] && !slipped("ids")) void press(it.actions[0], it.title); }} onMenu={() => { select(items.indexOf(it)); openMenu(it, rowActions(it.actions ?? [])); }} />)}
               </div>
             ))}
             {!shown && !error && <Waiting />}
@@ -405,9 +407,10 @@ export function filtered(l: LauncherListScreen, q: string): LauncherListScreen["
   return l.sections.map((s, i) => ({ ...s, items: found[i] ?? [] })).filter((s) => s.items.length);
 }
 
-export function Row({ id, it, grid, selected, onHover, onPress, onMenu }: { id: string; it: LauncherItem; grid: boolean; selected: boolean; onHover: () => void; onPress: () => void; onMenu: () => void }) {
+/** `adds`: a press on it changes something, so what it says is never cut (ThingParts.tsx `thingChanges`). */
+export function Row({ id, it, grid, adds, selected, onHover, onPress, onMenu }: { id: string; it: LauncherItem; grid: boolean; adds?: boolean; selected: boolean; onHover: () => void; onPress: () => void; onMenu: () => void }) {
   return (
-    <button type="button" id={id} class={`pal-item${grid ? " lp-tile" : ""}`} role="option" aria-selected={selected} tabIndex={-1} title={grid ? it.subtitle : undefined}
+    <button type="button" id={id} class={`pal-item${grid ? " lp-tile" : adds ? " adds" : ""}`} role="option" aria-selected={selected} tabIndex={-1} title={grid ? it.subtitle : undefined}
       onMouseMove={onHover} onClick={onPress} onContextMenu={(e) => { e.preventDefault(); onMenu(); }}>
       <Mark it={it} grid={grid} />
       <span class="tl"><span class="a">{it.title}</span>{it.subtitle && !grid && <span class="b">{it.subtitle}</span>}</span>

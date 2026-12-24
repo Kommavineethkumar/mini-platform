@@ -22,6 +22,9 @@ export function scaleOf(values: readonly (number | null)[], wanted = 4): Scale {
   return { min: ticks[0]!, max: ticks[ticks.length - 1]!, ticks };
 }
 
+/** Every digit that counts, for a figure to read rather than a mark on a scale: 1234567.5 is "1,234,567.5", 245.60000000000002 is "245.6". */
+export const numberInFull = (n: number): string => Number(n.toPrecision(12)).toLocaleString("en-US", { maximumFractionDigits: 6 });
+
 /** 1200 is "1,200", 1200000 is "1.2M", 0.30000000000000004 is "0.3". */
 export function numberSaid(n: number): string {
   const size = Math.abs(n);

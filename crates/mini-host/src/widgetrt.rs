@@ -16,7 +16,8 @@
 //! * **Budgets** (`mini_contract::widgets::budget`): per refresh 50 ms of worker CPU, 5 s wall, 50 KB payload; 4 widget runs in
 //!   flight across the host; per app 2 % of one core over a minute and 16 MB of heap. An overrun is measured, the widget is
 //!   throttled to a 5-minute refresh, and the third overrun in a row **pauses** it ("Paused: used too much") until the person
-//!   presses Resume. A pushed value above the cap is rejected; a push faster than every 5 s is dropped.
+//!   presses Resume. A pushed value above the cap is rejected; a push faster than every 5 s is dropped. What the first call of
+//!   an app version spends on compiling its worker is not in the measure (`mini-runtime`, `execute`): that is not the widget's.
 //! * **States.** `ok`, `stale` (older than two refresh periods), `error` (last data kept, with the error text), `paused`, and
 //!   `off` (app missing or turned off; the placement keeps its position).
 //! * **The `surface` claim.** A worker run for a widget runs as the app under a [`WidgetClaim`]: it may use only the

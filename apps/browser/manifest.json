@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.87.0",
+  "version": "1.100.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2743,6 +2743,76 @@
       "handler": "worker"
     },
     {
+      "id": "browser.tabs.sources.v1",
+      "title": "Open a note's pages",
+      "description": "Opens the web pages a note quotes in the background, as one tab group named after the note. A page that is open already gets no second tab. Only the person can do this, from Notes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The note's title, for the group"
+          },
+          "pages": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "description": "A web address with no sign-in details in it"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "url"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name",
+          "pages"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "opened": {
+            "type": "integer",
+            "description": "Tabs that were added"
+          },
+          "already": {
+            "type": "integer",
+            "description": "Pages that were open already"
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The group the tabs are in"
+          }
+        },
+        "required": [
+          "opened",
+          "already"
+        ]
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Opens the pages of {name} in the background"
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "browser.tabs.receive.undo.v1",
       "title": "Take moved tabs back out",
       "description": "Undoes adding tabs from another workspace: the same tabs go, but for any that were used since. Only the person can do this, in Mini's own window.",
@@ -2779,6 +2849,9 @@
         "properties": {
           "woken": {
             "type": "number"
+          },
+          "nothingToDo": {
+            "type": "boolean"
           }
         }
       },
@@ -2963,6 +3036,43 @@
       "handler": "worker"
     },
     {
+      "id": "browser.readLater.ready.v1",
+      "title": "Get a few saved pages ready to read",
+      "description": "Chooses a few pages of the person's Read later list at the time they set, keeps their words on this device, and tells the person once. Mini runs it by itself while that is on, and the Browser's own page runs it on the person's press. Refused for agents and other apps; it hands back only how many pages are ready.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "do": {
+            "type": "string",
+            "enum": [
+              "now",
+              "swap"
+            ],
+            "description": "now: choose some at once. swap: another page in the place of id. What is due when left out."
+          },
+          "id": {
+            "type": "string",
+            "description": "swap: the row on Read later"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "number"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Gets a few saved pages ready to read"
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 300000
+    },
+    {
       "id": "browser.prices.read.v1",
       "title": "Read the prices on a page",
       "description": "Looks at a public page once and answers every price on it that is paid again and again, with its plan and how often it is paid. For an app that follows a price page. The page is read signed in nowhere, and nothing is kept.",
@@ -2978,7 +3088,7 @@
       "title": "Check the watched pages that are due",
       "description": "Checks the watched pages whose time has come. Mini runs it by itself while a page is watched.",
       "input": {"type": "object", "properties": {}},
-      "output": {"type": "object", "properties": {"checked": {"type": "number"}, "matched": {"type": "number"}, "waiting": {"type": "number"}}},
+      "output": {"type": "object", "properties": {"checked": {"type": "number"}, "matched": {"type": "number"}, "waiting": {"type": "number"}, "nothingToDo": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Checks the watched pages that are due"},
       "sideEffect": "local",
       "handler": "worker",
@@ -3331,6 +3441,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.pointOut.v1",
+      "title": "Point out selected words to the team",
+      "description": "Shows the words selected on the page in the front tab, to point them out to the team in front with a word of your own. Nothing is shared until you press Point out. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the selected words, for you to point out to the team" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.page.readAloud.v1",
       "title": "Read this page aloud",
       "description": "Has Voice read the article on the page in the front tab aloud, beside the page and without its menus. It gives nothing back. Private tabs and pages with no article are refused. Only a person can run this, from the command bar.",
@@ -3577,6 +3707,52 @@
       "handler": "ui"
     },
     {
+      "id": "browser.tabs.groupBack.v1",
+      "title": "Back to where this group came from",
+      "description": "Opens the note, event or other thing the tab group in front was opened from, in the app it is in (Labs, Open links together). It hands back nothing about it. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Opens what this tab group was opened from"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.use.v1",
+      "title": "Add from this page…",
+      "description": "Opens a list of what Mini recognises on the page in front: events, recipes, people, addresses and tables, each with a button that hands it to the app that keeps it (Labs, Add from a page). It hands back nothing about the page. Not in the assistant's tabs. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Opens the list of what is on the page"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.pageSet.v1",
       "title": "Open pages at a set time",
       "description": "Opens the dialog that asks when the pages of the tab group in front, or tabs of your choice, should open by themselves, such as every weekday at 9:00. It changes nothing before you press Set time, and hands back nothing about any page. Only a person can run this, from the command bar.",
@@ -3595,6 +3771,29 @@
       "preview": {
         "kind": "text",
         "template": "Asks when these pages should open by themselves"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.readLater.ask.v1",
+      "title": "Have a few saved pages ready",
+      "description": "Opens the dialog that asks when a few pages of Read later should be ready to read, such as every day at 8:00, and how many. It changes nothing before you press Set time, and hands back nothing about any page. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Asks when a few saved pages should be ready"
       },
       "sideEffect": "local",
       "handler": "ui"
@@ -4486,6 +4685,11 @@
         "http",
         "https"
       ]
+    },
+    {
+      "intent": "open.links",
+      "title": "Open links together",
+      "view": "main"
     }
   ],
   "capabilities": [
@@ -4499,7 +4703,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
+      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, open Recipes with a page to run one on it or to save your open tabs in a note every week, and go back to the note or event a tab group was opened from (Labs)."
     },
     {
       "id": "condense",
@@ -4533,7 +4737,7 @@
       "id": "net.fetch",
       "hosts": ["*"],
       "publicOnly": true,
-      "reason": "Check the pages you asked Mini to watch or to get something from, and those your team watches that you asked to be told of. Only those pages are asked for, when you asked or on the schedule you chose, and no cookies are sent"
+      "reason": "Check the pages you asked Mini to watch or to get something from, those your team watches that you asked to be told of, and pages of Read later you want ready to read. Only those pages are asked for, when you asked or on the schedule you chose, and no cookies are sent"
     },
     {
       "id": "model",
@@ -4711,8 +4915,8 @@
     {
       "key": "labsLookAgain",
       "type": "boolean",
-      "title": "Labs: What changed on a page",
-      "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
+      "title": "Show what changed since your last visit",
+      "description": "Keeps the text of pages you visit, on this device, for 30 days, to mark what is new when you come back. Turning it off deletes that text. Also at the end of Watched pages.",
       "default": false
     },
     {
@@ -4743,6 +4947,8 @@
       "description": "A finished download shows as a card at the bottom of the pane that started it. One press keeps a copy in your workspace and opens it, or shows it in Files. You can also drag it or copy its location, and a shelf keeps recent ones.",
       "default": true
     },
+    { "key": "labsReaderExtras", "type": "boolean", "title": "Labs: Reader extras", "description": "In Reader: footnotes in the margin and numbered pages, pinch an article to shorten it, and ask for it rewritten shorter, plainer or for a goal. Shortening and rewriting use your AI model. Off by default; also in Settings › Labs." },
+    { "key": "labsSiteChecks", "type": "boolean", "title": "Labs: Check your website", "description": "Record what you do on a page and run it again to see if it still works, and see the calls a page makes, the failed and slow ones first. Passwords are never recorded, and no model is used. Off by default; also in Settings › Labs." },
     {
       "key": "labsTypeset",
       "type": "boolean",
@@ -4762,13 +4968,6 @@
       "type": "boolean",
       "title": "Labs: Rewrite an article for you",
       "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsExtHole",
-      "type": "boolean",
-      "title": "Labs: What an extension would do in Mini",
-      "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -4909,6 +5108,13 @@
       "type": "boolean",
       "title": "Labs: Fill in your details",
       "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPageOffers",
+      "type": "boolean",
+      "title": "Labs: Add from a page: events, people, recipes",
+      "description": "Lists what a page has on it, like an event, a recipe, a person, an address or a table, each with one button that hands it to the app that keeps it, already filled in. The page is read on this device when you open the list, and nothing is sent until you press. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

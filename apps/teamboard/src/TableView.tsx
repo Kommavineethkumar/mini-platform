@@ -6,7 +6,7 @@ import type { Column, FieldDef, Milestone, Person, Task } from "./core";
 import { useDrawn, useSameProps } from "./drawn";
 import { sortTasks } from "./table";
 import type { Sort } from "./table";
-import { AssigneeMark, BlockedPill, RiskPills } from "./parts";
+import { AssigneeMark, BlockedPill, NoMatches, RiskPills } from "./parts";
 import { FieldReadout } from "./fields";
 import { blockedByServer } from "./triage";
 import { isDay, shortDay } from "./plan";
@@ -27,7 +27,7 @@ export function TableView(p: {
   tasks: Task[]; columns: Column[]; defs: FieldDef[]; people: Person[]; today: string; sort: Sort | null; canWrite: boolean; selected: string | null;
   /** The filters that chose these tasks: when they change, the rows are other rows. */
   view?: string;
-  filtered: boolean; total: number; addSlot?: ComponentChildren; milestones?: Milestone[]; personal?: boolean; doneColumn?: string;
+  filtered: boolean; /** What to say when the search or the filters leave nothing. */ noMatches?: ComponentChildren; total: number; addSlot?: ComponentChildren; milestones?: Milestone[]; personal?: boolean; doneColumn?: string;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn?: (taskId: string) => string;
   /** Since you last looked (Labs): a few words by task id while only those tasks are shown. */
@@ -142,7 +142,7 @@ export function TableView(p: {
           {drawn.gap > 0 && !drawn.foot && gap}
         </tbody>
       </table>
-      {rows.length === 0 && <EmptyPanel size="compact" icon={null} title={p.filtered && p.total > 0 ? "No tasks match the filters." : "No tasks yet."} />}
+      {rows.length === 0 && (p.filtered && p.total > 0 ? p.noMatches ?? <NoMatches /> : <EmptyPanel size="compact" icon={null} title="No tasks yet." />)}
     </div>
   );
 }

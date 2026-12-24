@@ -1200,21 +1200,27 @@ async fn stop_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiR
     ok(blocking(move || apps::stop_app(&s, &id)).await?)
 }
 
-fn settings_target(s: &S, c: &Caller, id: &str) -> Result<mini_contract::InstalledApp, ApiError> {
+fn settings_target(s: &S, c: &Caller, id: &str) -> Result<std::sync::Arc<mini_contract::InstalledApp>, ApiError> {
     if !c.is_shell() && c.app_id.as_deref() != Some(id) {
         return Err(forbidden("Apps can only read their own settings."));
     }
-    apps::find_app(s, id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))
+    apps::find_app_arc(s, id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))
 }
 
 async fn get_settings(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let app = settings_target(&s, &c, &id)?;
-    ok(apps::app_settings(&s, &app)?)
+    ok(off_worker(move || {
+        let app = settings_target(&s, &c, &id)?;
+        Ok(apps::app_settings(&s, &app)?)
+    })
+    .await?)
 }
 
 async fn put_settings(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
-    let app = settings_target(&s, &c, &id)?;
-    ok(apps::put_app_settings(&s, &app, &b)?)
+    ok(off_worker(move || {
+        let app = settings_target(&s, &c, &id)?;
+        Ok(apps::put_app_settings(&s, &app, &b)?)
+    })
+    .await?)
 }
 
 const DEFAULT_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><rect x="4" y="4" width="56" height="56" rx="14" fill="#232329" stroke="#3c3c46" stroke-width="2"/><rect x="19" y="19" width="26" height="26" rx="7" stroke="#d4d4dc" stroke-width="3"/></svg>"##;
@@ -1397,9 +1403,10 @@ fn cached_catalog_response(headers: &axum::http::HeaderMap, entry: &crate::state
     builder.body(axum::body::Body::from(entry.raw.clone())).unwrap()
 }
 
-/// Takes off a catalogue entry what only an installed app needs: its actions' `input` and `output` schemas and its settings'
-/// `description` words. Together they are most of the list's bytes and grow with every app; an installed app's are in `GET /apps`
-/// (its schemas in `GET /actions` too). The settings themselves stay, since a listing says how many there are.
+/// Takes off a catalogue entry what only an installed app needs: its actions' `input` and `output` schemas, and the `description` words
+/// of its actions and settings. Together they are most of the list's bytes and grow with every app; an installed app's are in
+/// `GET /apps` (its actions' in `GET /actions` too). The rows themselves stay: a listing says how many there are, and the Library
+/// finds an app by what its actions are called.
 fn without_installed_only(entry: &mut Value) {
     let Some(manifest) = entry.get_mut("manifest") else { return };
     let mut strip = |list: &str, keys: &[&str]| {
@@ -1408,7 +1415,7 @@ fn without_installed_only(entry: &mut Value) {
             keys.iter().for_each(|k| drop(row.remove(*k)));
         }
     };
-    strip("actions", &["input", "output"]);
+    strip("actions", &["input", "output", "description"]);
     strip("settings", &["description"]);
 }
 
@@ -1898,38 +1905,47 @@ async fn put_versioned_layout(State(s): State<S>, c: Caller, Query(q): Q, JsonBo
 
 /// Running sessions in a context (CR F4). `context=current` (the default) or `?workspace=…` like the other lists.
 async fn list_sessions(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
-    let slim = if c.is_user() { false } else { overview_reader(&s, &c)? };
-    let ctx = ctx_from_query(&s, &q)?;
-    let all = apps::list_sessions(&s, &ctx)?;
-    if !slim {
-        return ok(all);
-    }
-    // Apps get who has what open, not where (`cwd` is a path on the person's disk).
-    let rows: Vec<Value> = all
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|r| json!({ "appId": r["appId"], "id": r["id"], "title": r["title"], "status": r["status"], "startedAt": r["startedAt"], "kind": r["kind"] }))
-        .collect();
-    ok(Value::Array(rows))
+    ok(off_worker(move || {
+        let slim = if c.is_user() { false } else { overview_reader(&s, &c)? };
+        let ctx = ctx_from_query(&s, &q)?;
+        let all = apps::list_sessions(&s, &ctx)?;
+        if !slim {
+            return Ok(all);
+        }
+        // Apps get who has what open, not where (`cwd` is a path on the person's disk).
+        let rows: Vec<Value> = all
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| json!({ "appId": r["appId"], "id": r["id"], "title": r["title"], "status": r["status"], "startedAt": r["startedAt"], "kind": r["kind"] }))
+            .collect();
+        Ok(Value::Array(rows))
+    })
+    .await?)
 }
 
 /// Every visible app's `shell.sidebar` entries in a context (CONTRACT § 3.4), for the shell.
 async fn list_sidebar(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    let ctx = ctx_from_query(&s, &q)?;
-    ok(crate::sidebar::for_context(&s, &ctx)?)
+    ok(off_worker(move || {
+        let ctx = ctx_from_query(&s, &q)?;
+        Ok(crate::sidebar::for_context(&s, &ctx)?)
+    })
+    .await?)
 }
 
 /// Widgets of every enabled app in a context (CONTRACT § 3.7). S, or an app with `actions.invoke` (the Dashboard).
 async fn list_widgets(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
-    if !c.is_user() {
-        let own = c.app_id.clone().ok_or_else(|| forbidden("Only the shell and apps may list widgets."))?;
-        let app = apps::find_app(&s, &own)?.ok_or_else(|| forbidden("App not installed."))?;
-        dispatch::grant_constraints(&s, &app, "actions.invoke")?;
-    }
-    let ctx = ctx_from_query(&s, &q)?;
-    ok(crate::widgets::for_context(&s, &ctx)?)
+    ok(off_worker(move || {
+        if !c.is_user() {
+            let own = c.app_id.clone().ok_or_else(|| forbidden("Only the shell and apps may list widgets."))?;
+            let app = apps::find_app_arc(&s, &own)?.ok_or_else(|| forbidden("App not installed."))?;
+            dispatch::grant_constraints(&s, &app, "actions.invoke")?;
+        }
+        let ctx = ctx_from_query(&s, &q)?;
+        Ok(crate::widgets::for_context(&s, &ctx)?)
+    })
+    .await?)
 }
 
 // ---------------------------------------------------------------- org policy and MCP servers
@@ -2954,13 +2970,13 @@ const DASHBOARD_APP: &str = "dev.mini.dashboard";
 /// start (the shell treats `home` as "open nothing extra"); `person`, absent, or no org leaves the choice alone.
 pub fn start_page(s: &S, saved: Option<&str>) -> (String, bool) {
     let dash = format!("app:{DASHBOARD_APP}");
-    let dash_on = apps::find_app(s, DASHBOARD_APP).ok().flatten().is_some_and(|a| a.enabled);
+    let dash_on = apps::find_app_arc(s, DASHBOARD_APP).ok().flatten().is_some_and(|a| a.enabled);
     let mine = match saved {
         Some(v) => v.to_string(),
         None if dash_on => dash.clone(),
         None => "home".to_string(),
     };
-    let org = s.current_context().ok().map(|c| crate::policy::effective(s, &c));
+    let org = s.current_context().ok().map(|c| crate::policy::effective_arc(s, &c));
     match org.as_ref().and_then(|e| e.area("dashboard")).and_then(|d| d.get("startPage")).and_then(|v| v.as_str()) {
         Some("dashboard") if dash_on => (dash, true),
         Some("newtab") => (if mine == dash { "home".to_string() } else { mine }, true),
@@ -2970,114 +2986,123 @@ pub fn start_page(s: &S, saved: Option<&str>) -> (String, bool) {
 
 async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::Extension<std::sync::Arc<crate::engines::Engines>>>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let obj = b.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "Settings must be an object."))?;
-    if obj.keys().any(|key| key.starts_with("relay.")) {
-        return Err(err(ErrorCode::Forbidden, "Use the local Mini Relay management API for relay settings."));
-    }
-    // A channel's state names who is connected: written here it would be a pairing nobody approved.
-    if obj.keys().any(|key| key.starts_with("channels.")) {
-        return Err(err(ErrorCode::Forbidden, "Use the Channels page in Settings for chat channel settings."));
-    }
-    if obj.contains_key(crate::app_limits::SETTING) {
-        return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/agent/apps/{id} to choose what agents may do with an app."));
-    }
-    // Nobody changes the launcher between its check here and its write below.
-    let launcher = obj.contains_key(crate::launcher::SETTING).then(crate::launcher::writing);
-    for (k, v) in obj {
-        if k.is_empty() || k.len() > 100 || !k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
-            return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
+    let s2 = s.clone();
+    let (sync_dev, result) = off_worker(move || {
+        let obj = b.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "Settings must be an object."))?;
+        if obj.keys().any(|key| key.starts_with("relay.")) {
+            return Err(err(ErrorCode::Forbidden, "Use the local Mini Relay management API for relay settings."));
         }
-        if k == crate::biometric::SETTING {
-            return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/data-protection/touch-id to change this setting."));
+        // A channel's state names who is connected: written here it would be a pairing nobody approved.
+        if obj.keys().any(|key| key.starts_with("channels.")) {
+            return Err(err(ErrorCode::Forbidden, "Use the Channels page in Settings for chat channel settings."));
         }
-        if k == crate::REOPEN_SETTING && !v.is_boolean() && !v.is_null() {
-            return Err(err(ErrorCode::InvalidInput, "Reopen windows and tabs must be a boolean."));
+        if obj.contains_key(crate::app_limits::SETTING) {
+            return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/agent/apps/{id} to choose what agents may do with an app."));
         }
-        if k == "agent.mode" && !matches!(v.as_str(), Some("ask" | "full" | "read")) {
-            return Err(err(ErrorCode::InvalidInput, "agent.mode must be ask, full or read."));
-        }
-        if k == "general.startPage" && !v.is_null() {
-            let (effective, locked) = start_page(&s, s.store.setting_get("general.startPage")?.as_ref().and_then(|x| x.as_str()));
-            if locked && v.as_str() != Some(effective.as_str()) {
-                return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Your organization decides where Mini opens in its workspaces.").with_detail(json!({ "policy": "dashboard.startPage" }))));
+        // Nobody changes the launcher between its check here and its write below.
+        let launcher = obj.contains_key(crate::launcher::SETTING).then(crate::launcher::writing);
+        for (k, v) in obj {
+            if k.is_empty() || k.len() > 100 || !k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+                return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
+            }
+            if k == crate::biometric::SETTING {
+                return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/data-protection/touch-id to change this setting."));
+            }
+            if k == crate::REOPEN_SETTING && !v.is_boolean() && !v.is_null() {
+                return Err(err(ErrorCode::InvalidInput, "Reopen windows and tabs must be a boolean."));
+            }
+            if k == "agent.mode" && !matches!(v.as_str(), Some("ask" | "full" | "read")) {
+                return Err(err(ErrorCode::InvalidInput, "agent.mode must be ask, full or read."));
+            }
+            if k == "general.startPage" && !v.is_null() {
+                let (effective, locked) = start_page(&s2, s2.setting_cached("general.startPage")?.as_ref().and_then(|x| x.as_str()));
+                if locked && v.as_str() != Some(effective.as_str()) {
+                    return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Your organization decides where Mini opens in its workspaces.").with_detail(json!({ "policy": "dashboard.startPage" }))));
+                }
+            }
+            // Top-bar alerts (AK18): Do Not Disturb and the per-app choices.
+            if k == crate::proactive::SETTING_DND || k == crate::proactive::SETTING_DND_UNTIL || k == crate::proactive::SETTING_ALERTS {
+                crate::proactive::validate_setting(k, v)?;
+            }
+            if k == "theme" && !v.is_null() && !matches!(v.as_str(), Some("system" | "light" | "dark")) {
+                return Err(err(ErrorCode::InvalidInput, "theme must be system, light or dark."));
+            }
+            if k == crate::engines::SETTING && !v.is_null() {
+                crate::engines::validate_setting(&s2, v)?;
+            }
+            // Background Mini: turning one on is refused while the organization locks it or this computer shows no icon. An unchanged `true` is not a new request.
+            if (k == crate::background::KEEP_SETTING || k == crate::background::LOGIN_SETTING) && !(v.as_bool() == Some(true) && crate::background::stored(&s2, k)) {
+                crate::background::validate_setting(&s2, k, v)?;
+            }
+            if k == crate::background::ISLAND_SETTING {
+                crate::background::validate_island(v)?;
+            }
+            // The palette's quicklinks (PARITY § 5.12, P5): web or mail links only, a bounded list, flat or nested under `palette`.
+            if k == crate::quicklinks::SETTING {
+                crate::quicklinks::validate(v)?;
+            }
+            if k == "palette" {
+                crate::quicklinks::validate_parent(v)?;
+            }
+            // What the person changed about the launcher (CONTRACT § 3.17), checked against what is stored.
+            if k == crate::launcher::SETTING {
+                crate::launcher::validate(v, s2.setting_cached(k)?.as_ref())?;
+            }
+            // Settings pages save the whole object they read, so an unchanged `true` is not a new request to turn it on.
+            if k == crate::engines::devmode::SETTING && !(v.as_bool() == Some(true) && crate::engines::devmode::setting_on(&s2)) {
+                crate::engines::devmode::validate_setting(&s2, v)?;
             }
         }
-        // Top-bar alerts (AK18): Do Not Disturb and the per-app choices.
-        if k == crate::proactive::SETTING_DND || k == crate::proactive::SETTING_DND_UNTIL || k == crate::proactive::SETTING_ALERTS {
-            crate::proactive::validate_setting(k, v)?;
+        let engine_before = crate::engines::current(&s2);
+        let dev_before = crate::engines::devmode::setting_on(&s2);
+        let mut batch: Vec<(&str, Option<&Value>)> = Vec::with_capacity(obj.len());
+        for (k, v) in obj {
+            // `developer.modeLocked` is read-only (it follows the organization's policy); an echo of it is not stored.
+            if k == "developer.modeLocked" || k == "general.startPageLocked" || k == "background.locked" {
+                continue;
+            }
+            // While the organization fixes the start page, an echo of the enforced value is not stored as the person's own.
+            if k == "general.startPage" && start_page(&s2, s2.setting_cached("general.startPage")?.as_ref().and_then(|x| x.as_str())).1 {
+                continue;
+            }
+            batch.push((k.as_str(), (!v.is_null()).then_some(v)));
         }
-        if k == "theme" && !v.is_null() && !matches!(v.as_str(), Some("system" | "light" | "dark")) {
-            return Err(err(ErrorCode::InvalidInput, "theme must be system, light or dark."));
+        s2.store.settings_apply_many(&batch)?;
+        drop(launcher);
+        let engine_after = crate::engines::current(&s2);
+        if engine_before != engine_after {
+            s2.emit(Event::new("engine.changed", json!({"from":engine_before,"to":engine_after})));
         }
-        if k == crate::engines::SETTING && !v.is_null() {
-            crate::engines::validate_setting(&s, v)?;
+        // Switching usage suggestions off deletes the counters (AK10).
+        crate::usage::on_settings_saved(&s2, obj);
+        // Turning developer mode on or off is a security-relevant choice: it is written to Activity.
+        let dev_after = crate::engines::devmode::setting_on(&s2);
+        if dev_after != dev_before {
+            let ctx = s2.current_context().ok();
+            s2.log(
+                &Actor::User,
+                None,
+                "settings.developerMode",
+                None,
+                if dev_after { "Turned developer mode on (Inspect Element is available)" } else { "Turned developer mode off" },
+                "ok",
+                json!({ "enabled": dev_after }),
+                None,
+                ctx.as_ref(),
+            );
         }
-        // Background Mini: turning one on is refused while the organization locks it or this computer shows no icon. An unchanged `true` is not a new request.
-        if (k == crate::background::KEEP_SETTING || k == crate::background::LOGIN_SETTING) && !(v.as_bool() == Some(true) && crate::background::stored(&s, k)) {
-            crate::background::validate_setting(&s, k, v)?;
-        }
-        if k == crate::background::ISLAND_SETTING {
-            crate::background::validate_island(v)?;
-        }
-        // The palette's quicklinks (PARITY § 5.12, P5): web or mail links only, a bounded list, flat or nested under `palette`.
-        if k == crate::quicklinks::SETTING {
-            crate::quicklinks::validate(v)?;
-        }
-        if k == "palette" {
-            crate::quicklinks::validate_parent(v)?;
-        }
-        // What the person changed about the launcher (CONTRACT § 3.17), checked against what is stored.
-        if k == crate::launcher::SETTING {
-            crate::launcher::validate(v, s.store.setting_get(k)?.as_ref())?;
-        }
-        // Settings pages save the whole object they read, so an unchanged `true` is not a new request to turn it on.
-        if k == crate::engines::devmode::SETTING && !(v.as_bool() == Some(true) && crate::engines::devmode::setting_on(&s)) {
-            crate::engines::devmode::validate_setting(&s, v)?;
+        s2.emit(Event::new("settings.changed", json!({ "keys": obj.keys().collect::<Vec<_>>() })));
+        let sync_dev = obj.contains_key(crate::engines::devmode::SETTING);
+        let json = core_settings_json(&s2)?;
+        Ok((sync_dev, json))
+    })
+    .await?;
+    if sync_dev {
+        if let Some(axum::Extension(engines)) = engines {
+            engines.sync_developer_mode(&s).await;
         }
     }
-    let engine_before = crate::engines::current(&s);
-    let dev_before = crate::engines::devmode::setting_on(&s);
-    let mut batch: Vec<(&str, Option<&Value>)> = Vec::with_capacity(obj.len());
-    for (k, v) in obj {
-        // `developer.modeLocked` is read-only (it follows the organization's policy); an echo of it is not stored.
-        if k == "developer.modeLocked" || k == "general.startPageLocked" || k == "background.locked" {
-            continue;
-        }
-        // While the organization fixes the start page, an echo of the enforced value is not stored as the person's own.
-        if k == "general.startPage" && start_page(&s, s.store.setting_get("general.startPage")?.as_ref().and_then(|x| x.as_str())).1 {
-            continue;
-        }
-        batch.push((k.as_str(), (!v.is_null()).then_some(v)));
-    }
-    s.store.settings_apply_many(&batch)?;
-    drop(launcher);
-    let engine_after = crate::engines::current(&s);
-    if engine_before != engine_after {
-        s.emit(Event::new("engine.changed", json!({"from":engine_before,"to":engine_after})));
-    }
-    // Switching usage suggestions off deletes the counters (AK10).
-    crate::usage::on_settings_saved(&s, obj);
-    // Turning developer mode on or off is a security-relevant choice: it is written to Activity.
-    let dev_after = crate::engines::devmode::setting_on(&s);
-    if dev_after != dev_before {
-        let ctx = s.current_context().ok();
-        s.log(
-            &Actor::User,
-            None,
-            "settings.developerMode",
-            None,
-            if dev_after { "Turned developer mode on (Inspect Element is available)" } else { "Turned developer mode off" },
-            "ok",
-            json!({ "enabled": dev_after }),
-            None,
-            ctx.as_ref(),
-        );
-    }
-    s.emit(Event::new("settings.changed", json!({ "keys": obj.keys().collect::<Vec<_>>() })));
-    if obj.contains_key(crate::engines::devmode::SETTING) {
-        if let Some(axum::Extension(engines)) = engines { engines.sync_developer_mode(&s).await; }
-    }
-    get_core_settings(State(s), c).await
+    ok(result)
 }
 
 // ---------------------------------------------------------------- models
@@ -3169,7 +3194,7 @@ async fn discover_providers(State(s): State<S>, c: Caller) -> ApiResult<Json<Val
     // alongside the local runtime probes.
     let (runtimes, agents) = tokio::join!(
         crate::model_discovery::discover(s.model_discovery_targets.clone()),
-        tokio::task::spawn_blocking(crate::agent_detect::detect),
+        tokio::task::spawn_blocking(crate::agent_detect::detect_cached),
     );
     let agents = agents.unwrap_or_else(|e| { tracing::warn!("agent detection failed: {e}"); Vec::new() });
     ok(json!({ "runtimes": runtimes, "agents": agents }))
@@ -3480,7 +3505,7 @@ async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<St
 /// Coding agents on this machine and env-key providers, joined with their registrations. No side effects.
 async fn list_detected(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let agents = tokio::task::spawn_blocking(crate::agent_detect::detect).await.unwrap_or_default();
+    let agents = tokio::task::spawn_blocking(crate::agent_detect::detect_cached).await.unwrap_or_default();
     ok(crate::agent_autoreg::view(&s, &agents)?)
 }
 
@@ -3792,7 +3817,7 @@ mod tests {
             "settings": [{ "key": "k", "title": "K", "type": "boolean", "description": "What K does" }],
         } });
         without_installed_only(&mut entry);
-        assert_eq!(entry["manifest"]["actions"], json!([{ "id": "a.one.v1", "title": "One", "description": "Does one thing" }]));
+        assert_eq!(entry["manifest"]["actions"], json!([{ "id": "a.one.v1", "title": "One" }]));
         assert_eq!(entry["manifest"]["settings"], json!([{ "key": "k", "title": "K", "type": "boolean" }]));
         let mut bare = json!({ "packageId": "dev.test.two" });
         without_installed_only(&mut bare);

@@ -1,6 +1,7 @@
 /* Settings › Appearance, "Before and now" (LookBefore.tsx): two small samples and the rows that changed. The "Before" one carries its own
    values (lookBeforeModel.ts sampleStyle); the other falls back to the live tokens. Tokens only. */
 .lb { position: sticky; bottom: var(--sp-3); z-index: 2; /* style-ok: over the rows that scroll under it, below dialogs */ display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+.lb-room { display: contents; }
 .lb-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
 .lb-one { min-width: 0; margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .lb-one > figcaption { font-size: var(--fs-sm); color: var(--muted); }

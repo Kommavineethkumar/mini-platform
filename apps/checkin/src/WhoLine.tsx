@@ -1,6 +1,6 @@
 // "Who has checked in" (Labs): the line under Recent check-ins in a shared project. See whosin.ts.
-import { useEffect, useState } from "preact/hooks";
-import { Icon, Segmented, useFieldId } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon, Segmented, useFieldId, useMakesRoom } from "@mini/kit";
 import type { Context, Update } from "./core";
 import { key, type Client } from "./service";
 import { usePeople } from "./usePeople";
@@ -10,7 +10,8 @@ const SPANS = [{ value: "today", label: "Today" }, { value: "week", label: "This
 export function WhoLine({ feed, ctx, client }: { feed: Update[]; ctx: Context; client: Client }) {
   const people = usePeople(ctx, client, feed);
   const [span, setSpan] = useState<Span | null>(null), [open, setOpen] = useState(false);
-  const id = useFieldId("who"), saved = key(ctx, "whosin");
+  const id = useFieldId("who"), saved = key(ctx, "whosin"), root = useRef<HTMLDivElement>(null);
+  useMakesRoom(root, open ? "open" : "", ":scope > .who-body");
   useEffect(() => {
     let live = true;
     client.get(saved).then(v => { if (live) setSpan(readSpan(v)); }, () => { if (live) setSpan("week"); });
@@ -20,7 +21,7 @@ export function WhoLine({ feed, ctx, client }: { feed: Update[]; ctx: Context; c
   const now = Date.now(), w = whosIn(feed, people, span, now);
   if (people?.length === 1 && w.posted.every(p => p.id === people[0]?.id)) return null;
   const choose = (next: Span) => { setSpan(next); void client.set(saved, next).catch(() => { /* kept until the app closes */ }); };
-  return <div class="who">
+  return <div ref={root} class="who">
     <button type="button" class="who-line" aria-expanded={open} aria-controls={`${id}-body`} onClick={() => setOpen(v => !v)}>
       <span class="who-chev" aria-hidden="true"><Icon name="right" size={12} /></span><span>{whoLine(w, span)}</span>
     </button>

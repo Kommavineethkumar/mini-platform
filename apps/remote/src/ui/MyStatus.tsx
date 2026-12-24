@@ -1,7 +1,7 @@
 // "Your status" on the paired phone: what the person's team sees of how things are with them. One button until it is pressed, as on the
 // computer (ui/shell/src/frame/MyStatus.tsx). Only on a paired phone. The computer writes it. The pure part is ../mystatus.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Field, Select } from "@mini/kit";
+import { Button, Chip, ChipGroup, Field, Select, useMakesRoom } from "@mini/kit";
 import { MYSTATUS_TEXT_MAX, type StatusDigest, type StatusPress, type StatusUntil, type StatusWire } from "../mystatus";
 import type { RemoteCommandResult } from "../protocol";
 import { newCmdId } from "../runcard";
@@ -32,6 +32,8 @@ export function MyStatus({ digest, online, send, haptic, newId = newCmdId }: MyS
   // `done`: said on the computer, so the form has done its work.
   const { busy, done, said, press: go } = usePress({ last: digest?.last, online, newId, mayNot: MAY_NOT });
   useEffect(() => { if (done) { setOpen(false); setText(""); setUntil("hour"); } }, [done]);
+  // The button gives way to the form, and the form to the words.
+  useMakesRoom(box, open ? "form" : digest?.words ?? "", ":scope > :is(.ms-form, .ms-words, .pp-acts)");
   // The button that was pressed is gone: focus goes to what took its place, and never into the field, which would bring up the keyboard.
   const was = useRef(open);
   useEffect(() => {

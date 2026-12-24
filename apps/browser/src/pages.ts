@@ -43,6 +43,7 @@ import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
 import { askingLines } from "./askPulse";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
+import { setPageInFront } from "./pageNotice";
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { onMarkPressed } from "./highlightsLive";
@@ -57,7 +58,7 @@ import { activeTab, dispatch, history, noteTitle, noteVisit, settings, tabs, uid
 import { loadErrorFailed, noteCrash, STOPPED_BY_YOU } from "./core/pageFailure";
 import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
-import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
+import { blockedTabs, blockFor, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
 import { darkPending, darkStart } from "./darkPagesLab";
 import { holdStart } from "./hidePartsLab";
@@ -1582,6 +1583,7 @@ const preconnectSeen = new Map<string, number>();
 export function preconnectUrl(url: string | undefined): void {
   if (!url || standalone || !mini.cap) return;
   if (!url.startsWith("https://") && !url.startsWith("http://")) return;
+  if (blockFor(url)) return; // not even a connection to a site the organization blocks
   const slash = url.indexOf("/", url.indexOf("://") + 3);
   const origin = slash > 0 ? url.slice(0, slash) : url;
   const now = Date.now();
@@ -1632,8 +1634,8 @@ export async function loadUnseen(tabId: string, url: string, again: boolean, ms:
   if (mode.peek() === "unknown") await resolveMode();
   const get = () => findTab(tabs.peek().tabs, tabId);
   const tab = get();
-  // Frames (no desktop) load only what is shown.
-  if (!tab || mode.peek() === "iframe" || activeTab.peek()?.id === tabId || pages.peek()[tabId]?.elsewhere) return "left";
+  // Frames (no desktop) load only what is shown. A page that an engine draws for this tab already can load anywhere.
+  if (!tab || (mode.peek() === "iframe" && !pages.peek()[tabId]?.wvId) || activeTab.peek()?.id === tabId || pages.peek()[tabId]?.elsewhere) return "left";
   const had = !!pages.peek()[tabId]?.wvId;
   if (had && !again) return "left";
   if (had && (await Promise.race([evalIn<boolean>(tabId, FORM_DIRTY_SCRIPT).catch(() => undefined), sleep(FORM_CHECK_MS).then(() => undefined)])) !== false) return "left";
@@ -1704,6 +1706,17 @@ function wantedPageId() {
   if (!visible.value || cover.value || ownHidden || !act || isInternal(act.url)) return;
   const info = pages.value[act.id];
   return info && !info.failed && !info.askEngine ? info.wvId : undefined;
+}
+
+/**
+ * A native page is in front of what the Browser draws in its page area, or is about to be (it is loading, or one of the Browser's
+ * own pop-ups has put it away for a moment): a quiet toast said now would be under it (pageNotice.ts).
+ */
+function nativePageInFront(): boolean {
+  const act = activeTab.peek();
+  if (mode.peek() !== "native" || !visible.peek() || cover.peek() || !act || isInternal(act.url)) return false;
+  const info = pages.peek()[act.id];
+  return !info || !(isOff(info) || info.failed || info.askEngine || info.elsewhere);
 }
 
 // A hide sent by a close or menu can still be in flight when the next tab requests a reveal.
@@ -2070,6 +2083,7 @@ export function startPageEffects() {
     },
   });
   setLocalOcclusion(occludeOwnPage);
+  setPageInFront(nativePageInFront);
   uiTimers.push(whileShown(() => {
     if (!shown.value || cover.value) return;
     const t = activeTab.value;
@@ -2252,6 +2266,9 @@ export function startPageEffects() {
 
 // ---------------------------------------------------------------- navigation
 
+/** The engine's own word that an address did not open ("Could not open <address>: net::ERR_CONNECTION_REFUSED"). */
+const ADDRESS_FAILED = /\bERR_[A-Z_]+$/;
+
 export async function navigate(tabId: string, url: string, opts: { record?: boolean } = {}) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
@@ -2302,6 +2319,9 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
       endLoad(info.wvId, pending);
       if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) {
         setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress, failed: (e as Error).message || "The page could not load." });
+      } else if (pages.value[tabId]?.wvId === info.wvId && loads.loadVersion.get(tabId) === loadVer && ADDRESS_FAILED.test((e as Error).message)) {
+        // The engine told of this load on its way to failing (Chromium does). It is still the last one asked for, so the page says so.
+        setPage(tabId, { loading: false, progress: undefined, failed: (e as Error).message });
       }
       throw e;
     }

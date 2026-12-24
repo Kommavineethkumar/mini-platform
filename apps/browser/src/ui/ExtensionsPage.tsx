@@ -5,7 +5,6 @@ import { useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, PageHead, useListMotion } from "@mini/kit";
 import { insteadRows } from "../core/extHole";
 import { ListFilterField } from "./ListFilterField";
-import { extHoleOn } from "../extHole";
 import { quietToast } from "../live";
 import { mini } from "../mini";
 
@@ -36,14 +35,7 @@ export function matchesQuery(r: Row, q: string): boolean {
   return [r.label, r.does, r.none ?? "", ...r.offers.map((o) => o.name)].some((x) => x.toLowerCase().includes(t));
 }
 
-/** Settings › Labs at the extension-shaped hole's row; the lab is never turned on from here. */
-function openLabs() {
-  try { mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-exthole" } }); }
-  catch { quietToast("Settings couldn't be opened from here."); }
-}
-
 export function ExtensionsPage() {
-  const on = extHoleOn.value;
   const all = insteadRows();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<ExtFilter>("all");
@@ -69,12 +61,6 @@ export function ExtensionsPage() {
         <span class="xh-alt-s">
           Mini does many of the same jobs itself. Find yours below.
         </span>
-        {on
-          ? <span class="xh-alt-s xh-off" data-testid="extensions-lab">On an extension’s page in the Chrome or Firefox store, choose Extension in the toolbar to see what Mini does instead.</span>
-          : <>
-              <span class="xh-alt-s xh-off" data-testid="extensions-lab">On an extension’s page in the Chrome or Firefox store, Mini can also show what it does instead. Turn this on in Labs.</span>
-              <div class="xh-row"><Button size="sm" onClick={openLabs}>Open Settings › Labs</Button></div>
-            </>}
       </div>
       <div class="sec-title">What Mini does instead</div>
       <ListFilterField value={q} onInput={setQ} label="Search kinds of extension" placeholder="Search kinds, like ad blocker or password"
