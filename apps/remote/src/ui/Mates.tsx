@@ -68,6 +68,19 @@ export function Mates({ digest, online, send, haptic, newId = newCmdId }: MatesP
     haptic?.();
     press((cmd) => send({ mates: 1, place, cmd, press: what, to: mate.id, item: id }));
   };
+  /** Whom the computer follows, and one press to start or stop that. */
+  const led = digest.people.find((p) => p.id === digest.follows);
+  const lead = (to?: Mate) => {
+    if (off) return;
+    haptic?.();
+    press((cmd) => send({ mates: 1, place, cmd, ...(to ? { press: "follow", to: to.id } : { press: "stop" }) }));
+  };
+  const ledRow = led && (
+    <div class="mt-ask">
+      <p id="mt-led">Your computer follows <strong>{led.name}</strong>.</p>
+      <Button describedBy="mt-led" onClick={() => lead()} disabled={off}>Stop following</Button>
+    </div>
+  );
   const people = q ? digest.people.filter((p) => p.name.toLowerCase().includes(q)) : digest.people;
   const back = () => { if (mate) setTo(null); else { setOpen(false); setFind(""); } };
   return (
@@ -79,6 +92,7 @@ export function Mates({ digest, online, send, haptic, newId = newCmdId }: MatesP
         </div>
         {!mate && <button type="button" class="tb-btn" aria-expanded={open} disabled={!open && !online} onClick={open ? back : show}>{open ? "Close" : "Write to someone"}</button>}
       </div>
+      {!open && ledRow}
       {open && (mate ? (
         <>
         {theirs && (
@@ -91,6 +105,12 @@ export function Mates({ digest, online, send, haptic, newId = newCmdId }: MatesP
           <div class="mt-ask">
             <p id="mt-ask">You have <strong>{item.title}</strong> open on your computer.{item.shows && ` ${mate.name} will see that.`}</p>
             <Button describedBy="mt-ask" onClick={() => together("ask", item.id)} disabled={off}>Ask {mate.name} to look at it with you</Button>
+          </div>
+        )}
+        {led?.id === mate.id ? ledRow : now?.here && (
+          <div class="mt-ask">
+            <p id="mt-lead">Your computer can open what {mate.name} opens, as they go.</p>
+            <Button describedBy="mt-lead" onClick={() => lead(mate)} disabled={off}>Follow {mate.name} on your computer</Button>
           </div>
         )}
         <form class="ms-form" onSubmit={(e) => { e.preventDefault(); write(); }}>
