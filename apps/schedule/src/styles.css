@@ -105,6 +105,22 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @container sched-ev (max-width: 72px) { .schedule-app .ev-title > svg, .schedule-app .ev-title > :not(.t) { display: none; } .schedule-app .ev-body { padding-inline: var(--sp-1) 0; } .schedule-app .ev-title > .t { text-overflow: clip; } }
 .schedule-app .ev-grip { position: absolute; left: 4px; right: 4px; bottom: 0; height: 7px; cursor: ns-resize; touch-action: none; }
 .schedule-app .ev.ghost { z-index: 2; padding: 3px var(--sp-15); border: 1px dashed var(--accent); border-radius: var(--r-sm); background: var(--sel-strong, var(--sel)); color: var(--ink); pointer-events: none; }
+.schedule-app .ev.ghost { overflow: hidden; }
+.schedule-app .ev.ghost .ev-time { display: block; }
+
+/* ---------------------------------------------------------------- the first events (StartLine.tsx) and "Block out my week" */
+.schedule-app .start-line { flex: none; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-25) var(--sp-35); border-bottom: 1px solid var(--hair); }
+.schedule-app .start-typed { flex: 1 1 300px; min-width: 0; max-width: 460px; }
+.schedule-app .start-said { display: flex; align-items: baseline; gap: var(--sp-1); margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.schedule-app .start-said:empty { display: none; }
+.schedule-app .start-said svg { flex: none; align-self: center; }
+.schedule-app .start-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-height: var(--hit); }
+.schedule-app .week-blocks { flex: none; padding: var(--sp-25) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--raised); }
+.schedule-app .week-blocks h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.schedule-app .wb-sub { margin: var(--sp-05) 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.schedule-app .wb-list { display: grid; margin: 0; border: 0; padding: 0; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-15) var(--sp-3); font-variant-numeric: tabular-nums; }
+@media (min-width: 820px) { .schedule-app .wb-list { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.schedule-app .wb-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-25); }
 
 /* ---------------------------------------------------------------- month */
 .schedule-app .month { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
