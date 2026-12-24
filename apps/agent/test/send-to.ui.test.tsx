@@ -69,7 +69,7 @@ describe("the panel", () => {
     await open(c, { text: "Use a ring.", sources: [] }, { panel: false });
     expect(document.querySelector("[data-send-to]")).toBeNull();
     await press(menu().find((b) => b.textContent === "Send to…"));
-    expect(mini.intents.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: "Use a ring.", title: "The move", back } });
+    expect(mini.intents.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: "Use a ring.", title: "The move", back: here } });
   });
   it("keeps the ⋯ menu within ten rows with every optional row there, from the button and from a right-click", async () => {
     const { c } = ctl();
