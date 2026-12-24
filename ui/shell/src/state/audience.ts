@@ -75,8 +75,10 @@ export function wireAudience(): void {
   void load();
   void refreshOrgAudience();
   eventTaps.add((ev) => {
-    if (ev.type === "settings.changed") void load();
-    else if (ev.type === "contexts.changed" || ev.type === "policy.changed") void refreshOrgAudience();
+    if (ev.type === "settings.changed") {
+      const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+      if (!keys.length || keys.some((k) => k === PRESENTING_KEY || k === WHEN_LOCKED_KEY || k === "privacy")) void load();
+    } else if (ev.type === "contexts.changed" || ev.type === "policy.changed") void refreshOrgAudience();
   });
   // Frames hear every change (a frame that loads later gets it with its first messages: AppFrame).
   effect(() => { broadcast({ type: "audience", audience: audienceContext.value }); });
