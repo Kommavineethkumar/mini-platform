@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.43.0",
+    "version": "1.44.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -164,7 +164,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.12.0",
+    "version": "0.12.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -380,7 +380,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.17.0",
+    "version": "1.18.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
