@@ -38,11 +38,11 @@ describe("a shared chore, changed by the agent", () => {
   });
   it("puts one off and back, by a while or to a day", async () => {
     expect((await changeTeamChore({ do: "put-off", name: "plants", by: "week" })).chore).toMatchObject({ due: day(7) });
-    await changeTeamChore({ do: "put-off", name: "plants", to: day(2) });
+    await changeTeamChore({ do: "put-off", name: "plants", date: day(2) });
     expect(held()["c:plants1"]).toMatchObject({ putOff: { to: day(2) } });
     await changeTeamChore({ do: "not-put-off", name: "plants" });
     expect(held()["c:plants1"]).not.toHaveProperty("putOff");
-    for (const [input, says] of [[{}, "Say how long"], [{ by: "week", to: day(2) }, "Give one of them"], [{ by: "year" }, "Say how long"], [{ to: day(-1) }, "after today"]] as const) await refused({ do: "put-off", name: "plants", ...input }, says);
+    for (const [input, says] of [[{}, "Say how long"], [{ by: "week", date: day(2) }, "Give one of them"], [{ by: "year" }, "Say how long"], [{ date: day(-1) }, "after today"]] as const) await refused({ do: "put-off", name: "plants", ...input }, says);
     await refused({ do: "not-put-off", name: "plants" }, "is not put off");
   });
   it("speaks for the person alone: on it, help, a note, turns and days away, each with its way back", async () => {

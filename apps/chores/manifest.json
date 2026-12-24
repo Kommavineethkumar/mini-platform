@@ -465,7 +465,7 @@
           "date": {
             "type": "string",
             "maxLength": 10,
-            "description": "For done and not-done: the day, YYYY-MM-DD, or “today” or “yesterday”. Left out: today"
+            "description": "For done and not-done: the day, YYYY-MM-DD, or “today” or “yesterday”. Left out: today. For put-off, in place of “by”: a day after today, YYYY-MM-DD"
           },
           "note": {
             "type": "string",
@@ -479,27 +479,26 @@
               "week",
               "month"
             ],
-            "description": "For put-off: how long. A few days is three"
-          },
-          "to": {
-            "type": "string",
-            "maxLength": 10,
-            "description": "For put-off, in place of “by”: a day after today, YYYY-MM-DD"
+            "description": "For put-off: how long. A few days is three",
+            "title": "Put off"
           },
           "person": {
             "type": "string",
             "maxLength": 200,
-            "description": "For pass-turn: who gets it, one of those who take turns"
+            "description": "For pass-turn: who gets it, one of those who take turns",
+            "title": "Turn goes to"
           },
           "from": {
             "type": "string",
             "maxLength": 10,
-            "description": "For away: the first day away, YYYY-MM-DD. Left out: today"
+            "description": "For away: the first day away, YYYY-MM-DD. Left out: today",
+            "title": "Away from"
           },
           "until": {
             "type": "string",
             "maxLength": 10,
-            "description": "For away: the day they are back, YYYY-MM-DD"
+            "description": "For away: the day they are back, YYYY-MM-DD",
+            "title": "Back on"
           }
         }
       },
@@ -718,6 +717,16 @@
       "preview": {
         "kind": "text",
         "template": "Changes a chore your team shares: {do} {name}"
+      },
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "partly",
+          "note": "Teammates may have seen it"
+        },
+        "cost": {
+          "free": true
+        }
       }
     },
     {
@@ -991,6 +1000,16 @@
       "preview": {
         "kind": "text",
         "template": "Adds the chore “{name}”, {rhythm}, for everyone in your team"
+      },
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "partly",
+          "note": "Teammates may have seen it"
+        },
+        "cost": {
+          "free": true
+        }
       }
     },
     {

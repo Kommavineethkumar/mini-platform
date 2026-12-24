@@ -4830,7 +4830,17 @@
     "template": "Writes down {what}, {amount}, for everyone in the shared group"
    },
    "view": "main",
-   "timeoutMs": 60000
+   "timeoutMs": 60000,
+   "card": {
+    "kind": "other",
+    "undo": {
+     "state": "partly",
+     "note": "Teammates may have seen it"
+    },
+    "cost": {
+     "free": true
+    }
+   }
   },
   {
    "id": "sharedcosts.team.cost.update.v1",
@@ -5044,7 +5054,17 @@
     "template": "Changes a cost for everyone in the shared group"
    },
    "view": "main",
-   "timeoutMs": 60000
+   "timeoutMs": 60000,
+   "card": {
+    "kind": "other",
+    "undo": {
+     "state": "partly",
+     "note": "Teammates may have seen it"
+    },
+    "cost": {
+     "free": true
+    }
+   }
   },
   {
    "id": "sharedcosts.team.payment.add.v1",
@@ -5147,7 +5167,17 @@
     "template": "Writes down that {from} paid {to} {amount}, for everyone in the shared group"
    },
    "view": "main",
-   "timeoutMs": 60000
+   "timeoutMs": 60000,
+   "card": {
+    "kind": "other",
+    "undo": {
+     "state": "partly",
+     "note": "Teammates may have seen it"
+    },
+    "cost": {
+     "free": true
+    }
+   }
   },
   {
    "id": "sharedcosts.entry.delete.v1",

@@ -13,7 +13,7 @@ export const TEAM_CHANGE = "chores.team.change.v1";
 export const TEAM_ADD = "chores.team.add.v1";
 export const DOES = ["done", "not-done", "put-off", "not-put-off", "on-it", "not-on-it", "ask-for-help", "stop-asking", "help", "stop-helping", "leave-note", "remove-note", "join", "leave", "pass-turn", "away", "not-away"] as const;
 type Does = (typeof DOES)[number];
-interface Ask { do?: unknown; name?: unknown; key?: unknown; date?: unknown; note?: unknown; by?: unknown; to?: unknown; from?: unknown; until?: unknown; person?: unknown }
+interface Ask { do?: unknown; name?: unknown; key?: unknown; date?: unknown; note?: unknown; by?: unknown; from?: unknown; until?: unknown; person?: unknown }
 export interface TeamChanged { message: string; place: string; chore?: TeamChore; untrusted: typeof TEAM_WORDS }
 
 type Room = CollabRoom<SharedValue, never>;
@@ -78,8 +78,8 @@ function make(does: Does, ask: Ask, c: SharedChore, { changes, me, today, room }
     }
     case "put-off": {
       const by = BY.find((b) => b === ask.by);
-      if (!by === (ask.to === undefined)) throw problem("Say how long to put it off with by, or a day with to. Give one of them.");
-      return [changes.putOff(c, by ?? { to: text(ask.to) }), `Put ${quoted} off.`];
+      if (!by === (ask.date === undefined)) throw problem("Say how long to put it off with by, or until which day with date. Give one of them.");
+      return [changes.putOff(c, by ?? { to: text(ask.date) }), `Put ${quoted} off.`];
     }
     case "not-put-off": if (!c.facts.putOff) throw problem(`${quoted} is not put off.`, "conflict"); return [changes.putOff(c, null), `${quoted} is due on its usual day again.`];
     case "on-it": if (onItFor(c, me.id) === undefined) throw problem(c.row.doneToday ? `${quoted} is done already.` : `Nobody can be on ${quoted} now.`, "conflict"); return [changes.onIt(c, true), `Said that the person is doing ${quoted} now.`];
