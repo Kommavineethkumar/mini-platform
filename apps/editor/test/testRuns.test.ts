@@ -34,12 +34,14 @@ describe("the tests in a JavaScript or TypeScript file", () => {
     expect(names(CART)).toEqual(["2 cart (group)", "3 cart > adds up (2 + 2)", '4 cart > odd "names" (group)', `5 cart > odd "names" > it's $5`, "8 alone"]);
   });
   it("leaves out a name only the program knows, and everything in a group named that way", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the text of a file, not a template
     expect(names("it(`total ${n}`, f);\nit(name, f);\nit('a' + b, f);\ndescribe(Cart, () => {\n it('x', f);\n});\nit('last', f);")).toEqual(["7 last"]);
     expect(names("describe.each([1, 2])('n %s', (n) => {\n it('x', () => {});\n});\nit.each`a\n1`('y', f);\nit('last', f);")).toEqual(["6 last"]);
     expect(names("it.skip('a', f);\nit.todo('b');\ndescribe.skip('c', () => { it('d', f); });\nxit('e', f);")).toEqual([]);
     expect(names("function shared() {\n it('x', f);\n}\nconst more = () => {\n it('y', f);\n};\ndescribe('a', shared);\ndescribe('b', function () {\n it('z', f);\n});")).toEqual(["7 a (group)", "8 b (group)", "9 b > z"]);
   });
   it("is not taken in by strings, remarks, patterns, templates and tags", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the text of a file, not a template
     expect(names("// it('a', f)\n/* it('b', f) */\nconst s = \"it('c', f)\", t = `it('d', ${it2('e')}) ( {`;\nconst r = /['\"({]/.test(x);\nregex.test('q', 1);\nit('real', f);")).toEqual(["6 real"]);
     expect(names("it('shows', () => {\n  render(<p>Don't</p>);\n  render(<b>{x}</b>);\n});\nit('next', f);")).toEqual(["1 shows", "5 next"]);
   });

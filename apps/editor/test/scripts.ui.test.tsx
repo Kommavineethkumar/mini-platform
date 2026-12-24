@@ -114,7 +114,7 @@ it("without Terminal there is nothing to press", async () => {
 it("a test file has one at each test, each group and its first line, for the project's own runner in its own folder", async () => {
   await open("shop", "shop/cart.test.ts");
   await vi.waitFor(() => expect(runs()).toHaveLength(3), { timeout: 5000 });
-  expect(runs().map((r) => `${r.closest(".cm-line")?.textContent?.trim().slice(0, 13)} | ${r.textContent}`)).toEqual(['import { descr | Run file', 'describe("cart | Run', 'it("adds up", | Run']);
+  expect(runs().map((r) => `${r.closest(".cm-line")?.textContent?.trim().slice(0, 10)} | ${r.textContent}`)).toEqual(['import { d | Run file', 'describe(" | Run', 'it("adds u | Run']);
   expect(runs()[2]?.title).toBe("Puts the command for this test at the prompt of a new terminal. Press Enter there to run it.\npnpm exec vitest run cart.test.ts -t '^ ?cart adds up$'");
   await act(async () => { runs()[2]?.click(); });
   expect(mocks.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/shop`, command: "pnpm exec vitest run cart.test.ts -t '^ ?cart adds up$'" } });

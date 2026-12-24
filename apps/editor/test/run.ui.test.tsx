@@ -151,7 +151,7 @@ it("asks the agent with the lines, the place it stands at now and what was said"
   expect(sent.intent).toBe("ask.agent");
   expect(sent.data.prompt).toMatch(/^Fix the error that `npm run test` reports at line 3 of `a.js`\./);
   expect(sent.data.attachments[0]?.text).toContain("// new\nconst a = 1;");
-  expect(sent.data.attachments[1]).toMatchObject({ title: "What npm test said", text: expect.stringContaining("wrong name") });
+  expect(sent.data.attachments[1]).toMatchObject({ title: "What npm run test said", text: expect.stringContaining("wrong name") });
 }, 20_000);
 
 it("saves the open files first; one that changed on disk is asked about and never written over", async () => {
