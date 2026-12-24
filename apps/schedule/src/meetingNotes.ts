@@ -15,6 +15,8 @@ export interface MeetingFacts extends MeetingId { title: string; end: number; pe
 export interface NotesFound {
   note?: { noteId: string; openTodos: number; /** Left out by a Notes that does not say. */ decisions?: number };
   last?: { noteId: string; day: string; openTodos: number; stays: boolean };
+  /** Things to bring up at this meeting: on its list already, or waiting for the notes to be made. */
+  bring?: number;
 }
 
 /** The event's times on the day that was opened; null when a repeating event does not happen that day any more. */
@@ -81,6 +83,7 @@ export function readFound(out: unknown): NotesFound | null {
   return {
     ...(noteId ? { note: { noteId, openTodos: countOf(note?.openTodos), ...(decisions ? { decisions } : {}) } } : {}),
     ...(lastId && day ? { last: { noteId: lastId, day, openTodos: countOf(last?.openTodos), stays: last?.stays === true } } : {}),
+    ...(countOf(r.bring) ? { bring: countOf(r.bring) } : {}),
   };
 }
 
@@ -131,6 +134,9 @@ export function lastSaid(f: NotesFound, today: string = dayKey(Date.now())): str
   const n = f.last.openTodos;
   return `Last time, ${day}${n ? `: ${things(n)} still open.${comesAlong(f) ? ` ${n === 1 ? "It moves" : "They move"} to the new notes.` : ""}` : ""}`;
 }
+/** "2 things to bring up", while the meeting is not over: nothing is brought up at one that is. */
+export const bringSaid = (f: NotesFound, end: number, now: number): string =>
+  f.bring && end > now ? `${f.bring} ${f.bring === 1 ? "thing" : "things"} to bring up` : "";
 export const comesAlong = (f: NotesFound): boolean => !f.note && !!f.last && f.last.openTodos > 0 && !f.last.stays;
 /** The same in a few words, for the strip at the top of the schedule. */
 export function comesSaid(f: NotesFound): string {

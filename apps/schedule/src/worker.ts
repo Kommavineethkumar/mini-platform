@@ -21,6 +21,7 @@ import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents,
 import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
 import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
+import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
 import { collabScopeKey, type LauncherAnswer } from "@mini/types";
 
 export type ScheduleActions = {
@@ -35,6 +36,7 @@ export type ScheduleActions = {
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
   "schedule.about.list.v1": { input: { app: string; tasks: string[] }; output: PlannedEvents };
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
+  "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
 };
 
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
@@ -143,22 +145,24 @@ const ALL_CAP = 2000;
 
 /**
  * The events in the rooms this person reads (or only their own), and whether a room held more entries than were read (`capped`).
- * `onlyMe` tells an Only me event from one of a personal workspace, which is private as well.
+ * `onlyMe` tells an Only me event from one of a personal workspace, which is private as well; `privateRoom` holds those events themselves.
  */
-async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}): Promise<{ events: Stored[]; capped: boolean; keys: string[]; onlyMe: (o: Occurrence) => boolean }> {
+async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}): Promise<{ events: Stored[]; capped: boolean; keys: string[]; onlyMe: (o: Occurrence) => boolean; privateRoom: ReadonlySet<Stored> }> {
   const listed = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/" });
   const keys = listed?.keys ?? [];
   const rooms = scheduleRooms(keys, ctx.context).slice(0, 3).filter((r) => !own || r.private);
   let capped = false;
   const mine = new Set<string>();
+  const privateRoom = new Set<Stored>();
   const perRoom = await Promise.all(rooms.map(async (room) => {
     const all = keys.filter((k) => k.startsWith(`${room.prefix}/e/`));
     if (all.length > cap) capped = true;
     const read = await Promise.all(all.slice(0, cap).map(async (k) => ({ id: k.slice(room.prefix.length + 3), record: (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null })));
-    if (room.prefix === ONLY_ME_PREFIX) for (const { id } of read) mine.add(id);
-    return storedEvents(read, room.private);
+    const events = storedEvents(read, room.private);
+    if (room.prefix === ONLY_ME_PREFIX) for (const e of events) { mine.add(e.id); privateRoom.add(e); }
+    return events;
   }));
-  return { events: perRoom.flat(), capped, keys, onlyMe: (o) => o.private && mine.has(o.eventId) };
+  return { events: perRoom.flat(), capped, keys, onlyMe: (o) => o.private && mine.has(o.eventId), privateRoom };
 }
 
 /** What people answered to these events, from this device's copies; nothing when there is no copy, or more than one refresh reads. */
@@ -283,6 +287,16 @@ export default defineWorker<ScheduleActions>({
     if (!mayAskToday(ctx.actor, ctx.task)) throw Object.assign(new Error("Only the Dashboard can ask which tasks were planned today."), { code: "forbidden" });
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
     return plannedToday(events, Date.now(), capped);
+  },
+
+  // The person's next meetings, for a list they opened in Board or Check-ins (nextMeetings.ts). Titles of Only me events are
+  // in it, so it is answered to those two apps alone (as the host names them) and to the person.
+  async "schedule.meetings.next.v1"(_input, ctx) {
+    if (!mayAskNext(ctx.actor, ctx.task)) throw Object.assign(new Error("Only Board, Check-ins and you can ask for your next meetings."), { code: "forbidden" });
+    const [{ events, keys, privateRoom }, me] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), personHere(ctx)]);
+    const now = Date.now();
+    const replies = me ? await readAnswers(ctx, keys, events, sharedAhead(events, now)).catch(() => undefined) : undefined;
+    return { meetings: nextMeetings(events, now, { me, onlyMe: privateRoom, replies }) };
   },
 
   // "Show what's next" in Mini's launcher. Only the person sees their Only me events in full; anyone else as in the list above.

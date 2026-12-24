@@ -61,6 +61,7 @@ export * from "./trailLive";
 export * from "./trailWhere";
 export * from "./trailStory";
 export * from "./widgets";
+export * from "./bringUp";
 export * from "./connection";
 export * from "./codeInput";
 export * from "./statePanel";

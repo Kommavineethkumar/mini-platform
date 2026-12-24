@@ -579,6 +579,39 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.meetings.next.v1",
+      "title": "Your next meetings",
+      "description": "The person's next five meetings, those with other people first: title, start, end and the key Notes knows each by. For the list Board and Check-ins show when you press Bring up in a meeting. Titles of Only me events are in it, so it is answered only to those two apps and to the person.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "meetings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {"type": "string", "description": "the event, with @YYYY-MM-DD after it for one time of a repeating event"},
+                "series": {"type": "string", "description": "the repeating event. Left out for one that happens once"},
+                "title": {"type": "string"},
+                "start": {"type": "number", "description": "ms time"},
+                "end": {"type": "number", "description": "ms time"},
+                "others": {"type": "boolean", "description": "true when other people are on it"}
+              }
+            }
+          }
+        },
+        "required": [
+          "meetings"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.about.list.v1",
       "title": "When an app's tasks are planned",
       "description": "The coming Only me events set aside for an app's own tasks: the task's id, the event's id, and its start and end. Answered only to that app and to the person.",

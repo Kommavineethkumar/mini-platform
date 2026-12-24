@@ -13,6 +13,7 @@ import { createNoteSync, type NoteSync } from "./noteSync";
 import { swapText } from "./placeView";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
+import { caretAfter, changedElsewhere } from "./meeting/openNote";
 import { KIN_OPEN_WORDS, KIN_THERE_ACTION, KinThereRefusal, kinOpenRefusal, kinStoredNote, kinThereAnswer } from "./kinOpen";
 import { rewindLookOf, type RewindLook } from "./rewindLook";
 import { stainLab, stainLine, stainsIn } from "./stainMarks";
@@ -365,6 +366,19 @@ export function App() {
     });
   }, []);
 
+  /** The open note of this device, changed elsewhere while nothing is typed or being saved here (meeting/openNote.ts). */
+  const followOpenNote = (rows: NoteView[]): boolean => {
+    const s = selRef.current, was = draftRef.current, ta = taRef.current;
+    if (s.kind !== "note" || pending.current !== null || saving.current || uncheckedSave.current || conflictRef.current || composingNote()) return false;
+    const now = changedElsewhere(rows, s.id, was);
+    // Baton (labs) holds what an agent wrote for the person to look at first.
+    if (now === null || (batonS.batonOnRef.current && rows.find((n) => n.id === s.id)?.editedBy === "agent")) return false;
+    const caret = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd].map((at) => caretAfter(was, now, at)) : null;
+    setDraft(now); batonSaved(s.id, now);
+    if (caret) requestAnimationFrame(() => { if (taRef.current === ta && ta?.value === now) ta.setSelectionRange(caret[0] ?? 0, caret[1] ?? 0); });
+    return true;
+  };
+
   const load = useCallback(async function reload() {
     // A room that is still opening, or one that closed because the scope changed, has nothing to show yet.
     if (connecting.current || roomRef.current?.status === "closed") return;
@@ -381,6 +395,7 @@ export function App() {
       if (request !== listRequest.current || ws !== mini.context?.workspace || ws !== workspace.current) return;
       if (version !== listVersion.current) { void reload(); return; }
       listVersion.current++; setNotes(order(result)); setListError(null); setError(null);
+      if (store.current === api) followOpenNote(result);
     } catch (e) {
       if (request === listRequest.current && ws === mini.context?.workspace && ws === workspace.current) setListError(explain(e));
     }
@@ -632,12 +647,23 @@ export function App() {
     });
     const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
     // A note made or changed elsewhere (by the Agent, or in another Notes view) joins the list while it is on screen too. The one
-    // open here is left out: its saves are this view's own.
-    let follow = 0;
+    // open here is read by itself: most of its changes are this view's own saves, and then it reads as it does on screen.
+    let follow = 0, followOpen = 0;
+    const readOpenNote = async (id: string) => {
+      const version = listVersion.current, ws = workspace.current;
+      let now: NoteView | undefined;
+      try { now = await api.get(id, ws); } catch { return; /* gone, or in Trash: read again when the person is back */ }
+      if (!now || now.id !== id || version !== listVersion.current || ws !== workspace.current || ws !== mini.context?.workspace || store.current !== api) return;
+      if (followOpenNote([now])) upsert(now, true);
+    };
     const offStored = mini.on("storage.changed", (e) => {
       const { workspace: ws, key } = (e ?? {}) as { workspace?: string; key?: string }, s = selRef.current;
       if (roomRef.current || typeof key !== "string" || !key.startsWith(KEY_PREFIX) || (ws && ws !== workspace.current)) return;
-      if ("id" in s && key === KEY_PREFIX + s.id) return;
+      if ("id" in s && key === KEY_PREFIX + s.id) {
+        window.clearTimeout(followOpen);
+        followOpen = window.setTimeout(() => { void readOpenNote(s.id); }, 300);
+        return;
+      }
       window.clearTimeout(follow);
       follow = window.setTimeout(() => { void load(); }, 300);
     });
@@ -712,7 +738,7 @@ export function App() {
       setWidth(w < 360 ? 300 : w < 560 ? 480 : w < 760 ? 700 : 9999);
     });
     if (rootRef.current) ro.observe(rootRef.current);
-    return () => { offCtx(); offVis(); offStored(); window.clearTimeout(follow); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
+    return () => { offCtx(); offVis(); offStored(); window.clearTimeout(follow); window.clearTimeout(followOpen); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
   const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>, board = false) => {

@@ -57,7 +57,7 @@ describe("one note for one meeting", () => {
     // Without the reader's own words the worker writes the day in English.
     expect(textOf(store, first.noteId)).toMatch(/^Lunch with Ana, 24 December 2026\n\n10:00 – 11:00\n\n## To bring up\n\n- Gift for Tom\n/);
     const said = await worker[find](q, ctx);
-    expect(said).toEqual({ note: { noteId: first.noteId, openTodos: 0, decisions: 0 } });
+    expect(said).toEqual({ note: { noteId: first.noteId, openTodos: 0, decisions: 0 }, bring: 1 });
     expect(JSON.stringify(said)).not.toContain("Ana");
     expect(JSON.stringify(store.get(MEETING_KEY))).not.toContain("Ana");
     expect(calls.some((c) => c.capability === "shell.sidebar" && c.op === "set")).toBe(true);

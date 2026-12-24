@@ -52,7 +52,7 @@ export function useMeetingNotes({ meeting, facts, current }: MeetingNotesUse): {
       const made = await startNotes(notesClient, f, comesAlong(found), mini.context?.workspace);
       if (!live.current || !here.current()) return;
       asks.current++;
-      setFound({ note: { noteId: made.noteId, openTodos: made.moved }, ...(last ? { last: { ...last, openTodos: Math.max(0, last.openTodos - made.moved) } } : {}) });
+      setFound({ note: { noteId: made.noteId, openTodos: made.moved }, ...(last ? { last: { ...last, openTodos: Math.max(0, last.openTodos - made.moved) } } : {}), ...(found.bring ? { bring: found.bring } : {}) });
       open(made.noteId);
     } catch (e) { if (live.current && here.current()) setFailure(refusedSaid(e)); }
     finally { working.current = false; if (live.current) setBusy(false); }
