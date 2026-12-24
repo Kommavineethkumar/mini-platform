@@ -5,7 +5,7 @@ import type { BroughtFile } from "./drop";
 import { type BigZipLimits, openBigZip, type StreamedEntry } from "./bigZip";
 import { amountOf, bare, CALENDARS_TOGETHER, CHATS_TOGETHER, isBesideChats, isChatsFile, type Kind, kindOfBytes, kindOfName, kindOfText, NOTES_TOGETHER, OTHER_TOGETHER, otherKind, PICTURES_TOGETHER, RECIPES_TOGETHER, type Taker } from "./kinds";
 import { decodeText, FileRefusal, megabytes, readBytes, refusalWords } from "./text";
-import { openZip, type ZipEntry } from "./unzip";
+import { isZip, openZip, type ZipEntry } from "./unzip";
 
 const MB = 1024 * 1024;
 export const LOOK_LIMITS = {
@@ -271,8 +271,4 @@ export async function lookAt(brought: readonly BroughtFile[], opts: LookOptions 
   return { things: things.slice(0, LOOK_LIMITS.things), left };
 }
 
-async function startsAsZip(file: File): Promise<boolean> {
-  if (file.size < 22) return false;
-  const [p, k, a] = new Uint8Array(await file.slice(0, 3).arrayBuffer());
-  return p === 0x50 && k === 0x4b && (a === 3 || a === 5);
-}
+const startsAsZip = async (file: File): Promise<boolean> => file.size >= 22 && isZip(new Uint8Array(await file.slice(0, 3).arrayBuffer()));

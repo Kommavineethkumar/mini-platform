@@ -6,6 +6,7 @@ import { useRef, useState } from "preact/hooks";
 import { useGiven } from "./brought";
 import { BringFiles, type BroughtFile } from "./drop";
 import type { Found } from "./found";
+import "./found.css";
 import "./importWindow.css";
 import { FileRefusal } from "./text";
 
