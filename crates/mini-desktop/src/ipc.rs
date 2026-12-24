@@ -16,8 +16,8 @@ const MAX_BODY: usize = 8 * 1024;
 /// (three columns and the dock). The shell uses the same limits.
 pub const MAX_TRANSFER_JSON: usize = 8000;
 pub const MAX_TRANSFER_VIEWS: usize = 4;
-/// `runtime.send` and `glass` alone may be larger than [`MAX_BODY`]: they carry up to [`MAX_TRANSFER_VIEWS`] transfers
-/// or [`crate::glass::MAX_PANELS`] panels.
+/// `runtime.send`, `glass` and `glance` alone may be larger than [`MAX_BODY`]: they carry up to [`MAX_TRANSFER_VIEWS`] transfers,
+/// [`crate::glass::MAX_PANELS`] panels, or a glance model with the conversation held in the menu bar.
 const MAX_RUNTIME_BODY: usize = MAX_TRANSFER_VIEWS * MAX_TRANSFER_JSON + 1024;
 /// The envelope holds the message as a JSON string, so every quote in it is escaped.
 const MAX_ENVELOPE: usize = 2 * MAX_RUNTIME_BODY + 256;
@@ -465,6 +465,8 @@ pub enum ShellIpc {
     IslandExpand { expanded: bool },
     /// `{type:"menubar.ready"}`: menu bar popover mounted and asks for latest glance snapshot.
     MenubarReady,
+    /// `{type:"menubar.size", height}`: how tall the menu bar popover's content is, in points; the window is fitted to it.
+    MenubarSize { height: f64 },
     /// `{type:"menubar.action", op, params?}`: execute a quick action from the menu bar popover.
     MenubarAction { op: String, params: Option<Value> },
     /// `{type:"glance", model}`: the main shell's summary of what Mini is doing, for the menu bar popover and the notch island.
@@ -555,6 +557,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::PaletteDispatch { .. }
         | ShellIpc::MenubarClose
         | ShellIpc::MenubarReady
+        | ShellIpc::MenubarSize { .. }
         | ShellIpc::MenubarAction { .. }
         | ShellIpc::IslandReady
         | ShellIpc::IslandExpand { .. }
@@ -610,6 +613,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::IslandReady => "island.ready",
         ShellIpc::IslandExpand { .. } => "island.expand",
         ShellIpc::MenubarReady => "menubar.ready",
+        ShellIpc::MenubarSize { .. } => "menubar.size",
         ShellIpc::MenubarAction { .. } => "menubar.action",
         ShellIpc::Glance { .. } => "glance",
         ShellIpc::GlanceAct { .. } => "glance.act",
@@ -973,7 +977,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
     }
     let v: Value = serde_json::from_str(body).map_err(|_| MiniError::invalid("That message is not JSON."))?;
     let kind = v.get("type").and_then(|t| t.as_str());
-    if body.len() > MAX_BODY && !matches!(kind, Some("runtime.send" | "glass")) {
+    if body.len() > MAX_BODY && !matches!(kind, Some("runtime.send" | "glass" | "glance")) {
         return Err(MiniError::invalid("That message is too large."));
     }
     match kind {
@@ -1143,6 +1147,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Ok(ShellIpc::IslandExpand { expanded })
         }
         Some("menubar.ready") => Ok(ShellIpc::MenubarReady),
+        Some("menubar.size") => {
+            let height = v.get("height").and_then(|x| x.as_f64()).filter(|h| h.is_finite() && *h > 0.0).ok_or_else(|| MiniError::invalid("height must be a number above 0."))?;
+            Ok(ShellIpc::MenubarSize { height })
+        }
         Some("menubar.action") => {
             let op = v.get("op").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("op is required."))?.to_string();
             let params = v.get("params").filter(|p| !p.is_null()).cloned();
@@ -1462,6 +1470,14 @@ mod tests {
         assert_eq!(parse(r#"{"type":"window","op":"backdrop","value":"none"}"#).unwrap(), ShellIpc::Window(WindowOp::Backdrop(Some(Backdrop::None))));
         assert!(parse(r#"{"type":"window","op":"backdrop","value":"tabbed"}"#).is_err());
         assert!(parse(r#"{"type":"window","op":"backdrop","value":1}"#).is_err());
+    }
+
+    #[test]
+    fn a_glance_model_may_carry_a_conversation_and_nothing_else_grows() {
+        let long = "x".repeat(MAX_RUNTIME_BODY - 200);
+        assert!(matches!(parse(&format!(r#"{{"type":"glance","model":{{"v":1,"pad":"{long}"}}}}"#)).unwrap(), ShellIpc::Glance { .. }));
+        assert!(parse(&format!(r#"{{"type":"glance","model":{{"v":1,"pad":"{long}{long}"}}}}"#)).is_err());
+        assert!(parse(&format!(r#"{{"type":"glance.act","id":"g1","act":{{"kind":"ask","text":"{long}"}}}}"#)).is_err());
     }
 
     #[test]
@@ -1785,6 +1801,13 @@ mod tests {
         assert!(parse(r#"{"type":"island.expand","expanded":"yes"}"#).is_err());
         assert_eq!(island_url("http://127.0.0.1:7410/"), "http://127.0.0.1:7410/?island=1");
         assert_eq!(parse(r#"{"type":"menubar.ready"}"#).unwrap(), ShellIpc::MenubarReady);
+        assert_eq!(
+            parse(r#"{"type":"menubar.size","height":412.5}"#).unwrap(),
+            ShellIpc::MenubarSize { height: 412.5 }
+        );
+        for bad in ["", r#","height":0"#, r#","height":-3"#, r#","height":"tall""#] {
+            assert!(parse(&format!(r#"{{"type":"menubar.size"{bad}}}"#)).is_err(), "{bad}");
+        }
         assert_eq!(
             parse(r#"{"type":"menubar.action","op":"openApp","params":{"appId":"dev.mini.voice"}}"#).unwrap(),
             ShellIpc::MenubarAction { op: "openApp".into(), params: Some(serde_json::json!({"appId": "dev.mini.voice"})) }
@@ -2119,6 +2142,7 @@ mod tests {
             (crate::native::PALETTE_WINDOW, ShellIpc::PaletteDispatch { payload: Value::Null }),
             (crate::native::PALETTE_WINDOW, ShellIpc::PaletteClose),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarReady),
+            (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarSize { height: 300.0 }),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarAction { op: "open".into(), params: None }),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarClose),
             (crate::native::ISLAND_WINDOW, ShellIpc::IslandReady),

@@ -16,6 +16,22 @@ Eight ideas about how apps are built and extended, taken as refinements of what 
 | D115 | Background work from outside Mini | It stays off until the person turns it on, and the ready screen and the app's page say so, with the one press that does it. | No change to what may run. The offer is not shown where the organization blocks such services. |
 | D116 | Building an app together | Builder keeps an app for each session, known by its title, and never changes another session's app. A build that was cut short is told to the session as stopped. The feature stays in Labs. | A renamed session gets a new app at its next change, because the link says nothing else about a session. |
 
+## 2026-12-24: Open apps in the sidebar (see `docs/design/open-apps.md`)
+
+Builder's calls, made while making open apps easy to switch between.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D127 | Moving between open apps | (1) Every open app has one row in the sidebar, in the order the apps were opened. The apps on screen are opened out with their items; each of the others is one line, and a triangle looks inside without leaving the app in front. (2) A press on a row, or Ctrl+` for the last app, brings the app back as it was left. (3) An app may have several views at work: asked for another document while it is busy, it can say so and Mini opens another view, and the first goes on hidden. | Showing only the front app's items was turned down: another app's item would take two trips. The other layouts show the same rows above their list. An app is never closed because another was opened over it. |
+
+## 2026-12-24: The menu bar window (see `docs/superpowers/specs/2026-12-24-menubar-ask-see-start-design.md`)
+
+The owner chose the layout from a clickable design: "Ask, see, start", the control panel with it, "Ask" named "Chat", and the conversation as its own view.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D120 | The menu bar window asks, shows and starts | One box sends a chat message to Mini's agent, a sentence to the Builder or a note to Notes, through the actions those apps already offer, run as the person: the same rules, approvals and default mode as in Mini. A message turns the window into its conversation. A control panel, one press away, holds switches (Pause work, Do Not Disturb, Presenting) and the pinned actions. The window is as tall as its content, 200 to 600 points. | The main shell still owns everything (D27's glance model): the window keeps only unsent words, and a lock forgets what was asked there. The notch island can neither ask nor switch. Linux still has the tray menu only. |
+
 ## 2026-12-23: A pane from another workspace (see the workspace model, pull request 565)
 
 Builder's calls, made while letting two workspaces share one window. Waiting for the owner's review in the pull request.

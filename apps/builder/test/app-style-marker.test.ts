@@ -163,12 +163,15 @@ describe("Quick style on a new app", () => {
     expect(readLook(shown).accent).toBe(light);
   });
 
-  it("changes the typeface in the app's own styles only, and asks the model when they set none", () => {
+  it("writes a chosen typeface into the app's own styles, where it outranks the bridge that sets Mini's", () => {
     const own = sanitize(NEW_APP(`<style>body{font-family:system-ui, -apple-system, "Segoe UI", sans-serif}</style>`)).html;
     const font = 'ui-serif, Georgia, "Times New Roman", serif';
-    const got = applyLook(own, { font });
-    expect("html" in got && got.html.includes(`font-family:${font}`)).toBe(true);
-    expect(applyLook(sanitize(NEW_APP("")).html, { font })).toEqual({ miss: ["font"] });
+    for (const got of [applyLook(own, { font }), applyLook(sanitize(NEW_APP("")).html, { font })]) {
+      if (!("html" in got)) throw new Error("expected a page");
+      expect(got.html).toContain(`html body h3 { font-family: ${font} !important; }`);
+      expect(sanitize(got.html).html).toBe(got.html);
+      expect(readStyle(got.html)).toEqual(readStyle(own));
+    }
   });
 
   it("writes nothing the sanitizer would change, for a new app and one made before styles", () => {
