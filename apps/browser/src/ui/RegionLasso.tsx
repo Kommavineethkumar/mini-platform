@@ -48,7 +48,7 @@ const partOfPage = (r: { w: number; h: number }, b: { w: number; h: number }) =>
 
 function Layer({ focusFrom, onMarkUp }: { focusFrom?: Element | null; onMarkUp?: (tabId: string, part: { rect: Rect; bounds: Rect }) => void }) {
   const st = regionLasso.value;
-  useLayoutEffect(() => occlude("Lasso a region"), []);
+  useLayoutEffect(() => occlude("Select part of the page"), []);
   const drag = useRef<{ pointer: number; from: Point }>();
   const [to, setTo] = useState<Point | null>(null);
   const [keyed, setKeyed] = useState<Rect | null>(null); // the box while it is chosen with the arrow keys
@@ -75,7 +75,7 @@ function Layer({ focusFrom, onMarkUp }: { focusFrom?: Element | null; onMarkUp?:
     setTo(null);
   };
   return (
-    <div ref={root} class="region-layer" role="application" aria-label="Lasso a region of the page. Drag over the part you want, or press an arrow key for a box to move and resize; Escape cancels." tabIndex={-1}
+    <div ref={root} class="region-layer" role="application" aria-label="Select part of the page. Drag over the part you want, or press an arrow key for a box to move and resize; Escape cancels." tabIndex={-1}
       data-phase={st.phase} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
       onKeyDown={(e) => {
         if (st.phase !== "picking" || drag.current || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;

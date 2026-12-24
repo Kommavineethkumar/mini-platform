@@ -9,11 +9,13 @@ import { heldBack, type Outcome } from "../core/run";
 import type { Collection, Req } from "../core/types";
 import { DRAFT, type Tests } from "../model";
 import { Mark, More, type Tone } from "./parts";
+import { anyWay } from "./Ways";
 
 /** How a request last went, from what is on screen now, else from what was remembered. */
-export function wordOf(o: Outcome | undefined, book: Book, id: string, busy: boolean): { tone: Tone; text: string } {
+export function wordOf(shown: Outcome | undefined, book: Book, id: string, busy: boolean): { tone: Tone; text: string } {
   if (busy) return { tone: "busy", text: "Sending" };
-  const last = book.last[id], bad = o ? o.checks.filter((c) => !c.ok).length : last?.failed ?? 0;
+  // One that ran by itself since then is newer than what is on screen.
+  const last = book.last[id], o = shown && last && last.at > shown.at ? undefined : shown, bad = o ? o.checks.filter((c) => !c.ok).length : last?.failed ?? 0;
   if (o ? o.state === "notrun" : last?.skip) return { tone: "skip", text: "Not run" };
   if ((o && heldBack(o)) || (!o && last?.not)) return { tone: "skip", text: "Not sent" };
   if (o ? o.state === "passed" : last?.ok) return { tone: "ok", text: "Passed" };
@@ -23,7 +25,7 @@ export function wordOf(o: Outcome | undefined, book: Book, id: string, busy: boo
 }
 
 export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dialogs: { open: () => void; save: (id: string) => void; values: () => void; pages: (to?: string) => void } }) {
-  const { sets, books, run, set: at, view, pages } = m.state, [shut, setShut] = useState<ReadonlySet<string>>(new Set()), [naming, setNaming] = useState<string | null>(null), [over, setOver] = useState<string | null>(null);
+  const { sets, books, run, grid, watches, set: at, view, pages } = m.state, [shut, setShut] = useState<ReadonlySet<string>>(new Set()), [naming, setNaming] = useState<string | null>(null), [over, setOver] = useState<string | null>(null);
   const drag = useRef<string | null>(null), list = useRef<HTMLDivElement>(null);
   useKeepFocus(list);
   const newRequest = (to?: string) => { m.blank(to); onOpen(); };
@@ -47,20 +49,20 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
       </header>
       <div class="ts-sets" ref={list}>
         {sets.map((c) => {
-          const book = books[c.id] ?? EMPTY_BOOK, open = !shut.has(c.id), running = run?.set === c.id && !run.result, said = truth(book.runs, Date.now()), draft = c.id === DRAFT, real = sets.filter((s) => s.id !== DRAFT), n = real.findIndex((s) => s.id === c.id);
+          const book = books[c.id] ?? EMPTY_BOOK, open = !shut.has(c.id), running = (run?.set === c.id && !run.result) || (grid?.set === c.id && grid.live), said = truth(book.runs, Date.now()), draft = c.id === DRAFT, real = sets.filter((s) => s.id !== DRAFT), n = real.findIndex((s) => s.id === c.id);
           return (
             <section key={c.id} class="ts-set" aria-label={c.name}>
               <div class="ts-set-head">
                 {naming === c.id ? <NameBox value={c.name} label="Collection name" onDone={(name) => { setNaming(null); if (name) m.changeSet(c.id, (s) => ({ ...s, name })); }} /> : (
                   <button type="button" class="ts-set-name" aria-expanded={open} onClick={() => setShut((s) => { const x = new Set(s); if (!x.delete(c.id)) x.add(c.id); return x; })}>
-                    <Icon name={open ? "down" : "right"} size={12} /><span class="ell" title={c.name}>{c.name}</span>
+                    <Icon name={open ? "down" : "right"} size={12} /><span class="ell" title={c.name}>{c.name}</span>{m.state.labs.watch && watches[c.id] && !watches[c.id]?.stopped && <><Icon name="clock" size={12} /><span class="sr-only">, runs by itself</span></>}
                   </button>
                 )}
-                {!draft && c.requests.length > 0 && <Button size="sm" kind="ghost" icon="play" label={`Run all in ${c.name}`} disabled={!!run && !run.result} onClick={() => { void m.runAll(c.id); onOpen(); }}>Run all</Button>}
+                {!draft && c.requests.length > 0 && <Button size="sm" kind="ghost" icon="play" label={`Run all in ${c.name}`} disabled={m.busy()} onClick={() => { void m.runAll(c.id); onOpen(); }}>Run all</Button>}
                 {!draft && <More label={`More for ${c.name}`}>{(close) => <>
                   <MenuItem icon="plus" onClick={() => { close(); newRequest(c.id); }}>New request here</MenuItem>
                   {!!pages?.length && <MenuItem icon="globe" onClick={() => { close(); dialogs.pages(c.id); }}>Page check from Browser…</MenuItem>}
-                  {book.runs.length > 0 && <MenuItem icon="history" onClick={() => { close(); m.showRun(c.id); onOpen(); }}>Past runs</MenuItem>}
+                  {(book.runs.length > 0 || (anyWay(m) && c.requests.length > 0)) && <MenuItem icon="history" onClick={() => { close(); m.showRun(c.id); onOpen(); }}>{anyWay(m) ? "Runs and ways to run" : "Past runs"}</MenuItem>}
                   <MenuItem icon="edit" onClick={() => { close(); setNaming(c.id); }}>Rename</MenuItem>
                   <MenuItem icon="copy" onClick={() => { close(); m.duplicateSet(c.id); }}>Duplicate</MenuItem>
                   {n > 0 && <MenuItem icon="up" onClick={() => { close(); m.moveSet(c.id, -1); }}>Move up</MenuItem>}
@@ -71,7 +73,7 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
                   <MenuItem icon="trash" danger onClick={() => { close(); m.removeSet(c.id); }}>Delete collection</MenuItem>
                 </>}</More>}
               </div>
-              {!draft && said && open && <button type="button" class="ts-set-said" data-tone={said.ok ? "ok" : said.part ? "skip" : "bad"} title={said.detail} aria-current={view === "run" && at === c.id ? "page" : undefined} onClick={() => { m.showRun(c.id); onOpen(); }}>{running ? "Running now" : said.text}</button>}
+              {!draft && said && open && <button type="button" class="ts-set-said" data-tone={said.ok ? "ok" : said.part ? "skip" : "bad"} title={said.detail} aria-current={view !== "request" && at === c.id ? "page" : undefined} onClick={() => { m.showRun(c.id); onOpen(); }}>{running ? "Running now" : said.text}</button>}
               {open && (c.requests.length ? (
                 <ul>{c.requests.map((r, i) => (
                   <li key={r.id} class="ts-req" data-over={over === r.id ? "" : undefined} draggable={!draft}

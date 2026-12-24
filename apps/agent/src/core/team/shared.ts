@@ -101,12 +101,16 @@ export interface Choice extends SharedTurn { /** The message's id in the person'
 export interface Standing { items: StandItem[]; hidden: number }
 export type Choices = { ok: true; turns: Choice[]; /** Its checklist, while something on it is still to be done. */ stands?: Standing; /** The answer being written now is not in it. */ writing: boolean } | { ok: false; message: string };
 
-/** The words of a chat that may be shared, or why none may. Every run of it, and every helper under them, is checked first. */
-export function choicesOf(conv: Conversation, runs: ReadonlyMap<string, Run>, children: ReadonlyMap<string, Run>, place: Place): Choices {
+/** Why nothing of a chat may go to this team, not even a question its agent asked. Every run of it, and every helper under them, is checked. */
+export function whyNot(conv: Conversation, runs: ReadonlyMap<string, Run>, children: ReadonlyMap<string, Run>, place: Place): string | undefined {
   const why = shareRefusal(conv, runs, { children });
-  if (why) return { ok: false, message: REFUSED[why] };
-  const elsewhere = placeRefusal(conv, place);
-  if (elsewhere) return { ok: false, message: elsewhere };
+  return why ? REFUSED[why] : placeRefusal(conv, place);
+}
+
+/** The words of a chat that may be shared, or why none may. */
+export function choicesOf(conv: Conversation, runs: ReadonlyMap<string, Run>, children: ReadonlyMap<string, Run>, place: Place): Choices {
+  const why = whyNot(conv, runs, children, place);
+  if (why !== undefined) return { ok: false, message: why };
   const turns: Choice[] = [];
   let writing = false;
   const add = (id: string, who: SharedTurn["who"], raw: string, at: number | undefined) => {

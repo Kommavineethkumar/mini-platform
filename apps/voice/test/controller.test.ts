@@ -263,3 +263,32 @@ describe("Allow microphone", () => {
 
 import { initial } from "../src/core/session";
 function rigSession() { return initial(); }
+
+describe("writing down for a box in Voice's own view", () => {
+  it("gives the words once to who asked, and to nobody else: no Agent, no Recent, nothing said back", async () => {
+    const r = rig({ transcript: "The room moved to four.", settings: { autoSend: true } });
+    const heard: unknown[] = []; r.ctl.subscribe(() => { if (r.ctl.s.heard) heard.push(r.ctl.s.heard); });
+    const asked = r.ctl.dictate("view");
+    await flush();
+    expect(asked).toEqual({ n: r.ctl.s.n }); expect(r.ctl.s).toMatchObject({ phase: "listening", dictating: true });
+    expect(r.ctl.dictate("view")).toEqual({ reason: "busy" });
+    // A pause is not the end of it: only Stop is.
+    r.level(0.5); r.advance(SILENCE_MS * 3); r.level(0); await flush();
+    expect(r.ctl.s.phase).toBe("listening");
+    r.ctl.done(); await flush(40);
+    expect(r.ctl.s.phase).toBe("off");
+    expect(r.ctl.takeWritten(999)).toBe("");
+    const { n } = asked as { n: number };
+    expect(r.ctl.takeWritten(n)).toBe("The room moved to four."); expect(r.ctl.takeWritten(n)).toBe("");
+    expect(r.log.handOffs).toBe(0); expect(r.log.spoken).toEqual([]); expect(heard).toEqual([]);
+  });
+
+  it("does not take the microphone from a talk, and a talk after it is an ordinary one", async () => {
+    const r = rig();
+    await r.ctl.start("button"); await flush();
+    expect(r.ctl.dictate("view")).toEqual({ reason: "busy" });
+    r.ctl.end(); r.ctl.dictate("view"); await flush(); r.ctl.end();
+    await r.ctl.start("button"); await flush();
+    expect(r.ctl.s.dictating).toBe(false);
+  });
+});

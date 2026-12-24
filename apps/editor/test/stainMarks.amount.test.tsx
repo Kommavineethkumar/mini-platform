@@ -82,6 +82,6 @@ describe("the Markdown Preview marks a reformatted amount", () => {
     expect(host.textContent).toBe(plain);
     const marks = [...host.querySelectorAll(".md-stain")] as HTMLElement[];
     expect(marks.map((m) => m.textContent)).toEqual(["22,00 €", "EUR 22"]);
-    expect(marks[0]?.getAttribute("title")).toBe("From fares.example: the Agent wrote this here from a web page. Press to see what Stain kept.");
+    expect(marks[0]?.getAttribute("title")).toBe("From fares.example: the Agent wrote this here from a web page. Press to see what Mini kept from web pages.");
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, type HandoverComment } from "../src/handover";
+import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, requestNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, type HandoverComment } from "../src/handover";
 
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" }, cy = { id: "usr_c", name: "Cy" };
 let at = 0;
@@ -72,6 +72,19 @@ describe("a note that work is finished", () => {
     expect(outcomeNote(finishedBody(["usr_c", "usr_a"], "Sent it"), "usr_a")).toEqual({ came: "finished", note: "Sent it" });
     expect(outcomeNote(finishedBody(["usr_c"], "For @{usr_a}"), "usr_a")).toBeUndefined();
     expect(outcomeNote("I have this idea. @{usr_a}", "usr_a")).toBeUndefined();
+  });
+});
+
+describe("what a note asks of the person it names", () => {
+  it("is a look, the task back, or a change, with what was written under it", () => {
+    expect(requestNote(readyBody("usr_b", "The second page"), "usr_b")).toEqual({ asks: "review", note: "The second page" });
+    expect(requestNote(askBackBody("usr_b"), "usr_b")).toEqual({ asks: "return", note: "" });
+    expect(requestNote(sentBackBody("usr_b", "The date is wrong"), "usr_b")).toEqual({ asks: "change", note: "The date is wrong" });
+  });
+  it("is nothing for anybody else, for a hand-over's own notes, or for words that only start alike", () => {
+    expect(requestNote(readyBody("usr_b", "Ask @{usr_c}"), "usr_c")).toBeUndefined();
+    expect(requestNote(sentBackBody(undefined, "The date is wrong"), "usr_b")).toBeUndefined();
+    for (const body of [handoverBody("usr_b", {}), takeBody("usr_b"), finishedBody(["usr_b"]), "Ready for reviewing @{usr_b}?"]) expect(requestNote(body, "usr_b")).toBeUndefined();
   });
 });
 
