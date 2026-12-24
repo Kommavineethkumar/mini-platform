@@ -119,7 +119,9 @@ const ADDED_RULES: readonly string[] = [
   ".plan-times p{padding-bottom: var(--sp-1);}",
   ".plan-wait{height: var(--menu-row);display: flex;align-items: center;padding: 0 var(--sp-2);}",
   // Time set aside in Schedule (Labs): one button on a line of its own, whose words may take two lines (asideTime.css).
-  ".btn.mini-aside{align-self: flex-start;justify-self: start;max-width: 100%;white-space: normal;text-align: start;font-variant-numeric: tabular-nums;}",
+  ".btn.mini-aside{margin-inline-start: calc(-1 * var(--sp-2));align-self: flex-start;justify-self: start;max-width: 100%;white-space: normal;text-align: start;font-variant-numeric: tabular-nums;}",
+  // An offer in the page (Banner, `mini-offer`): its buttons keep one line.
+  ".mini-banner.mini-offer .mini-banner-actions{max-width: none;}",
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
@@ -463,6 +465,17 @@ const ADDED_RULES: readonly string[] = [
   ".mini-dialog > .dh:has(+ .db:empty){padding-bottom: var(--sp-4);}",
   ':root[data-pointer="coarse"] :is(.mini-check, .mini-radio){align-items: flex-start !important;padding-block: max(0px, (var(--hit-sm) - 1lh) / 2);box-sizing: border-box;}',
   ':root[data-pointer="coarse"] :is(.mini-check, .mini-radio) > .box{margin-top: round((1lh - 20px) / 2, 1px) !important;}',
+  // The quiet line that says where something was sent (parts/wentTo.css).
+  ".mini-went{display: inline-flex;align-items: center;gap: var(--sp-1);min-width: 0;max-width: 100%;color: var(--muted);font-size: var(--fs-sm);line-height: var(--lh);}",
+  ".mini-went > .mini-went-words{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
+  ".mini-went > :is(svg, .btn){flex: none;}",
+  ".mini-went > .btn.ghost{color: inherit;font-size: inherit;font-weight: var(--fw-medium);}",
+  ".mini-went > .btn.ghost:hover{color: var(--ink);}",
+  // A notice with one short action keeps its button beside the words (tokens.css).
+  ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tt{flex: 1 1 170px;}",
+  ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .ta{order: 0;width: auto;margin-inline-start: auto;}",
+  ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx){padding-inline-end: calc(var(--hit-sm) + var(--sp-35));}",
+  ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tx{position: absolute;inset-block-start: calc(50% - var(--hit-sm) / 2);inset-inline-end: var(--sp-2);}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

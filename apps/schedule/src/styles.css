@@ -97,8 +97,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .hour { position: absolute; right: 8px; transform: translateY(-50%); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .schedule-app .cols { flex: 1; min-width: 0; display: grid; }
 .schedule-app .cols.busy { user-select: none; cursor: grabbing; }
-/* An hour is 56px (HOUR_PX in WeekGrid.tsx): a line on the hour, a fainter one on the half. */
-.schedule-app .col { position: relative; min-width: 0; border-left: 1px solid var(--hair); touch-action: pan-y; background-image: linear-gradient(var(--hair) 1px, transparent 1px), linear-gradient(color-mix(in srgb, var(--hair) 50%, transparent) 1px, transparent 1px); background-size: 100% 56px, 100% 28px; }
+/* An hour is 56px (HOUR_PX in WeekGrid.tsx): a line on the hour, a fainter one on the half. Both sets are
+   drawn on the hour, so there the two faint lines add up to one of the weight between the days. */
+.schedule-app .col { position: relative; min-width: 0; border-left: 1px solid var(--hair); touch-action: pan-y; background-image: linear-gradient(var(--hair-0) 1px, transparent 1px), linear-gradient(var(--hair-0) 1px, transparent 1px); background-size: 100% 56px, 100% 28px; }
 /* Today is tinted with the accent, faintly: a grey column reads as a day that is switched off. */
 .schedule-app .col.today { background-color: color-mix(in srgb, var(--accent) 6%, transparent); }
 /* Outside the person's own working hours (Labs: labsWorkHours): a breath darker, behind everything, and never in the way of a press. */
@@ -127,7 +128,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .ev.runs-on .ev-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* Three at the same hour leave each about 40px: the title takes it, and the marks wait for a wider day (they are in the tooltip and the event). */
 .schedule-app .ev { container: sched-ev / inline-size; }
-@container sched-ev (max-width: 72px) { .schedule-app .ev-title > svg, .schedule-app .ev-title > :not(.t) { display: none; } .schedule-app .ev-body { padding-inline: var(--sp-1) 0; } .schedule-app .ev-title > .t { text-overflow: clip; } }
+@container sched-ev (max-width: 72px) { .schedule-app .ev-title > svg, .schedule-app .ev-title > :not(.t, .marks:has(.clash-mark)), .schedule-app .ev-title > .marks > :not(.clash-mark) { display: none; } .schedule-app .ev-body { padding-inline: var(--sp-1) 0; } .schedule-app .ev-title > .t { text-overflow: clip; } }
 .schedule-app .ev-grip { position: absolute; left: 4px; right: 4px; bottom: 0; height: 7px; cursor: ns-resize; touch-action: none; }
 .schedule-app .ev.ghost { z-index: 2; padding: 3px var(--sp-15); border: 1px dashed var(--accent); border-radius: var(--r-sm); background: var(--sel-strong, var(--sel)); color: var(--ink); pointer-events: none; }
 .schedule-app .ev.ghost { overflow: hidden; }
@@ -164,7 +165,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .month-open, .schedule-app .month-ev, .schedule-app .month-more { border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
 .schedule-app .month-open { align-self: stretch; padding: var(--sp-05) var(--sp-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .month-day.today .dom { display: inline-block; min-width: 22px; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); text-align: center; }
-.schedule-app .month-ev { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-width: 0; padding: 1px var(--sp-1); font-size: var(--fs-sm); border-left: 3px solid var(--k); background: var(--k-wash); color: var(--k-ink); }
+.schedule-app .month-ev { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-width: 0; padding: 0 calc(var(--sp-1) - 1px) 0 var(--sp-1); font-size: var(--fs-sm); border: 1px solid transparent; border-left: 3px solid var(--k); background: var(--k-wash); color: var(--k-ink); }
 /* Dashed all round, as in the week's all-day row: one dashed side left stray marks at the other corners. Its words start where an event's do. */
 .schedule-app .month-ev.ov { padding: 0 var(--sp-1) 0 var(--sp-15); border: 1px dashed var(--muted); background: none; color: var(--ink2); }
 .schedule-app .month-ev.past { background: color-mix(in srgb, var(--k-wash) 45%, transparent); border-left-color: color-mix(in srgb, var(--k) 40%, transparent); color: var(--ink2); }
@@ -190,6 +191,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .agenda-day h2 { margin: var(--sp-35) 0 var(--sp-1); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .schedule-app .agenda-day ul { margin: 0; padding: 0; list-style: none; }
 .schedule-app .row { position: relative; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--bw-heavy); border-radius: 0; border-bottom: 1px solid var(--hair); }
+.schedule-app .row:last-child { border-bottom: 0; }
 /* The kind's stripe is each row's own mark: it stops short of the lines, so the stripes of a day do not run into one bar. */
 .schedule-app .row::before { content: ""; position: absolute; inset: var(--sp-15) auto var(--sp-15) 0; box-sizing: border-box; border-left: 3px solid var(--k); border-radius: var(--r-pill); }
 .schedule-app .row.past::before { border-left-color: color-mix(in srgb, var(--k) 40%, transparent); }
@@ -388,7 +390,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 .schedule-app .river-stones { position: absolute; top: 0; bottom: 0; left: var(--bank); right: var(--bank); pointer-events: none; }
 .schedule-app .river-stone { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: var(--sp-05) var(--sp-15); overflow: hidden; border: 1px solid var(--k); border-radius: var(--r-md); background: var(--k-wash); color: var(--k-ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; pointer-events: auto; box-shadow: var(--card-shadow); }
-.schedule-app .river-stone.xs { flex-direction: row; align-items: center; gap: var(--sp-15); padding-block: 0; }
+.schedule-app .river-stone.xs { flex-direction: row; align-items: center; gap: var(--sp-15); padding-block: 1px; }
 .schedule-app .river-stone.past { border-style: dashed; color: var(--ink2); }
 .schedule-app .river-stone.live { border-width: 2px; }
 .schedule-app .river-stone.xs .river-stone-when { flex: 0 1000 auto; min-width: 0; }
@@ -716,6 +718,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .early-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); margin: calc(-1 * var(--sp-15)) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .event-form .early-note > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
 
+/* The Board tasks it is on (OnTasks.tsx, Labs: labsEventTasks): as quiet as the lines beside it, its words in line with them, cut when long. */
+.known .on-tasks { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.known .on-tasks .btn { max-width: 100%; min-width: 0; margin-left: calc(-1 * var(--sp-2)); color: var(--muted); font-weight: var(--fw-regular); }
+.known .on-tasks-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* ---------------------------------------------------------------- "About this event" (EventKnown.tsx): one quiet group under the fields */
 .known { display: flex; flex-direction: column; min-width: 0; padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 .known fieldset { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -832,6 +839,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .du-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-left: calc(-1 * var(--sp-2)); }
 /* "Catch up on meetings" (CatchUpDialog.tsx): each meeting is a small heading with its lines under it. */
 .catch-up { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+.catch-up > .mini-empty-panel { align-self: stretch; }
 .cu-list { align-self: stretch; margin: 0; padding: 0; list-style: none; }
 .cu-meeting { padding: var(--sp-3) 0; }
 .cu-meeting + .cu-meeting { border-top: 1px solid var(--hair-0); }
@@ -1109,9 +1117,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- dates from your apps (Labs: labsAppDates) */
 .ad-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.ad-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 52px; padding: var(--sp-2) 0; }
+.ad-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: var(--sp-1) 0; }
 .ad-row + .ad-row { border-top: 1px solid var(--hair); }
-.ad-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--fill2); color: var(--ink2); }
+.ad-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; color: var(--muted); }
 .ad-words { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .ad-name { overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
 .ad-said { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

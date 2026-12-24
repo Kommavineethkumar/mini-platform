@@ -2,7 +2,7 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { findScreen, tickScreen, todayWidget } from "./cards";
-import { type Habit, type HabitView, type HistoryView, historyView, reminderText, tally, type Tally } from "./core";
+import { type Habit, type HabitView, type HistoryView, historyView, type Mark, reminderText, tally, type Tally } from "./core";
 import { dateText, localDay, longDate } from "./days";
 import { backTo, checkNameFree, cleanDay, conflict, type Details, edited, findHabit, invalid, newHabit, paused, pausedUntil, skipped, stopped, ticked, type TickInput, type Undo, type Which } from "./edits";
 import { type FileActions, fileActions } from "./fileActions";
@@ -43,6 +43,17 @@ async function one(ctx: WorkerCtx, h: Habit, today: number): Promise<OneHabit> {
   const [habit] = await viewsOf(ctx, [h], today);
   await pushWidget(ctx, today);
   return { habit: habit as HabitView };
+}
+
+/** How a tick is taken back: by as much as it changed, so what was ticked since stays, or the skip it took the place of. */
+function untick(h: Habit, day: number, was: Mark, now: Mark, today: number): Undo | null {
+  const which = { id: h.id, date: dateText(day) }, on = day === today ? "today" : `on ${longDate(day, today)}`;
+  if (was.skip) {
+    // A tick can write over part of an amount, which skipping again would not bring back.
+    const back = skipped(h, day, now, true, today);
+    return back.n === was.n ? { action: "habits.skip.v1", input: which, title: `Skip “${h.name}” ${on} again` } : null;
+  }
+  return now.n === was.n ? null : { action: "habits.tick.v1", input: { ...which, add: was.n - now.n }, title: now.n > was.n ? `Take back “${h.name}” ${on}` : `Tick “${h.name}” ${on} again` };
 }
 
 async function widget(ctx: WorkerCtx, today: number): Promise<WidgetData> {
@@ -94,7 +105,7 @@ export default defineWorker<Actions>({
   async "habits.tick.v1"(input, ctx) {
     const today = localDay(), h = findHabit(await readHabits(ctx), input ?? {}), day = cleanDay(input?.date, today);
     const { was, now } = await changeMark(ctx, h, day, (mark) => ticked(h, day, mark, input ?? {}));
-    return { ...await one(ctx, h, today), undo: backTo(h, dateText(day), was, now, input?.add !== undefined) };
+    return { ...await one(ctx, h, today), undo: untick(h, day, was, now, today) };
   },
   async "habits.skip.v1"(input, ctx) {
     const today = localDay(), h = findHabit(await readHabits(ctx), input ?? {}), day = cleanDay(input?.date, today);

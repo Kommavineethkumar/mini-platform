@@ -17,6 +17,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bi-to-come { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
 .bi-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); font-size: var(--fs-sm); text-align: center; }
 .bi-starters { justify-content: center; }
+.bi-first > .bi-line { width: 100%; max-width: 440px; }
+.bi-line { display: grid; gap: var(--sp-2); }
+.bi-line-row { display: flex; align-items: center; gap: var(--sp-2); }
+.bi-line-row > .inp { flex: 1; min-width: 0; }
+.bi-line-says { min-height: 1.5em; color: var(--muted); font-size: var(--fs-sm); text-align: start; overflow-wrap: anywhere; }
+.bi-line-says b { color: var(--ink); font-weight: var(--fw-semibold); }
+.bi-main > .bi-line > .bi-line-says:empty { display: none; }
+.bi-line-says[data-wrong] { color: var(--danger-ink); }
 
 /* ---------------------------------------------------------------- list */
 .bi-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
@@ -77,6 +85,11 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-price-now b { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); font-variant-numeric: tabular-nums; }
 .bi-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .bi-grow { flex: 1; }
+.bi-new-price { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill2); }
+.bills .bi-new-price h3 { font-size: var(--fs-title); font-weight: var(--fw-semibold); text-wrap: balance; }
+.bi-stuck { color: var(--ink2); }
+.bi-page-links { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
+.bi-page section > p + p, .bi-page section > .btn { margin-top: var(--sp-1); }
 .bi-facts { display: grid; gap: var(--sp-15); }
 .bi-facts > div { display: grid; grid-template-columns: 8em 1fr; gap: var(--sp-2); }
 .bi-facts dt { color: var(--muted); }
@@ -92,7 +105,7 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .bi-field { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .bi-field > legend.lbl { padding: 0 0 var(--sp-15); margin: 0; }
-.bi-field > .mini-seg { align-self: flex-start; }
+:is(.bi-field, .bi-form) > .mini-seg { align-self: flex-start; }
 .bi-price > .hint { margin: 0; }
 .bi-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-3); }
 .bi-every { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
@@ -107,4 +120,6 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-team-note:empty { display: none; }
 .bi-users > li { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-05) 0; overflow-wrap: anywhere; }
 .bi-use { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; border: 0; }
+.bi-offer { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); overflow-wrap: anywhere; }
+.bi-picks { display: grid; gap: var(--sp-1); }
 .bi-page .bi-ask { margin: var(--sp-2) 0 0; }

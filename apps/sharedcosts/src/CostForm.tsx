@@ -10,6 +10,7 @@ import { decimalsToShow, digitsOf, example, toDecimal } from "./money";
 import { Reveal, useSaid } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
 import type { CostStart } from "./trip";
+import { useSaving } from "./useSaving";
 import { beyondWords, costSentence, questionWords } from "./words";
 
 /** "items" is kept as exact amounts, with the items beside them. */
@@ -60,13 +61,15 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
     was.current = { id: g.id, home, starts };
     if (id === g.id) return;
     const code = currency === hadStarts ? starts : currency;
-    setPayer(startPayer()); setPaid({}); setSplit("equally"); setAmong(new Set(startAmong())); setShares(startShares()); setItems([newItem()]);
+    setPayer(startPayer()); setPaid({}); setAmong(new Set(startAmong())); setShares(startShares());
+    // What is on the bill stays as well, without who had it.
+    setSplit(split === "items" ? split : "equally"); setItems(items.map((i) => ({ ...i, whose: new Set() })));
     setCurrency(code);
     if (code !== currency || home !== hadHome) { setRate(""); setFlipped(upsideDown(code)); }
     setProblem(null);
   }, [g.id]);
   const [note, setNote] = useState(entry?.note ?? ""), [monthly, setMonthly] = useState(!!entry?.monthly);
-  const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), { busy, begin, end } = useSaving();
   const form = useRef<HTMLFormElement>(null);
   // "Everyone" and "Share the rest equally" go once they are pressed.
   useKeepFocus(form);
@@ -91,8 +94,8 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
       setTimeout(() => form.current?.querySelector<HTMLElement>(`[data-at="${r.at}"] :is(input, select, button)`)?.focus(), 0);
       return;
     }
-    setBusy(true);
-    try { await onSave(fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); setBusy(false); }
+    if (!begin()) return;
+    try { await onSave(fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); end(); }
   }
 
   const symbol = currencyOf(currency).symbol, marks = (at: Place) => (problem?.at === at ? { invalid: true, describedBy: "cost-says" } : {});

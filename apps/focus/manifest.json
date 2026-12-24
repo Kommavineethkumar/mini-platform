@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.22.0",
+  "version": "0.25.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together or leave someone a note.",
+  "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together, say what you want to finish in a shared block, leave someone a note or choose who may reach you while you focus.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -36,15 +36,15 @@
     },
     {
       "id": "notify",
-      "reason": "Offer gentle focus notifications"
+      "reason": "Offer gentle focus notifications, and say when a teammate you chose leaves a note that can't wait"
     },
     {
       "id": "shell.views",
-      "reason": "Return to Capital, and open a page that waited for you in the Browser"
+      "reason": "Return to Capital, open a page that waited for you in the Browser, and open Schedule on the day of a time you kept free"
     },
     {
       "id": "actions.invoke",
-      "reason": "See what is next on your Schedule, suggest what to focus on from today's plan in Capital and your Board tasks, and when you press for it move a task to done, tick a to-do in its note or add a line to the note a block came from"
+      "reason": "See what is next on your Schedule, when your team keeps time free of meetings, and which times suit a plan to focus together and who is away then, list your team from Board when you choose who may reach you, suggest what to focus on from today's plan in Capital and your Board tasks, and, when you press for it, move a task to done, tick a to-do in its note, add a line to the note a block came from or keep a time to focus together free in your Schedule"
     },
     {
       "id": "schedule",
@@ -1033,7 +1033,7 @@
       "key": "labsParkThought",
       "type": "boolean",
       "title": "Labs: Park a thought",
-      "description": "While a focus block runs or is paused, a small field under the timer takes a line you want out of your head and shows only how many wait. Once the block ends, the lines are listed: make one a task on the Team board (assigned to you) or keep it as a note when those apps are installed, copy it, or clear it with an undo. Up to 50 lines of 300 characters, kept on this device for each workspace. Off by default; also in Settings › Labs.",
+      "description": "While a focus block runs or is paused, a small field under the timer takes a line you want out of your head and shows only how many wait. Once the block ends, the lines are listed: make one a task on the Team board (assigned to you) or keep it as a note when those apps are installed, copy it, or clear it with an undo. Up to 50 lines of 300 characters, kept on this device for each workspace. Notes that teammates left you and you keep for later are listed there with this off too. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

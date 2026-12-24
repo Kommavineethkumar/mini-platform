@@ -13,7 +13,7 @@ import { PolicyReadsAs, usePolicyReadSwitch } from "./PolicyRead";
 import { bare, fmtTime, plural } from "../util";
 import { fmtBytes } from "../collab";
 import { List, Panel, Rows } from "../moves";
-import { COMMON_ACTIONS, actionWords, ruleChange, ruleErrors, ruleWords } from "../ruleWords";
+import { COMMON_ACTIONS, actionWords, audienceOptions, audienceValue, nobodyWords, ruleChange, ruleErrors, ruleWords } from "../ruleWords";
 
 export function Policies() {
   const s = useSession();
@@ -167,11 +167,10 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
           {pending ? ` · Draft: ${plural(changes.length, "change")}` : ""}
           {dirty ? " · Unsaved edits" : ""}
         </span>
-        <span style={{ flex: 1 }} />
-        {editable && <>
+        {editable && <span class="pt-headacts">
           <Button disabled={busy || !dirty} onClick={saveDraft}>Save draft</Button>
           <Button kind="primary" disabled={busy || (!!published && changes.length === 0)} onClick={() => { setShowErrors(true); if (Object.keys(errors).length) { sayWhat(values); return; } setPublishing(true); }}>Publish…</Button>
-        </>}
+        </span>}
       </div>
       {draftDiffers && !dirty && <Note icon="info">A saved draft differs from published v{published!.version}. Publish it, or restore the published version to start again.</Note>}
       {initial.warnings.length > 0 && <Note icon="warn">{initial.warnings.join(" ")} Saving writes clean values.</Note>}
@@ -351,7 +350,7 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
         <Rows keys={rules.map((r) => r.action)} class="portal-list portal-rules" aria-label="High-risk action rules">
           {rules.map((r, i) => (
             <li key={r.action || i} class="portal-row">
-              <span class="portal-rule-words" title={r.action}>{ruleWords(r)}</span>
+              <span class="portal-rule-words" title={r.action}>{ruleWords(r)}{nobodyWords(r) && <span class="portal-rule-nobody">{nobodyWords(r)}</span>}</span>
               {!disabled && <>
                 <IconButton icon="edit" label={`Edit rule ${r.action || i + 1}`} onClick={() => setEditing(i)} />
                 <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />
@@ -387,7 +386,7 @@ function RuleDialog({ rule, others, onClose, onSave }: { rule?: RiskRule; others
         onChange={(v) => { setOwn(v === "own"); setTried(false); upd({ action: v === "own" ? "" : v }); }} />
       {own && <Field label="Action" mono autoFocus value={r.action} placeholder="terminal.run git push" onInput={(action) => upd({ action })} onEnter={save} error={tried ? errors.action : undefined}
         hint="The action’s name. Words after it must also be in what the agent does. End with .* for everything in an app." />}
-      <Field label="Applies to" value={r.appliesTo} placeholder="Everyone" onInput={(appliesTo) => upd({ appliesTo })} onEnter={save} hint="Everyone, or a role such as Guests or Members." />
+      <Select label="Applies to" value={audienceValue(r.appliesTo)} options={audienceOptions(rule?.appliesTo ?? r.appliesTo)} onChange={(appliesTo) => upd({ appliesTo })} hint={nobodyWords(r) ? "Nobody has it. Choose who the rule is for." : undefined} />
       <Select label="Decision" value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd({ decision: v as RiskRule["decision"] })} />
       {r.decision === "admin" && <div class="portal-rule-pair">
         <Select label="Goes to" value={r.routeTo} options={ROUTES} onChange={(v) => upd({ routeTo: v as RiskRule["routeTo"] })} />

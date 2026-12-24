@@ -8,6 +8,7 @@ import { HANDOFF_SEEN_KEY, projectParam, startParam } from "./core/handoff";
 import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
+import { ORIGINS_KEY } from "./core/seed";
 import { ASKS_KEY } from "./core/ask";
 import { canvasShelf } from "./core/kitShelf";
 import { CHAT_WIDTH_KEY } from "./core/chatWidth";
@@ -15,7 +16,7 @@ import { START_PREFS_KEY, type StartPrefs } from "./core/startPrefs";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
 import { connect } from "./core/connect";
-import { carryWord } from "./core/carried";
+import { carryLook, carryWord } from "./core/carried";
 import type { CarryParcel } from "./core/carry";
 import { liveCardWord } from "./core/liveCard";
 import { Store, type KvLike } from "./core/persist";
@@ -116,8 +117,8 @@ async function boot() {
   mini.on("command", (cmd: unknown) => { const on = liveCardWord(cmd); if (on !== null) { liveCardsOn = on; for (const f of liveCardsTold) f(on); } });
   // Copy to another workspace (Labs): whether the person has another one, said the same way.
   let otherWorkspace = false;
-  const otherTold = new Set<(on: boolean) => void>();
-  mini.on("command", (cmd: unknown) => { const on = carryWord(cmd); if (on !== null) { otherWorkspace = on; for (const f of otherTold) f(on); } });
+  const otherTold = new Set<(on: boolean, look?: boolean) => void>();
+  mini.on("command", (cmd: unknown) => { const on = carryWord(cmd); if (on !== null) { if (carryLook(cmd)) mini.kv.invalidate?.(); otherWorkspace = on; for (const f of otherTold) f(on, carryLook(cmd)); } });
   const inside = await connect({ ready: () => mini.ready(), framed: inShell(), timeoutMs: 1500 });
   // Framed but unanswered: running standalone would silently keep drafts in memory only, so say so instead.
   if (!inside && inShell()) throw new Error("Builder could not reach Mini. Close this view and open it again.");
@@ -180,6 +181,11 @@ async function boot() {
     // Lines another app sent to fan out (intent `builder.fanout`): as Builder was opened, and while it is open.
     fanOut: inside ? fanOutStart(mini.intents.initial()) : null,
     onFanOut: (f) => { if (inside) mini.on("intent", (i) => { const start = fanOutStart(i); if (start) f(start); }); },
+    // Make an app from this (core/seed.ts): what another app handed over, as Builder was opened and while it is open.
+    ...(inside ? {
+      onHanded: (f: (i: { intent: string; data: unknown; from?: string }) => void) => { const first = mini.intents.initial(); if (first) f(first); return mini.on("intent", f); },
+      origins: { get: () => mini.kv.get(ORIGINS_KEY), set: (v: unknown) => mini.kv.set(ORIGINS_KEY, v) },
+    } : {}),
     // What it can touch (core/accessTaken.ts): the shell's word that the person took the workspace folder back, or put it back.
     ...(inside ? {
       onAccess: (f: (c: AccessWord) => void) => mini.on("access", f),
@@ -224,12 +230,13 @@ async function boot() {
       install: (name: string, base64: string, how?: { appId?: string; naming?: true; row?: string }) => { parent.postMessage({ type: "mini.builder.install", name, base64, ...(how ?? {}) }, "*"); },
       keepInProject,
       installed: installedApps,
+      readApp: (action, input) => mini.call(action, input),
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },
       share: (pkg: SharePackage) => { parent.postMessage({ type: "mini.builder.share", ...pkg }, "*"); },
       // The shell's own window asks where the copy goes (ui/shell/src/frame/CarryApp.tsx); Builder is not told which workspaces there are.
       carry: (parcel: CarryParcel) => { parent.postMessage({ type: "mini.builder.carry", ...parcel }, "*"); },
-      onOtherWorkspace: (f: (on: boolean) => void) => { otherTold.add(f); f(otherWorkspace); return () => { otherTold.delete(f); }; },
+      onOtherWorkspace: (f: (on: boolean, look?: boolean) => void) => { otherTold.add(f); f(otherWorkspace); return () => { otherTold.delete(f); }; },
       // Where a version went once the person pressed there (Mini's Share window): that it went, never to whom.
       onSent: (f: (appId: string, version: string, to: SentTo) => void) => {
         const heard = (e: MessageEvent) => {

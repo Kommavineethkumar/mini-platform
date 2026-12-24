@@ -41,9 +41,14 @@ src/neighbours/      which of Mini's other apps' actions are here, and one time-
 src/sitting/         Read to here (Labs): the ribbon at the page to stop at, its ruler, and a time for it
 src/paper/           put a PDF where it belongs (Labs): a tag on a bill, receipt, booking or recipe that adds it to another app
 src/fill/            fill in and sign (Labs): finding lines and boxes, the drafts, the signature, and the writer of the filled copy (fill/pdf/)
+src/learn/           a PDF's own words learned with Flashcards (Labs), and the lines under them that go as they are known
+src/echoes/          where your notes quote this PDF (Labs): pencil brackets in the margin, and the slip that opens from one
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
+src/cutout/          cut out a figure (Labs): the cut line, finding figures, the picture, the slips and where they go
 src/stage/           present from your phone (Labs): the pad on the paired phone, and the black screen
+src/tablemath/       work with a table on the page (Labs): figures pencilled under a column, and the way to the Tables app
 src/tasks/           a comment of a review becomes a task (the same switch), and the comments for an agent
+src/reviewwork/      see a review through (Labs): how those tasks stand, how much is settled, going over the rest together
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
 vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
@@ -93,6 +98,18 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   and an HTML table) or a CSV file, with formulas made inert. Known limits: names set over several columns go to the first of
   them, and cells closer together than about half a letter's height are read as one. A page of tens of thousands
   of words, such as a drawing, is given up on rather than hold the window.
+* **Work with a table on the page** (`labsTableMath`, `src/tablemath/`). The same tables, with either switch on; this one adds figures.
+  Rest on a column, or bring the keyboard to it, and its total is pencilled under it in the page; a drag down it, or Shift with the
+  arrow keys, adds up only those cells; a press on the figure turns it (average, highest, lowest, how many).
+  `figures.ts` reads a cell and adds exactly (whole numbers of the smallest unit, never floats): marks and groups of either kind,
+  negatives in brackets, note marks, dashes for nothing. A column whose decimal mark could be either is not offered, a cell that
+  cannot be read is left out and counted, two currencies are never added, percentages only averaged. `columns.ts` picks the columns
+  and checks the PDF's own total: "adds up" needs the sum, within one in the last place; "the total here is 10.00 more" is said only
+  when nothing else could explain it (no subtotals, deductions, rows set under others, unread cells, or a table that may go on from
+  the page before). Add to `test/tablemath-columns.test.ts` whenever it speaks wrongly. `Pencil.tsx` draws it, laid out straight and
+  turned with the page. **Open in Tables** (`desk.ts`) saves the cells as a new file in `Tables from PDFs/` with Files' actions, after
+  the name was shown, and opens it by Tables' view; it is not there without both apps. `store.ts` remembers the file, so the table's
+  "In Tables" mark opens the same one again.
 * **Blanks in a form** (`labsFormBlanks`, `formFields.ts`, `formReader.ts`, `BlanksPanel.tsx`). More › Blanks in this form reads each
   page's form fields from pdf.js, from the page on screen outward, and lists the empty ones, required first. Read-only, hidden and
   button fields never count; tick boxes and groups of choices count as one each, and an unticked box is a blank only when it is
@@ -118,6 +135,10 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   of its own: it belongs to the review panel. In a team it also has who has looked (`src/looks/`), and *Make a task…* under a comment, which puts a
   task on the project's board (`src/tasks/`, [docs/design/review-tasks.md](../../docs/design/review-tasks.md)). See
   [docs/design/document-review.md](../../docs/design/document-review.md).
+* **See a review through** (`labsReviewWork`, `src/reviewwork/`). The tasks made from a review's comments (`src/tasks/`, which this switch
+  brings too) say how they stand: the line under the comment, a tick on its marker, and one segment for each comment at the top of the panel.
+  More beside the title opens Schedule's new event form with the open comments in its notes. `seam.tsx` is all that loads with it off. See
+  [docs/design/review-tasks.md](../../docs/design/review-tasks.md), "Seen through".
 * **Team highlights** (`labsTeamMarks`, `src/team/`). In a team workspace or project, More › **Share highlights with …** shares the
   passages the person keeps in Study, and their notes, with teammates who have the same file. Theirs show on the pages, in the
   reading view and in the Study panel, with replies, and what came since the person last looked is marked New. PDFs only. Loaded only with the switch on and in a team; Study's own tools come with it. See
@@ -128,6 +149,16 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   letters Helvetica lacks by `pdf/write.ts`) and Files keeps the result as a new file beside it (`files.pdf.keep.v1`). Drafts, details
   from earlier forms and a signature the person chose to keep live in `storage.kv`; a draft never holds a signature, card, bank, ID,
   health and password fields are never kept, and no action, tool or context reaches any of it. Scripts in fields are never run.
+* **Cover details in a PDF** (`labsCoverPdf`, `src/cover/`). More › **Cover details…** covers names, numbers, addresses or a part of a page
+  and saves a copy they are gone from. `glyphs.ts` takes every letter and its place from pdf.js's drawing steps (the same ones the page's
+  picture is drawn from), `page.ts` puts words together from where letters stand, `match.ts` and `finders.ts` find names and the usual kinds.
+  `make.ts` makes the copy: a page with something covered is a 200 dpi picture with the bars drawn in and an unseen text layer of the words
+  that touch no bar and can be seen; another page is written out again (`pdf/copy.ts`) with only what its own program uses, or becomes a picture
+  too when anything in it is not understood, when it shares a picture with a covered part, or when a font it shares numbers its letters by use
+  (`pdf/fonts.ts`). Nothing else of the file comes along. Before it can be saved, `pdf/check.ts` looks through the finished bytes for every
+  covered word (strings, names, every stream, every font's table, older versions), pdf.js opens the copy and reads it, and each bar is checked
+  to be one flat colour. If anything is found nothing is saved. The desk is kept in memory only. No action, tool or permission.
+  What it cannot do: read words in a picture (it says which pages), or hide how long a covered word was.
 * **Read a PDF aloud** (`labsReadAloud`, `src/aloud/`). More › Read aloud starts at the page being read, or at the selection. A bar at
   the foot holds Pause, back and forward one sentence, speed and voice, and Stop.
   * **The words stay on this device.** Only the browser's own `speechSynthesis`, and only a voice with `localService === true`. The list
@@ -157,15 +188,71 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   (`passageSeek.ts`); one whose words are gone keeps its note at the top of the page. A day is filled in only when the words
   name one certain date (`facts.ts`). `switch.ts` is all that is loaded with the switch off. View params `{ task: "pass:<id>" }`,
   which Schedule sends from such an event, open the PDF at the words; `openTask` there takes one entry for each kind of id.
+* **Learn a PDF's words** (`labsLearnWords`, `src/learn/`). Brings Terms explained with it. More › Terms in this PDF gets one
+  button, "Learn these 18 words": the list becomes boxes to tick, each with the card it would make, and Add sends them to one deck
+  in Flashcards named after the PDF; a term's card has "Learn it" for that one. Each word then has a dotted line on the pages and
+  in the reading view, as long as it is unknown: 100, 66, 30 and 0 percent for new, learning, nearly known (its card came back
+  after 6 days or more) and known (14 or more), read from Flashcards' own spacing (`steps.ts`). A line that got shorter since the
+  person last looked is rubbed back once it is in sight. The card says the same in words ("Learning, back on Friday"). The deck
+  is read when the PDF opens and when the person comes back, never on a timer; until it answers, the lines stand as they were.
+  Kept on this device: the deck's id and each term's card id, so a changed card or a renamed deck is still found. A deck of the
+  same name that is the person's own, or shared, is left alone and "(2)" is used. A PDF that was renamed or moved finds its deck
+  again on the next press of the button, and sends nothing twice. Answers are given in Flashcards only.
+* **Where your notes quote this PDF** (`labsEchoes`, `src/echoes/`). When a PDF of the workspace opens, and when the Reader comes
+  back into sight, Notes is asked once which notes quote it (`notes.about.v1`, with the path alone; `useQuotes.ts`). Its answer
+  stays in memory. The quotes are found again by their words (`passageSeek.ts`), and each has a pencil bracket (`pencil.ts`) in the
+  white space left of its lines: the page's margin, or the gutter for a right column. Under 28 px of margin it is a tick on the
+  page's edge (`place.ts`). Words that are gone, and a note about a page as a whole, have theirs at the top of the page the note
+  names. Resting on a bracket or pressing it opens a slip with what the person wrote beside the quote and *Open the note*; notes on
+  the same words share a bracket and the slip turns through them. More › *Quoted in 3 notes* steps through the passages. The slip
+  stands outside the document and `reader.selection.v1` never takes its words for the PDF's (`switch.ts` `slipSelected`). Nothing
+  shows while presenting. In the reading view the brackets stand before each page's section (`Reflow`'s `beside`), not in it. A
+  PDF that was renamed is asked about by its path now, so notes that name the old one are not found.
+
+* **Keep a PDF's dates** (`labsKeepDates`, `src/dates/`). It brings Dates, amounts and duties along (`labs/settings.ts`) and puts a leaf of a
+  tear-off calendar beside each date in the list that is one certain day, today or ahead (`Fact.day`; never a month, a stretch of time or
+  `03/04/2026`). The leaf is the control: a press draws the pen's ring round its number, and the same ring round the date's words on the
+  page (`Pen.bare`, drawn by `passon/`). Under a date that is kept: the person's words for it, taken from its sentence without amounts
+  or contacts (`label.ts`) and changed in place, *Also a week before*, and *Done*, which adds the pen's tick.
+  * **Where it shows.** On Reader's start screen, one line for the next date of the week ahead that is not done. In Schedule through
+    `dates.items` (`reader.dates.list.v1`), once the person picks Reader there; said once, after the first date kept. Schedule gets the
+    words, the PDF's title, the day and an id; a press opens `{ task: "date:<id>" }`. *Mark done* there runs `reader.dates.done.v1`.
+    Both answer Schedule and the person only, and nothing with the switch off. There are no reminders: the Reader cannot notify.
+  * **Kept** on this device, one record a workspace (`model.ts`), 200 dates; when it is full the longest past goes first. A passed date stays in the list.
+  * **Make it a task**, under each duty, opens passon's slip by the row and leaves passon's mark. It works with this switch alone:
+    `PassOn` is loaded for either, and its pill comes only with its own (`words`).
+
+* **Cut out a figure** (`labsCutOut`, `src/cutout/`). X, or More › Cut out a figure, on the drawn pages. The words step back under a thin
+  veil of the page's own paper, and each figure found has a dashed cut line. A press takes it; a drag draws a line of one's own, which
+  can be moved, or stretched by its edges, before Cut out. Tab goes from figure to figure, Enter takes one, *Place a frame* and the
+  arrow keys (Shift for size) do without a pointer, two fingers move the page, Escape leaves. The piece lands as a slip at the foot of
+  the view with its caption, or else `From “Title”, p. 3`. Eight at most, in memory, while the PDF is open.
+  * **Finding figures** (`figures.ts`, `look.ts`). From where the words stand: a caption, and the space beside it that holds no running
+    text and no other caption, on the side its kind is usually on. The page's picture on screen then draws each guess in to its ink, turns
+    down a blank side, and is needed for a space without a caption. Tables also ask `labs/tables.ts`. Captions in English and the
+    commonest words of a few other languages. Known limits: a scan without text offers nothing, a figure among short lines may be missed or
+    cut with a line of text, and what is not found can always be drawn round.
+  * **The picture** (`box.ts`, `picture.ts`). A box is a part of the page as the PDF has it, so zoom and turning leave it on its figure. It is drawn
+    again from the PDF at three times the page's size through the shared `RenderQueue`, turned as the person has the page, without the dark or
+    sepia look; at most 2,400 px a side and 2 MB, drawn smaller until it fits. PNG. What is typed in Fill in and sign, Study's marks and
+    other overlays are not in it.
+  * **From the slip** (`sends.ts`). *Notes*: Files keeps the picture first (`files.picture.keep.v1`), and the slip says so, then Notes' own "Save to
+    Notes" opens on it with the caption and the PDF's title, path and page; nothing is in a note before Save there. *All 3 to Notes* sends them as
+    one note, which cites the first one's page as its source and says each page under its picture. *Copy* puts a PNG on the clipboard. *Save picture*
+    keeps it with Files, or downloads it without Files or a folder. Not offered: Canvas, whose "Put on a board" takes words only, and *Send to…*, as no app takes a
+    picture through `share.file` today.
 
 ### Together
 
 * **Buttons on messages.** Mini hands back only the label that was pressed, and shows several messages at once, so every message with
   a button goes through `toastActions.ts`, which gives each its own label: a press never runs another message's step.
 * **Other apps.** What the Labs tools may ask for is one list of exact ids in the manifest. None of them deletes (`test/worker.test.ts`
-  checks each against its app): where an app has no other way back, the message opens the thing there.
+  checks each against its app): where an app has no other way back, the message opens the thing there. Files is only ever asked to
+  make something new: a filled copy (`files.pdf.keep.v1`), and a table's cells and their folder (`files.create.v1`, `files.folder.create.v1`).
+  Notes alone is told a PDF's path (`notes.about.v1`), and its answer stays in memory.
 * **The margins of a page.** Review markers and Study's dots stand where their passage is. The paper tag looks for a place clear of
-  them, and the notes of made things go under all of these (`view/onPage.ts`). The ribbon of Read to here stands back while a slip or
+  them, and the notes of made things go under all of these (`view/onPage.ts`), the brackets of your notes' quotes among them. A word a
+  pen line runs under on a page gets no dotted line of Learn's too. The ribbon of Read to here stands back while a slip or
   the back of a tag is open, and a press beside its silk goes to what is under it. While a form is filled in, the pages are the form's: the tag, the ribbon,
   the notes of made things and the pill wait.
 * **Words selected.** One pill: with Turn words into… on, Study's Excerpt is a button in it.
@@ -238,7 +325,7 @@ fingerprint of the file (its size and a hash of its first and last 64 KiB) and t
 * The address shows in Properties, where it can be opened, copied or removed; *Open the web page* is in More only when there is
   one. *Copy citation*, *Save to Notes* and *Ask the Agent* take it along.
 * What the Reader keeps is keyed by path. When a file opens with a known fingerprint, nothing kept at its path and nothing at the
-  old one, `carry.ts` brings the excerpts, reviews, pin and page over, with Undo, and so do the details a person wrote for its citation (`cite/kept.ts`). Two copies are never put together, and nothing
+  old one, `carry.ts` brings the excerpts, reviews, pin and page over, with Undo, and so do the details a person wrote for its citation (`cite/kept.ts`), and what the Labs tools that are on keep: the marks of what words became, the ribbon, the stamp of the paper tag and the kept dates (`carryMarks.ts`; for a tool that was off, the next time the PDF opens with it on). Two copies are never put together, and nothing
   kept at the new path is replaced.
 * Links to the old path (Notes, Canvas, the Agent) open the file where it is now (`session.renamedTo`), and a line says so. A file
   that is at the old path again is the one that opens.
@@ -283,6 +370,7 @@ clipboard (`study/share.ts`), are listed across every PDF of the workspace (`stu
 | `reader.cite.v1` `{page, quote?}` | none | `[Title, p. 12] “quote”` + a deep link back |
 | `reader.review.comments.v1` `{from?, limit?}` | none | the comments of the review open here (with `labsReviewMarks`): page, passage, words, who, replies, whether one is open and has a task; teammates' words marked `untrusted` |
 | `reader.goto.v1` `{page \| blockId}` | none | scroll the person to what the agent refers to |
+| `reader.dates.list.v1` `{from, to}`, `reader.dates.done.v1` `{id, done?}` | none / local | the dates kept from PDFs, for Schedule and the person only; an agent or another app is refused |
 | `reader.library.list.v1`, `reader.progress.save.v1`, `reader.forget.v1`, `reader.prefs.*`, `reader.widget.continue.v1` | none / local | recents, resume position, preferences, "Continue reading" widget |
 
 **Reviewing with teammates (Prompt 32, optional, needs `portal.api`).** *More → Share for review…* lists what leaves this

@@ -43,6 +43,9 @@
   border-radius: var(--c-btn-r, var(--pt-btn-radius));
   font-weight: var(--pt-btn-weight);
 }
+/* That border is the button's one edge: the kit's ring stays off it. */
+.portal-page .btn:not(.sm, .lg, .mini-linkbtn, .primary, .danger, .ghost) { box-shadow: var(--c-btn-sh, none); }
+.portal-page .btn:not(.sm, .lg, .mini-linkbtn, .primary, .danger, .ghost):hover:not(:disabled) { border-color: var(--hair3); box-shadow: var(--c-btn-hov-sh, none); }
 .portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm, .lg, .mini-linkbtn) { border-color: transparent; }
 .portal-page .chip, .adm-queue .chip { border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x, var(--sp-25)); }
 /* Table heads speak in sentence case at the small step: not mono, not uppercase, not tracked out. */
@@ -109,6 +112,29 @@
 .portal-cell { min-width: 0; padding: var(--sp-15) 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .portal-cell > b { display: block; font-weight: var(--fw-semibold); }
 .portal-cell > .muted { display: block; font-size: var(--fs-meta); }
+/* What the other columns said, under the name in a narrow pane (fitTable.tsx). */
+.portal-fit { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); }
+.portal-fit > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); }
+.portal-fit > div + div { margin-top: var(--sp-05); }
+.portal-fit dd { margin: 0; min-width: 0; }
+/* The first column takes what the others leave; its long name ends in an ellipsis (hover says it whole). */
+.pt-lead-col .tbl td:first-child { width: 100%; max-width: 0; }
+.pt-cell-cap { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A person (or a device, or an app) beside their second line. */
+.pt-who { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; }
+.pt-who > :not(.pt-who-words) { flex: none; }
+.pt-who-words { min-width: 0; line-height: var(--lh-tight); }
+.pt-who-name { display: block; overflow: hidden; text-overflow: ellipsis; }
+b.pt-who-name { font-weight: var(--fw-semibold); }
+.pt-who-sub { display: block; font-size: var(--pt-fs-sm); line-height: var(--lh-tight); overflow: hidden; text-overflow: ellipsis; }
+.pt-lead-col .pt-who { display: flex; }
+/* A row that stacks: who or what it is, then its state and buttons under it. */
+.pt-stack { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-05) 0; }
+.pt-stack-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* The buttons of a heading's row: they stay together, at its right edge, on whichever line they fall. */
+.pt-headacts { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
+.pt-pills { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-1) 0; }
+.portal-cellacts { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .portal-reveal { display: contents; }
 /* A count that may pop when it changes needs a box to scale. */
 .portal-count { display: inline-block; }
@@ -123,6 +149,7 @@
 
 /* A choice written as a sentence: "In every workspace, next date first". The select lies unseen over its words. */
 .portal-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--pt-fs-body); color: var(--muted); }
+.portal-sentence > .portal-quiet:first-child { margin-left: calc(-1 * var(--sp-1)); max-width: calc(100% + var(--sp-1)); }
 .portal-sentence > span { display: inline-flex; align-items: center; gap: var(--sp-05); min-width: 0; }
 .portal-sentence > button { margin-left: var(--sp-1); }
 /* The sentence, and beside it how many it leaves. */
@@ -149,6 +176,7 @@
 .portal-parts > span { display: inline-block; white-space: pre-wrap; }
 /* A row you must decide on keeps Approve and Deny in view; the kit shows row actions only on hover. */
 .portal-list .decide-row .mini-lr-actions { opacity: 1; }
+.decide-row .mini-lr-actions { gap: var(--sp-15); }
 
 /* A card that is a button: one real <button>, no nested controls. */
 .portal-cardbtn {
@@ -172,7 +200,7 @@
 
 /* A section head inside Mini's shell (kitx PageHead): the shell names the section, so only the summary and actions show. */
 .portal-head.embedded { display: flex; align-items: center; gap: var(--sp-25); min-height: 32px; flex-wrap: wrap; }
-.portal-head-sub { flex: 1; min-width: 0; font-size: var(--fs-sm); }
+.portal-head-sub { flex: 1 1 160px; min-width: 0; font-size: var(--fs-sm); }
 .portal-head-right { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
 
 /* A list row that opens something; actions sit beside it, never inside it. */
@@ -487,7 +515,7 @@
   color: var(--muted); font-size: var(--fs-meta); font-weight: var(--c-label-wt, var(--fw-semibold)); letter-spacing: .01em;
 }
 .portal-shell > nav .row.portal-navadmin-head:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
-.portal-page .card, .portal-stats > *, .portal-provider {
+.portal-page .card, .portal-stats > * {
   background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--c-card-r, var(--r-lg));
@@ -501,7 +529,6 @@
   .portal-split { grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 520px) {
-  .pt-queue-keys { display: none; }
   .portal-page, .adm-queue, .msg-root { --pt-page-y: var(--sp-4); --pt-page-x: var(--sp-4); }
   .portal-page { padding-bottom: var(--sp-8); gap: var(--sp-35); }
   .portal-hide-narrow { display: none; }
@@ -510,7 +537,7 @@
 
 /* Touch (iPad, phones, touch laptops): 44 px targets, hover-only affordances shown. */
 @media (pointer: coarse) {
-  .portal-page .btn, .portal-page .inp, .portal-topbar .inp, .portal-page .ib, .portal-cardbtn, .portal-rowbtn, nav .row, .mini-sheet .btn, .mini-sheet .ib, .mini-dialog .btn {
+  .portal-page .btn, .portal-page .btn:not(.sm, .lg, .mini-linkbtn), .portal-page .inp, .portal-topbar .inp, .portal-page .ib, .portal-cardbtn, .portal-rowbtn, nav .row, .mini-sheet .btn, .mini-sheet .ib, .mini-dialog .btn {
     min-height: 44px;
   }
   .portal-page .ib, .mini-sheet .ib { min-width: 44px; }
@@ -542,7 +569,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 
 /* Narrow panes (a phone, a split view) with a mouse or a stylus: the same 44 px targets as touch, and the tab strip never runs past the edge. */
 @media (max-width: 520px) {
-  .portal-page .btn, .portal-page .inp, .portal-topbar .inp, .portal-page .ib, .portal-cardbtn, .portal-rowbtn, .mini-sheet .btn, .mini-sheet .ib, .mini-dialog .btn, .mini-dialog .ib {
+  .portal-page .btn, .portal-page .btn:not(.sm, .lg, .mini-linkbtn), .portal-page .inp, .portal-topbar .inp, .portal-page .ib, .portal-cardbtn, .portal-rowbtn, .mini-sheet .btn, .mini-sheet .ib, .mini-dialog .btn, .mini-dialog .ib {
     min-height: 44px;
   }
   .portal-page .ib, .mini-sheet .ib, .mini-dialog .ib { min-width: 44px; }
@@ -569,7 +596,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 @keyframes portal-pulse { 0% { opacity: .25; transform: scale(.8); } 100% { opacity: 1; transform: none; } }
 
 @media (forced-colors: active) {
-  .portal-page .card, .portal-stats > *, .portal-provider, .portal-cardbtn, .portal-table, .portal-roadmap, .portal-chip, .portal-callout { border: 1px solid CanvasText; box-shadow: none; }
+  .portal-page .card, .portal-stats > *, .portal-cardbtn, .portal-table, .portal-roadmap, .portal-chip, .portal-callout { border: 1px solid CanvasText; box-shadow: none; }
   .portal-shell > nav .row[aria-current="page"] { outline: 1px solid CanvasText; box-shadow: none; }
   .portal-cardbtn[aria-pressed="true"], .portal-cardbtn[aria-current="true"], .portal-rowbtn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   /* Drawn fills carry the data here, so they keep a system colour (a meter's level) or their own (the roadmap's legend). */
@@ -788,6 +815,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 /* Policies: a high-risk rule is a sentence with its two buttons at the end. */
 .portal-rules { margin-top: var(--sp-2); }
 .portal-rule-words { flex: 1; min-width: 0; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.portal-rule-nobody { display: block; margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--warn-ink); }
 .portal-rule-pair { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .portal-rule-pair > * { flex: 1 1 10rem; min-width: 0; }
 .portal-rule-says { margin: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--wash); font-size: var(--fs-body); overflow-wrap: anywhere; }
@@ -797,6 +825,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .pt-queue-keys { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-3); margin: var(--sp-15) 0 0; font-size: var(--fs-sm); }
 .pt-queue-key { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
 @media (pointer: coarse) { .pt-queue-keys { display: none; } }
+@container (max-width: 520px) { .pt-queue-keys { display: none; } }
 .pt-queue-hint { font-size: var(--fs-sm); margin-right: auto; }
 .pt-facts-card { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-lg)); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .pt-facts-small { font-size: var(--pt-facts-small-size); }
@@ -1071,13 +1100,35 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 :where(.mini-sheet > .db, .mini-dialog > .db) > :where([role="status"]:empty) { position: absolute; }
 /* A section's title keeps its line; the longer words beside it are the ones that wrap. */
 :where(.portal-page) section > div > h3:has(+ .muted) { flex: 0 0 auto; max-width: 60%; }
+/* In a narrow pane the words beside a title go under it, and under its button, when they do not fit; a short count stays beside it. */
+@container (max-width: 520px) {
+  .portal-page section > div:first-child:has(> h3) { flex-wrap: wrap; }
+  .portal-page section > div:first-child > h3:has(~ .muted) { flex: 0 1 auto; max-width: none; }
+  .portal-page section > div:first-child:has(> h3) > span[style*="flex: 1"]:empty { display: none; }
+  .portal-page section > div:first-child > h3:has(~ span[style*="flex: 1"]:empty + *) { flex: 1 1 auto; }
+  .portal-page section > div:first-child:has(> h3):has(> span[style*="flex: 1"]:empty + *) > span.muted { flex: 1 1 100%; order: 1; }
+}
 /* The button after a row's words stands a step away from them. */
 .portal-list > li > strong ~ .btn { margin: var(--sp-05) 0 var(--sp-05) var(--sp-2); }
+.portal-list > li > p ~ .btn { margin-left: 0; }
 .portal-row:empty { display: none; }
 /* Keyboard focus on the page itself draws inside its edges, where the pane would cut all but one side of the ring. */
 .portal-pane > main:focus-visible { outline-offset: -2px; }
 /* Buttons in running markup keep a gap between them, and between their lines when they wrap. */
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article, li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset), [style*="flex"], [style*="grid"])) > :where(.btn):where(:has(+ .btn)) { margin: var(--sp-05) var(--sp-2) var(--sp-05) 0; }
+/* A control written straight after another keeps a step between their edges, whether it is a button, a list or a field. */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article, li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset, .portal-reveal), [style*="flex"], [style*="grid"])) > :where(.btn) { margin-block: var(--sp-1); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset, .portal-reveal), [style*="flex"], [style*="grid"])) > :where(div):where(:has(> .lbl)) { margin-block: var(--sp-2); }
+/* In a grid too, a lone button is as wide as its words. */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where([style*="display: grid"]) > :where(.btn) { justify-self: start; }
+
+/* Records with partners (drafts, proposals, results and their revisions): a part's buttons stand side by side on one line, everything
+   else takes the whole line, and a part inside a part starts a step lower. */
+.pt-record section { flex-flow: row wrap !important; align-items: center; } /* the kit's Section writes its column inline */
+.pt-record section > * { flex: 0 0 100%; min-width: 0; max-width: 100%; }
+.pt-record section > .btn { flex: 0 0 auto; }
+.pt-record :is(section, div) > section:not(:first-child) { margin-top: var(--sp-4); }
+.pt-record section > :is(h3, h4, h5):not(:first-child) { margin-top: var(--sp-3); }
 
 /* Work you gave out (sections/GaveOut.tsx): a row's words and its question sit under the task, in line with its title. */
 .pt-gave { display: flex; flex-direction: column; gap: var(--sp-3); }

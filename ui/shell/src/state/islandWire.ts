@@ -15,6 +15,7 @@ import { wireTalkPoint } from "./talkPointLive";
 import { wireSayIt } from "./sayItStore";
 import { wireReminderTimers } from "./reminderTimers";
 import { wireHanded } from "./handed";
+import { wireTheyFinished } from "./theyFinished";
 import { wireWithYou } from "./withYou";
 
 /** What the shell's built-in presenter can do; the Island app advertises its own list. */
@@ -94,6 +95,7 @@ export function wireIsland() {
   wireTalkPoint(broker); // Talk and point (Labs): follows Voice's session to know when it listens
   wireReminderTimers(); // A reminder that is close counts down in the band
   wireHanded(); // What a teammate handed over waits in the band
+  wireTheyFinished(); // What the person handed over is done
   wireWithYou(); // Who follows this person, with one press to go on alone
   wireSayIt(broker); // Say it, see it (Labs): follows Voice's session for the command bar's spoken mode
 }

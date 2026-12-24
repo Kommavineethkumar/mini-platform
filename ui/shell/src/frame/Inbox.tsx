@@ -3,7 +3,7 @@
 // where it is, InboxAnswer.tsx; snoozing and muting it, InboxMore.tsx; what is away, InboxSnoozed.tsx and InboxMuted.tsx, and what others have, InboxGiven.tsx.
 
 import { signal } from "@preact/signals";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, VNode } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Banner, Button, Empty, Icon, IconButton, Popover, StatePanel, Tabs, useBump, useKeepFocus, useScrollEdges } from "@mini/kit";
 import { badgeText, flatten, group, inboxLabel, whenText } from "../state/inboxLogic";
@@ -20,7 +20,7 @@ import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
 import { openAnswer } from "../state/inboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
-import { InboxAnswer, InboxPicks, InboxSaid, answerState, answerable } from "./InboxAnswer";
+import { InboxAnswer, InboxPicks, InboxSaid, answerState, answerable, saysWhoSees } from "./InboxAnswer";
 import { MoreButton, MoreChoices, closeMore, toggleMore } from "./InboxMore";
 import { MutedGroup } from "./InboxMuted";
 import { GivenGroup } from "./InboxGiven";
@@ -86,6 +86,12 @@ type InboxTab = "team" | "agents";
 
 const J_K: Record<string, string> = { j: "ArrowDown", k: "ArrowUp" };
 
+/** What the reader waits for goes above what they read already, which can be long. */
+function aboveEarlier(sections: VNode[], waiting: VNode): VNode[] {
+  const at = sections.findIndex((s) => s.key === "earlier");
+  return at < 0 ? [...sections, waiting] : [...sections.slice(0, at), waiting, ...sections.slice(at)];
+}
+
 function InboxPanel({ onClose }: { onClose: () => void }) {
   const team = inboxTeam.value;
   const items = inboxHeard.value;
@@ -98,7 +104,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   // "Agents" from the palette asks for the tab, also while the inbox is already open on Team.
   const asked = requestedInboxTab.value;
   useEffect(() => { if (asked) { setTab(asked); requestedInboxTab.value = null; } }, [asked]);
-  const rows = tab === "agents" ? agentRows : flatten(groups);
+  const rows = tab === "agents" ? agentRows : flatten(groups), says = saysWhoSees(flatten(groups));
   const list = useRef<HTMLDivElement>(null);
   // The rows scroll under a fixed header; rows past the panel's edge fade (kit .mini-scroll-fade) instead of being cut.
   const body = useRef<HTMLDivElement>(null);
@@ -199,6 +205,8 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const focused = useRef(false);
   useEffect(() => {
     if (focused.current) return;
+    // Opened from the launcher to write a reply: the box has the keyboard already.
+    if (document.activeElement?.closest(".inbox form")) { focused.current = true; return; }
     const el = rowEls()[0] ?? list.current?.querySelector<HTMLElement>("button");
     if (el) { focused.current = true; el.focus({ preventScroll: true }); }
   }, [rows.length, team?.org]);
@@ -250,7 +258,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
         ) : (
           <>
             {inboxError.value && <Banner layout="bleed" tone="warn" role="alert" action={<Button size="sm" onClick={() => { void refreshInbox(); }}>Try again</Button>}>{inboxError.value}</Banner>}
-            {groups.map((g) => (
+            {aboveEarlier(groups.map((g) => (
               <section key={g.id} aria-label={g.label}>
                 <div class="inbox-group-row">
                   <h3 class="inbox-group">{g.label}</h3>
@@ -264,7 +272,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                         <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}>{v.who} {v.what}</div>
                         <div class="inbox-title" title={v.title}>{listed(v.title)}</div>
                         <InboxSaid it={v.item} said={v.said} fresh={v.unread} />
-                        <InboxPicks it={v.item} who={v.who} fresh={v.unread} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
+                        <InboxPicks it={v.item} who={v.who} fresh={v.unread} says={says.has(v.item.key)} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
                         <div class="inbox-foot">
                           <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.due && <><span class={v.due.late ? "inbox-late" : undefined}>{v.due.words}</span> · </>}{v.where} · {inboxBack.value.has(v.id) ? "back from snooze" : v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
                           <InboxAnswer it={v.item} who={v.who} fresh={v.unread} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
@@ -280,7 +288,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                   ))}
                 </ul>
               </section>
-            ))}
+            )), <GivenGroup key="given" />)}
           </>
         )}
         {!team && (
@@ -289,7 +297,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
             <Button size="sm" onClick={connectToTeam}>Connect to a team</Button>
           </div>
         )}
-        {tab === "team" && team && <><GivenGroup /><SnoozedGroup back={() => rowEls()[0]?.focus()} /><MutedGroup back={() => rowEls()[0]?.focus()} /></>}
+        {tab === "team" && team && <>{!rows.length && <GivenGroup />}<SnoozedGroup back={() => rowEls()[0]?.focus()} /><MutedGroup back={() => rowEls()[0]?.focus()} /></>}
       </div>
     </div>
   );

@@ -2,12 +2,13 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Icon, IconButton, LinkButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, QuietSelect, type PageHeadMoreItem } from "../kitx";
+import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, PageHead, QuietSelect, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
+import { useNarrow } from "../fitTable";
 import { useSession, type Session } from "../session";
 import { bare, fmtDate, inviteWhen, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
 import { mini, plainText, toPortalError } from "../host";
-import { MemberPage } from "./MemberPage";
+import { MemberPage, RoleSelect } from "./MemberPage";
 import { OffboardSheet } from "./Offboarding";
 import { MemberPasswordResetDialog, canResetPasswords } from "./MemberPasswordReset";
 import { AccessReviews } from "./AccessReviews";
@@ -43,9 +44,8 @@ export const failureLine = (f: { email: string; reason: string }): string => f.r
 
 export function Members() {
   const s = useSession();
-  // Under 600 px the columns would scroll sideways and hide the status and the actions: each row stacks instead.
-  const [boxRef, width] = useWidth<HTMLDivElement>();
-  const narrow = width > 0 && width < 600;
+  // Under 720 px the columns would scroll sideways and hide the status and the actions: each row stacks instead.
+  const [boxRef, narrow, width] = useNarrow(720);
   const org = bare(s.org.id);
   const manage = can(s.role, "members.manage");
   const [tab, setTab] = useState<Tab>(asTab(s.nav.params.tab));
@@ -161,11 +161,13 @@ export function Members() {
     if (next === m.role) return;
     // Every change asks first and says what the new role lets them do (PTL-26). The portal still refuses a last owner.
     if (!(await confirmMember(m, { ...roleChangeReview(memberLabel(m), m.role, next), confirmLabel: "Change role", danger: false }))) return;
-    await wrap(() => run({ done: `${m.name} is now ${ROLE_LABEL[next as OrgRole] ?? next}` }, () => api.setMemberRole(org, m.userId, next), refresh));
+    const saved = await wrap(() => run({ done: `${m.name} is now ${ROLE_LABEL[next as OrgRole] ?? next}` }, () => api.setMemberRole(org, m.userId, next), refresh));
+    // A list filtered by role may no longer hold them: their open page keeps what was just saved.
+    if (saved) setOpened((o) => (o?.userId === m.userId ? { ...o, role: next } : o));
   };
 
   const roleCell = (m: Member) => manage && m.status === "active" && m.userId !== s.me.user.id
-    ? <Select ariaLabel={`Role for ${memberLabel(m)}`} width={118} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
+    ? <RoleSelect label={`Role for ${memberLabel(m)}`} width={118} value={m.role as string} disabled={busy} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
   const removeNow = async (m: Member) => {
     if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
@@ -252,7 +254,7 @@ export function Members() {
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
         <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
           {() => (
-            <TableRows key="active" keys={rows.map((m) => m.userId)}><Table rows={rows} label="Members" onRowClick={openRow} columns={narrow ? [
+            <TableRows key="active" lead={!narrow} keys={rows.map((m) => m.userId)}><Table rows={rows} label="Members" onRowClick={openRow} columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} />
@@ -274,7 +276,7 @@ export function Members() {
         <Async res={list} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="users" title="Nobody removed" sub={`People you remove stay here for 30 days. ${RESTORE_SCOPE}`} />}>
           {({ rows: rowsR }) => (<>
             <Note icon="info">{RESTORE_SCOPE}</Note>
-            <TableRows key="removed" keys={rowsR.map((m) => m.userId)}><Table rows={rowsR} label="Removed people" columns={narrow ? [
+            <TableRows key="removed" lead={!narrow} keys={rowsR.map((m) => m.userId)}><Table rows={rowsR} label="Removed people" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} />
@@ -295,7 +297,7 @@ export function Members() {
       ) : (
         <Async res={inv.data?.rows.length === 0 && (inv.loading || inv.error) ? { ...inv, data: undefined, loadedAt: undefined } : inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
           {({ rows: rowsI }) => (
-            <TableRows key="invited" keys={rowsI.map((i) => i.id)}><Table rows={rowsI} label="Invitations" columns={narrow ? [
+            <TableRows key="invited" lead={!narrow} keys={rowsI.map((i) => i.id)}><Table rows={rowsI} label="Invitations" columns={narrow ? [
               { key: "email", title: "Email", render: (i: Invite) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <b style={{ fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{i.email}</b>
@@ -310,7 +312,7 @@ export function Members() {
               { key: "email", title: "Email", render: (i) => <b style={{ fontWeight: "var(--fw-semibold)", whiteSpace: "normal", overflowWrap: "anywhere" }}>{i.email}</b> },
               { key: "role", title: "Role", width: 90, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
               { key: "state", title: "Status", width: 100, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
-              { key: "dates", title: "Dates", width: 170, render: (i) => <span class="muted" style={{ whiteSpace: "normal" }}>{inviteDates(i)}</span> },
+              { key: "dates", title: "Dates", width: 170, render: (i) => <span class="muted" style={{ display: "block", minWidth: 170, whiteSpace: "normal" }}>{inviteDates(i)}</span> },
               { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: revokeButton },
             ]} /></TableRows>
           )}
@@ -320,7 +322,9 @@ export function Members() {
       </Panel>
 
       {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
-      {opened && <MemberPage key={opened.userId} org={org} member={opened} onClose={() => setOpened(null)} onSaved={async () => { await Promise.all([list.reload(), s.reloadPeople()]); }} />}
+      {opened && <MemberPage key={opened.userId} org={org} member={opened} onClose={() => setOpened(null)} onSaved={async () => { await Promise.all([list.reload(), s.reloadPeople()]); }}
+        manage={manage ? { rowOf: (id) => rows.find((m) => m.userId === id), selfId: s.me.user.id, busy,
+          onRole: changeRole, onOffboard: (m) => { setOpened(null); setOffboard(m); }, onDevices: () => { setOpened(null); s.go("devices"); } } : undefined} />}
       {offboard && <OffboardSheet member={offboard} onClose={() => setOffboard(null)} onDone={refresh} />}
       {resetting && <MemberPasswordResetDialog org={org} member={resetting} onClose={() => setResetting(null)} />}
     </Page>

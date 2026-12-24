@@ -836,6 +836,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "device.microphone" => "Use your microphone while you talk to it".into(),
         "activity.read" => "Read the activity log".into(),
         "browser.data" => "Read browser history and bookmarks".into(),
+        "net.listen" => "Answer other programs on this computer, at an address only this computer can reach, while its window is open".into(),
         other => other.into(),
     }
 }
@@ -2003,6 +2004,8 @@ pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Swe
     let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);
     // Process tasks are reached directly, not through `state.pty`: host.process is registered without a terminal backend.
     let processes = mini_caps::kill_owned_processes(id);
+    // What it answers other programs with (`net.listen`) ends too; the port is free a moment later.
+    mini_caps::stop_owned_listeners(id);
     let still_running = if terminals + processes > 0 {
         settle_terminals(
             || owned_terminals_alive(id) + mini_caps::running_owned_processes(id),

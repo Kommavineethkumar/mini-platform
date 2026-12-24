@@ -3,8 +3,10 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon, LinkButton, Select } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { didReview } from "../live/useSharedReview";
 import type { Note, ReviewView } from "../review";
+import type { TaskLife } from "../reviewwork/seam";
 import { commentLink, type Mark, NOT_THERE, type Person, TITLE_MAX, titleOf, whatTheBoardSees } from "./model";
 import { type ReviewTasks as Tasks, useReviewTasks } from "./useReviewTasks";
 
@@ -18,11 +20,11 @@ export interface TasksApi {
 }
 
 /** Draws nothing: it keeps the room open, and gives App what the panel and an agent are told. */
-export function ReviewTasks({ view, say, onApi }: { view: ReviewView; say(words: string): void; onApi(api: TasksApi | null): void }) {
+export function ReviewTasks({ view, say, life = null, onApi }: { view: ReviewView; say(words: string): void; /** How each task stands now (Labs; reviewwork/). */ life?: TaskLife | null; onApi(api: TasksApi | null): void }) {
   const tasks = useReviewTasks(view);
-  const stamp = tasks ? JSON.stringify([tasks.known, tasks.mayMake, tasks.where, view.comments.map((n) => [n.id, tasks.mark(n.id), tasks.gone(n.id)])]) : "";
+  const stamp = tasks ? JSON.stringify([tasks.known, tasks.mayMake, tasks.where, life?.stamp, view.comments.map((n) => [n.id, tasks.mark(n.id), tasks.gone(n.id)])]) : "";
   useLayoutEffect(() => {
-    onApi(tasks && { stamp, row: (note) => <TaskRow view={view} note={note} tasks={tasks} say={say} />, marks: tasks.known ? (id) => (tasks.gone(id) ? null : tasks.mark(id)) : undefined });
+    onApi(tasks && { stamp, row: (note) => <TaskRow view={view} note={note} tasks={tasks} life={life} say={say} />, marks: tasks.known ? (id) => (tasks.gone(id) ? null : tasks.mark(id)) : undefined });
   }, [stamp, view]);
   useEffect(() => () => onApi(null), []);
   return null;
@@ -30,7 +32,7 @@ export function ReviewTasks({ view, say, onApi }: { view: ReviewView; say(words:
 
 interface Draft { title: string; to: Person | null }
 
-function TaskRow({ view, note, tasks, say }: { view: ReviewView; note: Note; tasks: Tasks; say(words: string): void }) {
+function TaskRow({ view, note, tasks, life, say }: { view: ReviewView; note: Note; tasks: Tasks; life: TaskLife | null; say(words: string): void }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
@@ -56,7 +58,8 @@ function TaskRow({ view, note, tasks, say }: { view: ReviewView; note: Note; tas
     setBusy(true);
     setWhy("");
     const done = await tasks.make(note, title, draft.to);
-    if (!live.current) return;
+    // The panel was closed, or another revision opened: that there is no task still has to be said.
+    if (!live.current) { if (done.is === "refused") mini.ui.toastError(done.why); return; }
     setBusy(false);
     if (done.is === "refused") { setWhy(done.why); return; }
     setDraft(null);
@@ -78,7 +81,7 @@ function TaskRow({ view, note, tasks, say }: { view: ReviewView; note: Note; tas
   return (
     <div class="note-task" ref={root}>
       {form && draft ? <TaskForm note={note} tasks={tasks} draft={draft} busy={busy} why={why} onDraft={setDraft} onGo={() => void go()} onCancel={() => { setDraft(null); setWhy(""); }} />
-        : mark?.is === "made" ? <p class="note-task-made"><Icon name="check" size={13} /><span>Task made</span><Button size="sm" kind="ghost" busy={opening} label={`Open the task made from ${note.author.name}’s comment`} onClick={() => void open()}>Open</Button></p>
+        : mark?.is === "made" ? <p class="note-task-made">{life?.of(mark.task) ?? <><Icon name="check" size={13} /><span>Task made</span></>}<Button size="sm" kind="ghost" busy={opening} label={`Open the task made from ${note.author.name}’s comment`} onClick={() => void open()}>Open</Button></p>
           : mark ? <p class="note-status">{by(mark.by)} making a task</p>
             : <>
               {gone && <p class="note-status">{NOT_THERE}</p>}

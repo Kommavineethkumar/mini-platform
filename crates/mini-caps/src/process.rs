@@ -56,6 +56,12 @@ pub fn kill_owned_by(owner: &str) -> usize {
     asked
 }
 
+/// Can this computer hold a command in to the workspace folder, with no internet (`runClosed`)? True only once the sandbox's
+/// own try to get out has failed here. The first call makes that try, so not from an async task.
+pub fn holds_commands_in(profile: &std::path::Path) -> bool {
+    sandbox::support(profile, Reach::Closed).is_ok()
+}
+
 /// Background tasks of `owner` that have not yet ended (a killed task counts until its supervisor records it).
 pub fn running_owned_by(owner: &str) -> usize {
     live_tables().iter().map(|table| lock(table).values().filter(|t| t.owner == owner && t.state == "running").count()).sum()
@@ -441,6 +447,11 @@ impl Capability for ProcessCap {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .kill_on_drop(true);
+            // `mini call` run by a command of an agent says so (mini/src/main.rs), and the host then refuses what it asks the person
+            // about every time (CONTRACT § 4.2): a command that was allowed once is not a yes to that.
+            if call.actor.is_agentic() || call.app_id.as_deref() == Some("dev.mini.agent") {
+                cmd.env("MINI_RUN_BY_AGENT", "1");
+            }
             // A background start reserves its slot (a placeholder counted as running) under the lock, then spawns
             // without it: simultaneous starts still cannot exceed the cap, and a slow fork/exec does not stall
             // every other task's status/read/kill. The placeholder is finalized after the spawn or removed if it fails.

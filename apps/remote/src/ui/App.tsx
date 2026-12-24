@@ -143,6 +143,10 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
     } catch { /* older host */ }
   }, [mini, devices]);
 
+  // The view's title says in words what the bar is: the buttons of the app in front.
+  const forApp = ctl.target.app?.name;
+  useEffect(() => { try { mini?.ui.setTitle?.(forApp ? `Buttons for ${forApp}` : "Remote"); } catch { /* the title is a nicety */ } }, [mini, forApp]);
+
   // Sent to the phone with none paired: pairing one is what the person came for, so it opens by itself once the thing is kept here
   // (the dialog names it). Once for each thing sent; closed, the notice still offers it.
   const pairFor = sent.arrival?.state === "sent" && sent.reach === "none" && !sent.doneOn ? sent.arrival.id : null;

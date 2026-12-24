@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.tables",
   "name": "Tables",
-  "version": "0.5.1",
+  "version": "0.8.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Start a new table, paste one, or take one from a web page.",
+  "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Add columns from another table, or see what is new, gone and changed between two. Start a new table, paste one, or take one from a web page.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -95,6 +95,63 @@
       "handler": "worker"
     },
     {
+      "id": "tables.append.v1",
+      "title": "Add rows to a log",
+      "description": "Adds rows at the end of a CSV table of the workspace, for a log the person set up. Each cell goes to the column with its name, and a column that is missing is added at the right. What is in the file is never changed and never answered. Agents cannot use it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "description": "Workspace-relative path of a .csv or .tsv file" },
+          "columns": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 20 },
+          "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } }, "maxItems": 500, "description": "Each row's cells, in the order of columns" },
+          "once": { "type": "boolean", "description": "Leave out rows that are at the end of the file already, for a call that is made again" },
+          "expectedWorkspace": { "type": "string", "description": "Reject the write if the active workspace has changed" }
+        },
+        "required": ["path", "columns", "rows"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "added": { "type": "number" },
+          "had": { "type": "number", "description": "Rows left out because they were there" },
+          "why": { "type": "string", "description": "Why nothing was added, as one word" },
+          "words": { "type": "string", "description": "The same in a sentence for the person" },
+          "wait": { "type": "boolean", "description": "true when the same call works later, with nothing for the person to choose" }
+        },
+        "required": ["added"]
+      },
+      "sideEffect": "local",
+      "preview": { "kind": "text", "template": "Adds rows at the end of {path}; the rest of the file stays as it is" },
+      "handler": "worker"
+    },
+    {
+      "id": "tables.create.v1",
+      "title": "Make a table for a log",
+      "description": "Makes an empty CSV table with these columns in the workspace folder, for a log the person set up. A name that is taken is never written over. Agents cannot use it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "description": "What the table is called, without an ending" },
+          "columns": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 20 },
+          "expectedWorkspace": { "type": "string", "description": "Reject the write if the active workspace has changed" }
+        },
+        "required": ["name", "columns"]
+      },
+      "output": { "type": "object", "properties": { "path": { "type": "string", "description": "Where the table is, or nothing when it could not be made" }, "words": { "type": "string" } }, "required": ["path"] },
+      "sideEffect": "local",
+      "preview": { "kind": "text", "template": "Makes an empty table called {name} in the workspace folder" },
+      "handler": "worker"
+    },
+    {
+      "id": "tables.files.v1",
+      "title": "Tables a log can go into",
+      "description": "The names of the CSV tables in the workspace, newest first, for the list a person chooses a log's table from. Nothing that is in a file is answered. Agents cannot use it.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "files": { "type": "array", "items": { "type": "object" } } }, "required": ["files"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "tables.widget.recent.v1",
       "title": "Recent tables widget",
       "description": "The names of the table files opened lately and how many changes wait to be saved, for the person only. Nothing that is in a file is answered.",
@@ -182,6 +239,7 @@
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Open the CSV and Excel files in your workspace, and save the ones you change, the tables you make and the answers you keep" },
     { "id": "storage.kv", "reason": "Remember the tables you opened, where you were in them, and changes and new tables you have not saved yet, on this device" },
     { "id": "model", "reason": "Work out what you mean when a question about a table is not clear. Your model gets the question, the column names and a few of their values, never your rows. You can switch this off in Tables' settings" },
+    { "id": "actions.invoke", "reason": "Ask Canvas which of your boards the table you have open is on, to say so and take you there. Canvas gets the file's name and folder, never what is in it. Only while Boards as notes, tables and files is on in Canvas's Labs", "actions": ["canvas.copies.where.v1"] },
     { "id": "shell.sidebar", "create": "Open a table", "reason": "Show the tables you have open in Mini's sidebar", "privacy": "private" }
   ]
 }

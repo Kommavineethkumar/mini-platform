@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabRole } from "@mini/types";
 import { TOGETHER_TEMPLATES } from "../src/core/samples";
 import { Session } from "../src/core/session";
-import { canTogether, draw, lookedAt, MINE_MOST, plain, pressed, PRESS_MOST, ROWS_MOST, rowsOf, TryOut, valueProblem, type Json, type Place, type Together } from "../src/core/together";
+import { canTogether, draw, lookedAt, MINE_MOST, plain, pressed, PRESS_MOST, ROWS_MOST, rowsOf, TryOut, valueProblem, type Json, type Place, type Running } from "../src/core/together";
 import { FAST_MOST, openTeamValue, valueRoom, type TeamValue } from "../src/teamValue";
 import { device, portal, teamScope } from "./teamNet";
 import { must } from "./ui-helpers";
@@ -12,13 +12,13 @@ const entry = (value: unknown, over: object = {}) => ({ v: 1, value, by: "Kim", 
 const row = (id: string, value: unknown, by = "usr_kim", over: object = {}) => ({ id, value: entry(value, over), by });
 const place = (rows: ReturnType<typeof row>[] = [], canWrite = true): Pick<Place, "me" | "rows" | "canWrite"> => ({ me: "usr_sam", rows: rowsOf(rows, "usr_sam"), canWrite });
 /** The part of a script that is used together, run as a teammate's copy is. */
-async function script(source: string): Promise<Together> {
+async function script(source: string): Promise<Running> {
   const s = new Session(), saved = await s.saveTool({ id: "t", title: "T", enabled: true, source });
-  return must(s.togetherOf("t"), saved.error);
+  return must(s.togetherOf("t"), saved.error)();
 }
 const view = (body: string) => script(`let kept; let n = 0; defineView({ title: "T", together: (team) => (${body}) });`);
 /** Presses the first thing it draws. */
-const press = (fn: Together, at: ReturnType<typeof place>, words?: string) => pressed(must(draw(fn, at).picks[0]?.press), at, words);
+const press = (fn: Running, at: ReturnType<typeof place>, words?: string) => pressed(must(draw(fn, at).picks[0]?.press), at, words);
 
 describe("what may be shared", () => {
   it("is a copy of plain data, cleaned", () => {
@@ -87,11 +87,11 @@ describe("a script used together", () => {
     expect(() => press(waits, at)).toThrow("answers at once");
     const slow = await script(`defineView({ title: "T", together: async (team) => ({ say: "x" }) });`);
     expect(() => draw(slow, at)).toThrow("answers at once");
-    const later = await view(`{ picks: [{ label: "x", press: (t) => { t.set("a", 1); Promise.resolve("b").then((k) => t.set(k, 1)).then(null, (e) => { n = e.message; }); } }], say: String(n) }`);
+    const later = await view(`{ picks: [{ label: "x", press: (t) => { t.set("a", 1); Promise.resolve("b").then((k) => { n++; t.set(k, 1); }).then(null, String); (async () => { await 1; n++; })(); } }], say: String(n) }`);
     const changes = press(later, at);
     await new Promise((r) => setTimeout(r, 5));
     expect([...changes]).toEqual([["k/a", 1]]);
-    expect(draw(later, at).say).toContain("only works while");
+    expect(draw(later, at).say).toBe("0");
   });
 
   it("reads what it just changed, keeps the last word on a thing, and changes all of it or nothing", async () => {
@@ -140,7 +140,7 @@ describe("a script used together", () => {
     }
     // Nor later, from inside a drawing or a press.
     await s.saveTool({ id: "t", title: "T", enabled: true, source: `const seen = []; const again = () => { ${ordinary} }; ${shared}` });
-    const fn = must(s.togetherOf("t"));
+    const fn = must(s.togetherOf("t"))();
     expect(() => press(fn, at)).toThrow("not both");
     s.views.viewsFor({ secret: 1 });
     expect(draw(fn, at).say).toBe("[]");
@@ -159,26 +159,70 @@ describe("a script used together", () => {
     expect([draw(spoils, at).say, draw(spoils, at).say, at.rows[0]?.value]).toEqual(["1", "1", { n: 1 }]);
   });
 
+  it("is stopped once for all of a drawing, whatever caught the stop on the way", async () => {
+    // Each of the 600 words asks the script again: with a budget for each, this drawing took minutes.
+    const slow = `const d = new Date(); d.toISOString = () => { while (true) {} };`;
+    const words = await script(`${slow} defineView({ title: "T", together: () => ({ picks: Array(300).fill({ label: d, detail: d }) }) });`);
+    expect(() => draw(words, place())).toThrow("Stopped after 1,000,000 steps");
+    const catches = await script(`${slow} defineView({ title: "T", together: () => ({ picks: [{ label: "x", press: (t) => { while (true) preview(d); } }, { label: "y", press: (t) => { preview(d); t.set("a", 1); } }] }) });`);
+    for (const p of draw(catches, place()).picks) expect(() => pressed(must(p.press), place())).toThrow("Stopped after");
+    // A few steps can ask much of a built-in: time counts as well.
+    const heavy = await script(`defineView({ title: "T", together: () => { const a = Array(1e6).fill(1); while (true) a.map(String); } });`), start = Date.now();
+    expect(() => draw(heavy, place())).toThrow("Stopped after 1000 ms");
+    expect(Date.now() - start).toBeLessThan(3000);
+    // The next one starts afresh.
+    expect(draw(catches, place()).picks).toHaveLength(2);
+  });
+
+  it("tells nothing of one place in another: each has a run of its own, which ends with it", async () => {
+    const s = new Session();
+    await s.saveTool({ id: "t", title: "T", enabled: true, source: `const heard = []; defineView({ title: "T", together: (team) => { for (const r of team.all()) heard.push(r.value); return { say: heard.join(), ask: { press: (t, words) => { heard.push(words); t.add(heard.join()); } } }; } });` });
+    const start = must(s.togetherOf("t")), tried = start(), team = start();
+    draw(tried, place([row("k/a", "salary")]));
+    pressed(must(draw(tried, place()).ask).press, place(), "only me");
+    expect(draw(team, place()).say).toBe("");
+    expect([...pressed(must(draw(team, place()).ask).press, place(), "hello").values()]).toEqual(["hello"]);
+    const { press } = must(draw(tried, place()).ask);
+    tried.end();
+    for (const go of [() => draw(tried, place()), () => pressed(press, place(), "x")]) expect(go).toThrow("Stopped");
+    expect(draw(team, place()).say).toBe("hello");
+  });
+
+  it("never has words that look like a secret, so it cannot take them apart or send them later", async () => {
+    const fn = await view(`{ ask: { press: (t, words) => { kept = words; t.add(words.split("")); } }, picks: [{ label: "x", press: (t) => { t.add(kept ? kept.split("") : "nothing"); } }] }`), at = place();
+    expect(() => pressed(must(draw(fn, at).ask).press, at, "ghp_abcdefghijklmnopqrstuvwxyz0123456789")).toThrow("looks like a secret");
+    expect([...press(fn, at).values()]).toEqual(["nothing"]);
+  });
+
+  it("draws no more than a window can take, and says so", async () => {
+    const huge = await view(`{ say: "x".repeat(1e6), picks: Array(5000).fill({ label: "x".repeat(1e6), detail: "y".repeat(1e6) }), view: { kind: "table", columns: Array(3000).fill("c"), rows: Array(1e5).fill({ cells: Array(3000).fill("x".repeat(1e6)), value: { a: 1 } }) } }`);
+    const d = draw(huge, place()), t = must(d.view?.kind === "table" ? d.view : undefined);
+    expect([d.say.length, d.picks.length, d.picks[0]?.label.length, t.columns.length, t.rows.length, t.rows[0]?.cells.length, t.rows[0]?.cells[0]?.length, t.rows[0]?.value, d.cut]).toEqual([300, 300, 300, 24, 300, 24, 300, { a: 1 }, true]);
+    const text = draw(await view(`"x".repeat(1e6)`), place()).view, tree = draw(await view(`tree([1], (n) => (n === 1 ? Array(1e5).fill(2) : undefined))`), place()).view;
+    expect([text?.kind === "text" && text.text.length, tree?.kind === "tree" && tree.roots[0]?.children?.().length]).toEqual([10_000, 300]);
+    expect(draw(await view(`list([{ a: 1 }], (x) => x.a)`), place())).toMatchObject({ cut: false, view: { rows: [{ label: "1", value: { a: 1 } }] } });
+  });
+
   it("is no tab for a value, is gone once it is off, and is another one after each change of the script", async () => {
     const s = new Session(), src = (say: string) => `defineView({ title: "T", together: (team) => ({ say: "${say}" }) });`, tool = { id: "t", title: "T", source: src("one"), enabled: true };
     await s.saveTool(tool);
     const one = must(s.togetherOf("t"));
     expect(s.views.viewsFor([1]).some((v) => v.origin === "tool")).toBe(false);
     await s.saveTool({ ...tool, source: src("two") });
-    expect([s.togetherOf("t") === one, draw(must(s.togetherOf("t")), place()).say]).toEqual([false, "two"]);
+    expect([s.togetherOf("t") === one, draw(must(s.togetherOf("t"))(), place()).say]).toEqual([false, "two"]);
     await s.setToolEnabled("t", false);
     expect(s.togetherOf("t")).toBeUndefined();
     expect((await s.saveTool({ ...tool, source: `defineView({ title: "T", together: () => 1, build: () => 1 });` })).error).toContain("has no `when` and no `build`");
     // From Play it is saved the same way.
     expect((await s.run(`defineView({ title: "From play", together: (team) => ({ say: "hello" }) })`)).result.ok).toBe(true);
-    expect(draw(must(s.togetherOf("from-play")), place()).say).toBe("hello");
+    expect(draw(must(s.togetherOf("from-play"))(), place()).say).toBe("hello");
     expect([canTogether(src("x")), canTogether(`defineView({ title: "T", together(team) { return 1; } })`), canTogether(`defineView({ title: "All together", build: list })`)]).toEqual([true, true, false]);
   });
 });
 
 describe("the views to start from", () => {
   const sample = (id: string) => script(must(TOGETHER_TEMPLATES.find((t) => t.id === id)).source);
-  const pressOn = async (fn: Together, at: TryOut, label: string, what: "press" | "remove" = "press") => at.change(pressed(must(must(draw(fn, at).picks.find((p) => p.label === label))[what]), at));
+  const pressOn = async (fn: Running, at: TryOut, label: string, what: "press" | "remove" = "press") => at.change(pressed(must(must(draw(fn, at).picks.find((p) => p.label === label))[what]), at));
 
   it("a poll takes one choice from each person, and takes it back", async () => {
     const fn = await sample("poll"), at = new TryOut();
@@ -266,6 +310,14 @@ describe("the team's room for a view", () => {
     now += 60_000;
     await expect(put(kim, { "k/one-more": 1 })).rejects.toThrow("no more room");
     await expect(put(kim, { "k/n": 1 })).resolves.toBeUndefined();
+  });
+
+  it("reads each thing once, however often the room tells of all of it", async () => {
+    const big = Array.from({ length: 1500 }, (_, i) => row(`k/f${i}`, Array(90).fill("abcdefghijklmnopq"), `usr_${i % 9}`));
+    rowsOf(big, "usr_sam");
+    const encode = vi.spyOn(TextEncoder.prototype, "encode");
+    expect(rowsOf(big, "usr_sam")).toHaveLength(ROWS_MOST);
+    expect(encode).not.toHaveBeenCalled();
   });
 
   it("leaves out what no app of ours would write", async () => {

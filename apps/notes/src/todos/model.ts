@@ -207,6 +207,13 @@ export function standsAt(markdown: string, todo: Pick<Todo, "line" | "text">, do
   return !!m && (m[2] !== " ") === done && (m[3] ?? "").slice(1).trim() === todo.text;
 }
 
+/** Any line by its words, the nearest to where it was (a link from Files, "About this file"); -1 when it is gone. */
+export function findLine(markdown: string, spot: Pick<Todo, "line" | "text">): number {
+  let at = -1;
+  markdown.split("\n").forEach((line, i) => { if (line.replace(/\r$/, "").slice(0, spot.text.length) === spot.text && (at < 0 || Math.abs(i - spot.line) < Math.abs(at - spot.line))) at = i; });
+  return at;
+}
+
 /** The note with the to-do ticked (or unticked again), or null when it is not there to change. Only that line changes. */
 export function setTodo(markdown: string, todo: Pick<Todo, "line" | "text">, done: boolean): { text: string; line: number } | null {
   const line = findTodo(markdown, todo, !done);

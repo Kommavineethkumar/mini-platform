@@ -82,7 +82,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   height: 24px;
   border-radius: var(--c-tile-r, var(--r-sm));
   background: var(--fill2);
-  box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-tile-sh, none);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -125,7 +125,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-row .s { color: var(--muted); font-size: var(--fs-sm); margin-top: var(--sp-05); display: flex; gap: var(--sp-25); flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .rc-row .s span { display: inline-flex; gap: var(--sp-1); align-items: center; }
 .rc-hist { margin: 0 var(--sp-35) var(--sp-3) 50px; display: flex; flex-direction: column; gap: var(--sp-05); }
-.rc-hist .h { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-sm); padding: var(--sp-1) 0; border-top: 1px solid var(--hair); }
+.rc-hist .h { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-sm); padding: var(--sp-1) 0; border-top: 1px solid var(--hair-0); }
 .rc-hist .h:first-child { border-top: 0; }
 .rc-hist .when { color: var(--muted); width: 92px; flex: none; font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
 .rc-hist .sum { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -139,8 +139,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   align-items: center;
   padding: 7px var(--sp-25);
   border-radius: var(--c-card-r, var(--r-md));
-  background: var(--wash);
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  background: var(--fill);
+  box-shadow: var(--c-card-sh, none);
   font-size: var(--fs-sm);
 }
 .rc-steps li:not(:last-child)::after { content: ""; position: absolute; left: 18.5px; top: 100%; width: 1px; height: 8px; background: var(--hair2); }
@@ -149,7 +149,6 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   height: 18px;
   border-radius: var(--c-badge-r, var(--r-round));
   background: var(--c-badge-c, var(--fill2));
-  box-shadow: inset 0 0 0 1px var(--hair);
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--fs-meta);
@@ -159,7 +158,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   flex: none;
   color: var(--muted);
 }
-.rc-steps .n.agent { background: var(--agent-wash); color: var(--agent-ink); box-shadow: none; }
+.rc-steps .n.agent { background: var(--agent-wash); color: var(--agent-ink); }
 .rc-steps code, .rc-mono { font-family: var(--mono); font-size: var(--fs-meta); color: var(--muted); }
 .rc-prompt {
   background: var(--field);
@@ -195,8 +194,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-group {
   position: relative;
   border-radius: var(--c-group-r, var(--r-lg));
-  background: var(--wash);
-  box-shadow: var(--c-group-sh, 0 0 0 1px var(--hair));
+  background: var(--fill);
+  box-shadow: var(--c-group-sh, none);
   padding: var(--sp-25) var(--sp-3);
   display: flex;
   flex-direction: column;
@@ -211,7 +210,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   border-radius: var(--c-chip-r, var(--r-sm));
   border: 0;
   background: var(--fill2);
-  box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-chip-sh, none);
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--ink);
@@ -224,8 +223,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-result {
   border-radius: var(--c-card-r, var(--r-md));
   padding: var(--sp-25) var(--sp-3);
-  background: var(--wash);
-  box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair));
+  background: var(--fill);
+  box-shadow: var(--c-card-sh, none);
   display: flex;
   flex-direction: column;
   gap: var(--sp-15);
@@ -530,7 +529,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .pv-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .pv-paper { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--field); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
 .pr-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.pr-step { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair); min-width: 0; }
+.pr-step { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair-0); min-width: 0; }
 .pr-head { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
 .pr-head > :first-child { flex: none; align-self: center; }
 .pr-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-medium); }
@@ -567,7 +566,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .wk-band > svg { flex: none; align-self: flex-start; margin-top: var(--sp-05); color: var(--muted); }
 .wk-now { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-15); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .wk-now::after { content: ""; flex: 1; height: var(--bw-md); background: var(--accent); }
-.wk-clash { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); background: var(--wash); box-shadow: var(--c-group-sh, 0 0 0 var(--bw) var(--hair)); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.wk-clash { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); background: var(--fill); box-shadow: var(--c-group-sh, none); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .wk-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .wk-acts .btn { max-width: 100%; white-space: normal; flex: 0 1 auto; }
 .wk-more { display: flex; flex-direction: column; gap: var(--sp-05); }
@@ -582,7 +581,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 @media (forced-colors: active) { .wk-day, .wk-clash { border: 1px solid CanvasText; box-shadow: none; } .wk-now::after { background: Highlight; } }
 
 /* Labs: a run in the history that opens (ui/RunDetail.tsx). */
-.rd { border-top: var(--bw) solid var(--hair); }
+.rd { border-top: var(--bw) solid var(--hair-0); }
 .rc-hist > .rd:first-child { border-top: 0; }
 .rc-hist .rd-open { width: 100%; margin: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: default; }
 .rd-open:hover { background: var(--hover); }
@@ -644,7 +643,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rlist-what { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .rlist-why { color: var(--muted); }
 .rlist-word { flex: none; color: var(--ink2); }
-.rlist-last { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); }
+.rlist-last { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .rlist-rows > li:is([data-state="waiting"], [data-state="left"]) .rlist-value { color: var(--muted); }
 .rlist-rows > [data-state="done"] :is(.rlist-mark, .rlist-word) { color: var(--ok-ink); }
 .rlist-rows > [data-state="partly"] :is(.rlist-mark, .rlist-word) { color: var(--warn-ink); }
@@ -668,7 +667,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .rdid-fold { min-width: 0; }
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
-.rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair); }
+.rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair-0); }
 
 /* More choices in a routine's schedule (ui/CalendarFields.tsx) */
 .rc-cal-more { margin-top: var(--sp-2); }
@@ -780,6 +779,14 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 
 /* In a recipe's sheet: a need with a second line, and what a run leaves behind. */
 .rc-before .grow > .rc-sub { display: block; }
+/* A switch to turn on in another app (ui/AskToRead.tsx): its name is long, so on a narrow sheet the button stands under it. */
+.rc-switch { flex-wrap: wrap; }
+.rc-switch .grow { min-width: 200px; }
+/* What it may do (ui/MayDo.tsx). */
+.rc-may { margin: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rc-may dt { color: var(--muted); }
+.rc-may dd { margin: 0; overflow-wrap: anywhere; }
+.rc-may-risk { color: var(--muted); font-weight: var(--fw-regular); }
 .rc-leaves { margin-top: var(--sp-25); font-size: var(--fs-sm); color: var(--ink2); }
 /* What a run made, shared with the team (ui/Results.tsx). */
 .rs-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
@@ -800,6 +807,14 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rc-result-h > .rc-sub { flex: none; }
 /* In a narrow window the words have a line to themselves, under the state and the time. */
 @media (max-width: 480px) { .rc-result-h { flex-wrap: wrap; } .rc-result-h > .rc-sub { margin-left: auto; } .rc-result-h > .sum { order: 1; flex-basis: 100%; } }
+/* All routines are paused, on top of the tab (ui/PauseAll.tsx): one calm line, not a warning. */
+.rc-paused { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35); border-radius: var(--r-lg); background: var(--fill); }
+.rc-paused-icon { flex: none; display: inline-flex; color: var(--ink2); }
+.rc-paused-say { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.rc-paused-line { font-weight: var(--fw-medium); }
+.rc-paused-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+@media (forced-colors: active) { .rc-paused { border: 1px solid CanvasText; } }
+
 /* What ran by itself since the person last looked, on top of Routines (ui/Away.tsx). */
 .rc-away { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); background: var(--c-card-c, var(--raised)); }
 .wk-switch + .rc-away { margin-bottom: var(--sp-3); }
@@ -808,7 +823,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .aw-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .aw-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .aw-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) var(--sp-15) var(--sp-2) 0; font-size: var(--fs-sm); }
-.aw-row + .aw-row { border-top: 1px solid var(--hair); }
+.aw-row + .aw-row { border-top: 1px solid var(--hair-0); }
 .aw-icon { flex: none; display: inline-flex; margin-top: var(--sp-05); color: var(--ok-ink); }
 .aw-row.look .aw-icon { color: var(--danger-ink); }
 .aw-what { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }

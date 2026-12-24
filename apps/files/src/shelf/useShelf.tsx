@@ -19,7 +19,7 @@ import { type Bytes, type Desk, type ListRoom, shareFile, shelfWords, stopSharin
 import { isNewNeed, isNews, newsWords, note, shareKeyOf } from "./look";
 import { openRoom, scopeNow, teamName, useRoom, useTeam } from "./rooms";
 import { CAN_OPEN_APPS } from "./sent";
-import { checkFile, cleanWhy, copyRoom, filterRows, markOf, type Marks, mayStop, plural, sha256, type SharedFile, SHELF_ROOM, shelfRows } from "./shelf";
+import { checkFile, cleanLine, cleanWhy, copyRoom, filterRows, markOf, type Marks, mayStop, plural, sha256, type SharedFile, SHELF_ROOM, shelfRows } from "./shelf";
 import type { ShelfHost } from "./host";
 import type { ShareDialogProps } from "./ShareDialog";
 import { askWords, useAsks } from "./useAsks";
@@ -60,6 +60,9 @@ export interface ShelfNeeds {
 export interface Shelf {
   /** For the open file's More menu. */
   rows: (path: string) => MoreRow[];
+  /** What this device knows of `path` and the team: shared by the person, or a copy of what a teammate shared. */
+  about: (path: string) => Promise<{ id: string; team: string; at: number; by?: string }[]>;
+  open: (id: string) => void;
   /** For the folder's. */
   folderRows: MoreRow[];
   /** What is new in Shared files, in words, for the button of the menu that holds it: empty for nothing, left out without a team. */
@@ -99,7 +102,8 @@ export function useShelf(needs: ShelfNeeds): Shelf {
   const { room, failed, retry } = useRoom(team ? SHELF_ROOM : null, scopeKey, checkFile);
   const live = useCollabRoom(room);
   const files = useMemo(() => shelfRows(live.entries), [live.entries]);
-  const me = team?.self?.id ? { id: team.self.id, name: (team.self.name || "Someone").trim() || "Someone" } : undefined;
+  // A name with a mark that doesn't show, or a very long one, would have everything this person writes refused by `isPerson`.
+  const me = team?.self?.id ? { id: team.self.id, name: cleanLine(team.self.name, 200) || "Someone" } : undefined;
   const readOnly = !team?.capabilities.canWrite || !me || (!!room && live.readOnly);
   const state: ShelfHost["state"] = failed ? "failed" : !room || live.status === "loading" ? "loading" : live.status === "access-removed" || live.status === "closed" ? "removed" : live.status === "offline" ? "offline" : "live";
 
@@ -262,7 +266,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
       } : undefined }} />;
   };
 
-  if (!team || scopeKey === undefined) return { rows: () => [], folderRows: [], many: undefined, found: () => null, asked, hear: words.hear, layer: wordsLayer(async () => { throw new ShelfProblem(OFFLINE); }) };
+  if (!team || scopeKey === undefined) return { rows: () => [], about: async () => [], open: () => {}, folderRows: [], many: undefined, found: () => null, asked, hear: words.hear, layer: wordsLayer(async () => { throw new ShelfProblem(OFFLINE); }) };
 
   const theirs = (): Device => { if (!device) throw new ShelfProblem(OFFLINE); return device; };
   /** Which version of a file the person has a copy of, or none again. */
@@ -402,6 +406,12 @@ export function useShelf(needs: ShelfNeeds): Shelf {
   };
   return {
     rows: (path) => readOnly ? [] : [{ key: "share-file", label: `Share with ${name}…`, icon: "share", onSelect: () => setOpen({ of, kind: "share", path }) }],
+    about: async (path) => {
+      if (!device || !files.length) return [];
+      const [mine, saved] = await Promise.all([device.read("mine"), device.read("kept")]);
+      return files.flatMap((f) => f.by.id === me?.id ? mine[f.id]?.path === path ? [{ id: f.id, team: name, at: f.at }] : [] : saved[f.id]?.path === path ? [{ id: f.id, team: name, at: f.at, by: f.by.name }] : []);
+    },
+    open: (id) => setOpen({ of, kind: "shelf", pick: id }),
     folderRows: [{ key: "shelf", label: "Shared files", icon: "users", ...(settled && news ? { sub: news } : {}), onSelect: () => setOpen({ of, kind: "shelf" }) }],
     news: newsWords(fresh, newNeeds.length),
     many: readOnly ? undefined : { label: `Share with ${name}…`, open: (paths, done) => setOpen({ of, kind: "many", paths, done }) },

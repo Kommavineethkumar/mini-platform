@@ -5,9 +5,9 @@
 import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { didWords } from "./did";
-import { problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
+import { PLAN_MAX, problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
-import { changesFrom, fromRoom, goingIn, goingRow, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, onDay, readListed, reads, roomOf, rowsFor, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
+import { changesFrom, fromRoom, goingIn, goingRow, isForAll, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, onDay, readListed, reads, roomOf, rowsFor, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
 
 type Value = Record<string, unknown>;
 type Room = CollabRoom<Value, never>;
@@ -22,7 +22,11 @@ const READ_AGAIN_MS = 60_000;
 const AGAIN_MS = 5000, AGAIN_MOST_MS = 5 * 60_000;
 
 /** What a change was made on: an undo gives way to what a teammate did since, and so does a form (`was`: what it showed, from `shownOf`). */
-export interface Made { undo?: boolean; read?: { id: string; was: string } }
+export interface Made {
+  undo?: boolean; read?: { id: string; was: string };
+  /** Filled while the change is made, and given again with its undo: how many changes of teammates each entry had seen by then. */
+  seen?: Map<string, number>;
+}
 
 export interface TeamDeps {
   cap: WorkerCtx["cap"];
@@ -56,7 +60,8 @@ export class TeamTrips {
   private list: Room | null = null;
   private readonly rooms = new Map<string, { room: Promise<Room>; open: Room | null; holds: number }>();
   /** How each entry read as this view last sent it: a teammate's change that was put together with it is not in there. */
-  private readonly wrote = new Map<string, string | null>();
+  private readonly wrote = new Map<string, { sent: string | null; /** How many times a teammate's change was found between this view's own, and whose the last was. */ others: number; by: string | null }>();
+  private readonly seenBy = new WeakMap<object, Map<string, number>>();
   private readonly readAt = new Map<string, number>();
   private busy = 0;
   /** Writes on their way: what is refused meanwhile is said by the call that sent it. */
@@ -121,6 +126,14 @@ export class TeamTrips {
     if (id && this.scope && this.wanted) this.shown = { id, let: this.hold(id) };
   }
 
+  /** Runs an action here. Its undo remembers what teammates had changed by then, so that pressed later it does not take back what they did
+   *  since. `undone`: the input of the undo that was pressed. */
+  async run<T>(work: (ctx: WorkerCtx) => Promise<T>, made: Made = {}, undone?: object): Promise<T> {
+    if (made.undo) return work(this.ctx({ ...made, seen: undone && this.seenBy.get(undone) }));
+    const seen = new Map<string, number>(), out = await work(this.ctx({ ...made, seen })), undo = (out as { undo?: { input?: object } } | null)?.undo;
+    if (undo?.input) this.seenBy.set(undo.input, seen);
+    return out;
+  }
   /** The writer the actions run with (store.ts). */
   writer(made: Made = {}): TeamWriter {
     return {
@@ -350,19 +363,26 @@ export class TeamTrips {
     const { id, name } = before.trip;
     return this.within(id, async (r) => {
       this.writable(r, name);
-      const changes = changesFrom(before, after), ops: Op[] = [];
+      const changes = changesFrom(before, after), ops: Op[] = [], met = new Map<string, { others: number; by: string | null }>();
       for (const c of changes) {
         const there = r.get(c.id), now = reads(c.id, there?.value), mine = `${id}/${c.id}`;
         // The copy was behind the room: it is read again, and the change made on that.
         if (now !== c.was) return false;
-        if (made.undo && this.wrote.has(mine) && this.wrote.get(mine) !== now) { const by = this.changer(r, there?.by); throw refuse(by ? `${by} changed this since, so it was not undone.` : "A teammate changed this at the same moment, so it was not undone."); }
-        if (made.read?.id === c.id && made.read.was !== shownOf(c.id, thingOf(before, c.id) ?? {})) { const by = this.changer(r, there?.by); throw refuse(`${by ? `${by} changed this` : "This was changed"} while you had it open. Close it and look at it again.`); }
+        const had = this.wrote.get(mine), since = !!had && had.sent !== now, by = since || !had ? this.changer(r, there?.by) : had.by, others = (had?.others ?? 0) + (since ? 1 : 0);
+        met.set(c.id, { others, by });
+        if (made.undo && had && others > (made.seen?.get(mine) ?? had.others)) throw refuse(by ? `${by} changed this since, so it was not undone.` : "A teammate changed this at the same moment, so it was not undone.");
+        if (made.read?.id === c.id && made.read.was !== shownOf(c.id, thingOf(before, c.id) ?? {})) throw refuse(`${by ? `${by} changed this` : "This was changed"} while you had it open. Close it and look at it again.`);
         // Two people's changes go together field by field, but only one of them can bring the tent.
         const on = !there ? { ifSeq: 0 } : c.claims && !there.pending ? { ifSeq: there.seq } : { base: there.value };
-        ops.push(c.value ? { op: "set", id: c.id, value: c.value, ...on } : { op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) });
+        // What a newer Trips keeps in the entry, and this one does not know, stays in it.
+        ops.push(c.value ? { op: "set", id: c.id, value: { ...there?.value, ...c.value }, ...on } : { op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) });
       }
       try { await this.send(r, ops); } catch (e) { if (codeOf(e) === "collab_conflict" && changes.length === 1 && changes[0]?.claims) return false; throw e; }
-      for (const c of changes) this.wrote.set(`${id}/${c.id}`, reads(c.id, c.value ?? undefined));
+      for (const c of changes) {
+        const { others, by } = met.get(c.id) ?? { others: 0, by: null }, mine = `${id}/${c.id}`;
+        this.wrote.set(mine, { sent: reads(c.id, c.value ?? undefined), others, by });
+        if (!made.undo) made.seen?.set(mine, others);
+      }
       if (changes.some((c) => c.id === "t")) await this.rename(after.trip);
       this.did(r, id, didWords(changes, made.undo));
       await this.mirror(id);
@@ -452,25 +472,29 @@ export class TeamTrips {
   }
   /** Says whether the person sits something on the plan out. */
   sitOut(id: string, item: string, yes: boolean): Promise<void> { return this.vote("s", id, `p.${item}`, yes); }
+  /** Says whether the person did their own part of something that everyone does. */
+  finish(id: string, item: string, yes: boolean): Promise<void> { return this.vote("e", id, `j.${item}`, yes); }
   /** Says whether suggested dates suit the person. */
   can(id: string, dates: string, yes: boolean, quiet?: boolean): Promise<void> { return this.vote("c", id, `d.${dates}`, yes, quiet); }
-  /** All that a person says of the ideas, of the dates, or of what they sit out is in one entry that only they write. */
+  /** All that a person says of the ideas, of the dates, of what they sit out, or of what they did is in one entry that only they write. */
   private async vote(vote: Vote, id: string, about: string, yes: boolean, /** It goes without saying. */ quiet = false): Promise<void> {
     const self = this.scope?.self, kind = about.slice(0, 2), item = about.slice(2);
     await this.within(id, async (r) => {
       this.writable(r, this.listed(id)?.head.name ?? "This trip");
       if (!self) return;
-      if (yes && !r.get(about)) throw refuse({ w: "A teammate deleted this idea.", c: "A teammate deleted these dates.", s: "A teammate deleted this." }[vote], "not_found");
-      if (yes && vote === "s") {
-        if (!onDay(r.get(about)?.value)) throw refuse("This is an idea without a day now, so there is nothing to sit out.");
+      if (yes && !r.get(about)) throw refuse({ w: "A teammate deleted this idea.", c: "A teammate deleted these dates.", s: "A teammate deleted this.", e: "A teammate deleted this." }[vote], "not_found");
+      if (yes && vote === "e" && !isForAll(r.get(about)?.value)) throw refuse("A teammate changed who does this. Look at it again.");
+      if (yes && (vote === "s" || vote === "e")) {
+        if (vote === "s" && !onDay(r.get(about)?.value)) throw refuse("This is an idea without a day now, so there is nothing to sit out.");
         if (!r.get(goingRow(self).id)) throw refuse("Say that you are going first.");
       }
       // Their Mini on another computer can write at the same moment: then it is read once more.
+      // What was deleted keeps their word, for when it is brought back, as long as there is room.
       for (let again = false; ; again = true) {
-        const there = r.get(votesRow(vote, self, []).id), had = votesOf(there?.value).filter((x) => r.get(kind + x)), { id: row, value } = votesRow(vote, self, [...had.filter((x) => x !== item), ...(yes ? [item] : [])]);
-        try { if (had.includes(item) !== yes) await this.send(r, [{ op: "set", id: row, value, ...(there?.pending ? {} : { ifSeq: there?.seq ?? 0 }) }]); break; } catch (e) { if (again || codeOf(e) !== "collab_conflict") throw e; }
+        const there = r.get(votesRow(vote, self, []).id), all = votesOf(there?.value), had = all.length < PLAN_MAX ? all : all.filter((x) => r.get(kind + x)), { id: row, value } = votesRow(vote, self, [...had.filter((x) => x !== item), ...(yes ? [item] : [])]);
+        try { if (had.includes(item) !== yes) await this.send(r, [{ op: "set", id: row, value: { ...there?.value, ...value }, ...(there?.pending ? {} : { ifSeq: there?.seq ?? 0 }) }]); break; } catch (e) { if (again || codeOf(e) !== "collab_conflict") throw e; }
       }
-      if (yes && !quiet) this.did(r, id, { w: "picked an idea", c: "said which dates suit them", s: "sits something out" }[vote]);
+      if (yes && !quiet) this.did(r, id, { w: "picked an idea", c: "said which dates suit them", s: "sits something out", e: "finished something to do" }[vote]);
       await this.mirror(id);
     });
   }

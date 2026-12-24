@@ -5,24 +5,25 @@ import type { Library, Tell } from "./App";
 import { AskAgent } from "./AskAgent";
 import { capital, counted, dayOf, grouped } from "./days";
 import type { DeckRow } from "./decks";
+import { ExampleLine, isExample, TryCard } from "./FirstDeck";
 import { dayWords } from "./KnowBy";
 import { useChanged } from "./motion";
 import { Dots, More, Words } from "./parts";
 import { moveRows, useRowStops } from "./rowStops";
-import type { KnowBy } from "./team";
+import { laterRound } from "./RoundPlans";
+import type { TeamDecks } from "./useTeamDecks";
 
-const about = (d: DeckRow, by: KnowBy | undefined, asked: number, open: number) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : "", d.team ? `With ${d.team.where}` : "", by ? `Know it by ${dayWords(by.day, dayOf(Date.now()))}` : "", asked ? `${counted(asked, "card")} to check` : "", open ? `${counted(open, "card")} ${open === 1 ? "needs" : "need"} an answer` : "", d.team?.news ? `${[d.team.news.added && `${grouped(d.team.news.added)} added`, d.team.news.changed && `${grouped(d.team.news.changed)} changed`].filter(Boolean).join(", ")} since you looked` : ""].filter(Boolean);
+const about = (d: DeckRow, team: TeamDecks | undefined) => {
+  const id = d.team?.id, by = id && team?.dayFor(id), asked = (id && team?.askedOf(id)) || 0, open = (id && team?.openOf(id)) || 0;
+  return [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : "", d.team ? `With ${d.team.where}` : "", id && team ? laterRound(team, id) : "", by ? `Know it by ${dayWords(by.day, dayOf(Date.now()))}` : "", asked ? `${counted(asked, "card")} to check` : "", open ? `${counted(open, "card")} ${open === 1 ? "needs" : "need"} an answer` : "", d.team?.news ? `${[d.team.news.added && `${grouped(d.team.news.added)} added`, d.team.news.changed && `${grouped(d.team.news.changed)} changed`].filter(Boolean).join(", ")} since you looked` : ""].filter(Boolean);
+};
 
 /** The first screen: what is ready, and every deck. */
-export function DecksView({ library, focusDeck, limit, dayFor, askedOf, openOf, tell, onReview, onOpen, onAdd, onNewDeck, onImport, onExport, onSample, onLimit, live, children }: {
+export function DecksView({ library, focusDeck, limit, team, tell, onReview, onOpen, onAdd, onNewDeck, onImport, onExport, onTried, onRemoveExample, onLimit, live, children }: {
   library: Library | null; focusDeck: string | null; limit: number; tell: Tell;
-  /** By when people want to know a shared deck. */
-  dayFor?: (id: string) => KnowBy | undefined;
-  /** How many of its cards somebody asks about. */
-  askedOf?: (id: string) => number;
-  /** How many wait for an answer. */
-  openOf?: (id: string) => number;
-  onReview: (deck?: string) => void; onOpen: (id: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onImport: () => void; onExport: () => void; onSample: () => void; onLimit: () => void;
+  /** What is known of the shared decks where the person is. */
+  team?: TeamDecks;
+  onReview: (deck?: string) => void; onOpen: (id: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onImport: () => void; onExport: () => void; /** The example was added by answering its first card. */ onTried: (deck: string) => Promise<void>; onRemoveExample: (deck: DeckRow) => void; onLimit: () => void;
   /** The live rounds that are on. */
   live?: ComponentChildren;
   /** The decks that others share in the workspace. */
@@ -51,13 +52,14 @@ export function DecksView({ library, focusDeck, limit, dayFor, askedOf, openOf, 
         <div class="starters">
           <Button icon="list" onClick={() => onNewDeck("list")}>Paste a list</Button>
           <Button icon="upload" onClick={onImport}>Import a file</Button>
-          <Button icon="globe" label="Try a sample: countries and capitals" onClick={onSample}><span>Try a sample<span class="wide">: countries and capitals</span></span></Button>
           <AskAgent tell={tell} />
         </div>
+        <TryCard onGoOn={onTried} />
         {children}
       </div>
     );
   }
+  const example = library.decks.find(isExample);
   const readyDecks = library.decks.filter((d) => d.ready).length;
   const nothing = library.ready === 0;
   return (
@@ -85,12 +87,13 @@ export function DecksView({ library, focusDeck, limit, dayFor, askedOf, openOf, 
       <ul role="list" class="rows decks" ref={list} onKeyDown={moveRows} aria-label="Decks">
         {library.decks.map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots facts={about(d, d.team && dayFor?.(d.team.id), (d.team && askedOf?.(d.team.id)) || 0, (d.team && openOf?.(d.team.id)) || 0)} />{!d.ready && d.next && <span class="narrow">{`. Next: ${d.next}`}</span>}</>} data-deck={d.id} data-col="open" onClick={() => onOpen(d.id)}
+            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots facts={about(d, team)} />{!d.ready && d.next && <span class="narrow">{`. Next: ${d.next}`}</span>}</>} data-deck={d.id} data-col="open" onClick={() => onOpen(d.id)}
               meta={d.ready ? undefined : d.next ? capital(d.next) : undefined}
               actions={d.ready ? <span data-col="act"><Button size="sm" label={`Review ${counted(d.ready, "card")} in ${d.name}`} onClick={() => onReview(d.id)}>{`Review ${grouped(d.ready)}`}</Button></span> : undefined} />
           </li>
         ))}
       </ul>
+      {example && <ExampleLine onRemove={() => onRemoveExample(example)}>“Countries and capitals” is an example to try.</ExampleLine>}
       {children}
     </div>
   );

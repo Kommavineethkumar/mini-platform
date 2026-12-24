@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.articles",
   "name": "Articles",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -55,6 +55,10 @@
           "note": {
             "type": "string",
             "description": "Why nothing was found, in words"
+          },
+          "closed": {
+            "type": "boolean",
+            "description": "The page behind the address cannot be read at all, so it cannot be saved either"
           }
         },
         "required": [
@@ -1251,6 +1255,169 @@
       "handler": "worker"
     },
     {
+      "id": "articles.recipes.allowed.v1",
+      "title": "Whether recipes may read here",
+      "description": "Whether the person turned on “Let recipes and routines read my saved pages and highlights” in Articles' settings, so that Recipes can say so before a run. Reads nothing else. Only for Recipes and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.recipes.unread.v1",
+      "title": "List what I have left to read",
+      "description": "The pages you saved and have not finished, the oldest first: title, site and link, and nothing of what they say. For a recipe or routine of your own that you started, once you turned it on in Articles' settings. An agent, another app, a run that one of them started and a recipe from your team are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "At most this many",
+            "description": "How many pages to list. 5 when left out, 20 at most.",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "startedBy": {
+            "type": "string",
+            "description": "Who started the run. Filled in by Recipes. Leave it out."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "site": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "how many are listed"
+          },
+          "text": {
+            "type": "string",
+            "description": "the same pages as a list of links, to save in a note"
+          },
+          "left": {
+            "type": "integer",
+            "description": "how many more wait to be read"
+          }
+        },
+        "required": [
+          "pages",
+          "count",
+          "text",
+          "left"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.recipes.highlights.v1",
+      "title": "List my latest highlights",
+      "description": "The words you highlighted in the last days with your notes on them, by article, with its title, site and link. For a recipe or routine of your own that you started, once you turned it on in Articles' settings. An agent, another app, a run that one of them started and a recipe from your team are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "From the last days",
+            "description": "How many days to look back. 7 when left out, 31 at most.",
+            "minimum": 1,
+            "maximum": 31
+          },
+          "startedBy": {
+            "type": "string",
+            "description": "Who started the run. Filled in by Recipes. Leave it out."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "articles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "site": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "highlights": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "note": {
+                        "type": "string",
+                        "description": "the person's own words about it"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "how many highlights are given"
+          },
+          "text": {
+            "type": "string",
+            "description": "the same highlights as quotes under a link to their article, to save in a note"
+          },
+          "left": {
+            "type": "integer",
+            "description": "how many did not fit"
+          }
+        },
+        "required": [
+          "articles",
+          "count",
+          "text",
+          "left"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "articles.widget.new.v1",
       "title": "New to read widget",
       "description": "New posts of the sites you follow, quiet sites first, as a widget.",
@@ -1753,6 +1920,8 @@
           "atom",
           "blog",
           "news",
+          "podcast",
+          "video channel",
           "read later",
           "save page"
         ],
@@ -1966,6 +2135,13 @@
       "type": "boolean",
       "title": "Labs: The short version",
       "description": "Adds The short version to New when three or more posts are waiting: one line for each, by site, and posts about the same thing from several sites in one line. Press a line to read the post. The lines are written with your model when you press, one post at a time, and can miss things; without a model you see each post's own first sentence. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "recipesReadSaved",
+      "type": "boolean",
+      "title": "Let recipes and routines read my saved pages and highlights",
+      "description": "Recipes may then read the titles, sites and links of pages you saved and have not finished, and the words you highlighted in the last month with your notes on them. Never the text of a page, or the sites you follow. A routine runs by itself, with nobody watching. It may write what it reads in a note, a file or on the Board, also where your team can see it, or give it to the Agent when the recipe says so. Only runs that you or your own routine started may read it. Off by default.",
       "default": false
     }
   ],

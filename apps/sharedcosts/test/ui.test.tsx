@@ -24,6 +24,8 @@ vi.mock("@mini/sdk", async (orig) => {
   };
 });
 import { App } from "../src/App";
+import { DayDialog } from "../src/GroupDialogs";
+import type { Desk, GroupFull } from "../src/shared";
 import { spendingBeside } from "./neighbour";
 
 let host: TestHost, spending: ReturnType<typeof spendingBeside>, restore: () => void, root: HTMLElement;
@@ -71,13 +73,47 @@ afterEach(async () => { await act(async () => { render(null, root); }); document
 const goa = async (people = ["Ana", "Ben", "Carla"], name = "Goa"): Promise<string> => ((await run("group.add", { name, people, currency: "INR" })) as { group: { id: string } }).group.id;
 
 describe("first run", () => {
-  it("offers one thing to do, makes a group, and goes on to its first cost", async () => {
+  /** Enter in the first cost. */
+  const keep = async (): Promise<void> => { await act(async () => { all<HTMLFormElement>(".first-cost")[0]?.requestSubmit(); }); await settle(); };
+  it("says who owes whom while the first cost is typed, and keeps it as a group", async () => {
     vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-IN"]);
     await open();
     expect(page()).toContain("Who paid, and who owes whom?");
-    expect(all(".btn.primary").map(nameOf)).toEqual(["Add group"]);
-    await press("Weekend away");
-    expect((control("Name") as HTMLInputElement).value).toBe("Weekend away");
+    expect(all(".btn.primary").map(nameOf)).toEqual(["Save this cost"]);
+    await type("Shared with", "Ana and Ben"); await type("What for", "Dinner"); await type("Amount (₹)", "840");
+    expect(lines(".first-says li")).toEqual(["Ana pays you ₹280", "Ben pays you ₹280"]);
+    await press("Ana");
+    expect(lines(".first-says li")).toEqual(["You pay Ana ₹280", "Ben pays Ana ₹280"]);
+    await keep();
+    expect(document.querySelector("h1")?.textContent).toBe("Ana and Ben");
+    expect(rows()).toEqual(["DinnerAna paid, for everyone₹840"]);
+    expect(lines(".pay-who").sort()).toEqual(["Ben pays Ana ₹280", "You pay Ana ₹280"]);
+    await press("Undo");
+    expect(page()).toContain("Who paid, and who owes whom?");
+  });
+  it("says beside the field what the first cost lacks, and needs no word for what it was", async () => {
+    await open();
+    await keep();
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Type at least one name.");
+    await type("Shared with", "Ana, me"); await keep();
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("You are in the group already.");
+    await type("Shared with", "Ana"); await keep();
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("Type the amount");
+    await type(/^Amount/, "50"); await keep();
+    expect(rows()[0]).toContain("First cost");
+  });
+  it("has the first cost ready when Mini asks for it, and leaves groups alone", async () => {
+    await open({ startWith: "first" });
+    expect(nameOf(document.activeElement as HTMLElement)).toBe("Shared with");
+    await act(async () => { render(null, root); });
+    await goa(); await open({ startWith: "first" });
+    expect(page()).toContain("Goa"); expect(document.querySelector(".first-cost")).toBeNull();
+  });
+  it("makes a group without a cost, and goes on to its first one", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-IN"]);
+    await open();
+    await press("Add group");
+    await type("Name", "Weekend away");
     expect((control("Currency") as HTMLSelectElement).value).toBe("INR");
     await type("Who else is in it", "Ana, Ben and Carla");
     expect(document.querySelector(".mini-dialog")?.textContent).toContain("You, Ana, Ben and Carla: 4 people");
@@ -381,6 +417,66 @@ describe("settling up", () => {
     expect(state()).not.toContain("Settle up");
     expect(all("button").map(nameOf).filter((n) => n.includes("settle up by"))).toEqual([]);
   });
+  it("shows the day someone else set meanwhile before it is replaced", async () => {
+    const group = { id: "g", name: "Goa", settleBy: "2026-12-27", payments: [] } as unknown as GroupFull, kept: string[] = [];
+    const show = async (settleBy: string | undefined): Promise<void> => { await act(async () => { render(<DayDialog desk={{ today: "2026-12-20" } as Desk} group={{ ...group, settleBy }} onSave={async (d) => { kept.push(d); }} onClose={() => {}} />, root); }); };
+    await show("2026-12-27");
+    await type("Day", "2026-12-29");
+    await show("2026-12-31");
+    await press("Set the day");
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Someone else just set another day: 31 December. Press again to go ahead with yours.");
+    expect(kept).toEqual([]);
+    await press("Set the day");
+    expect(kept).toEqual(["2026-12-29"]);
+  });
+  it("sets a budget for all costs, shows how much is left, and says once that it is spent", async () => {
+    const id = await goa(["Ana"]);
+    await run("cost.add", { group: id, what: "Hotel", amount: 3200 });
+    await open();
+    await press("More");
+    await press("Set a budget", "[role=menuitem]");
+    await enter();
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Type the budget.");
+    await type("Budget (₹)", "5,000");
+    await enter();
+    expect(told()).toContain("₹3,200 of the ₹5,000 budget spent, ₹1,800 left.");
+    expect(document.querySelector(".all")?.textContent).toContain("₹3,200 of the ₹5,000 budget spent, ₹1,800 left.");
+    expect(document.querySelector(".budget")?.getAttribute("aria-hidden")).toBe("true");
+    expect((await run("cost.add", { group: id, what: "Taxi", amount: 2000 }) as { message: string }).message).toContain("That is ₹200 over the ₹5,000 budget.");
+    expect((await run("cost.add", { group: id, what: "Tea", amount: 10 }) as { message: string }).message).not.toContain("budget");
+    render(null, root); await open();
+    await press("Change the budget");
+    expect((control("Budget (₹)") as HTMLInputElement).value).toBe("5000");
+    await press("No budget");
+    expect(told()).toContain("No budget any more.");
+    expect(document.querySelector(".budget")).toBeNull();
+    await press("Undo");
+    expect(document.querySelector(".all")?.textContent).toContain("₹210 over the ₹5,000 budget");
+  });
+  it("writes a budget the way the person's language writes amounts", async () => {
+    vi.spyOn(navigator, "language", "get").mockReturnValue("de-DE");
+    const id = await goa(["Ana"]);
+    await run("cost.add", { group: id, what: "Hotel", amount: 3200 });
+    await run("group.update", { group: id, budget: 3000 });
+    await open();
+    expect(document.querySelector(".all")?.textContent).toMatch(/^200\s₹ over the 3\.000\s₹ budget\. Your share is 1\.600\s₹\.$/);
+  });
+  it("saves once when Enter is pressed twice", async () => {
+    const id = await goa(["Ana"]);
+    await open();
+    await press("Add cost");
+    await type("What for", "Tea");
+    await type("Amount (₹)", "20");
+    const form = document.querySelector<HTMLFormElement>("[role=dialog] form");
+    await act(async () => { for (let i = 0; i < 2; i++) form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
+    expect(((await run("costs.list", { group: id })) as { entries: { what: string }[] }).entries.filter((e) => e.what === "Tea")).toHaveLength(1);
+  });
+  it("refuses a day that is over before the first cost", async () => {
+    const id = await goa();
+    await run("cost.add", { group: id, what: "Hotel", amount: 100, paidBy: "Ana", date: "2026-12-31" });
+    await expect(run("group.update", { group: id, settleBy: "2026-12-25" })).rejects.toThrow("What is owed now is for costs after that day. Pick a later day.");
+    await run("group.update", { group: id, settleBy: "2026-12-31" });
+  });
   it("explains a balance, line by line", async () => {
     await goa();
     await run("cost.add", { what: "Dinner", amount: 100, paidBy: "Ana", date: "2026-12-18" });
@@ -619,6 +715,20 @@ describe("text from another app", () => {
     await type("Currency it was paid in", "EUR");
     await type("Group", id);
     expect(field("Currency it was paid in")).toBe("EUR");
+  });
+
+  it("keeps what is on a bill when another group is picked, and asks again who had it", async () => {
+    const id = await goa(), flat = ((await run("group.add", { name: "Flat", people: ["Dan"], currency: "INR" })) as { group: { id: string } }).group.id;
+    await open({ group: id });
+    await hand({ text: "Dinner 40" });
+    await press("Items");
+    await type("Item 1, what it was", "Pizza");
+    await type("Item 1, price (₹)", "40");
+    await press("Everyone");
+    await type("Group", flat);
+    expect([field("Item 1, what it was"), field("Item 1, price (₹)")]).toEqual(["Pizza", "40"]);
+    await press("Add cost");
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("Choose who had Pizza.");
   });
 
   it("waits until what is open is closed, one text after the other, and leaves that as it is", async () => {

@@ -1,4 +1,4 @@
-// "What next" in the recap (WhatNext.tsx): a session's result as words another app can take, sent with the standard intents to an
+// "What next" and "Send or save" in the recap (WhatNext.tsx): a session's result as words another app can take, sent with the standard intents to an
 // app the person picks. Send to… gives the recap as clean Markdown (keep it as a note, ask the Agent), Make tasks gives the picked
 // cards, Plan a follow-up gives a new event the open points. Pure: the board handed in is the one on this screen.
 //
@@ -6,7 +6,8 @@
 // the votes are hidden, no count and no order made from them. The way back is the session's id alone.
 import type { IntentDataMap } from "@mini/types";
 import { byVotes, byWritten, cut } from "./handoff";
-import { isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, laneText, NO_ANSWERS, oneLine, tallyOf, veil, type AnswersFor, type Board, type CardView, type Kind } from "./model";
+import { isLabel, LABEL_TEXT, LIMITS, oneLine, veil, type Board, type CardView, type Kind } from "./model";
+import { outlineText, type Says } from "./recapOrder";
 
 /** The host takes at most 500 bytes of title, and a letter can be three. */
 export const NEXT_LIMITS = { tasks: 40, task: 300, title: 160, notes: 4000, points: 40 } as const;
@@ -27,12 +28,11 @@ const ordered = (cards: readonly CardView[], veiled: boolean) => [...cards].sort
 /** The board as it may leave: with the votes hidden, one with no votes in it at all. */
 const shown = (board: Board, veiled: boolean) => (veiled ? veil(board) : board);
 
-/** Send to…: the recap as Markdown, without its title (the send names it) and without the lanes nothing was put in. `extra` is what the labs add. */
-export function recapShare(s: SessionRef, board: Board, veiled: boolean, day: string, extra = "", answers: AnswersFor = NO_ANSWERS): Share {
-  const b = shown(board, veiled);
-  const lanes = b.lanes.flatMap(({ lane }) => laneText(b, lane.id, answers) ?? []);
-  const head = [KIND_LABEL[s.kind], day.trim(), tallyOf(b)].filter(Boolean).join(" · ");
-  return { intent: "share.text", data: { text: `${[head, ...lanes].join("\n\n").replace(/\n{3,}/g, "\n\n").trim()}\n${extra}`, title: name(s), back: back(s) } };
+/** Send to…: the recap as Markdown (recapOrder.ts), without its title (the send names it). Who has a task stays here; whether it is done goes. */
+export function recapShare(s: SessionRef, board: Board, veiled: boolean, day: string, says: Says = {}): Share {
+  const { tasks } = says;
+  const nameless: Says = tasks ? { ...says, tasks: (card) => { const mark = tasks(card); return mark && { done: mark.done, column: mark.column }; } } : says;
+  return { intent: "share.text", data: { text: outlineText(s.kind, shown(board, veiled), veiled, day, nameless), title: name(s), back: back(s) } };
 }
 
 export interface NextCard { id: string; text: string; /** It asks for something to be done, so it comes ticked. */ on: boolean }
@@ -73,6 +73,19 @@ export function cardShare(s: SessionRef, lane: string, c: CardView): Share | nul
   if (!text) return null;
   const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
   return { intent: "share.text", data: { text: `${label}${text}\n`, title: `${name(s)} · ${lane}`, back: { view: "main", params: { session: s.session, card: c.id } } } };
+}
+
+/**
+ * Send to, for the cards selected on the board: a list, as they stand on it, with the lanes as headings when they are from several. Board
+ * makes a task of each line, a note keeps the list, Canvas makes a sticky of each. A card's label goes with it; who wrote or voted for it never does.
+ */
+export function pickedShare(s: SessionRef, board: Board, ids: ReadonlySet<string>): Share | null {
+  const lanes = board.lanes.map(({ lane, cards }) => ({ lane, cards: cards.filter((c) => ids.has(c.id) && c.card.text.trim() !== "") })).filter((l) => l.cards.length > 0);
+  const [first, second] = lanes;
+  if (!first) return null;
+  const list = (cards: readonly CardView[]) => cards.map((c) => `- ${isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : ""}${words(c, LIMITS.text)}`).join("\n");
+  const text = second ? lanes.map((l) => `## ${l.lane.title}\n\n${list(l.cards)}`).join("\n\n") : list(first.cards);
+  return { intent: "share.text", data: { text: `${text}\n`, title: second ? name(s) : `${name(s)} · ${first.lane.title}`, back: back(s) } };
 }
 
 /** The same weekday and time as `at`, in the first week after `now`, to the half hour, as local time without a zone. */
