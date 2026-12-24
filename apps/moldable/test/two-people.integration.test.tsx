@@ -350,13 +350,13 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     const openBudget = async (mini: Mini) => { const page = await openPage(mini, "Notebook", "Budget"); await page.row("Budget"); await until("the snippets", () => page.snippets().length > 1); return page; };
     const line = (page: Awaited<ReturnType<typeof openBudget>>) => page.root.querySelector(".sf-news-line p")?.textContent;
     const lines = (page: Awaited<ReturnType<typeof openBudget>>) => [...page.root.querySelectorAll(".sf-diff p")].map((p) => p.textContent);
-    const kept = async (mini: Mini) => (await mini.kv.list("seen:")).length;
+    const kept = async (mini: Mini) => mini.kv.list("seen:");
 
-    // Both read it with Asha there, and leave. What they saw is on their own device.
+    // Both read it with Asha there, and leave. What they saw is on their own device, and what an earlier test left there goes.
     for (const mini of [minis[1], minis[2]]) {
       const page = await openBudget(mini);
       book.at(id, first); book.at(id);
-      await until("the page as it was seen, and Asha's name", async () => (await kept(mini)) === 1 && (await mini.kv.list("seen-names:")).length === 1);
+      await until("the page as it was seen, and Asha's name", async () => { const keys = await kept(mini); return keys.length === 1 && keys[0]?.endsWith(`:${id}`) && (await mini.kv.list("seen-names:")).length === 1; });
       expect(line(page)).toBeUndefined();
       page.close();
     }
@@ -393,7 +393,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
 
     // No longer shared, it leaves their devices too.
     await book.removePage(id);
-    for (const mini of [minis[1], minis[2]]) await until("nothing kept", async () => (await kept(mini)) === 0);
+    for (const mini of [minis[1], minis[2]]) await until("nothing kept", async () => (await kept(mini)).length === 0);
     raw.close();
     for (const p of [ben, vic]) p.close();
     await book.close();

@@ -131,6 +131,11 @@ describe("a question on a shared page", () => {
     await kimAnswers(1500);
     expect(field()?.value).toBe("900");
     expect(ask().textContent).toContain("Kim changed the answer while you were writing. It is 1,500 now.");
+    // Also while another page is looked at.
+    await click(must(current).byText('[role="option"]', "Diary")); await settle();
+    await click(must(current).byText('[role="option"]', "Plan")); await settle();
+    expect(field()?.value).toBe("900");
+    expect(ask().textContent).toContain("It is 1,500 now.");
     await press("Save the answer");
     expect(kept()).toBe(900);
     // At the very same moment: the room takes one, and the other person keeps their words in the field.

@@ -164,8 +164,8 @@ native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB g
   `moldable.eval.v1`. It has no way to send any of it out.
 - A view used together writes its own button labels, so one could say less than it does; what it can change is that view's value only,
   under the name of who pressed. A changed Mini of a teammate who may write can change or remove any entry there, under its own person.
-- A question cannot be changed, only its answer: delete it and ask again. An answer typed and not saved goes when the page is left. Which questions
-  a result comes from is read from the words of the scripts, so a name that stands only in a comment counts too. A Moldable from before 0.24
+- A question cannot be changed, only its answer: delete it and ask again. Which questions a result comes
+  from is read from the words of the scripts, so a name that stands only in a comment counts too. A Moldable from before 0.24
   that imports markdown puts a question and the text before it into one snippet, which is then no question any more.
 - Frames are exact for synchronous code and best effort after an `await`.
 - A tool is the text of its `defineView` functions, so it cannot use variables of the script that made it; if it does, the

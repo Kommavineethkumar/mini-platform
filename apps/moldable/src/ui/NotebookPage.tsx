@@ -302,7 +302,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
           const change = showing && book ? news.find((c) => c.id === s.id) : undefined;
           return <SnippetView key={s.id} snippet={s} index={i} count={page.snippets.length} run={runs[s.id]} examples={examples.filter((e) => e.origin === s.id)}
             onRun={() => void run(s, page.snippets)}
-            asks={question && { question, source: s.source, problem: asked.problems.get(s.id), last: book?.last(page.id, s.id), onAnswer: edits ? (source, over) => saveAnswer(s.id, source, over) : undefined }}
+            asks={question && { id: s.id, owner: services.team ?? services.session, question, source: s.source, problem: asked.problems.get(s.id), last: book?.last(page.id, s.id), onAnswer: edits ? (source, over) => saveAnswer(s.id, source, over) : undefined }}
             answers={asked.questions.size > 0 || ranHere?.used.size ? { older: ranHere ? olderSaid(ranHere.used, asked) : "", missing: ranHere ? missingSaid(ranHere.used, asked) : "", given: pinned?.of(page.id, s.id).some((x) => x.given) ? answersMark(usedBy(s, page.snippets, asked)) : undefined } : undefined}
             session={session} onInspect={inspect} onOpenTitle={onOpenTitle}
             edits={edits ? { write: (source, from) => edits.write(s.id, source, from), move: (by) => edits.move(s.id, by), duplicate: () => duplicate(i), remove: () => remove(i) } : undefined}

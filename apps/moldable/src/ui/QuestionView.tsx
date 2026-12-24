@@ -5,7 +5,13 @@ import { ago, Button, ErrorNote, Field, Select } from "@mini/kit";
 import { answerFrom, said, withAnswer, type Question } from "../core/questions";
 import { focusLost } from "./hooks";
 
+interface Typed { text: string; /** The answer it was typed over. */ was: Question["answer"] }
+/** What was typed and not saved, for as long as the app is open: the page goes when another one is looked at. */
+const unsaved = new WeakMap<object, Map<string, Typed>>();
+
 export interface QuestionProps {
+  /** The snippet's id, and what lives as long as the app does. */
+  id: string; owner: object;
   question: Question;
   /** The snippet it stands in. */
   source: string;
@@ -17,9 +23,12 @@ export interface QuestionProps {
   onAnswer?(source: string, over: string): Promise<string | null>;
 }
 
-export function QuestionView({ question: q, source, problem, last, onAnswer }: QuestionProps) {
-  // What the person typed, and the answer they typed it over. A teammate's answer does not take it away.
-  const [typed, setTyped] = useState<{ text: string; was: Question["answer"] }>();
+export function QuestionView({ id, owner, question: q, source, problem, last, onAnswer }: QuestionProps) {
+  const kept = unsaved.get(owner) ?? new Map<string, Typed>();
+  unsaved.set(owner, kept);
+  // A teammate's answer does not take away what the person typed.
+  const [typed, keepTyped] = useState(kept.get(id));
+  const setTyped = (now: Typed | undefined) => { if (now) kept.set(id, now); else kept.delete(id); keepTyped(now); };
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -35,7 +44,8 @@ export function QuestionView({ question: q, source, problem, last, onAnswer }: Q
     setBusy(false);
     // Refused, it is still in the field.
     if (refused) return setError(refused);
-    setTyped((now) => (now === typed ? undefined : now));
+    // What was typed meanwhile is the next answer.
+    if (kept.get(id) === typed) setTyped(undefined);
     // The button leaves with what it did.
     requestAnimationFrame(() => { if (focusLost()) form.current?.querySelector<HTMLElement>("input, select")?.focus(); });
   };
