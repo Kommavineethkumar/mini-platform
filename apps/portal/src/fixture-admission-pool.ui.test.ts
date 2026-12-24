@@ -32,7 +32,7 @@ it("reviews the test pool selected immediately before Review without queuing any
     if (!pool) throw new Error("Missing local test pool selector");
     const choose = (id: string) => { pool.value = id; pool.dispatchEvent(new Event("change", { bubbles: true })); };
     await act(() => choose("earlier"));
-    await act(() => { choose("current"); button("Review test job queue")?.click(); });
+    await act(() => { choose("current"); button("Queue a test job…")?.click(); });
     expect(preview).toHaveBeenCalledExactlyOnceWith("fixture", "order", "current");
     await vi.waitFor(() => expect(root.textContent).toContain("in Current pool?"));
     expect(root.textContent).not.toContain("in Earlier pool?");

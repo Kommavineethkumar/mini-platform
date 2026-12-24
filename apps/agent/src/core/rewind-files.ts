@@ -270,7 +270,7 @@ export async function restoreSnapshots(
 }
 
 const NOTE_PATHS = 12;
-const NOTE_LINES = 6;
+export const NOTE_LINES = 6;
 
 /** Names the files in a note: the first few, then how many more. */
 const nameFiles = (paths: readonly string[]) => (paths.length > NOTE_PATHS ? `${paths.slice(0, NOTE_PATHS).join(", ")} and ${paths.length - NOTE_PATHS} more` : paths.join(", "));

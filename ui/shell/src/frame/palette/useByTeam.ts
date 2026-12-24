@@ -6,7 +6,9 @@ import { readByTeam, type ByTeam } from "../../state/byTeam";
 import { readingAt } from "../../state/byTime";
 import type { PaletteItem } from "../../state/rank";
 import { teamItems, teamKnown, teamRead } from "../../state/teamFindLive";
-import { byTeamItems, byTeamOf, placeByTeam } from "./byTeam";
+import { apps } from "../../state/store";
+import { appCommandRows } from "../picker/rows";
+import { byTeamItems, byTeamOf, placeByTeam, teamSearchRow } from "./byTeam";
 import type { PaletteGroup } from "./bar";
 
 const NONE: PaletteItem[] = [];
@@ -25,8 +27,9 @@ export function useByTeam({ on, q, opening, type }: { on: boolean; q: string; /*
   const r = useMemo(() => readingAt(Date.now()), [q, on, opening]);
   const read = useMemo((): ByTeam | null => (known ? readByTeam(q, r, known) : null), [known, q, r]);
   const index = read ? teamItems.value : null, state = read ? teamRead.value : "ready";
+  const search = useMemo(() => (read ? teamSearchRow(appCommandRows(apps.value)) : undefined), [!!read, apps.value]);
   const [all, setAll] = useState("");
-  const items = useMemo(() => (read && index ? byTeamItems(read, index, state, known?.me, r.now, all === `${opening} ${q}`) : NONE), [read, index, state, known, r, all, opening, q]);
+  const items = useMemo(() => (read && index ? byTeamItems(read, index, state, known?.me, r.now, all === `${opening} ${q}`, search) : NONE), [search, read, index, state, known, r, all, opening, q]);
   return useMemo(() => ({
     items, here: !!known, asked: items.length > 0 && !read?.quiet,
     place: (groups, keep) => placeByTeam(groups, read, items, r.now, keep),
