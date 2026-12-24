@@ -214,7 +214,8 @@ Providers declare their speech models with `speech: {transcribe?, speak?, voice?
 `speech/catalog` → `{supported, items}`; `speech/install {id}`, `speech/cancel {id}`, `speech/remove {id}` → the same
 catalog. Downloads a speech engine and models into `<profile>/speech/` and makes them available to `model/transcribe` and
 `model/speak` as the built-in provider `on-device` (kind `local_speech`). Side effects: `none`, `external`, `local`,
-`destructive`. Item states, errors, the WAV-only and 25-second rules: CONTRACT.md § 3.0.2. macOS only today
+`destructive`. `speech/warm {role?}` → `{ready, bytes}` (side effect `none`) reads what is installed into the system's
+file cache ahead of a request, so the first one starts faster; nothing keeps running. Item states, errors, the WAV-only and 25-second rules: CONTRACT.md § 3.0.2. macOS only today
 (`supported: false` elsewhere). Code: `crates/mini-caps/src/speech.rs`; tests beside it in `tests/speech.rs`, and one
 ignored test that downloads the real engine and models
 (`cargo test -p mini-caps --lib speech::tests::live -- --ignored --nocapture`), and the same through the real binary:
