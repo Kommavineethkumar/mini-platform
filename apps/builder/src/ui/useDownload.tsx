@@ -1,5 +1,5 @@
 import { type StackToast, ToastStack } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 /** Hands the browser (or Mini's window) a file to save. */
 export function download(name: string, bytes: Uint8Array) {
@@ -41,6 +41,25 @@ export function useDownload() {
   return { busy, said, start, clear: () => setSaid(null) };
 }
 
+const TOAST_GAP = 8;
+/** How far up a message stands so that it never lies on the box to ask, which grows and shrinks with what is in it. */
+function useOverTheBox(on: boolean): number | undefined {
+  const [bottom, setBottom] = useState<number>();
+  useLayoutEffect(() => {
+    const box = on ? document.querySelector<HTMLElement>(".bd-thread .bd-thread-composer") : null;
+    if (!box) { setBottom(undefined); return; }
+    // The docked box is a card with the last answer over the words: the message goes over all of it.
+    const card = box.closest<HTMLElement>(".bd-docked > .bd-thread-card") ?? box;
+    const place = () => setBottom(Math.max(TOAST_GAP, window.innerHeight - card.getBoundingClientRect().top + TOAST_GAP));
+    place();
+    const seen = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(place);
+    seen?.observe(card);
+    window.addEventListener("resize", place);
+    return () => { seen?.disconnect(); window.removeEventListener("resize", place); };
+  }, [on]);
+  return bottom;
+}
+
 /** What came of a download, as a message at the foot of the window. A failure stays until it is put away. `quiet`: an open sheet reads it out itself. */
 export function DownloadToast({ said, quiet, onGone }: { said: DownloadSaid | null; quiet?: boolean; onGone: () => void }) {
   // Gone with the screen it was shown on: it must not come up again when the person is back there later.
@@ -51,5 +70,10 @@ export function DownloadToast({ said, quiet, onGone }: { said: DownloadSaid | nu
     id: `download-${said.at}`, text: said.text, sub: said.sub, ...(quiet ? { quiet } : {}),
     ...(said.ok ? { icon: "download", duration: 6000 } : { kind: "warn" as const, icon: "warn" }),
   }] : [];
-  return <ToastStack label="Download" center items={items} onDismiss={onGone} pauseOnHover />;
+  const bottom = useOverTheBox(items.length > 0);
+  return (
+    <div style={bottom === undefined ? undefined : { "--toast-bottom": `${bottom}px` }}>
+      <ToastStack label="Download" center items={items} onDismiss={onGone} pauseOnHover />
+    </div>
+  );
 }
