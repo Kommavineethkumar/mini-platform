@@ -643,7 +643,8 @@ impl Places {
         let home = env("HOME").or_else(|| env("USERPROFILE")).unwrap_or_default();
         let data_home = env("XDG_DATA_HOME").unwrap_or_else(|| if home.as_os_str().is_empty() { PathBuf::new() } else { home.join(".local").join("share") });
         let appdata = env("APPDATA").unwrap_or_default();
-        let exe = std::env::current_exe().unwrap_or_default();
+        // A launcher outlives this run: from an AppImage it starts the file, not the program inside its mount.
+        let exe = crate::linux_desktop::lasting_exe().unwrap_or_default();
         Places { os: Os::current(), home, data_home, appdata, exe, run_tools: true }
     }
 

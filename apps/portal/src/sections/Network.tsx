@@ -3,7 +3,7 @@
 // docs/superpowers/specs/2026-11-19-people-network-design.md; the List view stays the accessible full alternative.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { BotAvatar, Icon, MenuItem, MenuSep, Pill, Popover, onMotion, reducedMotion } from "@mini/kit";
+import { BotAvatar, Icon, MenuItem, MenuSep, Pill, Popover, gridStep, onMotion, reducedMotion } from "@mini/kit";
 import {
   boundsOf, chainOf, filterCounts, firstName, hashId, hubCount, isWorking, layoutNetwork, matchingIds, orbGradient, relTime,
   tierColorVar, TIER_LABEL,
@@ -167,7 +167,7 @@ export function NetworkCanvas(props: {
     return out;
   }, [eff, byPerson]);
 
-  // Reading order for Tab: each person, then their bots, then the people who report to them.
+  // Reading order: each person, then their bots, then the people who report to them.
   const order = useMemo(() => {
     const out: { id: string; kind: Kind }[] = [];
     const seen = new Set<string>();
@@ -422,6 +422,24 @@ export function NetworkCanvas(props: {
       else if (selected) { e.preventDefault(); e.stopPropagation(); onSelect(null); }
     } else if ((e.key === "+" || e.key === "=") && !e.metaKey && !e.ctrlKey) { e.preventDefault(); zoomBy(1.25); }
     else if (e.key === "-" && !e.metaKey && !e.ctrlKey) { e.preventDefault(); zoomBy(0.8); }
+    else moveNode(e, t);
+  };
+
+  // The map is one Tab stop: the arrows go from node to node as they sit on it, Home and End to the ends of a row. Tab then
+  // goes on to that node's handoffs and to the zoom buttons, not through everyone in the organisation.
+  const [stop, setStop] = useState<string | null>(null);
+  const stopId = [stop, selected?.id].find((id) => id && order.some((o) => o.id === id)) ?? order[0]?.id;
+  const moveNode = (e: KeyboardEvent, t: HTMLElement) => {
+    const from = order.findIndex((o) => o.id === t.dataset.node);
+    if (from < 0 || e.defaultPrevented || e.altKey || e.shiftKey || e.isComposing) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && e.key !== "Home" && e.key !== "End") return;
+    const rects = order.map(({ id }) => { const p = pos.get(id) ?? { x: 0, y: 0 }; return { left: p.x - 18, top: p.y - 18, width: 36, height: 36 }; });
+    const to = gridStep(e.key, from, order.length, { rects, ctrl });
+    if (to === null) return;
+    e.preventDefault();
+    const next = order[to]?.id ?? "";
+    canvasRef.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(next)}"]`)?.focus({ preventScroll: true });
   };
 
   // Tab can land on a node outside the view: bring it in. The canvas never scrolls; it pans.
@@ -487,9 +505,9 @@ export function NetworkCanvas(props: {
           const isSel = selId === id;
           const cls = `net-node net-${kind}${isSel ? " sel" : ""}${dimNode(id) ? " dim" : ""}${drag?.id === id ? " dragging" : ""}${drag?.over === id ? " target" : ""}`;
           const common = {
-            "data-node": id, "data-kind": kind, type: "button" as const, class: cls, "aria-pressed": isSel,
+            "data-node": id, "data-kind": kind, type: "button" as const, class: cls, "aria-pressed": isSel, tabIndex: id === stopId ? 0 : -1,
             onClick: () => { if (!suppressClick.current) onSelect({ kind, id }); },
-            onFocus: () => onNodeFocus(id),
+            onFocus: () => { setStop(id); onNodeFocus(id); },
             onMouseEnter: () => setHoverNode(id),
             onMouseLeave: () => setHoverNode((h) => (h === id ? null : h)),
           };
@@ -525,7 +543,7 @@ export function NetworkCanvas(props: {
           const show = !!l.link?.live || hoverLink === l.id || pop?.id === l.id || hoverNode === l.from || hoverNode === l.to || selId === l.from || selId === l.to;
           const dim = (!!focusSet && selId !== l.from && selId !== l.to) || (!!match && (!match.has(l.from) || !match.has(l.to)));
           return (
-            <button key={l.id} type="button" data-info={l.id} class={`net-info net-chrome${show ? " show" : ""}${dim ? " dim" : ""}`}
+            <button key={l.id} type="button" data-info={l.id} tabIndex={stopId === l.from || stopId === l.to || pop?.id === l.id ? 0 : -1} class={`net-info net-chrome${show ? " show" : ""}${dim ? " dim" : ""}`}
               style={{ transform: `translate(${m.x}px, ${m.y}px) translate(-50%, -50%)` }}
               aria-label={`Handoffs from ${nameOf(l.from)} to ${nameOf(l.to)}`} aria-haspopup="dialog" aria-expanded={pop?.id === l.id}
               onMouseEnter={() => { setHoverLink(l.id); hoverPop(l.id); }}
@@ -537,7 +555,7 @@ export function NetworkCanvas(props: {
         })}
       </>
     );
-  }, [links, order, pos, drag, selId, focusSet, match, hoverLink, hoverNode, pop?.id, reduced, byPerson, byBot, hubs, chain, size, onSelect]);
+  }, [links, order, pos, drag, selId, stopId, focusSet, match, hoverLink, hoverNode, pop?.id, reduced, byPerson, byBot, hubs, chain, size, onSelect]);
 
   // -- screen-space chrome
   const toScreen = (p: Pt): Pt => ({ x: p.x * v.k + v.x, y: p.y * v.k + v.y });

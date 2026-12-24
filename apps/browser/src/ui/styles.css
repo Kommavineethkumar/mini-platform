@@ -412,6 +412,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 
 /* Reader */
 .reader { position: absolute; inset: 0; overflow: auto; }
+/* The article takes focus so the keyboard can scroll it; it fills the pane, so its ring sits inside. */
+.reader:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .reader.light { background: #fff; color: #1a1a1d; }
 .reader.sepia { background: #f4ecd8; color: #3b2f1e; }
 .reader.dark { background: #17171a; color: #e6e6ea; }
@@ -991,6 +993,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .login-save-never .muted { flex: 1; }
 /* Flow BRW-22: lasso a region of the page (ui/RegionLasso.tsx). */
 .region-layer { position: fixed; z-index: var(--z-sheet-scrim); cursor: crosshair; overflow: hidden; outline: none; user-select: none; touch-action: none; }
+.region-layer:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .region-layer[data-phase="picked"] { cursor: default; }
 .region-page { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 /* A solid pill in the opposite tone, so the one instruction is not lost against the page. */

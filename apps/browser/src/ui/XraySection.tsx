@@ -50,7 +50,7 @@
 // other, it reads the page again once, so the figures, the cut counts and "What your cut changed" follow without closing
 // it, and outlines it was showing are asked for again on the new page. A running Watch keeps doing its own reads.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox } from "@mini/kit";
+import { Button, Checkbox, isApplePlatform } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
 import { wv, type OriginsResult, type StoredResult } from "../webview";
 import { XrayLayers } from "./XrayLayers";
@@ -303,7 +303,7 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
         {copied && <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{copied}</span>}
       </div>}
       {x && !x.complete && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>This computer's engine may miss some requests.</div>}
-      <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Counted since this page loaded. Only sites and counts, gone when the page closes. Hold Option (Alt) on the page to see the outlines there.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Counted since this page loaded. Only sites and counts, gone when the page closes. Hold {isApplePlatform() ? "Option (Alt)" : "Alt"} on the page to see the outlines there.</div>
     </div>
   );
 }

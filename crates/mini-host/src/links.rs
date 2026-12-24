@@ -238,6 +238,7 @@ pub fn router(state: S, bg: Background) -> Router {
 async fn open(State(s): State<S>, Extension(bg): Extension<Background>, c: Caller, crate::api::JsonBody(body): crate::api::JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
     let url = body.get("url").and_then(Value::as_str).unwrap_or_default();
+    crate::background::offer_activation(Some(&body));
     if !arrived(&s, &bg, url) {
         return Err(err(ErrorCode::InvalidInput, "That is not a Mini link."));
     }

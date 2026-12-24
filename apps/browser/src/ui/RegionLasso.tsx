@@ -3,18 +3,24 @@
 // cut out; it covers the page area only, and holds the page occlusion while it is up (native pages draw above the Browser's own DOM).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
-import { REGION_TIP, regionOf, type Point } from "../core/regionLasso";
+import { REGION_KEYS_TIP, REGION_TIP, regionByKey, regionOf, type Point, type Rect } from "../core/regionLasso";
 import { askAboutRegion, cancelRegionLasso, copyRegion, dropStaleRegion, finishRegion, regionLasso, saveRegionText } from "../regionLasso";
 import { occlude } from "../shell";
 import { pages } from "../pages";
 import { activeTab, tabs } from "../state";
+import { focusFell } from "./focusFell";
 
 export function RegionLasso() {
   const st = regionLasso.value;
   const captureFocus = useRef<Element | null>();
   useLayoutEffect(() => {
     if (st?.phase === "starting") captureFocus.current = document.activeElement;
-    else if (!st) captureFocus.current = undefined;
+    else if (!st) {
+      // Lasso is over (cancelled, copied, sent): focus goes back to what it was started from.
+      const from = captureFocus.current;
+      captureFocus.current = undefined;
+      if (from instanceof HTMLElement && from.isConnected && focusFell()) from.focus({ preventScroll: true });
+    }
   }, [st]);
   // Another tab in front, or this one moved on: the pictures go.
   const front = activeTab.value?.id;
@@ -44,6 +50,7 @@ function Layer({ focusFrom }: { focusFrom?: Element | null }) {
   useLayoutEffect(() => occlude("Lasso a region"), []);
   const drag = useRef<{ pointer: number; from: Point }>();
   const [to, setTo] = useState<Point | null>(null);
+  const [keyed, setKeyed] = useState<Rect | null>(null); // the box while it is chosen with the arrow keys
   const root = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -59,7 +66,7 @@ function Layer({ focusFrom }: { focusFrom?: Element | null }) {
   if (!st || st.phase === "starting") return null;
   const b = st.bounds;
   const from = drag.current?.from;
-  const drawn = st.phase === "picked" ? st.rect : from && to ? regionOf(from, to, b) : null;
+  const drawn = st.phase === "picked" ? st.rect : from && to ? regionOf(from, to, b) : keyed;
   const at = (e: PointerEvent): Point => ({ x: e.clientX, y: e.clientY });
   const resetDrag = (e: PointerEvent) => {
     if (drag.current?.pointer !== e.pointerId) return;
@@ -67,13 +74,22 @@ function Layer({ focusFrom }: { focusFrom?: Element | null }) {
     setTo(null);
   };
   return (
-    <div ref={root} class="region-layer" role="application" aria-label="Lasso a region of the page. Drag over the part you want; Escape cancels." tabIndex={-1}
+    <div ref={root} class="region-layer" role="application" aria-label="Lasso a region of the page. Drag over the part you want, or press an arrow key for a box to move and resize; Escape cancels." tabIndex={-1}
       data-phase={st.phase} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
+      onKeyDown={(e) => {
+        if (st.phase !== "picking" || drag.current || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+        const next = regionByKey(keyed, e.key, e.shiftKey, b);
+        if (!next) return;
+        e.preventDefault();
+        if (e.key === "Enter" && e.repeat) return;
+        if (e.key === "Enter" && keyed) void finishRegion(keyed); else setKeyed(next);
+      }}
       onPointerDown={(e) => {
         if (st.phase !== "picking" || e.button !== 0 || drag.current) return;
         (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
         const point = at(e);
         drag.current = { pointer: e.pointerId, from: point };
+        setKeyed(null);
         setTo(point);
       }}
       onPointerMove={(e) => { if (drag.current?.pointer === e.pointerId) setTo(at(e)); }}
@@ -85,7 +101,7 @@ function Layer({ focusFrom }: { focusFrom?: Element | null }) {
         void finishRegion(regionOf(current.from, at(e), b));
       }}>
       <img class="region-page" src={`data:${st.page.mediaType};base64,${st.page.data}`} alt="" draggable={false} />
-      {st.phase === "picking" && <span class="region-tip chip">{REGION_TIP}</span>}
+      {st.phase === "picking" && <span class="region-tip chip">{keyed ? REGION_KEYS_TIP : `${REGION_TIP} · Arrow keys work too`}</span>}
       {drawn && <div class={`region-rect${st.phase === "picked" ? " picked" : ""}`} style={{ left: drawn.x - b.x, top: drawn.y - b.y, width: drawn.w, height: drawn.h }} />}
       {st.phase === "picked" && (
         <div ref={card} class="region-card" role="dialog" aria-label="Region selected" tabIndex={-1} onPointerDown={(e) => e.stopPropagation()}
