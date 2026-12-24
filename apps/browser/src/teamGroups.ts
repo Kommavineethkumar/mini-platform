@@ -16,10 +16,10 @@ import type { Group } from "./core/types";
 import { mini } from "./mini";
 import { dispatch, tabs, uid } from "./state";
 import { activate, openTab } from "./tabActions";
-import { TEAM_CLOSED, teamGroups, teamHere, teamPagesStatus, teamPlace, teamWhy } from "./teamPages";
+import { TEAM_CLOSED, askOfTeam, teamGroups, teamHere, teamPagesStatus, teamPlace, teamWhy } from "./teamPages";
 
 /** The dialog is asked about this group. */
-export const teamGroupAsk = signal<{ groupId: string } | null>(null);
+export const teamGroupAsk = askOfTeam<{ groupId: string }>();
 
 const FULL = `The team has ${TEAM_GROUPS_MAX} shared tab groups already. Stop sharing one, then share this one.`;
 const localGroup = (id: string): Group | undefined => tabs.value.groups.find((g) => g.id === id);

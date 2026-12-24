@@ -21,9 +21,9 @@ export function useSnippetRuns(session: Session) {
   const put = (id: string, run: SnippetRun) => setRuns((r) => ({ ...r, [id]: run }));
 
   // `origin` is the snippet id, so running a snippet again replaces only its own examples.
-  async function exec(s: Snippet): Promise<SnippetRun> {
+  async function exec(s: Snippet, stop = signal()): Promise<SnippetRun> {
     put(s.id, { source: s.source, state: "running" });
-    const o = await session.run(s.source, { origin: s.id, signal: signal() });
+    const o = await session.run(s.source, { origin: s.id, signal: stop });
     const run: SnippetRun = o.result.ok
       ? { source: s.source, state: "done", ms: o.ms, printed: o.printed, value: o.result.value }
       : { source: s.source, state: "error", message: o.result.error.message, line: o.result.error.line, printed: o.printed };
@@ -32,17 +32,20 @@ export function useSnippetRuns(session: Session) {
   }
 
   async function run(s: Snippet): Promise<void> {
-    await exec(s);
-    if (s.kind === "example") for (const e of session.examples.list()) if (e.origin === s.id) await session.examples.run(e.name);
+    const stop = signal();
+    await exec(s, stop);
+    if (s.kind === "example" && !stop.aborted) for (const e of session.examples.list()) if (e.origin === s.id) await session.examples.run(e.name);
   }
 
-  /** What came of it, counted. It stays on this device. */
-  async function runPage(snippets: Snippet[]): Promise<PageRun> {
-    const failed: Stopped[] = [];
+  /** What came of it, counted. It stays on this device. Nothing when the person left the page: the scripts still to come do not run. */
+  async function runPage(snippets: Snippet[]): Promise<PageRun | undefined> {
+    const failed: Stopped[] = [], stop = signal();
     for (const [i, s] of snippets.entries()) {
-      const run = isCode(s) && await exec(s);
+      if (stop.aborted) return undefined;
+      const run = isCode(s) && await exec(s, stop);
       if (run && run.state === "error") failed.push({ part: s.id, n: i + 1, error: run.message });
     }
+    if (stop.aborted) return undefined;
     await session.examples.runAll();
     // Not those of a snippet that was deleted since it ran.
     const examples = session.examples.list().filter((e) => snippets.some((s) => s.id === e.origin));

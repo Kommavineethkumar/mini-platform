@@ -37,6 +37,7 @@ export function tellingTeam(team: TeamApps, tell: TellDid): TeamApps {
     },
     offerHand: (key, note, records) => after(key, "asked who can carry on with it", team.offerHand(key, note, records)),
     keepHand: (key) => { const next = team.hand(key)?.next; return after(key, next && !next.app ? "carries on with it after all" : undefined, team.keepHand(key)); },
+    takeWork: (c) => after(c.app, "is doing what a comment asks for", team.takeWork(c)),
     takeHand: (key, projectId) => after(key, "carries on with it", team.takeHand(key, projectId)),
   };
 }
