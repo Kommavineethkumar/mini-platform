@@ -976,7 +976,7 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 /* Its words read like the kit's field labels, and what is typed keeps its own weight. A bare tick box is the kit's size, a step before its words. */
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(label):where(:not([class], [style])):where(:has(> :is(input:not([type="checkbox"], [type="radio"]), select, textarea))) { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input, select, textarea) { font-weight: var(--fw-regular); }
-:where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input[type="checkbox"], input[type="radio"]):where(:not([style])) { width: 16px; height: 16px; margin: 0 var(--sp-1) 0 0; vertical-align: -3px; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input[type="checkbox"], input[type="radio"]):where(:not([style])) { width: 16px; height: 16px; margin: var(--sp-05) var(--sp-1) var(--sp-05) 0; vertical-align: -3px; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(select) { max-width: 100%; }
 /* A row, a column or a grid spaces its own children: a margin there doubles the gap, or lifts a line off its button's middle. */
 :where(.portal-page, .portal-page .portal-view, .mini-sheet > .db, .mini-dialog > .db, .portal-policy-nav, .portal-policy-main, .portal-fold-stack, .pt-touch-areas, .adm-list-detail, .pt-bundle, .pt-bundle-last, .pt-queue-detail, .msg-note, .msg-more, .msg-list-head) > :where(p, h3, h4, h5, ul, ol, dl, section, article, label) { margin-block: 0; }
