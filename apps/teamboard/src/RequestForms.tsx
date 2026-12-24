@@ -2,13 +2,13 @@
 // Opened from the board's More menu, or from "Make a request" beside the views once the board has a form. Loaded when first opened.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Banner, Button, Checkbox, DateField, Dialog, Disclosure, Empty, ErrorNote, Field, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Select, TextArea, ago, useFieldId } from "@mini/kit";
+import { Badge, Banner, Button, Checkbox, Chip, DateField, Dialog, Disclosure, Empty, ErrorNote, Field, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Select, TextArea, ago, useFieldId } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { FieldDef, FieldValues, Person, Task } from "./core";
 import { FieldControl } from "./fields";
 import {
-  ABOUT_MAX, ASK_KINDS, CHOICE_MAX, LABEL_MAX, LONG_MAX, MAX_ASKS, MAX_CHOICES, NAME_MAX, TAG_MAX, TITLE_MAX, YES,
-  answerProblems, blankForm, draftOf, draftProblems, formWords, newAsk, requestTask, seenBy, tooLong,
+  ABOUT_MAX, ASK_KINDS, CHOICE_MAX, LABEL_MAX, LONG_MAX, MAX_ASKS, MAX_CHOICES, NAME_MAX, STARTS, TAG_MAX, TITLE_MAX, YES,
+  answerProblems, blankForm, draftOf, draftProblems, formWords, newAsk, requestTask, seenBy, tooLong, untouched,
   type Answers, type AskDraft, type AskKind, type FormAsk, type FormDraft, type Named, type RequestForm,
 } from "./forms";
 import { shortDay } from "./plan";
@@ -219,6 +219,8 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
   const move = (id: string, by: -1 | 1) => setD((x) => { const i = x.asks.findIndex((a) => a.id === id), to = i + by, asks = [...x.asks], [a] = asks.splice(i, 1); if (i < 1 || to < 1 || to > asks.length || !a) return x; asks.splice(to, 0, a); return { ...x, asks }; });
   const add = () => { const a = newAsk(d.asks); fresh.current = a.id; set({ asks: [...d.asks, a] }); };
   const drop = (id: string) => { const i = d.asks.findIndex((a) => a.id === id); fresh.current = d.asks[i + 1]?.id ?? d.asks[i - 1]?.id ?? null; set({ asks: d.asks.filter((a) => a.id !== id) }); };
+  // The keyboard starts in the name, past the ready-made forms above it.
+  useEffect(() => { box.current?.querySelector("input")?.focus(); }, []);
   // A question that was just added has the keyboard, and so has the one beside a question that was removed.
   useEffect(() => {
     if (!fresh.current) return;
@@ -244,6 +246,7 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
     <Dialog title={was ? "Change this form" : "New request form"} sub="Ask only what you need to start. Each answer becomes a task on this board." width={600} onClose={p.onClose} typed={busy ? undefined : d}
       footer={<><Button disabled={busy} onClick={onBack}>Back</Button><span class="grow" /><Button kind="primary" busy={busy} onClick={() => void save()}>{was ? "Save changes" : "Save form"}</Button></>}>
       <div ref={box} class="rf">
+        {!was && untouched(d) && <div class="rf-start" role="group" aria-label="Start from a ready-made form"><span class="muted" aria-hidden="true">Start from</span>{STARTS.map((s) => <Chip key={s.label} pressed={d.name === s.draft.name} onClick={() => setD(d.name === s.draft.name ? blankForm() : s.draft)}>{s.label}</Chip>)}</div>}
         <Field label="Name" value={d.name} placeholder="Design request" error={tried ? wrong.name : undefined} onInput={(v) => set({ name: v.slice(0, NAME_MAX) })} />
         <TextArea label="What it is for (optional)" value={d.about} rows={2} maxLength={ABOUT_MAX} placeholder="For anything that needs a designer. We look at new requests every morning." onInput={(v) => set({ about: v })} />
         <h3 class="cap">Questions</h3>
@@ -257,7 +260,7 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
         <Disclosure title="Where requests go" sub={[`${p.addTo.find((c) => c.id === d.column)?.name ?? p.addTo[0]?.name ?? "The board"}`, d.give ? `given to ${p.people.find((x) => x.id === d.give)?.name ?? goneGive?.name ?? "someone"}` : "given to nobody yet", d.label.trim() && `labelled ${d.label.trim()}`].filter(Boolean).join(", ")}>
           <div class="rf rf-more">
             <Select label="Add them to" value={goneColumn || !d.column ? p.addTo[0]?.id ?? "" : d.column} options={columns} onChange={(v) => set({ column: v })} />
-            <Select label="Give them to" value={d.give} options={people} hint="They get Board's usual notice for each one." onChange={(v) => set({ give: v })} />
+            <Select label="Give them to" value={d.give} options={people} hint={d.give ? "They get Board’s usual notice for each one." : "Nobody is told about a new request until you choose someone."} onChange={(v) => set({ give: v })} />
             <Field label="Label (optional)" value={d.label} placeholder="Request" onInput={(v) => set({ label: v.slice(0, TAG_MAX) })} />
           </div>
         </Disclosure>

@@ -68,7 +68,7 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, reads, following = null, onHeard, linked = null, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, reads, following = null, onHeard, linked = null, asked, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** Which comments are new to this person (NewComments.tsx). */
   reads?: NewComments | undefined;
@@ -79,6 +79,8 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   /** One surface (labs): a question about this card's versions that waits for an answer, so it stands first. */
   linked?: ComponentChildren;
   /** What made this task, with the way back (AddArrived.tsx). */
+  /** The request form it was asked for with, by name. */
+  asked?: string | undefined;
   origin?: ComponentChildren;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   elsewhere?: ComponentChildren;
@@ -1012,7 +1014,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   const shownRows = places.shown.filter((id) => id !== "blockers"), foldedRows = places.folded.filter((id) => id !== "blockers");
   // What Mini knows about the task: quiet lines in one place and always in the same order, so a late answer only adds its own.
   const about: Record<AboutId, ComponentChildren> = {
-    created: <p><span>Created by {task.createdBy.name}{task.via ? <> <ViaPill via={task.via} /></> : null} · {ago(task.createdAt)}</span></p>,
+    created: <p><span>{asked ? <>Asked by {task.createdBy.name} with “{asked}”</> : <>Created by {task.createdBy.name}</>}{task.via ? <> <ViaPill via={task.via} /></> : null} · {ago(task.createdAt)}</span></p>,
     origin,
     note: <FromNotes task={task} />,
     planned: planning.line,
