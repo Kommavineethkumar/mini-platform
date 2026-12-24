@@ -273,8 +273,9 @@ const ADDED_RULES: readonly string[] = [
   ".presence-stack > li:has(+ li .peer-chip) .peer-chip{padding-inline-end: 10px;}",
   ".collab-pill:not([data-compact]) .collab-pill-icon:has(> .collab-pill-badge){margin-inline-end: var(--sp-1);}",
   // The compact team button rests as quietly as the icons beside it.
-  '.collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]){border-color: transparent;background: transparent;}',
-  'button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover{background: var(--hover);}',
+  '.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting], [aria-expanded="true"]){border-color: transparent;background: transparent;}',
+  'button.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting]):hover{background: var(--hover);}',
+  ".collab-pill-waiting{flex: none;font-variant-numeric: tabular-nums;}",
   // A vertical step's name is level with its mark; the line under a loading title is centred like the title.
   '.stepper[data-orientation="vertical"] .step-label{padding-top: max(0px, calc((var(--sp-5) - 1lh) / 2));}',
   ".flow-state-load .es{text-align: center;}",
