@@ -594,8 +594,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     // A peer can retire this notice while Canvas is parked; only the foreground board owns this focus handback.
     if (lost.from.classList.contains("sketch-since") && (!doc.hasFocus() || frameHidden(doc))) return;
     const active = doc.activeElement;
-    if (active && active !== doc.body && !(leaving && lost.from.contains(active))) return;
     const board = canvasRef.current;
+    // A dialog in the panel ("Close without keeping…") that went with it hands focus to what stands nearest, the board.
+    const stoodIn = lost.to !== "board" && !!board && active === board;
+    if (active && active !== doc.body && !stoodIn && !(leaving && lost.from.contains(active))) return;
     const label = lost.to === "comments" ? "Comments" : lost.to === "chat" ? "Chat" : null;
     const toggle = label ? board?.closest(".canvas-app")?.querySelector<HTMLButtonElement>(`.bar button[aria-label^="${label}"]`) : null;
     toggle?.focus({ preventScroll: true });

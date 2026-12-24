@@ -6,7 +6,7 @@ import type { FilesActions } from "./worker";
 
 const files = mini.typed<FilesActions>();
 export const api = {
-  list: (path = "", includeHidden = false) => files.call("files.list.v1", { path, includeHidden }).then((r) =>
+  list: (path = "", includeHidden = false, includeGit = false) => files.call("files.list.v1", { path, includeHidden, ...(includeGit ? { includeGit } : {}) }).then((r) =>
     includeHidden || platformKind() !== "windows" || !Array.isArray(r?.entries) ? r : { ...r, entries: r.entries.filter((e) => !isSystemClutter(e?.name ?? "", "windows")) }),
   search: (query: string, path = "") => files.call("files.search.v1", { query, path, maxDepth: 5, byteBudget: 1_000_000 }),
   read: (path: string, options?: { trackRecent?: boolean }) => files.call("files.read.v1", { path, ...options }),

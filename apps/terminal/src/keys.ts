@@ -3,8 +3,8 @@ import type { OsKind } from "./settings";
 
 export type Shortcut =
   | "copy" | "paste" | "find" | "clear" | "zoomIn" | "zoomOut" | "zoomReset" | "askAgent" | "findNext" | "findPrev" | "history"
-  | "newTab" | "splitRight" | "splitDown" | "closePane" | "nextPane" | "prevPane" | "nextTab" | "prevTab"
-  | "prevPrompt" | "nextPrompt" | "commands" | "chatView" | "broadcast" | "export" | "snippets" | "focusLeft" | "focusRight" | "focusUp" | "focusDown" | "leave"
+  | "newTab" | "splitRight" | "splitDown" | "fillPane" | "reopenTab" | "closePane" | "nextPane" | "prevPane" | "nextTab" | "prevTab"
+  | "prevPrompt" | "nextPrompt" | "commands" | "runAgain" | "chatView" | "broadcast" | "export" | "snippets" | "focusLeft" | "focusRight" | "focusUp" | "focusDown" | "leave"
   | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 export interface KeyLike { type?: string; key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
@@ -13,11 +13,12 @@ export interface KeyLike { type?: string; key: string; metaKey: boolean; ctrlKey
 export function shortcutLabel(sc: Shortcut, os: OsKind): string {
   const m = os === "mac";
   const L: Partial<Record<Shortcut, [string, string]>> = {
-    newTab: ["⌘T", "Ctrl+Shift+T"], splitRight: ["⌘D", "Ctrl+Shift+D"], splitDown: ["⌘⇧D", "Ctrl+Shift+E"], closePane: ["⌘W", "Ctrl+Shift+W"],
+    newTab: ["⌘T", "Ctrl+Shift+T"], splitRight: ["⌘D", "Ctrl+Shift+D"], splitDown: ["⌘⇧D", "Ctrl+Shift+E"], fillPane: ["⌘⇧↩", "Ctrl+Shift+Enter"], reopenTab: ["⌘⇧T", "Ctrl+Shift+Z"], closePane: ["⌘W", "Ctrl+Shift+W"],
     nextPane: ["⌘]", "Ctrl+Shift+]"], prevPane: ["⌘[", "Ctrl+Shift+["], nextTab: ["⌘⇧]", "Ctrl+PgDn"], prevTab: ["⌘⇧[", "Ctrl+PgUp"],
     prevPrompt: ["⌘↑", "Ctrl+Shift+↑"], nextPrompt: ["⌘↓", "Ctrl+Shift+↓"], broadcast: ["⌘⇧B", "Ctrl+Shift+B"], export: ["⌘⇧S", "Ctrl+Shift+S"],
     snippets: ["⌘⇧P", "Ctrl+Shift+P"], history: ["Ctrl+Alt+R", "Ctrl+Alt+R"], find: ["⌘F", "Ctrl+Shift+F"], clear: ["⌘K", "Ctrl+Shift+K"],
     commands: ["⌘⇧O", "Ctrl+Shift+O"], askAgent: ["⌘⇧A", "Ctrl+Shift+A"], chatView: ["⌘⇧M", "Ctrl+Shift+M"], leave: ["⌘⇧X", "Ctrl+Shift+X"],
+    runAgain: ["⌘⇧Y", "Ctrl+Shift+Y"],
   };
   const v = L[sc];
   return v ? v[m ? 0 : 1] : "";
@@ -55,11 +56,14 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
   // On macOS Shift is a separate modifier; on the others Shift is already part of the chord.
   const shift = os === "mac" ? e.shiftKey : false;
   if (commandList && k === "o" && e.shiftKey) return "commands";
+  if (k === "y" && e.shiftKey) return "runAgain"; // the key that does something once more in many apps
   if (os === "mac" && shift) {
     if (k === "a") return "askAgent";
     if (k === "g") return "findPrev";
     if (k === "+") return "zoomIn"; // Cmd+Shift+= is how a US keyboard types Cmd+plus
     if (k === "d") return "splitDown";
+    if (k === "enter") return "fillPane";
+    if (k === "t") return "reopenTab";
     if (k === "]" || k === "}") return "nextTab";
     if (k === "[" || k === "{") return "prevTab";
     if (k === "b") return "broadcast";
@@ -76,6 +80,9 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
     case "t": return "newTab";
     case "d": return "splitRight";
     case "w": return "closePane";
+    case "enter": return os === "mac" ? null : "fillPane";
+    // Ctrl+Shift+T is a new tab here, as in most terminals off macOS, so the closed one comes back with the undo letter.
+    case "z": return os === "mac" ? null : "reopenTab";
     case "]": case "}": return "nextPane";
     case "[": case "{": return "prevPane";
     case "e": return os === "mac" ? null : "splitDown";

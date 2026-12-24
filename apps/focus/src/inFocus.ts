@@ -90,6 +90,7 @@ export interface FocusRow {
   /** The person looking is one of them. */
   me: boolean;
   /** The others, by name. */
+  others: { id: string; name: string }[];
   names: string[];
   /** How long a block started now runs to end in the same minute; null when too little time is left, or nobody else is there. */
   join: number | null;
@@ -106,12 +107,13 @@ export function focusRows(entries: readonly SpotEntry[], me: string | undefined,
   const rows = new Map<number, FocusRow>();
   for (const e of current(entries, now)) {
     const at = minute(e.value.until);
-    const row = rows.get(at) ?? { key: String(at), until: at * MINUTE, me: false, names: [], join: null };
-    if (e.by === me) row.me = true; else row.names.push(cleanName(e.value.name));
+    const row = rows.get(at) ?? { key: String(at), until: at * MINUTE, me: false, others: [], names: [], join: null };
+    if (e.by === me) row.me = true; else row.others.push({ id: e.by, name: cleanName(e.value.name) });
     rows.set(at, row);
   }
   for (const [at, row] of rows) {
-    row.names.sort((a, b) => a.localeCompare(b));
+    row.others.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    row.names = row.others.map((o) => o.name);
     const left = at - minute(now);
     if (row.names.length && left >= JOIN_MIN && left <= BLOCK_MAX) row.join = left;
   }
@@ -131,4 +133,6 @@ export function people(row: Pick<FocusRow, "me" | "names">): { text: string; nam
   const parts = more ? [...shown, { text: `${more} others` }] : shown;
   return parts.flatMap((p, i) => (i === 0 ? [p] : [{ text: i === parts.length - 1 ? " and " : ", " }, p]));
 }
+/** Several lines as one, for someone in a block of their own: "You and 4 others". */
+export const everyone = (rows: readonly FocusRow[]): Pick<FocusRow, "me" | "names"> => ({ me: rows.some((r) => r.me), names: rows.flatMap((r) => r.names) });
 export const peopleWords = (row: Pick<FocusRow, "me" | "names">): string => people(row).map((p) => p.text).join("");

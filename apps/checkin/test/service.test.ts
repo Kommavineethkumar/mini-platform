@@ -26,18 +26,51 @@ describe("portal requests", () => {
   });
 });
 
-import { gather } from "../src/service";
+import { gather, guardedInvoke } from "../src/service";
 describe("gather", () => {
   it("isolates a throwing source and a malformed one", async () => {
     const invoke = vi.fn(async (action: string) => {
       if (action === "teamboard.tasks.list.v1") return { board: { columns: [{ id: "done" }] }, tasks: [{ id: "1", title: "T", column: "done" }] };
       if (action === "agent.runs.list.v1") throw new Error("not installed");
       if (action === "focus.digest.list.v1") return { digests: "oops" };
-      return { notes: [{ id: "n", text: "Note" }] };
+      if (action === "notes.list.v1") return { notes: [{ id: "n", text: "Note" }] };
+      throw new Error("not here");
     });
     const g = await gather({ invoke } as unknown as Client, { workspace: "local:x" });
-    expect(g.state).toEqual({ board: "ok", agent: "unavailable", focus: "unavailable", notes: "ok" });
+    expect(g.state).toEqual({ board: "ok", schedule: "unavailable", agent: "unavailable", focus: "unavailable", notes: "ok" });
     expect(g.items.map(i => i.source).sort()).toEqual(["board", "notes"]);
+  });
+  it("lists to-dos before the notes they are in, and Notes is here when any of its answers came", async () => {
+    const asked: Record<string, unknown> = {}, now = new Date(2026, 11, 24, 10).getTime(), last = new Date(2026, 11, 23, 17).getTime();
+    const invoke = vi.fn(async (action: string, input: unknown) => {
+      asked[action] = input;
+      if (action === "notes.todos.ticked.v1") return { todos: [{ noteId: "n", note: "Plan", text: "Book the room" }] };
+      if (action === "notes.todos.dated.v1") throw new Error("late");
+      if (action === "notes.list.v1") return { notes: [{ id: "n", text: "Plan" }] };
+      throw new Error("not here");
+    });
+    const g = await gather({ invoke } as unknown as Client, { workspace: "local:x" }, last, now);
+    expect(g.state.notes).toBe("ok");
+    expect(g.items.map(i => [i.title, !!i.whole])).toEqual([["Book the room", false], ["Plan", true]]);
+    expect(asked["notes.todos.ticked.v1"]).toEqual({ since: last });
+    expect(asked["notes.todos.dated.v1"]).toMatchObject({ today: "2026-12-24", to: "2026-12-24" });
+    expect(asked["schedule.events.list.v1"]).toEqual({ from: "2026-12-23", to: "2026-12-25", limit: 100 });
+  });
+  it("asks Schedule only for this person's events in a team project, and for none when it is not known who that is", async () => {
+    const invoke = vi.fn(async (action: string) => {
+      if (action === "schedule.events.list.v1") return { events: [], own: true };
+      throw new Error("not here");
+    });
+    const me = (user: unknown) => ({ invoke, request: vi.fn(async (_m: string, path: string) => path === "me" ? { user } : {}) }) as unknown as Client;
+    expect((await gather(me({ id: "acct/u1" }), context)).state.schedule).toBe("ok");
+    expect(invoke).toHaveBeenCalledWith("schedule.events.list.v1", expect.objectContaining({ person: "u1" }));
+    invoke.mockClear();
+    expect((await gather(me({}), context)).state.schedule).toBe("unavailable");
+    expect(invoke).not.toHaveBeenCalledWith("schedule.events.list.v1", expect.anything());
+  });
+  it("says nothing of an app that is not installed", async () => {
+    const invoke = guardedInvoke(async () => ({ actions: [{ id: "notes.list.v1" }] }), async <T,>() => ({ notes: [] }) as T);
+    expect((await gather({ invoke } as unknown as Client, { workspace: "local:x" })).state).toEqual({ board: "off", schedule: "off", agent: "off", focus: "off", notes: "ok" });
   });
 });
 
