@@ -16,8 +16,12 @@ export const WEB_FONT_NAME = "Google Sans";
 const SYSTEM_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, var(--cjk), sans-serif';
 /** The token's own value, kept in step with `--sans` in tokens.css (textFont.test.ts checks the two agree). */
 export const DEFAULT_STACK = SYSTEM_STACK;
+/** Linux: `--sans` in linux.css. Only `-webkit-system-font` is the desktop's interface font in WebKitGTK; there `system-ui` is
+ *  fontconfig's default sans, and "Segoe UI" is answered with a stand-in ahead of it. "Mini Emoji" is linux.css's colour emoji face. */
+export const LINUX_STACK = '"Mini Emoji", -webkit-system-font, system-ui, var(--cjk), sans-serif';
+const WEB_FACES = '"Google Sans", "Product Sans"';
 /** The bundled face ahead of the system stack. Only this stack makes the page fetch the web font. */
-export const WEB_FONT_STACK = `"Google Sans", "Product Sans", ${SYSTEM_STACK}`;
+export const WEB_FONT_STACK = `${WEB_FACES}, ${SYSTEM_STACK}`;
 
 /**
  * Families offered when this device has them. A web view cannot list the installed fonts, so each of these is probed
@@ -57,9 +61,11 @@ function stored(): TextFont | null {
 }
 
 /** The `--sans` value for a font, or null for the default (the token's own value then stands). */
-export function fontStackOf(font: TextFont): string | null {
-  if (font === "google") return WEB_FONT_STACK;
-  if (FONT_FAMILIES.includes(font)) return `"${font}", ${SYSTEM_STACK}`;
+export function fontStackOf(font: TextFont, p: PlatformKind = platformKind()): string | null {
+  const system = p === "linux" ? LINUX_STACK : SYSTEM_STACK;
+  if (font === "google") return `${WEB_FACES}, ${system}`;
+  // DejaVu Sans has line-drawn emoji of its own, so the colour ones go ahead of it.
+  if (FONT_FAMILIES.includes(font)) return `${p === "linux" && font === "DejaVu Sans" ? '"Mini Emoji", ' : ""}"${font}", ${system}`;
   return null;
 }
 

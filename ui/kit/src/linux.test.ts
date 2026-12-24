@@ -1,0 +1,105 @@
+// linux.css and the Linux half of textFont.ts and platform.ts: what WebKitGTK needs that the other engines do not.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FONT_FAMILIES, fontStackOf, LINUX_STACK } from "./textFont";
+import { skipUiMonospace } from "./platform";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const css = readFileSync(join(here, "linux.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const tokens = readFileSync(join(here, "tokens.css"), "utf8");
+const valueOf = (name: string) => css.match(new RegExp(`${name}: ([^;]+);`))?.[1] ?? "";
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe("linux.css stays on Linux", () => {
+  it("scopes every rule to the Linux platform mark", () => {
+    const selectors = [...css.matchAll(/(^|[{};])\s*([^{};@]+)\{/g)].map((m) => m[2]!.trim()).filter(Boolean);
+    expect(selectors.length).toBeGreaterThan(10);
+    for (const s of selectors) for (const one of s.split(/,(?![^()]*\))/)) expect(one).toContain('[data-platform="linux"]');
+  });
+
+  it("is loaded after the shared sheets", () => {
+    const sheets = [...readFileSync(join(here, "index.ts"), "utf8").matchAll(/^import "\.\/(.+\.css)";/gm)].map((m) => m[1]);
+    expect(sheets.at(-1)).toBe("linux.css");
+  });
+});
+
+describe("the desktop's own font", () => {
+  it("asks WebKitGTK for the desktop's font by the one name it knows, then other engines", () => {
+    expect(valueOf("--sans")).toMatch(/^"Mini Emoji", -webkit-system-font, system-ui, var\(--cjk\), sans-serif$/);
+    expect(valueOf("--sans")).toBe(LINUX_STACK);
+  });
+
+  it("keeps the desktop's font behind a font chosen in Settings", () => {
+    expect(fontStackOf("default", "linux")).toBeNull();
+    for (const f of FONT_FAMILIES) {
+      const stack = fontStackOf(f, "linux")!;
+      expect(stack).toContain(`"${f}", "Mini Emoji", -webkit-system-font`);
+      expect(stack).toMatch(/var\(--cjk\), sans-serif$/);
+    }
+    expect(fontStackOf("google", "linux")).toMatch(/^"Google Sans", .*-webkit-system-font/);
+    for (const p of ["mac", "windows"] as const) for (const f of ["google", "Inter"]) expect(fontStackOf(f, p)).not.toContain("-webkit-system-font");
+  });
+
+  it("limits the colour emoji face to the emoji blocks, so text symbols stay text", () => {
+    const range = css.match(/unicode-range: ([^;]+);/)![1]!;
+    const spans = range.split(",").map((r) => r.trim().slice(2).split("-").map((n) => Number.parseInt(n, 16)) as [number, number]);
+    const has = (ch: string) => spans.some(([a, b]) => ch.codePointAt(0)! >= a && ch.codePointAt(0)! <= b);
+    for (const ch of ["😀", "🎉", "🚀", "🤖", "🫠"]) expect(has(ch), ch).toBe(true);
+    for (const ch of ["⚠", "▶", "↩", "✔", "✓", "●", "→", "↵", "⌫", "1", "漢"]) expect(has(ch), ch).toBe(false);
+  });
+
+  it("names the Noto faces for each language, that language's own first", () => {
+    const first: Record<string, string> = { ja: "JP", ko: "KR", "zh-Hant": "TC", "zh-HK": "HK" };
+    expect(css).toMatch(/--cjk: "Noto Sans CJK SC"/);
+    for (const [han, region] of Object.entries(first)) {
+      expect(css).toContain(`:root[data-platform="linux"][data-han="${han}"] { --cjk: "Noto Sans CJK ${region}"`);
+      expect(css).toMatch(new RegExp(`data-han="${han}"\\] \\{[^}]*--cjk-mono: "Noto Sans Mono CJK ${region}"`));
+    }
+  });
+
+  it("does not name ui-monospace, which WebKitGTK answers with a proportional font", () => {
+    expect(valueOf("--mono")).toMatch(/^"Google Sans Code", monospace/);
+    expect(css).not.toContain("ui-monospace");
+  });
+
+  it("makes WebKit on Linux skip ui-monospace in a page's own stack, and nowhere else", () => {
+    const add = vi.fn();
+    const doc = { fonts: { add } } as unknown as Document;
+    vi.stubGlobal("FontFace", class { constructor(public family: string, public src: string) {} });
+    vi.stubGlobal("CSS", { supports: () => true });
+    expect(skipUiMonospace(doc, "mac")).toBe(false);
+    expect(skipUiMonospace(doc, "windows")).toBe(false);
+    expect(add).not.toHaveBeenCalled();
+    expect(skipUiMonospace(doc, "linux")).toBe(true);
+    expect(add.mock.calls[0]![0]).toMatchObject({ family: "ui-monospace" });
+    vi.stubGlobal("CSS", { supports: () => false }); // Chromium and Firefox know the word
+    expect(skipUiMonospace(doc, "linux")).toBe(false);
+  });
+});
+
+describe("hairlines below a 2x screen", () => {
+  const block = css.slice(css.indexOf("@media (max-resolution: 1.99dppx)"));
+  it("gives every half-pixel ring token in light and dark a whole pixel", () => {
+    const light = tokens.slice(tokens.indexOf(":root, .mini {"), tokens.indexOf("@media (max-resolution: 1.99dppx)"));
+    const earlier = tokens.slice(tokens.indexOf("@media (max-resolution: 1.99dppx)")).split("\n")[0]!;
+    const half = [...light.matchAll(/(--[\w-]+):\s*[^;]*0 0 0 \.5px/g)].map((m) => m[1]!);
+    expect(half.length).toBeGreaterThan(6);
+    for (const name of half) expect(earlier.includes(`${name}:`) || block.includes(`${name}:`), name).toBe(true);
+    expect(block.slice(0, block.indexOf("/* "))).not.toMatch(/0 0 0 \.5px/);
+  });
+  it("lets a theme pack's own shadows win", () => {
+    expect(block).toContain(':root:where([data-platform="linux"]:not(.dark)) {');
+    expect(block).toContain(':root.dark:where([data-platform="linux"]) {');
+  });
+});
+
+describe("the browser's own controls", () => {
+  it("puts the calendar mark only where the engine draws none", () => {
+    const at = css.indexOf("@supports (-webkit-nbsp-mode: space)");
+    expect(at).toBeGreaterThan(0);
+    expect(css.indexOf("background-image: url(")).toBeGreaterThan(at);
+  });
+});
