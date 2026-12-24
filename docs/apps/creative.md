@@ -85,7 +85,7 @@ With `Within thumb reach` (Labs) on, a small dock at the foot of the screen hold
 
 The board works without starting anything. Above it, a section says `This session has not started.` For someone who can start it, `Start session` adds a timer, raised hands and reactions. Others read `The host starts it. You can add cards while you wait.` (or `The host starts it.` when view-only). If starting fails: `Could not start the session. Try again.`
 
-Before it starts, the section reads `Starting adds a timer, raised hands and reactions.`
+Before it starts, the section reads `Starting adds a timer, raised hands and reactions.` Once the board holds cards it is one slim line, `This session has not started.` with the same button, so the cards have the room.
 
 While it runs, the live bar shows `Live`, the title, the kind and the running clock, and who hosts. Everyone has `Raise hand` and `React` (five reactions behind one button). The host also has `Timer` and `End`, which asks `End for everyone?` with `End session` and `Keep going`. When the host has left, someone can `Take over as host`. The raised-hands count opens People.
 

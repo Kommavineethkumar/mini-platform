@@ -192,3 +192,29 @@ it("uses token timings and holds still under reduced motion", () => {
   expect(reduced).toContain(".creative-app .start.start-in, .creative-app .session-time-tick { transition: none; animation: none; }");
   expect(css).toContain(':root[data-motion="reduced"] .creative-app .start.start-in, :root[data-motion="reduced"] .creative-app .session-time-tick { transition: none; animation: none; }');
 });
+
+it("is one slim line with the same button once the session holds cards, and has its explanation back when it is empty", async () => {
+  await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, [card]);
+  expect(section()?.classList.contains("slim")).toBe(true);
+  expect(section()?.querySelector(":scope > div")?.textContent).toBe("This session has not started.");
+  const start = section()?.querySelector<HTMLButtonElement>("button.start-now");
+  expect(start?.textContent).toBe("Start session");
+  expect(start?.title).toBe("Starting adds a timer, raised hands and reactions.");
+  await act(() => render(null, root));
+  await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" });
+  expect(section()?.classList.contains("slim")).toBe(false);
+  expect(section()?.textContent).toContain("Starting adds a timer, raised hands and reactions.");
+});
+
+it("waits to become slim until nobody is typing, so the field does not move under the first card", async () => {
+  const rows: Row[] = [];
+  await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, rows);
+  const field = root.querySelector<HTMLTextAreaElement>(".lane-add textarea");
+  field?.focus();
+  await act(() => { rows.push(card); (fx.room as ReturnType<typeof fakeRoom>).change(); });
+  expect(root.querySelector('[data-card="c1"]')).toBeTruthy();
+  expect(section()?.classList.contains("slim")).toBe(false);
+  await act(async () => { field?.blur(); });
+  await wait(1);
+  expect(section()?.classList.contains("slim")).toBe(true);
+});

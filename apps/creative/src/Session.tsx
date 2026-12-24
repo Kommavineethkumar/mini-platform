@@ -1428,13 +1428,27 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
   );
 }
 
+const START_ADDS = "Starting adds a timer, raised hands and reactions.";
+
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
-const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, next, readonly = false }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; /** What the session leads on to, once it has ended. */ next?: NextJobs; readonly?: boolean }) {
+const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, next, readonly = false, cards = false }: { live: LiveSession; opening: Opening; /** The board holds cards. */ cards?: boolean; onPeople: () => void; onStart: () => Promise<unknown> | void; /** What the session leads on to, once it has ended. */ next?: NextJobs; readonly?: boolean }) {
   const snap = useLiveSession(live);
   // While a start is in flight the button says "Starting…" with the kit spinner and takes no second press. The two
   // labels share one slot (the unseen one is ::after), so the button keeps its width, and the new one fades in.
   const [starting, setStarting] = useState(false);
   const swapped = useRef(false);
+  // Before the start, a board with cards is in use already: the section becomes one slim line. Not while words are being typed, so
+  // the field someone is adding the first cards from does not move under them.
+  const [slim, setSlim] = useState(cards);
+  useLayoutEffect(() => {
+    if (!cards) { setSlim(false); return; }
+    const settle = () => { if (!typingIn(document.activeElement)) setSlim(true); };
+    settle();
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const left = () => { clearTimeout(t); t = setTimeout(settle, 0); };
+    document.addEventListener("focusout", left);
+    return () => { clearTimeout(t); document.removeEventListener("focusout", left); };
+  }, [cards]);
   // The start section eases in when a running session ends here, not when the page opens on an ended one.
   const lastPhase = useRef<string | null>(null);
   const eased = useRef(false);
@@ -1448,7 +1462,7 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
   if (snap.phase === "live") eased.current = false;
   else if (lastPhase.current === "live" && snap.phase === "ended") eased.current = true;
   lastPhase.current = snap.phase;
-  const running = snap.phase === "live" && snap.state !== null;
+  const running = snap.phase === "live" && snap.state !== null, line = slim && snap.phase === "idle";
   return (
     <>
       <LiveBar session={live} kindLabels={KIND_LABEL} showEnded onPeople={onPeople} />
@@ -1457,22 +1471,22 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
       )}
       {/* After the end, someone who cannot start again already reads that in the bar's ended row. */}
       {snap.phase !== "live" && (snap.phase === "idle" || snap.canStart) && (
-        <section class={eased.current ? "start start-in" : "start"} aria-label="Start the session">
+        <section class={`start${eased.current ? " start-in" : ""}${line ? " slim" : ""}`} aria-label="Start the session">
           <div>
             <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
-            <span class="muted">
+            {(!line || !snap.canStart) && <span class="muted">
               {/* Someone sent a link before the start learns who starts it, and what they can do meanwhile. */}
-              {!snap.canStart ? (readonly ? "The host starts it." : "The host starts it. You can add cards while you wait.")
+              {!snap.canStart ? (readonly || line ? "The host starts it." : "The host starts it. You can add cards while you wait.")
                 : snap.phase === "ended" ? "The cards and the recap stay here."
-                : "Starting adds a timer, raised hands and reactions."}
-            </span>
+                : START_ADDS}
+            </span>}
           </div>
           {/* Once it has ended, What next leads on; starting again is there, and quieter. */}
           {snap.canStart && (() => {
             const idleLabel = snap.phase === "ended" ? "Start again" : "Start session";
             const label = starting ? "Starting…" : idleLabel;
             return (
-              <Button kind={snap.phase === "ended" && next ? undefined : "primary"} class="start-now" busy={starting} disabled={starting} onClick={begin}>
+              <Button size={line ? "sm" : undefined} title={line ? START_ADDS : undefined} kind={line || (snap.phase === "ended" && next) ? undefined : "primary"} class="start-now" busy={starting} disabled={starting} onClick={begin}>
                 <span class="start-go-icon" aria-hidden="true">{starting ? <Spinner size={14} color="currentColor" /> : <Icon name="play" size={14} />}</span>
                 <span class="start-go-words" data-alt={starting ? idleLabel : "Starting…"}>
                   <span key={label} class={swapped.current ? "swap" : undefined}>{label}</span>
@@ -4051,7 +4065,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
       {live && (
         <>
-          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} next={copyable ? next : nextOne} readonly={rs.readOnly} />
+          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} next={copyable ? next : nextOne} readonly={rs.readOnly} cards={!loading && board.cards > 0} />
           {/* One stage for as long as a card is on screen: another card cross-fades into it (see Stage). */}
           {/* The slot opens to the stage's height as it arrives, and closes under the picture of it as it leaves, so the
               board below glides rather than jumps. */}
