@@ -278,6 +278,10 @@ describe("showing an app to the team", () => {
     expect(asha.button("Change all 1", document)).toBeUndefined();
     await act(async () => { await ben.say(app, "Sort it\nby name"); await ben.say(app, "Add a due date"); });
     await until("all of them", () => asha.button("Change all 3", document));
+    // What they said stands before the ways to have more people look.
+    const words = dialog()?.textContent ?? "";
+    expect(words.indexOf("Add a due date")).toBeGreaterThan(-1);
+    expect(words.indexOf("Try it together")).toBeGreaterThan(words.indexOf("Add a due date"));
     // The team has the version on screen, so there is no newer one to answer anything with.
     expect(dialog()?.querySelector('input[type="checkbox"]')).toBeNull();
     await press(asha.button("Change all 3", document));
