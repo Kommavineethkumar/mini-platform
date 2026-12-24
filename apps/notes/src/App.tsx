@@ -91,6 +91,9 @@ const MERGED_SAVE_MS = 400;
 /** No rows of ours are drawn (another app's shelf is), so there is nothing for list motion to follow. */
 const NO_ROWS: readonly string[] = [];
 
+/** A note longer than this is drawn beside the text once the typing rests, not between two letters. */
+const LONG_DRAFT = 20_000;
+
 const sortSetting = (): "recent" | "title" => (mini.settings.sort === "title" ? "title" : "recent");
 const UNICODE_WS = /\s/;
 function wordCount(t: string): number {
@@ -1315,7 +1318,8 @@ export function App() {
       setDeferredDraft(draft);
       return;
     }
-    const t = setTimeout(() => setDeferredDraft(draft), 120);
+    // Drawing a long note again takes longer than a letter: beside it, the preview waits for the typing to rest.
+    const t = setTimeout(() => setDeferredDraft(draft), draft.length > LONG_DRAFT ? 400 : 120);
     return () => clearTimeout(t);
   }, [draft, sel.kind, selId, mode]);
   const previewDraft = mode === "preview" ? draft : deferredDraft;
