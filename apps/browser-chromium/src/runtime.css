@@ -12,6 +12,12 @@ body { margin: 0; font-family: var(--font); }
 .runtime-dot[data-tone="ok"] { background: var(--ok); }
 .runtime-dot[data-tone="progress"] { background: var(--accent); }
 .runtime-dot[data-tone="danger"] { background: var(--danger); }
+/* The card spaces its own lines: what the engine is doing stands under its name, and the quiet buttons and Details start where the
+   words above them start. */
+.runtime-card > p, .runtime-confirm > p { margin: 0; }
+.runtime-heading + .runtime-status { margin-top: calc(-1 * var(--sp-2)); }
+.runtime-actions > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
+.runtime-details { margin-inline: calc(-1 * var(--sp-2)); }
 .runtime-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .runtime-progress { width: 100%; height: 7px; accent-color: var(--accent); }
 .runtime-progress-copy { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
