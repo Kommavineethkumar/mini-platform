@@ -173,7 +173,7 @@ Each note is a key `note:<id>`. Writes are small and independent, `list` finds t
 
 ```ts file=../apps/notes/src/worker.ts region=create
 async "notes.create.v1"(input, ctx) {
-  if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+  if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
   // A capture (an intent with a source) keeps where it came from as a citation footer.
   const text = requireText(captureText(requireText(input?.text), { url: input.url, title: input.sourceTitle, app: input.app }));
   const asked = optionalKind(input?.kind);
