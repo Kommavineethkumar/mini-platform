@@ -7,7 +7,7 @@ import { type BillInput, hasCardNumber, NOTE_MAX, type PriceInput } from "./core
 import { currencyOf } from "@mini/types/currencies";
 import { dayOfMonth, fullDate, isDay, lastDayOf, monthOf, type Unit } from "./days";
 import { guessKind, type Kind, KINDS } from "./kinds";
-import { readMoney, toDecimal } from "./money";
+import { readMoney, toDecimal } from "@mini/sdk/money";
 import type { BillOut } from "./outlook";
 import { pageAddress } from "./pricePage";
 import { explain } from "./useBills";

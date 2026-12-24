@@ -237,6 +237,8 @@ button.wv-foot:hover { color: var(--wv-ink); }
 /* In a small card with a time, a row and a button the row gives way first: a squeezed time cannot be read. */
 .wv-small > .wv-when { flex: none; }
 .wv-small:has(> .wv-when) > .wv-first { min-height: 0; }
+/* A small card with a button and a state line has room for its figure alone: its first row would be cut. */
+.wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) :is(.wv-first, .wv-when) { display: none; }
 /* A time beside the title is read whole; the title gives way. */
 .wv-small .wv-first > .wv-badge { flex: none; margin-inline-start: auto; padding: 0; background: none; box-shadow: none; overflow: visible; }
 
@@ -417,6 +419,28 @@ button.wv-foot:hover { color: var(--wv-ink); }
 .wv-beside[data-tight] > .wv-metric > .wv-cap { -webkit-line-clamp: 1; line-clamp: 1; overflow-wrap: anywhere; }
 .wv-beside[data-tight] .wv-bar { height: var(--sp-35); }
 .wv-more-li { gap: var(--sp-2); justify-content: space-between; }
+/* Large text: a title keeps to its chip, a clock's time to one line, a small card's sentence to the lines there are, and what has no room under the figure
+   leaves whole (past the edge, as in .wv-sum), the clock time first. */
+.wg[data-wsize="s"]:not([data-split]) .wg-chip { font-size: min(var(--fs-sm), calc(var(--sp-3) * 1.12)); }
+.wg:not([data-split]) .wg-chip-t.wg-chip-t { text-wrap: nowrap; }
+.wv-value[data-clock] { white-space: nowrap; }
+.wv-s .wv-value[style*="--wv-chars"] { white-space: nowrap; font-size: min(calc(var(--fs-lead) * 2), calc(var(--sp-5) * 12.5 / var(--wv-chars))); }
+.wg[data-wsize="m"] .wv-sum .wv-value[data-clock] { font-size: min(calc(var(--fs-title) * 2), calc(var(--sp-3) * 2.55)); }
+.wv-s .wv-small:has(> .wv-mrow) { flex-flow: column wrap; overflow: hidden; }
+.wv-s .wv-small:has(> .wv-mrow) > :is(.wv-mrow, .wv-when, .wv-first) { flex: none; width: 100%; }
+.wv-s .wv-small > .wv-when { order: 1; }
+.wv-s .wv-first:has(> .wv-badge) > .wv-title { -webkit-line-clamp: 1; line-clamp: 1; }
+.wv-s .wv-first:has(> .wv-badge) > :first-child:not(.wv-title) { display: none; }
+.wv-s .wv-say .wv-headline { font-size: min(var(--fs-lead), calc(var(--sp-4) * 1.05)); }
+.wv-s .wv-empty-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.wv-s:has(.wv-acts) .wv-empty-t { -webkit-line-clamp: 3; line-clamp: 3; }
 @media (forced-colors: active) {
   .wv-days { forced-color-adjust: none; --wv-ink: CanvasText; --wv-ink-2: CanvasText; --d-done: CanvasText; --d-now: Highlight; --d-bar: CanvasText; }
 }
+/* A small card with a state line: its words need the icon's room, and the ring's label stands beside the ring, not under it. */
+.wv-state-s, .wg[data-wsize="s"] .wv-state-l, .wg[data-wsize="s"] .wv-state > svg { display: none; }
+.wg[data-wsize="s"] .wv-state-s { display: inline; }
+.wg[data-wsize="s"] .wv-state { gap: var(--sp-05); padding-inline-end: var(--sp-05); }
+.wg-body:has(+ .wv-state) .wv-small.center { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--sp-2); }
+.wg-body:has(+ .wv-state) .wv-small.center > .wv-cap { white-space: normal; }
+.wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-metric > .wv-cap, .wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-progress:has(> .wv-ptext) > .wv-ring { display: none; }

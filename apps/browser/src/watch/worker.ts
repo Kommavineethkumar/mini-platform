@@ -7,7 +7,7 @@ import { blockedBy, parsePolicy } from "../core/orgRules";
 import { KV, type Tab, type TabsState } from "../core/types";
 import { carriesSignIn } from "@mini/types/pageAddress";
 import { quietUntil, readPrefs } from "../core/updateSummary";
-import { atOf, everyOf, everyWords, tickMinutes } from "./core/cadence";
+import { atOf, everyOf, everyWords, isDue, tickMinutes } from "./core/cadence";
 import { lasting, readingProblem } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
@@ -22,7 +22,7 @@ import { settleAnswer } from "../pageAnswer/core/step";
 import { enoughFor as drawnFor, kept, readFor, whole, type Reader } from "../pageAnswer/read";
 import { loadPage, type Loaded } from "./load";
 import { forgetLog, logCheck, tellLogs } from "./log/log";
-import { changeWatches, get, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
+import { changeWatches, get, mendTimes, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
 import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
 import { updateOfNews } from "../core/pageUpdates";
 import { updatesWidget } from "../widgets";
@@ -222,7 +222,7 @@ type Ran = { watch: Watch; check: Check; events: WatchEvent[] };
 type NoAnswer = { before: Watch; settled: Settled };
 const NO_ANSWER: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["offline", "no_site", "slow"]);
 /** Problems that say nothing about the connection either way. */
-const NOT_ASKED: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["blocked", "not_allowed", "not_public", "mini_error"]);
+const NOT_ASKED: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["blocked", "not_allowed", "not_public", "never_kept", "mini_error"]);
 
 async function save(ctx: Ctx, before: Watch, s: Settled): Promise<Ran | null> {
   const saved = await saveCheck(ctx, before, s);
@@ -315,7 +315,7 @@ async function shareLook(ctx: Ctx, w: Watch, page: Loaded | undefined): Promise<
   const out: Ran[] = [];
   if (!page?.ok) return out;
   for (const x of await samePage(ctx, w)) {
-    const now = Date.now(), takes = x.tell === "off" ? now - (x.lastAt ?? 0) >= APART_MS : (x.nextAt ?? 0) <= now + 30_000;
+    const now = Date.now(), takes = x.tell === "off" ? now - (x.lastAt ?? 0) >= APART_MS : isDue(x, now);
     const ran = takes ? await alsoFor(ctx, x, page) : null;
     if (ran) out.push(ran);
   }
@@ -363,8 +363,14 @@ async function checkOne(ctx: Ctx, w: Watch): Promise<{ ran: Ran | null; page?: L
   return "held" in s ? s : { ran: await save(ctx, w, s.settled), ...(s.page ? { page: s.page } : {}) };
 }
 
-const inTrouble = async (ctx: Ctx, was: TroubleState, now = Date.now()): Promise<Watch[]> =>
-  was.at !== undefined && now >= was.at && now - was.at < APART ? [] : (await readWatches(ctx)).filter((w) => worthNotice(w, now));
+async function inTrouble(ctx: Ctx, was: TroubleState, now = Date.now()): Promise<Watch[]> {
+  if (was.at !== undefined && now >= was.at && now - was.at < APART) return [];
+  const due = (await readWatches(ctx)).filter((w) => worthNotice(w, now));
+  if (!due.some((w) => w.problem?.code === "never_kept")) return due;
+  // A site the person has since put on the list Mini never keeps pages of is not spoken of, as in watch/updates.ts.
+  const hosts = readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined));
+  return due.filter((w) => !onNeverList(w.url, hosts));
+}
 /** Tell of pages that cannot be checked, all in one notice and never in quiet hours, and remember who was named. */
 async function tellTrouble(ctx: Ctx, waits: Waits | undefined): Promise<void> {
   const now = Date.now(), was = await troubleState(ctx);
@@ -609,12 +615,13 @@ export const watchActions = {
   async [TICK_ACTION](_input: unknown, ctx: Ctx) {
     onlyMini(ctx);
     const from = Date.now();
+    await mendTimes(ctx, from);
     // Those whose last day passed end first, and say so.
     await changeWatches(ctx, (watches) => {
       const over = watches.filter((w) => w.status === "on" && w.until <= from).map((w) => ended(w, from));
       return over.length ? { watches: watches.map((w) => over.find((o) => o.watch.id === w.id)?.watch ?? w), result: over.length, events: over.filter((o) => o.watch.tell !== "off").map((o) => o.event) } : null;
     });
-    const due = (await readWatches(ctx)).filter((w) => w.status === "on" && (w.nextAt ?? 0) <= from + 30_000).sort((x, y) => (x.nextAt ?? 0) - (y.nextAt ?? 0));
+    const due = (await readWatches(ctx)).filter((w) => isDue(w, from)).sort((x, y) => (x.nextAt ?? 0) - (y.nextAt ?? 0));
     let checked = 0, matched = 0, last = "", answered = false, waits: Waits | undefined;
     const silent: NoAnswer[] = [], hosts = new Set<string>(), served = new Set<string>();
     const done = async (before: Watch, s: Settled) => {

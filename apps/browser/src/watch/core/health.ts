@@ -93,6 +93,6 @@ export function muchLess(before: Memory | undefined, now: Reading): boolean {
   return was >= 600 && sizeOf(now.lines) < was * 0.25;
 }
 
-const LASTING: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["gone", "moved", "sign_in", "human_check", "refused", "unsafe", "too_large", "not_a_page", "part_gone", "not_public", "blocked", "not_allowed", "no_model"]);
+const LASTING: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["gone", "moved", "sign_in", "human_check", "refused", "unsafe", "too_large", "not_a_page", "part_gone", "not_public", "never_kept", "blocked", "not_allowed", "no_model"]);
 /** Problems that stay until the person does something. The others pass by themselves, or don't. */
 export const lasting = (p: ProblemCode): boolean => LASTING.has(p);
