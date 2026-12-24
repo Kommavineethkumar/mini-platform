@@ -560,7 +560,7 @@
           }
         ],
         "footer": {
-          "text": "182 files",
+          "text": "Open the Editor",
           "open": {
             "app": "dev.mini.editor",
             "view": "main"
@@ -596,7 +596,7 @@
         "kind": "list",
         "title": "Recent files",
         "value": 3,
-        "subtitle": "recent files",
+        "subtitle": "files",
         "items": [
           {
             "id": "src/App.tsx",
@@ -899,6 +899,13 @@
       "type": "boolean",
       "title": "Labs: Comments on a line",
       "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it; the marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTogether",
+      "type": "boolean",
+      "title": "Labs: Edit together",
+      "description": "In a team workspace or project, choose Edit together in More to let teammates open the text you have in front and type in it with you, with everyone's place shown in their colour and by name. They get the file's name and all of its text until you stop, and nobody starts it but you. Only you save the file; the others can save a copy. Files meant for keys, such as .env, are left out, and you are warned about a line that looks like a password. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -298,7 +298,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
   runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   // Dashboard
-  wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
+  wrapup: "A late afternoon card that lists what got done and moves what did not to tomorrow.",
   lookcloser: "Opens a widget large, with every row and its numbers.",
   calmboard: "Softens the widgets that say the same as when you last looked.",
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
@@ -316,6 +316,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   afterfail: "After a failure: open the errors, ask the Agent or run it again.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
+  readaloud: "Listen to a PDF with a voice on this computer.",
+  formblanks: "See which fields of a PDF form are still empty.",
+  chaptertime: "See how long the chapter you are reading still takes.",
   pdfreferences: "Rest on Table 3 or [12] in a PDF to see what it points to.",
   pdfreviewmarks: "See on the page where a review's comments are.",
   teammarks: "Share your PDF highlights with teammates who have the same file.",
@@ -369,6 +372,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   linecomments: "Comment on a line of a file, and see what your team said there.",
+  edittogether: "Type in one text file with your team, at the same time.",
   codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
   commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",
@@ -377,7 +381,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
-  fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
   bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
