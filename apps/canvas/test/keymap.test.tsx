@@ -11,7 +11,7 @@ import type { Doc, Shape, ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 import type { SnapKeys, TidyAction } from "../src/Tidy";
 import type { Mode } from "../src/tools";
-import { rect } from "./fixtures/boards";
+import { connector, rect } from "./fixtures/boards";
 
 const A = "a:1" as ShapeId, B = "a:2" as ShapeId;
 const DRAGGING = { kind: "dragging" } as unknown as Mode;
@@ -50,7 +50,7 @@ const did = (): string[] => called().filter((c) => !c.startsWith("mindKey(") && 
 beforeEach(() => {
   acts = {
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), resize: vi.fn(), place: vi.fn(() => false), openThing: vi.fn(() => false), putToolDown: vi.fn(() => false), mindKey: vi.fn(() => false), focusKey: vi.fn(() => false),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), resize: vi.fn(), place: vi.fn(() => false), openThing: vi.fn(() => false), putToolDown: vi.fn(() => false), mindKey: vi.fn(() => false), stays: vi.fn(), flag: vi.fn(), focusKey: vi.fn(() => false),
   };
   const store = new Layout();
   store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
@@ -242,10 +242,10 @@ describe("the board's keys", () => {
     expect(did()).toEqual([`quickAdd("${dir}")`]);
   });
 
-  it("Enter types into the one selected sticky or text box, and nothing else", () => {
-    const S = "a:3" as ShapeId, T = "a:4" as ShapeId;
-    host.store.current.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })], [S, rect({ kind: "sticky" })], [T, rect({ kind: "text", fill: "none", stroke: "none" })]]) as Doc);
-    host.selRef.current = [A];
+  it("Enter types into the one selected shape or line, not into several, and not into a locked one", () => {
+    const S = "a:3" as ShapeId, T = "a:4" as ShapeId, L = "a:5" as ShapeId, K = "a:6" as ShapeId, U = "a:7" as ShapeId;
+    host.store.current.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })], [S, rect({ kind: "sticky" })], [T, rect({ kind: "text", fill: "none", stroke: "none" })], [L, connector()], [K, { ...rect(), locked: true } as Shape], [U, { ...rect(), kind: "sparkle" } as unknown as Shape]]) as Doc);
+    host.selRef.current = [U];
     expect(press({ key: "Enter" })).toBe(false);
     host.selRef.current = [S, T];
     expect(press({ key: "Enter" })).toBe(false);
@@ -254,12 +254,16 @@ describe("the board's keys", () => {
     expect(press({ key: "Enter" })).toBe(true);
     host.selRef.current = [T];
     press({ key: "Enter" });
-    expect(did()).toEqual([`dispatch(${JSON.stringify({ type: "edit", id: S })})`, `dispatch(${JSON.stringify({ type: "edit", id: T })})`]);
+    for (const id of [A, L]) { host.selRef.current = [id]; press({ key: "Enter" }); }
+    expect(did()).toEqual([S, T, A, L].map((id) => `dispatch(${JSON.stringify({ type: "edit", id })})`));
+    host.selRef.current = [K];
+    expect(press({ key: "Enter" })).toBe(true);
+    expect(did().slice(4)).toEqual(["stays()"]);
     // Not from the layer list, where Enter presses the row; not on a read-only board.
     press({ key: "Enter" }, layers);
     room.readOnly = true;
     press({ key: "Enter" });
-    expect(did()).toHaveLength(2);
+    expect(did()).toHaveLength(5);
   });
 
   it("Mod+G puts a frame round the selection, on a board that can be changed", () => {

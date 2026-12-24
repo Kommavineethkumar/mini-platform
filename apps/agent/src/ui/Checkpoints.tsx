@@ -1,65 +1,48 @@
-// AGT-22 Checkpoint and rewind (on): the open chat's checkpoint picker, a panel under the header (the header's flag
-// button, or "Rewind to a turn…" in the palette). It lists the chat's turns, each with the files its runs wrote, and the
-// checkpoints the person named with "Add a checkpoint". "Rewind to here" on a turn (or on a checkpoint in it) keeps that
-// turn and marks the later ones "Later"; the preview below the list is Replay's own check (ui/Replay.tsx `ReplayPanel`,
-// files only): which files go back, which were changed since and stay, what was done outside Mini and stays done, with a
-// box per file to keep it as it is now. Confirming sets the later turns aside as a kept branch and puts the files back
-// through the checked restore of core/rewind-files.ts. "Undo rewind" (here and in the toast) takes the last rewind back
-// until a message is sent. Only files the runs wrote are ever touched; nothing here gives the agent anything new.
-import { Button, Icon, IconButton, Pill, useListMotion } from "@mini/kit";
+// "Go back" in the header's More, and "Go back in this chat…" in the command bar: the list to pick from, a panel under the
+// header. Newest first: each of the person's messages with what its reply changed, and the points they saved with "Save this
+// point". Picking one opens the one window that says what would change and asks (GoBack.tsx); nothing changes here. The last
+// going back can be undone here too, until a message is sent.
+import { Button, Icon, IconButton, LinkButton, Pill, useListMotion } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { checkpointPicker, defaultMarkLabel, MARK_LABEL_MAX, type PickerTurn } from "../core/checkpoints";
 import type { ChatMark, Conversation } from "../core/types";
 import type { Controller } from "./controller";
-import { ReplayPanel, undoneLine } from "./Replay";
-import { undoOffered, undoState, type RewindOutcome } from "./replayModel";
+import { shownMasked } from "./numbersShown";
+import { undoneLine } from "./Replay";
+import { undoState } from "./replayModel";
 import type { UiState } from "./uiState";
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const clip = (t: string, n: number) => {
   const one = t.replace(/\s+/g, " ").trim();
   return one.length > n ? `${one.slice(0, n - 1).trimEnd()}…` : one;
 };
-/** At most this many file names are shown on a turn; the rest are counted. */
-const FILES_NAMED = 3;
-const WAIT = "Wait for the run to finish first.";
+/** At most this many names are shown on a row; the rest are counted. */
+const NAMED = 3;
+/** Rows shown before "Show earlier messages". */
+const SHOWN = 8;
+const WAIT = "Wait for the agent to finish first.";
 
-/** "Changed q3.csv, budgets.md and 2 more", or that the turn changed no kept files. */
-export function turnFilesLine(t: Pick<PickerTurn, "files" | "untracked">): string {
-  const named = t.files.slice(0, FILES_NAMED).join(", ");
-  const more = t.files.length > FILES_NAMED ? ` and ${plural(t.files.length - FILES_NAMED, "more file")}` : "";
-  const base = t.files.length ? `Changed ${named}${more}` : "No file changes kept";
-  return t.untracked ? `${base}; some of its changes have no kept copy and stay as they are` : base;
+/** "Changed q3.csv, budgets.md and 2 more", or that nothing outside the chat changed. */
+export function turnFilesLine(t: Pick<PickerTurn, "files" | "apps" | "ran" | "untracked">): string {
+  const all = [...t.files, ...t.apps.map((a) => `something in ${a}`)];
+  const changed = all.length ? `Changed ${all.slice(0, NAMED).join(", ")}${all.length > NAMED ? ` and ${all.length - NAMED} more` : ""}` : "";
+  const base = t.ran ? (changed ? `${changed}. Ran a command` : "Ran a command") : changed || (t.untracked ? "" : "Changed nothing outside the chat");
+  return t.untracked ? `${base ? `${base}. ` : ""}Some files it changed have no copy any more, so they stay` : base;
 }
-
-/** What a rewind from the picker did, in one line: the files put back, kept, or left alone because they changed since. */
-export function rewoundLine(r: Extract<RewindOutcome, { ok: true }>): string {
-  const f = r.files;
-  const back = f.restored + f.deleted;
-  const parts = [back ? `Rewound; put back ${plural(back, "file")}.` : "Rewound; no file needed putting back."];
-  const changed = f.conflicts.filter((x) => x.reason === "modified_since_run").map((x) => x.path);
-  if (changed.length) parts.push(`${changed.join(", ")} ${changed.length === 1 ? "was" : "were"} changed since and left as ${changed.length === 1 ? "it is" : "they are"}.`);
-  if (r.kept.length) parts.push(`Kept as you chose: ${r.kept.join(", ")}.`);
-  if (f.errors.length) parts.push(f.errors.join(" "));
-  return parts.join(" ");
-}
-
-type Target = { itemId: string; kept: number; label?: string; key: string };
 
 export interface CheckpointPickerProps {
   c: Controller;
   s: UiState;
   conv: Conversation;
-  /** A run is going or waiting: nothing can be rewound or added. */
+  /** A run is going or waiting: nothing can go back or be saved. */
   locked: boolean;
   onClose: () => void;
 }
 
-/** The picker: the turns, the named checkpoints, "Add a checkpoint", the preview of a rewind and "Undo rewind". */
+/** The list: the person's messages, their saved points, "Save this point", and Undo for the last going back. */
 export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPickerProps) {
   const picker = useMemo(() => checkpointPicker(conv, s.runs), [conv, s.runs]);
-  const [pick, setPick] = useState<Target | null>(null);
-  const shown = useRef<Target | null>(null);
+  const [all, setAll] = useState(false);
   const [naming, paintNaming] = useState(false);
   const namingOpen = useRef(false);
   const composingName = useRef(false);
@@ -104,14 +87,8 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
       pickerRoot.current?.querySelector<HTMLButtonElement>("button.ag-cp-name-trigger:not(:disabled)")?.focus();
     }
   }, [naming, scope, c, conv.id]);
-  const choose = (next: Target | null) => { shown.current = next; setPick(next); };
-  // A pick whose message is gone (a rewind, another branch) or a run starting closes the preview.
-  useEffect(() => {
-    if (pick && (locked || !conv.items.some((it) => it.id === pick.itemId))) choose(null);
-  }, [conv, locked]);
   useEffect(() => { if (naming) input.current?.focus(); }, [naming]);
-  // Undo here for the picker's own rewinds, and for Replay's while that lab is on.
-  const undo = undoOffered(s, typeof c.replayEnabled === "function" && c.replayEnabled()) ? undoState(s) : undefined;
+  const undo = undoState(s);
   const total = picker.turns.length;
 
   const add = async () => {
@@ -124,7 +101,7 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     if (!namingOpen.current || active.current !== scope || c.state.conv?.id !== conv.id) return;
     if (r.ok) {
       dismissNaming(true);
-      setNote(`Checkpoint “${r.mark.label}” ${r.renamed ? "renamed" : "added"}. It shows in the list below.`);
+      setNote(r.renamed ? `This point is now called “${r.mark.label}”.` : `Saved “${r.mark.label}”. Go back to it from this list.`);
     } else setNote(r.error);
   };
   const forget = async (m: ChatMark) => {
@@ -138,14 +115,14 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
       forgetFlight.current = undefined;
       if (current()) {
         setForgetting(undefined);
-        setNote(ok ? `Checkpoint “${m.label}” forgotten. No file or turn changed.` : "That checkpoint could not be forgotten.");
+        setNote(ok ? `Removed “${m.label}” from the list. Nothing else changed.` : "That point could not be removed.");
       }
     }
   };
   const undoIt = async () => {
     if (busy) return;
     setBusy(true);
-    const r = await c.undoRewind().catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
+    const r = await c.undoGoBack().catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
     setBusy(false);
     setNote(undoneLine(r));
   };
@@ -155,97 +132,78 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     e.stopPropagation();
     if (naming) {
       if (!addFlight.current) dismissNaming();
-    } else if (pick) choose(null);
-    else close();
+    } else close();
   };
 
   const close = () => { active.current = undefined; setNaming(false); onClose(); };
 
-  /** The button or mark at the end of a row: Rewind to here, "Later" for a turn a pick sets aside, "Now" at the newest. */
-  const end = (t: PickerTurn, target: Omit<Target, "key" | "itemId">, key: string) => {
-    if (!t.rewindItemId) return <Pill kind="agent">{key.startsWith("turn") ? "Now" : "You're here"}</Pill>;
-    if (pick && t.turn > pick.kept) return <Pill kind="neutral">Later</Pill>;
-    const on = pick?.key === key;
-    const itemId = t.rewindItemId;
-    return (
-      <Button size="sm" kind={on ? "primary" : "ghost"} icon="history" disabled={locked || busy} pressed={on}
-        title={locked ? WAIT : `Keep turn ${t.turn} and set the later turns aside, putting back the files they changed. You see what changes first.`}
-        onClick={() => choose(on ? null : { itemId, key, ...target })}>Rewind to here</Button>
-    );
-  };
-  const markRow = (t: PickerTurn | undefined, m: ChatMark) => (
-    <li key={m.id} data-flip-key={m.id} class="ag-cp-mark" data-later={pick && t && t.turn > pick.kept ? "" : undefined}>
-      <Icon name="flag" size={12} />
-      <span class="ag-cp-label" title={m.label}>Checkpoint: {m.label}</span>
-      {t ? end(t, { kept: t.turn, label: m.label }, `mark:${m.id}`) : picker.firstItemId && (
-        pick ? <Pill kind="neutral">Later</Pill> : (
-          <Button size="sm" kind="ghost" icon="history" disabled={locked || busy} title={locked ? WAIT : "Set every turn aside, putting back the files they changed. You see what changes first."}
-            onClick={() => choose({ itemId: picker.firstItemId ?? "", key: `mark:${m.id}`, kept: 0, label: m.label })}>Rewind to here</Button>
-        )
-      )}
-      <IconButton icon="x" size={12} label={`Forget the checkpoint “${m.label}”`} disabled={locked || busy} onClick={() => void forget(m)} />
+  const ask = (itemId: string, label?: string) => { setNote(""); c.askGoBack(itemId, label); };
+  const back = (itemId: string, title: string, label?: string) => (
+    <Button size="sm" kind="ghost" icon="history" disabled={locked || busy} title={locked ? WAIT : title} label={label ? `Go back to “${label}”` : undefined}
+      onClick={() => ask(itemId, label)}>{label ? "Go back" : "Go back to before this"}</Button>
+  );
+  const markRow = (m: ChatMark, next: string | undefined) => (
+    <li key={m.id} data-flip-key={m.id} class="ag-cp-mark">
+      <Icon name="flag" size={14} />
+      <span class="ag-cp-label" title={m.label}>{m.label}</span>
+      {next ? back(next, "See what would change first", m.label) : <Pill kind="agent">You're here</Pill>}
+      <IconButton icon="x" size={14} label={`Remove the saved point “${m.label}”`} disabled={locked || busy} onClick={() => void forget(m)} />
     </li>
   );
+  const newest = [...picker.turns].reverse();
+  const rows = all ? newest : newest.slice(0, SHOWN);
 
-  // A checkpoint added or forgotten is seen to arrive or go. The turns hold them, so only they are followed.
+  // A saved point is seen to arrive or go. The messages hold them, so only they are followed.
   const turns = useRef<HTMLOListElement>(null);
   useListMotion(turns, [...picker.before, ...picker.turns.flatMap((t) => t.marks)].map((m) => m.id));
 
   return (
-    <section ref={pickerRoot} class="ag-cp" aria-label="Checkpoints and rewind" onKeyDown={onKeyDown}>
+    <section ref={pickerRoot} class="ag-cp" aria-label="Go back in this chat" onKeyDown={onKeyDown}>
       <div class="ag-cp-head">
-        <b>Rewind</b>
-        <span class="muted">Pick a turn to go back to</span>
+        <b>Go back</b>
+        <span class="muted">You see what would change first</span>
         <span style={{ flex: 1 }} />
         {!naming && (
           <Button class="ag-cp-name-trigger" size="sm" kind="ghost" icon="flag" disabled={locked || busy || !conv.items.length}
-            title={locked ? WAIT : !conv.items.length ? "Send a first message, then add a checkpoint." : "Name the point this chat is at now, so you can rewind to it later"}
-            onClick={() => { setNote(""); setNaming(true); }}>Add a checkpoint</Button>
+            title={locked ? WAIT : !conv.items.length ? "Send a first message, then save the point." : "Name where the chat is now, so you can find it here later"}
+            onClick={() => { setNote(""); setNaming(true); }}>Save this point</Button>
         )}
-        <Button size="sm" kind="ghost" onClick={close} title="Close (Escape); nothing was changed">Close</Button>
+        <Button size="sm" kind="ghost" onClick={close} title="Close (Escape)">Close</Button>
       </div>
       {naming && (
-        <form ref={namingForm} class="ag-cp-name" aria-label="Add a checkpoint" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-          <input ref={input} class="inp" type="text" aria-label="Checkpoint name" maxLength={MARK_LABEL_MAX} placeholder={defaultMarkLabel(conv)}
+        <form ref={namingForm} class="ag-cp-name" aria-label="Save this point" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+          <input ref={input} class="inp" type="text" aria-label="Name for this point" maxLength={MARK_LABEL_MAX} placeholder={defaultMarkLabel(conv)}
             value={name} disabled={busy && !adding} readOnly={adding} onInput={(e) => { if (!addFlight.current) setName(e.currentTarget.value); }}
             onCompositionStart={() => { if (namingOpen.current && !addFlight.current) composingName.current = true; }}
             onCompositionEnd={(e) => { if (namingOpen.current && !addFlight.current) { setName(e.currentTarget.value); composingName.current = false; } }} />
-          <Button size="sm" kind="primary" type="submit" disabled={(busy && !adding) || locked} busy={adding}>{adding ? "Adding…" : "Add"}</Button>
+          <Button size="sm" kind="primary" type="submit" disabled={(busy && !adding) || locked} busy={adding}>{adding ? "Saving…" : "Save"}</Button>
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => dismissNaming(true)}>Cancel</Button>
         </form>
       )}
       {undo?.kind === "ready" && (
         <div class="ag-cp-undo" role="status">
           <Icon name="history" size={14} />
-          <span class="ag-cp-undo-text">{undo.u.text ? `Rewound to before “${undo.u.text}”.` : "Rewound."} The rewind can be taken back until you send a message.</span>
-          <Button size="sm" kind="ghost" disabled={busy} onClick={() => void undoIt()}>Undo rewind</Button>
+          <span class="ag-cp-undo-text">{undo.u.text ? `You went back to before “${shownMasked(undo.u.text)}”.` : "You went back."} You can undo this until you send a message.</span>
+          <Button size="sm" kind="ghost" disabled={busy} onClick={() => void undoIt()}>Undo</Button>
         </div>
       )}
-      {note && <div class="ag-cp-note" role="status">{note}</div>}
-      {!total ? <div class="muted">No turns yet: send a message first.</div> : (
-        <ol ref={turns} class="ag-cp-turns" aria-label="Turns of this chat">
-          {picker.before.map((m) => markRow(undefined, m))}
-          {picker.turns.map((t) => (
-            <li key={t.itemId} class="ag-cp-turn" data-later={pick && t.turn > pick.kept ? "" : undefined} data-picked={pick?.kept === t.turn ? "" : undefined}>
+      {note && <div class="ag-cp-note" role="status">{shownMasked(note)}</div>}
+      {!total ? <div class="muted">Send a message first. Then you can come back to it here.</div> : (
+        <ol ref={turns} class="ag-cp-turns" aria-label="Your messages, newest first">
+          {rows.map((t) => (
+            <li key={t.itemId} class="ag-cp-turn">
+              {t.marks.length > 0 && <ul class="ag-cp-marks" aria-label="Points you saved after this message">{[...t.marks].reverse().map((m) => markRow(m, t.rewindItemId))}</ul>}
               <div class="ag-cp-row">
-                <span class="ag-cp-n">Turn {t.turn}</span>
-                <span class="ag-cp-label" title={t.text}>{clip(t.text, 80)}</span>
-                {end(t, { kept: t.turn }, `turn:${t.itemId}`)}
+                <span class="ag-cp-label" title={t.text}>{shownMasked(clip(t.text, 80)) || "A message with no words"}</span>
+                {back(t.itemId, "See what would change first")}
               </div>
-              <div class="ag-cp-files muted">{turnFilesLine(t)}</div>
-              {t.marks.length > 0 && <ul class="ag-cp-marks" aria-label={`Checkpoints in turn ${t.turn}`}>{t.marks.map((m) => markRow(t, m))}</ul>}
+              <div class="ag-cp-files muted">{shownMasked(turnFilesLine(t))}</div>
             </li>
           ))}
+          {rows.length === total && [...picker.before].reverse().map((m) => markRow(m, picker.firstItemId))}
         </ol>
       )}
-      {pick && (
-        <ReplayPanel key={pick.key} c={c} itemId={pick.itemId} locked={locked} current={() => shown.current?.key === pick.key}
-          turn={{ kept: pick.kept, ...(pick.label ? { label: pick.label } : {}) }}
-          onDone={(r) => {
-            choose(null);
-            if (r?.ok) setNote(rewoundLine(r));
-          }} />
-      )}
+      {rows.length < total && <LinkButton onClick={() => setAll(true)}>{`Show earlier messages (${total - rows.length})`}</LinkButton>}
       {locked && <div class="muted">{WAIT}</div>}
     </section>
   );

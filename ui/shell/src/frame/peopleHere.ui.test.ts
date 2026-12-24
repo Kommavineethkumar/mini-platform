@@ -10,7 +10,7 @@ vi.mock("../state/peopleHere", async () => {
   const { signal: s, computed } = await import("@preact/signals");
   const peopleHere = s<Person[]>([]), following = s<Following | null>(null), peopleOpen = s(false), showOpen = s<boolean | null>(true);
   return {
-    peopleHere, following, peopleOpen, showOpen, followedPerson: computed(() => peopleHere.value.find((p) => p.id === following.value?.id) ?? null),
+    peopleHere, following, peopleOpen, showOpen, followersHere: s([]), followedPerson: computed(() => peopleHere.value.find((p) => p.id === following.value?.id) ?? null),
     openPeopleHere: () => { peopleOpen.value = true; }, wirePeopleHere: vi.fn(), loadShowOpen: vi.fn(async () => {}),
     setShowOpen: vi.fn((on: boolean) => { showOpen.value = on; }), goToPerson: vi.fn(() => true),
     follow: vi.fn((p: Person) => { following.value = { id: p.id, name: p.name, seen: null, pane: null, key: null, landed: false, jumped: false }; }),
@@ -91,6 +91,12 @@ describe("the list", () => {
     expect(must(d.querySelector("h2")).textContent).toBe("Here now");
     expect([...d.querySelectorAll(".people-place")].map((e) => e.textContent)).toEqual(["In Terminal", "Sprint plan in Canvas", "Online"]);
     expect(["bo", "priya", "zed"].map((id) => [...row(id).querySelectorAll("button")].map((b) => b.getAttribute("aria-label")))).toEqual([["Follow Bo"], ["Go to Sprint plan", "Follow Priya"], []]);
+  });
+  it("says who follows this person", () => {
+    (here.followersHere as unknown as { value: { id: string; name: string }[] }).value = [{ id: "bo", name: "Bo" }];
+    openList();
+    expect(row("bo").querySelector(".people-place")?.textContent).toBe("Following you · In Terminal");
+    (here.followersHere as unknown as { value: unknown[] }).value = [];
   });
   it("goes there in one press, from the button, the row or Enter, and closes", () => {
     openList();
