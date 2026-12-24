@@ -222,6 +222,8 @@ describe("platform worker", () => {
     const d = ctx();
     const made = await run<{ id: string }>("platform.reminder.set.v1", { text: "Stand up", daily: "09:00", tzOffsetMinutes: 330 }, d.c);
     expect(made.id).toMatch(/^r[a-z0-9]+$/);
+    // A new one can be taken back.
+    expect(made).toMatchObject({ undo: { action: "platform.reminder.remove.v1", input: { id: made.id }, title: "Take off “Stand up”" } });
     expect(d.calls[1]?.args).toMatchObject({ daily: "09:00", tzOffsetMinutes: 330, input: { id: made.id } });
     const w = ctx();
     expect(await run("platform.reminder.set.v1", { id: "bins", text: "Bins out", daily: "19:00", days: [4, 1, 4] }, w.c)).toMatchObject({ daily: "19:00", days: [1, 4] });

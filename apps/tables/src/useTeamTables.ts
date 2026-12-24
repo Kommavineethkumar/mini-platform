@@ -2,7 +2,7 @@
 // in a table is in a room of its own, which only its page opens (useTeamRows.ts).
 import type { CollabScope } from "@mini/sdk";
 import { useMemo } from "preact/hooks";
-import { badRow, badTable, idOf, LIST_ROOM, type Listed, mayTakeOff, pastOf, type Ready, roomOf, rowKey, tableKey, type TeamRow, type TeamTable } from "./teamTables";
+import { badRow, badTable, idOf, LIST_ROOM, type Listed, mayTakeOff, nameFor, pastOf, type Ready, roomOf, rowKey, tableKey, type TeamRow, type TeamTable } from "./teamTables";
 import { inRoom, placeName, useTeamRoom } from "./useTeamRoom";
 
 export interface TeamTables {
@@ -15,6 +15,8 @@ export interface TeamTables {
   unreachable: boolean;
   mayTakeOff: (t: TeamTable) => boolean;
   share: (ready: Ready) => Promise<void>;
+  /** Gives it another name for everyone. */
+  rename: (t: Listed, name: string) => Promise<void>;
   /** Takes it off for everyone. What comes back puts all of it there again, as it was. */
   takeOff: (t: Listed) => Promise<() => Promise<void>>;
 }
@@ -50,6 +52,13 @@ export function useTeamTables(team: CollabScope | undefined): TeamTables | undef
     // The rows first: a table that is listed is all there.
     async share({ id, table, rows }) {
       try { await putRows(id, rows); await list({ id, ...table }); } catch (e) { await clearRows(id).catch(() => { /* nobody sees rows without a name */ }); throw e; }
+    },
+    async rename({ id }, words) {
+      if (!room) throw Object.assign(new Error("not reached"), { code: "collab_offline" });
+      const now = room.get(tableKey(id))?.value, name = nameFor(words);
+      if (!now) throw new Error("gone");
+      // With what it was before: a table somebody takes off meanwhile does not come back by its name.
+      if (name && name !== now.name) await room.update(tableKey(id), { ...now, name }, { base: now });
     },
     async takeOff(t) {
       if (!room) throw Object.assign(new Error("not reached"), { code: "collab_offline" });
