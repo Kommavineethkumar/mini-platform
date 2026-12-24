@@ -332,6 +332,17 @@ export function summaryText(coming: readonly Coming[], people: number): string {
   return people ? `No dates in the next ${COMING_DAYS} days` : "Nobody here yet";
 }
 
+/** The morning reminder: dates today and tomorrow, and how many people to say hello to. It can be seen by others, so it holds no name. */
+export function reminderText(coming: readonly Pick<Coming, "kind" | "days">[], hello: number): string | null {
+  const on = (days: number, when: string): string[] => {
+    const n = (kind: Coming["kind"]) => coming.filter((c) => c.days === days && c.kind === kind).length, b = n("birthday"), d = n("date");
+    const what = [b ? (b === 1 ? "a birthday" : `${b} birthdays`) : "", d ? (d === 1 ? "a date to remember" : `${d} dates to remember`) : ""].filter(Boolean).join(" and ");
+    return what ? [`${what} ${when}`] : [];
+  };
+  const said = [...on(0, "today"), ...on(1, "tomorrow"), ...(hello ? [`${hello === 1 ? "1 person" : `${hello} people`} to say hello to`] : [])].join(", ");
+  return said ? said.charAt(0).toUpperCase() + said.slice(1) : null;
+}
+
 /** "last talked 5 weeks ago · every month"; what a row says about talking. */
 export const talkFacts = (r: PersonRow): string[] => [r.lastText ?? (r.every ? "no talk noted yet" : ""), r.rhythm ?? ""].filter(Boolean);
 

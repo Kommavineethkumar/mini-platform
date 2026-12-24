@@ -13,7 +13,7 @@
 // secret is printed.
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -28,6 +28,8 @@ type Person = string | {
   role?: "viewer" | "guest" | "member" | "admin";
   /** In another workspace of the same organisation, and not in the team's. */
   elsewhere?: true;
+  /** Their Mini is the real window, not a headless host (`tools/team-window.ts`). Linux, on the display of DISPLAY. */
+  window?: boolean;
 };
 // biome-ignore lint/suspicious/noExplicitAny: answers of the host and the Portal, read field by field
 type Json = any;
@@ -94,9 +96,9 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
   if (!binary) throw new Error("Set MINI_E2E_BINARY to a mini binary.");
   const tmp = mkdtempSync(join(tmpdir(), "mini-two-people-"));
   const procs: ChildProcess[] = [], ways: { cut: () => Promise<void> }[] = [];
-  const mini = (args: string[], home: string) => {
+  const mini = (args: string[], home: string, env: Record<string, string> = {}) => {
     mkdirSync(home, { recursive: true });
-    const p = spawn(resolve(ROOT, binary), args, { env: { ...process.env, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs") }, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(resolve(ROOT, binary), args, { env: { ...process.env, ...env, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs") }, stdio: ["ignore", "pipe", "pipe"] });
     const said = { text: "", p };
     for (const s of [p.stdout, p.stderr]) s.on("data", d => { said.text += d; });
     procs.push(p);
@@ -133,16 +135,31 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
     let other: Promise<string> | undefined;
     const elsewhereId = () => (other ??= admin("POST", `/orgs/${org}/workspaces`, { name: "Elsewhere" }).then((r: Json) => r.workspace.id as string));
     const join1 = async (who: Person) => {
-      const { name, role, elsewhere } = typeof who === "string" ? { name: who, role: undefined, elsewhere: undefined } : who;
+      const { name, role, elsewhere, window }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
       // A guest is one in the whole organisation; the other roles are the workspace's own.
       const guest = role === "guest", workspaceRole = guest ? undefined : role;
       const workspace = elsewhere ? await elsewhereId() : team1, projectId = elsewhere ? undefined : teamProject;
       const email = `${name.toLowerCase()}@e2e.test`, secret = password();
       const inviteToken: string = (await admin("POST", `/orgs/${org}/invites`, { email, role: guest ? "guest" : "member", workspaceIds: [workspace] })).token;
-      const port = await freePort(), url = `http://127.0.0.1:${port}`, home = join(tmp, name);
-      const host = mini(["serve", "--dev", "--port", String(port), "--profile", join(home, "profile")], home);
-      await until(`${name}'s Mini`, () => /Mini host running/.test(host.text), 30000);
-      const shell: string = (await json("GET", `${url}/api/v1/dev/shell-token`, null)).token;
+      const home = join(tmp, name), profile = join(home, "profile");
+      let url: string, shell: string;
+      if (window) {
+        // The window picks its own port and says it, with the shell's token, in the profile's runtime.json.
+        const ran = mini(["--profile", profile], home, { GDK_BACKEND: "x11", MINI_WEBVIEW_CONSOLE: "1" });
+        const run = await until(`${name}'s window`, async () => {
+          if (ran.p.exitCode !== null) throw new Error(ran.text.slice(-800));
+          const r = JSON.parse(readFileSync(join(profile, "runtime.json"), "utf8")) as { port: number; shellToken: string };
+          await json("GET", `http://127.0.0.1:${r.port}/api/v1/contexts`, r.shellToken);
+          return r;
+        }, 30000);
+        url = `http://127.0.0.1:${run.port}`; shell = run.shellToken;
+      } else {
+        const port = await freePort();
+        url = `http://127.0.0.1:${port}`;
+        const host = mini(["serve", "--dev", "--port", String(port), "--profile", profile], home);
+        await until(`${name}'s Mini`, () => /Mini host running/.test(host.text), 30000);
+        shell = (await json("GET", `${url}/api/v1/dev/shell-token`, null)).token;
+      }
       const call = (method: string, path: string, body?: unknown) => json(method, `${url}/api/v1${path}`, shell, body);
       const way = await wayTo(portal);
       ways.push(way);
@@ -178,7 +195,7 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
       };
       let views = 0;
       return {
-        name, id, url, account, context, call,
+        name, id, url, account, context, call, home,
         /** Their network goes away, and comes back. Their own Mini runs on. */
         offline: way.cut, online: way.mend,
         /** Runs an action of an installed app as this person, the way another app or the Agent would. */
