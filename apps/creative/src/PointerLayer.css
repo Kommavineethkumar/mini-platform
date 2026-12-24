@@ -85,7 +85,7 @@
 /* A point this screen does not show: a chip at that edge that brings it into view. */
 .creative-app .pt-chip {
   position: absolute; pointer-events: auto; display: inline-flex; align-items: center; gap: var(--sp-1); height: 26px; padding: 0 var(--sp-25);
-  border: 0; border-radius: var(--r-pill); background: var(--peer, var(--accent)); color: var(--on-peer); font: inherit; font-size: var(--fs-small); font-weight: 600;
+  border: 0; border-radius: var(--r-pill); background: var(--peer, var(--accent)); color: var(--on-peer); font: inherit; font-size: var(--fs-sm); font-weight: 600;
   white-space: nowrap; cursor: pointer; box-shadow: var(--hover-shadow);
   animation: creative-pt-tag var(--dur-enter) var(--ease-pop, var(--ease)) both;
 }
@@ -109,7 +109,7 @@
 .creative-app .follow-bar {
   position: absolute; inset-block-start: var(--sp-2); left: 50%; translate: -50% 0; pointer-events: auto;
   display: inline-flex; align-items: center; gap: var(--sp-2); height: 30px; padding-inline: var(--sp-25) var(--sp-1);
-  border-radius: var(--r-pill); background: var(--peer); color: var(--on-peer); font-size: var(--fs-small); font-weight: 600; white-space: nowrap;
+  border-radius: var(--r-pill); background: var(--peer); color: var(--on-peer); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
   box-shadow: var(--hover-shadow);
   animation: creative-follow-bar var(--dur-enter) var(--ease-pop, var(--ease)) both;
 }

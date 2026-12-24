@@ -13,7 +13,7 @@
 .creative-templates .tpl-moment { min-height: var(--seg-h); padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .creative-templates .tpl-moment:hover { background: var(--fill2); }
 .creative-templates .tpl-moment[aria-pressed="true"] { border-color: var(--accent); background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
-.creative-templates .tpl-moment:focus-visible, .creative-templates .tpl-tile:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.creative-templates .tpl-moment:focus-visible, .creative-templates .tpl-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* The gallery: one tile per template, each a small board, its name, its line and its ribbon of steps. */
 .creative-templates .tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }

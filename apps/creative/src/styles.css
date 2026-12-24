@@ -1086,7 +1086,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .agree-row { display: grid; gap: var(--sp-05); }
 .creative-app .agree-hold, .creative-app .agree-meter { position: relative; display: grid; place-items: center; min-height: 40px; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); color: var(--ink); font: inherit; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 .creative-app .agree-hold { cursor: pointer; }
-.creative-app .agree-hold:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.creative-app .agree-hold:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .creative-app .agree-segs { position: absolute; inset: var(--sp-05); display: flex; gap: var(--sp-05); }
 .creative-app .agree-seg { position: relative; flex: 1; border-radius: var(--r-sm); background: color-mix(in srgb, var(--ink) 5%, transparent); overflow: hidden; }
 .creative-app .agree-seg::after { content: ""; position: absolute; inset: 0; background: var(--ok-fill, var(--ok)); transform: scaleX(0); transform-origin: left center; transition: transform var(--dur-base) var(--ease); transition-delay: calc(min(var(--i, 0), 11) * var(--t-stagger)); }

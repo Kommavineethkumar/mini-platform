@@ -62,7 +62,7 @@
 
 /* A card written at a table keeps its colour and a small tag with the table's name. */
 .creative-app .card[data-bo] { position: relative; border-inline-start: 3px solid var(--bo); }
-.creative-app .card[data-bo]::after { content: attr(data-bo-name); position: absolute; inset-block-start: calc(var(--sp-2) * -1); inset-inline-end: var(--sp-2); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--bo); color: var(--on-peer, var(--paper)); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.6; pointer-events: none; }
+.creative-app .card[data-bo]::after { content: attr(data-bo-name); position: absolute; inset-block-start: calc(var(--sp-2) * -1); inset-inline-end: var(--sp-2); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--bo); color: var(--on-peer, var(--ground)); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.6; pointer-events: none; }
 
 /* Coming back: each table's cards land in turn, a ring in the table's colour widening off them. */
 .creative-app .card[data-bo-in] { animation: bo-arrive calc(var(--dur-slow) * 3) var(--ease-pop) both; animation-delay: var(--bo-delay, 0ms); }

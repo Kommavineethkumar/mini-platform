@@ -11,7 +11,7 @@
 }
 .creative-app .remix-credit:hover { border-color: var(--k, var(--line)); }
 .creative-app .remix-credit:active { transform: scale(var(--press-scale)); }
-.creative-app .remix-credit:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.creative-app .remix-credit:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .creative-app .remix-credit-words { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .remix-credit-of { font-weight: var(--fw-semibold); }
 .creative-app .remix-credit-by { color: var(--muted); }
@@ -28,7 +28,7 @@
   border: 1px solid var(--k, var(--line)); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer;
   animation: remix-fresh-in var(--dur-enter) var(--ease-pop) backwards;
 }
-.creative-app .remix-fresh:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.creative-app .remix-fresh:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .creative-app .remix-fresh-dot { flex: none; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--k, var(--accent)); animation: remix-pulse var(--dur-loop) var(--ease-in-out) infinite; }
 .creative-app .remix-fresh-go { color: var(--k-ink, var(--accent-text)); font-weight: var(--fw-semibold); }
 @keyframes remix-fresh-in { from { opacity: 0; transform: translateY(var(--sp-05)) scale(.94); } to { opacity: 1; transform: none; } }
@@ -92,7 +92,7 @@
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 .creative-remix-tree .remix-node-btn:hover:not(:disabled) { transform: translateY(calc(var(--sp-05) * -1)); box-shadow: var(--hover-shadow); }
-.creative-remix-tree .remix-node-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.creative-remix-tree .remix-node-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .creative-remix-tree .remix-node-btn:disabled { cursor: default; }
 .creative-remix-tree .remix-node.lit .remix-node-btn { border-color: var(--k, var(--accent)); }
 .creative-remix-tree .remix-node.first .remix-node-btn { border-width: 2px; border-color: var(--k, var(--accent)); }

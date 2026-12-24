@@ -65,7 +65,7 @@
 /* The nib: a dot in the person's colour where their pen is, and their first name beside it. */
 .creative-app .ink-nib { position: absolute; pointer-events: none; transform: translate(-50%, -50%); display: flex; align-items: center; gap: var(--sp-1); transition: left var(--dur-base) linear, top var(--dur-base) linear; }
 .creative-app .ink-nib > i { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--peer, var(--agent)); box-shadow: 0 0 0 2px var(--ground); } /* style-ok: a ring around a person's dot, not an elevation shadow */
-.creative-app .ink-nib > b { padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--peer, var(--agent)); color: var(--on-peer, #fff); font-size: var(--fs-xs, 11px); font-weight: var(--fw-medium); white-space: nowrap; transform: translate(4px, -8px); }
+.creative-app .ink-nib > b { padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--peer, var(--agent)); color: var(--on-peer, #fff); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; transform: translate(4px, -8px); }
 
 /* ---------------------------------------------------------------- Sketch, beside a lane's add field */
 .creative-app .ink-sketch-btn {
