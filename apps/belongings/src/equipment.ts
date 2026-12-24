@@ -145,7 +145,9 @@ export const askOf = (row: Pick<Row, "key">, me: Person, note: string): { id: st
 };
 /** What is said of it is the same, whoever has it. */
 export const sameWords = (a: Item, b: Item): boolean => a.name === b.name && a.place === b.place && a.about === b.about && a.ask === b.ask;
-export const sameItem = (a: Item, b: Item): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** The Portal gives an entry's fields back in an order of its own. */
+const inOrder = (v: unknown): unknown => (Array.isArray(v) ? v.map(inOrder) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, inOrder(v[k])])) : v);
+export const sameItem = (a: Item, b: Item): boolean => JSON.stringify(inOrder(a)) === JSON.stringify(inOrder(b));
 
 // ---------------------------------------------------------------- in words
 
