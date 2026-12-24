@@ -27,6 +27,33 @@ describe("suggest", () => {
 
 describe("whenIn", () => {
   const start = (s: string) => whenIn(s, now)?.start;
+  it("takes where a stretch of hours starts, not where it ends", () => {
+    expect(["Review tomorrow 9-11am", "Review tomorrow 9 - 11 am", "Review tomorrow 1:30 to 3pm", "Review tomorrow 11-1 pm", "Review tomorrow 9am - 5pm", "Review tomorrow 14:00-15:30", "Review tomorrow 2:00-3:30"].map(start))
+      .toEqual(["09:00", "09:00", "13:30", "11:00", "09:00", "14:00", "14:00"].map((t) => `2026-12-25T${t}`));
+  });
+  it("goes by the part of the day where a time says no half", () => {
+    expect(start("Dinner tonight at 8")).toBe("2026-12-24T20:00");
+    expect(start("Dinner tomorrow evening at 7:30")).toBe("2026-12-25T19:30");
+    expect(start("Run tomorrow morning at 6")).toBe("2026-12-25T06:00");
+    expect(start("Club tonight at 1")).toBe("2026-12-25T01:00");
+    expect(start("Tonight at 12 fireworks")).toBe("2026-12-25T00:00");
+    // Said after midnight, tonight is the night that is going on.
+    expect(whenIn("Club tonight at 1", new Date(2027, 0, 1, 0, 20).getTime())?.start).toBe("2027-01-01T01:00");
+    expect(start("Dinner tonight at 8pm")).toBe("2026-12-24T20:00");
+  });
+  it("reads the year, the day after tomorrow, weeks ahead and the 30th", () => {
+    expect(start("Passport ends 3 March 2028")).toBe("2028-03-03");
+    expect(start("Passport ends March 3, 2028")).toBe("2028-03-03");
+    expect(start("Tea day after tomorrow 3pm")).toBe("2026-12-26T15:00");
+    expect(start("Dentist in 2 weeks at 3pm")).toBe("2027-01-07T15:00");
+    expect(start("Rent on the 30th")).toBe("2026-12-30");
+    expect(whenIn("Rent on the 30th", new Date(2027, 1, 10).getTime())?.start).toBe("2027-03-30");
+    expect(start("Party 29 Feb")).toBe("2028-02-29");
+  });
+  it("puts no time on today when the line names a day it cannot read", () => {
+    for (const s of ["Call Ana 31 Feb 3pm", "Call Ana Feb 30 at 3", "Dentist 25/12 3pm", "Dentist 25/12/26 3pm", "Dentist 25.12.2026 3pm", "Dentist 25.12. 3pm", "Dentist in 2 months 3pm", "We met yesterday at 3pm", "We met last Friday at 3pm"]) expect(start(s), s).toBeUndefined();
+    expect(start("Mix 1/2 cup at 3pm")).toBe("2026-12-24T15:00");
+  });
   it("reads days", () => {
     expect(start("report due today")).toBe("2026-12-24");
     expect(start("Tomorrow: groceries")).toBe("2026-12-25");

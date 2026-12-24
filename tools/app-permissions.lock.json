@@ -679,7 +679,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.51.0",
+    "version": "1.51.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

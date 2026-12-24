@@ -49,6 +49,8 @@ export interface CostsFile {
   totals: Map<string, number[]>;
   /** A category that has no place here. */
   categories: boolean;
+  /** A day that fits two ways when nothing in the file settles it, and how it was read. */
+  unclear?: { text: string; date: string } | undefined;
 }
 
 /** The apostrophe the app's own export puts before what a spreadsheet would run. */
@@ -87,9 +89,13 @@ const mostly = (codes: readonly string[]): string => {
   return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 };
 
+/** The days of a file, whose rows name their money in the column `code`. Both tools write the year first, but a spreadsheet that saved the file again may not. */
+const daysOf = (t: CsvTable, code: number): ReturnType<typeof readDays> =>
+  readDays(t.rows.map((r) => r.cells[0] ?? ""), undefined, !["USD", "PHP"].includes(mostly(t.rows.map((r) => (r.cells[code] ?? "").trim().toUpperCase()).filter(Boolean))));
+
 function splitwiseFile(t: CsvTable): CostsFile {
-  const people = namesOf(t.columns.slice(5)), days = readDays(t.rows.map((r) => r.cells[0] ?? "")).days;
-  const out: CostsFile = { kind: "splitwise", people, currency: "", rows: [], left: [], totals: new Map(), categories: false };
+  const people = namesOf(t.columns.slice(5)), { days, unclear } = daysOf(t, 4);
+  const out: CostsFile = { kind: "splitwise", people, currency: "", rows: [], left: [], totals: new Map(), categories: false, unclear };
   t.rows.forEach(({ line, cells }, i) => {
     if (!cells.some((c) => c.trim())) return;
     const what = oneLine(cells[1] ?? ""), code = (cells[4] ?? "").trim().toUpperCase(), cost = (cells[3] ?? "").trim(), category = oneLine(cells[2] ?? "");
@@ -111,8 +117,8 @@ function splitwiseFile(t: CsvTable): CostsFile {
 
 function ownFile(t: CsvTable, keys: string[]): CostsFile {
   const note = keys.indexOf("note"), last = keys.lastIndexOf(columnKey(KEPT)), end = last > note ? last : keys.length;
-  const people = namesOf(t.columns.slice(note + 1, end).map(unguard)), days = readDays(t.rows.map((r) => r.cells[0] ?? "")).days;
-  const out: CostsFile = { kind: "own", people, currency: "", rows: [], left: [], totals: new Map(), categories: false };
+  const people = namesOf(t.columns.slice(note + 1, end).map(unguard)), { days, unclear } = daysOf(t, 6);
+  const out: CostsFile = { kind: "own", people, currency: "", rows: [], left: [], totals: new Map(), categories: false, unclear };
   t.rows.forEach(({ line, cells }, i) => {
     if (!cells.some((c) => c.trim())) return;
     const at = (n: number): string => unguard(cells[n] ?? ""), code = at(6).trim().toUpperCase(), what = oneLine(at(2)), date = days[i] ?? null, amount = signed(at(5), code);

@@ -18,7 +18,7 @@ import { STARTER_PALETTE_COMMANDS } from "./starterCommands";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
 type Entry = { value: unknown; seq: number; by: string; at: number };
-const portal = vi.hoisted(() => ({ room: {} as Record<string, Entry>, seq: 0, down: false, tasks: [] as Record<string, unknown>[] }));
+const portal = vi.hoisted(() => ({ room: {} as Record<string, Entry>, seq: 0, down: false, noBoard: false, tasks: [] as Record<string, unknown>[] }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
@@ -39,6 +39,7 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: async (_a: string, method: string, path: string, body?: Record<string, unknown>) => {
     await Promise.resolve();
     if (method === "POST" && path.endsWith("/tasks")) { const task = { id: `t${portal.tasks.length + 1}`, column: "todo", ...body }; portal.tasks.push(task); return { task }; }
+    if (portal.noBoard) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never);
     if (path.includes("/board")) return { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: portal.tasks, people };
     return path.endsWith("/members") ? members : {};
   } } };
@@ -68,7 +69,7 @@ const heard = async (...ops: object[]) => { await act(async () => { onAskedEvent
 wireAsked(); wireLooks();
 beforeEach(async () => {
   root = document.createElement("div"); document.body.appendChild(root);
-  Object.assign(portal, { room: {}, seq: 0, down: false, tasks: [] });
+  Object.assign(portal, { room: {}, seq: 0, down: false, noBoard: false, tasks: [] });
   localStorage.clear(); contexts.value = { active: {}, local: [], accounts: [] } as never; readAnew(); resetAskedForTests(); resetLooksForTests(); homesUp.n = 0;
   status.value = "online" as never; toasts.value = []; layout.value = { mode: 1, items: [] } as never; apps.value = [{ id: TEAMBOARD_APP, enabled: true, manifest: { id: TEAMBOARD_APP, name: "Board" } }] as never;
 });
@@ -139,6 +140,30 @@ describe("writing", () => {
     expect([title(), notes("well"), notes("hard"), notes("change")]).toEqual(["The spring launch", ["On time", "Good plan"], [], ["Agree on who reviews"]]);
     expect(button("Write more")).toBeTruthy();
   });
+  it("shows what was finished and decided while a person writes, when they ask for it", async () => {
+    const day = 864e5, now = Date.now(), task = (id: string, title: string, days: number, more: object = {}) => ({ id, title, column: "done", createdAt: now - days * day, updatedAt: now - days * day, ...more });
+    portal.tasks = [...Array.from({ length: 9 }, (_, i) => task(`d${i}`, `Page ${i}`, 1 + i / 10)), task("w", "Pick a colour", 8, { labels: ["Decision"] }), task("old", "Long ago", 60), { id: "o", title: "Not yet", column: "todo", updatedAt: now }];
+    looks("a"); await enter(); await open({ at: "a", write: true });
+    const facts = () => must(dialog()?.querySelector<HTMLElement>(".look-facts")), lines = (part: string) => [...facts().querySelectorAll(`[data-part=${part}] li`)].map((x) => x.textContent);
+    expect([facts().querySelectorAll("li").length, facts().querySelector("button")?.getAttribute("aria-expanded")]).toEqual([0, "false"]);
+    await type("textarea", "On time"); await click(facts().querySelector("button"));
+    expect([lines("done"), lines("decided")]).toEqual([["Page 0", "Page 1", "Page 2", "Page 3", "Page 4", "Page 5"], ["Pick a colour"]]);
+    await click(button("Show 3 more under Finished"));
+    expect([lines("done").length, document.activeElement?.textContent]).toEqual([9, "Finished"]);
+    // It stays open at the next question, and what was typed is still there.
+    await click(button("Next"));
+    expect([title(), lines("done").length]).toEqual(["What did not go well?", 9]);
+    await click(button("Back"));
+    expect(dialog()?.querySelector("textarea")?.value).toBe("On time");
+  });
+  it("says when nothing was finished, and when it could not be read", async () => {
+    looks("a"); await enter(); await open({ at: "a", write: true });
+    const head = () => dialog()?.querySelector<HTMLElement>(".look-facts button");
+    portal.down = true; portal.noBoard = true; await click(head());
+    expect(dialog()?.textContent).toContain("Mini could not read this.");
+    portal.down = false; portal.noBoard = false; await click(button("Try again"));
+    expect(dialog()?.textContent).toContain("Nothing was finished or decided here in that time, as far as Mini knows.");
+  });
   it("keeps the words when they did not get in, and while the dialog is closed", async () => {
     looks("a");
     await enter(); await open({ at: "a", write: true });
@@ -150,6 +175,34 @@ describe("writing", () => {
     await act(async () => { looksSheet.value = null; }); await flush(); await open({ at: "a" });
     await click(button("Go on writing"));
     expect(dialog()?.querySelector("textarea")?.value).toBe("On time");
+  });
+  it("keeps what is being written up when a teammate closes the look back or takes it out", async () => {
+    looks("a");
+    await enter(); await open({ at: "a", write: true });
+    await type("textarea", "On time");
+    await heard(looks("a", "u_asha", { closed: Date.now() }));
+    expect([title(), dialog()?.querySelector("textarea")?.value, dialog()?.textContent?.includes("only you have it")]).toEqual(["What went well?", "On time", true]);
+    await heard(looks("a"));
+    expect(dialog()?.textContent).not.toContain("only you have it");
+    const key = lookKey("a", "u_asha"); delete portal.room[key];
+    await heard({ op: "del", id: key, seq: ++portal.seq });
+    expect([title(), dialog()?.querySelector("textarea")?.value]).toEqual(["What went well?", "On time"]);
+    expect([dialog()?.textContent?.includes("only you have it"), !!button("Copy")]).toEqual([true, true]);
+    // Put back, the same words go in.
+    await heard(looks("a")); await click(button("Next")); await click(button("Next")); await click(button("Share with everyone"));
+    expect([title(), notes("well")]).toEqual(["Launch a", ["On time"]]);
+    // With nothing typed there is nothing to keep up.
+    await click(button("Write more")); await heard(looks("a", "u_asha", { closed: Date.now() }));
+    expect(title()).toBe("Launch a");
+  });
+  it("keeps other words for a note up when the look back is taken out", async () => {
+    looks("a"); wrote("a", "u_me", "1", "On time");
+    await enter(); await open({ at: "a" });
+    await menu("On time", "Change…"); await type("textarea", "One day early");
+    const key = lookKey("a", "u_asha"); delete portal.room[key];
+    await heard({ op: "del", id: key, seq: ++portal.seq });
+    await click(button("Save"));
+    expect([dialog()?.querySelector("textarea")?.value, dialog()?.textContent?.includes("This look back is not here any more.")]).toEqual(["One day early", true]);
   });
   it("has nothing to share without words, and says when there are too many", async () => {
     looks("a");

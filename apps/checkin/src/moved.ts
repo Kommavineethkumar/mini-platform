@@ -10,6 +10,7 @@ import { dateWords, finishedNote, handoverState, helpingWords, progressNote, sti
 import { holderOf, personOf, withNames } from "./boardNow";
 import { sameWords, withoutNote } from "./checkinBody";
 import { doneTask, isBlocked, overdue, type Task } from "./core";
+import { dayString } from "./days";
 import type { Words } from "./draftStep";
 import type { Member } from "./whosin";
 
@@ -72,7 +73,7 @@ export interface MovedInput {
   places?: ReadonlyMap<string, string>;
 }
 
-export function movedLines({ tasks, doneColumn, people, me, since, comments, today = new Date().toISOString().slice(0, 10), now = Date.now(), places }: MovedInput): MovedLine[] {
+export function movedLines({ tasks, doneColumn, people, me, since, comments, now = Date.now(), today = dayString(now), places }: MovedInput): MovedLine[] {
   const nameOf = (id: string) => (id === me ? "me" : people?.find(p => p.id === id)?.name);
   const finished: MovedLine[] = [], handed: MovedLine[] = [], taken: MovedLine[] = [], stuck: MovedLine[] = [], dated: MovedLine[] = [], waiting: MovedLine[] = [];
   const byId = new Map(tasks.map(t => [t.id, t]));
