@@ -603,6 +603,12 @@ describe("StartPage", () => {
     expect(onOpen).toHaveBeenCalledWith("https://en.wikipedia.org/");
   });
 
+  it("offers everyday places, not places for people who build software", async () => {
+    await mount();
+    const offered = [...must(q('section[aria-label="Suggested sites"]'), "suggestions").querySelectorAll("button[aria-label^='Open ']")].map((b) => b.getAttribute("aria-label"));
+    expect(offered).toEqual(["Open Wikipedia", "Open YouTube", "Open OpenStreetMap", "Open Internet Archive"]);
+  });
+
   it("pins a starter to bookmarks in one click, and unpins it again", async () => {
     await mount();
     await act(async () => { byLabel("Add YouTube to bookmarks")!.click(); });
@@ -623,7 +629,7 @@ describe("StartPage", () => {
     const key = "browser.bookmarks";
     const otherView = {
       folders: [{ id: "fixture-folder", name: "My links" }],
-      items: [{ id: "fixture-bookmark", url, title: "My saved code directory", folder: "fixture-folder", addedAt: 8 }],
+      items: [{ id: "fixture-bookmark", url, title: "My saved video site", folder: "fixture-folder", addedAt: 8 }],
     };
     // Another view saves the address after this page drew its Add button.
     store.set(key, otherView);
@@ -2905,13 +2911,15 @@ it.each([false, true])("distinguishes an unavailable History read from an empty 
 const HISTORY_VISIT = { id: "known-host-visit", url: "https://history.fixture.invalid/known", title: "Known Host-only visit", visitedAt: 1234, actor: { kind: "person" } };
 const readHistoryRoute = "/api/v1/history?limit=400";
 
-it("offers All, You and Agent only once History has something to filter", async () => {
+it("offers All, You and Agent only once an agent has opened a page", async () => {
   S.history.value = [];
   S.hostHistory.value = [];
   const filter = () => q('[aria-label="Who opened it"]');
   await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
   expect(filter()).toBeNull();
   await act(() => { S.history.value = [{ url: "https://a.example/", title: "A page", visitedAt: Date.now(), by: "you" }]; });
+  expect(filter()).toBeNull();
+  await act(() => { S.history.value = [...S.history.value, { url: "https://b.example/", title: "B page", visitedAt: Date.now(), by: "agent" }]; });
   expect(filter()).not.toBeNull();
 });
 
@@ -3583,20 +3591,20 @@ describe("BookmarksPage sort", () => {
   });
 });
 
-describe("Clear browsing data on the History page (PAR10)", () => {
+describe("Clear cookies and site data on the History page (PAR10)", () => {
   it("opens its choices next to Clear history and clears nothing by opening", async () => {
     const request = vi.spyOn(mini, "request").mockImplementation(async <T,>() => ({ entries: [] }) as T);
     const cap = vi.spyOn(mini, "cap");
     try {
       await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
-      const open = must(btn("Clear browsing data"), "Clear browsing data");
+      const open = must(btn("Clear cookies and site data"), "Clear cookies and site data");
       expect(open.getAttribute("aria-expanded")).toBe("false");
       await act(() => open.click());
-      expect(q('section[aria-label="Clear browsing data"]')).not.toBeNull();
+      expect(q('section[aria-label="Clear cookies and site data"]')).not.toBeNull();
       expect(open.getAttribute("aria-expanded")).toBe("true");
       expect(cap.mock.calls.some(([, op]) => op === "data.clear")).toBe(false);
       await act(() => must(btn("Cancel"), "Cancel").click());
-      expect(q('section[aria-label="Clear browsing data"]')).toBeNull();
+      expect(q('section[aria-label="Clear cookies and site data"]')).toBeNull();
       expect(cap.mock.calls.some(([, op]) => op === "data.clear")).toBe(false);
     } finally { cap.mockRestore(); request.mockRestore(); }
   });
@@ -3606,7 +3614,7 @@ describe("Clear browsing data on the History page (PAR10)", () => {
     try {
       for (const viewer of [{ private: true, agent: false }, { private: false, agent: true }]) {
         await act(() => { render(<P.HistoryPage onOpen={onOpen} viewer={viewer} />, root); });
-        expect(btn("Clear browsing data")).toBeUndefined();
+        expect(btn("Clear cookies and site data")).toBeUndefined();
         await act(() => { render(null, root); });
       }
     } finally { request.mockRestore(); }

@@ -238,7 +238,7 @@ export const wv = {
   /** Delete every bit of site data of one project profile, in every engine (Prompt 33). The Browser closes its tabs first. */
   clearStore: (store: string) => call<{ store: string; cleared: string[] }>("clearStore", { store }),
   /**
-   * Clear browsing data (CONTRACT § 3.1.1 `data.clear`, PAR10): cookies, cached files or site data of one store, for every site
+   * Clear cookies and site data (CONTRACT § 3.1.1 `data.clear`, PAR10): cookies, cached files or site data of one store, for every site
    * or the origins named, from `since` on or for all time; in `engine`, else the host's default. An engine that cannot do what
    * was asked refuses with `unsupported` and `detail.reason` (core/clearData.ts says it in words); it never pretends.
    */

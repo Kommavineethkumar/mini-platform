@@ -90,7 +90,7 @@ export const comparisonOf = (id: string): Comparison | undefined => comparisons.
 export const removeComparison = (id: string): Promise<boolean> => edit(id, () => null);
 
 /**
- * Clear browsing data and Forget this site: with sites named, the pages from them (and from anything under them: www, shop…) read
+ * Clear cookies and site data and Forget this site: with sites named, the pages from them (and from anything under them: www, shop…) read
  * since `since` (or ever) leave every comparison; without, every comparison made or used in that time goes.
  */
 export const forgetCompared = (o: { origins?: readonly string[]; since?: number }): Promise<boolean> => change((s) => {

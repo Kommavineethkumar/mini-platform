@@ -44,7 +44,7 @@ const press = (el: HTMLElement | null | undefined) => act(async () => { el?.clic
 const named = (name: string) => root.querySelector<HTMLElement>(`button[aria-label="${name}"]`);
 const words = (text: string) => [...root.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.startsWith(text));
 
-it("closes History up after one page is removed, and opens Clear browsing data in place", async () => {
+it("closes History up after one page is removed, and opens Clear cookies and site data in place", async () => {
   const now = Date.now();
   const rows = ["one", "two", "three"].map((title, i) => ({ url: `https://${title}.fixture.invalid/`, title, visitedAt: now + i, by: "you" as const }));
   store.set("browser.history", rows);
@@ -55,7 +55,7 @@ it("closes History up after one page is removed, and opens Clear browsing data i
   expect(moved).toContain("left");
   expect(of("one.fixture").length).toBeGreaterThan(0);
   moved = [];
-  await press(words("Clear browsing data"));
+  await press(words("Clear cookies and site data"));
   expect(moved).toContain("whole:clear-data");
 });
 

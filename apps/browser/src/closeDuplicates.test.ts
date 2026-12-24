@@ -122,6 +122,7 @@ it("a private tab in front offers nothing: no row in either menu, and a press sa
   expect(shellMenu().some((e) => e.id === "menu:closeDuplicates")).toBe(false);
   const { more, row } = moreMenuRow();
   await act(async () => { need(more).click(); await wait(); });
+  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "More…")?.click(); await wait(); });
   expect(row()).toBeUndefined();
   const before = ids();
   await call("toolbar.item", { id: "menu:closeDuplicates" });
@@ -156,6 +157,7 @@ it("the Browser's own More menu has no row when no tab repeats another", async (
   await settle();
   const { more, row } = moreMenuRow();
   await act(async () => { need(more).click(); await wait(); });
+  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "More…")?.click(); await wait(); });
   expect(document.querySelectorAll('[role="menuitem"]').length).toBeGreaterThan(0);
   expect(row()).toBeUndefined();
 });
@@ -165,6 +167,7 @@ it("the Browser's own More menu shows the row in the danger style when there are
   await settle();
   const { more, row } = moreMenuRow();
   await act(async () => { need(more).click(); await wait(); });
+  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "More…")?.click(); await wait(); });
   expect(row()).toBeTruthy();
   expect(need(row()).classList.contains("danger")).toBe(true);
   await act(async () => { need(row()).click(); await wait(150); });

@@ -161,6 +161,8 @@ const MENU_REOPEN_DISABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reop
 const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", icon: "history" };
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
 const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
+const MENU_CLOSE_TAB: ToolbarMenuEntry = { id: "closeTab", label: "Close tab", icon: "x", shortcut: "Mod+W" };
+const MENU_READER: ToolbarMenuEntry = { id: "reader", label: "Reader mode", icon: "reader", shortcut: "Mod+Shift+R" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "share" };
@@ -170,7 +172,7 @@ const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to 
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
-const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
+const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Open part of the page in a window…", icon: "pip" };
 const MENU_COMPARE: ToolbarMenuEntry = { id: "menu:compare", label: "Compare pages…", icon: "columns" };
 const MENU_CARD_PARTS: ToolbarMenuEntry = { id: "menu:cardParts", label: "Make a live card from parts of this page…", icon: "plus" };
 const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live card for this site…", icon: "eye" };
@@ -220,12 +222,19 @@ const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "snooze:tomorrow", label: "Tomorrow", icon: "clock" },
   { id: "snooze:nextweek", label: "Next week", icon: "clock" },
 ];
+const MENU_SEP_11: ToolbarMenuEntry = { id: "s11", kind: "sep" };
 const MENU_SEP_4: ToolbarMenuEntry = { id: "s4", kind: "sep" };
 const MENU_SEP_6: ToolbarMenuEntry = { id: "s6", kind: "sep" };
 const MENU_SEP_7: ToolbarMenuEntry = { id: "s7", kind: "sep" };
 const MENU_CLOSE_UNPINNED: ToolbarMenuEntry = { id: "menu:closeUnpinned", label: "Close unpinned tabs", icon: "x", danger: true };
 const MENU_CLOSE_DUPLICATES: ToolbarMenuEntry = { id: "menu:closeDuplicates", label: "Close duplicate tabs", icon: "x", danger: true };
 const MENU_CLOSE_PRIVATE: ToolbarMenuEntry = { id: "menu:closePrivate", label: "Close all private tabs", icon: "eyeoff", danger: true };
+
+/**
+ * Items that wait behind the menu's "More…" at rest (docs/dev/SIMPLE_FIRST.md): the band lists every "menu" item above the app's
+ * own rows, so these say "hidden" there and `toolbarMenu` carries a row with the same id. Customize toolbar still offers them.
+ */
+const identityWaits = (i: ToolbarInput) => i.identity?.kind === "personal" || i.identity?.kind === "private";
 
 export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   const pct = Math.round(i.zoom * 100);
@@ -236,18 +245,18 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
       name: "Profile",
       title: `Profile: ${i.identity.label}`.slice(0, 120),
       icon: IDENTITY_ICON[i.identity.kind] ?? "user",
-      // A private tab already says so in the address field, so its chip waits in the menu rather than saying it twice.
-      default: i.identity.kind === "personal" || i.identity.kind === "private" ? "menu" : "band",
+      // A private tab already says so in the address field, so its chip waits behind More… rather than saying it twice.
+      default: identityWaits(i) ? "hidden" : "band",
       text: i.identity.label.slice(0, 16),
       shortcut: "Mod+Alt+P",
     });
   }
   list.push(MENU_NEW_TAB_ITEM);
-  const closeTab: ToolbarItem = { id: "closeTab", name: "Close tab", title: "Close tab", icon: "x", default: "menu", shortcut: "Mod+W" };
+  const closeTab: ToolbarItem = { id: "closeTab", name: "Close tab", title: "Close tab", icon: "x", default: "hidden", shortcut: "Mod+W" };
   if (i.tabId === null) closeTab.disabled = true;
   list.push(closeTab);
   if (i.place && i.web && i.place.label.trim()) {
-    const placeItem: ToolbarItem = { id: PLACE_ITEM, name: "Pin this place", title: i.place.label.slice(0, 120), icon: "pin", default: i.place.active ? "band" : "menu" };
+    const placeItem: ToolbarItem = { id: PLACE_ITEM, name: "Pin this place", title: i.place.label.slice(0, 120), icon: "pin", default: i.place.active ? "band" : "hidden" };
     if (i.place.active) placeItem.active = true;
     list.push(placeItem);
   }
@@ -266,13 +275,13 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: i.downloadsBusy || i.downloadsUnseen ? "band" : "menu" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   list.push(downloads);
-  const reader: ToolbarItem = { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: i.reader === "off" ? "menu" : "band", shortcut: "Mod+Shift+R" };
+  const reader: ToolbarItem = { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: i.reader === "off" ? "hidden" : "band", shortcut: "Mod+Shift+R" };
   if (i.reader !== "off") reader.active = true;
   if (!i.web) reader.disabled = true;
   list.push(reader);
   list.push({ id: "readerSettings", name: "Reader appearance", title: "Reader appearance", icon: "sliders", default: "band", text: "Appearance", live: i.reader === "ready" });
   list.push({ id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `Zoom ${pct}%`, live: i.web && i.zoom !== 1 });
-  list.push({ id: "engine", name: "How Mini browses", title: "How Mini browses", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) });
+  list.push({ id: "engine", name: "How Mini browses", title: "How Mini browses", icon: "cpu", default: "hidden", text: i.engineName.slice(0, 16) });
   if (i.saidNo && i.web) list.push({ id: NOTICE_ITEM, name: "Cookie notices", title: "Mini said no to cookies here", icon: "hand", default: "band" });
   if (i.loginOffer) {
     list.push({ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host}`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" });
@@ -299,22 +308,22 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
 const HEADINGS: ReadonlySet<ToolbarMenuEntry> = new Set([...MENU_THIS_PAGE, ...MENU_SELECTED, MENU_SEP_10]);
 /**
  * The shell takes a set number of rows and cuts the rest off the end, where the rows that close tabs are. With nearly every Lab on
- * the headings go first, then the last snoozed tabs, which come back by themselves.
+ * the headings and plain separators go first, then the last snoozed tabs, which come back by themselves.
  */
 function fitMenu(m: ToolbarMenuEntry[]): ToolbarMenuEntry[] {
   if (m.length <= TOOLBAR_LIMITS.menu) return m;
-  const plain = m.filter((e) => !HEADINGS.has(e));
+  const plain = m.filter((e) => !HEADINGS.has(e) && (e.kind !== "sep" || e === MENU_SEP_6));
   for (let k = plain.length - 1; k >= 0 && plain.length > TOOLBAR_LIMITS.menu; k--) if (plain[k]?.id.startsWith("unsnooze:")) plain.splice(k, 1);
   return plain;
 }
 
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
-  // The daily rows come first, in the same order as the Browser's own More menu; the rest follow after a separator.
+  // The daily rows come first, in the order of the Browser's own More menu, and fit ten with the "menu" items above
+  // them (New tab, Read page later, Send to…, Downloads); the rest follow after a separator.
   const m: ToolbarMenuEntry[] = [
     MENU_NEW_PRIVATE,
     MENU_HISTORY,
     MENU_BOOKMARKS,
-    MENU_READ_LATER,
     MENU_SEP_2,
   ];
   // Only on a page this computer serves, and what a person building that page comes for: first, so the band's fold leaves it in sight.
@@ -327,9 +336,13 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   // A blank tab or a built-in page has no address to copy, and nothing another browser could open.
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(MENU_SEP_7);
-  m.push(MENU_FIND_TABS);
+  m.push(MENU_READ_LATER);
+  if (i.tabId !== null) m.push(MENU_CLOSE_TAB);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
+  if (i.web && i.reader === "off") m.push(MENU_READER);
+  m.push(MENU_FIND_TABS);
   if (i.web) m.push(...MENU_THIS_PAGE);
+  if (i.web && i.place && !i.place.active && i.place.label.trim()) m.push({ id: PLACE_ITEM, label: i.place.label.slice(0, 120), icon: "pin" });
   if (!i.standalone) {
     if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE, MENU_TEAM_LINK, MENU_SITE_NOTE);
     if (i.pick) m.push({ id: "menu:pickPage", label: i.pick, icon: "star" });
@@ -377,6 +390,9 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
       m.push({ id: `unsnooze:${t.id}`, label: t.title.slice(0, 26), icon: "clock", sub: t.until });
     }
   }
+  m.push(MENU_SEP_11);
+  if (i.identity && identityWaits(i)) m.push({ id: "identity", label: `Profile: ${i.identity.label}`.slice(0, 120), icon: IDENTITY_ICON[i.identity.kind] ?? "user", shortcut: "Mod+Alt+P" });
+  m.push({ id: "engine", label: "How Mini browses", icon: "cpu", sub: i.engineName.slice(0, 16) });
   // The rows that close tabs sit together at the end, under one separator.
   if (i.canCloseUnpinned || i.canCloseDuplicates || i.hasPrivateTabs) m.push(MENU_SEP_6);
   if (i.canCloseUnpinned) m.push(MENU_CLOSE_UNPINNED);

@@ -43,6 +43,7 @@ it("shows the daily rows first and folds the rest behind More…", async () => {
   expect(daily.slice(0, 6)).toEqual(["New tab", "New private tab", "History", "Bookmarks", "Read later", "Downloads"]);
   expect(daily).toContain("Find in page");
   expect(daily).toContain("More…");
+  expect(daily.length, "rows at rest").toBeLessThanOrEqual(10);
   for (const folded of ["Close tab", "Reopen closed tab", "Reader mode", "Profile…", "Send a pack of pages…", "Open in system browser"]) {
     expect(daily).not.toContain(folded);
   }
