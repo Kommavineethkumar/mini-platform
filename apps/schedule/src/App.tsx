@@ -177,7 +177,7 @@ import { bindSaver, saveDay, type SaveAnswer } from "./daySave";
 import { bindFreer, type Freer } from "./freeForApp";
 import { chatReadsPrivate } from "./agentEvents";
 import { bindCreator, bindUndoer, createAsked, NOT_YOURS, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { BEFORE_KEY, bindChanger, changeAsked, putBackAsked, readBefore, removeAsked, type BeforeStore, type Changer } from "./askedChange";
+import { beforeStore, bindChanger, changeAsked, putBackAsked, removeAsked, type Changer } from "./askedChange";
 import { aboutSaid, aboutThing, TERMINAL_APP, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
@@ -211,7 +211,7 @@ const DAY_MS = 1440 * MINUTE;
 /** The button of the message after a delete or a move; the shell sends it back as `command toast.action`. */
 const UNDO = "Undo";
 /** How the events were that an ask from outside this screen changed (askedChange.ts). */
-const BEFORE: BeforeStore = { read: async () => readBefore(await mini.kv.get(BEFORE_KEY)), write: (all) => mini.kv.set(BEFORE_KEY, all) };
+const BEFORE = beforeStore(mini.kv);
 /** The button of the message about an event that was added on a day out of sight. */
 const SHOW = "Show";
 /** The message about a move waits this long, so a nudge with the keys says where the event came to rest, once. */
@@ -2902,7 +2902,7 @@ export function App() {
           </>}
           {(offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitRow || labs.workHours || restCan) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
-            {restCan && <MenuItem icon="history" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
+            {restCan && <MenuItem icon="clock" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
             {catchShown && <MenuItem icon="history" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
             {fitRow && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}

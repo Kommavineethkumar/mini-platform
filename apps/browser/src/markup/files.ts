@@ -1,4 +1,4 @@
-// Mark up a page (Labs, `labsMarkup`): keeping a picture in Files, which alone writes to the workspace (its Pictures folder, never over a file).
+// Mark up a page (`labsMarkup`): keeping a picture in Files, which alone writes to the workspace (its Pictures folder, never over a file).
 import { mini } from "../mini";
 
 export const FILES_KEEP = "files.picture.keep.v1";

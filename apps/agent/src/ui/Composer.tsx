@@ -214,7 +214,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           {CHAT_MODES.map((m) => row(words.preset === m, () => c.setChatMode(m), CHAT_MODE_INFO[m].label, CHAT_MODE_INFO[m].sub, CHAT_MODE_INFO[m].icon))}
           {planFirst !== undefined && !moreOpen && (
             <button type="button" role="menuitemcheckbox" aria-checked={planFirst} class="mrow" onClick={() => void c.setPlanFirst(!planFirst)}>
-              <span class="l"><Icon name="list" size={12} />{PLAN_FIRST_LABEL}<span style={{ flex: 1 }} />{planFirst && <Icon name="check" size={13} />}</span>
+              <span class="l"><Icon name="list" size={14} />{PLAN_FIRST_LABEL}<span style={{ flex: 1 }} />{planFirst && <Icon name="check" size={14} />}</span>
               <span class="s">{PLAN_FIRST_SUB}</span>
             </button>
           )}
@@ -965,7 +965,7 @@ function ProjectFolders({ c, current, onDone }: { c: Controller; current?: strin
   const pick = (name: string | undefined) => { onDone(); if (name !== current) void c.setProjectFolder(name); };
   const row = (name: string | undefined, label: string, sub?: string) => (
     <button type="button" role="menuitemradio" aria-checked={name === current} class="mrow" key={label} onClick={() => pick(name)}>
-      <span class="l"><Icon name={name ? "folder" : "x"} size={13} />{label}<span style={{ flex: 1 }} />{name === current && <Icon name="check" size={13} />}</span>
+      <span class="l"><Icon name={name ? "folder" : "x"} size={14} />{label}<span style={{ flex: 1 }} />{name === current && <Icon name="check" size={14} />}</span>
       {sub && <span class="s">{sub}</span>}
     </button>
   );
@@ -982,7 +982,7 @@ function ProjectFolders({ c, current, onDone }: { c: Controller; current?: strin
       {(current || names.length > 0) && row(undefined, "No project folder", "The agent only answers")}
       {current && !names.includes(current) && row(current, current, "Not in this workspace now")}
       {shown.map((name) => row(name, name))}
-      {shown.length < names.length && <button type="button" role="menuitem" class="mrow" onClick={() => setAll(true)}><span class="l"><Icon name="more" size={13} />More folders…</span></button>}
+      {shown.length < names.length && <button type="button" role="menuitem" class="mrow" onClick={() => setAll(true)}><span class="l"><Icon name="more" size={14} />More folders…</span></button>}
     </>
   );
 }

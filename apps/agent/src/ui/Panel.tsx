@@ -245,7 +245,7 @@ export function Panel({ c }: { c: Controller }) {
         {more && (
           <Popover x={Math.max(0, more.right - PANEL_MORE_WIDTH)} y={more.bottom + 4} width={PANEL_MORE_WIDTH} label="More" onClose={() => setMore(null)}>
             <MenuItem icon="note" check={s.memory.open} onClick={() => { setMore(null); void c.openMemory(); }}>Memory</MenuItem>
-            {run && <MenuItem icon="eye" onClick={() => { setMore(null); openRun(c, run.id); }}>Open run inspector</MenuItem>}
+            {run && <MenuItem icon="eye" onClick={() => { setMore(null); openRun(c, run.id); }}>See steps</MenuItem>}
             {merged && <MenuItem icon="more" onClick={() => { setMore(null); viewOptions(more); }}>View options…</MenuItem>}
           </Popover>
         )}

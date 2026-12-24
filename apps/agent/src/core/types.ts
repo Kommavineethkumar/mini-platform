@@ -2416,3 +2416,6 @@ export interface Run {
 
 /** What was said in a chat the person brought in from another assistant (core/brought.ts). It is never part of `items`. */
 export interface Conversation { brought?: import("./brought").BroughtChat }
+
+/** When the person deleted what this run's steps read, wrote and sent (`AgentStore.clearRunRecord`). Its answer, time and cost stay. */
+export interface Run { cleared?: number }

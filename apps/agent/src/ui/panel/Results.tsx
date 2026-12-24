@@ -105,11 +105,11 @@ export function ResultCards({ c, run }: { c: Controller; run: Run }) {
     <div class="pn-results" role="group" aria-label="What this run left">
       <MadeChips things={made} c={c} />
       {files.length > 0 && (
-        <Card kind="files" lead={<Icon name="file" size={14} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="Open the run inspector" onOpen={inspect} />
+        <Card kind="files" lead={<Icon name="file" size={14} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="See the steps" onOpen={inspect} />
       )}
       {/* An answer about sources a person gathered names each of them under it, as something to open (PutBack.tsx). */}
       {hosts.length > 0 && !run.askedIn && (
-        <Card kind="sources" lead={<Icon name="book" size={14} />} title={`${count(hosts.length, docs.length ? "source" : "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="Open the run inspector" onOpen={inspect} />
+        <Card kind="sources" lead={<Icon name="book" size={14} />} title={`${count(hosts.length, docs.length ? "source" : "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="See the steps" onOpen={inspect} />
       )}
     </div>
   );
