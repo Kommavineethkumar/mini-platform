@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SURFACE_TEXT_MAX, afterSteps, alsoOnLine, longLine, parseSurfaceMessage, parseSurfaceParams, parseSurfaceState, parseSurfaceTake, parseSurfaceTakeAnswer,
-  afterLong, surfaceLong, surfaceMissing, surfaceOf, surfaceSteps, surfaceWhere, type SurfaceState, type SurfaceView,
+  afterLong, surfaceHeard, surfaceLong, surfaceMissing, surfaceOf, surfaceSteps, surfaceWhere, type SurfaceState, type SurfaceView,
 } from "@mini/types/oneSurface";
 import { makeSurface } from "../src/oneSurface";
 
@@ -109,6 +109,33 @@ describe("the state the shell sends", () => {
 });
 
 describe("following the object (surfaceSteps)", () => {
+  const behind = (text: string, rev: number, base: string, hereRev = 1): SurfaceState => ({ on: true, objects: [{ id: "obj_abcd12", text, rev, here: [{ scope: "w", item: "n_1", rev: hereRev, base }], elsewhere: [] }] });
+  const none = { base: new Map<string, string>(), applying: new Map<string, string>() };
+
+  it("goes by what the shell last heard this item shows: words it has are followed, words it has not are sent", () => {
+    // Joined: the object's text follows from this item's own words, whatever revision the app had counted to.
+    let s = afterSteps(behind("Old", 1, "Old"), [{ kind: "push", id: "obj_abcd12", item: "n_1", text: "Mine" }]);
+    expect(s.objects[0]?.here[0]).toEqual({ scope: "w", item: "n_1", rev: 2 });
+    s = surfaceHeard(s, behind("Theirs", 2, "Old"));
+    expect(surfaceSteps(s.objects, "w", () => "Mine", none)).toEqual([{ kind: "push", id: "obj_abcd12", item: "n_1", text: "Mine" }]);
+    s = surfaceHeard(s, behind("Mine and theirs", 3, "Mine"));
+    expect(surfaceSteps(s.objects, "w", () => "Mine", none)).toEqual([{ kind: "apply", id: "obj_abcd12", item: "n_1", text: "Mine and theirs", rev: 3 }]);
+  });
+
+  it("what the item has said it shows since stands over an older word of the shell's, until it sends something", () => {
+    let s = afterSteps(behind("Two", 2, "One"), [{ kind: "apply", id: "obj_abcd12", item: "n_1", text: "Two", rev: 2 }]);
+    s = surfaceHeard(s, behind("Three", 3, "One"));
+    expect(surfaceSteps(s.objects, "w", () => "Two", none)).toEqual([{ kind: "apply", id: "obj_abcd12", item: "n_1", text: "Three", rev: 3 }]);
+    s = surfaceHeard(afterSteps(s, [{ kind: "push", id: "obj_abcd12", item: "n_1", text: "Mine" }]), behind("Three", 3, "One"));
+    expect(s.objects[0]?.here[0]).toEqual({ scope: "w", item: "n_1", rev: 4, base: "One" });
+  });
+
+  it("an app whose items tidy a text says how it reads there, so the tidying is not taken as a change", () => {
+    const s = behind("New", 2, "\n Old ");
+    expect(surfaceSteps(s.objects, "w", () => "Old", { ...none, reads: (t) => t.trim() })).toMatchObject([{ kind: "apply", text: "New" }]);
+    expect(surfaceSteps(s.objects, "w", () => "Old", none)).toMatchObject([{ kind: "push", text: "Old" }]);
+  });
+
   const view = (text: string, rev: number, hereRev: number): SurfaceView => ({ id: "obj_abcd12", text, rev, here: [{ scope: "w", item: "n_1", rev: hereRev }], elsewhere: [] });
   const sync = (base?: string, applying: [string, string][] = []) => ({ base: new Map(base === undefined ? [] : [["obj_abcd12", base]]), applying: new Map(applying) });
 
