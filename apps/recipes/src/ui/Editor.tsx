@@ -1,6 +1,6 @@
 // Recipe editor: title, description, icon, category, mode, typed inputs, steps (actions with templated input),
 // the agent prompt, and the actions it may use (the apps follow from them).
-import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
@@ -13,6 +13,7 @@ import type { StepWhen } from "../stepEach";
 import { useLab } from "./useLab";
 import type { IdeaNote } from "../ideas";
 import { IdeaIntro } from "./IdeaIntro";
+import { useEditedRows } from "./editedRows";
 
 const ICONS = ["wand", "note", "globe", "term", "code", "reader", "bookmark", "kanban", "mail", "cal", "chart", "zap", "star", "search"];
 /** The plain name each icon choice reads out, instead of its kit id. */
@@ -77,12 +78,15 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
   const [mode, setMode] = useState<Mode>(start.mode);
   const currentMode = useRef(mode);
   const [inputs, setInputs] = useState(start.inputs);
+  const inputRows = useEditedRows(inputs);
   const [prompt, setPrompt] = useState(start.prompt);
   const currentText = useRef({ title, description, prompt });
   const composingText = useRef(new Set<keyof typeof currentText.current>());
   const [isComposing, setIsComposing] = useState(false);
   const [picked, setPicked] = useState(start.picked);
   const list = useSteps(start.steps, () => currentText.current.prompt, (text) => setText("prompt", text));
+  // A step added, taken out, duplicated or moved: the others make room or close up, and one that changes place travels there.
+  useListMotion(list.box, list.keys, { selector: "[data-step]" });
   const steps = list.steps;
   // Simple first: a new recipe is a title, a line and what the agent should do. Inputs, steps, actions,
   // category and icon wait under "More options", open from the start when this recipe already uses them.
@@ -243,11 +247,11 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
             </div>
           </div>
         </div>
-        <div class="rc-group">
+        <div ref={inputRows.ref} class="rc-group">
           <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Inputs</span><Button size="sm" icon="plus" onClick={addInput} disabled={inputs.length >= 8}>Add input</Button></div>
           {inputs.length === 0 && <div class="rc-sub">No inputs: it runs as is.</div>}
           {inputs.map((i, n) => (
-            <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+            <div key={n} data-flip-key={inputRows.ids[n]} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
               <div class="rc-edit-row">
                 <Field label="Name" value={i.name} onInput={(v) => setInput(n, { name: v })} mono />
                 <Field label="Label" value={i.label} onInput={(v) => setInput(n, { label: v })} />
