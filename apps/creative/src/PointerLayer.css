@@ -49,7 +49,7 @@
    of my own is in the accent colour. Under reduced motion the ring is still; the frame and the words are the same. */
 .creative-app .pts, .creative-app .pt-chips { position: absolute; inset: 0; overflow: visible; pointer-events: none; z-index: 2; /* style-ok: local stacking, points sit over the cards of their own board */ }
 .creative-app .pt-who { color: var(--peer, var(--muted)); transition: opacity var(--dur-slow) var(--ease); }
-.creative-app .pt-who[data-self] { color: var(--accent); }
+.creative-app .pt-who[data-self] { color: var(--accent-text); }
 .creative-app .pt-who[data-leaving] { opacity: 0; }
 .creative-app .pt-frame {
   position: absolute; box-sizing: border-box; border: 2px solid currentColor; border-radius: var(--c-card-r, var(--r-md));
@@ -76,7 +76,7 @@
 }
 /* The tag's fill is the person's colour; its words take the colour that reads on it. */
 .creative-app .pt-tag { color: var(--on-peer); }
-.creative-app .pt-who[data-self] .pt-tag { background: var(--accent); color: var(--on-accent); }
+.creative-app .pt-who[data-self] .pt-tag { background: var(--accent-fill); color: var(--on-accent); }
 .creative-app .pt-who:not([data-self]) .pt-tag { background: var(--peer, var(--muted)); }
 @keyframes creative-pt-ring { from { opacity: 0.9; scale: 0.3; } to { opacity: 0; scale: 2.4; } }
 @keyframes creative-pt-dot { from { scale: 0; } }

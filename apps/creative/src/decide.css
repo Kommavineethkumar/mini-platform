@@ -79,7 +79,7 @@
 
 .creative-app .dz-sides { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
 .creative-app .dz-side-title { margin: 0 0 var(--sp-1); font-size: var(--fs-micro); font-weight: var(--fw-semibold); text-transform: uppercase; color: var(--muted); }
-.creative-app .dz-side-for .dz-side-title { color: var(--ok); }
+.creative-app .dz-side-for .dz-side-title { color: var(--ok-ink); }
 .creative-app .dz-side-against .dz-side-title { color: var(--danger); }
 .creative-app .dz-none { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .creative-app .dz-reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
@@ -113,7 +113,7 @@
   background-size: 1px 100%, 100% 1px; background-position: 50% 0, 0 50%; background-repeat: no-repeat;
 }
 .creative-app .dz-zone { position: absolute; font-size: var(--fs-micro); font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-15) var(--sp-2); pointer-events: none; }
-.creative-app .dz-zone-quick { left: 0; top: 0; color: var(--ok); }
+.creative-app .dz-zone-quick { left: 0; top: 0; color: var(--ok-ink); }
 .creative-app .dz-zone-bet { right: 0; top: 0; }
 .creative-app .dz-zone-extra { left: 0; bottom: 0; }
 .creative-app .dz-zone-skip { right: 0; bottom: 0; color: var(--danger); }
@@ -187,7 +187,7 @@
 .creative-app .dz-chooser-row:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); }
 .creative-app .dz-chooser-row:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .creative-app .dz-chooser-text { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-.creative-app .dz-ahead { font-weight: var(--fw-regular); color: var(--ok); }
+.creative-app .dz-ahead { font-weight: var(--fw-regular); color: var(--ok-ink); }
 .creative-app .dz-chooser-why { grid-column: 2; font-size: var(--fs-sm); color: var(--muted); }
 .creative-app .dz-chooser-foot { display: flex; justify-content: flex-end; margin-top: var(--sp-2); }
 
@@ -206,7 +206,7 @@
 .creative-app .dz-chosen-text { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); color: var(--ink); overflow-wrap: anywhere; }
 .creative-app .dz-chosen-why, .creative-app .dz-chosen-by { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .creative-app .dz-record-reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
-.creative-app .dz-plus { font-weight: var(--fw-semibold); color: var(--ok); }
+.creative-app .dz-plus { font-weight: var(--fw-semibold); color: var(--ok-ink); }
 .creative-app .dz-minus { font-weight: var(--fw-semibold); color: var(--danger); }
 .creative-app .dz-also { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .creative-app .dz-record-foot { display: flex; gap: var(--sp-2); justify-content: flex-end; flex-wrap: wrap; }
