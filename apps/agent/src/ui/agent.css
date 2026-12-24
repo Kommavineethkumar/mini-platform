@@ -670,7 +670,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bot-advanced-mark { font-weight: var(--fw-regular); font-size: var(--fs-meta); }
 .bot-advanced > :not(summary) { margin-top: var(--sp-3); }
 /* Stays in sight at the sheet's foot: under ten templates, Next was past the end of what the sheet shows. */
-.bot-create-foot { position: sticky; bottom: 0; z-index: 1; /* style-ok: over the fields that scroll under it, inside the sheet's own layer */ display: flex; align-items: center; gap: var(--sp-2); padding-block: var(--sp-25); background: var(--sheet); border-top: 1px solid var(--hair); }
+.bot-create-foot { position: sticky; bottom: -14px; /* style-ok: the sheet body's own bottom padding, as .bs-savebar */ margin-bottom: -14px; z-index: 1; /* style-ok: over the fields that scroll under it, inside the sheet's own layer */ display: flex; align-items: center; gap: var(--sp-2); padding-block: var(--sp-25) calc(var(--sp-25) + 14px); background: var(--sheet); border-top: 1px solid var(--hair); }
 .bot-create-foot-gap { flex: 1; }
 .bot-create-preview { position: sticky; top: 0; min-width: 0; padding: var(--sp-3) var(--sp-35) var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--wash); }
 .bot-create-preview .bot-welcome { padding-top: var(--sp-15); }
