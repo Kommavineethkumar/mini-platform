@@ -9,16 +9,17 @@ Paste a link in the launcher, anywhere in Mini, and choose what to do with the p
 | `https://example.com/plans` | Open example.com/plans, then Watch this page for changes |
 | `snooze https://example.com/plans` | Tomorrow, tonight, the weekend, next week, a time of your own |
 | `snooze https://example.com/plans friday 9am` | Snooze until Friday at 9:00 AM |
+| `snooze https://example.com/plans every monday 9am` | Bring it back every Monday at 9:00 AM |
 | `watch https://example.com/plans` | Watch this page for changes, every hour |
 | `watch https://example.com/plans when it says "Book now" every day` | Watch this page for those words, every day |
 
-A pasted link shows two rows, never every command. The second is what this person does most with a link: watching it, or snoozing it until tomorrow. The rest is one key away: Actions (⌘K or Ctrl+K) on either row, or Tab for a day and a time, or for what to look for and how often. The notice afterwards has Undo.
+A pasted link shows two rows, never every command. The second is what this person does most with a link: watching it, or snoozing it until tomorrow. The rest is one key away: Actions (⌘K or Ctrl+K) on either row, or Tab for a day, a time and whether it repeats, or for what to look for and how often. The notice afterwards has Undo.
 
-A time is read as in "remind me …" (`ui/shell/src/state/quickAdd.ts`). Words that are not one time open the form, and are never guessed at.
+A time is read as in "remind me …" (`ui/shell/src/state/quickAdd.ts`). Every day, days of the week and a day of the month can repeat. What a snooze cannot keep, such as every hour, and words that are not a time open the form, and are never guessed at.
 
 ## What the Browser does
 
-`browser.page.snooze.v1 {url, until}` adds an ordinary snoozed tab that was never loaded, in the profile new tabs open in, and comes back by the same schedule as any other. A page that waits already takes the new time. `browser.page.snooze.undo.v1` takes it back while it still waits for the time it was given, and only for the person.
+`browser.page.snooze.v1 {url, until, repeat?}` adds an ordinary snoozed tab that was never loaded, in the profile new tabs open in, and comes back by the same schedule as any other. A page that waits already takes the new time. `repeat` is the rule of any repeating snooze (`sdk/types/snoozeRepeat.ts`), `until` its first time; without it, a page that has a rule keeps it. `browser.page.snooze.undo.v1` takes it back, an earlier time and rule included, while it still waits for the time it was given, and only for the person.
 
 Watching is the Browser's page watcher ([page-watch.md](../design/page-watch.md)): `browser.watch.create.v1`. The launcher asks once before it starts, and says what Mini will do. Words of the person's own go to `browser.watch.plan.v1` first, which sets nothing up; when they need the AI service, the question says that the page's text goes there.
 

@@ -10,6 +10,7 @@ import { padItem, type PadDigest } from "../../../../apps/remote/src/phonepad";
 import { statusItem, type StatusDigest } from "../../../../apps/remote/src/mystatus";
 import { checkinItem, type CheckinDigest } from "../../../../apps/remote/src/checkinpad";
 import { changesItem, type ChangesDigest } from "../../../../apps/remote/src/changes";
+import { shelfItem, type ShelfDigest } from "../../../../apps/remote/src/teamshelf";
 import { matesItem, type MatesDigest } from "../../../../apps/remote/src/mates";
 import { teamItem, type TeamDigest } from "../../../../apps/remote/src/teamcard";
 import { CORE, type ViewItem } from "./layout";
@@ -52,6 +53,8 @@ export interface RemoteSyncInput {
   checkin?: CheckinDigest | null;
   /** What teammates did, for the paired phone (state/phoneChanges.ts). */
   changes?: ChangesDigest | null;
+  /** What the team keeps on its shelf, for the paired phone (state/phoneShelf.ts). */
+  shelf?: ShelfDigest | null;
 }
 
 const realApp = (id: string) => id !== CORE && id !== REMOTE_APP_ID;
@@ -97,7 +100,7 @@ export function buildRemoteState(input: RemoteSyncInput, lastActiveAppId: string
       tooltip: s.tooltip, progress: s.progress, tint: s.tint,
       menu: s.menu?.map(({ id, label }) => ({ id, label })),
     }))), ...(input.sayland ? [digestItem(input.sayland)] : []), ...(input.remotehand ? [handItem(input.remotehand)] : []),
-      ...(input.runcard ? [runCardItem(input.runcard)] : []), ...(input.phonepad ? [padItem(input.phonepad)] : []), ...(input.team ? [teamItem(input.team)] : []), ...(input.mystatus ? [statusItem(input.mystatus)] : []), ...(input.mates ? [matesItem(input.mates)] : []), ...(input.checkin ? [checkinItem(input.checkin)] : []), ...(input.changes ? [changesItem(input.changes)] : []),
+      ...(input.runcard ? [runCardItem(input.runcard)] : []), ...(input.phonepad ? [padItem(input.phonepad)] : []), ...(input.team ? [teamItem(input.team)] : []), ...(input.mystatus ? [statusItem(input.mystatus)] : []), ...(input.mates ? [matesItem(input.mates)] : []), ...(input.checkin ? [checkinItem(input.checkin)] : []), ...(input.changes ? [changesItem(input.changes)] : []), ...(input.shelf ? [shelfItem(input.shelf)] : []),
       ...(input.tophone ? [toPhoneItem(input.tophone)] : []), ...(input.today ? [todayItem(input.today)] : [])],
     presenting: input.presenting,
     ...(input.shared?.length && !input.locked ? { shared: input.shared } : {}),

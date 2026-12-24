@@ -15,12 +15,14 @@ import { mayOpenSources, openSources, readSourcePages } from "./core/noteSources
 import { dissolveConflict, planGroupEdits, type GroupEdit } from "./core/groupEdit";
 import { STORE_PREFIX, profileNameOf, readProfiles, type ProjectProfile } from "./core/identity";
 import { backWords, returnsAt, validSnoozeUntil } from "./core/snooze";
+import { changedWords, keepsDateWords } from "./core/snoozeChange";
 import { emptyTabs, tabsReducer } from "./core/tabs";
 import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/tabsMarkdown";
 import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, isWebUrl, normalizeWebUrl, pageTitle } from "./core/url";
 import { snoozeLink, unsnoozeLink } from "./core/snoozeLink";
+import { readRepeat } from "@mini/types/snoozeRepeat";
 import { carriesSignIn } from "@mini/types/pageAddress";
 import { readClosed } from "./core/closed";
 import { readBookmarks, type BookmarksAsk } from "./bookmarksRead";
@@ -33,6 +35,7 @@ import { teamWidget } from "./core/teamWidget";
 import { TEAM_PAGES_ROOM, teamUrl } from "./core/teamPages";
 import { teamRoomProblem } from "./core/teamRoom";
 import { readTeamCopy } from "./teamCopy";
+import { tendWaits } from "./snoozeWatch";
 import { cleanAsk } from "./core/teamWatches";
 import { firstLook, teamLooker } from "./teamWatchLook";
 import { runTeamWatches } from "./teamWatchRun";
@@ -186,6 +189,37 @@ function groupEditsOf(input: { edit?: unknown; dissolve?: unknown } | undefined)
     }
   }
   return { edit, dissolve };
+}
+
+/** The sidebar's rows of tabs that came back. */
+async function showBack(ctx: Ctx, state: TabsState, ids: string[], now: number): Promise<void> {
+  try {
+    const held = ((await ctx.cap("shell.sidebar", "list"))?.entries ?? []) as SidebarEntry[];
+    const entries = wakeEntries(state, held, ids, now);
+    if (entries.length) await ctx.cap("shell.sidebar", "upsert", { entries });
+  } catch { /* the sidebar catches up when a Browser view opens */ }
+}
+
+/** Pages that are away until they change (snoozeWatch.ts): those that did come back, however many, with one notice. */
+async function wakeChanged(ctx: Ctx, state: TabsState): Promise<{ state: TabsState; back: number }> {
+  const { outcomes, finish } = await tendWaits(ctx, state.tabs).catch(() => ({ outcomes: [], finish: async () => {} }));
+  if (!outcomes.length) return { state, back: 0 };
+  const now = Date.now();
+  const { state: next, result: hit } = await updateSharedTabs(ctx, (current) => {
+    const hit = current.tabs.flatMap((t) => { const o = outcomes.find((x) => x.id === t.id && x.since === t.snoozeChange?.since); return o ? [{ tab: t, ...o }] : []; });
+    return { state: hit.length ? tabsReducer(current, { type: "snoozeChanged", items: hit.map(({ id, since, back }) => ({ id, since, ...(back ? { back } : {}) })), now }) : current, result: hit };
+  });
+  await finish();
+  const back = hit.filter((h) => h.back), first = back[0];
+  if (first?.back) {
+    await showBack(ctx, next, back.map((h) => h.id), now);
+    const one = back.length === 1, view = { appId: "dev.mini.browser", viewId: "main", params: { tabId: first.id } };
+    const text = one ? changedWords(pageTitle(first.tab).slice(0, 40), first.back) : backWords(back.map((h) => pageTitle(h.tab)));
+    // The person waits for this one, so it also goes out as a system notification when no Mini window is in front.
+    await ctx.cap("notify", "toast", { text, action: "Open", view, deliver: true }).catch(() => {});
+  }
+  for (const h of hit) if (h.why && h.tab.snoozedUntil) await ctx.cap("notify", "toast", { text: keepsDateWords(pageTitle(h.tab).slice(0, 40), h.why, h.tab.snoozedUntil) }).catch(() => {});
+  return { state: next, back: back.length };
 }
 
 const id = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -433,18 +467,17 @@ export default {
    */
   async "browser.snooze.wake.v1"(_input: unknown, ctx: Ctx) {
     const now = Date.now();
-    const { state: next, result: due } = await updateSharedTabs(ctx, (current) => {
+    let { state: next, result: due } = await updateSharedTabs(ctx, (current) => {
       const due = current.tabs.filter((t) => !t.private && (returnsAt(t) ?? Infinity) <= now);
       return { state: due.length ? tabsReducer(current, { type: "wakeDue", now }) : current, result: due };
     });
     if (due.length) {
-      try {
-        const held = ((await ctx.cap("shell.sidebar", "list"))?.entries ?? []) as SidebarEntry[];
-        const entries = wakeEntries(next, held, due.map((t) => t.id), now);
-        if (entries.length) await ctx.cap("shell.sidebar", "upsert", { entries });
-      } catch { /* the sidebar catches up when a Browser view opens */ }
+      await showBack(ctx, next, due.map((t) => t.id), now);
       await ctx.cap("notify", "toast", { text: backWords(due.map(pageTitle)) }).catch(() => {});
     }
+    // Timed returns are done; pages that wait for a change may have to be read, which takes a while.
+    const { state: after, back } = await wakeChanged(ctx, next);
+    next = after;
     const hasSnoozed = (state: TabsState | undefined) => state?.tabs.some((t) => !t.private && !!t.snoozedUntil);
     if (!hasSnoozed(next)) {
       try {
@@ -457,39 +490,42 @@ export default {
         }
       } catch { /* the Browser also manages this schedule while its view is open */ }
     }
-    return { woken: due.length };
+    return { woken: due.length + back };
   },
 
   /**
    * Puts a page away until a time, from its address alone: nothing is loaded, and no Browser view has to be open. It comes back as
    * one of the person's own tabs, by the same schedule as any snoozed tab. Mini's launcher asks this for a pasted link.
+   * With `repeat` it comes back on that rule, `until` being the first time.
    */
-  async "browser.page.snooze.v1"(input: { url?: unknown; until?: unknown } | undefined, ctx: Ctx) {
+  async "browser.page.snooze.v1"(input: { url?: unknown; until?: unknown; repeat?: unknown } | undefined, ctx: Ctx) {
     const raw = typeof input?.url === "string" ? input.url.trim() : "";
     const url = raw.length <= SNOOZE_URL_MAX && isWebUrl(raw) ? normalizeWebUrl(raw) : null;
     if (!url) throw new InvalidInput("url must be a web address that starts with http or https.");
     if (carriesSignIn(raw) || carriesSignIn(url)) throw new InvalidInput("This link may hold a sign-in code, so Mini does not keep it. Open it instead.");
     const now = Date.now(), until = validSnoozeUntil(typeof input?.until === "string" ? Date.parse(input.until) : undefined, now);
     if (until === null) throw new InvalidInput("until must be a time ahead, within a year, such as 2026-12-25T09:00:00+01:00.");
+    const repeat = input?.repeat === undefined || input.repeat === null ? undefined : readRepeat(input.repeat);
+    if (repeat === null) throw new InvalidInput("repeat must be a time and the days it holds for, such as {\"at\": \"09:00\", \"days\": [1, 4]}, or {\"at\": \"09:00\", \"monthDay\": 1}.");
     const profile = await newTabProfile(ctx);
-    const { state, result } = await updateSharedTabs(ctx, (current) => snoozeLink(current, { id: id("t"), url, until, now, ...(profile ? { profile } : {}) }));
+    const { state, result } = await updateSharedTabs(ctx, (current) => snoozeLink(current, { id: id("t"), url, until, now, ...(repeat ? { repeat } : {}), ...(profile ? { profile } : {}) }));
     // Set first: should the sidebar fail, the page still comes back.
     await keepWakeSchedule(ctx);
     await showInSidebar(ctx, state, result.tabId, now);
     return {
       tabId: result.tabId, url, until: new Date(until).toISOString(), created: result.was === null,
-      undo: { action: "browser.page.snooze.undo.v1", title: result.was === null ? "Take the page out of Snoozed" : "Put the earlier time back", input: { tabId: result.tabId, until: new Date(until).toISOString(), ...(result.was === null ? {} : { was: new Date(result.was).toISOString() }) } },
+      undo: { action: "browser.page.snooze.undo.v1", title: result.was === null ? "Take the page out of Snoozed" : "Put the earlier time back", input: { tabId: result.tabId, until: new Date(until).toISOString(), ...(result.was === null ? {} : { was: new Date(result.was).toISOString() }), ...(result.wasRepeat ? { wasRepeat: result.wasRepeat } : {}) } },
     };
   },
 
   /** Takes back what `browser.page.snooze.v1` did, while the page is still away until the time it was given. Only for the person. */
-  async "browser.page.snooze.undo.v1"(input: { tabId?: unknown; until?: unknown; was?: unknown } | undefined, ctx: Ctx) {
+  async "browser.page.snooze.undo.v1"(input: { tabId?: unknown; until?: unknown; was?: unknown; wasRepeat?: unknown } | undefined, ctx: Ctx) {
     if (ctx.task || ctx.actor?.kind !== "user") throw new InvalidInput("Only the person can take a snoozed page back.");
     const tabId = typeof input?.tabId === "string" ? input.tabId : "", until = typeof input?.until === "string" ? Date.parse(input.until) : Number.NaN;
     const now = Date.now(), was = input?.was === undefined ? null : validSnoozeUntil(Date.parse(String(input.was)), now);
     // The earlier time has passed by now: the page was due, so it stays where it is rather than go missing.
     if (input?.was !== undefined && was === null) return { undone: false, message: "The earlier time has passed, so the page keeps its new one." };
-    const { state, result: undone } = await updateSharedTabs(ctx, (current) => unsnoozeLink(current, { tabId, until, was, now }));
+    const { state, result: undone } = await updateSharedTabs(ctx, (current) => unsnoozeLink(current, { tabId, until, was, wasRepeat: readRepeat(input?.wasRepeat), now }));
     if (!undone) return { undone, message: "That page has already come back or was changed." };
     if (was !== null) await showInSidebar(ctx, state, tabId, now);
     else await ctx.cap("shell.sidebar", "remove", { ids: [tabId] }).catch(() => {});

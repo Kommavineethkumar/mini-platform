@@ -4,7 +4,8 @@
 //
 // "Looked at" is one time per watch, kept here for all of Mini: a change seen on any screen is seen on every one.
 import { DND_AGAIN_MS, noticeText as summaryText, plan, quietUntil, readPrefs, readTold, type Dnd, type PageChange } from "../core/updateSummary";
-import type { Watch, WatchEvent } from "./core/types";
+import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
+import { tellsPerson, type Watch, type WatchEvent } from "./core/types";
 import { get, readEvents, readWatches } from "./store";
 import { noticeText, type TellCtx } from "./tell";
 
@@ -45,7 +46,7 @@ const seenOf = (raw: unknown): Seen => {
 interface News { watch: Watch; first: WatchEvent; last: WatchEvent; times: number; seenAt: number }
 /** The matches of each watch since the person looked. Those of a watch that is gone, or that another feature tells of, are left out. */
 function newsOf(watches: readonly Watch[], events: readonly WatchEvent[], seen: Seen): News[] {
-  const byId = new Map(watches.filter((w) => w.tell !== "quiet").map((w) => [w.id, w])), out = new Map<string, News>();
+  const byId = new Map(watches.filter(tellsPerson).map((w) => [w.id, w])), out = new Map<string, News>();
   for (const e of events) {
     const watch = byId.get(e.watch.id), seenAt = seen[e.watch.id] ?? watch?.createdAt ?? 0;
     if (e.kind !== "match" || !watch || e.at <= seenAt) continue;
@@ -70,24 +71,34 @@ const changeOf = (n: News): PageChange => ({
 });
 
 async function readNews(ctx: UpdatesCtx): Promise<{ watches: Watch[]; news: News[] }> {
-  const [watches, events, seen] = await Promise.all([readWatches(ctx), readEvents(ctx), get<unknown>(ctx, UPDATES_KV.seen)]);
+  const [all, events, seen, never] = await Promise.all([readWatches(ctx), readEvents(ctx), get<unknown>(ctx, UPDATES_KV.seen), get<unknown>(ctx, NEVER_KV_KEY)]);
+  // A site the person has since put on the list Mini never keeps pages of is not spoken of either.
+  const hosts = readNeverList(never), watches = all.filter((w) => !onNeverList(w.url, hosts));
   return { watches, news: newsOf(watches, events, seenOf(seen)) };
 }
 export const readUpdates = async (ctx: UpdatesCtx): Promise<PageUpdate[]> => (await readNews(ctx)).news.map(updateOf);
+/** The same, and how many pages are being watched: what a place says when nothing is new. */
+export async function readUpdatesAndWatching(ctx: UpdatesCtx): Promise<{ updates: PageUpdate[]; watching: number }> {
+  const { watches, news } = await readNews(ctx);
+  return { updates: news.map(updateOf), watching: watches.filter((w) => w.status === "on" && tellsPerson(w)).length };
+}
 
 const wrap = (v: unknown) => (v === undefined ? { present: false } : { present: true, value: v });
 async function swap(ctx: UpdatesCtx, key: string, seen: unknown, value: unknown): Promise<boolean> {
   return !!(await ctx.cap("storage.kv", "compareExchangeMany", { checks: { [key]: wrap(seen) }, entries: { [key]: value } }))?.swapped;
 }
 
-/** Marks watches as looked at now, or puts them back as they were before any look since their last news. Answers how many. */
-export async function setSeen(ctx: UpdatesCtx, ids: readonly string[], seen: boolean): Promise<number> {
+/**
+ * Marks watches as looked at, or puts them back as they were before any look since their last news. Answers how many. `upTo` is the time
+ * of the newest news the person had in front of them: what was found after it stays new.
+ */
+export async function setSeen(ctx: UpdatesCtx, ids: readonly string[], seen: boolean, upTo = Date.now()): Promise<number> {
   for (let i = 0; i < TRIES; i++) {
     const [raw, watches, events] = await Promise.all([get<unknown>(ctx, UPDATES_KV.seen), readWatches(ctx), readEvents(ctx)]);
     const here = new Set(watches.map((w) => w.id)), pages = Object.fromEntries(Object.entries(seenOf(raw)).filter(([id]) => here.has(id)));
     for (const id of ids) {
       const last = events.filter((e) => e.kind === "match" && e.watch.id === id).at(-1);
-      pages[id] = seen ? Date.now() : last ? last.at - 1 : pages[id] ?? 0;
+      pages[id] = seen ? Math.max(pages[id] ?? 0, Math.min(upTo, Date.now())) : last ? last.at - 1 : pages[id] ?? 0;
     }
     if (await swap(ctx, UPDATES_KV.seen, raw, { v: 1, pages })) return ids.length;
   }
@@ -107,7 +118,7 @@ export async function tellPerson(ctx: UpdatesCtx, also: number | null = null): P
   const dnd = await dndNow(ctx);
   for (let i = 0; i < TRIES; i++) {
     const { watches, news } = await readNews(ctx), raw = await get<unknown>(ctx, UPDATES_KV.told), now = Date.now();
-    const watching = news.length > 0 || watches.some((w) => w.status === "on" && w.tell !== "quiet");
+    const watching = news.length > 0 || watches.some((w) => w.status === "on" && tellsPerson(w));
     const p = plan(news.map(changeOf), readTold(raw, now), readPrefs(ctx.settings), now, dnd, watching);
     if (JSON.stringify(p.told) !== JSON.stringify(raw) && !(await swap(ctx, UPDATES_KV.told, raw, p.told))) continue;
     if (p.send) {

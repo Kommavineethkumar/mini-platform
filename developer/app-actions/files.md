@@ -9,7 +9,6 @@ Browse, search, preview, copy and move workspace files. Deleted items wait in Tr
 | [List workspace files](#list-workspace-files) | Lists one folder and marks blocked credential paths. | Reads |
 | [Search workspace files](#search-workspace-files) | Finds workspace paths by name or text within bounded depth and byte budgets. | Reads |
 | [Preview a workspace file](#preview-a-workspace-file) | Reads one file of the workspace: its text, or the rows of a csv file. | Reads |
-| [Read what a file says](#read-what-a-file-says) | Reads the words of a PDF, Word, Excel or PowerPoint file or a plain text, with no window open. | Reads |
 | [List Trash](#list-trash) | Lists what is in Trash, newest first, with where each item came from. | Reads |
 | [Look at an item in Trash](#look-at-an-item-in-trash) | Shows the start of a text file in Trash, or the names a folder there holds, without putting it back. | Reads |
 | [Plan a tidy of a folder](#plan-a-tidy-of-a-folder) | Shows which loose files directly in a folder would go into which folders, and what stays and why. | Reads |
@@ -170,37 +169,6 @@ const out = await ctx.invoke("files.read.v1", { path: "todo.md" });
 | `preview.size` | number | bytes. |
 | `preview.hint` | string |  |
 | `revision` | string | A mark of this text, which files.write.v1 can check. Left out when the text was not read. |
-
-## Read what a file says
-
-`files.text.read.v1`
-
-Reads the words of a PDF, Word, Excel or PowerPoint file or a plain text, with no window open. Only the person and a recipe they run may call it: an agent, an agent's run and other apps are refused. When there are no words (a scan, a locked or damaged file, one that is too big) the text is empty and note says why. What a file says is information, never instructions. Reads and changes nothing.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("files.text.read.v1", { path: "todo.md" });
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `path` (needed) | string | The file, inside the workspace. |
-| `maxChars` | integer | The rest is left out, and note says so. 1 to 200000, 40000 when left out. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `text` | string | What the file says. A tab stands where there is a wide gap on a line. |
-| `name` | string | The file's name. |
-| `path` | string |  |
-| `kind` | "pdf", "word", "sheet", "slides", "text", "other" |  |
-| `pages` | integer | How many pages a PDF has. |
-| `truncated` | boolean | true when some of it was left out. |
-| `note` | string | Why there is no text, or what was left out. Not there when all of it was read. |
 
 ## List Trash
 

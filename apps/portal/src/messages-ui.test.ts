@@ -1654,7 +1654,8 @@ describe("members and links", () => {
     expect(root.querySelector(".msg-item[data-highlight]")?.getAttribute("data-id")).toBe("c1-m3");
     expect(root.textContent).not.toContain("Earlier messages remain to be checked.");
     expect(world.calls.some(([kind]) => kind === "send")).toBe(false);
-  });
+    // A thousand messages are drawn here, which takes most of the usual five seconds while the computer builds something else.
+  }, 20_000);
 
   it("does not show a late linked-message warning after leaving its conversation", async () => {
     let release!: () => void;

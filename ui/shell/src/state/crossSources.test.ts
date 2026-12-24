@@ -33,6 +33,16 @@ describe("events", () => {
     expect(hitsFromEvents([ev("e0", "Budget chat", 6, 10)], "budget", "s", NOW)[0]?.sub).toBe(`Yesterday at ${at(10)}`);
     expect(whenWords(new Date(2024, 1, 9, 14).getTime(), NOW)).toBe(`${new Date(2024, 1, 9).toLocaleDateString([], { weekday: "long" })} at ${at(14)}`);
   });
+  it("have no hour when they take whole days, and say the day they end on when it is not this one", () => {
+    const span = (from: Date, to: Date) => ({ id: "x", title: "Trip", start: stamp(from), end: stamp(to), day: stamp(from).slice(0, 10) });
+    const says = (from: Date, to: Date) => hitsFromEvents([span(from, to)], "trip", "s", NOW)[0]?.sub;
+    expect(says(new Date(2024, 1, 7), new Date(2024, 1, 8))).toBe("Today, all day");
+    expect(says(new Date(2024, 1, 8), new Date(2024, 1, 9))).toBe("Tomorrow, all day");
+    expect(says(new Date(2024, 1, 6), new Date(2024, 1, 9))).toBe("Now, until tomorrow");
+    expect(says(new Date(2024, 1, 6, 9), new Date(2024, 1, 9, 17))).toBe(`Now, until ${new Date(2024, 1, 9).toLocaleDateString([], { weekday: "long" })} at ${at(17)}`);
+    // One that ends at midnight ends today.
+    expect(says(new Date(2024, 1, 7, 9), new Date(2024, 1, 8))).toBe(`Now, until ${at(0)}`);
+  });
   it("says from when until when the call of an event can be joined, and nothing of an event with none", () => {
     const facts = (more: object) => hitsFromEvents([{ ...ev("e", "Standup", 8, 9), ...more }], "standup", "s", NOW)[0]?.facts;
     const start = Date.parse(ev("e", "Standup", 8, 9).start), end = Date.parse(ev("e", "Standup", 8, 9).end);
