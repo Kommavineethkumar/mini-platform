@@ -95,6 +95,39 @@ text, has no source to open, and keeps no excerpts.
 | `apps/agent/src/ui/notesFromChat.ts` `saveToNotesView` (Save to Notes on an answer or a report) | `{ capture: { title, text, textCut?, selection?, quoted?, app, prefer }, kinFrom }`: the answer, or the part selected, then `## Sources` with the title and address (no session fields) of each page read, the path and page of each PDF and the title of each note; at most 20 | Notes' `capture` view, saved only when the person presses Save there | `keptSources` sends no source from a run that used a private tab or ran Incognito; an attached tab has no address unless the Browser's tab list, which never names a private tab, names it | `apps/agent/test/sources.test.ts`, `answer-sources.test.tsx`, `note-mentions.test.tsx` |
 | `apps/agent/src/ui/AnswerSources.tsx` `openSource`, `Chat.tsx` `SentChip` | `sourceView(ref)`: the page's address, a PDF's path, page and quote, or a note's or chat's id | the Browser, the Reader, Notes or the Agent, on the person's press | the same `from`; nothing is built for a private tab | `apps/agent/test/answer-sources.test.tsx` |
 
+## Put on a board from research apps
+
+The Browser, the Reader, Notes and the Agent put notes on a board with the same hand-off Creative and Builder use
+(`mini.ui.openView({ app: "dev.mini.canvas", view: "main", params: { handoff } })`), and each note may say where it came from
+([sources](sources.md)). `apps/canvas/src/handoff.ts` `readBoardArrival` reads exactly these keys and drops every other:
+
+```ts
+handoff: {
+  v: 1,
+  id: string,        // 8 to 40 of a-z and 0-9, new for each press; Canvas puts an id down once
+  at: number,        // Date.now(); older than 10 minutes is refused, in words
+  from: "browser" | "reader" | "notes" | "agent",
+  title: string,     // one line, 120 characters; required
+  about?: string,    // under the title, 600 characters
+  groups: {          // 1 to 8; a group with no items draws nothing
+    title: string,   // 80 characters
+    items: (string | { text: string, from?: SourceRef })[]   // at most 40 a group and 150 in all, 600 characters each
+  }[]
+}
+```
+
+`from` is read with `parseSource`: one that does not read is no source, never a refusal. An item that is neither a string nor
+`{ text }` refuses the whole hand-off, as before. It lands as Creative's does: a heading, a frame per group and a sticky per item, one
+step of Undo, selected and in view, with the notice "From Browser: <title>". A view-only board says so and takes nothing. On a board
+other people can open, a `document`, `note` or `chat` stays on this device and only a `page` goes on the sticky. The sender leaves
+private tabs out before it builds anything.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/useShapeSources.tsx`, `App.tsx` (`sourceView`) | the button under a selected shape; command menu, "Open where this came from" | the SDK's `sourceView`: `{ url, quote? }`, `{ path, page?, quote? }`, `{ noteId }` or `{ conversationId }` | the Browser, Reader, Notes or Agent | a shared board's non-page source is never offered (`sourceOf`) | `apps/canvas/test/shapeSource.test.ts`, `shapeSource.ui.test.tsx` |
+| `apps/canvas/src/boardWords.ts` `notesParams`, `App.tsx` `sendWords` | Export, "Save to Notes" (selection, frame or whole board); command menu | `{ capture: { title, text, app: "Canvas", prefer: "page" } }`, `text` Markdown of at most 90,000 characters with a source line under what has one | Notes' `capture` view, saved only when the person presses Save there | who wrote what, comments, votes a session hides, shapes' and the board's ids, a note's or chat's id | `apps/canvas/test/boardWords.test.ts`, `shapeSource.ui.test.tsx` |
+| `apps/canvas/src/boardWords.ts` `agentParams`, `App.tsx` `sendWords` | More, "Ask the Agent about this" (with a selection only); command menu | `{ source: "canvas", attachments[] }`: first `{ kind: "text", title, text }`, the same Markdown of at most 30,000 characters; then at most five `{ kind: "page" \| "file" \| "text", title, text, url?, from }`, `from` a `SourceRef` | the Agent's `panel` view; nothing is sent to a model until the person sends | as above; no question is filled in | as above |
+
 ## Canvas, Creative and Builder
 
 Three apps that make things together hand work to each other with one press. The same words and the same icon name each

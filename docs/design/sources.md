@@ -42,3 +42,10 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   file, never by its folders.
 * **A quote added to a note** whose last quote is from the same place (the same citation to the letter) joins it above that one
   line, so the citation stays the last line, where Stream reads it (`apps/notes/src/capture/add.ts`).
+
+## Where each app keeps one
+
+* **Canvas** (`apps/canvas/src/shapeSource.ts`): the optional field `source` on a shape. On a board other people can open only a page
+  is written there; every other kind is taken off each edit before it is written and kept on this device, by board and shape
+  (`mini.canvas.sources.v1`, the newest 500). Reading follows the same rule, so a path another build wrote on a shared board is never
+  offered. A shape whose source does not read stands without one.
