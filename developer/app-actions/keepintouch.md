@@ -25,6 +25,7 @@ Remembers the people who matter to you: their birthdays, when you last talked, a
 | [Take back a change to a person](#take-back-a-change-to-a-person) | Takes back one of the last eight changes to a person, as the “undo” of another answer says. | Changes |
 | [Bring back a deleted person](#bring-back-a-deleted-person) | Brings back someone deleted in the last 30 days, with everything kept about them. | Changes |
 | [Add several people](#add-several-people) | Adds up to 200 people at once, for example from a contact file the person chose. | Changes |
+| [Turn the morning reminder for birthdays and promises on or off](#turn-the-morning-reminder-for-birthdays-and-promises-on-or-off) | Turns Keep in touch's own morning reminder on or off, and sets its time. | Changes |
 | [Delete people](#delete-people) | Deletes a person with everything kept about them. | Deletes |
 
 **It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
@@ -833,6 +834,36 @@ const out = await ctx.invoke("keepintouch.people.import.v1", { people: [ { name:
 | `added[].id` | string |  |
 | `added[].name` | string |  |
 | `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+
+## Turn the morning reminder for birthdays and promises on or off
+
+`keepintouch.reminder.set.v1`
+
+Turns Keep in touch's own morning reminder on or off, and sets its time. It says, without names, when a birthday, another date or a promise is today or tomorrow, and on Mondays, if they want, how many people to say hello to. Use this when the person asks to be told each morning about birthdays or people to talk to. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("keepintouch.reminder.set.v1", { on: true });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` (needed) | boolean | True turns the reminder on, false turns it off. |
+| `time` | string | When, on a 24-hour clock (HH:MM), like 09:00. Left out, it stays as it was; 09:00 at first. |
+| `mondays` | boolean | True: on Mondays it also says how many people they have not talked to in a while. Left out, this stays as it was. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
+| `time` | string | HH:MM, on a 24-hour clock. |
+| `mondays` | boolean |  |
+| `message` | string |  |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 
 ## Delete people
 
