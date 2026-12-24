@@ -90,7 +90,8 @@ Mini then draws, over any app: who else has the item open, its discussion with @
 - `mini.shared.onInfo` gives `{ available, comments, unread, resolved }` for an app that wants a count beside its own button; `mini.shared.discuss()` opens the discussion. Both are optional.
 - `mini.shared.openItem({ app, key, context? })` opens an item in the app it belongs to, for an app that lists other apps' items. That app gets the key in `onOpen` and nothing else; the caller needs `shell.views`.
 - `mini.shared.did("added 3 tasks")` puts a change in the team's "What changed" list (below). One line, where the app has just saved something the person did by hand to the item on show. The words go on from their name; without any it reads "changed it".
-- An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole.
+- An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole. An app that also has its own place to talk about the whole item shows it with `discussion: false`: one item never has two places to talk.
+- Notes tells a person named in a comment on a note's text through an open channel with a plain title, `comments on the note “Launch plan”`, never through the note's discussion ([note-text-comments](note-text-comments.md)). Its link's key is `<note id>#t.<comment id>`: a key may lead to a place inside the item, and the app that made it is the one that reads it.
 
 The messages and their limits are in CONTRACT § 5, "Shared items".
 
@@ -251,6 +252,17 @@ Added 2026-12-24 with Terminal's team runbooks (`apps/terminal/src/runbook.ts`, 
 - **Each person's app clears that person's own marks** that no longer count, with their next tick. Nobody else's are touched.
 - **A command in a list is text.** It goes to the reader's own prompt when they press for it, as one line, and never runs by that. What a terminal prints is not part of a runbook and is not read for it.
 
+### Something said to the team
+
+Added 2026-12-24 with Voice 2.11.0 (`apps/voice/src/core/teamSay.ts`, `session/sayTeam.ts`, `ui/Said.tsx`). A person speaks or types a message, reads it, and sends it to everyone in the workspace or project; teammates read it or have it read aloud.
+
+- **Words only.** A recording is turned into text on the way every talk with Voice takes, and never reaches the room. The words come back to the box that asked for them, not to the Agent or to Recent, and go only on "Send to the team". What looks like a secret, a number or a contact detail is held back.
+- **A room of its own**, `messages` under Voice, beside `handoffs`, so an older Voice goes on reading its handoffs. `t~<writer>~<id>` is `{ v: 1, by, text, to? }` (2,000 characters), `r~<writer>~<id>~<person>` is that person's one answer. Each counts only when the Portal's `by` is the person its key names, and is drawn as text.
+- **`to` is a name somebody typed**, for "For you" on the screen of whoever has that name. It hides nothing: everyone there can read the message, and the dialog says so.
+- **At most 20 for each person.** Sending one more takes that person's oldest away, which the dialog says first, by name. Only the writer takes a message back, with its answers.
+- **What was heard stays on the device.** Nobody is told. A message is new for seven days, so someone who joins is not asked to listen to all there was.
+- **Answers are entries**, as in a handoff: an app can name an item for Mini's discussion but cannot post to it. The open message is named with `mini.shared.show`, so its discussion, who has it open and handing it on work as everywhere.
+
 ### What comes of a discussion
 
 Added 2026-12-24. Each comment has one quiet menu (on a pointer over it, with the keyboard, always on a touch screen). It can mark the comment as decided, or make a task of it (`ui/shell/src/frame/ItemOutcomes.tsx`, `state/itemThread.ts`, `state/itemTask.ts`). Someone who may not write has no menu.
@@ -288,7 +300,7 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 - **Quiet.** Nothing that fails is said, because the change itself went through. Out of reach, a change is tried again once a minute, ten times.
 - **Privacy.** With "Show teammates what I have open" off nothing is written, by apps or by Mini. Viewers and guests read the list and never write it. A personal workspace, and an app in its personal copy, have none.
 - **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar. Portal shows a project's own on the project's Home, together with what the portal knows of its tasks; it reads the room with `@mini/types/teamActivity`, as the shell does.
-- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook and Builder call `did`; for other apps only Mini's own three show.
+- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes and Creative call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
 
