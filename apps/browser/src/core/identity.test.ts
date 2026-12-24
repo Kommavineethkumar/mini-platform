@@ -36,7 +36,7 @@ describe("identities and stores", () => {
     // ids that read alike never share a store, even when no list knows about the other (profiles are kept per workspace)
     expect(projectKey("prj_a")).not.toBe(projectKey("prj-a"));
     expect(projectKey("prj_a")).not.toBe(projectKey("PRJ_A"));
-    const long = projectKey("p".repeat(40) + "_x")!;
+    const long = projectKey(`${"p".repeat(40)}_x`)!;
     expect(long.length).toBeLessThanOrEqual(32);
     expect(validKey(long)).toBe(true);
     expect(validKey("-a")).toBe(false);

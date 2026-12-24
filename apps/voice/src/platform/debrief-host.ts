@@ -36,7 +36,7 @@ export function createDebriefPlatform(mini: Mini): DebriefPlatform {
       return (await run<{ people: Member[] }>(mini, "teamboard.project.people.v1", { project: projectId })).people;
     },
     async keepApps() {
-      const all = new Set((await mini.actions.list()).map((a) => a.id));
+      const all = new Set((await mini.actions.list({ ids: [NOTE, TASK] })).map((a) => a.id));
       if (!all.has(NOTE) || !all.has(TASK) || !mayWriteHere(mini)) return null;
       return {
         note: async (text) => (await run<{ id: string }>(mini, NOTE, { text })).id,

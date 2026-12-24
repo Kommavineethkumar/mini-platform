@@ -46,8 +46,10 @@ export function helpersOf(todo: readonly { text: string; status: string }[], cha
   }
   return out;
 }
-/** What the person can send their agent about it. */
-export const leaveIt = (text: string, name: string): string => `${name} is doing “${standText(text)}” on the checklist. Leave that part to ${name} and go on with the rest.`;
+/** What the person can send their agent about it. For a plan that waits for its start it must not read as a go-ahead. */
+export const leaveIt = (text: string, name: string, where: "list" | "plan" | "draft" = "list"): string => where === "draft"
+  ? `${name} is doing “${standText(text)}”. Take that step out of the plan and show me the plan again. Don't start it yet.`
+  : `${name} is doing “${standText(text)}” ${where === "plan" ? "in the plan" : "on the checklist"}. Leave that part to ${name} and go on with the rest.`;
 
 /** What one person's device clears: the parts they took of chats that are no longer shared. */
 export const staleParts = (rows: readonly Row[], chats: readonly SharedChat[], me: string): string[] => {

@@ -13,13 +13,16 @@ import type { ScopeMember } from "../types";
 import "./admin.css";
 import { Rows } from "../moves";
 
-export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: { kind: api.MemberScopeKind; id: string; editable: boolean; leadUserId?: string | null; onChanged?: () => unknown }) {
+export function MembershipEditor({ kind, id, editable, workspace, leadUserId, onChanged }: { kind: api.MemberScopeKind; id: string; editable: boolean;
+  /** Of a project: the workspace it is in, whose people can open the project without being in this list. */ workspace?: { id: string; name: string }; leadUserId?: string | null; onChanged?: () => unknown }) {
   const s = useSession();
   const account = api.getAccount();
   const removal = useMemo(() => new AbortController(), [account, kind, id, editable]);
   useLayoutEffect(() => () => removal.abort(), [removal]);
   const canRemove = () => editable && !removal.signal.aborted && api.getAccount() === account;
   const res = useResource(() => api.scopeMembers(kind, id), [kind, id]);
+  // Asked only to say what a removal takes away. Somebody who is not in the workspace may not read its people.
+  const around = useResource(() => api.scopeMembers("workspace", workspace?.id ?? ""), [workspace?.id], !workspace || !editable);
   const roles = kind === "workspace" ? WS_ROLES : PROJECT_ROLES;
   const [addUser, setAddUser] = useState("");
   const [addRole, setAddRole] = useState<string>("member");
@@ -51,7 +54,8 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
         const remove = async (m: ScopeMember) => {
           if (!canRemove()) return;
           const lead = m.userId === leadUserId ? ` They stop being its lead.` : "";
-          if (!(await confirmDialog({ title: `Remove ${m.name}?`, body: `They lose access to this ${kind} straight away.${lead} They stay in the organisation.`, confirmLabel: "Remove", signal: removal.signal })) || !canRemove()) return;
+          const loses = workspace && stillOpens(m, workspace.name, around.data, s.people.find((p) => p.userId === m.userId)?.role) || `They lose access to this ${kind} straight away.`;
+          if (!(await confirmDialog({ title: `Remove ${m.name}?`, body: `${loses}${lead} They stay in the organisation.`, confirmLabel: "Remove", signal: removal.signal })) || !canRemove()) return;
           await wrap(() => run({ done: `${m.name} removed`, signal: removal.signal }, async () => {
             const removed = await api.removeScopeMember(kind, id, m.userId, m.role);
             if (!canRemove()) {
@@ -94,6 +98,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
               ]} /></div>
             )}
             {members.length === 0 && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{editable && available.length > 0 ? "No members yet. Choose the first person below." : "No members yet."}</div>}
+            {workspace && <div class="hint">Everyone in {workspace.name} can open this project.{editable && available.length > 0 && ` Add a person to give them a role here, or to let in somebody from outside ${workspace.name}.`}</div>}
             {editable && !available.length && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Everyone in the organisation is already here.{kind === "workspace" && can(s.role, "members.manage") && <>{" "}<LinkButton size="inline" onClick={() => s.go("members", { invite: "1", inviteTo: id, at: String(Date.now()) })}>Invite someone new</LinkButton></>}</div>}
             {editable && available.length > 0 && (
               <div class="adm-add portal-addseat">
@@ -109,6 +114,17 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
       }}
     </Async>
   );
+}
+
+/** What removing somebody from a project does not take away: its workspace's people and the organisation's admins still open it.
+    `undefined` when they do lose it. `around` is the workspace's people, or `undefined` when they could not be read. */
+export function stillOpens(m: Pick<ScopeMember, "userId" | "name" | "role">, place: string, around: readonly Pick<ScopeMember, "userId" | "role">[] | undefined, orgRole?: string): string | undefined {
+  const there = around?.find((x) => x.userId === m.userId);
+  // A viewer here only reads, though the workspace lets its members change things: without that role, they can again.
+  const more = m.role === "viewer" && there?.role === "member" && !["owner", "admin", "guest"].includes(orgRole ?? "") ? ", and change it again" : "";
+  if (there) return `${m.name} is also in ${place}, so they can still open this project${more}.`;
+  if (orgRole === "owner" || orgRole === "admin") return `${m.name} is an admin of the organisation, so they can still open this project.`;
+  return around ? undefined : `They lose their role in this project straight away. Somebody who is also in ${place} can still open it.`;
 }
 
 /** Name and email, with the lead marked on the name line: it is shorter than the email, so the role column keeps its width. */

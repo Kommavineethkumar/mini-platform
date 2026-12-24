@@ -523,6 +523,8 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     e.preventDefault(); e.stopPropagation();
     if (editing(e)) { void clipboard(e.code === "KeyX" || e.key.toLowerCase() === "x" ? "cut" : "copy"); return; }
     send(keyEvent("down", e), true);
+    // The Menu key and Shift+F10: the page has the key, and Mini's page menu opens as it does for a right-click (ui/Offscreen.tsx).
+    if (interactive && !e.repeat && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey))) ta.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   };
   const keyup = (e: KeyboardEvent) => {
     if (altGraphKeys.delete(e.code || e.key)) { e.preventDefault(); e.stopPropagation(); return; }

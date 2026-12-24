@@ -190,6 +190,9 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
   // What it is: the kind asked for; else a copy is what its original is; else a capture that names a web page (its
   // `url`, or the Browser tab it was saved from) is a clip; else a plain note, which stores no `kind` at all.
   const kind = asked ?? (original ? kindOf(original) : source || /^https?:/i.test(safeUrl(input.url) ?? "") ? "clip" : "note");
+  // The same note asked for again in the same chat: one is enough, and it stays as it is.
+  const there = id === undefined && madeBy && !forkedFrom ? await madeAlready(ctx, text, kind, madeBy, now) : undefined;
+  if (there) return { id: there.id, note: view(there), already: true, undo: null };
   const note = withKind<Note>({ id: id ?? newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) }, kind);
   // "Kept about this": a note jotted in Notes' own panel about a chat cites that chat (about/source.ts).
   if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }

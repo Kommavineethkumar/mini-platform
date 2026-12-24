@@ -267,7 +267,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
   goOnNow.current = goOn;
   const about = useCallback((words: string) => void goOnNow.current(quoteText(words)), []);
   // One line of its checklist, in a chat of this person's own.
-  const startPart = (text: string) => void goOn(`Do only this part of the checklist: “${text}”.`);
+  const startPart = (text: string) => void goOn(`Do only this part of it: “${text}”.`);
 
   // Their words go in this person's own message box, after what is there. Nothing is sent.
   const use = async (tip: Tip) => {

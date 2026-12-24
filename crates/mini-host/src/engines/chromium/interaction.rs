@@ -19,7 +19,7 @@ const HIT: &str = r#"(x,y) => {
     if(!media && p.matches?.('img,video,audio'))media=p;
     editable ||= !!p.isContentEditable || (p.matches?.('input,textarea') && !p.disabled && !p.readOnly);
   }
-  const selection=e?.matches?.('input,textarea') && typeof e.selectionStart==='number'
+  const selection=e?.matches?.('input[type=password]') ? '' : e?.matches?.('input,textarea') && typeof e.selectionStart==='number'
     ? e.value.slice(e.selectionStart,e.selectionEnd) : d.getSelection()?.toString()||'';
   return {linkUrl:a?.href,linkText:a?.textContent||undefined,
     mediaType:media?({IMG:'image',VIDEO:'video',AUDIO:'audio'}[media.tagName]):null,
@@ -376,8 +376,19 @@ impl Chromium {
         });
     }
 
-    pub async fn hit_test(&self, id: &str, app: &str, x: f64, y: f64) -> MiniResult<Value> {
-        self.eval(id, app, &format!("({HIT})({x},{y})")).await
+    /// `menu`: the question is for a right-click just made there, so the answer also says `menuTaken` when the page has a menu of its own.
+    pub async fn hit_test(&self, id: &str, app: &str, x: f64, y: f64, menu: bool) -> MiniResult<Value> {
+        if !menu {
+            return self.eval(id, app, &format!("({HIT})({x},{y})")).await;
+        }
+        let (t, asked) = (self.owned(id, app)?.0, Instant::now());
+        let script = format!("({HIT})({x},{y})");
+        let (hit, taken) = tokio::join!(self.eval(id, app, &script), t.auto.menu_taken(asked));
+        let mut hit = hit?;
+        if taken && hit.is_object() {
+            hit["menuTaken"] = json!(true);
+        }
+        Ok(hit)
     }
 
     pub(super) async fn update_cursor(&self, id: &str, app: &str, x: f64, y: f64) {
