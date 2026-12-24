@@ -28,6 +28,10 @@ import { dayAsked, dayWords, finishedSince } from "./fromDay";
 import { lastOwn as ownIn } from "./leftOff";
 import { EntryTalk } from "./Talk";
 import { useTalk } from "./useTalk";
+import { useAround } from "./useAround";
+import { lineCount, putMoved, withoutSaid, type MovedLine } from "./moved";
+import { MovedOffer } from "./MovedOffer";
+import { useMoved } from "./useMoved";
 import { BlockerList } from "./BlockerList";
 import { useOpenBlockers } from "./useOpenBlockers";
 import { DaysLine } from "./DaysLine";
@@ -522,6 +526,9 @@ export function App() {
   const feedHeading = useRef<HTMLHeadingElement>(null);
   const [onScreen, setOnScreen] = useState(true);
   useEffect(() => mini.on("visibility", setOnScreen), []);
+  const me = sharedFeed && draftOwner?.ctx === ctx ? draftOwner.author : null;
+  const around = useAround({ on: mode === "checkins" && sharedFeed, ctx, client, feed, talk, me, own: useMemo(() => (me ? ownIn(feed ?? [], me)?.id : undefined), [feed, me]), seen: onScreen });
+  const movedOffer = useMoved({ on: mode === "checkins" && sharedFeed, ctx, client, feed, me });
   const marked = useMarkedEntry(labs.blockersStay, ctx, view);
   const weeks = useWeekFilter(labs.healthWeeks, ctx, feed, sharedFeed), inWeek = weeks.within(feed);
   // The health chips count what the week holds; a kind that is no longer there is not kept as a filter.
@@ -549,6 +556,15 @@ export function App() {
     setHealth(after.health);
     setStep({ kind, before: first, after, said, ...(more ? { more } : {}), ...(kind === "rest" && step ? { back: step } : {}) });
   };
+  /** Lines from "Between you and others". Right after a draft from tasks they are part of it, so one Undo takes both back. */
+  const addMoved = (lines: MovedLine[]) => {
+    if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
+    const before = wordsOf(currentForm.current), { words, added } = putMoved(before, lines);
+    const start = step?.kind === "tasks" && sameText(before, step.after) ? step.before : null;
+    movedOffer.close();
+    applyStep("tasks", { ...words, health: currentHealth.current }, addedLines(start ? lineCount(words) - lineCount(start) : added, "your tasks"));
+    firstBox();
+  };
   const undoStep = () => {
     if (!step || activeContext.current !== ctx || composingDraft.current.size > 0 || !sameText(currentForm.current, step.after)) return;
     draftRevision.current++;
@@ -556,6 +572,7 @@ export function App() {
     setHealth(step.before.health);
     healthTouched.current ||= step.kind === "cleared";
     setStep(step.back ?? null);
+    movedOffer.close();
     setNotice(step.kind === "cleared" ? "Your words are back." : "Taken back.");
     firstBox();
   };
@@ -589,7 +606,8 @@ export function App() {
       });
       if (!draft || scope !== contextRevision.current) return;
       if (revision !== draftRevision.current) { setNotice("Your draft has changed. The task draft was not applied."); return; }
-      const { words, added } = addLines(taskBase(currentForm.current, step), draft, true), now = { ...wordsOf(currentForm.current), health: currentHealth.current };
+      movedOffer.look();
+      const base = taskBase(currentForm.current, step), { words, added } = addLines(base, withoutSaid(base, draft), true), now = { ...wordsOf(currentForm.current), health: currentHealth.current };
       if (sameText(words, now)) {
         const said = !blank(draft) ? "Your tasks are already in this check-in." : draft.more.length ? `Nothing new in your tasks ${draft.from}.` : "You have no tasks on the Board to add.";
         if (!step && unsaid(draft.more, words).length) setStep({ kind: "tasks", before: now, after: now, said, more: draft.more });
@@ -735,6 +753,7 @@ export function App() {
       }}>Start over</LinkButton></p>}
       {step && <p class="muted kept-draft"><span role="status">{step.said}</span>{!sameText(step.before, step.after) && <> <LinkButton onClick={undoStep}>Undo</LinkButton></>}{rest.length > 0
         && <span class="draft-rest"> {rest.length} more open {rest.length === 1 ? "task" : "tasks"}. <LinkButton onClick={addRest}>{rest.length === 1 ? "Add it" : "Add them"}</LinkButton></span>}</p>}
+      <MovedOffer moved={movedOffer} form={form} busy={busy} onAdd={addMoved} />
       {/* Each box says what goes in it, so an empty check-in is easy to start. */}
       {([["done", "Completed", "What you finished since your last check-in"], ["next", "Up next", "What you will work on next"], ["blockers", "Blockers", "Anything in your way, or leave it empty"]] as const).map(([field, label, hint]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
@@ -875,7 +894,7 @@ export function App() {
         void navigator.clipboard?.writeText(u.body).then(() => setNotice("Check-in copied."), () => setNotice("Could not copy this check-in."));
       }} />{personal(ctx) && editing?.update.id !== u.id && <span data-delete={u.id}><IconButton icon="trash" label="Delete this check-in" onClick={() => deleted.remove(u)} /></span>}</span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{editing?.ctx === ctx && editing.update.id === u.id
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
-        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} />}</article>))}
+        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
       <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />
     </section> : <section class="stack">
       {gatesReadError && <div class="actions">
