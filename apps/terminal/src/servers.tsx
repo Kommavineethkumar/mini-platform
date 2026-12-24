@@ -52,7 +52,7 @@ export function useServers(d: ServersDeps): Servers {
     const pane = now.current.live(id), was = watches.get(id);
     if (was && was.pane === pane) return was.watch;
     was?.watch.close(); watches.delete(id);
-    if (!pane) return undefined;
+    if (!pane?.last) return undefined; // not drawn yet
     const watch = new ServerWatch(pane, () => now.current.agent(id), () => redraw((n) => n + 1));
     watches.set(id, { pane, watch });
     return watch;
