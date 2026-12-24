@@ -18,7 +18,7 @@ import { COPY_PREFIX } from "./duplicate";
 import type { EditConfirmation } from "./edits";
 import {
   HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, storedMoment, thinStep, twinOf, visibleMomentDoc,
-  type HistoryLimits, type Moment, type MomentId, type MomentInfo, type MomentNote,
+  type HistoryLimits, type Moment, type MomentId, type MomentInfo, type MomentNote, type Timeline,
 } from "./history";
 import { HistoryMode } from "./HistoryMode";
 import type { Doc, DocOp, ShapeId } from "./model";
@@ -88,6 +88,9 @@ export interface BoardHistory {
   available: boolean;
   /** The view, when open. */
   overlay: ComponentChildren;
+  /** The moments this device has read, or null while it has none; `reading`: they are on their way (a viewer's are read only while they look). */
+  timeline: Timeline | null;
+  reading: boolean;
 }
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -410,5 +413,5 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
       restoreBlocked={!connectionAllowsRestore()} restoreStatus={restoreForBoard()} restoreEpoch={restoreEpoch} onRestore={restore} onCopy={copy} copyEpoch={copyEpoch} {...(host.foot ? { foot: host.foot } : {})} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
   );
   return { open, isOpen: () => activeView.current !== null && activeView.current.board === live.current.room,
-    show, close, available: !!host.room && name !== null, overlay };
+    show, close, available: !!host.room && name !== null, overlay, timeline: loaded ? timeline : null, reading: wanted && !loaded && !problem };
 }

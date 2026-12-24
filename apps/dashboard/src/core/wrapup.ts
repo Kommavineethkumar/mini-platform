@@ -1,29 +1,30 @@
 // Wrap up the day (Labs, `labsWrapup`). Pure: what the card says, worked out from answers the store already gathers or read-only
-// actions of installed apps, and what is kept in storage. WrapUpCard.tsx draws it; wrapUpState.ts reads and writes.
+// actions of installed apps, and what is kept in storage. WrapUpCard.tsx draws it; wrapUpState.ts reads and writes. What got done
+// is in finished.ts, what is still open and what becomes of it in settle.ts, the changes themselves in settleRun.ts.
 //
-// What each line rests on, so the words claim no more than the data shows:
-//   Focus     `focus.session.digest.v1` {days: 1}: blocks completed today and their minutes.
-//   Runs      `agent.runs.list.v1`, the same latest 20 that Today reads: runs whose status is done and that ended today.
-//   Board     `teamboard.tasks.list.v1`: tasks carry when they last changed, not when they were completed, so the finished line
-//             says "in Done, changed today" and nothing stronger. In a team workspace only tasks assigned to the person are asked for.
-//             What can be done about them from the card is in closeDay.ts.
-//   Schedule  `schedule.day.v1` for tomorrow, with titles unless the person turned them off in Schedule's settings. A Schedule
-//             without it is asked for `schedule.events.list.v1`: an event only the person can see then comes back without its title,
-//             and Schedule's own widget (which the Dashboard may show) names it when it is among its rows.
-// In an organisation's workspace the host lists no widget of Focus, an app for the person alone, so its blocks are left out there too.
-// An app that is not installed is left out. One that could not be read is named in one quiet line, never shown as "nothing".
+// Requests and `agent.runs.list.v1` (the same latest 20 that Today reads) say what waits for the person. Schedule says two things:
+//   `schedule.day.v1`          what is first tomorrow, with its title unless the person turned titles off in Schedule's settings. A
+//                              Schedule without it is asked for `schedule.events.list.v1`: an event only the person can see then
+//                              comes back without its title, and Schedule's own widget names it when it is among its rows.
+//   `schedule.about.today.v1`  which tasks had a time today that is over, with no other time planned (closeDay.ts).
+// In an organisation's workspace the host lists no widget of an app for the person alone (Focus), so its part is left out there.
+// An app that is not installed is left out. One that could not be read, or has not answered yet, is named in one quiet line,
+// never shown as "nothing".
 import type { RequestsResult } from "../client";
 import type { OpenTarget, WidgetData } from "./types";
+import type { Planned } from "./closeDay";
+import { dayAfter, dayOf } from "./days";
+import { finishedLines, focusTimes, tickedOf, type FinishedLine } from "./finished";
+import { BOARD_APP, boardOf, dayIn, picksOf, settleItems, type Board, type Carried, type SettleItem } from "./settle";
+
+export { dayAfter, dayOf };
 
 const AGENT = "dev.mini.agent";
-const FOCUS = "dev.mini.focus";
-const BOARD = "dev.mini.teamboard";
 const SCHEDULE = "dev.mini.schedule";
 
 /** How many runs and tasks are asked for: at the limit the count is only a lower bound, and the words say so. */
 export const RUNS_ASKED = 20;
 export const TASKS_ASKED = 500;
-export const TASK_LINES = 3;
 
 export interface WrapSource {
   installed: boolean;
@@ -31,6 +32,8 @@ export interface WrapSource {
   /** The action's answer, as it came: read defensively here. */
   out?: unknown;
   error?: string;
+  /** Asked, and no answer yet. */
+  waiting?: boolean;
   /** Set by the view when the audience may not see this app's widget in full. */
   hidden?: boolean;
 }
@@ -38,26 +41,48 @@ export interface WrapInput {
   requests: RequestsResult | null;
   runs: WrapSource;
   focus: WrapSource;
+  notes: WrapSource;
   board: WrapSource;
   schedule: WrapSource;
+  /** `teamboard.today.list.v1`: what was picked for today. Nothing when it could not be told. */
+  picks?: unknown;
+  /** Times set aside today that are over. */
+  passed?: readonly Planned[];
+  /** This Board can put a task in the plan of a later day. */
+  canPick?: boolean;
+  /** This Board has no action that changes a task. */
+  fixed?: boolean;
+  /** A team's board: its people see what changes. */
+  team?: boolean;
+  /** Tasks this card saw open earlier today. */
+  seenOpen?: ReadonlySet<string>;
+  /** What was settled, today and on the days before. */
+  carried?: Carried;
   /** Schedule's "Up next" widget, read only when a Schedule without `schedule.day.v1` gives tomorrow's first event no title. */
   next?: WidgetData;
 }
 
 export interface WrapLine { id: string; icon: string; text: string; note?: string; open: OpenTarget }
-export interface WrapSection { id: "done" | "open" | "tomorrow"; title: string; lines: WrapLine[]; /** Said when there is no line. */ empty: string }
-export interface Wrap { sections: WrapSection[]; /** Apps that could not be read or may not be shown, one sentence each. */ notes: string[] }
+export interface Wrap {
+  finished: FinishedLine[]; finishedEmpty: string;
+  /** The person's tasks that were for today: each stands with a choice. */
+  settle: SettleItem[];
+  /** Times set aside today that are over. */
+  passed: readonly Planned[];
+  /** What else waits for them. */
+  waits: WrapLine[];
+  openEmpty: string;
+  /** Null when there is nothing to say about tomorrow. */
+  tomorrow: { lines: WrapLine[]; empty: string } | null;
+  board: Board | null;
+  /** Apps that could not be read, are slow or may not be shown, one sentence each. */
+  notes: string[];
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown, max = 160): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** The local day of a moment, `YYYY-MM-DD`. */
-export function dayOf(ts: number): string { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
-/** The local day after the one `ts` is in, counted in calendar days (a clock change makes a day 23 or 25 hours long). */
-export function dayAfter(ts: number): string { const d = new Date(ts); return dayOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12).getTime()); }
 
 function localTime(v: unknown): number | null {
   const m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v) : null;
@@ -66,27 +91,11 @@ function localTime(v: unknown): number | null {
 const clockOf = (ts: number) => new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
 interface Run { id: string; status: string; startedAt: number; endedAt: number }
-function runsOf(out: unknown): Run[] {
+function runsOf(out: unknown): Run[] | null {
+  if (!isObj(out)) return null;
   const list = isObj(out) && Array.isArray(out.runs) ? out.runs : [];
   return list.filter(isObj).map((r) => ({ id: text(r.id, 200), status: text(r.status, 20), startedAt: count(r.startedAt), endedAt: count(r.endedAt) }));
 }
-
-export interface Task { id: string; title: string; due: string; done: boolean; changed: number }
-export function boardOf(out: unknown): { tasks: Task[]; doneName: string; capped: boolean } | null {
-  if (!isObj(out) || !Array.isArray(out.tasks) || !isObj(out.board) || !Array.isArray(out.board.columns)) return null;
-  const columns = out.board.columns.filter(isObj);
-  const done = columns.find((c) => typeof c.id === "string" && c.id === (out.board as Record<string, unknown>).doneColumn) ?? columns[columns.length - 1];
-  if (!done) return null;
-  const tasks = out.tasks.filter(isObj).flatMap((t): Task[] => {
-    const id = text(t.id, 200), title = text(t.title);
-    if (!id || !title) return [];
-    return [{ id, title, due: typeof t.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : "", done: t.columnId === done.id, changed: count(t.updatedAt) }];
-  });
-  return { tasks, doneName: text(done.name, 40) || "Done", capped: out.tasks.length >= TASKS_ASKED };
-}
-
-/** Open tasks due today or before, the oldest date first. */
-export const dueOf = (tasks: Task[], today: string): Task[] => tasks.filter((t) => !t.done && t.due && t.due <= today).sort((a, z) => a.due.localeCompare(z.due));
 
 interface First { id: string; at: number; title: string; busy: boolean; more: number }
 /** The first event that starts tomorrow. One that began earlier and still runs is not "first tomorrow". */
@@ -104,78 +113,68 @@ export const problemOf = (out: unknown): string => (isObj(out) ? text(out.proble
 /** A line about one thing opens that thing; a line about several opens the app. */
 const oneOf = <T extends { id: string }>(list: T[], params: (t: T) => Record<string, unknown>): { params?: Record<string, unknown> } => (list.length === 1 && list[0].id ? { params: params(list[0]) } : {});
 
-const NAMES = { focus: "Focus", runs: "Agent", board: "Board", schedule: "Schedule" } as const;
+const NAMES = { board: "Board", notes: "Notes", focus: "Focus", runs: "Agent", schedule: "Schedule" } as const;
 type SourceId = keyof typeof NAMES;
+const UNREADABLE = "Its answer could not be read.";
 
 export function buildWrap(input: WrapInput, now: number): Wrap {
-  const today = dayOf(now), tomorrow = dayAfter(now);
-  const done: WrapLine[] = [], open: WrapLine[] = [], next: WrapLine[] = [];
-  const failed = new Map<string, string[]>(), hidden: string[] = [];
-  /** True when the app may be read now; otherwise it goes in the notes (or nowhere, when it is not installed). */
-  const usable = (id: SourceId): boolean => {
+  const today = dayOf(now), tomorrow = dayAfter(now), carried = input.carried ?? [];
+  const waits: WrapLine[] = [], next: WrapLine[] = [];
+  const failed = new Map<string, string[]>(), hidden: string[] = [], slow: string[] = [], silent = new Set<SourceId>();
+  const fail = (why: string, name: string) => failed.set(why, [...(failed.get(why) ?? []), name]);
+  /** What `read` makes of the app's answer; otherwise the app goes in the notes (or nowhere, when it is not installed). */
+  const from = <T,>(id: SourceId, read: (out: unknown) => T | null, problem?: (out: unknown) => string): T | null => {
     const s = input[id];
-    if (!s.installed) return false;
-    if (s.hidden) { hidden.push(NAMES[id]); return false; }
-    const error = s.error ?? (id === "schedule" ? problemOf(s.out) : id === "board" && !boardOf(s.out) ? "Its answer could not be read." : "");
-    if (error) { failed.set(error, [...(failed.get(error) ?? []), NAMES[id]]); return false; }
-    return true;
+    if (!s.installed) return null;
+    const got = s.hidden || s.waiting || s.error ? null : read(s.out), error = s.error ?? problem?.(s.out);
+    if (got !== null && !error) return got;
+    silent.add(id);
+    if (s.hidden) hidden.push(NAMES[id]); else if (s.waiting) slow.push(NAMES[id]); else fail(error || UNREADABLE, NAMES[id]);
+    return null;
   };
 
-  if (usable("focus")) {
-    const totals = isObj(input.focus.out) && isObj(input.focus.out.totals) ? input.focus.out.totals : {};
-    const n = count(totals.completed), min = count(totals.focusedMinutes);
-    if (n) done.push({ id: "focus", icon: "clock", text: `${plural(n, "focus block")} finished`, ...(min ? { note: plural(min, "minute") } : {}), open: { app: FOCUS, view: "main" } });
-  }
+  const board = from("board", boardOf), ticked = from("notes", tickedOf), focus = from("focus", (o) => focusTimes(o, today)), runs = from("runs", runsOf);
+  const picks = board ? picksOf(input.picks, today) : [];
 
-  if (input.requests?.ok && input.requests.requests.length) open.push({ id: "requests", icon: "bell", text: `${plural(input.requests.requests.length, "request")} waiting for your decision`, open: { app: "core", view: "requests", ...oneOf(input.requests.requests, (r) => ({ request: r.id })) } });
-  else if (input.requests && !input.requests.ok && input.requests.reason === "error") failed.set(input.requests.message, [...(failed.get(input.requests.message) ?? []), "Requests"]);
+  if (input.requests?.ok && input.requests.requests.length) waits.push({ id: "requests", icon: "bell", text: `${plural(input.requests.requests.length, "request")} waiting for your decision`, open: { app: "core", view: "requests", ...oneOf(input.requests.requests, (r) => ({ request: r.id })) } });
+  else if (input.requests && !input.requests.ok && input.requests.reason === "error") fail(input.requests.message, "Requests");
+  const asking = (runs ?? []).filter((r) => r.status === "waiting"), run = oneOf(asking, (r) => ({ runId: r.id }));
+  if (asking.length) waits.push({ id: "waiting", icon: "agent", text: `${plural(asking.length, "agent run")} waiting for you`, open: { app: AGENT, view: run.params ? "run" : "main", ...run } });
 
-  if (usable("runs")) {
-    const runs = runsOf(input.runs.out);
-    const n = runs.filter((r) => r.status === "done" && r.endedAt && dayOf(r.endedAt) === today).length;
-    const waits = runs.filter((r) => r.status === "waiting"), waiting = waits.length, asks = oneOf(waits, (r) => ({ runId: r.id }));
+  const finished = finishedLines({
+    now, board, wasOpen: new Set([...picks, ...(input.seenOpen ?? [])]), focus: focus ?? [], ticked: ticked ?? [],
     // The list holds only the latest runs: when all of them started today there may be more.
-    const more = runs.length >= RUNS_ASKED && runs.every((r) => dayOf(r.startedAt) === today);
-    if (n) done.push({ id: "runs", icon: "agent", text: `${more ? `At least ${n}` : n} agent ${n === 1 ? "run" : "runs"} finished`, open: { app: AGENT, view: "main" } });
-    if (waiting) open.push({ id: "waiting", icon: "agent", text: `${plural(waiting, "agent run")} waiting for you`, open: { app: AGENT, view: asks.params ? "run" : "main", ...asks } });
+    runs: { count: (runs ?? []).filter((r) => r.status === "done" && r.endedAt && dayOf(r.endedAt) === today).length, least: !!runs && runs.length >= RUNS_ASKED && runs.every((r) => dayOf(r.startedAt) === today) },
+  });
+  const passed = input.schedule.hidden ? [] : input.passed ?? [];
+  const settle = board ? settleItems({ board: input.fixed ? { ...board, readOnly: true } : board, picks, passed, today, canPick: input.canPick === true, carried }) : [];
+
+  const cut = !!board && board.held >= TASKS_ASKED;
+  const then = (board?.tasks ?? []).filter((t) => !t.done && !t.bot && t.due === tomorrow);
+  if (then.length) next.push({ id: "due-tomorrow", icon: "kanban", text: `${cut ? "At least " : ""}${plural(then.length, "task")} due tomorrow`, open: { app: BOARD_APP, view: "main", ...oneOf(then, (t) => ({ task: t.id })) } });
+
+  const events = from("schedule", (o) => o ?? null, problemOf);
+  // Schedule says when it holds more events than it read: then one may be missing, and none found is not none there.
+  const scheduleCut = isObj(events) && events.incomplete === true, f = firstTomorrow(events, now);
+  if (f) {
+    const named = f.busy ? input.next?.items?.find((i) => i.time === f.at)?.title : undefined;
+    next.unshift({ id: "first", icon: "cal", text: `${clockOf(f.at)}: ${named ?? f.title}`, ...(f.more ? { note: `${f.more} more after it` } : {}), open: { app: SCHEDULE, view: "main", ...(f.id ? { params: { eventId: f.id, day: tomorrow } } : {}) } });
   }
 
-  if (usable("board")) {
-    const b = boardOf(input.board.out);
-    if (b) {
-      const least = b.capped ? "At least " : "";
-      const changed = b.tasks.filter((t) => t.done && t.changed && dayOf(t.changed) === today).length;
-      if (changed) done.push({ id: "board", icon: "kanban", text: `${least}${plural(changed, "task")} in ${b.doneName}, changed today`, open: { app: BOARD, view: "main" } });
-      const due = dueOf(b.tasks, today);
-      for (const t of due.slice(0, TASK_LINES)) open.push({ id: `task:${t.id}`, icon: "kanban", text: t.title, note: t.due < today ? "Overdue" : "Due today", open: { app: BOARD, view: "main", params: { task: t.id } } });
-      if (due.length > TASK_LINES) open.push({ id: "tasks-more", icon: "kanban", text: `${least}${plural(due.length - TASK_LINES, "more task")} due`, open: { app: BOARD, view: "main" } });
-      const later = b.tasks.filter((t) => !t.done && t.due === tomorrow), then = later.length;
-      if (then) next.push({ id: "due-tomorrow", icon: "kanban", text: `${least}${plural(then, "task")} due tomorrow`, open: { app: BOARD, view: "main", ...oneOf(later, (t) => ({ task: t.id })) } });
-    }
-  }
-
-  let scheduleRead = false, scheduleCut = false;
-  if (usable("schedule")) {
-    scheduleRead = true;
-    // Schedule says when it holds more events than it read: then one may be missing, and none found is not none there.
-    scheduleCut = isObj(input.schedule.out) && input.schedule.out.incomplete === true;
-    const f = firstTomorrow(input.schedule.out, now);
-    if (f) {
-      const named = f.busy ? input.next?.items?.find((i) => i.time === f.at)?.title : undefined;
-      next.unshift({ id: "first", icon: "cal", text: `${clockOf(f.at)}: ${named ?? f.title}`, ...(f.more ? { note: `${f.more} more after it` } : {}), open: { app: SCHEDULE, view: "main", ...(f.id ? { params: { eventId: f.id, day: tomorrow } } : {}) } });
-    }
-  }
-
-  const sections: WrapSection[] = [
-    { id: "done", title: "Finished today", lines: done, empty: "Nothing recorded as finished today." },
-    { id: "open", title: "Still open", lines: open, empty: "Nothing due or waiting for you." },
-  ];
-  // With no Schedule and nothing due there is nothing to say about tomorrow, so the part is left out.
-  if (next.length || scheduleRead) sections.push({ id: "tomorrow", title: "First on Schedule tomorrow", lines: next, empty: scheduleCut ? "No event found for tomorrow." : "Nothing on your schedule tomorrow." });
+  const unknown = (...ids: SourceId[]) => ids.some((id) => silent.has(id));
+  const told = dayIn(carried, today);
   const notes = [...failed].map(([why, apps]) => `Couldn't read ${listWords(apps)}: ${why}`);
+  if (slow.length) notes.push(`Still waiting for ${listWords(slow)}.`);
+  if (cut) notes.push("The board holds more tasks than could be read, so some may be missing here.");
   if (scheduleCut) notes.push("Schedule holds more events than could be read, so one may be missing here.");
   if (hidden.length) notes.push(`Hidden while someone else may be looking: ${listWords(hidden)}.`);
-  return { sections, notes };
+  return {
+    finished, settle, passed, waits, board, notes,
+    finishedEmpty: unknown("board", "notes", "focus", "runs") ? "Nothing to list yet. Not every app could be read." : "Nothing is recorded as finished today. A lot of good work leaves no record here.",
+    openEmpty: unknown("board", "runs") || (input.requests && !input.requests.ok && input.requests.reason === "error") ? "Nothing to list. Not every app could be read." : told ? "Nothing else is open for today. Enjoy the rest of your day." : "Nothing was left open for today.",
+    // With no Schedule and nothing due there is nothing to say about tomorrow, so the part is left out.
+    tomorrow: next.length || events ? { lines: next, empty: scheduleCut ? "No event found for tomorrow." : "Nothing on your schedule tomorrow." } : null,
+  };
 }
 const listWords = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 

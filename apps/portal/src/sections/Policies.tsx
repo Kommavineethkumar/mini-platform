@@ -90,7 +90,8 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
   const [impact, setImpact] = useState(false);
   const [busy, wrap] = useBusy();
   const readable = usePolicyReadSwitch();
-  useEffect(() => setValues(initial.values), [initial]);
+  // Before the page can be pressed: a passive effect could run after the first change and take it back.
+  useLayoutEffect(() => setValues(initial.values), [initial]);
 
   const errors = validate(area, values);
   const current = formToJson(area, values, initial.extra);

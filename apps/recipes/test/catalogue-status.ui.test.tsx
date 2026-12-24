@@ -62,6 +62,9 @@ const output=()=>{
 };
 const start = async () => {
   document.body.append(box); await act(() => render(<App/>,box));
+  // A recipe whose app is not listed stands folded under its group.
+  await vi.waitFor(() => expect(box.querySelector(".rc-card, .rc-foldb")).toBeTruthy());
+  if (!box.querySelector(".rc-card")) await act(async () => { must(box.querySelector<HTMLElement>(".rc-foldb")).click(); });
   await vi.waitFor(() => expect(box.querySelector(".rc-card")).toBeTruthy());
   await act(async () => { card().dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true})); });
   await vi.waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Recipe Browser proof"]')).toBeTruthy());

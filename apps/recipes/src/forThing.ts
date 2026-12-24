@@ -82,3 +82,10 @@ export function starterFor(thing: ForThing): RecipeForm {
     inputs: [{ name: thing.kind, label: start.label, type, required: true, optionsText: "" }],
   };
 }
+
+const NAME_MAX = 60;
+/** What "New recipe" starts the editor with after a search that found nothing: the words looked for, as its name. */
+export function starterFromWords(q: string): RecipeForm {
+  const words = q.replace(/\s+/g, " ").trim(), cut = words.length > NAME_MAX ? words.slice(0, NAME_MAX + 1).replace(/\s+\S*$/, "").slice(0, NAME_MAX) : words;
+  return { title: cut.charAt(0).toLocaleUpperCase() + cut.slice(1), description: "", icon: "wand", category: "other", mode: "ask", picked: [], steps: [], prompt: "", inputs: [] };
+}

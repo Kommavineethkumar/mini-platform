@@ -1,5 +1,6 @@
 // What a routine does, in a sentence: when it runs, when it runs next and how the last run went. Pure.
 import { type Routine, type RunRecord, type ScheduleForm, formatWhen, scheduleDays } from "./core";
+import { afterWords } from "./chainWords";
 import { eventWhen } from "./events";
 import { namesOf } from "./runDid";
 
@@ -25,8 +26,9 @@ export function scheduleWords(f: ScheduleForm): string {
 }
 
 /** When a routine runs: at its times, when something happens, or both. */
-export function startWords(r: Pick<Routine, "schedule" | "triggerOnEvent">): string {
-  const when = r.triggerOnEvent ? eventWhen(r.triggerOnEvent) : "";
+export function startWords(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after">): string {
+  const when = r.triggerOnEvent ? eventWhen(r.triggerOnEvent) : "", after = afterWords(r);
+  if (after) return r.schedule.kind === "event" ? after : `${scheduleWords(r.schedule)}, and ${after.replace(/^A/, "a")}`;
   if (r.schedule.kind === "event") return when ? `When ${when}` : "Waits for something to happen";
   return when ? `${scheduleWords(r.schedule)}, and when ${when}` : scheduleWords(r.schedule);
 }
