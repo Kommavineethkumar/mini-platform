@@ -1438,7 +1438,7 @@ export function App() {
       }
     }
   };
-  // "Save PDF to Notes" and "Notes about this PDF": Notes' own views, for a workspace PDF (a picked file has no path to name).
+  // "Save PDF to Notes" and "Where you used this PDF": Notes' own views, for a workspace PDF (a picked file has no path to name).
   const openInNotes = (target: { app: string; view: string; slot: "pane" | "sidebar-panel"; params: Record<string, unknown> } | null) => {
     if (!target || !currentMenuPage()) return;
     setPopover("");
@@ -1809,7 +1809,7 @@ export function App() {
               {places.canAddPlace && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.addPlace)}><Icon name="bookmark" size={14} />Keep another place in this PDF</button>}
               {s.path && <hr />}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page, web: home.web?.url }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
-              {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Notes about this PDF</button>}
+              {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Where you used this PDF</button>}
               {home.web && <button type="button" role="menuitem" onClick={openWebPage}><Icon name="globe" size={14} />Open the web page</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => void copyPath()}><Icon name="copy" size={14} />Copy file path</button>}
               <hr />

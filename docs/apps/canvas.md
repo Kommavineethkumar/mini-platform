@@ -139,6 +139,8 @@ A shape can remember the page, PDF, note or chat its words came from. Select it 
 
 Link cards, `Quote into Canvas`, and what the Browser, the Reader, Notes and the Agent put on a board have one. On your own board it is kept on the shape. On a board other people can open, only a page's address goes on the shape; a PDF, a note or a chat is about your computer, so its place is kept on this device and nobody else sees a button (`src/shapeSource.ts`, `mini.canvas.sources.v1`, the newest 500).
 
+`Where you used this page` in the Browser and `Where you used this PDF` in the Reader list the boards here that hold a shape or link card from it. A row opens the board at those shapes, with them selected (`src/usedIn.ts`). A PDF on a shared board is found only on the device it was put there from.
+
 ### Frames and what they hold
 
 A frame carries its contents. Moving a frame moves everything inside it, and so does nudging it. Duplicating copies them, and deleting removes them. Shapes keep their position relative to the frame's top-left corner, so dragging a frame's left or top edge to resize it carries the contents with that corner, while dragging the right or bottom edge leaves them where they are.

@@ -36,11 +36,12 @@ function KeptRow({ item, source, lockRow, onOpen }: { item: KeptItem; source: Ke
   );
 }
 
-export function KeptGroups({ groups, hostUrl, onOpen }: { groups: readonly KeptGroup[]; hostUrl: string; onOpen: (group: KeptGroup, item: KeptItem) => void }) {
+/** `part`: set on a second list in the same panel, so an app in both has a heading of its own in each. */
+export function KeptGroups({ groups, hostUrl, onOpen, part }: { groups: readonly KeptGroup[]; hostUrl: string; part?: string; onOpen: (group: KeptGroup, item: KeptItem) => void }) {
   return (
     <>
       {groups.map((g) => {
-        const head = `kept-${idPart(g.provider.appId)}`;
+        const head = `kept-${part ? `${part}-` : ""}${idPart(g.provider.appId)}`;
         return (
           <section key={g.provider.appId} class="about-app" aria-labelledby={head} data-app={g.provider.appId}>
             <h3 id={head} class="about-app-head">

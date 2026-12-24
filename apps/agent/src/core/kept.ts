@@ -269,7 +269,7 @@ export async function keptList(input: KeptListInput, deps: KeptDeps, withMemory:
 
 // ---------------------------------------------------------------- about
 
-export interface KeptAboutInput { subject?: unknown; limit?: unknown }
+export interface KeptAboutInput { subject?: unknown; limit?: unknown; /** kept.items 1.2: a page or PDF as a `sourceKey` (core/usedIn.ts). */ source?: unknown }
 
 /** The site a page's provenance can name: memory keeps the hosts a run had read (`source.web`), never the page itself. */
 function siteOf(url: unknown): string | undefined {

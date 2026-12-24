@@ -54,6 +54,28 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
 * **A quote added to a note** whose last quote is from the same place (the same citation to the letter) joins it above that one
   line, so the citation stays the last line, where Stream reads it (`apps/notes/src/capture/add.ts`).
 
+## Where you used it
+
+"Where you used this page" (the page's menus in the Browser) and "Where you used this PDF" (More in the Reader) open Notes' panel
+beside it. The panel lists, each with a name, a short excerpt and a press that opens it exactly there:
+
+* the notes that quote or cite it, Notes' own and the team's;
+* the boards with a shape or link card from it, opening at those shapes with them selected (`apps/canvas/src/usedIn.ts`);
+* the chats with an answer that rests on it, opening at that answer (`apps/agent/src/core/usedIn.ts`, view param `answer`). Resting on
+  it means what the answer shows under Sources as read or attached, not a page that was only found or linked.
+
+When more than notes used it the panel is called "Used in 6 places"; otherwise it keeps the name "Kept about this". What is only kept
+beside the page (bookmarks, highlights, memory, notes from the same site) follows and is not counted.
+
+* **One contract.** Canvas and the Agent answer `kept.items`, asked with the place as a `sourceKey` (`source`, `developer/kept-items.md`
+  part 4). They answer only Notes' own call for the person, never an agent's run or another app.
+* **Only here.** The board of this workspace or project, the person's own boards, their chats' boards, and this workspace's chats. A
+  team's board is read from this device's copy of it, and not at all once the person was taken off it. A PDF on a shared board is
+  known only by what this device kept beside the board.
+* **Quick first.** Everything is answered from storage, five rows an app, with limits on how much is read. Rows show as each app
+  answers. An app that is slow, off, or held by a rule, or that looked at the newest things only, is named in one line under the list.
+* **Never for a private tab.** The Browser refuses before it reads the tab, and nothing is asked until the person opens the panel.
+
 ## Where each app keeps one
 
 * **Reader** (`apps/reader/src/home/`): the page of the web a PDF was downloaded from, as `open.file` names it, by workspace and

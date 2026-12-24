@@ -1,8 +1,8 @@
 // Other apps' sections in the "Kept about this" panel: the `kept.items` providers asked about the panel's subject. One
 // `AboutSource` of kind "apps" (about/sources.ts `ABOUT_SOURCES`), which shows each provider's sections as it answers.
-import type { KeptProvider, KeptSection, KeptSource, KeptSubject } from "@mini/sdk/kept";
+import { keptSourceOf, type KeptProvider, type KeptSection, type KeptSource, type KeptSubject } from "@mini/sdk/kept";
 import type { AboutSubject } from "../about/match";
-import type { KeptClient } from "./client";
+import type { KeptClient, KeptReason } from "./client";
 
 /** Rows a provider's section shows in the panel: a glance, like Notes' own "From this site". */
 export const KEPT_PANEL_ROWS = 5;
@@ -15,8 +15,14 @@ export interface KeptGroup {
   sources: ReadonlyMap<string, KeptSource>;
 }
 
-/** Called each time a provider answers: every group so far, in provider order, and whether all have answered. */
-export type ShowKept = (groups: KeptGroup[], settled: boolean) => void;
+/** An app whose boards or chats are not all in the list, and why. `partial`: it did not look through everything. */
+export interface KeptMiss { appId: string; app: string; reason: KeptReason | "partial" }
+
+/** Called each time a provider answers: every group so far, in provider order, whether all have answered, and then what is missing. */
+export type ShowKept = (groups: KeptGroup[], settled: boolean, missing?: KeptMiss[]) => void;
+
+/** Mini's own apps that make things from a page or a PDF: when one of them did not answer, the panel says what is not listed. */
+export const MADE_IN: readonly { appId: string; app: string }[] = [{ appId: "dev.mini.canvas", app: "Canvas" }, { appId: "dev.mini.agent", app: "Agent" }];
 
 /** The panel's subject as the spec's `subject`: the same fields Notes' own lookup takes. */
 export function keptSubject(s: AboutSubject): KeptSubject {
@@ -51,22 +57,30 @@ export async function lookupKept(client: KeptClient, subject: AboutSubject, show
   } catch {
     providers = [];
   }
-  if (!providers.length) { show([], true); return; }
-  const ks = keptSubject(subject);
+  const ks = keptSubject(subject), source = keptSourceOf(ks) ?? undefined;
+  const missed = new Map<string, KeptMiss["reason"]>();
+  // With no app at all in the list, the list itself may not have come: that says nothing of any one app.
+  const missing = (): KeptMiss[] => (source && providers.length ? MADE_IN : []).flatMap((m) => {
+    const reason = providers.some((p) => p.appId === m.appId) ? missed.get(m.appId) : "absent";
+    return reason ? [{ ...m, reason }] : [];
+  });
+  if (!providers.length) { show([], true, missing()); return; }
   const answered = new Map<string, KeptGroup>();
   let left = providers.length;
   const emit = () => {
     try {
-      show(providers.flatMap((p) => answered.get(p.appId) ?? []), left === 0);
+      show(providers.flatMap((p) => answered.get(p.appId) ?? []), left === 0, left === 0 ? missing() : []);
     } catch { /* the panel's own trouble, not a provider's */ }
   };
   await Promise.all(providers.map(async (p) => {
     try {
-      const [about, sources] = await Promise.all([client.about(p, ks, KEPT_PANEL_ROWS), client.sources(p)]);
+      const [about, sources] = await Promise.all([client.about(p, ks, KEPT_PANEL_ROWS, source), client.sources(p)]);
       if (about.ok && about.value.sections.length) {
         answered.set(p.appId, { provider: p, sections: about.value.sections, sources: new Map((sources ?? []).map((s) => [s.id, s])) });
       }
-    } catch { /* nothing from this one */ }
+      if (!about.ok) missed.set(p.appId, about.reason);
+      else if (about.value.partial) missed.set(p.appId, "partial");
+    } catch { missed.set(p.appId, "error"); }
     left--;
     emit();
   }));

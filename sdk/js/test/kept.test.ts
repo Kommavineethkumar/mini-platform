@@ -2,10 +2,11 @@
 // keep only what the spec names, drop what cannot be trusted, cut what can be cut and cap every count.
 import { describe, expect, it } from "vitest";
 import {
-  KEPT_LIMITS, boundedJson, findKeptProviders, keptLine, keptText, parseKeptAbout, parseKeptDetail, parseKeptItem, parseKeptItemInput, parseKeptList, parseKeptOpen, parseKeptSource, parseKeptSubject,
+  KEPT_LIMITS, atKeptPlace, boundedJson, findKeptProviders, keptLine, keptSourceOf, keptText, parseKeptAbout, parseKeptDetail, parseKeptItem, parseKeptItemInput, parseKeptList, parseKeptOpen, parseKeptPlace, parseKeptSource, parseKeptSubject,
 } from "../src/kept";
 import * as sdk from "../src/index";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a value"); return v; };
 const item = (o: Record<string, unknown> = {}) => ({ id: "m_1", source: "memory", title: "Prefers metric units", open: { view: "memory", params: { id: "m_1" } }, ...o });
 const list = (o: Record<string, unknown> = {}) => ({ sources: [{ id: "memory", label: "Memory", icon: "agent", count: 3, private: true }], items: [item()], ...o });
 
@@ -311,5 +312,46 @@ describe("parseKeptDetail (1.1, the optional item action)", () => {
     expect(findKeptProviders([act("a.b", "x.kept.list.v1"), act("a.b", "y.kept.item.v1")])[0]?.item).toBeUndefined();
     expect(findKeptProviders([act("a.b", "x.kept.list.v1"), act("a.b", "x.kept.item.v1", { sideEffect: "local" })])[0]?.item).toBeUndefined();
     expect(findKeptProviders([act("a.b", "x.kept.item.v1")])).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------- what was made from a place (1.2)
+
+describe("asking what was made from a place", () => {
+  const key = (url: string) => keptSourceOf({ kind: "page", url });
+
+  it("names a page or PDF by its source key, and a chat or an unusable address by none", () => {
+    expect(key("https://www.example.com/a/?utm_source=x&id=2#part")).toBe("page:example.com/a/?id=2");
+    expect(keptSourceOf({ kind: "document", path: "papers/tides.pdf" })).toBe("document:papers/tides.pdf");
+    expect(keptSourceOf({ kind: "chat", chatId: "c1" })).toBeNull();
+    expect(key("about:blank")).toBeNull();
+  });
+
+  it("finds a stored page whatever its scheme, www, tracking fields or the order of its query, and tells pages apart by it", () => {
+    const place = must(parseKeptPlace(key("https://www.example.com/a/?b=1&a=2")));
+    for (const url of ["http://example.com/a?a=2&b=1", "https://example.com/a?b=1&a=2&utm_medium=mail#x", "https://example.com/a"]) expect(atKeptPlace({ kind: "page", url }, place), url).toBe(true);
+    for (const url of ["https://example.com/a?b=2&a=2", "https://example.com/ab?b=1&a=2", "https://other.com/a?b=1&a=2", "nonsense"]) expect(atKeptPlace({ kind: "page", url }, place), url).toBe(false);
+  });
+
+  it("finds a PDF by its whole path on any page, never by its name alone", () => {
+    const place = must(parseKeptPlace("document:papers/tides.pdf"));
+    expect(atKeptPlace({ kind: "document", path: "papers/tides.pdf", page: 7 }, place)).toBe(true);
+    expect(atKeptPlace({ kind: "document", path: "old/papers/tides.pdf" }, place)).toBe(false);
+    expect(atKeptPlace({ kind: "page", url: "https://papers/tides.pdf" }, place)).toBe(false);
+  });
+
+  it.each([undefined, 5, "", "page:", "document:", "note:n1", "document:a\u0000b", "page:a b"])("takes no other text for a place: %s", (raw) => { expect(parseKeptPlace(raw)).toBeNull(); });
+
+  it("compares nothing it cannot read", () => {
+    const place = must(parseKeptPlace("document:a.pdf"));
+    for (const v of [null, "a.pdf", [], {}, { kind: "document" }]) expect(atKeptPlace(v, place)).toBe(false);
+  });
+
+  it("keeps what an answer says of its sections and itself, and only when it says exactly that", () => {
+    const item = { id: "b", source: "boards", title: "Kitchen", open: { view: "main" } };
+    expect(parseKeptAbout({ sections: [{ id: "boards", label: "Boards", total: 1, items: [item], uses: true }], partial: true })).toMatchObject({ partial: true, sections: [{ uses: true }] });
+    const loose = must(parseKeptAbout({ sections: [{ id: "boards", label: "Boards", total: 1, items: [item], uses: "yes" }], partial: 1 }));
+    expect(loose).not.toHaveProperty("partial");
+    expect(loose.sections[0]).not.toHaveProperty("uses");
   });
 });

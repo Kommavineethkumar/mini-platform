@@ -216,6 +216,8 @@ describe("a row and a jotted note", () => {
     expect(aboutSnippet(browserClip(README, "Mini is a small platform.\nIt runs apps.").text)).toBe("Mini is a small platform. It runs apps.");
     expect(aboutSnippet(cited(README, "Title\nWorth a second read").text)).toBe("Worth a second read");
     expect(aboutSnippet("Only a title")).toBe("");
+    // A quote is known by its words, without the marks in front of them.
+    expect(aboutSnippet(`T\n\n> A quay wall holds\n> > back the ground\n\n> — Source: [Quay](${README}) · via Browser`)).toBe("A quay wall holds back the ground");
     expect(aboutSnippet(`T\n${"word ".repeat(100)}`).length).toBeLessThanOrEqual(110);
   });
 
