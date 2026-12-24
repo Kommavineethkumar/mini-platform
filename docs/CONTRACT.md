@@ -67,7 +67,7 @@ README.md            optional
   "retention": [ { "prefix": "conv:", "class": "transcripts", "days": 14 } ],                    // optional, see "Retention" below
   "surfaces": [ { "id": "status", "type": "status", "title": "Usage", "action": "notes.status.v1", "needs": ["host.metrics"] } ]   // optional, see § 3.14
   "topbar": { "actions": [ { "id": "new", "title": "New note", "icon": "plus", "action": "notes.create.v1" } ] },   // optional, see "Top-bar actions" below
-  "launcher": { "commands": [ { "id": "jot", "title": "Save a quick note", "mode": "run", "action": "notes.create.v1" } ] }   // optional, see "Launcher commands" below
+  "launcher": { "commands": [ { "id": "jot", "title": "Save a quick note", "mode": "run", "action": "notes.create.v1" } ], "search": { "action": "notes.launcher.search.v1" } }   // optional, see "Launcher commands" below
 }
 ```
 
@@ -197,8 +197,14 @@ Any package with actions or views may add up to 20 rows to Mini's launcher. Deve
 | `arguments?` | at most 3 of `{name, title, required?, options?: [{value, title}]}`. A value reaches the action's input, or the view's params, under `name` |
 | `input?` | fixed input or params, an object of at most 4096 bytes of JSON; an argument of the same name wins |
 | `default?` | `false` starts it hidden |
+| `fallback?` | `true` offers it for anything typed, near the end of the list: a press runs it with what was typed as its first argument, which must take text (no `options`). A person's own command with `{input}` is offered the same way. At most 6 such rows, those used most first, with the "Look in …" rows below among them |
 
 Anything else is an install error that names the path. A command adds no permission: a press runs the action through the dispatcher as the person, with the action's own side effect, confirmation and approval, exactly as its own row does.
+
+**Launcher search (`launcher.search`).** `{action, title?}` puts an app's own things among the launcher's results. `action` is one of the package's own with `sideEffect: "none"`; it is asked `{query}` and answers a launcher list (§ 5 "Launcher screens"). Up to 5 rows show under `title` (one line of 60 characters, the app's name without it). Rows of an answer without `search: "app"` are kept only when they have the words. A press does the row's first action by the path and checks of § 5 "Reach"; a row without actions opens the app's first view. An answer has 2.5 s, and a late one never changes the selected row.
+
+- **What is typed goes only where the person lets it.** An app that came with Mini (`firstParty` on the installed app) is asked as the person types, from 2 letters. Any other app is not asked: one row, `Look in <title> for “…”`, steps into its search with the words when pressed. Its Actions menu can say "Always look in <title> as I type", which puts the row `launch:<app id>/*` in the setting's `shown` (§ 3.17); the same row in `hidden` means the app is never asked nor offered. Settings › General › Your launcher lists both, and takes either back.
+- Nothing is asked while Mini is locked, in one of the launcher's other tabs, or while the search is limited to one place or workspace.
 
 ### Retention (`retention`, decided 2026-11-08, D7; data protection DP7)
 
@@ -1218,7 +1224,7 @@ Reads one window of a declared program as text and presses a control or sets a f
 
 **The setting.** `launcher` is one core setting for all of the person's windows: `{aliases: {row: alias}, hidden: [row], shown: [row], pins: [row], commands: [command]}`. `shown` holds rows that start hidden (`default: false`) and the person shows. At most 200 aliases, 500 hidden, 500 shown, 9 pins and 100 commands.
 
-- **A row** is named by its id: `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`, `view:<app id>/<view id>`, `page:<page id>`, `command:<command id>` or `own:<id>`, at most 200 characters. A row that no longer exists is kept and does nothing.
+- **A row** is named by its id: `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`, `view:<app id>/<view id>`, `page:<page id>`, `command:<command id>` or `own:<id>`, at most 200 characters. `launch:<app>/*` stands for the app's own things among the results (§ 2 "Launcher search"): in `shown` the person lets an app that did not come with Mini see what they type. A row that no longer exists is kept and does nothing.
 - **An alias** is one word of at most 20 characters in lower case, and one row's only. It only brings its row first, whoever gave it: what the row asks before it runs stays the same.
 - **A command** has `id`, `title`, `subtitle?`, `icon?`, `keywords?` and one of: `do: "ask"` with `prompt`; `do: "run"` with `action`, `input?`; `do: "open"` with `app`, `view?`, `params?`; `do: "link"` with `url` (web or mail). `{input}` in a prompt or an address is what the person types.
 - **`madeBy`** `{kind: "agent"|"app", name}` is on a command that the person did not make, until they agree to it: the first press shows what it does and asks.
@@ -1232,7 +1238,7 @@ Reads one window of a declared program as text and presses a control or sets a f
 | op | args | result | side effect |
 | --- | --- | --- | --- |
 | `get` | none | `{settings, commands}`; `commands` has the launcher commands of every app that is on here: `{row, appId, app, title, subtitle?, mode, arguments?}` | none |
-| `update` | `changes`: 1 to 50 of `{do: "alias", row, alias}` (`null` removes it), `{do: "hide"\|"show"\|"unpin", row}`, `{do: "pin", row, at?}`, `{do: "command", command}` (adds it, or replaces the one with its id), `{do: "remove", id}` | `{settings}`. All of them or none: an error names the change that failed | local |
+| `update` | `changes`: 1 to 50 of `{do: "alias", row, alias}` (`null` removes it), `{do: "hide"\|"show"\|"unpin", row}`, `{do: "pin", row, at?}`, `{do: "command", command}` (adds it, or replaces the one with its id), `{do: "remove", id}` | `{settings}`. All of them or none: an error names the change that failed. `show` of a row `launch:<app>/*` is refused with `forbidden`, whoever calls: only the person's own press in the launcher makes it | local |
 | `open` | `row?`, `query?` (one line, at most 200 characters) | `{}`. The shell shows the launcher with that row selected or that text typed. Nothing runs | none |
 
 **The host says who made a command.** What a caller sends as `madeBy` is dropped, and the host writes it from the caller: an agent (also an outside one) or the app. An app's action that the person runs is still the app's code, so its commands carry the app's name; only an app that came with Mini makes them as the person. Changing a command writes it again. A change that changes something emits `settings.changed {keys: ["launcher"]}`; `open` emits `launcher.open` (§ 7).

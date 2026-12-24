@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{caps, HostBuilder};
-use mini_contract::{CapabilityRequest, Context, Grant, Manifest, RuleDecision, Scope, ScopeKind};
+use mini_contract::{CapabilityRequest, Context, ErrorCode, Grant, Manifest, RuleDecision, Scope, ScopeKind};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -218,6 +218,21 @@ async fn update_applies_all_changes_or_none_and_tells_open_windows() {
         assert!(cap(&h, app(), APP, "update", bad).await.unwrap_err().message.contains("1 to 50 changes"));
     }
     assert!(events.try_recv().is_err());
+}
+
+/// It would send an app what the person types, so neither an app nor an agent turns it on, not even as the person.
+#[tokio::test]
+async fn nobody_else_lets_an_app_see_what_is_typed() {
+    let (_d, h) = host();
+    install(&h, "dev.mini.first", "First", "local", true);
+    let show = |row: &str| json!({ "changes": [{ "do": "show", "row": row }] });
+    let agent = Actor::Agent { run_id: "r".into(), app_id: APP.into() };
+    for (actor, through) in [(app(), APP), (agent, "dev.mini.first"), (Actor::User, "dev.mini.first")] {
+        let e = cap(&h, actor, through, "update", show("launch:dev.t.books/*")).await.unwrap_err();
+        assert_eq!((e.code, e.message.starts_with("Change 1: only the person")), (ErrorCode::Forbidden, true), "{}", e.message);
+    }
+    assert!(h.state.store.setting_get(SETTING).unwrap().is_none());
+    assert_eq!(cap(&h, app(), APP, "update", show("launch:dev.t.books/find")).await.unwrap()["settings"]["shown"], json!(["launch:dev.t.books/find"]));
 }
 
 #[tokio::test]

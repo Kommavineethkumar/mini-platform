@@ -339,6 +339,11 @@ fn made_by(state: &S, app: &InstalledApp, actor: &Actor) -> MiniResult<Option<Va
     Ok(Some(json!({ "kind": kind, "name": fits })))
 }
 
+/// The row that stands for an app's own things among the results: `launch:<app>/*`.
+fn is_things_row(row: &str) -> bool {
+    row.starts_with("launch:") && row.ends_with("/*")
+}
+
 fn update(state: &S, call: &CapCall, made_by: Option<Value>) -> MiniResult<Settings> {
     let changes = call.args["changes"].as_array().filter(|c| (1..=CHANGES_MAX).contains(&c.len()));
     let changes = changes.ok_or_else(|| MiniError::invalid(format!("changes must be a list of 1 to {CHANGES_MAX} changes.")))?;
@@ -347,6 +352,10 @@ fn update(state: &S, call: &CapCall, made_by: Option<Value>) -> MiniResult<Setti
     let mut s = before.clone();
     for (i, c) in changes.iter().enumerate() {
         let mut c = c.clone();
+        // It would send an app what the person types (CONTRACT § 2 "Launcher search"), so it takes their own press.
+        if c["do"] == "show" && c["row"].as_str().is_some_and(is_things_row) {
+            return Err(MiniError::forbidden(format!("Change {}: only the person can have an app looked in as they type. They choose it in the launcher.", i + 1)));
+        }
         if let Some(own) = c.get_mut("command").and_then(Value::as_object_mut) {
             own.remove("madeBy");
             if let Some(by) = &made_by {

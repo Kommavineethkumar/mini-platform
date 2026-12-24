@@ -47,9 +47,21 @@ export interface LauncherCommand {
   input?: Record<string, unknown>;
   /** Shown from the start (default true). `false`: starts hidden, the person can show it. */
   default?: boolean;
+  /** Offered for anything typed ("Save a quick note: “buy milk”"). Its first argument, which takes text, gets what was typed. */
+  fallback?: boolean;
 }
 
-export interface LauncherBlock { commands?: LauncherCommand[] }
+/**
+ * The package's own things among the launcher's results. `action` (side effect none) is asked `{query}` and answers a list, as a
+ * `screen` command does. An app that did not come with Mini is asked only once the person chooses it.
+ */
+export interface LauncherSearch {
+  action: string;
+  /** What the things are listed under; absent: the app's name. */
+  title?: string;
+}
+
+export interface LauncherBlock { search?: LauncherSearch; commands?: LauncherCommand[] }
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -77,11 +89,13 @@ export function launcherProblem(manifest: unknown): string | null {
   const m: Json = isObj(manifest) ? manifest : {};
   if (m.launcher === undefined || m.launcher === null) return null;
   if (!isObj(m.launcher)) return "launcher must be an object";
+  const actions = new Map(list(m.actions).filter(isObj).map((a) => [a.id, a]));
+  const search = m.launcher.search == null ? null : searchProblem(m.launcher.search, actions);
+  if (search) return search;
   const commands = m.launcher.commands;
   if (commands === undefined) return null;
   if (!Array.isArray(commands)) return "launcher.commands must be a list";
   if (commands.length > LAUNCHER_COMMANDS_MAX) return `launcher.commands: a package may declare at most ${LAUNCHER_COMMANDS_MAX} commands`;
-  const actions = new Map(list(m.actions).filter(isObj).map((a) => [a.id, a]));
   const views = new Set(list(m.views).filter(isObj).map((v) => v.id));
   const ids = new Set<string>();
   for (const [i, raw] of commands.entries()) {
@@ -99,8 +113,24 @@ export function launcherProblem(manifest: unknown): string | null {
     const problem = targetProblem(at, c, actions, views) ?? argumentsProblem(at, c);
     if (problem) return problem;
     if (c.input != null && !(isObj(c.input) && bytes(c.input) <= LAUNCHER_INPUT_MAX_BYTES)) return `${at}.input must be an object of at most ${LAUNCHER_INPUT_MAX_BYTES} bytes`;
+    if (c.fallback === true && !takesText(c)) return `${at}.fallback needs a first argument that takes text, not a choice`;
   }
   return null;
+}
+
+/** Its first argument is a box to write in: what `fallback` needs. */
+function takesText(c: Json): boolean {
+  const first = list(c.arguments)[0];
+  return isObj(first) && !list(first.options).length;
+}
+
+function searchProblem(v: unknown, actions: ReadonlyMap<unknown, Json>): string | null {
+  const s: Json = isObj(v) ? v : {};
+  if (typeof s.action !== "string" || !s.action) return "launcher.search.action must name one of this package's actions";
+  const a = actions.get(s.action);
+  if (!a) return `launcher.search.action names \`${s.action}\`, which is not one of this package's actions`;
+  if (a.sideEffect !== "none") return `launcher.search.action \`${s.action}\` answers as the person types, so its sideEffect must be none`;
+  return s.title != null && !lineOk(s.title, LAUNCHER_TITLE_MAX) ? `launcher.search.title must be one line of 1 to ${LAUNCHER_TITLE_MAX} visible characters` : null;
 }
 
 function targetProblem(at: string, c: Json, actions: ReadonlyMap<unknown, Json>, views: ReadonlySet<unknown>): string | null {
@@ -142,6 +172,12 @@ function argumentsProblem(at: string, c: Json): string | null {
 export function launcherCommandsOf(manifest: unknown): LauncherCommand[] {
   if (!isObj(manifest) || !isObj(manifest.launcher) || launcherProblem(manifest)) return [];
   return list(manifest.launcher.commands) as LauncherCommand[];
+}
+
+/** How the package's own things are found, or null. None when the block would not install. */
+export function launcherSearchOf(manifest: unknown): LauncherSearch | null {
+  if (!isObj(manifest) || !isObj(manifest.launcher) || manifest.launcher.search == null || launcherProblem(manifest)) return null;
+  return manifest.launcher.search as unknown as LauncherSearch;
 }
 
 // ---------------------------------------------------------------- screens

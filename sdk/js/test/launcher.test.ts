@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  LAUNCHER_COMMANDS_MAX, LAUNCHER_INPUT_MAX_BYTES, LAUNCHER_SCREEN, checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherProblem, readLauncherScreen,
+  LAUNCHER_COMMANDS_MAX, LAUNCHER_INPUT_MAX_BYTES, LAUNCHER_SCREEN, checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherProblem, launcherSearchOf, readLauncherScreen,
   type LauncherAction, type LauncherAnswer, type LauncherListScreen,
 } from "@mini/types/launcher";
 import { check } from "./jsonSchema";
@@ -24,6 +24,14 @@ describe("the launcher block", () => {
     expect(launcherProblem(many(LAUNCHER_COMMANDS_MAX))).toBeNull();
     expect(launcherProblem(many(LAUNCHER_COMMANDS_MAX + 1))).toMatch(/at most 20 commands/);
     expect(launcherProblem({ ...base, launcher: { commands: [command(0, { t: "x".repeat(LAUNCHER_INPUT_MAX_BYTES) })] } })).toMatch(/at most 4096 bytes/);
+  });
+
+  it("says how the package's own things are found, unless the block would not install", () => {
+    const search = { action: "launch.find.v1", title: "Things" };
+    expect(launcherSearchOf({ ...base, launcher: { search } })).toEqual(search);
+    expect(launcherSearchOf(full)).toBeNull();
+    expect(launcherSearchOf({ ...base, launcher: { search: { action: "launch.add.v1" } } })).toBeNull();
+    expect(launcherSearchOf({ ...base, launcher: { search, commands: [{ id: "x" }] } })).toBeNull();
   });
 
   it("lists the commands of a good manifest, and none of a bad one", () => {

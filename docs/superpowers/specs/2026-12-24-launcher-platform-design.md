@@ -136,5 +136,5 @@ agent that is asked before it deletes could leave behind a harmless-looking row 
 
 ## 8. Not now
 
-Commands that refresh in the background or live in the menu bar (`background` and `surfaces` cover both), results from apps in the
-first list without stepping in, and a store page for commands. System-wide keys for a single command need the desktop app.
+Commands that refresh in the background or live in the menu bar (`background` and `surfaces` cover both), and a
+store page for commands. (Results from apps in the first list came later: CONTRACT § 2 "Launcher search".) System-wide keys for a single command need the desktop app.

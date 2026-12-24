@@ -38,10 +38,40 @@ Declare it in the manifest. Any package with actions or views can: an app, an ad
 | `arguments?` | Up to three boxes beside the title: `{name, title, required?, options?}`. The value reaches the action under `name`, as the type its input schema asks for. `options` makes it a choice. |
 | `input?` | Fixed input of the action, or fixed params of the view, up to 4 KB. An argument of the same name wins. |
 | `default?` | `false` starts the command hidden; the person can show it. |
+| `fallback?` | `true` offers the command for anything typed. See [Take what was typed](#take-what-was-typed). |
 
 A command names only your own actions and views. Anything else is an install error that names the path, for example `launcher.commands[0].action names "x", which is not one of this package's actions`. `mini app check` and the build find the same mistakes.
 
 A command adds no permission. The action it runs keeps its side effect, its confirmation and its approval.
+
+### Take what was typed
+
+Set `fallback` on a command that can do something with any words. While a person types, it stands near the end of the list with their words in it, like `Save a quick note: “buy milk”`. A press runs it with those words as its first argument.
+
+```json
+{ "id": "jot", "title": "Save a quick note", "mode": "run", "action": "notes.create.v1", "fallback": true,
+  "arguments": [{ "name": "text", "title": "Note", "required": true }] }
+```
+
+- The first argument must take text, not `options`. Anything else is an install error.
+- Another argument that is required is still asked for, and an action that sends or deletes still asks first.
+- The list has room for six such rows in all, those the person uses most. Set it on one command, or none.
+
+## Put your own things among the results
+
+With `launcher.search`, what a person keeps in your app is found from the first list, without stepping in.
+
+```json
+{ "launcher": { "search": { "action": "books.find.v1", "title": "Books" } } }
+```
+
+`action` is one of your own with `sideEffect: "none"`. It is asked `{ "query": "dune" }` and answers a list, the same as a `screen` command does, so one action can serve both. Up to five rows show under `title`, which is your app's name when you leave it out. A press does the row's first action, by the same rules as on your screen. A row without actions opens your first view.
+
+- **Who is asked.** What a person types is theirs. Your app gets nothing until they press `Look in Books for “dune”`, which steps into your search with those words. In that row's Actions menu they can choose `Always look in Books as I type`, and from then on your rows show by themselves. They can take that back in Settings › General. Apps that came with Mini are asked as the person types.
+- **Who searches.** Say `search: "app"` in your answer when you did the search. Without it, Mini keeps only the rows whose title, subtitle, keywords or tags have the words.
+- **Make the first action open the thing.** Return may be pressed in passing, so do not change anything there.
+- **Be quick.** You have 2.5 seconds, and you are asked again each time the typing stops.
+- Nothing is asked while Mini is locked, or for a single letter.
 
 ## Answer with a screen
 
@@ -149,6 +179,8 @@ await ctx.cap("shell.launcher", "update", {
 | `pin` | `row`, `at?` (0 is first). Up to nine pins |
 | `command` | `command`: adds it, or replaces the one with its `id`. It needs an `id`, a `title` and one of `do: "ask"` with `prompt`, `do: "run"` with `action` and `input?`, `do: "open"` with `app`, `view?` and `params?`, or `do: "link"` with `url`. `{input}` in a prompt or an address is what the person types |
 | `remove` | `id` of a command |
+
+An app or an agent cannot `show` the row `launch:<app>/*`, which stands for an app's own things among the results: only the person lets an app see what they type.
 
 A row id is `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`, `view:<app id>/<view id>`, `page:<page id>`, `command:<command id>` or `own:<id>`.
 
