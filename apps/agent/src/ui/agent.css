@@ -906,9 +906,15 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-insp-tabrow:is([data-cut="start"], [data-cut="both"])::before { display: block; right: calc(100% - var(--ag-tabs-start-full) + var(--sp-1)); transform: translateY(-50%) rotate(135deg); }
 .ag-insp-tabrow:is([data-cut="end"], [data-cut="both"])::after { display: block; left: calc(100% - var(--ag-tabs-end-full) + var(--sp-1)); transform: translateY(-50%) rotate(-45deg); }
 .ag-fork-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-fork-badge { max-width: 100%; min-width: 0; display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); box-sizing: border-box; gap: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-badge-r, var(--r-pill)); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); white-space: nowrap; }
+.ag-fork-badge { border: 0; max-width: 100%; min-width: 0; display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); box-sizing: border-box; gap: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-badge-r, var(--r-pill)); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); white-space: nowrap; }
 .ag-folder-note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-branch-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
+button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: underline; }
+/* The branches themselves: chips like the chat list's filters. They had no rule at all and were the browser's grey buttons. */
+.ag-branch-bar > button[aria-pressed] { min-width: 0; max-width: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--muted); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-branch-bar > button[aria-pressed]:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.ag-branch-bar > button[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+.ag-branch-bar > button[aria-pressed]:disabled { opacity: var(--op-disabled); }
 .ag-turn-actions { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 :hover > .ag-turn-actions, :focus-within > .ag-turn-actions, .ag-turn-actions:focus-within { opacity: 1; }
 .ag-turn-actions button { height: 24px; min-width: 24px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
