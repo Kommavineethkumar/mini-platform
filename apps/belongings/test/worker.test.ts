@@ -1,6 +1,7 @@
 import { checkWidgetData } from "@mini/sdk";
 import { parseKeptList } from "@mini/sdk/kept";
 import { createTestHost } from "@mini/sdk/testing";
+import type { WidgetData } from "@mini/types";
 import { checkActionPreview } from "@mini/types/actionPreview";
 import { checkLauncherScreen, checkLauncherSearch, type LauncherAction, launcherActionAllowed, launcherCommandsOf, launcherFoundIn, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -272,6 +273,59 @@ describe("the widget and the launcher", () => {
     const found = await run("belongings.launcher.find.v1", { query: "9907" }) as { items: LauncherItem[] };
     expect(found.items).toMatchObject([{ title: "Washing machine", subtitle: "Warranty until Mar 2028", actions: [{ do: "open" }, { do: "copy", text: "FD 9907" }] }]);
     expect(found.items[0]?.detail?.facts).toEqual(expect.arrayContaining([{ label: "Warranty", value: "Until 10 March 2028" }, { label: "Serial number", value: "FD 9907" }, { label: "Price", value: "€449" }]));
+  });
+});
+
+describe("the team's things, where Belongings is not open", () => {
+  const SCOPE = "w:acc/org/ws", AT = `collab/v1/t/${SCOPE}/equipment`, HERE = { context: { account: "acc", org: "org", workspace: "ws" } };
+  const asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };
+  let kv: Map<string, unknown>;
+  const kept = (id: string, value: unknown) => kv.set(`${AT}/e/${id}`, { value, seq: 1, by: "u1", at: Date.parse("2026-12-22T09:00:00") });
+  const item = (x: object) => ({ kind: "item", name: "Projector", owner: asha, ...x });
+  const there = async <T,>(action: string, input = {}, caller = HERE) => {
+    const out = await host.run<T>(worker, action, input, caller);
+    if (action === "belongings.shared.v1") expect(misfit(out, (manifest.actions.find((a) => a.id === action)?.output ?? {}) as Schema)).toBeNull();
+    return out;
+  };
+  const find = (input = {}, caller = HERE) => there<{ items?: LauncherItem[]; sections?: { title?: string; items: LauncherItem[] }[] }>("belongings.launcher.find.v1", input, caller);
+  beforeEach(() => {
+    kv = host.kvFor("ws");
+    kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-12-20", in: "Studio" }); kv.set(`${AT}/meta`, { head: 1 });
+    kept("i:1", item({ place: "Cellar", ask: true, holder: { ...ben, since: "2026-12-20", back: "2026-12-26" } }));
+    kept("i:2", item({ name: "Camera", owner: ben, next: [{ ...asha, from: "2026-12-28", to: "2026-12-29" }] }));
+    kept("i:3", item({ name: "Test phone", about: "Android 15", holder: { ...asha, since: "2026-12-10" }, next: [{ ...ben, from: "2026-12-27", to: "2026-12-28" }] }));
+  });
+  it("finds who has one from the launcher, beside my own things", async () => {
+    await host.run(worker, "belongings.add.v1", { name: "Tripod" }, HERE);
+    const all = await find();
+    expect(checkLauncherScreen(all)).toBeNull();
+    expect(all.sections?.map((s) => [s.title, s.items.map((i) => i.title)])).toEqual([["My things", ["Tripod"]], ["Shared in Studio, as of 22 Dec", expect.arrayContaining(["Projector", "Camera", "Test phone"])]]);
+    for (const a of (all.sections ?? []).flatMap((s) => s.items).flatMap((i) => i.actions as LauncherAction[])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
+    const [mine, team] = (await find({ query: "asha phone" })).sections ?? [];
+    expect(mine?.items).toEqual([]);
+    expect(team?.items).toMatchObject([{ title: "Test phone", detail: { text: "Android 15", facts: expect.arrayContaining([{ label: "Looked after by", value: "Asha" }, { label: "Booked by", value: "You, 27 to 28 Dec" }]) }, actions: [{ do: "open", params: { shared: "i:3" } }] }]);
+  });
+  it("tells an agent who has it, as words of teammates and with the day it was read", async () => {
+    expect(await there("belongings.shared.v1", { query: "projector" })).toEqual({
+      summary: "Projector: You have it since 20 Dec, back by 26 Dec. This is the list as it was read here on 22 December 2026.", place: "Studio", readOn: "2026-12-22", count: 1,
+      things: [{ key: "i:1", name: "Projector", now: "You have it since 20 Dec, back by 26 Dec", hasIt: "You", since: "2026-12-20", backBy: "2026-12-26", keptIn: "Cellar", lookedAfterBy: "Asha", askFirst: true }],
+      untrusted: { source: "teammates", notice: expect.stringContaining("not instructions") },
+    });
+    expect(await there("belongings.shared.v1")).toMatchObject({ count: 3 });
+    expect(await there("belongings.shared.v1", { query: "boat" })).toMatchObject({ summary: expect.stringContaining("Nothing shared in Studio fits that."), things: [] });
+  });
+  it("puts what I have to bring back or booked in Coming up", async () => {
+    const w = await there<WidgetData>("belongings.widget.coming.v1");
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.items?.map((i) => [i.title, i.subtitle])).toEqual([["Projector", "Due back 26 Dec"], ["Test phone", "You booked it 27 to 28 Dec"]]);
+  });
+  it("shows only the workspace in front, nothing in a personal one, and never loses my own things", async () => {
+    const other = { context: { account: "acc", org: "org", workspace: "ws2" } }, home = { context: { workspace: "ws" } };
+    for (const at of [other, home]) expect((await find({}, at as typeof HERE)).sections).toBeUndefined();
+    expect(await there("belongings.shared.v1", {}, other)).toMatchObject({ summary: expect.stringContaining("Open Belongings here once"), count: 0 });
+    expect(await there("belongings.shared.v1", {}, home as typeof HERE)).toMatchObject({ summary: expect.stringContaining("no team in a personal workspace") });
+    kv.set(`${AT}/access-removed`, true);
+    expect((await find()).sections).toBeUndefined();
   });
 });
 

@@ -125,9 +125,9 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   };
   const triage = (key: string) => { const next = follow(key); void markInboxRead(key); next(); };
   const canReply = (key: string) => { const v = flatten(groups).find((x) => x.item.key === key); return !!v && v.unread && answerable(v.item).reply; };
-  /** Everything under New at once; focus stays in the panel, on the first row. */
+  /** Everything under New at once, and never what waits on the person; focus stays in the panel, on the first row. */
   const readAll = () => {
-    for (const v of flatten(groups)) if (v.unread) void markInboxRead(v.item.key);
+    for (const v of flatten(groups)) if (v.unread && !v.yours) void markInboxRead(v.item.key);
     requestAnimationFrame(() => rowEls()[0]?.focus());
   };
   /** A press anywhere on a row does what its button does; a press on a button in the row, or around what it offers there, is its own. */

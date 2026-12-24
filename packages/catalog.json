@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.35.0",
-    "sha256": "5c62b2f07849341e936781f8899b237d44a7f322a489008f4c085c6216e3ac24",
-    "size": 1812637,
+    "sha256": "ed1d08d922a0f8b5439f09d098ae5b15e9ee1f33dbd2e6819d100abcd3b9db8f",
+    "size": 1907801,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -5147,7 +5147,7 @@
         },
         {
           "id": "portal.api",
-          "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot."
+          "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot. Also reads the bots your team publishes when it is about to offer you a new one, so it can suggest theirs."
         }
       ],
       "settings": [
@@ -5761,8 +5761,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.2.0",
-    "sha256": "b17bfb2c55ca71436353940e6516d2f9a9f75766838ed9d7d88b102f2b6fd22f",
-    "size": 290201,
+    "sha256": "c080ea9ac14ed899bc3fc2370aa26cc7ea97f85ab2ecdb38cadc07f53202c026",
+    "size": 307508,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7588,14 +7588,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.5.1",
-    "sha256": "56464b4d4a4a06575ad7b4187c73b39b267085561d788f2d21df4455945a844b",
-    "size": 221139,
+    "version": "0.5.0",
+    "sha256": "715de8b22f4575833d63069d7ff49d20eb987b99c5dcc2a4c0325927343841cd",
+    "size": 244149,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.5.1",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10113,10 +10113,6 @@
             "properties": {
               "query": {
                 "type": "string"
-              },
-              "id": {
-                "type": "string",
-                "description": "Only this one, just before the launcher opens it."
               }
             }
           },
@@ -10136,9 +10132,6 @@
         }
       ],
       "launcher": {
-        "search": {
-          "action": "belongings.launcher.find.v1"
-        },
         "commands": [
           {
             "id": "find",
@@ -10303,14 +10296,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.4.1",
-    "sha256": "a0405bed9b01ddaa309ade38335cdec44fa882c1c602b42e3407e8125f546380",
-    "size": 227598,
+    "version": "0.4.0",
+    "sha256": "2e8298192d548decb06df1a5122602cc980db552674790d8e4cde742d303b743",
+    "size": 250279,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.4.1",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13264,9 +13257,6 @@
         }
       ],
       "launcher": {
-        "search": {
-          "action": "bills.launcher.upcoming.v1"
-        },
         "commands": [
           {
             "id": "upcoming",
@@ -13426,14 +13416,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.33.0",
-    "sha256": "899cf9c99fa507a841705a728f81e4a78da7632338e62e42fb568c89090ff812",
-    "size": 1043113,
+    "version": "1.32.0",
+    "sha256": "2b3d45586dcfa1e4a15782fbe7a136ccb4ba26e11d97e4191f96079baffd16da",
+    "size": 1085571,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.33.0",
+      "version": "1.32.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17956,14 +17946,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.8.1",
-    "sha256": "2fc333e0f310b7ae82e4ac253a6d0ad9527d9b5d9b966358c69b403f14d9f04e",
-    "size": 886315,
+    "version": "1.8.0",
+    "sha256": "95698f2b8f7c45b4dd54160b458a100304e45f9b9d0c4fa9f2e167f08e158f82",
+    "size": 981353,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.8.1",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18022,42 +18012,7 @@
           "reason": "List your apps in Mini's sidebar, so you can go from one to another and see which one is building."
         }
       ],
-      "launcher": {
-        "search": {
-          "action": "builder.launcher.apps.v1"
-        }
-      },
       "actions": [
-        {
-          "id": "builder.launcher.apps.v1",
-          "title": "Find an app in the launcher",
-          "description": "How Mini's launcher finds an app the person makes in Builder by its name. To read them, use builder.apps.list.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "query": {
-                "type": "string"
-              },
-              "id": {
-                "type": "string",
-                "description": "Only this one, just before the launcher opens it."
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "screen": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "screen"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
         {
           "id": "builder.widget.drafts.v1",
           "title": "Drafts widget",
@@ -18900,14 +18855,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.12.1",
-    "sha256": "e74148ac49db7dee465f78b710f57253f6e13f76e0df14ad2b75b9d0a797ed5c",
-    "size": 717563,
+    "version": "0.13.0",
+    "sha256": "c6fbee4674924354d39d13c39d567dbac622f5d30e8c56cd66657e644cd03e29",
+    "size": 733142,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.12.1",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18963,42 +18918,7 @@
           "reason": "Show your boards in Mini's sidebar, so you can go from one to another"
         }
       ],
-      "launcher": {
-        "search": {
-          "action": "canvas.launcher.boards.v1"
-        }
-      },
       "actions": [
-        {
-          "id": "canvas.launcher.boards.v1",
-          "title": "Find a board in the launcher",
-          "description": "How Mini's launcher finds a board the person made by its name. Names only, nothing that is on a board.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "query": {
-                "type": "string"
-              },
-              "id": {
-                "type": "string",
-                "description": "Only this one, just before the launcher opens it."
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "screen": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "screen"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
         {
           "id": "canvas.widget.boards.v1",
           "title": "Canvas widget",
@@ -20608,8 +20528,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.7.0",
-    "sha256": "78c0488f769ed96331d228ee9ae1cd0ba255e8d3edad61162375e728617566b1",
-    "size": 212086,
+    "sha256": "166a9e9468de90e4ce46cce825151b3d19e008206151da2a34363abf562604eb",
+    "size": 228825,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -21635,8 +21555,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.14.0",
-    "sha256": "4339ba1b298b353757cef04fbe412e838389f5b1a34f429921254cbe8a1f6c1b",
-    "size": 259805,
+    "sha256": "1726bb63e3f8c157e6c6b52f4f45103277d66f7fe5d0a53686599ac68e155f1f",
+    "size": 276249,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -22134,14 +22054,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.3.1",
-    "sha256": "6d98f44b4c183025923f15cff3ca4c0146b53aee17ce06b06d712f75296aff40",
-    "size": 200304,
+    "version": "0.3.0",
+    "sha256": "2edcbd980e3c068ec44d61d1e95a6f19fdc6458e6c6e2894f7a03a9be8f40614",
+    "size": 222330,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.3.1",
+      "version": "0.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23934,9 +23854,6 @@
         }
       ],
       "launcher": {
-        "search": {
-          "action": "chores.launcher.done.v1"
-        },
         "commands": [
           {
             "id": "done",
@@ -24170,14 +24087,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.5.1",
-    "sha256": "e4a3af144626f85d498459f991b811967b2b460f2f05e17a0f118ef55ad43ed7",
-    "size": 249729,
+    "version": "0.5.0",
+    "sha256": "4b8ba88f47753db2f79b75e25fa8d247e9a067cd5135a94752798a9999c232b0",
+    "size": 270142,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.5.1",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26598,17 +26515,13 @@
         {
           "id": "cookbook.launcher.dishes.v1",
           "title": "Find a dish in the launcher",
-          "description": "The screen behind the launcher's “Find a dish”, and how the launcher finds a dish by what is typed.",
+          "description": "The screen behind the launcher's “Find a dish”.",
           "input": {
             "type": "object",
             "properties": {
               "query": {
                 "type": "string",
                 "description": "What the person typed."
-              },
-              "id": {
-                "type": "string",
-                "description": "Only this one, just before the launcher opens it."
               }
             }
           },
@@ -26648,9 +26561,6 @@
         }
       ],
       "launcher": {
-        "search": {
-          "action": "cookbook.launcher.dishes.v1"
-        },
         "commands": [
           {
             "id": "dish",
@@ -26901,14 +26811,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.13.0",
-    "sha256": "5456f458b2ccc132160cc0f4b0ba2d9870451998468fc391e9cce7d488c86370",
-    "size": 390774,
+    "version": "0.14.0",
+    "sha256": "f1ed8e0f760482ebbe9a32c0219fed3c2f0b778d0a35ea3ef38e5f9f440451f9",
+    "size": 402906,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27165,8 +27075,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.18.0",
-    "sha256": "00d69d7e92a98c490a7bf211592d1d1357d6ee92fbccead53db4a8b280262f1d",
-    "size": 360557,
+    "sha256": "c21a4ce7377c47ad7ad5dd981de13cc6eccc8028c24a5b9966d88bc2f43e9a4e",
+    "size": 391857,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -27648,8 +27558,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.12.0",
-    "sha256": "9322039d31317fe18e93178dfdd7e31b0b31224fd71ad4df752612fcecd3a49d",
-    "size": 1020850,
+    "sha256": "2b5789d18918a07db962241ce3c21ddcb0af1d15b7a28d190f6fb9b84aab1738",
+    "size": 1045769,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -28660,8 +28570,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.0",
-    "sha256": "3d18ae4b387a1f81b2efa25e2183733ec44767128fd4629dfa0124e8344000a3",
-    "size": 151289,
+    "sha256": "18700240e14e3e023faf80f9e12d3a1bdcf8285ec5154d0b5a0ef77789eb0793",
+    "size": 169657,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -28752,14 +28662,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.12.1",
-    "sha256": "1fe272ffc677f2fac7bbb5ee9e36660ce2bd66bd58284fe70d828c998901a96e",
-    "size": 498419,
+    "version": "1.12.0",
+    "sha256": "ddec74374f7d3df0689eb7ef18c1fe5a85c06c76f43de3ae78271178b55aa560",
+    "size": 516138,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.12.1",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28854,7 +28764,7 @@
         {
           "id": "files.search.v1",
           "title": "Search workspace files",
-          "description": "Finds workspace paths by name or text within bounded depth and byte budgets. Give since and/or until to look only at files last changed in that time, newest first; the query may then be empty.",
+          "description": "Finds workspace paths by name or text within bounded depth and byte budgets.",
           "input": {
             "type": "object",
             "properties": {
@@ -28872,14 +28782,6 @@
               },
               "includeHidden": {
                 "type": "boolean"
-              },
-              "since": {
-                "type": "number",
-                "description": "Only files last changed at or after this time, in milliseconds."
-              },
-              "until": {
-                "type": "number",
-                "description": "Only files last changed at or before this time, in milliseconds."
               }
             },
             "required": [
@@ -30514,14 +30416,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.6.1",
-    "sha256": "e3a8ec8e566f7c756a76168b70c242d8bb2b1404e2bb3a4a5aecad993bb03ad4",
-    "size": 208255,
+    "version": "0.6.0",
+    "sha256": "4b53c971fc14a02fb9027fef7d6c01cc74d0eee20499055134bd2241fbcefe72",
+    "size": 231741,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.6.1",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30588,29 +30490,6 @@
         }
       ],
       "actions": [
-        {
-          "id": "flashcards.launcher.decks.v1",
-          "title": "Find a deck in the launcher",
-          "description": "How Mini's launcher finds a deck by its name. To read the decks, use flashcards.decks.list.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "query": {
-                "type": "string"
-              },
-              "id": {
-                "type": "string",
-                "description": "Only this one, just before the launcher opens it."
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "description": "A list screen of the launcher"
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
         {
           "id": "flashcards.decks.list.v1",
           "title": "List flashcard decks",
@@ -32726,9 +32605,6 @@
         }
       ],
       "launcher": {
-        "search": {
-          "action": "flashcards.launcher.decks.v1"
-        },
         "commands": [
           {
             "id": "review",
@@ -32856,8 +32732,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.15.0",
-    "sha256": "ec505f17d56c7538b31528ac4fe1d2aec529fdb47d889b35f5ee303bd235761d",
-    "size": 235854,
+    "sha256": "9fa35047ded3fbbf3c1364856ffeecac8451987e458d2f70719af8dd572f9f08",
+    "size": 252050,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -33639,14 +33515,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.3.3",
-    "sha256": "f903cba7bd23d942bb30624fd3a5d878c3dffef0a465cfcb163e7611828654d5",
-    "size": 197187,
+    "version": "0.3.2",
+    "sha256": "fcceeb0760a90cbc095f5f531075b77498cc96e12c1ed245cf68d244af0b13f5",
+    "size": 220410,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.3.3",
+      "version": "0.3.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -36343,9 +36219,6 @@
         }
       ],
       "launcher": {
-        "search": {
-          "action": "habits.launcher.tick.v1"
-        },
         "commands": [
           {
             "id": "tick",
@@ -36501,8 +36374,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.2.0",
-    "sha256": "62f1d31a570102effc4fb68a7923e55127bcce0ba311c340d911e1cd14d086cb",
-    "size": 167513,
+    "sha256": "c2be43218b1729db65eae7811fa4c0147d9ca4e3196cd9e312ad2ad2eddd826b",
+    "size": 185727,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -36593,8 +36466,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.2.1",
-    "sha256": "9fc805ebedee4b932419ccac71026239fbe52a0e4db4754486faed50cafbdbad",
-    "size": 207144,
+    "sha256": "1b665a3ad5af3f9c46449d428e19525476068c01ed31572f40e2067f95b48f83",
+    "size": 227990,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -39638,8 +39511,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.14.0",
-    "sha256": "62a717a14eedcf76f420fe98258cb1eb51ec4a89176ebd909c6ccbccd39fc241",
-    "size": 304366,
+    "sha256": "3b2a836ec158df94afcb1539eb9b7e9353b1079aeef78b19a5afa8bac03889a5",
+    "size": 324546,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -40273,14 +40146,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.29.1",
-    "sha256": "f6e497c83ad442174b7d0fb5c5075b628e1a9dbc5265f5e6c6a801dd882b67f1",
-    "size": 603689,
+    "version": "1.29.0",
+    "sha256": "b48ab2d0356445afcfcea76f3da400ac4cae679aa6a6cfbd793775c183e06b42",
+    "size": 623797,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.29.1",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -40306,17 +40179,6 @@
         {
           "id": "capture",
           "title": "Save to Notes",
-          "slots": [
-            "pane",
-            "sidebar-panel",
-            "dock"
-          ],
-          "default": "pane",
-          "unlisted": true
-        },
-        {
-          "id": "append",
-          "title": "Add to a note",
           "slots": [
             "pane",
             "sidebar-panel",
@@ -42616,16 +42478,6 @@
           "view": "capture"
         },
         {
-          "intent": "share.url",
-          "title": "Add to a note",
-          "view": "append"
-        },
-        {
-          "intent": "share.text",
-          "title": "Add to a note",
-          "view": "append"
-        },
-        {
           "intent": "create.note",
           "title": "New note",
           "action": "notes.create.v1",
@@ -42851,8 +42703,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.3.0",
-    "sha256": "6848960d34b6961e44bd106b22ad674a6be4f195d40ac3089f88966b8a7bdfca",
-    "size": 263050,
+    "sha256": "1cf7e678fb66a063c4609a7a1347402932ab9a353f46c1fda6d9d6709bc6b94f",
+    "size": 278895,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -43404,8 +43256,8 @@
   {
     "packageId": "dev.mini.platform",
     "version": "1.8.0",
-    "sha256": "d910c7d42a5861a55ae6d2c7c47f6cb4033bf3e8585e218866c38432b2012b23",
-    "size": 36725,
+    "sha256": "0890c91b6201ca7f3bbf9ed19b3cf6d2979616bd5306af88c4485b12da15380b",
+    "size": 36669,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
@@ -45726,8 +45578,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.11.0",
-    "sha256": "364c249b9fb4bd24323a5cce451a922ccab8daa0256a44aa3538008b05e6268d",
-    "size": 755855,
+    "sha256": "345885443183ea0b05a7d4112d4b66a1f5b8f972f17c79c118dbc701299b1ff0",
+    "size": 765136,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -46295,8 +46147,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.8.0",
-    "sha256": "f8060b6160105282fdeab47567358acc2119e30b145cdbff7f2fa1f48779c4c8",
-    "size": 911193,
+    "sha256": "4f6989e29ea5f694474e6204fd17532a813e9f0eb5c75eb5b90286131300fc66",
+    "size": 938846,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -47184,8 +47036,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.14.0",
-    "sha256": "d5a5bbe6e3408150165d2bf46b488221052ccef294ec7f47be526ebdc95a1ace",
-    "size": 375812,
+    "sha256": "eaf3ffee587e2796e97af811274d7050cce4e25a4f387b3524c764ef794460a0",
+    "size": 393542,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -49205,8 +49057,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.4.0",
-    "sha256": "c84968aa8a9a79c398aff63053eca128d10f7a0be43d9ea0e9aca6a30b4acd97",
-    "size": 318880,
+    "sha256": "0724b520d55980a1320a699fe2df89e6260f5265fbe76187cc65e79a322794e5",
+    "size": 343439,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -49535,14 +49387,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.19.1",
-    "sha256": "b17063c5ef29e24c4aab73f2cae11218c0338c57e0fdc68b1230709e186ec948",
-    "size": 337158,
+    "version": "0.19.0",
+    "sha256": "08f6ec8124bb56b86196b26faae0ab23adeedb9049d99bfce9c7e23389394871",
+    "size": 351628,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.19.1",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -50639,13 +50491,6 @@
           }
         ]
       },
-      "intents": [
-        {
-          "intent": "share.text",
-          "title": "Add to your calendar",
-          "view": "main"
-        }
-      ],
       "widgets": [
         {
           "id": "next",
@@ -50935,14 +50780,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.3.2",
-    "sha256": "29bbe9c204916cfdc7fb28cde45a5c2c9b3ac3e2c9ac4d02c5bf82d7dc827ce8",
-    "size": 238550,
+    "version": "0.3.1",
+    "sha256": "f0f416c32e9cba0cb33516745db29001f9c7115e8ded6aed1056b05ca79c58af",
+    "size": 260900,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.3.2",
+      "version": "0.3.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -50984,9 +50829,6 @@
         }
       ],
       "launcher": {
-        "search": {
-          "action": "sharedcosts.launcher.balances.v1"
-        },
         "commands": [
           {
             "id": "add",
@@ -54902,8 +54744,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.2.1",
-    "sha256": "5b179f8873ee36f72ef25eefb9339efea9bc074eefa3a60e14e59c965d498be5",
-    "size": 214165,
+    "sha256": "b9e145a4753fc56c1a89ca44e977f72c7f64c74369a2cf07572955829f72aa85",
+    "size": 236820,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -56571,8 +56413,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "6e628d54c9e9b7224d07ed2b8d8437ddbc1b5fccd4f94378ce25fd731b016239",
-    "size": 232275,
+    "sha256": "2e738053e3bfd07cd43e72708215943afbfafdc1704b5c08ea17297238742574",
+    "size": 248025,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -57039,8 +56881,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.3.0",
-    "sha256": "29b2fdf27ec0a5fe1c1ba1791ec0bdad6f1a81fbbb766397bf1d0d7fbcdf7fd3",
-    "size": 290345,
+    "sha256": "7182239746dec4fa9e61704f29b8cded9385c42adbd36dc73ee41d3c09b149f4",
+    "size": 307523,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -57282,14 +57124,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.13.1",
-    "sha256": "389d616b1d4a1fe707d58270920c6a036b12d2bf065e81e9c1badb90a938cd8d",
-    "size": 501198,
+    "version": "1.13.0",
+    "sha256": "3728d0a656d826a124c393db87d21b620f5f5c0ab1ce97e5fb9bdfa9ca0bd624",
+    "size": 528094,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.13.1",
+      "version": "1.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -57826,60 +57668,6 @@
             "properties": {
               "task": {
                 "type": "object"
-              },
-              "undo": {
-                "type": "object",
-                "description": "On a personal board: how to take the task off again"
-              }
-            },
-            "required": [
-              "task"
-            ]
-          },
-          "sideEffect": "external",
-          "handler": "worker"
-        },
-        {
-          "id": "teamboard.task.share.v1",
-          "title": "Make a task from shared text",
-          "description": "Makes a task from text another app shares: the first line (or the title, when given) is what needs doing and the rest its notes, with the page it came from under them. It goes in the first column, for nobody yet, and is shared with everyone in the workspace. To set anything else, use teamboard.task.create.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The shared words"
-              },
-              "title": {
-                "type": "string",
-                "description": "What to call the task, instead of the first line"
-              },
-              "url": {
-                "type": "string",
-                "description": "The page the words came from (http or https)"
-              },
-              "sourceTitle": {
-                "type": "string",
-                "description": "The title of that page"
-              },
-              "source": {
-                "type": "object",
-                "description": "Where the words came from: {kind: \"note\", id, title} or {kind: \"page\", url, title}"
-              }
-            },
-            "required": [
-              "text"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "task": {
-                "type": "object"
-              },
-              "undo": {
-                "type": "object",
-                "description": "On a personal board: how to take the task off again"
               }
             },
             "required": [
@@ -58103,11 +57891,6 @@
               "id": {
                 "type": "string",
                 "description": "Task id from the list action"
-              },
-              "expectedUpdatedAt": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "Leave the task alone if it changed after this time (an undo's guard)"
               }
             },
             "required": [
@@ -58708,11 +58491,6 @@
               "task": "$.task.id"
             }
           }
-        },
-        {
-          "intent": "share.text",
-          "title": "Add as a task",
-          "action": "teamboard.task.share.v1"
         }
       ],
       "settings": [
@@ -58919,8 +58697,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.20.0",
-    "sha256": "b306cc650fc26590da81df1c0816a2d3f8d75ab43a24ac695b84b0127f1851b4",
-    "size": 530033,
+    "sha256": "b643b78ab2baa7d49a4cea342fecdd6fa7d03538b3ca0edbb246dd32544bedf5",
+    "size": 566109,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -60465,8 +60243,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.0.0",
-    "sha256": "ab3cb01d9d534be2ac5dac39a6a01de6df74953ab1712e1737f35697f0587e98",
-    "size": 243215,
+    "sha256": "a78b114d263fe23d362adb89202dabc648a9ecdd7479bc44aa9a1bf070ab945d",
+    "size": 257915,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -60974,14 +60752,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.4.1",
-    "sha256": "5155e2727fa1b6d0fa15fa11156fd23c2d63e5658a4edda9d4fcca35001bc831",
-    "size": 238831,
+    "version": "0.4.0",
+    "sha256": "825d210d4693105d7a12ffd5a04b1ff4fc048d6cb9170a42402b5114d1d9160c",
+    "size": 261396,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.4.1",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61007,9 +60785,6 @@
         }
       ],
       "launcher": {
-        "search": {
-          "action": "trips.launcher.open.v1"
-        },
         "commands": [
           {
             "id": "open",
@@ -64267,8 +64042,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.8.0",
-    "sha256": "e0bfa8fd7afcd4fcfa35cf1d0ef33f97b4422027cb5bf1ace8b199aba9104822",
-    "size": 195919,
+    "sha256": "aa118b006ffee95ceba544684d349a18d77751f864f7dd0fd388bd01ce8d3a62",
+    "size": 211791,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -64434,8 +64209,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.9.0",
-    "sha256": "5eaae253980c75b48a4ecd1dbcb84e6a88abd7fa156fc89b84a608aacd10215a",
-    "size": 263076,
+    "sha256": "f9e1d2752bec7a88436cff8b35d51355d1e942c7c13da10829a38608555f8f68",
+    "size": 284465,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

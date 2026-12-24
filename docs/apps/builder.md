@@ -30,7 +30,8 @@ and in a copy `Suggest to <maker>…` gives them your version to try and use.
 When they show a newer version, your copy says so and can take it in together with what you changed.
 `Asked for in <its name>` has what people there need an app for: ask for one, say that you want it too, or press `Make this` to
 start from those words. The ask leads to the app once its maker shows it
-([Builder: showing an app to the team](../design/builder-team-apps.md)).
+([Builder: showing an app to the team](../design/builder-team-apps.md)). `Ask a teammate to try it` tells one person about it, and
+`Ask which version they prefer` puts two versions beside each other for the team to choose from.
 
 ## The working screen
 

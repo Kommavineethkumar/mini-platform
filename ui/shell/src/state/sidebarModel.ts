@@ -20,10 +20,10 @@ export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | 
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string; aka?: readonly string[] }[] = [
   { id: "thread", label: "Classic", hint: "Today's groups on a timeline; Day, Groups or Tabs in one tap", aka: ["Thread + Lens", "Lens"] },
   { id: "rooms", label: "Rooms", hint: "Your pane arrangements as tiny screens; one click puts a whole room back" },
-  { id: "browser", label: "Browser", hint: "Favourites, tabs and folders, then your apps' sections" },
+  { id: "browser", label: "Browser", hint: "Favourites, tabs and groups, then each app's items" },
   { id: "day", label: "Day", hint: "Today on a timeline, with snoozed items under Later" },
   { id: "stacks", label: "Groups", hint: "One group open, the others below it with small pictures", aka: ["Stacks"] },
-  { id: "zero", label: "To do", hint: "Open and snoozed items in an inbox", aka: ["Tab Zero"] },
+  { id: "zero", label: "To do", hint: "Everything open, to finish or snooze for later", aka: ["Tab Zero"] },
 ];
 /** Layouts behind a Labs switch: listed in the sidebar menu only while their lab is on (frame/Sidebar.tsx). */
 export const LAB_LAYOUTS: { id: SidebarLayout; label: string; hint: string; lab: "journal" | "tape" }[] = [

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.12.1",
+  "version": "0.13.1",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
   "icon": "icon.svg",
@@ -11,6 +11,10 @@
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
     { "id": "main", "title": "Canvas", "slots": ["full-page", "pane"], "default": "full-page", "outsideLinks": true }
+  ],
+  "intents": [
+    { "intent": "share.text", "title": "Put on a board", "view": "main" },
+    { "intent": "share.url", "title": "Put on a board", "view": "main" }
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },

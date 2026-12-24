@@ -24,6 +24,7 @@ import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
 import { PEOPLE_COMMANDS, PEOPLE_PALETTE_COMMANDS, PEOPLE_PREFIX, peoplePaletteCommands, runPeopleCommand } from "./peopleCommands";
 import { SIDEBAR_KEY_COMMANDS, SIDEBAR_KEY_PALETTE_COMMANDS } from "./sidebarKey";
+import { TOAST_KEY_COMMANDS, TOAST_KEY_PALETTE_COMMANDS } from "./toastKey";
 import { SPLIT_ADD_COMMANDS, SPLIT_ADD_PALETTE_COMMANDS } from "./splitAddCommands";
 
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
@@ -332,6 +333,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...PEOPLE_COMMANDS,
   // Into the sidebar with the keyboard, and back (frame/sidebarKey.ts).
   ...SIDEBAR_KEY_COMMANDS,
+  // To the newest notification's button, and back (frame/toastKey.ts).
+  ...TOAST_KEY_COMMANDS,
 
   // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
   ...RIM_COMMANDS,
@@ -390,7 +393,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "buildWithAgent", title: "Build an app with the Agent", sub: "Start a chat that follows the Mini app skill", keywords: ["agent", "build", "make", "create", "app", "skill", "claude", "code"], icon: "box", available: agentInstalled },
   { name: "voice", title: "Start voice", sub: "Talk to Mini", keywords: ["voice", "talk", "speak", "dictate", "microphone", "listen"], icon: "mic", available: voiceAvailable },
   { name: MENUBAR_COMMAND, title: "Open the menu bar window", sub: "Chat, build or note from any app", keywords: ["menu bar", "tray", "quick", "small window", "popover", "chat", "ask", "note", "control panel"], icon: "dock", available: isDesktop },
-  { name: "stageStrip", title: "Sidebar only", sub: "Opening an app attaches the workspace", keywords: ["strip", "launcher", "sidebar only", "compact", "stage"], icon: "sidebar", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-shell" },
+  { name: "stageStrip", title: "Sidebar only", sub: "Opening an app brings the rest of the window back", keywords: ["strip", "launcher", "sidebar only", "compact", "stage"], icon: "sidebar", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-shell" },
   { name: "stageFull", title: "Show full workspace", sub: "Leave the launcher strip", keywords: ["workspace", "attach", "stage", "strip", "expand"], icon: "lay1", available: () => shellStageMode.value === "launcher-strip" },
   { name: "toggleSkin", title: "Fill window (Full skin)", sub: "The focused view takes the whole window", keywords: ["full", "skin", "fill", "fullscreen", "zoom", "maximize"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value !== "full-skin" && !!focused.value },
   { name: "toggleSkin", title: "Exit full window", sub: "Bring the sidebar and panes back", keywords: ["exit", "full", "skin", "restore"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-skin" },
@@ -478,6 +481,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...OPEN_APPS_PALETTE_COMMANDS,
   ...PEOPLE_PALETTE_COMMANDS,
   ...SIDEBAR_KEY_PALETTE_COMMANDS,
+  ...TOAST_KEY_PALETTE_COMMANDS,
 
 
   ...RIM_PALETTE_COMMANDS,

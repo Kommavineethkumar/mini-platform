@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.3.1",
+  "version": "0.4.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1726,7 +1726,7 @@
     {
       "id": "chores.remind.v1",
       "title": "Send the morning reminder",
-      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many chores are due, at most once a day. Only Chores itself can run it.",
+      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many chores are due, also when it is their turn on a shared one, at most once a day. Only Chores itself can run it.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2011,7 +2011,7 @@
       "key": "remind",
       "type": "boolean",
       "title": "Remind me in the morning",
-      "description": "Says how many chores are due, and nothing on a day when none is. Only while Mini is open.",
+      "description": "Says how many chores are due, also when it is your turn on a shared one. Nothing on other days. Only while Mini is open.",
       "default": false
     },
     {

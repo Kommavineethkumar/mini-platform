@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.4.1",
+  "version": "0.5.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2933,6 +2933,135 @@
       "handler": "worker"
     },
     {
+      "id": "bills.team.v1",
+      "title": "See the team's subscriptions",
+      "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it. Use this when the person asks what the team pays for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "The answer in a sentence or two"
+          },
+          "place": {
+            "type": "string",
+            "description": "The workspace or project that shares them"
+          },
+          "readOn": {
+            "type": "string",
+            "description": "The day the list was last read on this computer, YYYY-MM-DD"
+          },
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "now": {
+                  "type": "string",
+                  "description": "Like “Renews 28 Dec. Keep or cancel it by 26 Dec”"
+                },
+                "cost": {
+                  "type": "number",
+                  "description": "Each time it is paid"
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "Like EUR"
+                },
+                "howOften": {
+                  "type": "string",
+                  "description": "Like “every month”"
+                },
+                "costChanges": {
+                  "type": "boolean",
+                  "description": "The cost is an estimate"
+                },
+                "lookedAfterBy": {
+                  "type": "string",
+                  "description": "“You” for the person"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "to decide",
+                    "to cancel",
+                    "cancelled"
+                  ]
+                },
+                "renewsOn": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "cancelBy": {
+                  "type": "string",
+                  "description": "The last day to cancel before that renewal, YYYY-MM-DD"
+                },
+                "about": {
+                  "type": "string"
+                },
+                "usedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "notNeededBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "now",
+                "cost",
+                "currency",
+                "howOften",
+                "costChanges",
+                "lookedAfterBy",
+                "state"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many there are, also when fewer are given"
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "notice": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "subscriptions",
+          "count"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "bills.widget.upcoming.v1",
       "title": "Bills widget",
       "description": "What the Upcoming bills widget shows. To read the bills, use bills.upcoming.v1.",
@@ -2970,7 +3099,8 @@
           "subscriptions",
           "due",
           "paid",
-          "renew"
+          "renew",
+          "team"
         ],
         "mode": "screen",
         "action": "bills.launcher.upcoming.v1"
