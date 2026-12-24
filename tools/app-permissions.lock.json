@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.36.0",
+    "version": "1.37.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -164,7 +164,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -223,7 +223,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.12.0",
+    "version": "1.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -250,7 +250,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.6.0",
+    "version": "0.7.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -312,7 +312,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.29.0",
+    "version": "1.30.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -460,7 +460,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.4.0",
+    "version": "1.5.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
