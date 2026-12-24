@@ -2,6 +2,7 @@
 // same `storage.kv` keys the app writes through its collab room (see widgets.ts). It never reads or writes the shared room's server.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import type { BoardKit } from "@mini/boardkit";
 import type { LauncherAnswer } from "@mini/types";
 import { chatBoard } from "./chatBoard";
@@ -9,11 +10,13 @@ import { chatRooms, goneKey } from "./chatGone";
 import { type BrokenKit, type KitStore, listKits, removeKit, saveKit, useKit } from "./kits";
 import type { KeptActions } from "@mini/sdk/kept";
 import { keptBoards, usedInBoards } from "./usedIn";
+import { boardPageLinks } from "./pageLinks";
 import { READ_CAP, boardPrefixes, boardsFound, boardsWidget, ownBoards, ownBoardsKey, summarizeBoard, teamBoards, teamListKey, type Board, type BoardKind, type CanvasWidget } from "./widgets";
 
 export type CanvasActions = KeptActions<"canvas"> & {
   "canvas.widget.boards.v1": { input: Record<string, never> | undefined; output: CanvasWidget };
   "canvas.launcher.boards.v1": { input: { query?: string }; output: LauncherAnswer };
+  "canvas.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "canvas.board.forget.v1": { input: { session: string }; output: { forgotten: boolean } };
   "canvas.meeting.ready.v1": { input: Record<string, never> | undefined; output: { on: boolean } };
   "canvas.kit.save.v1": { input: { kit: unknown; use?: boolean }; output: { saved: boolean; id?: string; problems?: string[] } };
@@ -92,6 +95,11 @@ async function readBoards(ctx: WorkerCtx): Promise<Board[]> {
 export default defineWorker<CanvasActions>({
   async "canvas.widget.boards.v1"(_input, ctx) {
     return boardsWidget(await readBoards(ctx));
+  },
+  /** `page.links` v1: which boards name a web page, for the Browser acting for the person and nobody else (pageLinks.ts). */
+  async "canvas.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    return boardPageLinks(ctx);
   },
   /** The boards the person made in this workspace, by name, for the launcher. */
   async "canvas.launcher.boards.v1"(_input, ctx) {

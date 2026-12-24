@@ -269,6 +269,26 @@
       "handler": "worker"
     },
     {
+      "id": "teamboard.page.links.v1",
+      "title": "Pages your tasks link to",
+      "description": "For the Browser's count of what links to the page in front: the tasks on the current board that name a web page, and which pages. Answers only the Browser acting for you; everyone else hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "type": "object" } },
+          "more": { "type": "boolean" }
+        },
+        "required": ["items"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "teamboard.portfolio.schedule.v1",
       "title": "Read shared Portfolio dates for Schedule",
       "description": "Schedule only: list Portfolios available to the current organization, or read one explicitly selected Portfolio's live open milestone dates for one week. Does not post, plan, or change anything.",
@@ -1687,5 +1707,6 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.0"
+  "minHost": "0.1.0",
+  "provides": [{ "id": "page.links", "version": "1.0.0", "features": [] }]
 }

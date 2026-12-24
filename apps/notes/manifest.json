@@ -1900,6 +1900,35 @@
       "handler": "worker"
     },
     {
+      "id": "notes.page.links.v1",
+      "title": "Pages your notes link to",
+      "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.export.v1",
       "title": "Export a note as a file",
       "description": "Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. Answers the file's name and its text. Changes nothing.",
@@ -3055,6 +3084,13 @@
     "server"
   ],
   "minHost": "0.1.1-beta.2",
+  "provides": [
+    {
+      "id": "page.links",
+      "version": "1.0.0",
+      "features": []
+    }
+  ],
   "consumes": [
     {
       "id": "kept.items",
