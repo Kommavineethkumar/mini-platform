@@ -76,7 +76,7 @@
     },
     {
       "id": "dashboard.widget.activity.v1",
-      "title": "Recent activity widget",
+      "title": "Show recent activity in a widget",
       "description": "The latest things that happened in Mini, as a widget.",
       "input": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 20 } } },
       "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },

@@ -765,6 +765,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .known .ow-fact { color: var(--muted); font-size: var(--fs-sm); }
 .known .ow-put { display: flex; flex: none; align-items: center; }
 .known .ow-listed { padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.known .ow-where { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-05); color: var(--muted); font-size: var(--fs-sm); }
 .known .ow-said { flex: 1 0 100%; margin: 0; padding: var(--sp-05) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- have things ready for a meeting (Labs: labsBring, bring.ts) */

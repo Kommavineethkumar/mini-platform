@@ -69,6 +69,8 @@ import { copyDraft } from "./copyEvent";
 import { oneOf, splitDate } from "./oneDate";
 import { endBefore, fromDate } from "./laterDates";
 import { TalkAbout, useTalk } from "./TalkView";
+import { useSharePoint } from "./useSharePoint";
+import { seesSaid } from "./nextMeetings";
 import { YOU_LEAD } from "./turns";
 import { TurnsAbout } from "./TurnsView";
 import { LOST, useTurns } from "./useTurns";
@@ -664,14 +666,14 @@ export function App() {
   useEffect(() => {
     const self = room?.scope.self;
     if (!room || !self || room.scope.kind === "personal") return;
-    const key = personKey(room.scope.key), person = { id: self.id, name: self.name };
+    const key = personKey(room.scope.key), person = { id: self.id, name: self.name, ...(rs.readOnly ? { viewer: true as const } : {}) };
     void mini.cap<{ value?: unknown }>("storage.kv", "get", { key })
       .then((got) => {
         const was = readPerson(got?.value);
-        return was?.id === person.id && was.name === person.name ? undefined : mini.cap("storage.kv", "set", { key, value: person });
+        return was?.id === person.id && was.name === person.name && was.viewer === person.viewer ? undefined : mini.cap("storage.kv", "set", { key, value: person });
       })
       .catch(() => { /* not remembered: every event here then counts as taking their time */ });
-  }, [selfId, scopeKey]);
+  }, [selfId, scopeKey, rs.readOnly]);
 
   // "Now" moves: the line, what is live, and what is next are read from it. Paused while hidden.
   useEffect(() => mini.activeInterval(() => setNow(Date.now()), 30_000, { resume: "always" }), []);
@@ -895,6 +897,7 @@ export function App() {
   const whoOf = (o: Occurrence) => replies.turnout(askedOf(o));
   // What to talk about (talk.ts): another room beside it, with an agenda for each time of each shared event.
   const talk = useTalk({ room, read: rs.status === "live" || rs.status === "offline", stored, known, now, owns: ownsOverlayRoom, shown: !!open || stepsOpen || catching || labs.getReady || isBeside(mini.view) });
+  const share = useSharePoint(talk, room !== null);
   /** When this person last closed "Catch up on meetings" (Labs), for this schedule. */
   const [seen, setSeen] = useState<number | null>(null);
   const seenKey = labs.catchUp && room ? caughtKey(room.scope.key) : null;
@@ -2343,15 +2346,18 @@ export function App() {
     const meeting = meetingId(s.id, s.private, s.value, day), source = s.private ? privateRoom : room;
     return meeting ? { meeting, current: () => roomFor(s.private) === source, facts: () => meetingFacts(meeting, source?.get(s.id)?.value ?? s.value, day, me, hour12) } : undefined;
   };
-  /** The event that is open, as other apps know it (EventKnown.tsx). Time set aside for a task, with nobody else on it, is no meeting. */
+  /** Time set aside for a task, with nobody else on it, is no meeting. */
+  const ownPlan = (s: Stored) => (s.private || scope.kind === "personal") && !!s.value.about && s.value.attendees.length === 0;
+  /** The event that is open, as other apps know it (EventKnown.tsx). */
   const meetingFor = (s: Stored, day: string): EventMeeting | null => {
     const use = notesUse(s, day);
-    const team = scope.kind !== "personal", mine = s.private || !team, own = mine && !!s.value.about && s.value.attendees.length === 0, others = mine && s.value.about ? [] : othersWith(s.value, me);
+    const team = scope.kind !== "personal", mine = s.private || !team, own = ownPlan(s), others = mine && s.value.about ? [] : othersWith(s.value, me);
     return use ? {
       use, own, shared: !s.private && team, recipe: { title: s.value.title, onlyMe: mine },
       seed: () => (use.current() ? eventSeed(s.id, (s.private ? privateRoom : room)?.get(s.id)?.value ?? s.value, day, me, hour12) : null),
       topics: s.private ? null : () => talk.points({ event: s.id, day }).filter((p) => !p.done).map((p) => p.text),
-      openWith: others.length > 0 ? { id: use.meeting.key, people: others, me, team, shared: !s.private && team, facts: use.facts, current: use.current } : null,
+      openWith: others.length > 0 ? { id: use.meeting.key, people: others, me, team, shared: !s.private && team, facts: use.facts, current: use.current,
+        everyone: s.private || !team || talk.state !== "ready" || talk.readOnly ? null : { sees: seesSaid(s.value, me), ...share } } : null,
     } : null;
   };
   /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */
@@ -2359,7 +2365,7 @@ export function App() {
     const toJoin = (o.value.link || o.value.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />;
     const focus = startFocus(o.value, o.private, o.value);
     const s = offersNotes(o) && stored.find((e) => e.private === o.private && e.id === o.eventId), use = s ? notesUse(s, o.day) : undefined;
-    return use ? <StripNotes key={use.meeting.key} title={o.value.title} join={<>{toJoin}{focus}</>} {...use} /> : (toJoin || focus) && <span class="card-acts">{toJoin}{focus}</span>;
+    return use ? <StripNotes key={use.meeting.key} own={!!s && ownPlan(s)} title={o.value.title} join={<>{toJoin}{focus}</>} {...use} /> : (toJoin || focus) && <span class="card-acts">{toJoin}{focus}</span>;
   };
   /** "Have things ready" (Labs, bring.ts) for the event that is open: this person's own list, whoever else is on the event. */
   const bringFor = (s: Stored, day: string): Fold[] => {

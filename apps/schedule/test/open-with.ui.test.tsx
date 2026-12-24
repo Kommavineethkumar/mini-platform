@@ -3,12 +3,13 @@
 // that puts it on the meeting's list and one that takes it off again.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asha, ben, button, buttons, click, lab, me, press, root, row, setUp, tearDown } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
 import { App } from "../src/App";
+import { runAddPoint, runTakePoint } from "../src/sharePoint";
 
 // Monday 5 February 2024.
 const on = (d: number, h: number) => new Date(2024, 1, d, h).getTime();
@@ -159,4 +160,80 @@ it("reads again when Schedule is back in view: what is done is gone, also while 
   answers[TASKS] = { tasks: [] };
   await act(async () => { lab.onVisibility?.(true); await new Promise((r) => setTimeout(r, 5)); });
   expect(lines()).toEqual(["Thing 2 | from Trip, Jan 30"]);
+});
+
+describe("for everyone in the meeting", () => {
+  const points = () => (lab.talk.rows as { id: string; value: unknown }[]).filter((r) => r.id.startsWith("p~")).map((r) => r.value as { text: string; name: string; event: string; start: number });
+  const says = () => box()?.querySelector(".mini-disc-body > .ow-said")?.textContent;
+  const choice = (name: string) => [...(box()?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [])].find((b) => b.textContent === name);
+
+  it("starts on the person's own notes each time, and says who will see it before anything is added", async () => {
+    await start();
+    for (const _ of [1, 2]) {
+      await openEvent("Workshop");
+      await click(head(), "the line");
+      expect(choice("Only my notes")?.getAttribute("aria-checked")).toBe("true");
+      expect(says()).toBe("Only you see this. Bring up puts it in your own notes for this event.");
+      await click(choice("Everyone in the meeting"), "everyone");
+      expect(says()).toBe("Bring up puts it under What to talk about, with your name. Asha and Ben will see it. Anyone who can open this schedule can too.");
+      await press("Cancel");
+    }
+    expect(points()).toEqual([]);
+  });
+
+  it("puts a row on the event's shared list once, takes it off again, and leaves the notes alone", async () => {
+    await start();
+    await openEvent("Workshop");
+    await click(head(), "the line");
+    await click(choice("Everyone in the meeting"), "everyone");
+    const bring = () => button("Bring up, Thing 1");
+    await act(async () => { bring()?.click(); bring()?.click(); await new Promise((r) => setTimeout(r, 5)); });
+    expect(points()).toEqual([expect.objectContaining({ text: "Asha: Thing 1", name: "Rico", event: "a", start: on(6, 9) })]);
+    expect(asked(ADD)).toEqual([]);
+    expect(box()?.querySelector(".ow-listed")?.textContent).toBe("On the shared list");
+    // The two lists are apart: it is not in the notes, and can still go there.
+    await click(choice("Only my notes"), "notes");
+    expect(bring()).toBeTruthy();
+    expect(box()?.querySelector(".ow-listed")).toBeNull();
+    await click(choice("Everyone in the meeting"), "everyone");
+    await press("Undo, Thing 1"); await wait();
+    expect(points()).toEqual([]);
+    expect(bring()).toBeTruthy();
+    expect(asked(UNDO)).toEqual([]);
+  });
+
+  it("says why when it is refused, and is not offered to a role that only looks or without a shared list", async () => {
+    await start();
+    await openEvent("Workshop");
+    await click(head(), "the line");
+    await click(choice("Everyone in the meeting"), "everyone");
+    lab.talk.batch.mockRejectedValueOnce(new Error("The Portal did not answer."));
+    await press("Bring up, Thing 1"); await wait();
+    expect(box()?.querySelector('[role="alert"]')?.textContent).toBe("The Portal did not answer.");
+    expect(button("Bring up, Thing 1")).toBeTruthy();
+    await press("Cancel");
+    await openEvent("Coffee");
+    await click(head(), "the line");
+    expect(choice("Everyone in the meeting")).toBeUndefined();
+    expect(button("Bring up, Thing 1")).toBeTruthy();
+    await press("Cancel");
+    await act(async () => { lab.talk.readOnly = true; lab.talk.tell(); });
+    await openEvent("Workshop");
+    await click(head(), "the line");
+    expect(choice("Everyone in the meeting")).toBeUndefined();
+  });
+});
+
+it("answers Board while it is open: the point is on that time of the event, and Undo takes it off", async () => {
+  await start();
+  const board = { kind: "app", appId: "dev.mini.teamboard" };
+  const put = await runAddPoint({ key: "a", start: on(6, 9), text: "Write the launch post", expectedWorkspace: "team:first" }, board);
+  await wait();
+  expect(put).toMatchObject({ added: true });
+  await openEvent("Workshop");
+  expect(document.querySelector(".talk-text")?.textContent ?? document.body.textContent).toContain("Write the launch post");
+  await press(button("Cancel") ? "Cancel" : "Close");
+  expect(await runAddPoint({ key: "me:d", start: on(9, 9), text: "x" }, board)).toEqual({ added: false, message: "That event has no list that others see, so nothing was added." });
+  expect(await runTakePoint({ id: put.id, version: put.version }, board)).toEqual({ removed: true });
+  expect(lab.talk.rows.filter((r) => r.id.startsWith("p~"))).toEqual([]);
 });

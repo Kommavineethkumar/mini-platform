@@ -1885,7 +1885,7 @@
     },
     {
       "id": "notes.widget.pinned.v1",
-      "title": "Pinned notes widget",
+      "title": "Show pinned notes in a widget",
       "description": "Your pinned notes, as a Dashboard widget.",
       "input": {
         "type": "object",
@@ -1913,7 +1913,7 @@
     },
     {
       "id": "notes.widget.recent.v1",
-      "title": "Recent notes widget",
+      "title": "Show recent notes in a widget",
       "description": "Your most recently edited notes, as a widget.",
       "input": {
         "type": "object",
@@ -1941,7 +1941,7 @@
     },
     {
       "id": "notes.widget.todos.v1",
-      "title": "To-dos in notes widget",
+      "title": "Show to-dos from notes in a widget",
       "description": "The open checkboxes of the notes edited last, today's and overdue first, as a widget.",
       "input": {
         "type": "object",
@@ -1969,7 +1969,7 @@
     },
     {
       "id": "notes.widget.todoNotes.v1",
-      "title": "Notes a widget can show",
+      "title": "List the notes a widget can show",
       "description": "The notes edited last that have open to-dos, to choose one from for the To-dos widget. To find notes, use notes.search.v1.",
       "input": {
         "type": "object",
@@ -2110,7 +2110,7 @@
     },
     {
       "id": "notes.page.links.v1",
-      "title": "Pages your notes link to",
+      "title": "List the pages your notes link to",
       "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. In a team workspace or project also the team's notes, as this device last had them. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",
       "input": {
         "type": "object",
@@ -2552,7 +2552,7 @@
     },
     {
       "id": "notes.widget.one.v1",
-      "title": "One note widget",
+      "title": "Show one note in a widget",
       "description": "The first lines and the open to-dos of the one note a person chose, as a widget. To read a note, use notes.get.v1.",
       "input": {
         "type": "object",
@@ -2574,7 +2574,7 @@
     },
     {
       "id": "notes.widget.notes.v1",
-      "title": "Notes to keep in view",
+      "title": "List the notes a widget can keep in view",
       "description": "The notes edited last, to choose one from for the One note widget. To find notes, use notes.search.v1.",
       "input": {
         "type": "object",

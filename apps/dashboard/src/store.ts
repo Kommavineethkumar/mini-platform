@@ -360,7 +360,7 @@ export class Store {
         if (this.kv.delete) for (const key of consumedKeys) await this.kv.delete(key, workspace);
       }
       // ponytail: legacy arrays stay intact because old writers lack compare-and-swap.
-      if (added.length) this.say(added.length === 1 ? `Added “${added[0]}” to your Dashboard` : `Added ${added.length} tiles to your Dashboard`, "check", replaced ? "undo" : undefined);
+      if (added.length) this.say(added.length === 1 ? `Added ${added[0] ? `“${added[0]}”` : "a tile"} to your Dashboard` : `Added ${added.length} tiles to your Dashboard`, "check", replaced ? "undo" : undefined);
       return added.length ? doc : null;
     } catch (e) { this.say(`Couldn't process dashboard inbox: ${asDashError(e).message}`, "warn"); return null; }
     finally { this.pulling.delete(epoch); }

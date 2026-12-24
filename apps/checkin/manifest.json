@@ -81,7 +81,7 @@
     },
     {
       "id": "checkin.widget.latest.v1",
-      "title": "Latest check-ins",
+      "title": "Show the latest check-ins in a widget",
       "description": "Shows recent check-ins and release readiness.",
       "input": {
         "type": "object",
@@ -475,7 +475,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board or a blocker to the list of a meeting you pick, or take it back, only when you press, and show your own check-in reminder when you turned it on"
+      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board or a blocker to the list of a meeting you pick, in your notes or, when you choose it, the one everyone in the meeting sees, or take it back, only when you press, and show your own check-in reminder when you turned it on"
     },
     {
       "id": "shell.views",

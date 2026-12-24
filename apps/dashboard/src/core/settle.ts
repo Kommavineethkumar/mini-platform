@@ -39,6 +39,8 @@ export interface Board {
   readOnly: boolean;
   /** The project's name, else the workspace's. */
   place: string;
+  /** The project whose board this is, "" for the workspace's own; left out when the Board does not say. */
+  project?: string;
   /** How many tasks the answer held, for the caller's own limit. */
   held: number;
 }
@@ -53,7 +55,7 @@ export function boardOf(out: unknown): Board | null {
     if (!id || !title) return [];
     return [{ id, title, due: isDay(t.due) ? t.due : "", column: text(t.columnId, 200), done: t.columnId === done.id, changed: count(t.updatedAt), blocked: t.blocked === true, bot: typeof t.assignee === "string" && /^(?:bot|agent):/.test(t.assignee) }];
   });
-  return { tasks, doneName: text(done.name, 40) || "Done", doneColumn: text(done.id, 200), review: typeof board.doneColumn === "string" || board.finishOnBoard === true, readOnly: board.readOnly === true, place: text(board.project, 80) || text(board.workspace, 80), held: out.tasks.length };
+  return { tasks, doneName: text(done.name, 40) || "Done", doneColumn: text(done.id, 200), review: typeof board.doneColumn === "string" || board.finishOnBoard === true, readOnly: board.readOnly === true, place: text(board.project, 80) || text(board.workspace, 80), ...(typeof board.projectId === "string" && /^[\w.-]{0,100}$/.test(board.projectId) ? { project: board.projectId } : {}), held: out.tasks.length };
 }
 /** The ids picked for `today` in Board's "Plan today" (`teamboard.today.list.v1`), in the person's order. A list of another day is not today's. */
 export function picksOf(out: unknown, today: string): string[] {
