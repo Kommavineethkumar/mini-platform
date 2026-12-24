@@ -8,7 +8,7 @@
 import { DEBRIEF_TAKEN, HELD_LINE, MIC_CAP, nextTaken, type AccessWord, type MicTaken } from "../accessTaken";
 import { explainMic } from "../core/errors";
 import {
-  addLine, buildDraft, buildPreview, editLine, renameTerm, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, setTaskFor, setTitle,
+  addLine, buildDraft, buildPreview, draftAgain, editLine, renameTerm, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, setTaskFor, setTitle,
   type Draft, type Member, type Preview, type PreviewItem, type Project,
 } from "../core/debrief";
 import type { HandoffContent } from "../core/teamHandoff";
@@ -34,7 +34,7 @@ export interface DebriefState {
   /** How many of the preview's items the project already has (a retry only sends the rest). */
   sent: number;
   /** What a finished share reached, kept after the draft is gone. */
-  published: { project: string; items: number; /** It went to the workspace; `waiting`: it goes when there is a connection. */ team?: { waiting: boolean } } | null;
+  published: { project: string; items: number; /** It went to the workspace: its key among the handoffs there, which know whether it still waits. */ handoff?: string } | null;
   /** Whether this device can turn a recording into text without sending it anywhere. */
   canTranscribeHere: boolean;
   /** Set while the person has taken the microphone away on Mini's map (accessTaken.ts); cleared when it comes back. */
@@ -228,7 +228,25 @@ export class DebriefSession {
   private fromText(text: string) {
     const draft = buildDraft({ id: this.p.newId(), transcript: text, today: localDay(this.p.now()) });
     if (!draft.excerpts.length) { this.drop(); this.set({ phase: "failed", draft: null, error: { kind: "empty", message: "Nothing was heard. Try again a little closer to the microphone, or type it." } }); return; }
-    this.set({ phase: "draft", error: null, draft: this.team ? setProject(draft, teamProject(this.team), []) : draft, preview: null, sent: 0 });
+    this.set({ phase: "draft", error: null, draft: this.toTeam(draft), preview: null, sent: 0 });
+  }
+  /** A new draft goes to the workspace when Voice is open in one. */
+  private toTeam(draft: Draft): Draft { return this.team ? setProject(draft, teamProject(this.team), []) : draft; }
+
+  /**
+   * A handoff that waited for a connection and could not be shared after all is a draft again, so its words are not lost. False while
+   * the person is in the middle of something; it is asked again when they are not.
+   */
+  takeBack(handoff: HandoffContent): boolean {
+    if (!["idle", "cancelled", "failed", "published"].includes(this.s.phase) || this.opening) return false;
+    this.ledger.clear();
+    this.drop();
+    ++this.token;
+    this.set({
+      ...initial(this.s.canTranscribeHere, this.s.taken), phase: "draft", draft: this.toTeam(draftAgain(this.p.newId(), handoff)),
+      error: { kind: "publish", message: `“${handoff.title}” could not be shared, so it is a draft again. Nothing is lost.` },
+    });
+    return true;
   }
 
   // ---------------------------------------------------------------- draft
@@ -330,10 +348,10 @@ export class DebriefSession {
   private async shareWithTeam(mine: number, id: string, to: Project, handoff: HandoffContent): Promise<boolean> {
     try {
       if (this.team?.key !== to.id) throw new Error(`Voice is not open in ${to.name} any more.`);
-      const team = await this.team.share(id, handoff);
+      const key = await this.team.share(id, handoff);
       if (mine !== this.token) return false;
       this.drop();
-      this.set({ phase: "published", draft: null, preview: null, error: null, sent: 0, published: { project: to.name, items: 1, team } });
+      this.set({ phase: "published", draft: null, preview: null, error: null, sent: 0, published: { project: to.name, items: 1, handoff: key } });
       return true;
     } catch (e) {
       if (mine === this.token) this.set({ phase: "publish_failed", error: explainPublish(e) });

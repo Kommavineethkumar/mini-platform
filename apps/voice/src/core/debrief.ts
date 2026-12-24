@@ -123,6 +123,19 @@ export function buildDraft(args: { id: string; transcript: string; today: string
   return { id: args.id, title: `Debrief ${args.today}`, excerpts, summary, questions, tasks, keepTranscript: false, project: args.project ?? null, members };
 }
 
+/** A handoff that could not be shared after all, as a draft again: the same lines, and the transcript only if it was in it. */
+export function draftAgain(id: string, c: HandoffContent): Draft {
+  const line = (l: string, text: string): Line => ({ id: l, text, from: null, included: true });
+  return {
+    id, title: c.title,
+    excerpts: sentences(c.transcript ?? "").map((text, i) => ({ id: `x${i + 1}`, text, removed: false, flagged: false })),
+    summary: c.summary.map((text, i) => line(`s${i + 1}`, text)),
+    questions: c.questions.map((q) => line(q.id, q.text)),
+    tasks: c.tasks.map((t) => ({ ...line(t.id, t.text), assignee: { member: null, heard: null, note: null, typed: t.for ?? "" } })),
+    keepTranscript: !!c.transcript, project: null, members: [],
+  };
+}
+
 // ------------------------------------------------------------------ edits (each returns a new draft)
 
 const wordRe = (w: string) => new RegExp(`(?<![\\p{L}\\p{N}_])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "giu");

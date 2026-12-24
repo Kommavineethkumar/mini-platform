@@ -30,6 +30,7 @@ export function portal() {
       const applied: CollabSendResult["applied"] = [], rejected: CollabSendResult["rejected"] = [], done: WireOp[] = [];
       ops.forEach((op, i) => {
         if (op.op === "arr") return;
+        if (net.refuse) { rejected.push({ i, code: net.refuse }); return; }
         const cur = rows.get(op.id);
         if (op.ifSeq !== undefined && op.ifSeq !== (cur && !cur.tomb ? cur.seq : 0)) { rejected.push({ i, code: "conflict", current: copy(cur) }); return; }
         const n = put(ctx.scope.self?.id ?? "", op);
@@ -52,6 +53,8 @@ export function portal() {
   };
   const net = {
     rows, connected: true,
+    /** Why the portal takes nothing at the moment ("too_large"); "" when it does. */
+    refuse: "",
     get open() { return joined.size; },
     /** The connection goes, or comes back, for everyone who is in the room. */
     connect(on: boolean) { net.connected = on; for (const j of joined) { j.deliver({ k: "status", status: on ? "live" : "offline" }); if (on) j.flush(); } },

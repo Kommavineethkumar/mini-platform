@@ -53,11 +53,11 @@ describe("handing off to a workspace", () => {
     expect(must(root.querySelector<HTMLInputElement>('input[aria-label="Who “Priya will write the runbook” is for"]')).value).toBe("Priya");
     await press("Preview what will be shared");
     const preview = must(root.querySelector('[aria-label="Preview"]')).textContent ?? "";
-    expect(preview).toContain("Exactly what Design will receive"); expect(preview).toContain("The recording is never shared.");
+    expect(preview).toContain("Exactly what everyone in Design will see"); expect(preview).toContain("The recording is never shared. Your name goes with it.");
     expect(preview).not.toContain("hunter2");
     expect(net.rows.size).toBe(0);
     await press("Share with the workspace");
-    expect(said()).toContain("Shared with Design. The recording and draft are gone.");
+    expect(said()).toContain("Shared with everyone in Design. The recording and draft are gone.");
     const [got] = kim.list();
     expect(got).toMatchObject({ by: "Sam", open: 1, tasks: [{ text: "Priya will write the runbook", for: "Priya" }] });
     for (const t of [got.title, ...got.summary, ...got.questions.map((q) => q.text), ...got.tasks.map((x) => x.text)]) expect(preview).toContain(t);
@@ -178,13 +178,77 @@ describe("a handoff someone shared", () => {
     await act(() => net.connect(false)); await settled();
     expect(said().match(/You are offline/g)).toHaveLength(1);
     await press("Friday notes"); await press("Take “Write the runbook”");
-    expect(said()).toContain("You took this, waiting for a connection");
+    expect(said()).toContain("You took this · Waiting to send");
     await press("All handoffs");
     await write(must(root.querySelector("textarea")), TEXT); await press("Make a draft"); await press("Preview what will be shared"); await press("Share with the workspace");
-    expect(said()).toContain("Until then it waits on this device.");
+    expect(said()).toContain("waits on this device until then.");
     expect(kim.list()).toHaveLength(1);
     await act(() => net.connect(true)); await settled();
-    expect(said()).not.toMatch(/offline|waiting for a connection|waits on this device/); expect(said()).toContain("Shared with Design."); expect(kim.list()).toHaveLength(2);
+    expect(said()).not.toMatch(/offline|Waiting to send|waits on this device/); expect(said()).toContain("Shared with everyone in Design."); expect(kim.list()).toHaveLength(2);
+  });
+
+  it("gives back what waited for a connection and was then refused: the handoff as a draft, the answer in its box", async () => {
+    const kim = await teammate(); await kim.share("k1", CONTENT);
+    await show(scopeOf("Sam"));
+    await act(() => net.connect(false)); await settled();
+    await press("Friday notes"); await press("Answer “Who owns the rota?”");
+    await write(must(root.querySelector<HTMLTextAreaElement>(".ho-form textarea")), "I do, until May"); await press("Share answer");
+    await press("All handoffs");
+    await write(must(root.querySelector("textarea")), TEXT); await press("Make a draft"); await press("Preview what will be shared"); await press("Share with the workspace");
+    net.refuse = "too_large";
+    await act(() => net.connect(true)); await settled();
+    expect(said()).toMatch(/“Debrief \d{4}-\d\d-\d\d” could not be shared, so it is a draft again\. Nothing is lost\./);
+    expect(said()).not.toContain("Shared with everyone");
+    expect([...root.querySelectorAll<HTMLTextAreaElement>(".deb-draft .line-grow textarea")].map((t) => t.value)).toEqual(["We finished the export pipeline.", "Who owns the rota?", "Priya will write the runbook"]);
+    expect(must(root.querySelector<HTMLInputElement>('input[aria-label^="Who “Priya"]')).value).toBe("Priya");
+    expect(kim.list()).toHaveLength(1); expect(kim.list()[0].open).toBe(1);
+    net.refuse = "";
+    await press("Preview what will be shared"); await press("Share with the workspace");
+    expect(kim.list()).toHaveLength(2);
+    await press("Friday notes");
+    expect(said()).toContain("Your answer could not be shared, so its words are kept here.");
+    await press("Finish your answer to “Who owns the rota?”");
+    expect(must(root.querySelector<HTMLTextAreaElement>(".ho-form textarea")).value).toBe("I do, until May");
+    await press("Share answer");
+    expect(said()).not.toContain("could not be shared");
+    expect(must(kim.list().find((h) => h.title === "Friday notes")).questions[0].answers.map((a) => a.text)).toEqual(["I do, until May"]);
+  });
+
+  it("keeps a half written answer while the person looks at something else, until it is shared or cancelled", async () => {
+    const kim = await teammate(); await kim.share("k1", { ...CONTENT, questions: [...CONTENT.questions, { id: "q2", text: "Launch in May?" }] });
+    await show(scopeOf("Sam")); await press("Friday notes"); await press("Answer “Who owns the rota?”");
+    const box = () => must(root.querySelector<HTMLTextAreaElement>(".ho-form textarea"));
+    await write(box(), "Lee, I think");
+    await press("Answer “Launch in May?”"); expect(box().value).toBe("");
+    await press("All handoffs"); await act(() => render(<App debrief={false} />, root)); await act(() => render(<App />, root)); await settled();
+    await press("Friday notes"); await press("Finish your answer to “Who owns the rota?”");
+    expect(box().value).toBe("Lee, I think");
+    await press("Cancel");
+    await press("Answer “Who owns the rota?”"); expect(box().value).toBe("");
+    expect(kim.list()[0].questions.every((q) => q.answers.length === 0)).toBe(true);
+  });
+
+  it("follows the person to another workspace and back: what was open there is not, and no room is left open", async () => {
+    const kim = await teammate(); await kim.share("k1", CONTENT);
+    const c = await show(scopeOf("Sam")), open = net.open;
+    await press("Friday notes");
+    await act(() => { c.setScope(PERSONAL); c.setScope(scopeOf("Sam")); }); await settled();
+    expect(said()).toContain("Friday notes"); expect(said()).not.toContain("no longer shared"); expect(button("Record a debrief")).toBeDefined();
+    expect(net.open).toBe(open);
+    await press("Friday notes"); await press("Take “Write the runbook”");
+    expect(kim.list()[0].tasks[0].taken?.by).toBe("Sam");
+    await act(() => c.setScope(PERSONAL)); await settled();
+    expect(said()).not.toMatch(/Handoffs in|no longer shared|Friday/); expect(net.open).toBe(open - 1);
+  });
+
+  it("says which handoff goes when this one is more than a person can share", async () => {
+    const sam = await teammate("Sam");
+    for (let i = 0; i < 20; i++) await sam.share(`s${i}`, { ...CONTENT, title: `Day ${i}` });
+    await show(scopeOf("Sam"));
+    await write(must(root.querySelector("textarea")), TEXT); await press("Make a draft"); await press("Preview what will be shared");
+    expect(must(root.querySelector('[aria-label="Preview"]')).textContent).toContain("your oldest one, “Day 0”, is taken away when you share this.");
+    await press("Share with the workspace");
+    expect(sam.list().map((h) => h.title)).not.toContain("Day 0"); expect(sam.list()).toHaveLength(20);
   });
 
   it("shows a viewer everything and offers them nothing to press that would fail", async () => {

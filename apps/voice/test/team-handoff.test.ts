@@ -145,7 +145,8 @@ describe("two people in one workspace", () => {
 
   it("one shares, both answer without writing over each other, and the one who shared settles it", async () => {
     const { sam, kim } = await both();
-    expect(await sam.share("d1", CONTENT)).toEqual({ waiting: false });
+    expect(await sam.share("d1", CONTENT)).toBe(only(sam).key);
+    expect(only(sam).waiting).toBe(false);
     expect(only(kim)).toMatchObject({ by: "Sam", mine: false, open: 1, title: "Friday" });
     const h = only(kim).key;
     await Promise.all([kim.answer(h, "q1", "  I do\n"), sam.answer(h, "q1", "Ask Lee")]);
@@ -203,7 +204,7 @@ describe("two people in one workspace", () => {
     const h = only(kim).key, heard: string[] = [];
     sam.onBeaten((b) => heard.push(b.by));
     net.connect(false);
-    expect(await sam.share("d1", { ...CONTENT, title: "Later" })).toEqual({ waiting: true });
+    await sam.share("d1", { ...CONTENT, title: "Later" });
     await sam.answer(h, "q1", "me"); await kim.take(h, "t1"); await sam.take(h, "t1");
     const mine = (t: HandoffTeam) => must(t.list().find((x) => x.key === h));
     expect(sam.list()[0]).toMatchObject({ title: "Later", waiting: true });
@@ -249,7 +250,7 @@ describe("sharing a draft with the workspace", () => {
     expect(net.rows.size).toBe(0);
     const shown = must(s.state.preview).handoff;
     expect(await s.publish()).toBe(true);
-    expect(s.state).toMatchObject({ phase: "published", draft: null, published: { project: "Design", team: { waiting: false } } });
+    expect(s.state).toMatchObject({ phase: "published", draft: null, published: { project: "Design", handoff: team.list()[0].key } });
     expect([...net.rows.values()].map((r) => r.value)).toEqual([{ v: 1, by: "Sam", ...shown }]);
     expect(JSON.stringify([...net.rows.values()])).not.toMatch(/hunter2|password/);
   });

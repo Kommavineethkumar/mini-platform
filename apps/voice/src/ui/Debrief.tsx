@@ -39,8 +39,8 @@ function ElapsedTime({ since }: { since: number | null }) {
 }
 
 /** What a finished share did. The banner that says it adds what became of the recording and the draft. `waits`: it has not gone yet. */
-function sharedSaid({ project, items, team }: NonNullable<DebriefState["published"]>, waits: boolean): string {
-  if (team) return waits ? `Your handoff goes to ${project} when there is a connection. Until then it waits on this device.` : `Shared with ${project}.`;
+function sharedSaid({ project, items, handoff }: NonNullable<DebriefState["published"]>, waits: boolean): string {
+  if (handoff) return waits ? `You are offline. Your handoff goes to ${project} when you are back online, and waits on this device until then.` : `Shared with everyone in ${project}.`;
   return `Shared ${items} item${items === 1 ? "" : "s"} to ${project}.`;
 }
 
@@ -85,11 +85,18 @@ export function Debrief({ platform, handoffs: v }: { platform: DebriefPlatform; 
   // What was new when this view opened stays marked while it is open; the mark on the mode switch goes at the first look.
   const [since, setSince] = useState<number | null>(null);
   useEffect(() => setSince((was) => (v?.seen === null || v?.seen === undefined ? null : was ?? v.seen)), [v?.seen]);
-  // Shared without a connection: true until the list says that it went.
-  const waits = !!st.published?.team?.waiting && !!v?.list.some((h) => h.mine && h.waiting);
+  // What became of what was just shared with the workspace is in the list; once it is not there any more, nothing is said of it.
+  const shared = st.published?.handoff ? v?.list.find((h) => h.key === st.published?.handoff) : undefined;
+  const published = st.published && (!st.published.handoff || shared) ? st.published : null, waits = !!shared?.waiting;
   const listed = !!v && v.phase !== "none" && resting;
+  // Not while a handoff is open: the person is reading it or writing in it.
+  const [back] = v?.returned ?? [];
+  useEffect(() => { if (back && !open && s.takeBack(back)) v?.returned.shift(); }, [back, st.phase, open]);
+  // Another workspace, or its handoffs opened again: what was open here is not there.
+  useEffect(() => { setOpen(null); setLeft(null); }, [v?.team]);
   const [read, setRead] = useState<readonly string[]>([]);
   useLook(v, listed && !open && since !== null);
+  const own = st.preview?.handoff ? v?.list.filter((h) => h.mine) ?? [] : [], oldest = own.length >= KEEP_MOST ? own[own.length - 1] : undefined;
   const taken = micTakenBanner(st.taken, d ? "draft" : pasted.trim() ? "typed" : null);
   const openLibrary = () => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } };
 
@@ -102,7 +109,7 @@ export function Debrief({ platform, handoffs: v }: { platform: DebriefPlatform; 
       onInclude={(v) => { if (v && d && leftOut(d, l) && l.from) s.setExcerptRemoved(l.from, false); s.editLine(group, l.id, { included: v }); }} />
   );
 
-  if (listed && v && open) {
+  if (listed && v?.team && open) {
     return (
       <div class="vbody debrief">
         <HandoffPage key={open} v={v} handoff={v.list.find((h) => h.key === open)} onBack={(said = "") => { setLeft({ key: open, said }); setOpen(null); }} />
@@ -117,7 +124,7 @@ export function Debrief({ platform, handoffs: v }: { platform: DebriefPlatform; 
   return (
     <div class="vbody debrief" data-phase={st.phase}>
       {/* One sentence per step, said here only; the clock beside "Recording" is never read out as it ticks. */}
-      <div class="sr-only" role="status">{phaseSaid(st, waits)}</div>
+      <div class="sr-only" role="status">{phaseSaid({ ...st, published }, waits)}</div>
       {taken && (
         <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${taken.title}.`}
           attrs={{ "data-access-taken": "microphone" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>
@@ -145,7 +152,7 @@ export function Debrief({ platform, handoffs: v }: { platform: DebriefPlatform; 
       {listFirst && list}
       {resting && (
         <>
-          {st.phase === "published" && st.published && <Banner tone={waits ? "info" : "ok"} icon={waits ? "clock" : undefined} role="note">{sharedSaid(st.published, waits)} The recording and draft are gone.</Banner>}
+          {st.phase === "published" && published && <Banner tone={waits ? "info" : "ok"} icon={waits ? "clock" : undefined} role="note">{sharedSaid(published, waits)} The recording and draft are gone.</Banner>}
           {st.phase === "cancelled" && <p class="deb-said muted">Draft discarded. Nothing was kept or shared.</p>}
           <section class="vcard">
             <div>
@@ -215,7 +222,7 @@ export function Debrief({ platform, handoffs: v }: { platform: DebriefPlatform; 
           </Disclosure>
 
           {team && !projects?.length ? (
-            <div class="deb-field"><h3 class="deb-h">Share to</h3><p>Everyone in {team.name}</p></div>
+            <div class="deb-field"><h3 class="deb-h">Share to</h3><p dir="auto">Everyone in {team.name}</p></div>
           ) : (
             <label class="deb-field"><span class="deb-h">{team ? "Share to" : "Share to project"}</span>
               <select class="inp" aria-label={team ? "Share to" : "Project"} disabled={none} value={d.project?.id ?? ""} onChange={(e) => { const id = (e.target as HTMLSelectElement).value; void s.chooseProject(team?.key === id ? teamProject(team) : projects?.find((x) => x.id === id) ?? null); }}>
@@ -235,8 +242,9 @@ export function Debrief({ platform, handoffs: v }: { platform: DebriefPlatform; 
       {st.preview && ["previewing", "publishing", "publish_failed"].includes(st.phase) && (
         <section class="vcard" aria-label="Preview">
           <div>
-            <h2 class="title">Exactly what {st.preview.project.name} will receive</h2>
-            <p class="sub">{st.preview.transcriptIncluded ? "The transcript text is included." : "The transcript is not included."} The recording is never shared.{st.preview.handoff && ` Your newest ${KEEP_MOST} handoffs are kept.`}</p>
+            <h2 class="title">{st.preview.handoff ? `Exactly what everyone in ${st.preview.project.name} will see` : `Exactly what ${st.preview.project.name} will receive`}</h2>
+            <p class="sub">{st.preview.transcriptIncluded ? "The transcript text is included." : "The transcript is not included."} The recording is never shared.{st.preview.handoff && " Your name goes with it."}</p>
+            {oldest && <p class="sub">You can share {KEEP_MOST} at a time, so your oldest one, “{oldest.title}”, is taken away when you share this.</p>}
           </div>
           <ol class="deb-items">{st.preview.items.map((i) => (
             <li key={i.key}>
