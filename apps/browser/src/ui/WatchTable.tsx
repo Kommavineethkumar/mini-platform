@@ -1,6 +1,6 @@
 // The panel of a table that Mini keeps up to date (docs/design/page-tables.md): which file it is in, what came of the last look, why it is
 // paused if it is and what can be done about that, and how often Mini looks. It is opened where another watch has its form.
-import { Button, Dialog, SettingRow, Select, Spinner } from "@mini/kit";
+import { Button, Dialog, Icon, SettingRow, Select, Spinner } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { displayHost } from "../core/url";
 import { tabs } from "../state";
@@ -44,9 +44,9 @@ function Panel({ w }: { w: ShownWatch }) {
         <span style={{ flex: 1 }} />
         <Button kind="primary" onClick={close}>Done</Button>
       </>}>
-      <div class="wd-page"><SiteTile url={w.url} title={w.title} size={20} /><div><b dir="auto">{w.table?.name || w.title}</b><span class="muted">{`${w.title && w.title !== w.table?.name ? `${w.title} · ` : ""}${displayHost(w.url) || hostName(w.url)}`}</span></div></div>
+      <div class="wd-page"><SiteTile url={w.url} title={w.title} size={20} /><div><b dir="auto">{w.table?.name || w.title}</b><span class="muted">{`${w.title && w.title !== w.table?.name && w.title !== displayHost(w.url) ? `${w.title} · ` : ""}${displayHost(w.url) || hostName(w.url)}`}</span></div></div>
       {stopped && (
-        <div class="wd-now wt-held" data-tone="warn" role="status"><div>
+        <div class="wd-now wt-held" data-tone="warn" role="status"><Icon name="warn" size={15} /><div>
           <p>{`Paused. ${held.words}`}</p>
           <p class="muted">Nothing was written since, and nothing in your file was lost.</p>
           <div class="wt-acts">

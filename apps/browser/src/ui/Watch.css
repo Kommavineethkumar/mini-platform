@@ -47,3 +47,4 @@
 /* A table that is kept up to date (WatchTable.tsx). */
 .wt-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); flex: none; }
 .wt-held .wt-acts { margin-top: var(--sp-2); }
+.wt-held p { margin: 0; overflow-wrap: anywhere; }

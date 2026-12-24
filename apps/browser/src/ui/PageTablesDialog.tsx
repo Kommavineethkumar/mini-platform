@@ -11,7 +11,6 @@ import { openInTables } from "../openInTables";
 import { copyTable, readPageTables, tablesTab, type TablesRead } from "../pageTables";
 import { saveBlob } from "../saveText";
 import { canKeep, keepTable, keptAlready } from "../keepTable";
-import { openTableFile } from "../watchPages";
 import { activeTab } from "../state";
 import { useOcclusion } from "../tabActions";
 import { KeepButton, KeepTable, useKeeping } from "./KeepTable";

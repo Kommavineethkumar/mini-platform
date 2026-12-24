@@ -65,13 +65,13 @@ const EMPTY = /^(?:|[-–—.…?]+|n\/a|0|loading.*)$/i;
 export function asSeen(t: PageTable, ref: TableRef): boolean {
   if (t.rows.length < ref.rows * 0.5) return false;
   let had = 0, same = 0, lost = 0;
-  ref.says.forEach((row, r) => row.forEach((was, c) => {
-    if (EMPTY.test(was)) return;
+  for (const [r, row] of ref.says.entries()) for (const [c, was] of row.entries()) {
+    if (EMPTY.test(was)) continue;
     const at = ref.columns[c] === undefined ? -1 : t.header ? t.columns.findIndex((n) => fold(n) === fold(ref.columns[c] ?? "")) : c, now = t.rows[r]?.[at] ?? "";
     had++;
     if (fold(now.slice(0, SAID)) === fold(was)) same++;
     else if (EMPTY.test(now)) lost++;
-  }));
+  }
   return !had || (same / had >= 0.3 && lost / had <= 0.2);
 }
 /** More than a third of what the person saw reads otherwise: the site shows them, signed in, something else. */
@@ -86,7 +86,8 @@ export function tableLines(t: PageTable): string[] {
   let left = MEMORY_CHARS;
   for (const r of t.rows) {
     const line = r.filter(Boolean).join(" · ").replace(/\n/g, " ").slice(0, 400);
-    if ((left -= line.length + 1) < 0) break;
+    left -= line.length + 1;
+    if (left < 0) break;
     if (line) out.push(line);
   }
   return out;

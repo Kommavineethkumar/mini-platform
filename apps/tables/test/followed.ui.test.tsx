@@ -43,6 +43,15 @@ it("says where the table is from and what changed last, and shows those rows", a
   expect(root.querySelectorAll('[data-cell$=":0"]')).toHaveLength(3);
   await press("Show them");
   expect([...root.querySelectorAll<HTMLInputElement>('[data-cell$=":0"]')].map((c) => c.value ?? c.textContent)).toHaveLength(2);
+  expect(button("Show them")).toBeFalsy();
+  await press("Show every row");
+  expect(root.querySelectorAll('[data-cell$=":0"]')).toHaveLength(3);
+  // A later change: what was looked for would hide its rows.
+  await press("Show them");
+  host.kv.set(KEY, link({ changedAt: "2026-12-24 17:00" }));
+  await act(async () => { host.tell("storage.changed", { key: "tables:page:w_rates1", workspace: "ws-a" }); }); await wait(); await wait();
+  expect(root.querySelectorAll('[data-cell$=":0"]')).toHaveLength(3);
+  expect(button("Show them")).toBeTruthy();
   await press("More about the page"); await press("Open the page");
   expect(host.sent).toEqual([{ intent: "open.url", data: { url: "https://www.bank.example/rates" } }]);
 });
@@ -92,6 +101,16 @@ it("puts in what waited once the person has saved", async () => {
   expect(updates()).toEqual([]);
   await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true })); }); await wait(60);
   expect(updates()).toEqual([["update", { id: "w_rates1" }]]);
+});
+
+it("asks again when the draft of the save is still there at the first look", async () => {
+  const held = { why: "unsaved" as const, words: "The page's changes wait until you save them.", wait: true, since: STAMP };
+  let left = 2;
+  host.answer = () => { if (left--) return { path: "Rates.csv", ...held }; host.kv.set(KEY, link()); return { path: "Rates.csv", at: STAMP, changed: 1, added: 0, gone: 0, back: 0, kept: 0 }; };
+  await open(link({ held }));
+  await wait(1400);
+  expect(updates()).toHaveLength(3);
+  expect(text()).not.toContain(held.words);
 });
 
 it("puts days and counts in words", () => {

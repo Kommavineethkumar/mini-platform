@@ -23,11 +23,25 @@ export function useFollowed(path: string | null, place: Place, unsaved: boolean)
   // The worker writes it while the file is in front.
   useEffect(() => mini.on("storage.changed", (said) => { const e = said as { key?: string; workspace?: string }; if (e.key?.startsWith(PAGE_PREFIX) && (!e.workspace || e.workspace === place.workspace)) void again(); }), [again, place]);
   const link = now?.path === path && now.place === place ? now.link : null, waits = link?.held?.wait === true && !unsaved;
-  useEffect(() => { if (waits && link) void mini.call("tables.page.update.v1", { id: link.id }).then(again, () => { /* the next look at the page brings it */ }); }, [waits, link?.id]);
+  // The draft on this device goes a moment after the save, so a first look may still find it.
+  useEffect(() => {
+    if (!waits || !link) return;
+    let timer = 0, off = false;
+    const go = (tries: number): void => void mini.call("tables.page.update.v1", { id: link.id }).then((r) => {
+      if (off) return;
+      if ((r as Partial<Held> | null)?.wait && tries < 4) timer = window.setTimeout(() => go(tries + 1), 400 * 2 ** tries);
+      else void again();
+    }, () => { /* the next look at the page brings it */ });
+    go(0);
+    return () => { off = true; window.clearTimeout(timer); };
+  }, [waits, link?.id]);
   // Put away until there is something else to say.
   const says = link ? `${link.id} ${link.changedAt ?? ""} ${link.held?.words ?? ""}` : "";
   return link && { link, hidden: hidden === says, hide: () => setHidden(says), again };
 }
+
+/** What "Show them" looks for: the start of a mark. */
+export const MOMENT = /^\d{4}-\d\d-\d\d \d\d:\d\d$/;
 
 const day = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 /** "today at 16:58", "yesterday at 09:00", "3 December at 09:00". */
@@ -45,7 +59,7 @@ export function changedWords(l: Pick<PageLink, "said" | "changedAt" | "at" | "fr
 }
 const site = (url: string): string => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 
-export function FollowLine({ followed, marked, onShow, undo }: { followed: Followed; /** The column with the marks is in the file. */ marked: boolean; onShow(stamp: string): void; undo: Place["undo"] }) {
+export function FollowLine({ followed, marked, shown, onShow, undo }: { followed: Followed; /** The column with the marks is in the file. */ marked: boolean; /** Only the rows of the last change are shown. */ shown: boolean; onShow(stamp: string): void; undo: Place["undo"] }) {
   const { link, again, hide } = followed, held: Held | undefined = link.held;
   const [busy, setBusy] = useState(false), [menu, setMenu] = useState<{ x: number; y: number } | null>(null), opener = useRef<HTMLSpanElement>(null);
   const wrong = () => mini.ui.toastError("That didn’t work. Try again.");
@@ -68,7 +82,7 @@ export function FollowLine({ followed, marked, onShow, undo }: { followed: Follo
     <>
       {held && !held.wait
         ? <Banner layout="bleed" tone="warn" title="This table is paused." action={<><Button size="sm" onClick={page}>Open the page</Button><Button size="sm" disabled={busy} onClick={() => void goOn()}>{held.anyway ? "Go on with the page as it is now" : "Try again"}</Button>{more}</>}>{`${held.words} It follows ${from}, and nothing was written since ${whenWords(link.at)}.`}</Banner>
-        : <Banner layout="bleed" tone="info" role="note" icon="refresh" onDismiss={hide} action={<>{news && <Button size="sm" onClick={() => onShow(link.changedAt ?? "")}>Show them</Button>}{more}</>}>{`Follows ${from}. ${held ? held.words : changedWords(link)}`}</Banner>}
+        : <Banner layout="bleed" tone="info" role="note" icon="refresh" onDismiss={hide} action={<>{news && <Button size="sm" onClick={() => onShow(shown ? "" : link.changedAt ?? "")}>{shown ? "Show every row" : "Show them"}</Button>}{more}</>}>{`Follows ${from}. ${held ? held.words : changedWords(link)}`}</Banner>}
       {menu && <Popover x={menu.x} y={menu.y} width={220} label="The page of this table" onClose={close}>
         <MenuItem icon="popout" onClick={() => { close(); page(); }}>Open the page</MenuItem>
         <MenuItem icon="stop" sub="The file stays as it is" onClick={() => { close(); void stop(); }}>Stop following</MenuItem>
