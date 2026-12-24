@@ -275,6 +275,49 @@ describe("when the price changes", () => {
   });
 });
 
+describe("a free trial", () => {
+  const free = "It is a free trial until then", tick = () => does(() => [...document.querySelectorAll<HTMLInputElement>("input[type=checkbox]")].find((i) => [...(i.labels ?? [])].some((l) => plain(l.textContent) === free))?.click());
+  it("is told with a new one, asks before its first payment, and goes with Undo", async () => {
+    await mount();
+    await press("Studio");
+    await press("Add a subscription");
+    await type("Name", "Design tool"); await type("Amount (₹)", "999"); await tick();
+    await press("Add it");
+    expect(text()).toContain("Choose the day of the first payment.");
+    await type("First payment", "2026-12-24"); await press("Add it");
+    expect(text()).toContain("A free trial ends on a later day.");
+    await type("First payment", "2026-12-30"); await press("Add it");
+    const [key = ""] = Object.keys(values()).filter((k) => k.startsWith("t:"));
+    expect(values()[key]).toEqual({ kind: "trial", until: "2026-12-30" });
+    expect(group("Decide soon")).toContain("Keep or cancel Design tool by 29 DecFree until 30 Dec, then ₹999 every month");
+    await press("Undo");
+    expect(values()).toEqual({});
+  });
+  it("is kept for good with one press, as it is paid often after that", async () => {
+    team.put("me", "s:1", { ...mail, name: "Design tool", owner: me, start: "2026-12-30" }); team.put("me", "t:1", { kind: "trial", until: "2026-12-30" });
+    await mount();
+    await press("Studio");
+    await press("Keep Design tool");
+    expect(group("Running")).toContain("Free until 30 Dec");
+    expect(text()).not.toContain("Bills asks again");
+    await press("Design tool");
+    expect(text()).toContain("First payment");
+  });
+  it("can be put right, and taken back", async () => {
+    team.put("me", "s:1", { ...mail, name: "Design tool", owner: me, start: "2026-12-30" }); team.put("me", "t:1", { kind: "trial", until: "2026-12-30" });
+    await mount();
+    await press("Studio");
+    await press("Keep or cancel Design tool");
+    await press("More for Design tool"); await press("Change what Studio sees…"); await type("First payment", "2027-01-20"); await press("Save changes");
+    expect(values()).toMatchObject({ "s:1": { start: "2027-01-20" }, "t:1": { until: "2027-01-20" } });
+    expect(shell.did).toEqual(["Design tool: changed what it says"]);
+    await press("More for Design tool"); await press("Change what Studio sees…"); await tick(); await press("Save changes");
+    expect(values()).not.toHaveProperty("t:1");
+    await does(() => buttons().find((b) => nameOf(b) === "Undo")?.click());
+    expect(values()["t:1"]).toEqual({ kind: "trial", until: "2027-01-20" });
+  });
+});
+
 describe("how many seats are paid for", () => {
   it("is typed once, stands beside who uses it, and goes and comes back with the subscription", async () => {
     team.put("u1", "s:1", { ...hosting, name: "Design tool" }); team.put("u1", "u:1~u1", { kind: "use", name: "Asha", uses: true });
