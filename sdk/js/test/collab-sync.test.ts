@@ -101,6 +101,21 @@ describe("sync", () => {
     } finally { release(); room.close(); }
   });
 
+  it("dates my own entry by the portal's clock, here and in what is stored, whatever this device's clock says", async () => {
+    const portal = fakePortal(), h = fakeCollabHost(teamScope("member"), { request: portal.request });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(5); // far behind the portal, which begins at 1000
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      const said = await room.update("one", { title: "mine" }, { ifSeq: 0 });
+      expect(portal.entries.one.at).toBeGreaterThan(1000);
+      expect(said.at).toBe(portal.entries.one.at);
+      expect(room.get("one")).toMatchObject({ at: portal.entries.one.at, seq: 1 });
+      await vi.waitFor(() => expect([...h.kv.store].find(([k]) => k.endsWith("/e/one"))?.[1]).toMatchObject({ at: portal.entries.one.at }));
+      await room.remove("one", { ifSeq: 1 });
+      expect(room.removedBy?.("one")?.at).toBe(portal.entries.one.at);
+    } finally { clock.mockRestore(); room.close(); }
+  });
+
   it("keeps an offline edit local when the board is replaced before reconnection", async () => {
     const portal = fakePortal();
     portal.set("card", { title: "original" });
