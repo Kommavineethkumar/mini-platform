@@ -223,7 +223,7 @@
   }
   function twin(name, role, g) {
     const value = turnNumbers(g.value, role) ?? turnText(g.value, role);
-    plan.push([g.style, `${OURS}${role}${name}`, value, g.rank]);
+    plan.push([g.style, `${OURS}${role}${name}`, value, g.rank, null]);
   }
   function given(name, style, value, rank) {
     if (name.startsWith(OURS) || !value || value.length > 5000) return;
@@ -264,48 +264,50 @@
   const editing = (el) => !!el.isContentEditable;
 
   /** Every colour in one block of declarations, planned but not yet written. */
-  function planStyle(style, sure = true) {
+  function planStyle(style) {
     const n = Math.min(style.length, 600);
     let short = false;
-    const clip = /text/.test(style.getPropertyValue("-webkit-background-clip") || style.getPropertyValue("background-clip") || "");
+    let clipped;
+    /** Words drawn by their background: its colours are the words' then. */
+    const clip = () => (clipped ??= /text/.test(style.getPropertyValue("-webkit-background-clip") || style.getPropertyValue("background-clip") || ""));
     for (let i = 0; i < n; i++) {
       const p = style[i];
       if (p.charAt(0) === "-" && p.charAt(1) === "-") { given(p, style, style.getPropertyValue(p), style.getPropertyPriority(p)); continue; }
       const role = ROLE.get(p);
-      if (p === "color-scheme") { if (/light/.test(style.getPropertyValue(p))) plan.push([style, p, "dark", style.getPropertyPriority(p)]); continue; }
+      if (p === "color-scheme") { const v = style.getPropertyValue(p); if (/light/.test(v)) plan.push([style, p, "dark", style.getPropertyPriority(p), v]); continue; }
       const v = style.getPropertyValue(p);
       if (!v) { short = true; continue; }
       if (!role || v === "none" || v === "initial" || v === "inherit" || v === "currentcolor" || v === "transparent") continue;
-      const use = clip && (role === "b" || role === "g") ? "t" : role;
+      const use = (role === "b" || role === "g") && clip() ? "t" : role;
       const next = p.endsWith("box-shadow") ? turnShadow(v) : turnText(v, use);
-      if (next !== v) plan.push([style, p, next, style.getPropertyPriority(p)]);
+      if (next !== v) plan.push([style, p, next, style.getPropertyPriority(p), v]);
     }
     if (short) for (const [p, role, covers] of SHORT) {
       const v = style.getPropertyValue(p);
       if (!v || !v.includes("var(")) continue;
-      const next = turnText(v, clip && p === "background" ? "t" : role);
-      if (next !== v) plan.push([style, p, next, style.getPropertyPriority(p), covers]);
+      const next = turnText(v, p === "background" && clip() ? "t" : role);
+      if (next !== v) plan.push([style, p, next, style.getPropertyPriority(p), v, covers]);
     }
-    return sure;
   }
 
-  /** Each block that was changed, with its own words and ours, so it can be put back exactly. */
-  const changed = new Map();
+  /** Every colour that was changed: where, what the page had there and what it has now, so each can be put back by itself. */
+  const log = [];
   let writing = false;
+  const setAll = (style, list) => { for (const [q, w, r] of list) style.setProperty(q, w, r); };
   function commit() {
     if (!plan.length) return 0;
     const todo = plan;
     plan = [];
     writing = true;
     try {
-      for (const [style, p, v, rank, covers] of todo) {
+      for (const [style, p, v, rank, was, covers] of todo) {
         try {
-          if (!changed.has(style)) changed.set(style, { was: style.cssText, now: "" });
           // Writing a short form also takes the long ones that came after it: they go back on top.
           const later = [];
           if (covers) for (let i = 0; i < style.length; i++) { const q = style[i], w = style.getPropertyValue(q); if (w && q !== p && covers.test(q)) later.push([q, w, style.getPropertyPriority(q)]); }
           style.setProperty(p, v, rank);
-          for (const [q, w, r] of later) style.setProperty(q, w, r);
+          setAll(style, later);
+          log.push({ style, p, rank, was, now: v, later });
         } catch { /* a value this engine does not take: the page's own stays */ }
       }
     } finally { writing = false; }
@@ -411,7 +413,10 @@
 
   /** Mini's ground, laid over the page while it is judged and turned. It changes nothing the page says about itself. */
   const VEIL = `:root::after{content:""!important;display:block!important;position:fixed!important;inset:0!important;width:auto!important;height:auto!important;margin:0!important;opacity:1!important;transform:none!important;z-index:2147483647!important;background:${write(opt.ground)}!important;pointer-events:none!important;animation:none!important;transition:none!important}`;
-  const STILL = "*,*::before,*::after{transition:none!important}";
+  /** The change is there at once: a page that fades its colours would otherwise slide from light to dark before one's eyes. */
+  function still() {
+    try { for (const a of document.getAnimations()) if (/color|background|fill|stroke|shadow/.test(a.transitionProperty || "")) a.finish(); } catch { /* an engine without the list: the page's own fade shows */ }
+  }
   let veiled = false;
   function rewrite(list) { clearSheet(); for (const r of list) add(r); }
 
@@ -454,23 +459,32 @@
 
   const tokens = new Map(), back = new WeakMap();
   let fixes = 0, looked = 0, wordsFixed = 0;
+  // Looking and changing never take turns: what is found waits for the end of the slice, so the page works its styles out once.
+  let marks = [], markRules = [];
   function token(kind, value) {
     const id = `${kind}${value}`;
     let t = tokens.get(id);
     if (t) return t;
     if (tokens.size > 800) return null;
     tokens.set(id, (t = `${kind}${tokens.size}`));
-    add(`[${MARK}~="${t}"]{${kind === "b" ? "background-color" : "color"}:${value}!important}`);
+    markRules.push(`[${MARK}~="${t}"]{${kind === "b" ? "background-color" : "color"}:${value}!important}`);
     return t;
   }
   function mark(el, t) {
     if (!t || editing(el)) return;
-    const now = el.getAttribute(MARK);
-    if (now && now.split(" ").includes(t)) return;
-    writing = true;
-    el.setAttribute(MARK, now ? `${now} ${t}` : t);
-    writing = false;
-    fixes++;
+    marks.push([el, t]);
+  }
+  function flush() {
+    if (!marks.length && !markRules.length) return;
+    markRules.forEach(add);
+    for (const [el, t] of marks) {
+      const now = el.getAttribute(MARK);
+      if (now && now.split(" ").includes(t)) continue;
+      el.setAttribute(MARK, now ? `${now} ${t}` : t);
+      fixes++;
+    }
+    marks = [];
+    markRules = [];
   }
 
   const PLATE = write(fromLch(0.9, 0, 0, 1));
@@ -656,12 +670,14 @@
       try { do r = job.steps.next(); while (!r.done && clock() - t0 < ms); } catch { r = { done: true }; }
       if (r.done) { jobs.splice(jobs.indexOf(job), 1); try { job.then?.(); } catch { /* the page is as it is */ } }
     }
+    flush();
     note("slice", t0);
   }
   function pump() {
     running = false;
     if (paused || mode === "off") return;
-    slice(opt.slice);
+    // Behind the ground there is nothing to press yet: longer turns, sooner done.
+    slice(veiled ? opt.slice * 3 : opt.slice);
     if (jobs.length) run();
   }
   function run() { if (!running) { running = true; post(pump); } }
@@ -700,7 +716,8 @@
   function tooOften(el) { const now = Date.now(), c = restless.get(el), n = c && now - c.at < 4000 ? c.n + 1 : 1; restless.set(el, { n, at: c && now - c.at < 4000 ? c.at : now }); return n > 40; }
 
   function newSheets() {
-    if (mode !== "colours") return;
+    // Until the page has been turned once, everything there is waits for that one change.
+    if (mode !== "colours" || !observer) return;
     job(walkAll(), () => { if (commit()) stale = true; }, true);
   }
   function heard(records, ours) {
@@ -750,13 +767,13 @@
     const t = e.target;
     if (paused || !t || (mode !== "colours" && mode !== "filter")) return;
     if (t.localName === "link") newSheets();
-    else if (t.localName === "img" && mode === "colours") { const under = back.get(t) || back.get(t.parentElement); if (under) try { picture(t, under); } catch { /* as it is */ } }
+    else if (t.localName === "img" && mode === "colours") { const under = back.get(t) || back.get(t.parentElement); if (under) try { picture(t, under); flush(); } catch { /* as it is */ } }
   }
 
   // ------------------------------------------------------------------ start, and what the Browser asks
 
   const began = clock();
-  let since = 0, checks = 0;
+  let since = 0, checks = 0, shown = 0;
   /** Enough of the page to judge: a body with something in it, and its style sheets. Until they are in, nothing it says about colour holds. */
   function readable() {
     if (!document.body) return false;
@@ -788,19 +805,22 @@
     job((function* () { yield* walkAll(); yield* walkInline(document); })(), () => {
       const t0 = clock();
       commit();
+      note("commit", t0);
       // Its forms, its scroll bars and whatever it leaves to the browser go dark as the browser draws them.
       const base = [":root{color-scheme:dark!important}", `:where(html){background-color:${bare ? write(opt.ground) : "transparent"}}`, ":where(mark){background-color:rgb(230, 200, 60);color:rgb(20, 20, 20)}", ...FIX_RULES, ...outside];
       if (bare) made.b.set(nameOf(opt.ground), WHITE);
-      rewrite([...base, STILL, ...(veiled ? [VEIL] : [])]);
+      rewrite([...base, ...(veiled ? [VEIL] : [])]);
       floor = null;
+      still();
       if (closed && stillLight()) { toFilter(); return; }
       const it = lookUnder(document.body);
       let r;
       do r = it.next(); while (!r.done && clock() - t0 < opt.slice * 1.5);
+      flush();
       drop(VEIL);
       veiled = false;
+      shown = clock() - began;
       note("turn", t0);
-      setTimeout(() => { drop(STILL); }, 60);
       if (!r.done) job(it);
       listen();
     });
@@ -834,6 +854,7 @@
     const t0 = clock(), it = lookUnder(document.body);
     let r;
     do r = it.next(); while (!r.done && clock() - t0 < opt.slice * 1.5);
+    flush();
     veiled = false;
     if (!r.done) job(it);
     listen();
@@ -855,27 +876,39 @@
     checks++;
     if (mode === "own" && checks < 4) {
       if (!sees("(forced-colors: active)") && document.body && !darkAlready()) { begin(); }
-    } else if (mode === "colours") {
+    } else if (mode === "colours" && observer) {
       newSheets();
       floor = null;
       if (closed && stillLight()) { toFilter(); return; }
       if (stale) { stale = false; job(lookUnder(document.body)); }
       for (const [el, n] of later) { const under = back.get(el); if (n > 3 || !el.isConnected) later.delete(el); else { later.set(el, n + 1); if (under) try { drawing(el, under, styleOf(el)); } catch { /* as it is */ } } }
+      flush();
     } else if (mode === "filter") job(lookUnder(document.body));
   }
 
-  function undo() {
+  /** Put colours back, last first, or in again. Where the page has written something else since, the page's stays. */
+  function swap(list, from, to) {
+    // The engine writes a value its own way: ask it how, on a style that is nobody's.
+    const spare = document.createElement("i").style, own = new Map();
+    const asWritten = (p, v) => {
+      const id = `${p}:${v}`;
+      let w = own.get(id);
+      if (w === undefined) { spare.setProperty(p, v); own.set(id, (w = spare.getPropertyValue(p))); spare.removeProperty(p); }
+      return w;
+    };
     writing = true;
-    for (const [style, c] of changed) { try { c.now = style.cssText; style.cssText = c.was; } catch { /* gone */ } }
+    for (const e of list) {
+      try {
+        if (e.style.getPropertyValue(e.p) !== (e[from] === null ? "" : asWritten(e.p, e[from]))) continue;
+        if (e[to] === null) e.style.removeProperty(e.p); else e.style.setProperty(e.p, e[to], e.rank);
+        setAll(e.style, e.later);
+      } catch { /* gone */ }
+    }
     writing = false;
     if (observer) observer.takeRecords();
   }
-  function redo() {
-    writing = true;
-    for (const [style, c] of changed) { try { if (style.cssText === c.was || c.now) style.cssText = c.now; } catch { /* gone */ } }
-    writing = false;
-    if (observer) observer.takeRecords();
-  }
+  const undo = () => { swap([...log].reverse(), "now", "was"); };
+  const redo = () => { swap(log, "was", "now"); };
   /** On paper the page is as its site made it: everything comes off for the printer and goes back after. */
   function pause() {
     if (paused || (mode !== "colours" && mode !== "filter")) return;
@@ -898,7 +931,7 @@
   if (document.readyState === "complete") afterLoad(); else window.addEventListener("load", afterLoad, { once: true });
 
   const api = {
-    state: () => ({ mode: paused ? "paper" : mode, rules, closed, looked, fixes, words: wordsFixed, longest: Math.round(longest), took: { ...took }, spent: Math.round(spent), ready: Math.round(began) }),
+    state: () => ({ mode: paused ? "paper" : mode, rules, closed, looked, fixes, words: wordsFixed, longest: Math.round(longest), took: { ...took }, spent: Math.round(spent), ready: Math.round(began), shown: Math.round(shown) }),
     pause: () => { pause(); return true; },
     resume: () => { resume(); return true; },
     /** The page as its site made it, and nothing of this left in it. */
@@ -911,6 +944,7 @@
       jobs.length = 0;
       if (mode === "colours" && !paused) undo();
       mode = "off";
+      still();
       for (const root of [document, ...roots]) {
         for (const el of root.querySelectorAll(`[${MARK}]`)) el.removeAttribute(MARK);
         try { if (!styleEl) root.adoptedStyleSheets = Array.prototype.filter.call(root.adoptedStyleSheets, (s) => s !== sheet); } catch { /* none */ }

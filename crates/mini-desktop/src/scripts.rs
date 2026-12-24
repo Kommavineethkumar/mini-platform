@@ -958,6 +958,15 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     }
 
     #[test]
+    fn a_start_ground_goes_into_the_page_once_and_lets_go_by_itself() {
+        let js = dark_start_script("#18181b");
+        assert!(js.contains("background:#18181b!important") && !js.contains("__MINI_GROUND__"));
+        assert!(js.contains("if(window!==window.top)return;"), "never in a frame");
+        assert!(js.contains("setTimeout(off,900)"), "a page nobody looks at shows by itself");
+        assert!(js.contains("(prefers-color-scheme: dark)"), "only while the look is dark");
+    }
+
+    #[test]
     fn menu_hooks_are_guarded_calls_of_the_shells_hooks() {
         for (script, name) in [(hook_script("nativeClick"), "nativeClick"), (window_blur_script(), "windowBlur")] {
             assert!(script.starts_with(&format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.{name} && (")), "{script}");

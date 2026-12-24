@@ -64,7 +64,7 @@ async function keep(tabId: string): Promise<void> {
     setMode(tabId, undefined);
     if (given.get(wvId) !== doc) {
       // This document may be waiting behind Mini's ground for a word that it stays as it is.
-      if (doc && letGo.get(wvId) !== doc && miniIsDark.peek()) { letGo.set(wvId, doc); await wv.eval(wvId, letGoScript()).catch(() => null); }
+      if (doc && letGo.get(wvId) !== doc && miniIsDark.peek() && mayDarken(tabs.peek().tabs.find((t) => t.id === tabId))) { letGo.set(wvId, doc); await wv.eval(wvId, letGoScript()).catch(() => null); }
       return;
     }
     given.delete(wvId);
@@ -173,7 +173,10 @@ export async function forPrint<T>(tabId: string, print: () => Promise<T>): Promi
 export function startDarkPages(): () => void {
   let live = true;
   const unhear = wv.onEvent(onEvent);
-  const all = () => { for (const t of tabs.peek().tabs) void keep(t.id); };
+  const all = () => {
+    for (const tabId of Object.keys(darkModes.peek())) if (!viewOf(tabId)) setMode(tabId, undefined);
+    for (const t of tabs.peek().tabs) void keep(t.id);
+  };
   void loadPlainSites().then(() => { if (live) all(); });
   const stopContext = mini.on("context", () => { if (workspace() !== rulesFor) void loadPlainSites().then(() => { if (live) all(); }); });
   const stopEffect = effect(() => {
