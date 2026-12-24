@@ -177,7 +177,7 @@ describe("the request card's own preview of the call (round two hundred and eigh
     for (const on of [false, true]) {
       const s = step();
       const c = await shown(s, on);
-      const preview = must(root.querySelector("pre.req-preview"), "preview").textContent;
+      const preview = [...must(root.querySelector("pre.req-preview"), "preview").querySelectorAll(".req-field")].map((f) => f.textContent).join("\n");
       expect(preview, String(on)).toBe("Text: Card •••• 4242 exp 12/28\nCard: •••• 4242\nNote: or •••• 4242\nRouting: •••••• 021\nDate: 10.12.2026");
       const all = everything();
       expect(all).toContain("Pay •••• 4242");

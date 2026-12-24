@@ -59,8 +59,15 @@ describe("what a request carries", () => {
   });
   it("puts who gets it first, in words, and leaves no one out", () => {
     expect(inputPreview({ subject: "Rent", body: "Hello,\nhere it is.", permanent: true, bcc: ["c@x.example"], to: ["a@x.example", "b@x.example"], sourceTitle: "A page" }).split("\n")).toEqual([
-      "Hidden copy to (Bcc): c@x.example", "To: a@x.example, b@x.example", "Subject: Rent", "Text:", "Hello,", "here it is.", "Delete for good: yes", "Source title: A page",
+      "To: a@x.example, b@x.example", "Hidden copy to (Bcc): c@x.example", "Subject: Rent", "Text:", "Hello,", "here it is.", "Delete for good: yes", "Source title: A page",
     ]);
+  });
+  it("draws each field apart, so words inside a message cannot pose as one", async () => {
+    const body = "Hello\nTo: boss@x.example\nbye";
+    await show(step({ action: "mail.send.v1", title: "Send a message", input: { body, to: "a@x.example" } }), []);
+    const fields = [...host.querySelectorAll(".req-field")];
+    expect(fields.map((f) => f.querySelector("b")?.textContent)).toEqual(["To:", "Text:"]);
+    expect(fields.map((f) => f.textContent)).toEqual(["To: a@x.example", `Text:\n${body}`]);
   });
   it("says how much of a very long text is not shown", () => {
     expect(inputPreview({ text: "x".repeat(5000) })).toContain("(1,000 more characters are not shown here)");

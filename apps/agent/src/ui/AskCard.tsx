@@ -75,34 +75,40 @@ export function RiskPill({ risk }: { risk?: RiskClass }) {
 const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "inherit", fontSize: "var(--fs-meta)", lineHeight: "var(--lh)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
 
 /**
- * What the call would send, a line for each field, under the card. Round two hundred and eighteen: a field that is a card or
+ * What the call would send in words, a line for each field. Round two hundred and eighteen: a field that is a card or
  * routing number, or holds a card number in its words, shows it masked (`numbersMasked`), before any line is cut; the call
  * itself is unchanged.
  */
 export function inputPreview(input: unknown): string {
-  if (input === undefined || input === null) return "";
-  if (typeof input === "string") return cutSaying(numbersMasked(input));
-  if (typeof input !== "object") return numbersMasked(String(input));
+  return previewFields(input).map((f) => (f.label === undefined ? f.text : `${f.label}:${f.text.includes("\n") ? "\n" : " "}${f.text}`)).join("\n");
+}
+
+/**
+ * The fields of the call, each apart. The model writes the values, line breaks included, so the card draws every field on its
+ * own with its name set off: a value whose words imitate a field ("To: …" inside a message) stays inside that value.
+ */
+export function previewFields(input: unknown): { label?: string; text: string }[] {
+  if (input === undefined || input === null || input === "") return [];
+  if (typeof input === "string") return [{ text: cutSaying(numbersMasked(input)) }];
+  if (typeof input !== "object") return [{ text: numbersMasked(String(input)) }];
   const rows = Object.entries(input as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null && v !== "");
-  if (!rows.length) return "";
   // Who gets it comes first, whatever order the model wrote the call in.
-  const first = (k: string) => (RECIPIENTS.has(k.toLowerCase()) ? 0 : 1);
+  const first = (k: string) => { const at = RECIPIENTS.indexOf(k.toLowerCase()); return at < 0 ? RECIPIENTS.length : at; };
   const said = rows.sort(([a], [b]) => first(a) - first(b)).slice(0, PREVIEW_ROWS).map(([k, v]) => {
     const raw = valueWords(v), line = raw.replace(/\s+/g, " ");
     // A number broken over two lines is found only with the lines joined: then the joined words are shown, masked.
     const kept = numbersMasked(raw), joined = numbersMasked(line);
     const s = cutSaying(kept.replace(/\s+/g, " ") === joined ? kept : joined);
-    // Words of several lines start on a line of their own, so a note or a mail reads as it will be.
-    return `${fieldWord(k)}:${s.includes("\n") ? "\n" : " "}${s}`;
+    return { label: fieldWord(k), text: s };
   });
-  return said.join("\n") + (rows.length > PREVIEW_ROWS ? `\n… ${rows.length - PREVIEW_ROWS} more` : "");
+  return rows.length > PREVIEW_ROWS ? [...said, { text: `… ${rows.length - PREVIEW_ROWS} more` }] : said;
 }
 
 const PREVIEW_ROWS = 20;
 /** The most of one field the card shows. The box scrolls, so a whole mail fits; past this it says how much is left out. */
 const PREVIEW_TEXT = 4000;
 const cutSaying = (s: string): string => (s.length > PREVIEW_TEXT ? `${s.slice(0, PREVIEW_TEXT)}…\n(${(s.length - PREVIEW_TEXT).toLocaleString("en-US")} more characters are not shown here)` : s);
-const RECIPIENTS: ReadonlySet<string> = new Set(["to", "cc", "bcc", "recipient", "recipients"]);
+const RECIPIENTS: readonly string[] = ["to", "recipient", "recipients", "cc", "bcc"];
 /** A field of the call as a person names it; any other is its own name in words ("sourceTitle" reads "Source title"). */
 const FIELD_WORDS: Readonly<Record<string, string>> = {
   cc: "Copy to (Cc)", bcc: "Hidden copy to (Bcc)", body: "Text", markdown: "Text", content: "Text", url: "Web address", path: "File", cmd: "Command", cwd: "In folder", id: "ID",
@@ -267,7 +273,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   // Round two hundred and eighteen: the step's title as the card shows it, a card or routing number in it masked.
   const stepTitle = numbersMasked(step.title);
   const what = stepTitle.split(" · ")[0].replace(/^./, (x) => x.toLowerCase());
-  const preview = step.diff ? "" : swaps ? (swapped === undefined ? "" : inputPreview(swapped)) : inputPreview(step.input);
+  const fields = step.diff ? [] : previewFields(swaps ? swapped : step.input);
   // "Review in Editor": the proposed change with where the request came from, shown read-only in the Editor.
   // One send at a time (a double click sends once); the Editor also shows a step id only once.
   const review = reviewFor(step, runId, c.state?.conv, (c as Partial<Controller>).mini?.context);
@@ -370,7 +376,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     ? (sameAsTitle(card.what.text, title) ? about || card.what.text : named && !card.what.text.includes(named) ? `${card.what.text}: “${named}”` : card.what.text)
     : sameAsTitle(stepTitle, title) ? about || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
   // The box under the card: every field the call carries, unless the What line already shows the only one whole.
-  const whole = !preview.includes("\n") && (onlyId || (!!words && !words.endsWith("…”") && whatCell === about));
+  const whole = fields.length === 1 && !fields[0]?.text.includes("\n") && (onlyId || (!!words && !words.endsWith("…”") && whatCell === about));
   return (
     // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
     <div ref={root} class="req-thread req-card" role="group" aria-label={`${requestSource(c, source)} asks to: ${title}${app && !title.includes(app) ? `, in ${app}` : ""}`} tabIndex={-1} data-waits={step.id}>
@@ -413,11 +419,13 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           </span>}
         </div>
       )}
-      {preview && !whole && <div class="req-what">
+      {fields.length > 0 && !whole && <div class="req-what">
         <div class="muted">{PREVIEW_LABEL}</div>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls, and the keyboard must reach what is past its edge */}
         {/* biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page */}
-        <pre class="req-preview" role="region" tabIndex={0} aria-label={PREVIEW_LABEL} style={previewBox}>{preview}</pre>
+        <pre class="req-preview" role="region" tabIndex={0} aria-label={PREVIEW_LABEL} style={previewBox}>
+          {fields.map((f, i) => <span key={i} class="req-field">{f.label !== undefined && <><b>{`${f.label}:`}</b>{f.text.includes("\n") ? "\n" : " "}</>}{f.text}</span>)}
+        </pre>
       </div>}
       {steering && !said && (
         <form class="ask-text" onSubmit={(e) => { e.preventDefault(); void steer(e.currentTarget); }}>
