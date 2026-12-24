@@ -6,7 +6,7 @@
 // "Not available on the Dashboard" and the grid refuses it.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, Select, WG_SIZE_LABEL, WidgetCard, sampleNow, type WgData } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, RadioGroup, Select, WG_SIZE_LABEL, WidgetCard, sampleNow, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { BUILTINS, builtinsFor } from "../core/builtins";
 import { refKey } from "../core/doc";
@@ -227,9 +227,9 @@ function CatalogCard({ e, isNew, here, zone }: { e: CatEntry; isNew?: boolean; /
       {here && <LinkButton tone="muted" label={`Show ${e.title} on your dashboard`} onClick={() => gridRef.current?.reveal(here)}><span class="cat-here"><Icon name="check" size={12} />On your dashboard</span></LinkButton>}
       <div class="cat-row">
         {e.sizes.length > 1 && (
-          <span class="cat-sizes cat-more" role="radiogroup" aria-label={`Size of ${e.title}`}>
+          <RadioGroup class="cat-sizes cat-more" label={`Size of ${e.title}`}>
             {SIZES.filter((s) => e.sizes.includes(s)).map((s) => <button type="button" role="radio" aria-checked={size === s} aria-label={WG_SIZE_LABEL[s]} title={WG_SIZE_LABEL[s]} onClick={() => setSize(s)}>{s.toUpperCase()}</button>)}
-          </span>
+          </RadioGroup>
         )}
         <span style={{ flex: 1 }} />
         {side && <Button size="sm" kind="ghost" class="cat-more" onClick={() => store.addToSidebar(e.decl!, size)} label={`Add ${e.title} to the sidebar`}>Sidebar</Button>}

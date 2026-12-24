@@ -3,8 +3,9 @@
 // address it came from), a PDF can be opened in Reader with the existing `open.file` intent, and the location can be copied:
 // every drag has buttons beside it. Nothing is opened or run on its own. The strip sits in the pane's flow under the page, so
 // it never covers a native page. With the Labs switch off it draws nothing.
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, useListMotion } from "@mini/kit";
+import { Button, Icon, IconButton, useKeepFocus, useListMotion } from "@mini/kit";
 import { canOpenInReader, nameWarning, sourceLine, type Download } from "../core/downloads";
 import { SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
 import { closeStrip, downloadsLandOn, landed, openShelf, settle, shelf, shelfHistory, shelfOpen, takeOffShelf } from "../landing";
@@ -13,6 +14,7 @@ import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
 import { copyText } from "../tabActions";
 import { mini } from "../mini";
+import { focusFell } from "./focusFell";
 
 export function DownloadLanding() {
   const on = downloadsLandOn.value;
@@ -35,6 +37,18 @@ export function DownloadLanding() {
   }, [on, oldest, held, cards.length]);
 
   const drawn = on && (cards.length > 0 || open);
+  // The strip goes with the button that closed it: the keyboard goes back to where it was before the strip, or to the bar.
+  const cameFrom = useRef<HTMLElement>();
+  const had = useRef(false);
+  useLayoutEffect(() => {
+    if (drawn || !had.current) return;
+    had.current = false;
+    const back = cameFrom.current;
+    cameFrom.current = undefined;
+    if (!focusFell()) return;
+    if (back?.isConnected) back.focus({ preventScroll: true });
+    if (focusFell()) document.querySelector<HTMLElement>('.br-bar button[aria-label^="Downloads"], .br-bar button[aria-label="More"], .br-page button')?.focus({ preventScroll: true });
+  }, [drawn]);
   useEffect(() => { if (!drawn) setHovered(false); }, [drawn]);
   // Removing a focused card or its action need not dispatch blur, even if the strip stays open.
   useLayoutEffect(() => {
@@ -69,10 +83,16 @@ export function DownloadLanding() {
   return (
     <section ref={strip} class="dl-land" role="region" aria-label="Downloads that landed" data-mini-region="downloads-land" data-mini-region-label="Downloads that landed"
       onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
-      onFocusCapture={() => setFocusWithin(true)} onBlurCapture={(e) => {
+      onFocusCapture={(e) => {
+        const from = e.relatedTarget;
+        if (from instanceof HTMLElement && !e.currentTarget.contains(from)) cameFrom.current = from;
+        had.current = true;
+        setFocusWithin(true);
+      }} onBlurCapture={(e) => {
         if (retryAnchor.current === e.target) retryAnchor.current = undefined;
-        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false);
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) { setFocusWithin(false); if (e.relatedTarget) had.current = false; }
       }}>
+      <KeepPlace within={strip} />
       <div ref={row} class="dll-row" role="list">
         {cards.map((d) => <LandCard key={d.id} d={d} fresh />)}
         {rest.map((d) => <LandCard key={d.id} d={d} />)}
@@ -89,6 +109,12 @@ export function DownloadLanding() {
       </div>
     </section>
   );
+}
+
+/** A card that settles or is taken off takes its button with it: focus goes on to the card beside it, else to the Shelf button. Drawn with the strip, as the strip itself comes and goes. */
+function KeepPlace({ within }: { within: RefObject<HTMLElement> }) {
+  useKeepFocus(within);
+  return null;
 }
 
 function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {

@@ -234,7 +234,7 @@ function PendingAppButton({ a, big, tab }: { a: SetupApp; big?: boolean; tab?: 0
 
 // ---------------------------------------------------------------- the sidebar
 /** The layouts that show pinned tabs as tiles above their list. */
-const PINS_ABOVE: ReadonlySet<SidebarLayout> = new Set(["browser", "thread", "day", "stacks"]);
+const PINS_ABOVE: ReadonlySet<SidebarLayout> = new Set(["browser", "thread", "day", "stacks", "rooms"]);
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
 /** The "All apps" button of the rail, of the apps row and the last tile of the pinned row: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). `tab`: its tabIndex in a `RovingStrip`. */
@@ -507,8 +507,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
               </button>}
             </ThreadHeader>
           ) : <ThreadHeader />)}
-          {/* Day and Stacks list no pinned tab (they are not of an hour or a pile), and their apps have a row of their own: only the pins. */}
-          {!placed && (lay === "day" || lay === "stacks") && pins.length > 0 && (
+          {/* Day, Stacks and Rooms list no pinned tab (they are not of an hour, a pile or a room), and their apps have a row of their own: only the pins. */}
+          {!placed && (lay === "day" || lay === "stacks" || lay === "rooms") && pins.length > 0 && (
             <RovingStrip count={pins.length} class="sb-pins" label="Pinned" pinDrop>
               {(tab) => pins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
             </RovingStrip>

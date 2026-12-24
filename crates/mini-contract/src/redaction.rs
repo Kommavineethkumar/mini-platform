@@ -440,7 +440,7 @@ fn redact_data(data: &Value, whole: bool) -> Value {
                     }
                 } else if let Some(src) = it.as_object() {
                     for (k, v) in src {
-                        if k != "action" && k != "private" {
+                        if k != "action" && k != "more" && k != "private" {
                             r.insert(k.clone(), v.clone());
                         }
                     }

@@ -6,7 +6,9 @@ import type { BoardData, Task } from "./core";
 import { lengthWords } from "./todayPicks";
 import type { ListedToday } from "./todayPicks";
 import { isUntouchedStarter } from "./personal";
+import { addDays, weekStart } from "./plan";
 import { blockedByServer } from "./triage";
+import { waitingColumns } from "./waiting";
 
 export const APP_ID = "dev.mini.teamboard";
 const UPDATE = "teamboard.task.update.v1";
@@ -14,12 +16,15 @@ const CREATE = "teamboard.task.create.v1";
 
 type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
 interface TickAction { id: string; label: string; icon: "check"; input: { id: string; column: string }; done: string; undo: { id: string; input: { id: string; column: string } } }
+type Change = { id: string; due: string | null } | { id: string; column: string };
+/** An entry of a row's "More" menu. */
+interface RowAction { id: string; label: string; icon: string; input: Change; done: string; undo: { id: string; input: Change } }
 export interface TaskWidget {
   kind: "list" | "empty"; title: string; subtitle?: string; updatedAt: number;
   /** How many there are, also when fewer are listed. `subtitle` is the word for it. */
   value?: number;
-  items?: { id: string; title: string; subtitle?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } }; action?: TickAction }[];
-  footer?: { text: string; open: { app: string; view: string; params?: { plan: "today" } } };
+  items?: { id: string; title: string; subtitle?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } }; action?: TickAction; more?: RowAction[] }[];
+  footer?: { text: string; open: { app: string; view: string; params?: { plan: "today" } | { section: string } } };
   empty?: { text: string };
   add?: { id: string; label: string; field: string; input: Record<string, string>; done: string };
   /** Counts only, never a title: shown in the menu bar, whoever is looking (CONTRACT § 3.7). */
@@ -53,29 +58,51 @@ function tick(t: Task, data: BoardData): TickAction | undefined {
   return { id: UPDATE, label: "Mark done", icon: "check", input: { id: t.id, column: done }, done: "Marked done", undo: { id: UPDATE, input: { id: t.id, column: t.column } } };
 }
 
+/**
+ * What else is done with a task in passing, each with its way back: "not now" moves it to tomorrow or to next week's Monday, and one
+ * nobody has begun is started. A day it has already, or is past, is not offered. The days are written out, so a card drawn before
+ * midnight does what it says. Starting obeys what the tick box obeys; a date is free to change even where moves are reviewed.
+ */
+function moreFor(t: Task, data: BoardData, today: string): RowAction[] {
+  if (!data.can.write) return [];
+  const tomorrow = addDays(today, 1), monday = addDays(weekStart(today), 7);
+  const to = (due: string, words: string): RowAction[] => (t.due && t.due >= due ? [] : [{
+    id: UPDATE, label: `${t.due ? "Move to" : "Due"} ${words}`, icon: "cal", input: { id: t.id, due }, done: `${t.due ? "Moved to" : "Due"} ${words}`, undo: { id: UPDATE, input: { id: t.id, due: t.due ?? null } },
+  }]);
+  const done = boardDoneColumn(data.board), waits = waitingColumns(data.board.columns, done);
+  const begin = data.board.reviewWorkflow || blockedByServer(t) || !waits.has(t.column) ? undefined : data.board.columns.find((c) => !waits.has(c.id) && c.id !== done);
+  return [
+    // A task due later this week is not pulled forward to tomorrow by "not now".
+    ...(t.due && t.due > tomorrow ? [] : to(tomorrow, "tomorrow")),
+    ...(monday === tomorrow ? [] : to(monday, "next week")),
+    ...(begin ? [{ id: UPDATE, label: "Start", icon: "play", input: { id: t.id, column: begin.id }, done: "Started", undo: { id: UPDATE, input: { id: t.id, column: t.column } } }] : []),
+  ];
+}
+
 /** The line to add a task, unless the board asks for more than a title: then the task is added on the board, which has the form. */
 function addLine(data: BoardData, label: string, input: Record<string, string>): TaskWidget["add"] {
   if (!data.can.write || missingRequired(data.board.fields ?? [], {}).length) return undefined;
   return { id: CREATE, label, field: "title", input, done: "Task added" };
 }
 
-/** One row: the title gets the width, and under it when it is due, then who has it (`who`, a name) or else the column it is in. */
+/**
+ * One row: the title gets the width, and under it when it is due, then who has it (`who`, a name) or else the column it is in. The
+ * first column, where every task starts, goes without saying.
+ */
 function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: boolean }) {
   const d = dueInfo(t.due, today);
   const tint = tintOf(d?.tone);
-  const column = data.board.columns.find((c) => c.id === t.column)?.name ?? t.column;
-  const sub = [d?.label, o.who || column].filter(Boolean).join(" · ");
-  const action = o.tick ? tick(t, data) : undefined;
+  const at = data.board.columns.findIndex((c) => c.id === t.column), column = at === 0 ? "" : data.board.columns[at]?.name ?? t.column;
+  // The board says "Due Jan 8"; here the day comes first, as in the other widgets.
+  const due = d?.label.replace(/^Due ([A-Z][a-z]{2}) (\d+)$/, "Due $2 $1");
+  const sub = [due, o.who || column].filter(Boolean).join(" · ");
+  const action = o.tick ? tick(t, data) : undefined, more = o.tick ? moreFor(t, data, today) : [];
   return {
     id: t.id, title: t.title, ...(sub ? { subtitle: sub } : {}), ...(tint ? { tint } : {}), icon: "kanban",
-    open: { app: APP_ID, view: "main", params: { task: t.id } }, ...(action ? { action } : {}),
+    open: { app: APP_ID, view: "main", params: { task: t.id } }, ...(action ? { action } : {}), ...(more.length ? { more } : {}),
   };
 }
 
-const where = (data: BoardData) => data.board.project?.name ?? data.board.workspace?.name ?? undefined;
-/** Said only when the list was cut: a row opens its task, and the counts are in the heading. */
-const rest = (n: number, data: BoardData): Pick<TaskWidget, "footer"> =>
-  (n > 0 ? { footer: { text: `${n} more ${where(data) ? `in ${where(data)}` : "on the board"}`, open: { app: APP_ID, view: "main" } } } : {});
 /** "3 open, 1 overdue", or without the number, for the word beside it. */
 const counted = (word: string, overdue: number): string => `${word}${overdue ? `, ${overdue} overdue` : ""}`;
 const byDue = (a: Task, b: Task): number => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.order - b.order;
@@ -92,7 +119,7 @@ export function dueSoonWidget(data: BoardData, input: { days?: number; limit?: n
   const words = counted("due", due.filter((t) => t.due && t.due < today).length);
   return {
     ...base, kind: "list", value: due.length, subtitle: words, items: due.slice(0, limit).map((t) => item(t, data, today, { who: assigneeKind(t) && !isMineOrFree(t, meId) ? assigneeName(t) : undefined, tick: isMineOrFree(t, meId) })),
-    ...rest(due.length - limit, data), glance: { text: `${due.length} ${words}`, icon: "flag" },
+    glance: { text: `${due.length} ${words}`, icon: "flag" },
   };
 }
 
@@ -107,14 +134,14 @@ export function myOpenWidget(data: BoardData, input: { limit?: number } | undefi
   const words = counted("open", open.filter((t) => t.due && t.due < today).length);
   return {
     ...base, kind: "list", value: open.length, subtitle: words, items: open.slice(0, limit).map((t) => item(t, data, today, { tick: true })),
-    ...rest(open.length - limit, data), glance: { text: `${open.length} ${words}`, icon: "kanban" },
+    glance: { text: `${open.length} ${words}`, icon: "kanban" },
   };
 }
 
 /** What the person picked for today, in their order (Labs: Plan today). What is done stays, and says so. */
 export function todayWidget({ tasks }: { tasks: ListedToday[] }, on: boolean, now = Date.now()): TaskWidget {
   const base = { title: "Today's tasks", updatedAt: now };
-  if (!on) return { ...base, kind: "empty", empty: { text: "Plan today is off. Turn it on in Settings › Labs." } };
+  if (!on) return { ...base, kind: "empty", empty: { text: "Plan today is off. Turn it on in Settings, under Labs." }, footer: { text: "Open Labs", open: { app: "core", view: "settings", params: { section: "labs" } } } };
   if (!tasks.length) return { ...base, kind: "empty", empty: { text: "Nothing is picked for today. On the board, open More, then Plan today." } };
   const done = tasks.filter((t) => t.done).length;
   return {

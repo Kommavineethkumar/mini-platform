@@ -692,6 +692,11 @@ h1, h2, h3, p { margin: 0; }
 }
 .change-foot { margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 
+/* Kept by Mini for itself: rows to read, not to press. */
+.minis-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.minis-list li { display: flex; align-items: center; gap: var(--sp-25); }
+.minis-list .item-text small { font: inherit; font-size: var(--fs-meta); white-space: normal; }
+
 /* Windows contrast themes take fills and shadows away: fields had no edge there, and nothing showed the open item or the chosen filter. */
 @media (forced-colors: active) {
   .search, .secret-box, .segments, .change-n, .change-ask, .item-list, .detail, .create-card, .studio, .totp-card, .fields, .checks span, .inline-btn, .use-generated, .field > input, .field textarea, .input-action input { border: 1px solid ButtonText; }

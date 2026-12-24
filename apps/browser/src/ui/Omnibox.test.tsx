@@ -1190,6 +1190,9 @@ describe("The team's pages", () => {
       expect(go).toHaveBeenCalledOnce();
       expect(go.mock.calls[0]?.[0]).not.toContain("tides.example/tables");
       go.mockClear();
+      // A field of its own: this one is on its way to the search.
+      await act(() => { render(null, root); });
+      await show("https://fixture.invalid/", go);
       await act(() => input().focus());
       await type("tide tables");
       await act(async () => { ([...root.querySelectorAll('[role="option"]')].at(-1) as HTMLElement).click(); });
