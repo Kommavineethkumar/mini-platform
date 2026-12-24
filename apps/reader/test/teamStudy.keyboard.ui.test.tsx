@@ -49,7 +49,8 @@ it("goes on in the replies once all of them show, and back to Send when a reply 
   space.refuse(null);
   await p.press("Share highlights");
   const mark = await vi.waitFor(() => { const e = space.entries().find((x) => x.id.startsWith("mark:")); if (!e) throw new Error("not shared"); return e.id; }, { timeout: 5000 });
-  await act(async () => { space.write(KEY, "ben", ["1", "2", "3", "4", "5"].map((n) => ({ op: "put", id: replyId("ben", n), value: replyValue(mark, `Reply ${n}`, "Ben") }))); });
+  // Asha's own, from another of their devices: new ones by others are never folded away.
+  await act(async () => { space.write(KEY, "asha", ["1", "2", "3", "4", "5"].map((n) => ({ op: "put", id: replyId("asha", n), value: replyValue(mark, `Reply ${n}`, "Asha") }))); });
   await p.press("Show all 5 replies");
   await vi.waitFor(() => expect(focused().getAttribute("aria-label")).toBe("Replies to your highlight"));
   expect(focused().textContent).toContain("Reply 1");
