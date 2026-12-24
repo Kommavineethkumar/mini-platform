@@ -21,6 +21,7 @@ import { useHandoffs, type HandoffsView } from "./useHandoffs";
 import { useRecent } from "./useRecent";
 import { useChats } from "./useChats";
 import { useTeamWords, useWordFixes } from "./useWordFixes";
+import { OftenAsks, useOften } from "./Often";
 import { WordFixSettings } from "./WordFixList";
 import { useVoice, type VoiceView } from "./useVoice";
 import { CallClock, ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
@@ -229,7 +230,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     return find(".settings .caprow button") ?? (gone.closest(".settings") ? find(".vhead > button") : undefined)
       ?? (row ?? messages[Math.min(at, messages.length - 1)])?.querySelector<HTMLElement>("button:not(:disabled)")
       ?? find("button.orb") ?? find(".vcard .btns button") ?? find(".vhead > button");
-  }, { rows: ".messages li", only: ".vhead, .settings > .caprow, .vcard:not(.ho-card), .msg-gone, .ask-more" });
+  }, { rows: ".messages li", only: ".vhead, .settings > .caprow, .vcard:not(.ho-card), .msg-gone, .ask-more, .often-ask" });
   return (
     <main ref={root} class="voice mini-root" data-state={s.face} data-section={section}>
       <h1 class="sr-only">Voice</h1>
@@ -415,6 +416,8 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
   const fresh = idle && recent.length === 0 && messages.length === 0;
   const chats = useChats(s, v.call);
   const fixes = useWordFixes();
+  const often = useOften();
+  const ask = (text: string) => v.call("ask", { text }) as Promise<AskResult | undefined>;
   useKeepFocus(".talk-card", ".talk-card button", idle ? "idle" : s.phase === "error" ? "error" : "on");
   // What the talk card's sub line no longer prints: the engine, and why the shortcut is limited to this window.
   const talkTip = [s.engineLabel && `Speech recognition: ${s.engineLabel}`, !s.shortcut.supported && (s.shortcut.reason || "System-wide shortcuts do not work in this session.")].filter(Boolean).join(" · ");
@@ -518,8 +521,9 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
         )
       )}
 
+      {idle && often && agentOk !== false && <OftenAsks often={often} ask={ask} />}
       <MessageList show={showMessage} list={messages} call={v.call} busy={!idle && s.phase !== "answering"} saying={s.phase === "answering" && s.speaking ? s.text : ""} />
-      <HistoryList s={{ ...s, history: recent }} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} onSend={(row) => void sendRow(row)} wordsOf={wordsOf} fix={agentOk === false ? undefined : { who: who.title, send: (text) => v.call("ask", { text }) as Promise<AskResult | undefined> }}
+      <HistoryList s={{ ...s, history: recent }} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} onSend={(row) => void sendRow(row)} wordsOf={wordsOf} fix={agentOk === false ? undefined : { who: who.title, send: ask }} often={agentOk === false ? undefined : often}
         onKeepFix={fixes?.add} chats={chats} onOpenChat={(chat) => void openAgent(false, chat)} onMore={(id) => v.call("more", { id }) as Promise<AskResult | undefined>}
         onRemove={async ({ id, at }) => did(await v.call("forget", { id, at }))} onPutBack={async () => did(await v.call("putBack"))} />
       {fresh && <Starters setup={setup} onPage={onPage} canRead={canRead} />}
@@ -624,7 +628,8 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   // A choice of one is not a choice; the row still shows when a card asked for it ("Choose input device").
   const showDevice = inputs.length > 1 || cfg.inputDevice !== "" || focus === "device";
   const fixes = useWordFixes(), words = useTeamWords();
-  const speaking = !!tts && (cfg.speakReplies || cfg.speakProvider !== "" || focus === "speaker");
+  // With nothing on this device that can speak, every row there would be a control that does nothing: Speak replies says what to add.
+  const speaking = !!tts && (cfg.speakReplies || cfg.speakProvider !== "" || focus === "speaker") && (canSpeak || !looked || cfg.speakProvider !== "" || focus === "speaker");
   const autoOpen = focus === "device" || focus === "speaker"
     || focus === "packs" || (looked && providers.length === 0 && !!packs && installable(packs))
     || installing || !!packs?.items.some((p) => p.state === "failed") || !!packErr
