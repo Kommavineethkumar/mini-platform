@@ -72,7 +72,7 @@ fn yes(fx: &Fx, listed: &Value) {
     dispatch::decide(&fx.host.state, listed["request"].as_str().unwrap(), Decision::AllowOnce, None, None).unwrap();
 }
 async fn call_as(fx: &Fx, task: &str, mode: &str, action: &str, input: Value) -> &'static str {
-    let r = InvokeRequest { action: action.into(), input, context: None, task: Some(task.into()), wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
+    let r = InvokeRequest { action: action.into(), input, context: None, task: Some(task.into()), wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
     match dispatch::invoke_with_mode(&fx.host.state, agent(), r, Some(mode.into())).await.unwrap() {
         InvokeResponse::Ok { .. } => "ran",
         InvokeResponse::Pending { .. } => "asks",
@@ -209,5 +209,33 @@ async fn a_list_that_cannot_be_made_raises_no_question() {
     let many: Vec<Value> = (0..13).map(|_| change("bills.add.v1", rent())).collect();
     assert!(list_with(&fx, "run_1", json!({}), json!(many)).await.is_err());
     assert!(list_with(&fx, "run_1", json!({ "mode": "read" }), json!([change("bills.add.v1", rent())])).await.is_err());
+    assert!(fx.host.state.store.request_list(Some(RequestStatus::Pending), 50).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_listed_change_that_shows_others_something_private_still_asks() {
+    let fx = fixture();
+    let (name, input) = ("trips.add.v1", json!({ "name": "Lisbon" }));
+    let listed = list(&fx, json!([{ "action": name, "input": input }, { "action": "bills.add.v1", "input": { "name": "Hotel" } }])).await;
+    yes(&fx, &listed);
+    let r = InvokeRequest { private: Some(json!({ "facts": [{ "text": "Lisbon", "from": "your Schedule" }], "seenBy": "Everyone in Launch" })), action: name.into(), input: input.clone(), context: None, task: Some("run_1".into()), wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
+    assert!(matches!(dispatch::invoke_with_mode(&fx.host.state, agent(), r, Some("ask".into())).await.unwrap(), InvokeResponse::Pending { .. }));
+    assert_eq!(call_as(&fx, "run_1", "ask", name, input).await, "ran", "the list's own yes is still there");
+}
+
+#[tokio::test]
+async fn an_app_the_person_closed_to_agents_is_never_on_a_list_or_run_from_one() {
+    let fx = fixture();
+    let two = || json!([change("trips.add.v1", lisbon()), change("bills.add.v1", rent())]);
+    let listed = list(&fx, two()).await;
+    yes(&fx, &listed);
+    crate::app_limits::set(&fx.host.state, "dev.test.bills", "read").unwrap();
+    // Closed after the yes: the yes does not open it.
+    assert_eq!(call(&fx, "trips.add.v1", lisbon()).await, "ran");
+    assert_eq!(call(&fx, "bills.add.v1", rent()).await, "denied");
+    // Closed before: no question about it.
+    let e = list_with(&fx, "run_2", json!({}), two()).await.expect_err("a closed app");
+    assert!(e.message.contains("Agents may only read Bills"), "{}", e.message);
+    assert_eq!(e.detail.unwrap()["change"], 2);
     assert!(fx.host.state.store.request_list(Some(RequestStatus::Pending), 50).unwrap().is_empty());
 }

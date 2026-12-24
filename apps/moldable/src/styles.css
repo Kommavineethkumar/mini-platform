@@ -105,6 +105,11 @@
 /* views */
 .mo-scroll { overflow-x: auto; }
 .mo-scroll > .mo-table { width: calc(100% - 1px); } /* a part of a pixel must not bring a scroll bar */
+/* Under a sorted column of numbers. In a pane it stays in sight while the rows scroll, and a focused row stops above it. */
+.mo-foot { margin: 0; padding: var(--sp-15) var(--sp-05); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mo-pane .mo-foot { position: sticky; bottom: 0; background: var(--ground); }
+.mo-pane:focus-within .mo-foot, .mo-pane:focus .mo-foot { background: var(--raised); }
+.mo-pane .mo-scroll:has(~ .mo-foot) .mo-item { scroll-margin-bottom: calc(var(--row) * 2); }
 .mo-find { display: flex; align-items: center; gap: var(--sp-2); }
 .mo-find > :first-child { flex: 0 1 240px; }
 .mo-find-n, .mo-pane-said { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
@@ -149,7 +154,7 @@
 @media (forced-colors: active) { .mo-cellbar-track { border: var(--bw) solid CanvasText; } .mo-cellbar-fill { background: CanvasText; } }
 .mo-sort { all: unset; cursor: default; text-transform: inherit; letter-spacing: inherit; min-height: 28px; display: inline-flex; align-items: center; gap: var(--sp-1); }
 .mo-sort:hover, th[aria-sort] .mo-sort { color: var(--ink); }
-.mo-sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mo-sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .mo-code { margin: 0; padding: var(--sp-15) 0; font: var(--fs-sm)/var(--lh-loose) var(--mono); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); overflow: auto; counter-reset: ln; }
 .mo-line { display: block; padding-right: var(--sp-25); white-space: pre; }
 .mo-line[aria-current] { background: var(--danger-wash); }
@@ -163,6 +168,7 @@
   .mo-tabs [role="tab"][aria-selected="true"], .mo-row[aria-selected="true"], .mo-row[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
   .mo-line[aria-current] { outline: 1px solid CanvasText; outline-offset: -1px; }
   .mo-split { background: CanvasText; }
+  .mo-editor, .mo-coach, .mo-result, .mo-debugger, .mo-error { border: 1px solid CanvasText; }
 }
 
 /* charts */

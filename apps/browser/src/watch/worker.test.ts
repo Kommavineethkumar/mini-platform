@@ -292,10 +292,10 @@ describe("a computer that has other things to do", () => {
   it("looks once an hour at most on the battery", async () => {
     const h = host({ computer: { paused: false, power: "battery" } });
     await create(h, { every: 15 });
-    expect(h.watch().nextAt! - clock).toBeGreaterThanOrEqual(60 * 60_000);
+    expect((h.watch().nextAt ?? Number.NaN) - clock).toBeGreaterThanOrEqual(60 * 60_000);
     h.state.computer = { paused: false, power: "plugged" };
     await later(h);
-    expect(h.watch().nextAt! - clock).toBeLessThanOrEqual(20 * 60_000);
+    expect((h.watch().nextAt ?? Number.NaN) - clock).toBeLessThanOrEqual(20 * 60_000);
   });
 });
 
@@ -373,6 +373,10 @@ describe("other apps", () => {
     await expect(create(h, { call: "notes.create.v1" }, h.ctx(trips))).rejects.toMatchObject({ code: "invalid_input" });
     const theirs = await create(h, { ask: "when it says “Book now”", ref: "trip_1", tell: "quiet", call: "trips.page.changed.v1" }, h.ctx(trips));
     expect(theirs.watch.owner).toEqual({ kind: "app", appId: "dev.mini.trips" });
+    // How they stand says nothing of the page, so an app may ask in the background.
+    const stand = await watchActions["browser.watch.state.v1"]({}, h.ctx(trips));
+    expect(stand.watches).toHaveLength(1); expect(stand.watches[0]).toMatchObject({ status: "on", every: expect.any(Number) });
+    expect(JSON.stringify(stand)).not.toMatch(/https?:|Tickets/);
     const list = await watchActions["browser.watch.list.v1"]({}, h.ctx(trips));
     expect(list.watches.map((w) => w.id)).toEqual([theirs.watch.id]);
     await expect(watchActions["browser.watch.results.v1"]({ id: mine.watch.id }, h.ctx(trips))).rejects.toMatchObject({ code: "not_found" });
@@ -506,5 +510,25 @@ describe("a price and the stock of a shop", () => {
     await watchActions["browser.watch.edit.v1"]({ id: h.watch().id, shop: null }, h.ctx());
     expect(h.watch().shop).toBeUndefined();
     await expect(create(h, { ask: "when the price drops", shop: { size: 5 } })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+});
+
+describe("trying a price before it is watched", () => {
+  const ask = (h: Host, input: object, over: object = {}) => watchActions["browser.watch.try.v1"]({ url: URL_, ask: "when the price drops", ...input }, { ...h.ctx({ kind: "app", appId: "dev.mini.notes" }), ...over });
+  const two = { body: html("<h1>Copper Kettle</h1><p>With lid ₹1,299</p><p>Without lid ₹999</p><button>Add to cart</button>", "Copper Kettle") };
+  it("gives the prices to choose from, and takes the one chosen", async () => {
+    const h = host({ site: two }), first = await ask(h, {}) as { problem?: unknown; shop?: { choices: { n: number; pick?: unknown }[] } };
+    expect(first).toMatchObject({ met: null, problem: { code: "no_price" }, shop: { why: "several", choices: [{ n: 1299 }, { n: 999 }] } });
+    expect(first).not.toHaveProperty("page");
+    expect(await ask(h, { shop: { pick: first.shop?.choices[1]?.pick } })).toMatchObject({ met: false, shop: { price: { n: 999, u: "INR" }, stock: "in" } });
+  });
+  it("does not look at a site the organisation blocks, or at one the page sends on to", async () => {
+    const h = host({ site: two }), policy = { policy: { browser: { blockedDomains: ["blocked.example"] } } };
+    expect(await ask(h, { url: "https://blocked.example/k" }, policy)).toMatchObject({ problem: { code: "blocked", lasting: true } });
+    expect(h.did("net.fetch", "request")).toEqual([]);
+    h.state.site = { ...two, url: "https://blocked.example/k" };
+    const sent = await ask(h, {}, policy);
+    expect(sent).toMatchObject({ problem: { code: "blocked" } });
+    expect(sent).not.toHaveProperty("shop");
   });
 });

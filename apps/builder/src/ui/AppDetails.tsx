@@ -1,6 +1,7 @@
 import { BusyButton, Button, Icon, Sheet, useMakesRoom } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { problemLines } from "../core/app/problemWords";
 import type { SmokeResult } from "../core/app/smoke";
 import type { AppFace } from "../core/appIcon";
 import { inMini, keptThings, reachOf, screensOf, whatItDoes } from "../core/appDetails";
@@ -232,7 +233,7 @@ export function AppDetails({ name, face, version, description, app, pictures, na
               <div role="status">
                 <b>{state.kind === "running" ? "Checking the app…" : state.kind === "passed" ? "No problems found" : state.kind === "failed" ? "It has a problem" : "Check that it works"}</b>
                 {state.kind === "failed"
-                  ? <ul class="bd-about-list">{state.problems.slice(0, 3).map((p) => <li key={p}>{p}</li>)}</ul>
+                  ? <ul class="bd-about-list">{problemLines(state.problems).slice(0, 3).map((p) => <li key={p.words} title={p.exact}>{p.words}</li>)}</ul>
                   : <span class="muted">{state.kind === "passed" ? "It started and its buttons ran without an error." : "Opens the app out of sight and looks for errors."}</span>}
               </div>
               {state.kind === "failed"

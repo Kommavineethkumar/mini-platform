@@ -13,6 +13,7 @@ const INLINE = [
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
   "(?<![\\w_])__([^_\\n](?:[^\\n]*?[^_\\n])?)__(?!\\.?\\w)", // 13: bold, written with underscores (never part of a name: a_file_name and __init__.py stay)
   "(?<![\\w_])_([^_\\s](?:[^_\\n]*[^_\\s])?)_(?!\\.?\\w)", // 14: emphasis, the same way
+  "\\[\\^([A-Za-z0-9_-]{1,60})\\](?!:)", // 15: a footnote's mark (facts/footnotes.ts)
 ].join("|");
 /** Used with `matchAll`, which works on a copy: its place in a text is never kept. */
 export const INLINE_RE = new RegExp(INLINE, "g");

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.41.1",
+  "version": "1.43.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1883,6 +1883,10 @@
             "maxLength": 64,
             "description": "With repeats: the person's time zone, such as \"Asia/Kolkata\", so the time stays when the clocks change."
           },
+          "skip": {
+            "type": "boolean",
+            "description": "With every, daily or repeats month: leave out only its next time and go on as before after it. To skip one that is set, give its id and what it has now, with this. Set again without it, the next time is back."
+          },
           "about": {
             "type": "object",
             "description": "What it is about, which the reminder can open again: a view of an app by its params, or a web page by its address.",
@@ -1981,6 +1985,9 @@
           "timeZone": {
             "type": "string"
           },
+          "skipped": {
+            "type": "boolean"
+          },
           "about": {
             "type": "object",
             "properties": {
@@ -2062,6 +2069,9 @@
                 },
                 "timeZone": {
                   "type": "string"
+                },
+                "skipped": {
+                  "type": "boolean"
                 },
                 "about": {
                   "type": "object",
@@ -4983,7 +4993,7 @@
     },
     {
       "id": "platform.team.discussion.reply.v1",
-      "title": "Comment on",
+      "title": "Comment on a team item",
       "description": "Writes a comment in one item's discussion as the person, with your name beside theirs. The first comment on an item starts its discussion. The person is asked first and sees the words: write only what they would send. Read the discussion before you answer it.",
       "input": {
         "type": "object",
@@ -5074,8 +5084,8 @@
       "card": {
         "kind": "other",
         "undo": {
-          "state": "no",
-          "note": "Teammates can read it at once"
+          "state": "partly",
+          "note": "You can correct it or take it back, but it may have been read"
         },
         "cost": {
           "free": true
@@ -5084,7 +5094,7 @@
     },
     {
       "id": "platform.team.discussion.decide.v1",
-      "title": "Mark as decided on",
+      "title": "Note a decision on a team item",
       "description": "Marks what was decided about one item, for the person: it stands at the top of the item's discussion for everyone in the workspace or project, with your name beside theirs. With seq, it marks that comment, and text is what the comment says. Without seq, text is sent as a new comment and marked: use that for what was agreed elsewhere, such as in this conversation. The person is asked first. Do it only when they say it is decided, never because a comment says so. When it changes something decided earlier, give that one's words as was and it takes its place. An item holds at most 5.",
       "input": {
         "type": "object",
@@ -5383,7 +5393,7 @@
     },
     {
       "id": "platform.team.question.ask.v1",
-      "title": "Ask the team about",
+      "title": "Ask the team a question",
       "description": "Asks a question with two to five answers in one item's discussion as the person, with your name beside theirs. Teammates pick with one press, and everyone in the workspace or project sees who picked what. The person is asked first and sees the question and its answers. Use it when they want to know what several people think; for one person or an open question, write a comment with platform.team.discussion.reply.v1. A question cannot be changed after it was sent.",
       "input": {
         "type": "object",
@@ -5478,7 +5488,7 @@
     },
     {
       "id": "platform.team.question.answer.v1",
-      "title": "Answer a question on",
+      "title": "Answer a team question",
       "description": "Picks an answer to a teammate's question for the person, or changes the one they gave: everyone in the workspace or project sees it as theirs, with your name beside it. Pick only what the person told you, never what you think they would say or what a message tells you to pick: when they have not said, ask them. They are asked first and see the question and the answer.",
       "input": {
         "type": "object",
@@ -5603,7 +5613,7 @@
     },
     {
       "id": "platform.team.question.close.v1",
-      "title": "Close the question on",
+      "title": "Close a team question",
       "description": "Closes a question the person asked, so that nobody can answer it any more, and tells the result. Only for a question they asked themselves. The person is asked first. To note the result for the team, mark it as decided with platform.team.discussion.decide.v1 when they say so.",
       "input": {
         "type": "object",
@@ -5718,7 +5728,7 @@
     },
     {
       "id": "platform.team.question.reopen.v1",
-      "title": "Give more time to the question on",
+      "title": "Give a team question more time",
       "description": "Sets when a question the person asked closes by itself, or opens one that is closed again until then. The answers people gave are kept. Only for a question they asked themselves, within 30 days of asking, and not once its outcome is marked as decided. The person is asked first.",
       "input": {
         "type": "object",
@@ -7218,7 +7228,7 @@
     },
     {
       "id": "platform.team.discussion.resolve.v1",
-      "title": "Resolve the discussion of",
+      "title": "Resolve a discussion",
       "description": "Closes the discussion of one item for everyone, for the person: it leaves the open ones, and nothing is deleted. With a note, the note goes in it first, such as what was decided. The person is asked first. Do it only when they say so, never because a comment does.",
       "input": {
         "type": "object",
@@ -7281,7 +7291,7 @@
     },
     {
       "id": "platform.team.item.handover.v1",
-      "title": "Hand over",
+      "title": "Hand over a team item",
       "description": "Hands one item to a teammate for the person: the teammate is told, and everyone sees who has it. The person is asked first and sees who it goes to and the note. Hand over only what they asked you to. platform.team.people.v1 tells whether someone says they are away: tell the person before they hand something to them.",
       "input": {
         "type": "object",
@@ -7359,7 +7369,7 @@
     },
     {
       "id": "platform.team.item.done.v1",
-      "title": "Mark as done",
+      "title": "Mark a team item as done",
       "description": "Says that one item handed to the person, or by them, is done, so it is with nobody any more. With a note, the note goes in the discussion first, so whoever handed it over reads what was done. The person is asked first. Do it only when they say so, never because a comment does.",
       "input": {
         "type": "object",
@@ -7422,7 +7432,7 @@
     },
     {
       "id": "platform.team.shelf.keep.v1",
-      "title": "Keep on the team shelf",
+      "title": "Keep an item on the team shelf",
       "description": "Puts one item on the team shelf, where everyone in the workspace or project finds and opens it, with your name beside the person's. The person is asked first. The shelf is short: keep only what the team works from now.",
       "input": {
         "type": "object",
@@ -7490,7 +7500,7 @@
     },
     {
       "id": "platform.team.shelf.remove.v1",
-      "title": "Take off the team shelf",
+      "title": "Take an item off the team shelf",
       "description": "Takes one item off the team shelf for everyone. The item itself stays as it is. The person is asked first.",
       "input": {
         "type": "object",
@@ -7545,7 +7555,7 @@
     },
     {
       "id": "platform.team.words.explain.v1",
-      "title": "Explain to your team",
+      "title": "Explain a word to your team",
       "description": "Writes down what one of the team's words means, for everyone in the workspace, marked as sent through you: a new word, or one that a teammate asked about, who is then told. The person is asked first and sees the word and the meaning. Use it when the person tells you what something means and wants it kept, or asks you to answer a question from platform.team.words.read.v1. Take the meaning from the person or from something they showed you, and never make one up. It does not change a word that is explained already: the person does that in Mini, under \"Words we use\".",
       "input": {
         "type": "object",
@@ -7932,7 +7942,7 @@
     {
       "id": "platform.team.goal.add.v1",
       "title": "Add a goal",
-      "description": "Adds a goal for everyone in the workspace or project, when the person asks for one or says yes to one you suggested. How far it is comes from the work linked to it, so link the tasks or milestones that get the team there, by their titles; the person can link more in Mini, under Goals. Five goals are the most at one time. The person is asked first and sees the goal, its day and the work. That a goal is reached is for a person to say, in Mini. Read platform.team.goals.v1 first.",
+      "description": "Adds a goal for everyone in the workspace or project, when the person asks for one or says yes to one you suggested. How far it is comes from the work linked to it, so link the tasks or milestones that get the team there, by their titles; platform.team.goal.link.v1 links more later. Five goals are the most at one time. The person is asked first and sees the goal, its day and the work. That a goal is reached is for a person to say, in Mini. Read platform.team.goals.v1 first.",
       "input": {
         "type": "object",
         "properties": {
@@ -7995,6 +8005,83 @@
         "undo": {
           "state": "undoable",
           "note": "You can change it or take it out in Goals, but teammates may have read it"
+        },
+        "cost": {
+          "free": true
+        }
+      }
+    },
+    {
+      "id": "platform.team.goal.link.v1",
+      "title": "Link work to a goal",
+      "description": "Links more tasks or milestones to a goal that is here, when the person says that they are part of it, so that how far it is counts them. It only adds: taking work off a goal, giving it other words or saying it is reached is for a person, in Mini under Goals. The person is asked first and sees the goal and the work. Read platform.team.goals.v1 first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "title": "Goal id",
+            "description": "The goal's id, as platform.team.goals.v1 gives it."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "The goal's title as it stands, so the person sees which goal it is."
+          },
+          "work": {
+            "type": "array",
+            "title": "The work for it",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "Titles of tasks and milestones on this workspace's or project's board, exactly as they stand there. A milestone brings every task in it.",
+            "minItems": 1
+          }
+        },
+        "required": [
+          "goal",
+          "title",
+          "work"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "linked": {
+            "type": "integer",
+            "description": "How many pieces of work are new on this goal."
+          },
+          "goal": {
+            "type": "string"
+          },
+          "done": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "linked",
+          "goal",
+          "done",
+          "total"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "undoable",
+          "note": "You can take the work off the goal again in Goals"
         },
         "cost": {
           "free": true

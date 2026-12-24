@@ -696,6 +696,33 @@ it("keeps Edit team in front and every other workspace action one menu away", as
   await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).not.toBeNull());
 });
 
+it("tells an admin on the first day what a workspace still lacks, and where its work and new people are", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.meWorkspaces = [{ id: "product", name: "Product", role: "admin", projects: [{ id: "p1", name: "P1" }, { id: "p2", name: "P2" }] }];
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Nobody has said what this workspace is for.");
+  // With no description, the row says how much is in it.
+  expect(root.querySelector('[aria-label="Workspaces"] button')?.textContent).toBe("Product2 projects");
+  await click("Say what it is for");
+  await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("What this team does"));
+  await act(() => { [...document.body.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "Cancel")?.click(); });
+  // Nobody is left to add: the way on is an invitation to this workspace.
+  await findText("Everyone in the organisation is already here.");
+  await click("See its apps, projects and tasks");
+  await findText("at:projects::product");
+  await click("Invite someone new");
+  await findText("at:members:");
+});
+
+it("asks nothing of a workspace that says what it is for", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin", { description: "Builds the app" })];
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Builds the app");
+  expect(root.textContent).not.toContain("Nobody has said");
+});
+
 it("keeps one board button and one menu on each project row", async () => {
   state.role = "admin";
   state.workspaces = [ws("product", "Product", "admin")];

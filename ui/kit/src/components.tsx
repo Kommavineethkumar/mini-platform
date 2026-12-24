@@ -527,7 +527,8 @@ export function avatarInk(fill: string): string {
   return onLight >= onDark ? AVATAR_LIGHT_INK : AVATAR_DARK_INK;
 }
 export function Avatar({ name, size = 24, color }: { name: string; size?: number; color?: string }) {
-  const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join("") || "?";
+  // Whole characters, and letters or digits only: half of an emoji ("Zoë 🎨") drew as an empty box beside the letter.
+  const initials = name.split(/\s+|@/).map((p) => [...p].find((ch) => /[\p{L}\p{N}]/u.test(ch))).filter(Boolean).slice(0, 2).join("").toUpperCase() || "?";
   const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length]!;
   return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: c, color: avatarInk(c), fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
 }
@@ -1509,8 +1510,9 @@ export function longTip(text: string | undefined | null, from = 24): string | un
  */
 export function MenuItem<N extends string>({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconOf<N>; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
-  // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
-  const tip = longTip(plainLabel(children));
+  // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart. Only
+  // then (cutTip.ts): the system draws it over the row below, and on Linux that row took no press while it was there.
+  const tip = longTip(plainLabel(children)) ? "" : undefined;
   const keys = shortcut ? ariaKeyShortcuts(shortcut) : undefined;
   // A sub that is a sentence goes under the title (tokens.css, .mi-stack); a short one (a count, a host) stays beside it.
   const stack = typeof sub === "string" && sub.length > 24;
@@ -1518,7 +1520,7 @@ export function MenuItem<N extends string>({ icon, children, shortcut, onClick, 
     <button type="button" role="menuitem" class={`mi${stack ? " mi-stack" : ""}${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
       aria-keyshortcuts={keys} style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
-      <span class="t" title={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>
+      <span class="t" data-cut-tip={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>
       {check && <span class="mi-ic"><Icon name="check" size={14} /></span>}
       {shortcut && (keys ? <span class="mi-k" aria-hidden="true">{shortcut}</span> : <span class="mi-k"><span class="sr-only">, </span>{shortcut}</span>)}
     </button>

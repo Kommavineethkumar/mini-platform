@@ -7,7 +7,7 @@ import { HostError, api, type ModelProvider, type VaultItemMeta } from "../../ap
 import { must } from "../../testSupport";
 import { Models } from "./Models";
 import { modelsText } from "./modelsLogic";
-import { checkKey, keyWhen, saveKey, takesKey } from "./providerKey";
+import { checkKey, keyPage, keyWhen, saveKey, takesKey } from "./providerKey";
 
 const SECRET = "sk-new-secret";
 const DAY = 86_400_000, NOW = new Date(2026, 11, 24, 12).getTime();
@@ -115,6 +115,28 @@ describe("Change key on the page", () => {
     expect(patch).toHaveBeenCalledExactlyOnceWith("vit_1", { kind: "api_key", secret: SECRET });
     expect(toast).toHaveBeenCalledWith("The Anthropic key was changed.");
     expect(document.body.innerHTML).not.toContain(SECRET);
+  });
+
+  it("checks a service that needs no key, and says what it answered under the list", async () => {
+    const list = vi.spyOn(api, "fetchProviderCatalog").mockRejectedValueOnce(offline()).mockResolvedValue(["llama3.3"]);
+    const status = () => root.querySelector("[data-setting=providers] .pm-said")?.textContent;
+    press("Check Ollama");
+    await vi.waitFor(() => expect(status()).toBe("Ollama is not answering. Open it on this computer, then try again."));
+    press("Check Ollama");
+    await vi.waitFor(() => expect(status()).toBe("Ollama works. You can use 1 model from it."));
+    press("More for OpenAI-compatible");
+    list.mockResolvedValue(["m"]);
+    act(() => must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Check")).click());
+    await vi.waitFor(() => expect(status()).toBe("Your server works. You can use 1 model from it."));
+    // The key of this one is in the vault, and is not read to check it.
+    expect([...root.querySelectorAll("button")].some((b) => /^Check Anthropic/.test(b.getAttribute("aria-label") ?? ""))).toBe(false);
+  });
+
+  it("says where to get a new key, and nothing where nobody knows the page", () => {
+    press("Change key for Anthropic");
+    button("Get a key from Anthropic");
+    expect(keyPage("openai")).toBe("https://platform.openai.com/api-keys");
+    expect(keyPage("openai_compatible")).toBeUndefined();
   });
 
   it("keeps the old key when the provider refuses the new one", async () => {

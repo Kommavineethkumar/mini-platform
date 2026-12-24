@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { Button, CollabStatusPill, Dialog, PresenceStack, type CollabRoomState } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { type NotesArrangement, type NotesRoom } from "../collab";
+import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteView } from "../core";
 import type { Ref } from "./types";
 

@@ -1,5 +1,5 @@
 // Adding someone, and changing what is kept about them. Only the name is needed; what few people fill in waits under "More details".
-import { Button, Chip, ChipGroup, DateField, Disclosure, Field, IconButton, NumberField, Select, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Chip, ChipGroup, DateField, Disclosure, Field, IconButton, NumberField, Select, TextArea, useKeepFocus, useListMotion, textPx } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { CIRCLE_MAX, dateOfParts, fold, leapText, STARTER_CIRCLES, type OtherDate } from "./core";
 import { MONTHS, monthDayOf, RHYTHMS, yearOf } from "./days";
@@ -21,9 +21,9 @@ function DateParts({ legend, hidden, value, onInput }: { legend: string; hidden?
     <fieldset class="kt-field">
       <legend class={hidden ? "sr-only" : "lbl"}>{legend}</legend>
       <div class="kt-date">
-        <NumberField ariaLabel={`${legend}: day`} placeholder="Day" value={value.day} min={1} max={31} onInput={(day) => onInput({ ...value, day })} width={64} />
-        <Select ariaLabel={`${legend}: month`} value={value.month} onChange={(month) => onInput({ ...value, month })} width={128} options={[{ value: "", label: "Month" }, ...MONTHS.map((m, i) => ({ value: String(i + 1), label: m }))]} />
-        <NumberField ariaLabel={`${legend}: year, if you know it`} placeholder="Year, if known" value={value.year} onInput={(year) => onInput({ ...value, year })} width={118} />
+        <NumberField ariaLabel={`${legend}: day`} placeholder="Day" value={value.day} min={1} max={31} onInput={(day) => onInput({ ...value, day })} width={textPx(64)} />
+        <Select ariaLabel={`${legend}: month`} value={value.month} onChange={(month) => onInput({ ...value, month })} width={textPx(128)} options={[{ value: "", label: "Month" }, ...MONTHS.map((m, i) => ({ value: String(i + 1), label: m }))]} />
+        <NumberField ariaLabel={`${legend}: year, if you know it`} placeholder="Year, if known" value={value.year} onInput={(year) => onInput({ ...value, year })} width={textPx(118)} />
       </div>
       {leap && <p class="hint">{leap}</p>}
     </fieldset>
@@ -48,7 +48,7 @@ function CirclePicker({ value, known, fresh, onFresh: setFresh, onChange }: { va
       {fresh !== null && (
         // biome-ignore lint/a11y/noStaticElementInteractions: Enter and Escape here are about the small field, not the whole form
         <div class="kt-add" data-own-escape="" onKeyDown={(e) => { if (e.key === "Enter") e.stopPropagation(); if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); done(); } }}>
-          <Asked><Field ariaLabel="Name of the new group" placeholder="Climbing club" value={fresh} onInput={(v) => setFresh(v.slice(0, CIRCLE_MAX))} onEnter={add} /></Asked><Button onClick={add}>Add circle</Button>
+          <Asked><Field ariaLabel="Name of the new group" placeholder="Climbing club" value={fresh} onInput={(v) => setFresh(v.slice(0, CIRCLE_MAX))} onEnter={add} /></Asked><Button onClick={add}>Add group</Button>
         </div>
       )}
     </div>
@@ -87,10 +87,10 @@ export function PersonForm({ person, known, names, today, onSave, onClose }: { p
       <CirclePicker value={circles} known={known} fresh={fresh} onFresh={setFresh} onChange={setCircles} />
       <DateParts legend="Birthday" value={birthday} onInput={setBirthday} />
       <div class="kt-field">
-        <Select label="How often you want to talk" value={every} onChange={setEvery} width={200} options={[{ value: "none", label: "Not set" }, ...RHYTHMS.map((r) => ({ value: r.id as string, label: capital(r.text) }))]} />
+        <Select label="How often you want to talk" value={every} onChange={setEvery} width={textPx(200)} options={[{ value: "none", label: "Not set" }, ...RHYTHMS.map((r) => ({ value: r.id as string, label: capital(r.text) }))]} />
         {every !== "none" && <p class="hint">When that time has passed, they show under “Say hello”.</p>}
       </div>
-      {!person && every !== "none" && <DateField label="Last talked (optional)" value={last} max={today} onInput={setLast} width={170} />}
+      {!person && every !== "none" && <DateField label="Last talked (optional)" value={last} max={today} onInput={setLast} width={textPx(170)} />}
       <Disclosure title="More details" defaultOpen={!!(how || dates.length || phone || email || address)}>
         <div class="kt-form">
           <Field label="How you know them" value={how} onInput={setHow} placeholder="From the climbing club" />
@@ -100,7 +100,7 @@ export function PersonForm({ person, known, names, today, onSave, onClose }: { p
               <div key={d.key} data-flip-key={d.key} class="kt-other">
                 <div class="kt-add"><Asked on={d.key >= (person?.dates.length ?? 0)}><Field ariaLabel="What the date is" placeholder="Wedding anniversary" value={d.title} onInput={(title) => change(d.key, { title })} /></Asked><IconButton icon="x" label={`Remove ${d.title || "this date"}`} onClick={() => setDates((all) => all.filter((x) => x.key !== d.key))} /></div>
                 <DateParts legend={d.title || "Date"} hidden value={d.parts} onInput={(parts) => change(d.key, { parts })} />
-                <Select ariaLabel={`How often: ${d.title || "this date"}`} value={d.yearly} onChange={(yearly) => change(d.key, { yearly })} width={128} options={[{ value: "yearly", label: "Every year" }, { value: "once", label: "Only once" }]} />
+                <Select ariaLabel={`How often: ${d.title || "this date"}`} value={d.yearly} onChange={(yearly) => change(d.key, { yearly })} width={textPx(128)} options={[{ value: "yearly", label: "Every year" }, { value: "once", label: "Only once" }]} />
               </div>
             ))}
             <span><Button size="sm" icon="plus" onClick={() => setDates((all) => [...all, { key: nextKey.current++, title: "", parts: NO_DATE, yearly: "yearly" }])}>Add a date</Button></span>

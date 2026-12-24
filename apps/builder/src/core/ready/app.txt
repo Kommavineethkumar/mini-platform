@@ -194,6 +194,8 @@ function list(table, records, { group, from, all = records } = {}) {
 let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 /** The record whose own page is open: { table, id }. */
 let page = null;
+/** The page that was open when its whole table went: sharing the records takes them away for a moment and brings them back. */
+let wasAt = null;
 const DRAW = { list: drawList/*#board*/, board: drawBoard/*#end*//*#month*/, month: drawMonth/*#end*//*#summary*/, summary: drawSummary/*#end*/ };
 
 /** A filter goes by a field, or by what a function says of a record. */
@@ -372,6 +374,7 @@ const figure = ([words, value, note]) => make("p", "panel result", make("span", 
 function openRecord(table, id) {
   if (!PAGES[table]) return edit(table, id);
   page = { table, id };
+  wasAt = null;
   draw();
   scrollTo(0, 0);
   $("back").focus({ preventScroll: true });
@@ -525,7 +528,13 @@ function tellMini() {
 /** Everything on screen, from the records. Called after every change, by the person here, a teammate or Mini's Agent. */
 function draw() {
   const held = document.activeElement?.dataset?.key;
-  if (page && !TABLES[page.table].get(page.id)) page = null;
+  if (page && !TABLES[page.table].get(page.id)) {
+    wasAt = rows(page.table).length ? null : { page, at: Date.now() };
+    page = null;
+  } else if (!page && wasAt && TABLES[wasAt.page.table].get(wasAt.page.id)) {
+    if (Date.now() - wasAt.at < 10000) page = wasAt.page;
+    wasAt = null;
+  }
   const v = VIEWS[view];
   $("headline").textContent = headline();
   $("add").hidden = !!page || !!v.quick;
@@ -542,7 +551,7 @@ function draw() {
 }
 function show(name) {
   view = name;
-  page = null;
+  page = wasAt = null;
   save("view", name);
   draw();
 }

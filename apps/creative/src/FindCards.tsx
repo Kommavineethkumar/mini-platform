@@ -8,6 +8,9 @@ import { filtering, finding, LABEL_ICON, LABEL_TEXT, LABELS, LIMITS, NO_FIND, ty
 import { KEYS } from "./shortcuts";
 
 export const FIND_LABEL = "Find a card";
+/** The filter for questions still open, and what it says once the last of them is answered. */
+export const NOT_ANSWERED = "Not answered yet";
+export const ALL_ANSWERED = "Every question is answered";
 
 /** Whether a key press lands in something the person types into. */
 function typingIn(target: EventTarget | null): boolean {
@@ -16,12 +19,13 @@ function typingIn(target: EventTarget | null): boolean {
 
 const MENU_WIDTH = 240;
 
-/** The menu's rows: each label in use, then each person who wrote a card. One that is on is ticked, and pressing it lets it go. */
-function filterRows(find: CardFind, counts: Readonly<Record<Label, number>>, writers: readonly Writer[], me: string, pick: (f: CardFind) => void) {
+/** The menu's rows: each label in use, the questions still open, then each person who wrote a card. One that is on is ticked, and pressing it lets it go. */
+function filterRows(find: CardFind, counts: Readonly<Record<Label, number>>, open: number, writers: readonly Writer[], me: string, pick: (f: CardFind) => void) {
   return rowsOf([
     ...LABELS.map((l) => (counts[l] > 0 || find.label === l) && {
       key: l, rank: 1 as const, row: <MenuItem icon={LABEL_ICON[l]} sub={String(counts[l])} check={find.label === l} onClick={() => pick({ ...find, label: find.label === l ? null : l })}>{LABEL_TEXT[l]}</MenuItem>,
     }),
+    (open > 0 || find.open) && { key: "open", rank: 1, row: <MenuItem icon="chat" sub={String(open)} check={!!find.open} onClick={() => pick({ ...find, open: !find.open })}>{NOT_ANSWERED}</MenuItem> },
     ...writers.map((w, i) => ({
       key: `by:${w.id}`, rank: find.by === w.id ? 1 as const : 2 as const, sep: i === 0,
       row: <MenuItem icon="user" sub={String(w.cards)} check={find.by === w.id} onClick={() => pick({ ...find, by: find.by === w.id ? null : w.id })}>{w.id === me ? `${w.name} (you)` : w.name}</MenuItem>,
@@ -29,8 +33,8 @@ function filterRows(find: CardFind, counts: Readonly<Record<Label, number>>, wri
   ]);
 }
 
-function FilterButton({ find, onFind, counts, writers, me }: {
-  find: CardFind; onFind: (f: CardFind) => void; counts: Readonly<Record<Label, number>>; writers: readonly Writer[]; me: string;
+function FilterButton({ find, onFind, counts, open, writers, me }: {
+  find: CardFind; onFind: (f: CardFind) => void; counts: Readonly<Record<Label, number>>; open: number; writers: readonly Writer[]; me: string;
 }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [rest, setRest] = useState(false);
@@ -41,10 +45,10 @@ function FilterButton({ find, onFind, counts, writers, me }: {
     (rest ? backRow : moreRow).current?.closest<HTMLElement>("button")?.focus();
   }, [rest]);
   const turn = (to: boolean) => () => { turned.current = true; setRest(to); };
-  const rows = filterRows(find, counts, writers, me, (f) => { setAt(null); onFind(f); });
+  const rows = filterRows(find, counts, open, writers, me, (f) => { setAt(null); onFind(f); });
   // What is on is said on the button itself. Somebody whose last card has gone is still named, so the filter can be seen and let go.
   const name = find.by ? writers.find((w) => w.id === find.by)?.name ?? "One person" : null;
-  const words = [find.label && LABEL_TEXT[find.label], name].filter(Boolean).join(", ");
+  const words = [find.label && LABEL_TEXT[find.label], find.open && NOT_ANSWERED, name].filter(Boolean).join(", ");
   if (rows.length === 0 && !filtering(find)) return null;
   return (
     <>
@@ -61,11 +65,13 @@ function FilterButton({ find, onFind, counts, writers, me }: {
   );
 }
 
-export function FindCards({ find, onFind, counts, writers, me, found, total, onGo }: {
+export function FindCards({ find, onFind, counts, open, writers, me, found, total, onGo }: {
   find: CardFind;
   onFind: (f: CardFind) => void;
   /** How many cards carry each label. */
   counts: Readonly<Record<Label, number>>;
+  /** How many questions nobody has answered yet. */
+  open: number;
   /** Who wrote cards here, for the filter by person, and which of them is this person. */
   writers: readonly Writer[];
   me: string;
@@ -107,8 +113,8 @@ export function FindCards({ find, onFind, counts, writers, me, found, total, onG
           trailing={find.words !== "" ? <IconButton icon="x" label="Clear search" size={14} onClick={() => { onFind({ ...find, words: "" }); input()?.focus(); }} />
             : <span class="kbd key-hint search-key" aria-hidden="true" title="Press S to find a card">S</span>} />
       </div>
-      <FilterButton find={find} onFind={onFind} counts={counts} writers={writers} me={me} />
-      <p class={on ? "card-find-count muted" : "sr-only"} aria-live="polite">{!on ? "" : found === 0 ? "No cards match" : `${found} of ${total} cards match`}</p>
+      <FilterButton find={find} onFind={onFind} counts={counts} open={open} writers={writers} me={me} />
+      <p class={on ? "card-find-count muted" : "sr-only"} aria-live="polite">{!on ? "" : found === 0 ? (find.open && open === 0 ? ALL_ANSWERED : "No cards match") : `${found} of ${total} cards match`}</p>
       {on && (found === 0 || filtering(find)) && <button type="button" class="card-text-toggle" onClick={clear}>Show all cards</button>}
     </search>
   );

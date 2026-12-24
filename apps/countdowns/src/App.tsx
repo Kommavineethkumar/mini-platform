@@ -1,0 +1,77 @@
+import { mini } from "@mini/sdk";
+import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, Skeleton, ToastStack, useKeepFocus, type StackToast } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { summary, TONES, type Fields, type Row } from "./core";
+import { CountdownForm } from "./CountdownForm";
+import { counts, explain, useCountdowns } from "./useCountdowns";
+import type { Undo } from "./worker";
+
+const TITLE = "Countdowns", TOAST_MS = 8000;
+const STARTERS = ["New Year 1 January every year", "Exam 14 March", "Stopped smoking 1 January"];
+const starterName = (s: string): string => s.replace(/ \d.*/, "");
+type Open = { row?: Row; line?: string };
+
+const asked = (params: unknown): string => { const id = (params as { countdown?: unknown } | null | undefined)?.countdown; return typeof id === "string" ? id : ""; };
+
+function CountRow({ row, onOpen }: { row: Row; onOpen: (row: Row) => void }) {
+  return (
+    <li data-id={row.id} data-group={row.group}>
+      <button type="button" class="cd-row" aria-haspopup="dialog" onClick={() => onOpen(row)}>
+        <span class="cd-num" data-peer-hue={TONES.find((t) => t.id === row.tone)?.hue} data-small={row.count.length > 4 ? "" : undefined}><b>{row.count}</b>{row.unit && <span> {row.unit}</span>}</span>
+        <span class="sr-only">, </span>
+        <span class="cd-what"><span class="cd-name">{row.name}</span><span class="sr-only">, </span><span class="cd-when">{row.when}</span>{row.note && <><span class="sr-only">, </span><span class="cd-note">{row.note}</span></>}</span>
+      </button>
+    </li>
+  );
+}
+
+export function App() {
+  const { rows, error, reload } = useCountdowns();
+  const [open, setOpen] = useState<Open | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [want, setWant] = useState(() => asked(mini.view?.params));
+  const main = useRef<HTMLElement>(null), toastId = useRef(0);
+  useKeepFocus(main);
+  useEffect(() => mini.on("params", (p) => setWant(asked(p))), []);
+  useEffect(() => { if (!want || !rows) return; const row = rows.find((r) => r.id === want); setWant(""); if (row && !open) setOpen({ row }); }, [want, rows]);
+  // The title can be seen by others, so it holds no name.
+  useEffect(() => { if (rows) mini.ui.setTitle(TITLE, rows.length ? summary(rows) : undefined); }, [rows]);
+
+  const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
+  function say(text: string, undo?: Undo) {
+    const id = ++toastId.current;
+    const back = async () => {
+      drop(id);
+      try { await mini.call(undo?.action ?? "", undo?.input ?? {}); await reload(); } catch (e) { setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]); }
+    };
+    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(undo ? { actions: [{ label: "Undo", run: back }] } : {}) }]);
+  }
+  async function done(text: string, undo: Undo) { setOpen(null); await reload(); say(text, undo); }
+  async function save(f: Fields, row?: Row) {
+    const r = row ? await counts.call("countdowns.update.v1", { id: row.id, ...f }) : await counts.call("countdowns.add.v1", f);
+    await done(`${row ? "Saved" : "Added"}: ${r.countdown.name}`, r.undo);
+  }
+  async function remove(row: Row) { const r = await counts.call("countdowns.delete.v1", { id: row.id }); await done(`Deleted: ${row.name}`, r.undo); }
+
+  const of = (g: Row["group"]) => (rows ?? []).filter((r) => r.group === g), coming = of("coming"), since = of("since"), passed = of("passed");
+  const list = (all: Row[]) => <ul class="cd-card">{all.map((r) => <CountRow key={r.id} row={r} onOpen={(row) => setOpen({ row })} />)}</ul>;
+  return (
+    <main ref={main} class="mini-root countdowns" data-page-scroll>
+      <h1 class="sr-only">{TITLE}</h1>
+      <div class="cd-main">
+        {!rows ? (error ? <EmptyPanel fill kind="error" level={2} title="Your countdowns could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="cd-wait" aria-hidden="true"><Skeleton height={28} width="55%" />{[0, 1, 2].map((n) => <Skeleton key={n} height={64} />)}</div>)
+          : rows.length === 0 ? (
+            <EmptyPanel fill level={2} icon="clock" title="What are you counting to?" body="Write a day in one line and see how long until it comes, or how long it has been." action={{ label: "Add countdown", onClick: () => setOpen({}) }}>
+              <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s })}>{starterName(s)}</Chip>)}</ChipGroup>
+            </EmptyPanel>
+          ) : <>
+            <header class="cd-head"><p class="cd-sum">{summary(rows)}</p><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button></header>
+            <ErrorNote error={error} />
+            {coming.length > 0 && <section aria-label="Coming up">{since.length > 0 && <h2 class="cd-group">Coming up</h2>}{list(coming)}</section>}
+            {since.length > 0 && <section aria-label="Counting up"><h2 class="cd-group">Counting up</h2>{list(since)}</section>}
+            {passed.length > 0 && <Disclosure title={`Passed (${passed.length})`}>{list(passed)}</Disclosure>}
+          </>}
+      </div>
+      {open && <CountdownForm {...open} onSave={(f) => save(f, open.row)} {...(open.row ? { onDelete: () => remove(open.row as Row) } : {})} onClose={() => setOpen(null)} />}
+      <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
+    </main>
+  );
+}

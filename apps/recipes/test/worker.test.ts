@@ -44,11 +44,9 @@ describe("recipes worker", () => {
     const { ctx, invoked } = fakeCtx({ actions: NOTES, invoke: notesInvoke(created), activity: [{ at: now - 60_000, appId: "dev.mini.notes", kind: "action.invoke", summary: "Created a note", result: "ok" }] });
     const out = await worker["recipes.run.v1"]({ id: "daily-standup", inputs: { day: "today", focus: "ship recipes" } }, ctx);
     expect(out.status).toBe("ok");
-    expect(out.steps.map((s) => s.status)).toEqual(["ok", "ok"]);
-    expect(invoked.map((i) => i.action)).toEqual(["notes.create.v1"]); // its own step runs in-process
-    expect(created[0]).toMatch(/^Standup \d{4}-\d\d-\d\d/);
-    expect(created[0]).toContain("Notes: 1 event");
-    expect(created[0]).toContain("ship recipes");
+    expect(out.steps.map((s) => s.status)).toEqual(["ok", "ok", "ok"]);
+    expect(invoked.map((i) => i.action)).toEqual(["notes.create.v1"]); // its own steps run in-process
+    expect(created[0]).toMatch(/^Standup, \d{1,2} [A-Z][a-z]+ \d{4}\n\n## Done today\n\n- Notes: 1 event\n {2}- \d\d:\d\d Created a note\n\n## Today\n\nship recipes$/);
     expect(out.handoff).toBeUndefined();
   });
 
@@ -111,15 +109,15 @@ describe("recipes worker", () => {
     expect(out.status).toBe("error");
 
     const denied = fakeCtx({ actions: NOTES, invoke: () => { throw Object.assign(new Error("A rule blocks notes.create.v1."), { code: "denied_by_rule" }); } });
-    const r = await worker["recipes.run.v1"]({ id: "daily-standup" }, denied.ctx);
-    expect(r.steps.map((s) => s.status)).toEqual(["ok", "denied"]);
+    const r = await worker["recipes.run.v1"]({ id: "daily-standup", inputs: { focus: "Ship it" } }, denied.ctx);
+    expect(r.steps.map((s) => s.status)).toEqual(["ok", "ok", "denied"]);
     expect(r.status).toBe("partial");
   });
 
   it("fires a routine headless with its saved inputs, keeps history and notifies", async () => {
     const created: string[] = [];
     const { ctx, store, caps } = fakeCtx({ actions: NOTES, invoke: notesInvoke(created) });
-    store.set("routine:rt_1", { id: "rt_1", recipeId: "daily-standup", label: "Morning", inputs: { day: "yesterday", focus: "" }, schedule: { kind: "minutes", every: 1 }, tzOffsetMinutes: 330, notify: "island", allow: [], enabled: true, createdAt: 1, updatedAt: 1 });
+    store.set("routine:rt_1", { id: "rt_1", recipeId: "daily-standup", label: "Morning", inputs: { day: "yesterday", focus: "Ship it" }, schedule: { kind: "minutes", every: 1 }, tzOffsetMinutes: 330, notify: "island", allow: [], enabled: true, createdAt: 1, updatedAt: 1 });
     const rec = await worker["recipes.routine.fire.v1"]({ routineId: "rt_1" }, ctx);
     expect(rec).toMatchObject({ status: "ok", via: "schedule", routineId: "rt_1" });
     expect(created.length).toBe(1);
@@ -131,7 +129,7 @@ describe("recipes worker", () => {
     // Its allow list narrows what it may do without asking.
     store.set("routine:rt_1", { ...(store.get("routine:rt_1") as object), allow: ["recipes.activity.v1"] });
     const narrowed = await worker["recipes.routine.fire.v1"]({ routineId: "rt_1" }, ctx);
-    expect(narrowed.steps.map((s) => s.status)).toEqual(["ok", "skipped"]);
+    expect(narrowed.steps.map((s) => s.status)).toEqual(["ok", "skipped", "skipped"]);
     expect(created.length).toBe(2);
 
     expect((await worker["recipes.routine.fire.v1"]({ routineId: "gone" }, ctx)).status).toBe("skipped");

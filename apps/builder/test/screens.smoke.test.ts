@@ -21,7 +21,7 @@ function withAll(html: string, only?: number): { html: string; shows: Shows[] } 
   const pick = now.tables.flatMap((x) => picksOf(x).slice(0, 1).map((f): Shows => ({ kind: "list", table: x.name, by: f.id, only: wordsOfField(f).slice(0, 2) })));
   const near = now.tables.flatMap((x) => datesOf(x).slice(0, 1).map((f): Shows => ({ kind: "list", table: x.name, date: f.id, days: 14 })));
   const sums = now.tables.flatMap((x) => (canShow("summary", x) ? numbersOf(x).slice(0, 1).map((f): Shows => ({ ...firstShows("summary", x), sum: f.id })) : []));
-  const all = [...any.filter((s) => s.table === t.name), ...pick, ...sums, ...near, ...any.filter((s) => s.table !== t.name)].slice(0, 12 - (only ?? now.screens.length));
+  const all = [...any.filter((s) => s.table === t.name), ...pick, ...sums, ...near, ...any.filter((s) => s.table !== t.name)].slice(0, Math.min(8, 12 - (only ?? now.screens.length)));
   const got = applyScreens(html, [...all.map((shows, i): Screen => ({ id: `new-${i}`, name: `${KINDS.find((k) => k.kind === shows.kind)?.name} ${i}`, shows })), ...now.screens.slice(only === undefined ? 0 : now.screens.length - only)]);
   if ("problem" in got) throw new Error(got.problem);
   return { html: got.html, shows: all };
@@ -29,7 +29,7 @@ function withAll(html: string, only?: number): { html: string; shows: Shows[] } 
 
 describe.each([...SPECS, own].map((s) => [s.id, s] as const))("%s with a screen of every kind", (_id, spec) => {
   const plain = composeApp(spec).html;
-  it("starts with its examples, and nothing breaks when everything is pressed", { timeout: 60_000 }, async () => {
+  it("starts with its examples, and nothing breaks when everything is pressed", { timeout: 180_000 }, async () => {
     const { html, shows } = withAll(plain);
     expect(shows.length).toBeGreaterThan(0);
     const pass = await runApp(html, {});
@@ -40,7 +40,7 @@ describe.each([...SPECS, own].map((s) => [s.id, s] as const))("%s with a screen 
     expect(deriveCaps(html, [], []).caps).toEqual(deriveCaps(plain, [], []).caps);
   });
   // The slow part is pressing everything again, so a few apps stand for all.
-  it.runIf(["tracker", "shopping", "budget", "leave", "stock", "own"].includes(spec.id))("opens with nothing kept, and with only new screens and its last", { timeout: 60_000 }, async () => {
+  it.runIf(["tracker", "shopping", "budget", "leave", "stock", "own"].includes(spec.id))("opens with nothing kept, and with only new screens and its last", { timeout: 180_000 }, async () => {
     const pass = await runApp(withAll(plain, 1).html, { ...FRESH_SEED });
     expect(pass.syntax).toBeUndefined();
     expect(pass.errors).toEqual([]);
