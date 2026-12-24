@@ -1,7 +1,7 @@
 // "Look at this with me": what an ask says on the wire, what of a teammate's heartbeat counts, and how often.
 import { describe, expect, it } from "vitest";
 import { ASKED_MS, ASK_AGAIN_MS, ASK_MS, EXTRA_BYTES_MAX, answered, answersSay, askSays, askable, askedNote, beatHere, extrasOf, nextChange, parseAnswers, parseAsk, pruneAsked, takeAsk, type Asked, type AskedBook, type HeardBook, type JoinItem } from "./joinMeLogic";
-import type { Person } from "./peopleHereLogic";
+import { parseLive, type Person } from "./peopleHereLogic";
 
 const CANVAS = "dev.mini.canvas", T = 1_000_000;
 const plan: JoinItem = { appId: CANVAS, viewId: "main", key: "plan", title: "Launch plan" };
@@ -104,6 +104,9 @@ describe("a teammate's heartbeat", () => {
     expect(parseAsk({ asks: [ask({ view: "../x" })] }, "me")).toEqual({ id: "ask_1", item: { appId: CANVAS, key: "plan", title: "Launch plan" } });
     for (const bad of [ask({ to: "me" }), ask({ to: ["you"] }), ask({ app: "core" }), ask({ app: 5 }), ask({ id: "" }), ask({ key: "" }), ask({ key: "a\nb" }), ask({ title: 4 }), null, "x"]) expect(parseAsk({ asks: [bad] }, "me")).toBeNull();
     for (const asks of [undefined, {}, "x", Array(9).fill(ask({ to: [] })).concat(ask())]) expect(parseAsk({ asks }, "me")).toBeNull();
+  });
+  it("reads as an ordinary one to a Mini that knows nothing of asks", () => {
+    expect(parseLive({ v: 1, since: 0, asks: [ask()], answers: [{ id: "a", say: "coming" }] }, T)).toEqual({ v: 1, since: 0 });
   });
   it("answers with one of two words", () => {
     expect(parseAnswers({ answers: [{ id: "a", say: "coming" }, { id: "b", say: "later", note: "x" }, { id: "c", say: "maybe" }, { say: "later" }, 3] })).toEqual([{ id: "a", say: "coming" }, { id: "b", say: "later" }]);
