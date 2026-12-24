@@ -12,7 +12,9 @@ import { LAYOUTS } from "../../state/sidebarModel";
 import { navTabOf, sectionNames } from "./nav";
 
 /** The words that find a group of labs, and a lab by the plain name on its row. The older names are listed with the others below. */
-const LAB_GROUP_WORDS: Readonly<Record<string, string>> = { ...GROUP_WORDS, ...LAB_PLAIN_NAMES, ...LAB_MORE_WORDS };
+/** The one switch for all of them (LabsAll.tsx). */
+const ALL_LABS_WORDS = Object.fromEntries(["All Labs features", "Turn on all Labs features", "Enable all labs", "Turn on every experiment"].map((words) => [words, "labs-all"]));
+const LAB_GROUP_WORDS: Readonly<Record<string, string>> = { ...ALL_LABS_WORDS, ...GROUP_WORDS, ...LAB_PLAIN_NAMES, ...LAB_MORE_WORDS };
 
 export interface SettingsHit { value: string; label: string; icon: string; match?: string; /** The row to scroll to and light up once the section is open. */ row?: string; score: number }
 export interface SearchableSection { value: string; label: string; icon: string; keywords?: string[] }

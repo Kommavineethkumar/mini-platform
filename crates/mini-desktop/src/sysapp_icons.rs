@@ -21,7 +21,7 @@ const SIDE: u32 = 64;
 /// How many pictures go to the page at once.
 pub const AT_ONCE: usize = 24;
 /// A larger picture is left out: a list of small rows has no use for it.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 const MAX_BYTES: u64 = 256 * 1024;
 
 /// A picture as the page can show it (`data:image/png;base64,…`), or `None` when the app has none.
