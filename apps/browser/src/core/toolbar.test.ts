@@ -238,6 +238,12 @@ describe("toolbarMenu", () => {
     expect(m[at + 1]?.id).toBe("s9");
     expect(ids({ ...base, web: false })).not.toContain(KEPT_ABOUT_ITEM);
   });
+  it("offers Make an app from this right after the recipe row, only while Mini offers it", () => {
+    expect(ids(base)).not.toContain("page:makeApp");
+    const m = toolbarMenu({ ...base, makeApp: true });
+    expect(m[m.findIndex((x) => x.id === "page:recipe") + 1]).toEqual({ id: "page:makeApp", label: "Make an app from this…", icon: "puzzle" });
+    expect(ids({ ...base, makeApp: true, web: false })).not.toContain("page:makeApp");
+  });
   it("offers pointing a part out to the Agent only with the Labs switch on, on a web page, in the main window", () => {
     expect(ids(base)).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
