@@ -12,6 +12,7 @@ import { KIND_ICON } from "../kinds";
 import { copyWords, linkTo } from "../noteLink";
 import type { Surface } from "../labs/useSurface";
 import { SESSION_ICON, SESSION_ONE_LABEL } from "../sessionAbout";
+import type { GoWay } from "../gothrough/useGoThrough";
 import type { TemplateMenu } from "../templates/useTemplates";
 import { MOVE_KEY } from "../movewords/key";
 import { RUN_STARTERS } from "../runs/starters";
@@ -33,7 +34,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSources, onAddToTask, onStickies, onSession, onGather, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, selected, sendTo }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSources, onAddToTask, onStickies, onSession, onGather, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, selected, sendTo }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -72,6 +73,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onBringBack?: () => void;
   /** Move the chosen lines to another note (labs, movewords/). Absent: not offered. */
   onMoveWords?: () => void;
+  /** Go through the note's list one step at a time (labs, gothrough/). Absent: no list, or the switch is off. */
+  going?: GoWay | undefined;
   /** Open Recipes with this note to run one on (runs/recipeThis.ts). Absent: not offered. */
   onRunRecipe?: () => void;
   /** The words selected in the note's text, "" for none: they are what "Send to…" sends then. */
@@ -116,7 +119,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     count(onFollowUp, onTemplate, onRunRecipe, onSources, onPublish && current),
     count(onArrange, onMoveWords, onBringBack, onConnections, files.print),
   ];
-  const front = count(canKind, find, onGather, comments, onAskRead, true, true, true, setAgentAccess && current, canDelete);
+  const front = count(canKind, going, find, onGather, comments, onAskRead, true, true, true, setAgentAccess && current, canDelete);
   let wait = 0;
   let shown = front + groups.reduce((n, g) => n + g, 0);
   for (; shown + (wait ? 1 : 0) > MENU_MOST && wait < groups.length; wait++) shown -= groups[wait] ?? 0;
@@ -180,6 +183,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
       {open && at && (
         <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={close}>
           {canKind && <MenuItem icon={KIND_ICON.note} disabled={deleting !== null} onClick={() => { close(); setFollow("kind"); }}>Change kind…</MenuItem>}
+          {going && <MenuItem icon="play" onClick={() => { close(); setTimeout(going.go, 0); }}>{going.label}</MenuItem>}
           {/* The menu gives the keyboard back to its button as it closes; the bar takes it after that. */}
           {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
           {onGather && <MenuItem icon="bookmark" shortcut={formatShortcut(GATHER_KEYS)} onClick={() => { close(); setTimeout(onGather, 0); }}>Add from your sources…</MenuItem>}

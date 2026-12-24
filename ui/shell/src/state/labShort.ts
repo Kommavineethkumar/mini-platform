@@ -388,6 +388,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   livemarks: "See headings, bold and to-dos as you write, with the marks faded.",
   bringback: "Have a note come to the top of the list on the day you need it.",
   movewords: "Send chosen lines to another note, under the heading you want.",
+  gothrough: "Do a checklist one step at a time, and keep what went wrong for next time.",
   notecards: "Browse your notes as a wall of cards, grouped by day, tag or kind.",
   notecomments: "Comment on words in a shared note, or suggest other words to your team.",
   notereads: "Ask teammates to read a shared note, and see who has.",

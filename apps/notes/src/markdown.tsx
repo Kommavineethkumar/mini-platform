@@ -166,6 +166,9 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
   return out;
 }
 
+/** The words of one line, a to-do's say, with their links and marks, and none of what the start of a line can mean. */
+export const MarkdownLine = ({ text, ...c }: MarkdownProps) => <>{inline(text, c)}</>;
+
 /** A ticked task's words, for the line through them: it ends with the words and never runs on over the space beside a tag's pill. */
 function doneWords(kids: ComponentChildren[]): ComponentChildren[] {
   const out: ComponentChildren[] = [];
