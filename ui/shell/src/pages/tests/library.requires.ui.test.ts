@@ -31,7 +31,7 @@ describe("an app that needs what this computer lacks", () => {
     expect(document.querySelector('[data-testid="app-missing"]')?.textContent).toContain("Needs a terminal. That works only in Mini on a computer.");
     expect(document.querySelector('[data-tag="missing"]')?.textContent?.trim()).toBe("Not on this computer");
     expect(button("Install")).toBeUndefined();
-    await act(async () => button("Install anyway")!.click());
+    await act(async () => button("Install anyway")?.click());
     expect(onGet).toHaveBeenCalledTimes(1);
   });
 
