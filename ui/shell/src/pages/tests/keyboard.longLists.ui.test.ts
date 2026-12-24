@@ -23,6 +23,7 @@ import { Licences } from "../settings/About";
 import { AcpRegistry } from "../settings/AcpRegistry";
 import { LongList } from "../settings/LongList";
 import { ProviderModelsDialog } from "../settings/ProviderModelsDialog";
+import { focusSetting } from "../settings/SettingsUi";
 import { Shortcuts } from "../settings/Shortcuts";
 import { UpdatesList } from "../library/UpdatesList";
 import { RemindersPage } from "../reminders";
@@ -163,6 +164,9 @@ it("the commands under Shortcuts are one stop, and Record keeps the keyboard on 
   expect(at()).toBe(second);
   await key("End");
   expect(document.activeElement?.closest(".sc-row")).toBe(rows().at(-1));
+  // A pick in the search of Settings still lands on a row that is no Tab stop just now.
+  focusSetting("key.do5", root, { focus: true });
+  expect(at()).toBe("Record a key for Do 05");
 });
 
 it("a long list of reminders is one stop, and taking one off goes on to the next", async () => {

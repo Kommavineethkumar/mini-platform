@@ -311,8 +311,9 @@ export type FocusSettingOptions = {
   focus?: boolean;
 };
 
-/** The first control a person would use in a setting's row or card: the "?" tip and roving radios off the Tab order are skipped. */
-const CONTROL = 'button:not(:disabled):not(.set-help-btn):not([tabindex="-1"]), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+/** The first control a person would use in a setting's row or card: the "?" tip and roving radios off the Tab order are skipped. A row's
+ *  button that is off it only because its long list is one stop (common/rowStops.ts) is not. */
+const CONTROL = 'button[data-row-off]:not(:disabled):not(.set-help-btn), button:not(:disabled):not(.set-help-btn):not([tabindex="-1"]), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
 /** The control the keyboard goes to: a row's own switch when it can be used, before a button its words carry; else the first one. */
 const controlOf = (el: HTMLElement): HTMLElement | null =>
