@@ -196,8 +196,9 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 }
 
 /* Message bubbles, as the vision draws them (.bub p): others on a neutral fill, your own on the accent, right-aligned. */
-.msg-body { width: fit-content; max-width: 100%; box-sizing: border-box; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--fill2); }
+.msg-body { width: fit-content; max-width: min(100%, 76ch); unicode-bidi: plaintext; box-sizing: border-box; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--fill2); }
 .msg-item[data-mine] .msg-meta { justify-content: flex-end; }
+.msg-item[data-mine] .msg-add { order: -1; } /* it keeps its room while unseen, so here that room is on the far side and the name stands over its bubble's edge */
 .msg-item[data-mine] .msg-body { margin-left: auto; background: var(--accent-fill); color: var(--on-accent); }
 /* A name inside your own bubble: the bubble's white ink with an underline. --wash behind it was near white on light (1.10:1). */
 .msg-item[data-mine] .msg-body .msg-mention { padding: 0; color: inherit; background: transparent; font-weight: var(--fw-semibold); text-decoration: underline; text-underline-offset: 2px; }
@@ -225,7 +226,8 @@ button.msg-card:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .msg-picker .msg-search > .inp { width: 100%; padding-left: calc(var(--sp-25) + var(--sp-5)); }
 .msg-pick-group { display: flex; flex-direction: column; gap: var(--sp-1); }
 .msg-pick-head { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
-.msg-pick { width: 100%; }
+.msg-pick { width: 100%; align-items: flex-start; }
+.msg-pick > svg { margin-top: var(--sp-05); } /* level with the first line of a long name */
 .msg-pick-main { min-width: 0; display: flex; flex-direction: column; }
 .msg-pick-title { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .msg-pick-sub { font-size: var(--fs-meta); overflow-wrap: anywhere; }
