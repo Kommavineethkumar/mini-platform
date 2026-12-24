@@ -499,3 +499,28 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="reduced"]) .park-said { animation: mini-fade var(--dur-base) var(--ease); }
 }
+
+/* When you focus best: thin columns by hour and by day, the ones the sentence names in full ink (BestHoursView.tsx). */
+.best-hours p { margin: 0; text-wrap: pretty; }
+.best-hours .hours-say { font-size: var(--fs-body); color: var(--ink2); }
+.hours-charts { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); margin-block: var(--sp-1); }
+.hours-chart { min-width: 0; }
+.by-hour { flex: 2 1 220px; }
+.by-day { flex: 1 1 100px; }
+.hours-bars { display: flex; align-items: flex-end; gap: var(--sp-05); height: 56px; border-bottom: 1px solid var(--hair2); }
+.hours-col { display: flex; align-items: flex-end; flex: 1; min-width: 0; height: 100%; }
+.hours-col:hover { background: var(--hover); }
+.hours-bar { width: 100%; min-height: 2px; border-radius: var(--r-2xs) var(--r-2xs) 0 0; background: var(--faint); }
+.hours-bar[data-lead] { background: var(--ink); }
+.hours-axis { display: flex; gap: var(--sp-05); margin-top: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; }
+.hours-axis span { flex: 1; min-width: 0; white-space: nowrap; }
+.by-day .hours-axis { text-align: center; }
+.hours-numbers { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-3) var(--sp-6); }
+.hours-table { border-collapse: collapse; font-size: var(--fs-sm); }
+.hours-table caption { padding-bottom: var(--sp-1); text-align: start; font-weight: var(--fw-medium); color: var(--ink2); }
+.hours-table th { padding: var(--sp-05) var(--sp-3) var(--sp-05) 0; text-align: start; font-weight: var(--fw-regular); }
+.hours-table td { padding-block: var(--sp-05); text-align: end; color: var(--ink2); font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) {
+  .hours-bar { background: CanvasText; forced-color-adjust: none; }
+  .hours-bar[data-lead] { background: Highlight; }
+}
