@@ -14348,14 +14348,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.39.0",
+    "version": "1.40.0",
     "sha256": "1d0d0bded5968e1de5c2775bc23289461dc0cd03ddc2ee05d5df103b5c3441c9",
     "size": 1231762,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.39.0",
+      "version": "1.40.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -44666,14 +44666,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.38.0",
+    "version": "1.39.0",
     "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
     "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.38.0",
+      "version": "1.39.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52383,14 +52383,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.12.0",
+    "version": "1.13.0",
     "sha256": "158c1795954afdb3c5139d86491ce6b8cb078efd97df1f11a3831dc7a4d4f3c3",
     "size": 939917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

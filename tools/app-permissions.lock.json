@@ -83,7 +83,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.39.0",
+    "version": "1.40.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -325,7 +325,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.38.0",
+    "version": "1.39.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -443,7 +443,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.12.0",
+    "version": "1.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [

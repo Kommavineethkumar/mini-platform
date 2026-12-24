@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.38.0",
+  "version": "1.39.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
