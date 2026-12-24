@@ -66,7 +66,7 @@ describe("a button that goes once it is pressed", () => {
     for (let i = 0; i < 6; i++) await run("spending.category.save.v1" as keyof typeof worker, { name: `Extra ${i}` });
     await open();
     await type(LINE, "80 lunch");
-    await press("More", ".entry-panel button");
+    await press("More categories", ".entry-panel button");
     expect(document.activeElement?.closest(".entry-panel")).not.toBeNull();
     expect(at()).toMatch(/^Extra|Other/);
   });

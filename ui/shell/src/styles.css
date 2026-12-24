@@ -825,6 +825,15 @@ body { overscroll-behavior: none; }
 .first-run-btn { display: flex; align-items: baseline; gap: var(--sp-3); width: 100%; min-height: var(--hit, 36px); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-lg); border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-title, 18px); text-align: left; cursor: default; }
 .first-run-btn:hover { background: var(--sel); }
 .first-run-name { flex: 1; }
+/* Offered as things to do: one list with hairlines, an icon and two lines a row, the number to press at its end. */
+.first-run[data-goals] { overflow-y: auto; justify-content: safe center; }
+.first-run[data-goals] h2 { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
+.first-run[data-goals] .first-run-choices { width: min(100%, 460px); gap: 0; margin-top: var(--sp-4); border-top: 1px solid var(--hair); } /* style-ok: a readable measure */
+.first-run[data-goals] .first-run-choices > li { border-bottom: 1px solid var(--hair); }
+.first-run[data-goals] .first-run-btn { align-items: center; padding-block: var(--sp-2); }
+.first-run-icon { flex: none; display: flex; justify-content: center; width: var(--sp-6); color: var(--muted); }
+.first-run-name > b { display: block; font-weight: var(--fw-semibold); }
+.first-run-name > small { display: block; font-size: var(--fs-body); color: var(--muted); }
 
 /* Toasts clear each frame's own controls (kit .mini-toasts reads --toast-right / --toast-bottom / --toast-width).
    Defaults measured from where each frame keeps controls along the bottom edge; a frame may override them in its folder. */

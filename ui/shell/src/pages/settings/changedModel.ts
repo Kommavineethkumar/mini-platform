@@ -1,0 +1,153 @@
+// Settings › General › Changed from default: which settings differ from how Mini came, what each is now and was, and the setter that
+// puts it back. Read and written through the same signals and setters as the settings' own rows, so nothing here keeps a copy.
+// Only settings with one known default are here: NOT_LISTED says in plain words what is not.
+import { fontOptions, getTextFont, setTextFont, type TextFont } from "@mini/kit";
+import { DEFAULT_SHORTCUT, detectPlatform, shortcutLabel } from "@mini/sdk/shortcut";
+import { api } from "../../api/client";
+import { backgroundNow, coreNow, coreRead, keepCore, loadSettingFacts } from "../../frame/palette/settingFacts";
+import { SETTINGS } from "../../frame/palette/settingRows";
+import type { SettingEntry } from "../../frame/palette/settingWords";
+import { colorFilterPref, setColorFilter, setIconPack, setTargets, targetsPref, type ColorFilter, type Targets } from "../../state/appearance";
+import { rowHere } from "../../state/desktopWords";
+import { setTipsOff, tipsOff } from "../../state/firstHints";
+import { GLASS_DEFAULTS, lookPref, setLook, type Look } from "../../state/glass";
+import { DEFAULT_ICON_PACK, ICON_PACKS, iconPack, type IconPack } from "../../state/iconPacks";
+import { LAYOUT_MODES, layoutMode, setLayoutMode, type LayoutMode } from "../../state/layoutMode";
+import { DETAILS_KEY, DND_MIRROR_KEY } from "../../state/notificationsLogic";
+import { isDesktop } from "../../state/popWindows";
+import { DEFAULT_LAYOUT, detachedSidebarScope, setDetachedSidebarScope, type DetachedSidebarScope } from "../../state/sidebar";
+import { START_IN_STRIP_KEY } from "../../state/stageModeModel";
+import { DASHBOARD_APP_ID, DASHBOARD_START } from "../../state/startPage";
+import { appById, failToast, hideSidebarOnCollapse, isRuntimeWindow, setSidebarTint, sidebarTint, sidebarToggleStyle, type SidebarToggleStyle } from "../../state/store";
+import { TIDY_OFFER_MIN, setTidyOfferMin, tidyOfferMin } from "../../state/tidyOffer";
+import { setToolsSide, toolsSide, type ToolsSide } from "../../state/toolsPanel";
+import { BROWSER_APP } from "./engineLogic";
+import { STRIP_CHOICES, TAB_DEFAULTS, tabValues, type TabKey } from "./tabsModel";
+import { VOICE_APP_ID, mergeVoiceSettings, readVoicePrefs, type VoicePrefs } from "./voiceModel";
+
+type Value = string | number | boolean;
+interface Known {
+  id: string; section: string; row: string; title: string;
+  /** Null while it is not known, or where this computer has no such row. */
+  value: () => Value | null;
+  dflt: () => Value;
+  text: (v: Value) => string;
+  /** False: not kept, and the person has been told why. */
+  set: (v: Value) => unknown;
+}
+
+/** How Mini comes, for the settings the command bar can change too (settingRows.ts). A test holds the two lists together. */
+export const ENTRY_DEFAULTS: Readonly<Record<string, string | (() => string)>> = {
+  "command:toggleTheme": "system", "command:setting.accent": "system", "command:setting.text-size": "default", "command:setting.density": "comfortable",
+  "command:setting.motion": "system", "command:setting.transparency": "system", "command:setting.contrast": "system",
+  "command:setting.sidebar-layout": DEFAULT_LAYOUT, "command:setting.sidebar-hover": "on",
+  "command:setting.topbar-search": "off", "command:setting.topbar-relay": "on", "command:setting.topbar-voice": "on",
+  "command:setting.notifications": "off", "command:setting.agent-sound": "off", "command:setting.island": "off", "command:setting.clipboard": "on",
+  // The host opens a new profile on the Dashboard where it is installed (api.rs `start_page`).
+  "command:setting.start-page": () => (appById.value.get(DASHBOARD_APP_ID) && appById.value.get(DASHBOARD_APP_ID)?.enabled !== false ? DASHBOARD_START : "restore"),
+  "command:setting.reopen": "on", "command:setting.login": "off", "command:setting.keep-running": "off", "command:setting.pick-up": "on",
+};
+/** Turned on and off through the day, so being "changed" says nothing about them. */
+export const PASSING: ReadonlySet<string> = new Set(["command:setting.dnd", "command:setting.presenting", "command:toggleSidebar"]);
+
+const fromEntry = (e: SettingEntry): Known[] => {
+  const dflt = ENTRY_DEFAULTS[e.id];
+  if (dflt === undefined) return [];
+  const theme = e.id === "command:toggleTheme";
+  return [{
+    id: e.id, section: e.at.section, row: e.at.row, title: theme ? "Theme" : e.title,
+    value: () => (e.here?.() === false || e.locked?.() || (e.mainOnly && isRuntimeWindow) ? null : e.value()),
+    dflt: () => (typeof dflt === "function" ? dflt() : dflt),
+    text: (v) => (theme && v !== "system" ? (v === "dark" ? "Dark" : "Light") : e.options().find((o) => o.value === v)?.label.replace(/,.*$/, "") ?? String(v)),
+    set: (v) => e.set(String(v)),
+  }];
+};
+
+const onOff = (v: Value) => (v ? "On" : "Off");
+const oneOf = (list: readonly { value: Value; label: string }[]) => (v: Value) => list.find((x) => x.value === v)?.label ?? String(v);
+const named = (list: readonly { id: string; label?: string; name?: string }[]) => (v: Value) => { const x = list.find((y) => y.id === v); return x?.label ?? x?.name ?? String(v); };
+const core = (id: string, section: string, title: string, key: string, dflt: boolean, here: () => boolean = () => true): Known =>
+  ({ id, section, row: id, title, dflt: () => dflt, text: onOff, value: () => (coreRead() && here() ? coreNow<unknown>(key, dflt) === true : null), set: (v) => keepCore(key, v) });
+
+const SHELL: readonly Known[] = [
+  { id: "look", section: "appearance", row: "look", title: "Look", value: () => (rowHere("appearance", "look") ? lookPref.value : null), dflt: () => GLASS_DEFAULTS.look, text: (v) => (v === "liquid" ? "Liquid Glass" : "Classic"), set: (v) => setLook(v as Look) },
+  { id: "font", section: "appearance", row: "font", title: "Font", value: getTextFont, dflt: () => "default", text: (v) => fontOptions(v as TextFont).find((o) => o.value === v)?.label.replace(" (Default)", "") ?? String(v), set: (v) => setTextFont(v as TextFont) },
+  { id: "icon-pack", section: "appearance", row: "icon-pack", title: "App icons", value: () => iconPack.value, dflt: () => DEFAULT_ICON_PACK, text: named(ICON_PACKS), set: (v) => setIconPack(v as IconPack) },
+  { id: "targets", section: "appearance", row: "targets", title: "Bigger targets", value: () => targetsPref.value, dflt: () => "default", text: (v) => onOff(v === "large"), set: (v) => setTargets(v as Targets) },
+  { id: "color-filter", section: "appearance", row: "color-filter", title: "Colour filter", value: () => colorFilterPref.value, dflt: () => "none", text: (v) => (v === "none" ? "Off" : "Greyscale"), set: (v) => setColorFilter(v as ColorFilter) },
+  { id: "sidebar-collapse", section: "appearance", row: "sidebar-collapse", title: "Sidebar when collapsed", value: () => hideSidebarOnCollapse.value, dflt: () => true, text: (v) => (v ? "Hide completely" : "Show icons"), set: (v) => { hideSidebarOnCollapse.value = v === true; } },
+  { id: "sidebar-motion", section: "appearance", row: "sidebar-motion", title: "Sidebar toggle style", value: () => sidebarToggleStyle.value, dflt: () => "overlay", text: oneOf([{ value: "instant", label: "Instant" }, { value: "overlay", label: "Overlay" }, { value: "slide", label: "Slide" }]), set: (v) => { sidebarToggleStyle.value = v as SidebarToggleStyle; } },
+  { id: "side-panel", section: "appearance", row: "side-panel", title: "Side panel", value: () => toolsSide.value, dflt: () => "right", text: (v) => (v === "right" ? "Right of the window" : "Inside the sidebar"), set: (v) => setToolsSide(v as ToolsSide) },
+  { id: "sidebar-color", section: "appearance", row: "sidebar-color", title: "Sidebar colour", value: () => sidebarTint.value, dflt: () => "clear", text: (v) => `${String(v).charAt(0).toUpperCase()}${String(v).slice(1)}`, set: (v) => setSidebarTint(v as typeof sidebarTint.value) },
+  { id: "detached-sidebar", section: "appearance", row: "detached-sidebar", title: "Sidebar in separate windows", value: () => detachedSidebarScope.value, dflt: () => "app", text: (v) => (v === "app" ? "Current app only" : "Full workspace"), set: (v) => setDetachedSidebarScope(v as DetachedSidebarScope) },
+  { id: "tips", section: "general", row: "tips", title: "Show tips", value: () => !tipsOff.value, dflt: () => true, text: onOff, set: (v) => setTipsOff(v !== true) },
+  core("start-in-strip", "general", "Start with the sidebar only", START_IN_STRIP_KEY, false),
+  { id: "layout-mode", section: "general", row: "layout-mode", title: "Layout mode", value: () => layoutMode.value, dflt: () => "shell", text: named(LAYOUT_MODES), set: (v) => setLayoutMode(v as LayoutMode) },
+  core("notification-details", "notifications", "Show details in notifications", DETAILS_KEY, false, isDesktop),
+  core("follow-dnd", "notifications", "Follow Do Not Disturb", DND_MIRROR_KEY, true, isDesktop),
+  { id: "tab-tidy-offer", section: "tabs", row: "tab-tidy-offer", title: "Offer to tidy untouched tabs", value: () => tidyOfferMin.value, dflt: () => TIDY_OFFER_MIN, text: (v) => (v === 0 ? "Off" : `${v} tabs`), set: (v) => setTidyOfferMin(Number(v)) },
+];
+
+/** What the Browser and Voice keep for their pages in Settings; undefined where the app is not here, or could not be read. */
+export interface AppFacts { browser?: Record<string, unknown>; voice?: Record<string, unknown> }
+
+export async function loadChangedFacts(): Promise<AppFacts> {
+  const read = (id: string) => (appById.peek().has(id) ? api.settings(id).catch(() => undefined) : undefined);
+  const [browser, voice] = await Promise.all([read(BROWSER_APP), read(VOICE_APP_ID), loadSettingFacts(false)]);
+  return { browser, voice };
+}
+
+const plural = (one: string) => (v: Value) => (v === 0 ? "Off" : `${v} ${v === 1 ? one : `${one}s`}`);
+const TAB_ROWS: readonly [TabKey, string, string, (v: Value) => string][] = [
+  ["tabStrip", "tab-layout", "Tab layout", oneOf(STRIP_CHOICES)],
+  ["newTabsOnTop", "tab-new-top", "Open new tabs at the top", onOff],
+  ["newTabsInGroup", "tab-new-group", "Open new tabs in the current group", onOff],
+  ["sleepAfterMinutes", "tab-sleep", "Sleep idle tabs after", plural("minute")],
+  ["tidyAfterDays", "tab-tidy-days", "Count tabs as inactive after", plural("day")],
+  ["autoTidy", "tab-tidy-auto", "Tidy inactive tabs automatically", onOff],
+  ["maxLiveTabs", "tab-memory", "Tabs kept awake", (v) => (v === 0 ? "No limit" : `${v} tabs`)],
+];
+const VOICE_ROWS: readonly [keyof VoicePrefs, string, string, (v: Value) => string][] = [
+  ["shortcut", "voice-shortcut", "Talk shortcut", (v) => shortcutLabel(String(v || DEFAULT_SHORTCUT), detectPlatform())],
+  ["autoSend", "voice-autosend", "Send after I stop talking", onOff],
+  ["speakReplies", "voice-speak", "Speak replies", onOff],
+  ["rate", "voice-rate", "Speaking rate", (v) => `${v}×`],
+  ["narrate", "voice-narrate", "Say what it is doing", onOff],
+  ["noiseGate", "voice-noise", "Ignore noise and echo", onOff],
+  ["wake", "voice-wake", "When a session starts", (v) => (v === "tap" ? "Wait for a tap" : "Listen at once")],
+  ["afterReply", "voice-after", "After Mini answers", (v) => (v === "listen" ? "Keep listening" : "Close")],
+];
+const keep = async (save: () => Promise<unknown>): Promise<boolean> => { try { await save(); return true; } catch (e) { failToast(e); return false; } };
+
+function appRows(facts: AppFacts): Known[] {
+  const tabs = facts.browser && tabValues(facts.browser), voice = facts.voice && readVoicePrefs(facts.voice), voiceDefaults = readVoicePrefs({});
+  return [
+    ...(tabs ? TAB_ROWS.map(([key, row, title, text]): Known => ({ id: row, section: "tabs", row, title, text, value: () => tabs[key], dflt: () => TAB_DEFAULTS[key], set: (v) => keep(() => api.saveSettings(BROWSER_APP, { [key]: v })) })) : []),
+    ...(voice ? VOICE_ROWS.map(([key, row, title, text]): Known => ({ id: row, section: "voice", row, title, text, value: () => voice[key], dflt: () => voiceDefaults[key],
+      // Read again first, so a change made in Voice's own view meanwhile is not lost.
+      set: (v) => keep(async () => api.saveSettings(VOICE_APP_ID, mergeVoiceSettings(await api.settings(VOICE_APP_ID), { [key]: v }))) })) : []),
+  ];
+}
+
+export interface ChangedSetting { id: string; section: string; row: string; title: string; now: string; dflt: string; value: Value; back: Value }
+
+/** Sections in the order of the side list. */
+const ORDER = ["general", "tabs", "appearance", "notifications", "voice", "privacy"];
+const all = (facts: AppFacts): Known[] => [...SETTINGS.flatMap(fromEntry), ...SHELL, ...appRows(facts)].sort((a, b) => ORDER.indexOf(a.section) - ORDER.indexOf(b.section));
+
+/** The settings that are not how Mini came, in the order of the side list. Read while drawing, it follows every change the shell hears. */
+export function changedSettings(facts: AppFacts): ChangedSetting[] {
+  void backgroundNow.value;
+  return all(facts).flatMap((k) => {
+    const value = k.value(), back = k.dflt();
+    return value === null || value === back ? [] : [{ id: k.id, section: k.section, row: k.row, title: k.title, now: k.text(value), dflt: k.text(back), value, back }];
+  });
+}
+
+/** Sets one setting to `v` by its own setter. False: it was not kept. */
+export async function putSetting(id: string, v: Value, facts: AppFacts): Promise<boolean> {
+  const known = all(facts).find((k) => k.id === id);
+  return !!known && (await known.set(v)) !== false;
+}
+
+export const NOT_LISTED = "Not in this list: shortcuts, gestures, theme packs, Labs, models, rules and permissions, the lock, the vault, notifications for one app, anything your organisation set, and what other apps keep in their own settings. Change those on their own pages.";

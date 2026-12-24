@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Item } from "../src/core";
 import { parseCsv } from "../src/csv";
-import { MAX_IMPORT_BYTES, exportCsv, exportFileName, fileProblem, formatLabel, readLoginCsv, runImport, skipSummary, type ImportPlan } from "../src/transferCore";
+import { MAX_IMPORT_BYTES, exportCsv, exportFileName, fileProblem, formatLabel, readLoginFile, runImport, skipSummary, type ImportPlan } from "../src/transferCore";
 
 const chrome = 'name,url,username,password,note\nExample,https://example.com/login,ava@example.com,"p,a""ss\nword",\nShop,https://shop.example/,ava,shop-pass,"Card on file"\n';
 const firefox = '"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"\r\n"https://accounts.example.org","ava","fx-pass",,"https://accounts.example.org","{d6c1}","1700000000000","1700000000001","1700000000002"\r\n';
@@ -9,7 +9,7 @@ const bitwarden = 'folder,favorite,type,name,notes,fields,reprompt,login_uri,log
 const onePassword = '﻿Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\r\nForum,https://forum.example,ava,1p-pass,otpauth://totp/Forum?secret=JBSWY3DPEHPK3PXP,false,false,social,"Joined 2020"\r\n';
 
 const plan = (text: string, existing: Item[] = []): ImportPlan => {
-  const read = readLoginCsv(text, existing);
+  const read = readLoginFile(text, existing);
   if (!read.ok) throw new Error(read.error);
   return read.plan;
 };
@@ -32,9 +32,11 @@ describe("reading a password export", () => {
     expect(b.format).toBe("bitwarden");
     expect(b.logins).toEqual([
       { line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "bw-pass", totpSecret: "JBSWY3DPEHPK3PXP", notes: "two\nlines" },
-      { line: 5, name: "Bank", site: "https://bank.example", username: "ava", password: "bank-pass" },
+      { line: 5, name: "Bank", site: "https://bank.example", username: "ava", password: "bank-pass", notes: "Other addresses: https://bank2.example" },
     ]);
-    expect(b.skipped).toEqual([{ line: 4, label: "Door code", reason: "not_login" }]);
+    expect(b.notes).toEqual([{ line: 4, name: "Door code", text: "1234" }]);
+    expect(b.skipped).toEqual([]);
+    expect(b.leftBehind).toEqual(["folders"]);
 
     const o = plan(onePassword);
     expect(o.format).toBe("1password");
@@ -99,11 +101,11 @@ describe("reading a password export", () => {
   });
 
   it("refuses an empty file, a file with only a header, and a file that is not a password export, in plain words", () => {
-    expect(readLoginCsv("", [])).toEqual({ ok: false, error: "This file is empty." });
-    expect(readLoginCsv("﻿\r\n\r\n", [])).toEqual({ ok: false, error: "This file is empty." });
-    expect(readLoginCsv("name,url,username,password\n", [])).toEqual({ ok: false, error: "This file has column names but no logins under them." });
-    expect(readLoginCsv("date,amount,payee\n2026-01-01,12,Shop\n", [])).toEqual({ ok: false, error: "This does not look like a password export. Vault needs a CSV file from Chrome, Firefox, Bitwarden or 1Password, with a column for the site and one for the password." });
-    expect(readLoginCsv("\u0000\u0001PK\u0003\u0004 binary", [])).toMatchObject({ ok: false });
+    expect(readLoginFile("", [])).toEqual({ ok: false, error: "This file is empty." });
+    expect(readLoginFile("﻿\r\n\r\n", [])).toEqual({ ok: false, error: "This file is empty." });
+    expect(readLoginFile("name,url,username,password\n", [])).toEqual({ ok: false, error: "This file has column names but no logins under them." });
+    expect(readLoginFile("date,amount,payee\n2026-01-01,12,Shop\n", [])).toEqual({ ok: false, error: "This does not look like a password export. Vault needs a CSV file from a browser or a password manager, with a column for the site and one for the password." });
+    expect(readLoginFile("\u0000\u0001PK\u0003\u0004 binary", [])).toMatchObject({ ok: false });
   });
 
   it("refuses a 50 MB file, or one that is not a CSV, before reading it", () => {
@@ -111,13 +113,13 @@ describe("reading a password export", () => {
     expect(fileProblem("passwords.csv", MAX_IMPORT_BYTES + 1)).not.toBeNull();
     expect(fileProblem("passwords.csv", MAX_IMPORT_BYTES)).toBeNull();
     expect(fileProblem("passwords.csv", 0)).toBe("This file is empty.");
-    expect(fileProblem("export.1pux", 2000)).toBe("Vault can import a CSV file only. In your browser or password manager, choose to export as CSV.");
+    expect(fileProblem("export.1pux", 2000)).toBe("Vault can import a CSV file, or a JSON file from Bitwarden. In your browser or password manager, choose to export as CSV.");
     expect(fileProblem("Passwords.CSV", 2000)).toBeNull();
     expect(fileProblem("passwords.txt", 2000)).toBeNull();
   });
 
   it("names each kind of export in plain words", () => {
-    expect((["chrome", "firefox", "bitwarden", "1password", "other"] as const).map(formatLabel)).toEqual(["Chrome", "Firefox", "Bitwarden", "1Password", "a CSV file"]);
+    expect((["chrome", "firefox", "bitwarden", "1password", "other"] as const).map(formatLabel)).toEqual(["Chrome or a browser like it", "Firefox", "Bitwarden", "1Password", "a CSV file"]);
   });
 });
 
@@ -169,7 +171,7 @@ describe("importing", () => {
     expect(out.stopped).toBe(error);
     expect(out.skipped.map(s => [s.label, s.reason])).toEqual([["B", "no_password"], ["C", "not_tried"], ["D", "not_tried"]]);
     expect(out.added + out.skipped.length).toBe(out.total);
-    expect(skipSummary(out.skipped).map(s => s.text)).toEqual(["1 row has no password", "2 logins were not added because the import stopped"]);
+    expect(skipSummary(out.skipped).map(s => s.text)).toEqual(["1 row has no password", "2 rows were not added because the import stopped"]);
   });
 
   it("never puts a password in what it reports", async () => {

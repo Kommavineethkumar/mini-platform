@@ -304,6 +304,15 @@ describe("the list", () => {
     expect(root.textContent).not.toContain("Old network result");
   });
 
+  it("says how many conversations are unread beside New, and nothing while there are none to count", async () => {
+    await mount();
+    expect(root.querySelector(".msg-sum")?.textContent).toBe("1 unread");
+    await act(async () => render(null, root));
+    world.convs = [];
+    await mount();
+    expect(root.querySelector(".msg-sum")).toBeNull();
+  });
+
   it.each(["empty", "cached rows", "filtered"] as const)("allows one same-list retry after a ready refresh fails (%s)", async initial => {
     const previous = { ...world.convs[0], head: 0, unread: 0, title: "Previous workspace chat" };
     const current = { ...previous, title: "Current workspace chat" };

@@ -37,6 +37,6 @@ describe("a team's shelf of kits", () => {
   it("says in words why it could not be shared", async () => {
     const s = setup(), team = await openKitTeam(s.collab), big = { ...KIT, scenes: Array.from({ length: 9 }, () => ({ name: "é".repeat(4000), use: "", board: { goal: "", picture: { parts: [] } } })) } as BoardKit;
     await expect(team?.share(big)).rejects.toThrow("too big to share"); expect(s.room.update).not.toHaveBeenCalled();
-    for (const [code, words] of [["collab_forbidden", "not change them"], ["collab_too_large", "full"], ["x", "Check your connection"]]) { s.room.update.mockRejectedValueOnce(Object.assign(new Error("raw"), { code })); await expect(team?.share(KIT)).rejects.toThrow(words); }
+    for (const [code, words] of [["collab_forbidden", "not change them"], ["collab_too_large", "full"], ["x", "Check your connection"]]) { s.room.update.mockRejectedValueOnce(Object.assign(new Error("raw"), { code: "x", collabCode: code })); await expect(team?.share(KIT)).rejects.toThrow(words); }
   });
 });

@@ -29,7 +29,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
   useSettle(panel, tab, SETTLE_SM);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
 
-  const edit = () => { made.current = trips.reading(trip.id, "t"); setOpen("edit"); };
+  const edit = () => { made.current = trips.reading("t", trip); setOpen("edit"); };
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   const remove = () => attempt(desk, async () => {
     const r = await trips.call("trips.delete.v1", { trip: trip.id });
@@ -93,7 +93,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       desk.tell(`Duplicated: ${r.trip.name}`, r.undo, r.trip.dates ?? "Without dates");
     }} />}
     {open === "share" && sharing && <ShareTrip trip={trip} bookings={data.bookings} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Shared with ${sharing.place}: ${trip.name}`); }} />}
-    {open === "stop" && sharing && <StopSharing trip={trip} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Yours alone again: ${trip.name}`); }} />}
+    {open === "stop" && sharing && <StopSharing trip={trip} suggested={!!data.dates?.length} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Yours alone again: ${trip.name}`); }} />}
     {open === "save" && <SaveList trip={trip} count={packing.total} onClose={() => setOpen(null)} onSave={async (name) => {
       const r = await trips.call("trips.packing.save.v1", { trip: trip.id, name });
       setOpen(null);

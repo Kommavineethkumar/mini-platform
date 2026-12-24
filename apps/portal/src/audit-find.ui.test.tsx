@@ -25,6 +25,7 @@ const log = [
   event("a3", "workspace.members", "workspace", "ws_design", { userId: "usr_kofi", role: "member" }),
 ];
 
+const SEARCH = "Search by person, email or action";
 const root = document.body.appendChild(document.createElement("div"));
 beforeEach(() => { world.list.mockResolvedValue(log); world.download.mockReturnValue(true); });
 afterEach(() => { render(null, root); vi.resetAllMocks(); });
@@ -51,19 +52,19 @@ it("says who and which workspace an event was about when the portal recorded onl
 it("finds events by a person's name or an email, in more events than it lists at first", async () => {
   await open();
   expect(world.list).toHaveBeenLastCalledWith("org", expect.objectContaining({ limit: AUDIT_LIMIT }));
-  await type("Filter by name or email", "sara");
+  await type(SEARCH, "sara");
   await vi.waitFor(() => expect(rows()).toHaveLength(1));
   expect(rows()[0]).toContain("Removed a member");
   // The name is never sent as a target: the portal would match it against record ids and answer with nothing.
   expect(world.list).toHaveBeenLastCalledWith("org", expect.objectContaining({ target: undefined, limit: AUDIT_MAX }));
-  await type("Filter by name or email", "lena@acme.test");
+  await type(SEARCH, "lena@acme.test");
   await vi.waitFor(() => expect(rows()[0]).toContain("Invited someone"));
   expect(rows()).toHaveLength(1);
 });
 
 it("finds events by the words in the Did column", async () => {
   await open();
-  await type("Filter by action", "removed");
+  await type(SEARCH, "removed");
   await vi.waitFor(() => expect(rows()).toHaveLength(1));
   expect(rows()[0]).toContain("Removed a member");
   expect(world.list).toHaveBeenLastCalledWith("org", expect.objectContaining({ action: undefined, limit: AUDIT_MAX }));
@@ -71,7 +72,7 @@ it("finds events by the words in the Did column", async () => {
 
 it("exports the events shown when the portal cannot apply the same search", async () => {
   await open();
-  await type("Filter by name or email", "sara");
+  await type(SEARCH, "sara");
   await vi.waitFor(() => expect(rows()).toHaveLength(1));
   await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
   await act(async () => { button("Export CSV")?.click(); });
@@ -83,7 +84,7 @@ it("exports the events shown when the portal cannot apply the same search", asyn
 
 it("clears every filter from the empty result", async () => {
   await open();
-  await type("Filter by name or email", "nobody here");
+  await type(SEARCH, "nobody here");
   await vi.waitFor(() => expect(root.textContent).toContain("No events match"));
   expect(root.textContent).toContain("mention “nobody here”");
   await act(async () => { button("Clear filters")?.click(); });
@@ -107,7 +108,7 @@ it("narrows the log to one kind of activity from a chip that counts it", async (
   expect(world.exported).not.toHaveBeenCalled();
   expect(String(world.download.mock.calls[0]?.[1])).not.toContain("member.remove");
   // A search that leaves nothing of the chosen kind says so and offers the way back.
-  await type("Filter by name or email", "lena@acme.test");
+  await type(SEARCH, "lena@acme.test");
   await vi.waitFor(() => expect(root.textContent).toContain("No events of this kind"));
   await act(async () => { button("Show all kinds")?.click(); });
   expect(rows()).toHaveLength(1);
@@ -152,13 +153,51 @@ it("shows equal actions in a row as one line that opens, and leaves What empty f
 });
 
 it("puts what an event was about under what was done in a pane too narrow for both columns", async () => {
-  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 448, height: 0, top: 0, left: 0, right: 448, bottom: 0, x: 0, y: 0 } as DOMRect);
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 560, height: 0, top: 0, left: 0, right: 560, bottom: 0, x: 0, y: 0 } as DOMRect);
   try {
     await open();
     await vi.waitFor(() => expect(root.querySelectorAll("thead th")).toHaveLength(4));
     const cells = [...root.querySelectorAll("tbody tr:first-child td")];
     expect(cells[2]?.textContent).toBe("Removed a memberSara Okafor");
     expect(cells[2]?.querySelector(".adm-about")?.textContent).toBe("Sara Okafor");
+  } finally { box.mockRestore(); }
+});
+
+it("says who and when as a sentence, and Clear puts it back", async () => {
+  await open();
+  const sentence = () => root.querySelector<HTMLElement>('fieldset[aria-label="Whose activity, and when"]');
+  const said = () => [...(sentence()?.querySelectorAll('.portal-quiet > [aria-hidden]:first-child') ?? [])].map((e) => e.textContent).join(" ");
+  expect(said()).toBe("Anyone, in the last 24 hours");
+  expect(button("Clear")).toBeUndefined();
+  const pick = (label: string, value: string) => act(async () => {
+    const select = root.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
+    if (select) { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); }
+  });
+  await pick("Who", "usr_sara");
+  await pick("Time range", "all");
+  expect(said()).toBe("Sara Okafor, at any time");
+  await vi.waitFor(() => expect(world.list).toHaveBeenLastCalledWith("org", expect.objectContaining({ actor: "usr_sara", since: undefined })));
+  await act(async () => { button("Clear")?.click(); });
+  expect(said()).toBe("Anyone, in the last 24 hours");
+});
+
+it("finds what a person did by their name, together with words for the action", async () => {
+  world.list.mockResolvedValue([...log, { ...event("a4", "auth.login", "user", "usr_sara"), actorKind: "user", actorUserId: "usr_sara" }]);
+  await act(async () => { render(<Audit />, root); });
+  await vi.waitFor(() => expect(rows()).toHaveLength(4));
+  await type(SEARCH, "sara@acme.test signed in");
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  expect(rows()[0]).toContain("Signed in");
+});
+
+it("puts the time under the name in a slim pane, so what was done has the room", async () => {
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 400, height: 0, top: 0, left: 0, right: 400, bottom: 0, x: 0, y: 0 } as DOMRect);
+  try {
+    await open();
+    await vi.waitFor(() => expect([...root.querySelectorAll("thead th")].map((h) => h.textContent)).toEqual(["Who and when", "Did", "Details"]));
+    const first = root.querySelector("tbody tr td");
+    expect(first?.querySelector(".adm-when")?.textContent).toMatch(/\S/);
+    expect(first?.textContent).toMatch(/^System./);
   } finally { box.mockRestore(); }
 });
 

@@ -12,8 +12,8 @@ const OFFLINE = "You are offline. Try again when you are back online.";
 const FULL = "This project cannot hold a round right now.";
 /** After I leave as the last one, how long I listen for somebody who has only just joined before the round is ended. */
 const LAST_MS = 4000;
-/** How long a refused start waits for the round that was first. */
-const NEWS_MS = 3000;
+/** How long a refused start waits for the round that was first. Long enough for a slow line: giving up leaves the press unanswered. */
+const NEWS_MS = 10_000;
 const READERS = new Set(["viewer", "guest"]);
 const codeOf = (e: unknown): string => String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
 
@@ -175,7 +175,13 @@ export function useRound({ on, ctx, feed, refresh }: { on: boolean; ctx: Context
 
   const start = async (): Went => {
     const what = "The round did not start.";
-    if (!room || !canLead || !feed || busy.current) return null;
+    if (!room || !canLead || !feed) return null;
+    if (busy.current) {
+      // My end of the last round, or my first press, is still on its way. A round that is there after it is the one I asked for.
+      while (busy.current) await busy.current;
+      const now = room.get(KEY);
+      if (now && !now.value.over && now.value.id !== entry?.value.id) { enter(now.value.id); return null; }
+    }
     if (room.status !== "live") return `${what} ${OFFLINE}`;
     if (going && entry) { enter(entry.value.id); return null; }
     const from = dayStart(Date.now()), here = self ? [{ id: self.id, name: self.name }] : [];

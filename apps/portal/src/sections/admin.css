@@ -37,12 +37,16 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 
 /* Approvals: the queue and the request share the pane; in a narrow one the queue sits on top. */
 .adm-queue { display: flex; height: 100%; min-height: 480px; }
-.adm-queue-list { width: 280px; flex: none; border-right: 1px solid var(--hair); overflow: auto; display: flex; flex-direction: column; }
-.adm-queue-find { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-4) var(--sp-3); }
+.adm-queue-list { width: 300px; flex: none; border-right: 1px solid var(--hair); overflow: auto; display: flex; flex-direction: column; }
+.adm-queue-head { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--pt-page-y) var(--sp-4) var(--sp-3) var(--pt-page-x); }
+/* A row's own inset keeps its words on the page's edge and its fill just outside it. */
+.adm-queue-rows { display: flex; flex-direction: column; padding: 0 var(--sp-2) var(--sp-3) calc(var(--pt-page-x) - var(--sp-25)); }
+.adm-queue-detail { display: flex; flex-direction: column; gap: var(--sp-4); min-height: 100%; box-sizing: border-box; padding: var(--pt-page-y) var(--pt-page-x); }
+.adm-queue-find { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-4) var(--sp-3) var(--pt-page-x); }
 .adm-queue-find > p { margin: 0; font-size: var(--fs-sm); }
 .adm-queue-soon { display: block; font-size: var(--fs-meta); color: var(--warn-ink); }
 .adm-queue-main { flex: 1; min-width: 0; overflow: auto; container-type: inline-size; }
-@container (min-width: 1000px) { .adm-queue-list { width: 340px; } }
+@container (min-width: 1000px) { .adm-queue-list { width: 360px; } }
 @container (max-width: 640px) {
   .adm-queue { flex-direction: column; height: auto; }
   .adm-queue-list { width: auto; border-right: 0; border-bottom: 1px solid var(--hair); overflow: visible; }
@@ -53,7 +57,7 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 @container (min-width: 760px) { .adm-queue-main .pt-queue-split { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; } }
 
 /* Requests to join and blocked jobs come before the request; the box is only there when one of them is. */
-.adm-queue-notes { padding: var(--sp-5) var(--sp-5) 0; }
+.adm-queue-notes { padding: var(--pt-page-y) var(--pt-page-x) 0; }
 .adm-queue-notes:empty { display: none; }
 /* A long name takes a second line: a cut one ("Mini's resource u…") is the thing being decided on. */
 .adm-queue-main .pt-touch-name { white-space: normal; line-height: 1.25; }
@@ -73,6 +77,7 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-run-in { padding-left: var(--sp-3); }
 /* Narrow: what it was about is a second line under what they did, and both take the room they need instead of being cut. */
 .portal-audit.narrow .tbl td { white-space: normal; overflow-wrap: anywhere; }
+.adm-when { display: block; font-size: var(--fs-sm); }
 .adm-about { display: block; font-size: var(--fs-sm); }
 
 /* Server health: what a service does wraps under its name instead of being cut. */

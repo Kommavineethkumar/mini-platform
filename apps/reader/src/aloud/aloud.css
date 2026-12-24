@@ -1,0 +1,46 @@
+/* Read aloud (Labs: labsReadAloud; src/aloud/): the bar at the foot of the pages, and the mark on the words being spoken. Tokens only. */
+.aloud-bar { position: absolute; z-index: 16; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); width: max-content; max-width: min(460px, calc(100% - 24px)); padding: var(--sp-1) var(--sp-15); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); /* style-ok: over the pages and, in a narrow pane, over a panel that covers them, so it can always be stopped; under notices */ }
+.aloud-keys { display: flex; align-items: center; gap: var(--sp-05); }
+.aloud-bar .tool { min-width: 32px; height: 32px; color: var(--ink); }
+.aloud-bar .tool:hover:not(:disabled) { background: var(--hover); }
+.aloud-bar .aloud-play { border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); }
+.aloud-bar .aloud-play:hover:not(:disabled) { background: color-mix(in srgb, var(--ink-fill), var(--on-ink) 8%); }
+.aloud-bar .aloud-play:focus-visible { outline-offset: 2px; }
+.aloud-at { min-width: 4.5em; padding-inline: var(--sp-15); color: var(--muted); text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.aloud-bar .aloud-speed { min-width: 44px; font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.aloud-say { margin: 0; padding: var(--sp-1) var(--sp-15) 0; line-height: 1.45; text-align: center; overflow-wrap: anywhere; }
+.aloud-say:empty { display: none; }
+.aloud-options { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-15); padding: var(--sp-2); }
+.aloud-head { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.aloud-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+
+/* The More row where nothing can be read: its reason under its name, and still there to be pressed for what to do. */
+.pop.more button.aloud-none { height: auto; min-height: 32px; padding-block: var(--sp-1); }
+.aloud-none > svg { flex: none; }
+.aloud-none > span { display: flex; flex-direction: column; }
+.aloud-none small { color: var(--ink-soft); font-size: var(--fs-meta); }
+
+/* What else stands at the foot of the pane moves up, and a panel that covers a narrow pane ends above the bar. */
+.reader:has(.aloud-bar) { --aloud-h: calc(var(--aloud-bar-h, 40px) + 20px + var(--pad-b, 0px) + env(safe-area-inset-bottom)); } /* style-ok: --aloud-bar-h is the bar's own height, set by ReadAloud.tsx */
+.reader:has(.aloud-bar) :is(.notices, .follow-strip, .jump-back, .readleft, .extract) { bottom: calc(var(--aloud-h) + var(--sp-1)); }
+.reader:has(.aloud-bar):has(.notices) .follow-strip { bottom: calc(var(--aloud-h) + 80px); }
+@media (min-width: 761px) { .reader:has(.side) .aloud-bar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: min(460px, calc(100% - var(--pad-l) - var(--pad-r) - 24px)); } }
+@media (max-width: 760px) {
+  .reader:has(.aloud-bar) .side:not(.beside) { bottom: var(--aloud-h); }
+  .reader:has(.side.labs.beside) .aloud-bar { bottom: calc(var(--sp-3) + var(--pad-b)); }
+  .reader:has(.aloud-bar):has(.side.labs.beside) .readleft { bottom: calc(var(--aloud-h) + var(--sp-1)); }
+}
+
+/* The passage being spoken: a wash of the accent with a line under it, so the colour is not the only sign. */
+.aloud-marks { position: absolute; inset: 0; pointer-events: none; }
+.aloud-marks.in-flow { inset: 0 auto auto 0; width: 0; height: 0; }
+.aloud-line { position: absolute; box-sizing: border-box; border-bottom: 2px solid var(--accent); border-radius: var(--r-2xs); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .aloud-bar { animation: aloud-bar-in var(--dur-fast) var(--ease) both; }
+}
+@keyframes aloud-bar-in { from { opacity: 0; transform: translate(-50%, 4px); } }
+@media (forced-colors: active) {
+  .aloud-bar { border: 1px solid CanvasText; }
+  .aloud-line { border-color: Highlight; background: transparent; forced-color-adjust: none; }
+}
+@media print { .aloud-bar, .aloud-marks { display: none; } }

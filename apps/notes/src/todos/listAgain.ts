@@ -10,6 +10,9 @@ const indent = (text: string): number => (/^[ \t]*/.exec(text)?.[0] ?? "").repla
 /** How many to-dos of the note are ticked. */
 export const tickedCount = (markdown: string): number => (/\[[xX]\]/.test(markdown) ? scanLines(markdown).filter(ticked).length : 0);
 
+/** How many are still open. */
+export const openCount = (markdown: string): number => scanLines(markdown).filter(open).length;
+
 /** The note with every to-do open again. */
 export function untickAll(markdown: string): string {
   const lines = scanLines(markdown);

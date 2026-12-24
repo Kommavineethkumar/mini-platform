@@ -1,5 +1,6 @@
 // The team's reading list between two people on a real Portal: Ben sees what Asha put there with her name and reason, his reading
-// comes back to her, a viewer reads but cannot write, and nobody can write in somebody else's name.
+// comes back to her, a viewer reads but cannot write, a shared group stays in step and says who
+// picked what, and nobody can write in somebody else's name.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Mini } from "@mini/sdk";
 import { team, until } from "../../../tools/e2e/two-people";
@@ -21,8 +22,8 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     const m = await import("./teamPages");
     m.startTeamPages();
     await until(`${name}'s list`, () => (m.teamPagesStatus.value === "ready" ? true : undefined), 20_000);
-    const g = await import("./teamGroups"), state = await import("./state");
-    return { ...m, ...g, state, mini };
+    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), state = await import("./state");
+    return { ...m, ...g, ...q, ...k, state, mini };
   }
 
   it("carries a page, its reason and its readers from one to the other", async () => {
@@ -33,16 +34,16 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     expect(await asha.addTeamPage(offer, offer.title, "For the Friday sailing")).toBeNull();
     const row = await until("the page at Ben's", () => ben.teamPages.value[0], 20_000);
     expect(row).toMatchObject({ url: "https://tides.example/tables?day=5", title: "Tide tables", why: "For the Friday sailing", mine: false, read: false, by: { name: "Asha" } });
-    expect(ben.newTeamPages.value).toBe(1);
+    expect(ben.teamNewsCount.value).toBe(1);
 
     expect(await ben.markTeamPage(row.id, true)).toBeNull();
     await until("Ben among the readers", () => (asha.teamPages.value[0]?.readers.some((p) => p.name === "Ben") ? true : undefined), 20_000);
-    expect(ben.newTeamPages.value).toBe(0);
+    expect(ben.teamNewsCount.value).toBe(0);
 
     await until("the page at Vic's", () => vic.teamPages.value[0], 20_000);
     expect(vic.teamPlace.value.readOnly).toBe(true);
     expect(await vic.markTeamPage(row.id, true)).not.toBeNull();
-    expect(vic.newTeamPages.value).toBe(0);
+    expect(vic.teamNewsCount.value).toBe(0);
 
     // The Portal says who wrote an entry, so a page in Asha's name from Ben is not shown.
     const room = await ben.mini.collab.room<TeamEntry, never>("team-pages", { scope: "team" });
@@ -54,6 +55,62 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
 
     expect(await asha.removeTeamPage(row.id)).toBeNull();
     await until("the page gone at Ben's", () => (ben.teamPages.value.some((r) => r.id === row.id) ? undefined : true), 20_000);
+  }, 120_000);
+
+  it("carries a passage with its page to a teammate, once in their own name", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    const stops = [asha, ben, vic].map((p) => p.startTeamPassages());
+    await asha.state.dispatch({ type: "open", id: "harbour", url: "https://harbour.example/notice?token=abc", title: "Harbour notice", now: Date.now() });
+    await asha.askTeamPassage("harbour", " The gate shuts\n at six ");
+    const ask = asha.teamPassageAsk.value;
+    if (!ask) throw new Error("nothing to point out");
+    expect(await asha.addTeamPassage(ask.offer, ask.quote, "Book the earlier slot")).toBeNull();
+    const row = await until("the page at Ben's", () => ben.teamPages.value.find((r) => r.title === "Harbour notice"), 20_000);
+    expect(row.url).toBe("https://harbour.example/notice");
+    const got = await until("the passage at Ben's", () => ben.teamPassages.value[row.id]?.[0], 20_000);
+    expect(got).toMatchObject({ quote: "The gate shuts at six", say: "Book the earlier slot", mine: false, by: { name: "Asha" } });
+    // Ben reads it, then points something out on Asha's page: that is news to her, on a page of her own.
+    await ben.readTeamPage(row);
+    expect(ben.newPassages(row.id)).toEqual([]);
+    expect(await ben.addTeamPassage(ask.offer, "Fuel is on the north quay", "")).toBeNull();
+    await until("Ben's passage at Asha's", () => (asha.teamNews.value.passages.some((p) => p.passage.quote === "Fuel is on the north quay") ? true : undefined), 20_000);
+    expect(asha.teamPages.value.filter((r) => r.title === "Harbour notice")).toHaveLength(1);
+    await until("both at Vic's", () => (vic.teamPassages.value[row.id]?.length === 2 ? true : undefined), 20_000);
+    expect(await vic.addTeamPassage(ask.offer, "Vic was here", "")).not.toBeNull();
+    expect(await asha.removeTeamPassage(got.id)).toBeNull();
+    await until("one passage gone at Ben's", () => (ben.teamPassages.value[row.id]?.length === 1 ? true : undefined), 20_000);
+    for (const stop of stops) stop();
+  }, 120_000);
+
+  it("shows everybody who picked which page of a group, and the one that was chosen", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    await asha.state.dispatch({ type: "createGroup", id: "gstay", name: "Stay", tabId: "" });
+    for (const id of ["inn", "lodge"]) await asha.state.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Page ${id}`, group: "gstay", now: Date.now() });
+    expect(await asha.shareTeamGroup("gstay", "Stay", unshared("gstay", asha.state.tabs.value.tabs).offers)).toBeNull();
+    const [inn, lodge] = (await until("the group at Ben's", () => ben.teamGroups.value.find((g) => g.id === "gstay"), 20_000)).pages;
+    if (!inn || !lodge) throw new Error("two pages expected");
+
+    // Both at once, on one page: neither pick undoes the other.
+    expect(await Promise.all([asha.pickPage("gstay", inn.id, true), ben.pickPage("gstay", inn.id, true)])).toEqual([null, null]);
+    const picks = (p: typeof asha) => p.teamPicks.value.gstay;
+    await until("both picks at Vic's", () => (picks(vic)?.pages[inn.id]?.others.length === 2 ? true : undefined), 20_000);
+    expect(picks(vic)?.pages[inn.id]).toMatchObject({ mine: false });
+    await until("Ben's pick at Asha's", () => (picks(asha)?.pages[inn.id]?.others.some((x) => x.name === "Ben") ? true : undefined), 20_000);
+    expect(picks(asha)?.pages[inn.id]?.mine).toBe(true);
+
+    expect(await ben.choosePage("gstay", inn.id)).toBeNull();
+    await until("the choice at Asha's", () => (picks(asha)?.chosen?.by.name === "Ben" ? true : undefined), 20_000);
+    expect(await asha.choosePage("gstay", lodge.id)).toBeNull();
+    await until("the new choice at Ben's", () => (picks(ben)?.chosen?.page === lodge.id ? true : undefined), 20_000);
+    expect(picks(ben)?.chosen).toMatchObject({ mine: false, by: { name: "Asha" } });
+
+    expect(await vic.pickPage("gstay", inn.id, true)).not.toBeNull();
+    expect(await vic.choosePage("gstay", inn.id)).not.toBeNull();
+    expect(await ben.pickPage("gstay", inn.id, false)).toBeNull();
+    await until("Ben's pick gone at Asha's", () => (picks(asha)?.pages[inn.id]?.others.length === 0 ? true : undefined), 20_000);
+
+    expect(await asha.stopTeamGroup("gstay")).toBeNull();
+    await until("nothing left at Ben's", () => (picks(ben) ? undefined : true), 20_000);
   }, 120_000);
 
   it("keeps a shared tab group in step, one page at a time", async () => {

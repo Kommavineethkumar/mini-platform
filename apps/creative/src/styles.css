@@ -89,7 +89,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app.home .live-ahead { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
 /* So do a notice and a line in place of the form ("Opening…", or that a role cannot start one). */
 .creative-app.home > .hint, .creative-app.home .creative-notice, .creative-app.home > .creative-notice-exit > * { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
-.creative-app .new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-25); margin: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+.creative-app .new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-25); margin: var(--sp-3); padding: calc(var(--sp-3) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .creative-app .new > :first-child { flex: 1 1 220px; min-width: 0; }
 /* The kind of a new session: one row of four choices under the title, a sliding indicator behind the chosen one, its one-line hint below. */
 .creative-app .kind-pick { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
@@ -141,7 +141,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Both searches are pills, as the chips beside them are. */
 .creative-app :is(.session-search, .card-find) .inp { border-radius: var(--r-pill); }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
-.creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-15); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+.creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: calc(var(--sp-15) + 1px); border: 0; padding-block: 1px; border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .creative-app .session-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
 /* Renamed in place: the field takes the title's line, and the rest of the row stays. */
 .creative-app .session-editing { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15) var(--sp-25); }
@@ -162,18 +162,24 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The four kinds on an empty list: what each is for, one line each, and one press starts a session of that kind.
    Secondary cards: the form's "Open session" stays the one primary button. */
 /* The kit's empty state centres its action at its own width; the guide's row stretches so the cards take two columns. */
-.creative-app.home > .mini-empty > .ea { align-self: stretch; }
-.creative-app .kinds-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-15); width: min(560px, 100%); margin-top: var(--sp-2); text-align: start; }
+.creative-app .kinds-guide { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); margin: var(--sp-25) 0 0; padding: 0; list-style: none; }
+@media (max-width: 860px) { .creative-app .kinds-guide { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .creative-app .kinds-guide { grid-template-columns: minmax(0, 1fr); } .creative-app .kind-start { min-height: 0; } }
 .creative-app .kind-guide { display: flex; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
-.creative-app .kind-start { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-height: 112px; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); font: inherit; text-align: start; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.creative-app .kind-start:hover:not(:disabled) { border-color: var(--k); box-shadow: var(--hover-shadow); }
+.creative-app .kind-start { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-height: 112px; padding: calc(var(--sp-2) + 1px) calc(var(--sp-25) + 1px) calc(var(--sp-2) + 1px) var(--sp-25); border: 0; border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; text-align: start; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.creative-app .kind-start:hover:not(:disabled) { box-shadow: var(--card-lift), inset 0 0 0 1px var(--k); }
 .creative-app .kind-start:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .creative-app .kind-start:disabled { opacity: .6; cursor: default; }
 .creative-app .kind-start-go { display: inline-flex; align-items: center; gap: var(--sp-05); margin-top: auto; color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .creative-app .kind-guide:nth-child(2) { animation-delay: calc(var(--dur-enter) / 4); }
 .creative-app .kind-guide:nth-child(3) { animation-delay: calc(var(--dur-enter) / 2); }
 .creative-app .kind-guide:nth-child(4) { animation-delay: calc(var(--dur-enter) * .75); }
-.creative-app .kind-hint { color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .kind-hint { color: var(--ink2); font-size: var(--fs-sm); }
+.creative-app .kind-example { padding-bottom: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+/* An empty list: the four ways to begin, in the form's own column under it. */
+.creative-app .first-session { box-sizing: border-box; max-width: var(--home-measure); margin: var(--sp-3) max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
+.creative-app .first-session > h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.creative-app .first-session > p { margin: var(--sp-05) 0 0; text-wrap: pretty; }
 /* A row at rest: its menu button shows when the row is pointed at or holds focus. */
 .creative-app .row-tools { display: inline-flex; opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
 .creative-app .session-row:hover .row-tools, .creative-app .session-row:focus-within .row-tools, .creative-app .session-row.menu-open .row-tools { opacity: 1; }
@@ -187,7 +193,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .live-dot { position: relative; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--danger); }
 .creative-app .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--danger); opacity: 0; }
 /* White ink sits on --accent-fill (the kit's accent, darkened where it is too light for white), never on the bare accent. */
-.creative-app .join { flex: none; margin-inline-start: auto; padding: 1px var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .join { flex: none; margin-inline-start: auto; padding: 1px var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--fill-sheen), var(--accent-fill); box-shadow: var(--fill-shadow); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 
 /* ---------------------------------------------------------------- a session */
 .creative-app .start { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-md)); }
@@ -304,7 +310,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Forced colours drop the warm wash of a raised hand, leaving only a hairline: the pressed hand fills with Highlight. */
 @media (forced-colors: active) { .creative-app .live-bar .live-hand[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; } }
 .creative-app .react-float-line { padding: 1px var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
-.creative-app .lane { min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); transition: background-color var(--dur-fast) var(--ease); }
+.creative-app .lane { min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: calc(var(--sp-25) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); transition: background-color var(--dur-fast) var(--ease); }
 /* The session's colour, used sparingly: a small dot before each lane's name (the kind is said in words in the header). */
 .creative-app .lane > h2::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--k); }
 .creative-app .lanes.one > .lane > h2::before { display: none; }
@@ -313,7 +319,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .lane .count { min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 /* An empty lane shows where cards will go: a soft dashed space with a plus, above its add field. */
 .creative-app .lane-well { flex: 1; min-height: 72px; display: grid; place-items: center; align-content: center; gap: var(--sp-1); border: 1px dashed var(--hair2); border-radius: var(--c-card-r, var(--r-sm)); color: var(--muted); cursor: text; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-.creative-app .lane-well:hover, .creative-app .lane:focus-within .lane-well { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
+/* Under the pointer, or with its field in use, only the edge firms up and the space takes the neutral hover wash: the picture says the rest. */
+.creative-app .lane-well:hover, .creative-app .lane:focus-within .lane-well { border-color: var(--hair3); background: var(--hover); }
 /* A new board's suggested first cards: quiet chips in the lane they go into, one press adds a real card. */
 .creative-app .lane > .lane-starters { flex: 1; min-height: 44px; overflow: visible; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-1); padding: var(--sp-2); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); }
 .creative-app .starter { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
@@ -456,7 +463,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote-n { display: inline-flex; overflow: hidden; }
 .creative-app .vote-n > span { display: inline-block; }
 
-.creative-app .people { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+.creative-app .people { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: calc(var(--sp-25) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* When the session goes live the people column fades in beside the board rather than snapping into place. */
 .creative-app .people { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .creative-app .people { animation: none; } }
@@ -467,7 +474,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* The recap: folded under the board, one quiet row until it is opened. It never takes the board's place: open, it
    keeps to a share of the height and scrolls on its own. */
-.creative-app .recap { flex: none; margin: 0 var(--sp-3) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+.creative-app .recap { flex: none; margin: 0 var(--sp-3) var(--sp-2); border: 0; padding: 1px; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* With the board's first card, the recap row eases in under it: the lanes give it room over the same moment instead of
    their add fields jumping up. A board that opens with cards shows it as it is. */
 .creative-app .recap.arrive { overflow: hidden; animation: creative-recap-in var(--dur-enter) var(--ease, ease-out) backwards; }
@@ -644,7 +651,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card[data-in]:not(.back) { animation: none; }
 .creative-app .session-row { transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 /* Lifts under a pointer that can hover only: a phone keeps :hover on the last thing tapped, so it would stay lifted. */
-@media (hover: hover) { .creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); } }
+@media (hover: hover) { .creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--card-lift); } }
 /* A session that leaves the list: a still picture of its row (slide.ts) fades and sinks a little where it was, while the
    rows below move up into its place (useFlip in Home). Opacity and transform only, so nothing else is laid out again. */
 @keyframes creative-row-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.97); } }
@@ -685,7 +692,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app.session.slide-out { display: none; }
 /* While the board loads (after a short wait, so a fast load shows nothing): three lane shapes that breathe softly. */
 @keyframes creative-skel { from { opacity: 1; } to { opacity: .45; } }
-.creative-app .lane-skel { min-height: 180px; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); animation: creative-skel var(--dur-loop) ease infinite alternate; }
+.creative-app .lane-skel { min-height: 180px; display: flex; flex-direction: column; gap: var(--sp-2); padding: calc(var(--sp-25) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); animation: creative-skel var(--dur-loop) ease infinite alternate; }
 .creative-app .lane-skel .skel-bar { display: block; height: 44px; border-radius: var(--r-sm); background: var(--fill2); }
 .creative-app .lane-skel .skel-bar.head { width: 40%; height: 12px; margin-bottom: var(--sp-1); }
 .creative-app .lane-skel .skel-bar.short { width: 70%; }
@@ -782,6 +789,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A count or a label that falls to a line of its own stays nearer its card than the next card. */
 .creative-app .recap-items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
 .creative-app .recap-lanes .recap-item { display: flex; flex-flow: row wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--sp-2); }
+/* A card that runs to two lines keeps its count beside it; labels too long to stand there still take a line of their own. */
+.creative-app .recap-lanes .recap-text { flex: 1 1 0; min-width: min(100%, 14ch); }
 .creative-app .recap-item .recap-meta { margin-inline-start: auto; }
 .creative-app .recap-votes { font-variant-numeric: tabular-nums; }
 .creative-app .recap-more { font-size: var(--fs-sm); margin-top: var(--sp-1); }
@@ -809,7 +818,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-offer .offer-kind { display: flex; flex-direction: column; gap: var(--sp-1); }
 .creative-offer .offer-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 .creative-offer .offer-cards { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.creative-offer .offer-cards legend { padding: 0; }
 .creative-offer .offer-count { margin: 0; font-size: var(--fs-sm); }
 .creative-offer .offer-list { list-style: none; margin: 0; padding: var(--sp-1) 0; display: flex; flex-direction: column; gap: var(--sp-1); max-height: 40vh; overflow: hidden auto; }
 .creative-offer .offer-why { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); }
@@ -870,7 +878,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- catch up (Labs, catchUp.ts) */
 /* One quiet line over the board: the faces of who added things, what came in since you were here, and the walk. */
-.creative-app .catch-up { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-15) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .catch-up { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); margin: var(--sp-2) var(--sp-3) 0; padding: calc(var(--sp-15) + 1px) calc(var(--sp-25) + 1px); border: 0; box-shadow: var(--card-shadow); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .catch-text { flex: 1 1 16em; min-width: 0; }
 .creative-app .catch-actions { display: inline-flex; align-items: center; gap: var(--sp-1); margin-inline-start: auto; }
 .creative-app .catch-faces { display: inline-flex; flex: none; }
@@ -1037,3 +1045,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .round-line { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .card.turning, :root:not([data-motion="full"]) .creative-app .face-back.drop { animation: none; } :root:not([data-motion="full"]) .creative-app .round-line { transition: none; } }
 @media (forced-colors: active) { .creative-app .round-bar { border: 1px solid CanvasText; } .creative-app .round-line { background: Highlight; } .creative-app .face-back { background: Canvas; border: 1px solid CanvasText; } .creative-app.round-on .lane:not(:focus-within) > :not(.lane-add, h2, .face-pile) { opacity: 1; } }
+
+/* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
+@media (forced-colors: active) { .creative-app .new, .creative-app .lane, .creative-app .people, .creative-app .recap, .creative-app .lane-skel, .creative-app .catch-up, .creative-app .session-row, .creative-app .kind-start { border: 1px solid CanvasText; } }

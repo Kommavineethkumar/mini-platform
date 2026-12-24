@@ -33,6 +33,8 @@ export interface FitTask {
   /** The minute of that day it is due at, when the Board gave one. */
   dueMinute?: number | undefined;
   minutes: number;
+  /** Never in two parts. */
+  whole?: true | undefined;
 }
 /** One block of time for a task: the whole of it, or one of two parts. */
 export interface Slot extends Span { taskId: string; part: 1 | 2; parts: 1 | 2 }
@@ -163,9 +165,9 @@ export function fitTasks(o: FitAsk): Fitted {
     for (const s of spans) days.put(s);
     return slots(taskId, spans);
   };
-  const search = (length: number, windows: Span[]): Span[] | null => {
+  const search = (length: number, windows: Span[], split = true): Span[] | null => {
     for (const w of windows) { const one = days.whole(length, w.start, w.end); if (one) return one; }
-    for (const w of windows) { const two = days.halves(length, w.start, w.end); if (two) return two; }
+    if (split) for (const w of windows) { const two = days.halves(length, w.start, w.end); if (two) return two; }
     return null;
   };
   for (const { t, by } of queue) {
@@ -176,13 +178,13 @@ export function fitTasks(o: FitAsk): Fitted {
     // The week shown first; what has to be done before it, or finds no room in it, may still go into the days before.
     const windows = only !== null ? [window(Math.max(o.now, only))]
       : until > ahead && by > o.now && ahead > o.now ? [window(ahead), window(o.now)] : [window(o.now)];
-    const found = search(length, windows);
+    const found = search(length, windows, !t.whole);
     if (found) placed.push(...put(t.id, found));
     else left.push({ t, after: until });
   }
   // After everything that has a place: the nearest times that are left, each its own.
   const short = left.map(({ t, after }): Short => {
-    const found = after < last ? search(lengthOf(t.minutes) * MINUTE, [{ start: Math.max(o.now, after), end: last }]) : null;
+    const found = after < last ? search(lengthOf(t.minutes) * MINUTE, [{ start: Math.max(o.now, after), end: last }], !t.whole) : null;
     return { taskId: t.id, near: found ? put(t.id, found) : [] };
   });
   return { placed: placed.sort((a, b) => a.start - b.start || a.part - b.part), short };

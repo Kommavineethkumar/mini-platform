@@ -2,18 +2,18 @@
 
 ## Why does `ctx.invoke` not return the status?
 
-You might expect `await ctx.invoke("notes.create.v1", ...)` to return `{status, output}` like the HTTP API, because the SDK types it as `InvokeResponse`. At run time it resolves to the action's **output** directly (`{ id: "n_9" }`), and on denial or failure it **rejects** with an `Error` whose `code` is the error code (`denied_by_rule`, `request_denied`, `timeout`...). For `timeout` while a person has not decided yet, `detail.request` names the request. This is how the host's worker runtime works, and the Capability Tour shows it:
+You might expect `await ctx.invoke("notes.create.v1", ...)` to return `{status, output}` like the HTTP API. It resolves to the action's **output** directly (`{ id: "n_9" }`), and on denial or failure it **rejects** with an `Error` whose `code` is the error code (`denied_by_rule`, `request_denied`, `timeout`...). For `timeout` while a person has not decided yet, `detail.request` names the request. Name the output as the type argument, as the Capability Tour does:
 
 ```ts file=examples/cap-tour/src/worker.ts region=invoke
 // ctx.invoke: another action, through the same dispatcher (rules and approvals apply). At run time it resolves to the
-// action's output, and rejects with the error code when the call is denied. (The SDK types it as InvokeResponse; see the FAQ.)
+// action's output, and rejects with the error code when the call is denied.
 async "captour.invoke.v1"(_input, ctx) {
-  const out = (await ctx.invoke("captour.kv.v1", {})) as unknown as { count: number };
+  const out = await ctx.invoke<{ count: number }>("captour.kv.v1", {});
   return { count: out.count };
 },
 ```
 
-Cast the result until the SDK type is corrected, and wrap the call in `try`/`catch`. A view is different: `mini.invoke` returns the status object, `mini.call` returns the output or throws.
+Wrap the call in `try`/`catch` and say in words what is missing: the other app may not be installed, or the person said no. A view is different: `mini.invoke` returns the status object, `mini.call` returns the output or throws.
 
 ## Why can my app not read its `orgSettings`?
 

@@ -20,7 +20,7 @@ body { margin: 0; }
   padding: var(--sp-5);
   border-radius: var(--c-card-r, var(--r-xl));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
 }
 .eng-wait { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); }
 

@@ -10,9 +10,9 @@ export type FakePortal = ReturnType<typeof fakePortal>;
 
 const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic", u_sam: "Sam", u_sam2: "Sam" };
 
-export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
+export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** What apps told of: the entry, who wrote it and when. */ activity?: [string, unknown, string, number][]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** What the host answers to `openItems`. */ open?: { known: boolean; items: unknown[] }; /** A Portal from before it could search messages, or one that did not look at all of them. */ oldPortal?: true; partial?: true; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
   const room = (list: [string, unknown][] = []) => new Map<string, Entry>(list.map(([id, value], i) => [id, { value, seq: i + 1, by: "u_ben", at: 1 }]));
-  const rooms: Record<string, Map<string, Entry>> = { shelf: room(init.shelf), items: room(init.items), people: room() };
+  const rooms: Record<string, Map<string, Entry>> = { shelf: room(init.shelf), items: room(init.items), people: room(), activity: new Map((init.activity ?? []).map(([id, value, by, at], i) => [id, { value, seq: i + 1, by, at }])) };
   const channels: Channel[] = [];
   const sent: Args[] = [], read: string[] = [];
   let seq = 100;
@@ -65,6 +65,12 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
         if (!c.members.includes("u_asha")) c.members.push("u_asha");
         return ok({ conversation: wire(c) });
       }
+      if (at === "/search") {
+        if (init.oldPortal) return no({ status: 404, code: "not_found", message: "Conversation not found." });
+        const q = Object.fromEntries(query.split("&").map((x) => x.split("=").map(decodeURIComponent))) as Record<string, string>;
+        const hits = channels.filter((c) => c.members.includes("u_asha")).flatMap((c) => c.messages.filter((m) => (!q.by || m.from === `user:${q.by}`) && q.q.toLowerCase().split(" ").every((w) => String(m.body).toLowerCase().includes(w))).map((m) => ({ conversation: c.id, title: c.title, id: m.id, seq: m.seq, from: m.from, at: m.at, text: m.body, ...(m.via ? { via: m.via } : {}) }))).sort((a, b) => Number(b.at) - Number(a.at));
+        return ok({ org: "o1", matches: hits.slice(0, Number(q.limit)), names: Object.fromEntries(Object.entries(PEOPLE).map(([id, n]) => [`user:${id}`, n])), more: hits.length > Number(q.limit), partial: init.partial === true });
+      }
       const [, id, what] = at.split("/");
       const c = channels.find((x) => x.id === id);
       if (!c) return no({ status: 404, code: "not_found", message: "There is no such conversation." });
@@ -89,6 +95,7 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
       invoke: async () => { throw new Error("unused"); },
       cap: async (capability: string, op: string, args: Args) => {
         if (capability === "portal.api" && op === "peopleHere") { if (!init.here || init.here instanceof Error) throw init.here ?? new Error("portal.api has no operation peopleHere."); return init.here; }
+        if (capability === "portal.api" && op === "openItems") return init.open ?? { known: false, items: [] };
         if (capability !== "portal.api" || op !== "request" || args.account !== "acc") throw new Error(`unexpected ${capability}/${op}`);
         if (args.method === "GET") read.push(args.path); else sent.push(args);
         return answer(args);

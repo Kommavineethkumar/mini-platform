@@ -42,7 +42,15 @@ export const BOARD_OPEN_TOOL = "board_open";
 export const BOARD_GATE_TOOL = "board_gate";
 export const BOARD_TOOLS = new Set([BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL, BOARD_EXPLAIN_TOOL, BOARD_OPEN_TOOL, BOARD_GATE_TOOL]);
 export const SELF_NOTE_TOOLS = new Set([TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, REPORT_ISSUE, ...BOARD_TOOLS]);
+/**
+ * What the run does to its own list, plan and goal, and to what it already holds (a result it read, its list of tools). Such a
+ * step changes nothing and reaches nothing, in Mini or outside it. Nothing that starts a command, writes a bot's memory,
+ * draws on a board or messages a sub-agent belongs here.
+ */
+export const UPKEEP_TOOLS: ReadonlySet<string> = new Set([TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, READ_OUTPUT_TOOL, ACTIVATE_TOOLS]);
 export const FINISH_QUIET_CHECK = "finish_quiet_check";
+/** A bot looking around by itself brings its person one thing (core/bot-updates.ts). */
+export const BRING_UPDATE = "bring_update";
 /** Labs (Wake me later): a bot's own run sets, lists or cancels its next runs (core/bot-wakes.ts). */
 export const WAKE_SET = "bot_wake_set";
 export const WAKE_LIST = "bot_wake_list";
@@ -64,7 +72,7 @@ const OWN_TOOL_TITLES: Readonly<Record<string, string>> = {
   [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [PROJECT_ASK]: "Ask another project", [DELEGATE_TOOL]: "Start a sub-agent", [DELEGATE_PARALLEL_TOOL]: "Start sub-agents",
   [READ_OUTPUT_TOOL]: "Read the full result", [ACTIVATE_TOOLS]: "Look up more tools", [ESCALATE_MODEL]: "Switch to the main model",
   [BOT_STATE_SET]: "Save a note for next time", [BOT_STATE_GET]: "Read its notes", [BOT_STATE_LIST]: "Read its notes", [BOT_STATE_DELETE]: "Remove a note", [BOT_SEEN]: "Mark as seen",
-  [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [BOARD_OPEN_TOOL]: "Move to the canvas", [BOARD_GATE_TOOL]: "Wait at a stop point", [FINISH_QUIET_CHECK]: "Finish the check",
+  [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [BOARD_OPEN_TOOL]: "Move to the canvas", [BOARD_GATE_TOOL]: "Wait at a stop point", [FINISH_QUIET_CHECK]: "Finish the check", [BRING_UPDATE]: "Tell you about it",
   [WAKE_SET]: "Set the next run", [WAKE_LIST]: "List the next runs", [WAKE_CANCEL]: "Cancel the next run",
   [SUBMIT_PLAN]: "Propose a plan", [SUBMIT_REVIEW]: "Give the review", [SUBMIT_TASK_GRAPH]: "Propose tasks",
   [HANDOFF_TOOL]: "Hand over to a bot", [MAIL_SEND_TOOL]: "Send mail", [TASK_ASSIGN_TOOL]: "Assign a subtask",
@@ -79,4 +87,14 @@ export function toolNameWords(name: string): string {
   if (!/^[a-z0-9]+(?:[_.-]+[a-z0-9]+)+$/i.test(name)) return name;
   const words = name.replace(/[_.-]+v\d+$/i, "").replace(/[_.-]+/g, " ").trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
+}
+
+/** A step's title in words. A run recorded before the loop titled its own tools' steps holds the bare tool name ("todo"), with no action. */
+export function stepTitleWords(step: { kind?: string; action?: string; title: string }): string {
+  return step.kind === "tool" && !step.action ? toolNameWords(step.title) : step.title;
+}
+
+/** Whether a step is the run's own upkeep (`UPKEEP_TOOLS`), by the loop's mark, or for an older record by its bare tool name. */
+export function isUpkeepStep(step: { kind: string; action?: string; title?: string; virtualKind?: string }): boolean {
+  return step.kind === "tool" && (step.virtualKind === "upkeep" || (!step.action && !!step.title && UPKEEP_TOOLS.has(step.title)));
 }

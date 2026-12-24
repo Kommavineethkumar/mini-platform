@@ -78,7 +78,7 @@ describe("key dispatch", () => {
     expect(ran).toEqual(["pane.focus.2"]);
   });
 
-  it("runs a Hyper chord an app frame forwarded, by its physical key, only with the lab on", () => {
+  it("runs a Hyper shortcut an app frame forwarded, by its physical key, only with the lab on", () => {
     expect(runForwardedHyper("Digit2")).toBe(false);
     labHyper.value = true;
     expect(runForwardedHyper("Digit2")).toBe(true);
@@ -99,7 +99,7 @@ describe("key dispatch", () => {
 });
 
 describe("Caps Lock as Hyper", () => {
-  it("a key pressed while Caps Lock is down is a Hyper chord, once the switch and the lab are on", () => {
+  it("a key pressed while Caps Lock is down is a Hyper shortcut, once the switch and the lab are on", () => {
     shortcutPrefs.value = { overrides: {}, capsHyper: true };
     onHyperKey(key("CapsLock", "CapsLock"));
     expect(capsDown.value).toBe(true);

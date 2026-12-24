@@ -144,7 +144,7 @@ function OverviewNumbers() {
         {listings.error && <Note icon="warn">Could not check catalog approvals.{" "}
           <Button size="sm" disabled={listings.loading} onClick={listings.reload}>Retry catalog approvals</Button>
         </Note>}
-        <Async res={agent} rows={2} isEmpty={(d) => known && d.length === 0 && listings.data!.length === 0} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests routed to admins and catalog reviews show up here." />}>
+        <Async res={agent} rows={2} isEmpty={(d) => known && d.length === 0 && listings.data!.length === 0} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests sent to admins and apps waiting for review show up here." />}>
           {(rows) => (
             <div class="portal-list" data-testid="overview-waiting">
               <ShowMore items={[

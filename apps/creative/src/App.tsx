@@ -29,12 +29,14 @@ import { ownerOf, UnfinishedCards, unfinishedIn, type UnfinishedKv } from "./unf
 import { useSideSessions } from "./sideSessions";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
+import { copySettings } from "./duplicate";
+import { NEXT_NO_RULES, nextSession, nextTitle } from "./nextSession";
 import { cardAsked } from "./landing";
 import { SHARED_GONE, useSharedSession } from "./sharedSession";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
 /** `via`: "form" when it was started from the list's title field, so coming back returns the keyboard there. */
-type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "form"; listVisit?: object };
+type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "form"; listVisit?: object; /** Said once in the session as it opens. */ note?: string };
 
 /** How long a session waits for the words kept on this device before it opens without them. */
 const UNFINISHED_WAIT_MS = 1500;
@@ -230,7 +232,10 @@ export function App() {
 
   // A session offered by another app is offered over the list (Home), never over whichever session happens to be open: the
   // open one stays as it is, listed there, and comes back on Cancel.
-  const home = !open || !!offer;
+  // Words and pages from any app are the exception: they are most often about the open session, so they are offered over it (`into`).
+  const [bring, setBring] = useState<{ id: string; session: string; from: string; lane: string; cards: string[] } | null>(null);
+  const over = !!open && !!offer?.sent;
+  const home = !open || (!!offer && !over);
 
   // The list sorts by what is on now, so it needs the time; a minute is fine for that.
   useEffect(() => {
@@ -396,8 +401,15 @@ export function App() {
   // New cards from the session (Labs, Trail; cardsLink.ts): a board made from a session asks for the cards added since.
   useServeSessionCards(trailOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);
+  // The title the list holds now, so a rename shows on the session screen as soon as it is written.
+  const listed = open ? list.entries.find((e) => e.id === open.opening.session)?.value : undefined;
+  const title = listed?.title ?? open?.opening.title;
+  const opening = useMemo(() => open && title !== undefined ? { ...open.opening, title } : null, [open, title]);
   const offerSheet = offer && (!offer.talk || offer.talk.checked) && (!offer.sketchKey || !!offer.talk || offer.reviewChecked) && (
-    <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
+    <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds}
+      into={over && open && opening && !list.readOnly ? { title: opening.title, kind: opening.kind } : undefined}
+      onAdd={over && open ? ({ lane, cards }) => { setBring({ id: offer.id, session: open.opening.session, from: offeredBy(offer), lane, cards }); setOffer(null); } : undefined}
+      trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
       onBack={offer.back || offer.sent ? () => { const b = offer.back, s = offer.sent; if (s) void openSent(s); else if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );
 
@@ -421,14 +433,11 @@ export function App() {
   const listReady = !!index.room && list.status !== "loading" && list.status !== "closed";
   const sideList = useMemo(() => (listReady ? listSessions(list.entries, now) : null), [listReady, list.entries, now]);
   useSideSessions({
-    list: sideList, open: open && !offer ? open.opening.session : null,
+    list: sideList, open: open && !offer ? open.opening.session : null, elsewhere: offer ?? linked,
     onOpen: (opening) => { const scope = index.room?.scope.key; if (scope && scope === mini.collab.scope().key) { setOffer(null); setOpen({ opening, scope, from: "home", listVisit }); } },
     onHome: () => { setOffer(null); setOpen(null); setBack({ session: "", to: "title" }); },
   });
 
-  // The title the list holds now, so a rename shows on the session screen as soon as it is written.
-  const listed = open ? list.entries.find((e) => e.id === open.opening.session)?.value : undefined;
-  const title = listed?.title ?? open?.opening.title;
   // Mini's own discussion, faces and hand-over for the session on this screen; a teammate's opens as an invite link does.
   const listScope = index.room?.scope;
   useSharedSession(!home && listScope?.key === open?.scope ? list.entries.find((e) => e.id === open?.opening.session) : undefined,
@@ -436,7 +445,6 @@ export function App() {
       if (session === null) { setOpen(null); setHandoffProblem(SHARED_GONE); return; }
       setSent(null); setRefused(false); setLinked({ session, scope: mini.collab.scope().key, shared: true });
     });
-  const opening = useMemo(() => open && title !== undefined ? { ...open.opening, title } : null, [open, title]);
   const canRename = !!open && !!index.room && !list.readOnly && list.status !== "loading" && index.room.scope.key === open.scope;
   const rename = useCallback(async (next: string, base: string) => {
     const room = index.room;
@@ -448,17 +456,37 @@ export function App() {
     return room.update(session, { ...rest, title: next, by: room.scope.self ?? ME, at: Date.now() });
   }, [index.room, open]);
 
+  // The next one (nextSession.ts): from a session that has ended to the one after it, listed already or started here.
+  const next = open && index.room?.scope.key === open.scope ? nextSession(list.entries, open.opening) : null;
+  const goNext = async () => {
+    const room = index.room, from = open?.opening;
+    if (!room || !from || !open || room.scope.key !== open.scope || mini.collab.scope().key !== open.scope) throw new Error("This session is not in the list of this workspace any more.");
+    // Read again at the press: a teammate may have started it a moment ago.
+    let opening = nextSession(room.entries(), from), note: string | undefined;
+    if (!opening) {
+      const session = newSessionId(Date.now(), Math.random()), by = room.scope.self ?? ME, title = nextTitle(from.title, from.kind);
+      if (!(await copySettings(mini.collab, from.session, session, by))) note = NEXT_NO_RULES;
+      await room.update(session, { title, kind: from.kind, by, at: Date.now() });
+      opening = { session, title, kind: from.kind };
+    }
+    const to = opening;
+    // Only from the session it was pressed in: someone who has gone elsewhere meanwhile stays there, and finds it in the list.
+    setOpen((o) => (o?.opening.session === from.session && o.scope === room.scope.key ? { opening: to, scope: o.scope, from: "home", listVisit, note } : o));
+  };
+
   const origin = open ? started.get(open.opening.session) : undefined;
   const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
-  if (open && opening && !offer && !mine.ready) return null;
-  if (open && opening && !offer) return <>{startingNow}<SessionScope.Provider value={open.scope}>
+  if (open && opening && !home && !mine.ready) return null;
+  if (open && opening && !home) return <>{offerSheet}{startingNow}<SessionScope.Provider value={open.scope}>
     <Session key={JSON.stringify([mine.person, open.opening.session])} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
         ...(origin.back ? { back: origin.back } : {}), ...(origin.sent ? { sent: origin.sent } : {}),
       }}
       land={land?.session === open.opening.session ? land : undefined} onLanded={() => setLand(null)}
+      bring={bring?.session === open.opening.session ? bring : undefined} onBrought={() => setBring(null)}
       trail={kept.length ? kept : undefined} sessions={list.entries} unsent={cards.unsent} unsaved={cards.unsaved}
+      note={open.note} onward={next ? "open" : canRename ? "start" : undefined} onNext={goNext}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
         slideOut(document.querySelector("main.creative-app.session"));

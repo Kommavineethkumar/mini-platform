@@ -10,8 +10,10 @@ import type { Together } from "../core/teamMerge";
 import type { TeamBase } from "../core/teamBase";
 import { asksMore } from "../core/teamSuggest";
 import { FaceTile } from "./AppFace";
-import { TeamAnswers, TeamComments, TeamPicked } from "./TeamComments";
+import { StopShowing } from "./StopShowing";
+import { TeamAnswers, TeamComments, TeamPicked, unsent } from "./TeamComments";
 import { TeamSuggested } from "./TeamSuggested";
+import { useTogether } from "./TeamTogether";
 import { type Open, TeamPreview } from "./TeamPreview";
 import { useEnterSend } from "./useEnterSend";
 import "./TeamApps.css";
@@ -27,6 +29,8 @@ export interface TeamAppViewProps {
   onBack: () => void;
   /** Makes an app of the person's own from this page. */
   onCopy: (app: TeamApp, page: TeamPage) => Promise<void>;
+  /** Carries on with this app in its maker's place, as an app of the person's own that starts from this page. */
+  onCarry: (app: TeamApp, page: TeamPage) => Promise<void>;
   /** Shows another of the team's apps, by its key. */
   onOpen: (key: string) => void;
   /** The version that the person's own app is at and its page, by its key here; null when that app is not on this device. For a page that a teammate
@@ -38,10 +42,14 @@ export interface TeamAppViewProps {
   onUse: (from: TeamApp, page: TeamPage, both: boolean) => Promise<void>;
   /** The maker came here from their own app: goes back to it with this comment in the box, as a change to ask for. */
   onChange?: (c: TeamComment) => void;
+  /** Takes the person's own app away from the team, where the app itself is not on this device: from there its own window does that. */
+  onStop?: (app: TeamApp) => Promise<void>;
+  /** The person came here to try it together with others. */
+  together?: boolean;
 }
 
 /** Re-rendered by its owner whenever the team's apps or comments change. */
-export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen, own, copy, onUse, onChange }: TeamAppViewProps) {
+export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry, onOpen, own, copy, onUse, onChange, onStop, together: at = false }: TeamAppViewProps) {
   const now = team.list().find((a) => a.key === appKey);
   const [open, setOpen] = useState<Open | null>(null);
   const [error, setError] = useState<string>();
@@ -53,7 +61,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
   const [lit, setLit] = useState<{ ids: readonly string[]; key: number }>();
   const light = (ids: readonly string[]) => setLit((l) => ({ ids, key: (l?.key ?? 0) + 1 }));
   const [busy, setBusy] = useState<"copy" | "say" | "use" | null>(null);
-  const [said, setSaid] = useState<string>();
+  const [said, setSaid] = useState<string>(), [stopping, setStopping] = useState(false);
   // The version that was on screen before this one, for someone who had it open when the maker showed another.
   const [earlier, setEarlier] = useState<Open>();
   const live = useRef(true), asked = useRef(0);
@@ -87,6 +95,8 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
   };
   // A suggested version stands beside the app it is for: either can be tried, and that app's maker can use it.
   const of = app?.of, target = of && team.list().find((a) => a.key === of.app), targetKey = target?.key;
+  // Every version of the app, a suggested one too, is tried with the same records.
+  const tried = useTogether(team, of?.app ?? appKey, at, team.ready() && !team.list().some((a) => a.key === (of?.app ?? appKey)));
   // Where this version can go: into the maker's own app, or into the copy that the person came from. Both start from version `since`.
   const base = target?.mine ? of : !of && !app?.mine ? copy : undefined, since = base?.version, into = base?.app;
   type Side = "theirs" | "other" | "now" | "both";
@@ -141,12 +151,13 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
   };
   const send = () => {
     if (!on || !canSay || !text.trim() || busy) return;
-    void run("say", async () => { await team.say(on.app, text, part ?? undefined); if (live.current) { setText(""); setPart(null); } });
+    void run("say", async () => { await team.say(on.app, text, part ?? undefined); if (live.current) { setText((now) => unsent(now, text)); setPart((now) => (now === part ? null : now)); } });
   };
   const comments = app ? team.comments(app.key) : [];
   // Marked in the app are the comments on the version that is on screen.
   const spots = on && shownByMaker ? spotsOf(comments, on.app.version) : [];
   const number = on?.app.number ?? app?.number ?? 1;
+  const hand = now && team.hand(now.key), next = hand?.next, from = now && team.handedFrom(now.key);
   const newer = now && open && now.version !== open.app.version ? now : undefined;
   return (
     <main class="bd-team" aria-labelledby="bd-team-h">
@@ -162,14 +173,20 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
             items={[{ value: "theirs", label: other ? `Version ${open.app.number}` : open.app.mine ? "Yours" : open.app.by }, ...(other ? [{ value: "other" as const, label: `Version ${other.app.number}` }] : []), ...(before ? [{ value: "now" as const, label: before.app.mine ? "Yours" : before.app.by }] : []), ...(both && !inUse ? [{ value: "both" as const, label: "Both" }] : [])]} />
         )}
         {canUse && open && <Button size="sm" kind="primary" disabled={busy !== null || inUse || !now || side === "now" || side === "other"} onClick={() => void run("use", () => onUse(open.app, open.page, side === "both"))}>{inUse ? (of ? "In your app" : "In your copy") : side === "both" ? "Use both" : "Use this version"}</Button>}
-        <Button size="sm" disabled={!open || busy !== null} title={app?.mine ? "A new app of your own, starting from this version" : "A new app of your own, starting from this version. You can suggest what you change."} onClick={() => { if (on) void run("copy", () => onCopy(on.app, on.page)); }}>Make my own copy</Button>
+        <Button size="sm" disabled={!open || busy !== null} title={app?.mine || !team.canWrite() ? "A new app of your own, starting from this version" : "A new app of your own, starting from this version. You can suggest what you change."} onClick={() => { if (on) void run("copy", () => onCopy(on.app, on.page)); }}>Make my own copy</Button>
+        {onStop && now?.mine && team.canWrite() && <Button kind="ghost" size="sm" disabled={busy !== null} onClick={() => setStopping(true)}>Stop showing it…</Button>}
       </header>
       {said && <Banner tone="warn" role="alert" title={said} onDismiss={() => setSaid(undefined)} />}
       {!said && open && !now && <Banner tone="info" role="status" title={`${open.app.mine ? "You" : open.app.by} stopped showing this app.`}>You can still make a copy of what is on screen.</Banner>}
       {!said && newer && <Banner tone="info" role="status" title={`Version ${newer.number} is here.`} action={<Button size="sm" onClick={() => void load(newer)}>Show it</Button>}>{newer.changed}</Banner>}
+      {!said && !newer && now && hand && (next
+        ? <Banner tone="info" role="status" title={next.mine ? "You carry on with this app." : `${next.by} ${next.by === "You" ? "carry" : "carries"} on with this app.`}
+            action={next.app ? <Button size="sm" onClick={() => onOpen(next.key)}>{next.mine ? "Open yours" : "See theirs"}</Button> : next.mine ? <Button size="sm" disabled={busy !== null} onClick={() => void run("say", () => team.leaveHand(now.key))}>Give it back</Button> : undefined}>{next.app ? undefined : next.mine ? "Show yours to the team when it is ready. It takes the place of this one." : "Theirs takes the place of this one once they show it."}</Banner>
+        : !now.mine && <Banner tone="info" role="status" title={`${now.by} is looking for someone to carry on with this app.`}
+            action={team.canWrite() ? <Button size="sm" disabled={!open || busy !== null} title="An app of your own that starts from this version, with the comments that are open" onClick={() => { if (open) void run("copy", () => onCarry(open.app, open.page)); }}>Carry on with it</Button> : undefined}>{hand.note}</Banner>)}
       <div class="bd-team-work">
         <section class="bd-team-try" aria-label="Try it">
-          {open && showing ? <TeamPreview key={`${showing.app.key} ${showing.app.version}`} open={showing} theme={theme} pointing={pointing && shownByMaker} part={shownByMaker ? part : null} {...(glow ? { glow } : {})} {...(compare ? { compare } : {})} spots={spots} onSpot={(s) => light(s.ids)}
+          {open && showing ? <TeamPreview key={`${showing.app.key} ${showing.app.version}`} open={showing} theme={theme} pointing={pointing && shownByMaker} part={shownByMaker ? part : null} {...(glow ? { glow } : {})} {...(compare ? { compare } : {})} together={tried} spots={spots} onSpot={(s) => light(s.ids)}
             onPointed={(p) => { setPart(p); setPointing(false); setFocus((n) => n + 1); }} onPointOff={() => setPointing(false)} />
             : error ? <EmptyPanel kind="error" title="This app can't be shown" body={error} {...(now ? { action: { label: "Try again", onClick: () => void load(now) } } : {})} />
               : app ? <EmptyPanel kind="loading" title={`Getting ${app.name}`} />
@@ -181,6 +198,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
             {app.question && <p class="bd-team-question"><b>{of ? (app.mine ? "You changed" : `${app.by} changed`) : app.mine ? "You asked" : `${app.by} asks`}</b> {app.question}</p>}
             {second && <p class="bd-team-question"><b>{app.mine ? "You asked" : `${app.by} asks`}</b> Which do you prefer, version {twoOf?.number} or version {second.number}?</p>}
             {open?.app.changed && on === open && <p class="bd-team-question"><b>New in version {number}</b> {open.app.changed}</p>}
+            {from && <p class="muted small">{app.mine ? "You carry" : `${app.by} carries`} on from the one that {from.mine ? "you" : from.by} made.</p>}
             {of && !target && <p class="muted small">The app that this was suggested for isn't shown any more.</p>}
             {app.used && target && <p class="muted small">{target.mine ? "You" : target.by} used it as version {app.used.number}.</p>}
             {copy && base === copy && mineNow && <p class="muted small">{ownCopy()}</p>}
@@ -191,10 +209,10 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
             {more && <p class="muted small">New in this version, it asks to: {more}</p>}
             <TeamSuggested versions={team.suggested(app.key)} onTry={(a) => onOpen(a.key)} />
             <TeamPicked picks={picks} />
-            <TeamAnswers answers={answers} version={open?.app.version ?? app.version} />
+            <TeamAnswers answers={answers} version={open?.app.version ?? app.version} number={open?.app.number ?? app.number} />
             <div class="bd-team-list">
               {comments.length
-                ? <TeamComments comments={comments} number={number} spots={spots} {...(lit ? { lit } : {})} {...(app.mine && onChange ? { onChange } : {})} onPart={(c) => { if (c.part) light([c.id]); if (c.part) setGlow((g) => ({ path: c.part?.path ?? "", key: (g?.key ?? 0) + 1 })); }}
+                ? <TeamComments comments={comments} number={number} version={on?.app.version ?? app.version} spots={spots} {...(lit ? { lit } : {})} {...(app.mine && onChange ? { onChange } : {})} onPart={(c) => { if (c.part) light([c.id]); if (c.part) setGlow((g) => ({ path: c.part?.path ?? "", key: (g?.key ?? 0) + 1 })); }}
                   {...(app.mine && team.canWrite() ? { onDone: (c, done) => void run("say", () => team.setDone(c.id, done)) } : {})} {...(team.canWrite() ? { onUnsay: (c) => void run("say", () => team.unsay(c.id)), ...(open && now ? { onReply: (c, text) => run("say", () => team.reply(open.app, c, text)) } : {}) } : {})} />
                 : <p class="muted small">No comments yet. Try the app, then say what works and what doesn't.</p>}
             </div>
@@ -213,6 +231,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
           </aside>
         )}
       </div>
+      {stopping && now && onStop && <StopShowing name={now.name} said={comments.length > 0} suggested={team.suggested(now.key).length > 0} onStop={() => onStop(now)} onStopped={onBack} onClose={() => setStopping(false)} />}
     </main>
   );
 }

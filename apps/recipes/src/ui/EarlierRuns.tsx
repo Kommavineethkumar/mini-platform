@@ -2,8 +2,9 @@
 // only once the recipe has run. It reads what Recipes already keeps in this workspace and stores nothing.
 import { Button, Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { KEY, deviceTzOffset, formatWhen, runFailure, stepName } from "../core";
+import { type RunRecord, KEY, deviceTzOffset, formatWhen, runFailure, stepName } from "../core";
 import { type EarlierRun, earlierRuns } from "../earlierRuns";
 import { isLong, maskSecrets } from "../readable";
 import { keptOutput } from "../runDiff";
@@ -13,7 +14,7 @@ import { RunDid, changedOf } from "./RunDid";
 import { LongText, ReadableValue } from "./Readable";
 
 /** Drawn anew (`key`) for another workspace, so one's runs never show in the other. `ran`: the id of the run whose result the sheet shows now, so it is not here twice, and is read again after each run. */
-export function EarlierRuns({ recipeId, routines, ran, actions = [], onUndone }: { recipeId: string; routines: readonly RoutineRow[]; ran?: string; actions?: readonly ActionInfo[]; onUndone?: () => unknown }) {
+export function EarlierRuns({ recipeId, routines, ran, actions = [], onUndone, share }: { recipeId: string; routines: readonly RoutineRow[]; ran?: string; actions?: readonly ActionInfo[]; onUndone?: () => unknown; share?: (run: RunRecord) => ComponentChildren }) {
   const [recent, setRecent] = useState<unknown>(null);
   useEffect(() => {
     let live = true;
@@ -41,7 +42,7 @@ export function EarlierRuns({ recipeId, routines, ran, actions = [], onUndone }:
                 <span class="er-when">{formatWhen(r.run.at, tz, now)}{r.routine ? <span class="rc-sub"> {r.routine}</span> : null}</span>
                 <StatusPill status={r.run.status} />
               </button>
-              {shown === r.run.id && <><RunBody r={r} />{changedOf(r.run, actions) && <div class="er-body"><RunDid run={r.run} actions={actions} onUndone={async () => { if (r.run.routineId) return onUndone?.(); setRecent(await mini.kv.get<unknown>(KEY.recent)); }} /></div>}</>}
+              {shown === r.run.id && <><RunBody r={r} share={share?.(r.run)} />{changedOf(r.run, actions) && <div class="er-body"><RunDid run={r.run} actions={actions} onUndone={async () => { if (r.run.routineId) return onUndone?.(); setRecent(await mini.kv.get<unknown>(KEY.recent)); }} /></div>}</>}
             </li>
           ))}
         </ul>
@@ -50,7 +51,7 @@ export function EarlierRuns({ recipeId, routines, ran, actions = [], onUndone }:
   );
 }
 
-function RunBody({ r: { run } }: { r: EarlierRun }) {
+function RunBody({ r: { run }, share }: { r: EarlierRun; share?: ComponentChildren }) {
   const text = maskSecrets(run.text?.trim() ?? "");
   const failed = run.status === "ok" ? null : runFailure(run);
   const gave = text ? [] : run.steps.filter((s) => s.status === "ok" && s.output !== undefined && s.output !== null);
@@ -62,7 +63,7 @@ function RunBody({ r: { run } }: { r: EarlierRun }) {
         const kept = keptOutput(s.output);
         return <div key={i} class="er-step"><div class="pr-cap">{stepName(s)}</div><ReadableValue value={kept.value} />{kept.cut && <div class="rc-sub">Only the start was kept.</div>}</div>;
       })}
-      {text && <div><Button size="sm" icon="copy" onClick={() => copyText(text, "Answer copied")}>Copy answer</Button></div>}
+      {(text || share) && <div class="rs-acts">{text && <Button size="sm" icon="copy" onClick={() => copyText(text, "Answer copied")}>Copy answer</Button>}{share}</div>}
     </div>
   );
 }

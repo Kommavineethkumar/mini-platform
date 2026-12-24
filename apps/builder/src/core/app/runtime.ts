@@ -28,8 +28,10 @@ import { printBootSource } from "./print";
 import { jobBootSource } from "./jobs";
 import { toolBootSource } from "./tools";
 import { linkBootSource, type OpenAnswer } from "./links";
-import { type AppSurfaces, surfaceBootSource } from "./surfaces";
-import { RECORD_PREFIX, type RecordStore } from "./records";
+import type { OpenedAt } from "./openRecord";
+import { type SendAnswer, sendBootSource } from "./sends";
+import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
+import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
 import { type CallHow, SAVE_LIMITS, type SaveError, saveNotice, saveQueue } from "./saving";
 import { PREVIEW_NOTES } from "./uses";
 
@@ -57,8 +59,12 @@ export interface AppHost {
   share?(own: RecordStore, tables: string[]): Promise<RecordStore>;
   /** For an app whose records can be shared: answers its actions that need the page. */
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
+  /** For an app that keeps records: what Mini opened the app at (openRecord.ts), also while it is open. */
+  onOpen?(fn: (at: OpenedAt) => void): void;
   /** Asks Mini to open a web address (links.ts). Absent in the preview and the smoke run, where nothing opens. */
   open?(url: string): Promise<OpenAnswer>;
+  /** Asks Mini to hand a task, a note or an event to another app (sends.ts). Absent in the preview and the smoke run. */
+  send?(intent: string, data: Record<string, unknown>): Promise<SendAnswer>;
 }
 
 /** Posted to the parent when the app's own code fails. `line` is in the model's file, when known. */
@@ -77,16 +83,19 @@ interface BootConfig {
   limit: number;
   save: typeof SAVE_LIMITS;
   valueMax: number;
+  /** localStorage keys an app writes for Mini as it draws: read again when they change elsewhere, but no reason to draw again. */
+  quiet: string[];
   /** Capability id → what the in-frame host answers instead of reaching outside the preview. */
   notes: Record<string, string>;
 }
 
-/** The source the generated page runs before the model's script. */
-export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links">, html = ""): string {
-  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, notes: PREVIEW_NOTES };
+/** The source the generated page runs before the model's script. `panel`: what draws the way into Mini's Records window, in an installed app (recordsPanel.ts). */
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends">, html = "", panel = ""): string {
+  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
-  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}`;
+  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts) or
+  // `mini.send` (sends.ts).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -234,20 +243,73 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
       void queue.again(what === "back");
     });
     const values = new Map<string, string>();
-    // What a job saved behind this page (jobs.ts): read again, unless the page has a newer write of its own on the way.
-    refresh = async (keys) => {
-      for (const key of keys) {
-        const res = (await host?.cap("storage.kv", "getPrefix", { prefix: config.prefix + key, limit: 100 })) as { entries?: Array<{ key?: unknown; value?: unknown }> } | null;
-        const row = (res?.entries ?? []).find((r) => r?.key === config.prefix + key);
-        if (queue.has(config.prefix + key)) continue;
-        if (row) values.set(key, typeof row.value === "string" ? row.value : JSON.stringify(row.value));
-        else values.delete(key);
-      }
+    // When each value was last written here, so an answer that was asked for before is not taken.
+    const wrote = new Map<string, number>();
+    let writes = 0;
+    // Values that changed elsewhere and are still to be read.
+    const elsewhere = new Set<string>();
+    let looking: ReturnType<typeof setTimeout> | null = null;
+    const look = () => {
+      if (looking || !Array.from(elsewhere).some((k) => !queue.has(config.prefix + k))) return;
+      looking = setTimeout(() => {
+        looking = null;
+        const keys = Array.from(elsewhere);
+        elsewhere.clear();
+        // What could not be read comes with the next change.
+        void refresh(keys).catch(() => undefined);
+      }, 30);
     };
+    queue.watch(look);
+    // What a job saved behind this page (jobs.ts), or another open copy of the app: read again and told as a browser tells it, with
+    // a "storage" event. Not over a write of this page's own that is still on its way: that one is read once it is stored.
+    refresh = async (keys) => {
+      for (let i = 0; i < keys.length; i += config.save.entries) {
+        const part = keys.slice(i, i + config.save.entries);
+        const asked = writes;
+        const res = (await host?.cap("storage.kv", "getMany", { keys: part.map((k) => config.prefix + k) })) as { values?: Record<string, unknown> } | null;
+        if (!res?.values) return;
+        for (const key of part) {
+          if (queue.has(config.prefix + key) || (wrote.get(key) ?? 0) > asked) {
+            elsewhere.add(key);
+            continue;
+          }
+          const saved = res.values[config.prefix + key] ?? null;
+          const newValue = saved === null || typeof saved === "string" ? saved : JSON.stringify(saved);
+          const oldValue = values.get(key) ?? null;
+          if (newValue === oldValue) continue;
+          if (newValue === null) values.delete(key);
+          else values.set(key, newValue);
+          if (config.quiet.includes(key)) continue;
+          const Told = (win as unknown as { StorageEvent: typeof StorageEvent }).StorageEvent;
+          win.dispatchEvent(new Told("storage", { key, oldValue, newValue }));
+        }
+      }
+      look();
+    };
+    // Mini tells which keys change only to an app that keeps records or has jobs (installedRuntime.ts `caps.watch`).
+    const listen = () =>
+      host?.watch?.((keys) => {
+        if (keys) {
+          for (const k of keys) if (k.startsWith(config.prefix)) elsewhere.add(k.slice(config.prefix.length));
+          return look();
+        }
+        // Some changes were missed: every key there was or is now.
+        void host?.cap("storage.kv", "list", { prefix: config.prefix }).then((res) => {
+          for (const k of (res as { keys?: string[] } | null)?.keys ?? []) elsewhere.add(k.slice(config.prefix.length));
+          for (const k of values.keys()) elsewhere.add(k);
+          look();
+        }, () => undefined);
+      });
     local = storage(
       values,
-      (k, v) => queue.put(config.prefix + k, v),
-      (k) => queue.drop(config.prefix + k),
+      (k, v) => {
+        wrote.set(k, ++writes);
+        queue.put(config.prefix + k, v);
+      },
+      (k) => {
+        wrote.set(k, ++writes);
+        queue.drop(config.prefix + k);
+      },
       // As a browser's own localStorage does when it is full: the app is told at once, and what was kept before stays.
       (k, v) => {
         if (v.length * 6 + 2 <= config.valueMax || new TextEncoder().encode(JSON.stringify(v)).length <= config.valueMax) return;
@@ -272,6 +334,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
         values.set(at.slice(config.prefix.length), typeof value === "string" ? value : JSON.stringify(value));
       }
       queue.open();
+      listen();
     }).then(() => undefined);
     return local;
   };
@@ -394,9 +457,13 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
   const start = async (fn: (localStorage: unknown, sessionStorage: unknown, mini: unknown) => unknown, map?: LineMap) => {
     if (map && Number.isFinite(map.at) && Number.isFinite(map.from)) lineMap = { at: map.at, from: map.from };
     const shim = local ?? kv(memory());
+    // Thousands of records take a few seconds after Mini has started: until the script runs, no button here does anything.
+    const opening = setTimeout(() => notice?.opening(true), config.save.openingMs);
     await ready;
     // A plug that reads something first (records.ts) does it here; what it could not read, it has said itself.
     for (const first of before) await first(host).catch(() => undefined);
+    clearTimeout(opening);
+    notice?.opening(false);
     patch();
     const h = host;
     type ReachApi = {

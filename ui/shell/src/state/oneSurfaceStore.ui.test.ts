@@ -137,6 +137,57 @@ describe("One surface, the store", () => {
     for (const v of ["n1", "c1"]) { expect(lastState(v)?.objects[0]).toMatchObject({ text: "Launch checklist\nfrom the note", rev: 4 }); expect(lastState(v)?.objects[0]?.others).toBeUndefined(); }
   });
 
+  describe("two places changed clearly apart", () => {
+    const start = "Launch checklist\nbook the room\nsend invites\norder food";
+    const note = start.replace("checklist", "checklist, June"), stickyText = `${start} for 12`, both = `${note} for 12`;
+    const SAID = "Your note and its sticky both changed, so Mini joined them.";
+    let undo: (() => void) | undefined;
+    async function joined(): Promise<string> {
+      setSurfaceDepsForTest({
+        frame: (item) => frames.get(item), visible: () => new Set(["n1", "c1"]), installed: () => true, now: () => clock, open: () => {}, announce: () => {}, workspaces: () => null,
+        call: async (item, name, args) => { calls.push({ item, name, args }); return name === "surface.take" ? take(item) : { output: { ok: true } }; },
+        nameOf: (a) => (a === NOTES ? "Notes" : "Canvas"), toast: (t, u) => { toasts.push(t); if (u) undo = u; }, load: () => saved, save: (b) => { saved = b; return true; },
+      });
+      const id = need(await linkedNote(), "linked object");
+      from("n1", { type: "surface.edit", id, text: start });
+      for (const v of ["c1", "n1"]) from(v, { type: "surface.seen", id, rev: 2 });
+      from("n1", { type: "surface.edit", id, text: note });
+      from("c1", { type: "surface.edit", id, text: stickyText });
+      return id;
+    }
+
+    it("are joined: both views hear the joined text, one line says so, and nothing waits", async () => {
+      const id = await joined();
+      expect(toasts).toEqual([SAID]);
+      for (const v of ["n1", "c1"]) { expect(lastState(v)?.objects[0]).toMatchObject({ id, text: both, rev: 4 }); expect(lastState(v)?.objects[0]?.others).toBeUndefined(); }
+      // Written on before the canvas had followed: the same join, said once.
+      from("c1", { type: "surface.edit", id, text: `${stickyText} people` });
+      expect(surfaceBook.value.objects[0]?.text).toBe(`${both} people`);
+      expect(toasts).toEqual([SAID]);
+    });
+
+    it("Undo gives the choice between the two versions, as they read by then, in both views", async () => {
+      const id = await joined();
+      from("c1", { type: "surface.edit", id, text: `${stickyText} people` });
+      need(undo, "Undo")();
+      for (const v of ["n1", "c1"]) expect(lastState(v)?.objects[0]).toMatchObject({ text: `${stickyText} people`, others: [{ where: "Notes", text: note }] });
+      from("n1", { type: "surface.choose", id, rev: need(surfaceBook.value.objects[0], "object").rev, pick: 1 });
+      expect(surfaceBook.value.objects[0]).toMatchObject({ text: note });
+    });
+
+    it("Undo with the lab off does nothing, and once nothing is linked it says why it stays joined", async () => {
+      const id = await joined();
+      from("c1", { type: "surface.unlink", id, why: "copy" });
+      need(undo, "Undo")();
+      expect(toasts.at(-1)).toBe("It stays joined: it is not in several places any more.");
+      labSurface.value = false;
+      const said = toasts.length;
+      need(undo, "Undo")();
+      expect(surfaceBook.value).toEqual(emptyBook());
+      expect(toasts).toHaveLength(said);
+    });
+  });
+
   it("a view that sends its old text back has only not followed yet: it is told the newest again and nothing waits", async () => {
     const id = need(await linkedNote(), "linked object");
     from("n1", { type: "surface.edit", id, text: "Launch checklist, v2" });

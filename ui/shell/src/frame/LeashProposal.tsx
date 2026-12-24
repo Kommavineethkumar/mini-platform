@@ -13,7 +13,7 @@ import { LEASH_LEVEL_LABEL, type LeashCell, type LeashLevel, type LeashProposal 
 
 /** The leash glyph: three beads, the level in words for screen readers and on hover. */
 export function LeashBeads({ level, decorative = false }: { level: LeashLevel; /** Inside a control that names the level itself. */ decorative?: boolean }) {
-  const label = `Leash: ${LEASH_LEVEL_LABEL[level]}`;
+  const label = `How much the Agent may do: ${LEASH_LEVEL_LABEL[level]}`;
   return (
     <span class="lp-beads" {...(decorative ? { "aria-hidden": "true" } : { role: "img", "aria-label": label, title: label })}>
       {[1, 2, 3].map((i) => <i key={i} class={i <= level ? "on" : undefined} />)}
@@ -56,7 +56,7 @@ export function LeashProposalCard({ proposal: p, onAccept, onNotNow, busy = fals
     <div class="approval-card leash-proposal" role="group" aria-labelledby={titleId} aria-describedby={becauseId}>
       <div class="ac-top">
         <span class="lp-tag">Proposal</span>
-        <span class="ac-class">Earned leash</span>
+        <span class="ac-class">More room for the Agent</span>
         <span style={{ flex: 1 }} />
         <LeashBeads level={p.from} />
         <span class="lp-arrow" aria-hidden="true">→</span>

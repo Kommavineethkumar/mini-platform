@@ -29,7 +29,7 @@ const PROMPTS: &[Prompt] = &[
         description: "What your team did in the workspace or project you have open in Mini, with where each thing is from.",
         args: &[Arg { name: "since", title: "Since when", description: "For example: yesterday at 5 pm, or Monday. The last day when you leave it out.", required: false }],
         actions: &["platform.team.recap.v1"],
-        text: "Tell me what my team did in Mini while I was away{since}. Call {0}. Start with what waits for me (handed to me, sent to me, asked of me), then the rest in a few lines. Name the item or task behind each thing, say from when it is, and pass on what `gaps` says is not known. Do not answer or change anything for me; offer it instead.",
+        text: "Tell me what my team did in Mini while I was away{since}. Call {0}. Start with what waits for me (handed to me, sent to me, asked of me), then what was decided, then the rest in a few lines. Name the item or task behind each thing, say from when it is, and pass on what `gaps` says is not known. Do not answer or change anything for me; offer it instead.",
     },
     Prompt {
         name: "who_is_here",
@@ -48,16 +48,51 @@ const PROMPTS: &[Prompt] = &[
         text: "Tell me what teammates handed to me in Mini. Call {0} with {\"show\": \"with_me\"}, then {1} for each item that has a discussion. For each: its name, who handed it over and when, and what they ask, in a line or two. Oldest first. Do not reply or resolve anything for me; offer it instead.",
     },
     Prompt {
+        name: "find_decision",
+        title: "Where did we decide this?",
+        description: "Finds what your team decided or said about something in Mini, with who, when and where.",
+        args: &[Arg { name: "about", title: "About what", description: "For example: the launch date.", required: true }],
+        actions: &["platform.team.search.v1", "platform.team.discussion.read.v1"],
+        text: "Find what my team decided or said in Mini about this.\nAbout: {about}\nCall {0} with one to three words a teammate would have written, and again with other words when little comes back. Read around a message with {1} when it does not say enough by itself. Start with what was decided, in one line, with who said it, when, and the item's link. Say whether it was marked as decided or only said, and whether anything newer goes against it. If nothing was decided, say so and give what was said last. Pass on what `gaps` says was not searched.",
+    },
+    Prompt {
+        name: "note_decision",
+        title: "Note a decision",
+        description: "Puts what was decided at the top of an item's discussion, for your team to find. Mini asks you before they see it.",
+        args: &[
+            Arg { name: "item", title: "Item", description: "What it is about: the name of a board, a file or a list, or \"this\" for what is open in Mini.", required: true },
+            Arg { name: "decision", title: "Decision", description: "What was decided. When you leave it out, it is taken from this conversation.", required: false },
+        ],
+        actions: &["platform.team.items.v1", "platform.team.discussion.decide.v1"],
+        text: "Note for my team in Mini what was decided.\nItem: {item}\nDecision: {decision}\nFind the item with {0}; when I say \"this\", call it with {\"show\": \"on_screen\"} and take the one with front. If more than one fits, or none does, ask me which. If its `decided` says this already, tell me and stop; if something there goes against it, tell me before you go on. If I gave no decision, take the one we came to in this conversation, in one line that a teammate understands without it; if we came to none, ask me. Then call {1} with the item's app, key and title as given there, and that line as text, without seq. Mini asks me before anyone sees it.",
+    },
+    Prompt {
+        name: "with_teammate",
+        title: "What is with a teammate?",
+        description: "What one teammate has on their plate in Mini, and what they did lately.",
+        args: &[Arg { name: "person", title: "Who", description: "A teammate's name or email address.", required: true }],
+        actions: &["platform.team.items.v1", "platform.team.recap.v1"],
+        text: "Tell me what a teammate has on their plate in Mini.\nWho: {person}\nCall {0} with that person, then {1} with that person and {\"hours\": 168}. Start with what was handed to them and is still open, with who gave it and when, then what they did in the last week in a few lines. Name the item or task behind each thing, and pass on what `gaps` says is not known: little here does not mean that they did little. Do not write to them for me; offer it instead.",
+    },
+    Prompt {
+        name: "my_update",
+        title: "Write my update",
+        description: "Drafts a short update for your team from what you did in Mini. Nothing is sent.",
+        args: &[Arg { name: "since", title: "Since when", description: "For example: yesterday morning, or Monday. The last day when you leave it out.", required: false }],
+        actions: &["platform.team.recap.v1", "platform.team.items.v1"],
+        text: "Draft an update for my team from what I did in Mini{since}. Call {0} with {\"person\": \"me\"}, then {1} with {\"show\": \"with_me\"} for what is still with me. Write it as I would say it, in the first person: what is done, what comes next, and what I wait for, a few lines in all, each naming its item or task. Put in only what the tools gave; ask me about the rest, and tell me what `gaps` says is missing. Show me the draft and send it nowhere.",
+    },
+    Prompt {
         name: "hand_over",
         title: "Hand something over",
         description: "Give an item to a teammate, with a note. Mini asks you before they see anything.",
         args: &[
-            Arg { name: "item", title: "Item", description: "Its name, as the team knows it: a board, a file, a list.", required: true },
+            Arg { name: "item", title: "Item", description: "Its name (a board, a file, a list), or \"this\" for what is open in Mini.", required: true },
             Arg { name: "to", title: "To", description: "A teammate's name or email address.", required: true },
             Arg { name: "note", title: "Note", description: "What is left to do, in your words.", required: false },
         ],
         actions: &["platform.team.items.v1", "platform.team.item.handover.v1"],
-        text: "Hand an item over to a teammate for me in Mini.\nItem: {item}\nTo: {to}\nNote: {note}\nFind the item with {0}. If more than one fits, or none does, ask me which. Then call {1} with its app, key and title as given there, the person, and my note word for word if I gave one. Mini asks me before anyone sees it.",
+        text: "Hand an item over to a teammate for me in Mini.\nItem: {item}\nTo: {to}\nNote: {note}\nFind the item with {0}; when I say \"this\", call it with {\"show\": \"on_screen\"} and take the one with front. If more than one fits, or none does, ask me which. Then call {1} with its app, key and title as given there, the person, and my note word for word if I gave one. Mini asks me before anyone sees it.",
     },
 ];
 

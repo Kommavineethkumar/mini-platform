@@ -10,12 +10,15 @@ import {
   readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
 import { oneLine } from "./dish";
+import { clashText, dinnerClashes, type Eater } from "./notEaten";
 import { DAY_MAX } from "./plan";
 import { counted, neededText } from "./sentences";
 import { myName, type Person, same } from "./shared";
 import { needsOf } from "./shopping";
+import { told } from "./told";
+import type { NotEaten } from "./useNotEaten";
 import type { SharedShopping } from "./useSharedList";
-import { problem, roomError, useTeamRoom } from "./useTeamRoom";
+import { placeName, problem, roomError, useTeamRoom } from "./useTeamRoom";
 import { keepDish, ownDish, type TeamDishes, wholeDish } from "./useTeamDishes";
 
 export interface SharedDinners {
@@ -36,17 +39,18 @@ export interface SharedDinners {
   keep: (dinner: string) => Promise<Done>;
 }
 
+const NOBODY: readonly Eater[] = [];
 const GONE = "That is not on the shared week any more.";
 const CHANGED = "It was changed again since, so it was left as it is.";
 const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 14);
 const plain = (e: unknown): Error => roomError(e, "week");
 
 /** Undefined in a personal workspace. `from`: the first of the seven days on screen. */
-export function useDinners(team: CollabScope | undefined, shopping: SharedShopping | undefined, pot: TeamDishes | undefined, from: string, today: string): SharedDinners | undefined {
+export function useDinners(team: CollabScope | undefined, shopping: SharedShopping | undefined, pot: TeamDishes | undefined, eaters: NotEaten | undefined, from: string, today: string): SharedDinners | undefined {
   const { room, rs, unopened } = useTeamRoom<DinnersValue>(DINNERS, team?.key, dinnerProblem);
-  const entries = rs.entries as readonly DinnersEntry[], meId = team?.self?.id ?? "", known = !!room && rs.status !== "loading";
+  const entries = rs.entries as readonly DinnersEntry[], meId = team?.self?.id ?? "", known = !!room && rs.status !== "loading", people = eaters?.people ?? NOBODY;
   const dinners = useMemo(() => (known ? readDinners(entries) : []), [known, entries]);
-  const week = useMemo((): PlannedWeek | null => (known ? dinnersOut(dinners, from, meId, today) : null), [known, dinners, from, meId, today]);
+  const week = useMemo((): PlannedWeek | null => (known ? dinnersOut(dinners, from, meId, today, (d) => clashText(dinnerClashes(people, d), meId)) : null), [known, dinners, from, meId, today, people]);
   if (!team?.self) return undefined;
   const me: Person = { id: meId, name: myName(team.self.name) };
 
@@ -65,7 +69,7 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
   };
 
   return {
-    place: team.label.project ?? team.label.workspace, all: dinners, live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
+    place: placeName(team), all: dinners, live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
     dish(id, servings) {
       const d = dinners.find((x) => x.id === id);
       return d?.dish ? { dish: dishOut(wholeDish(id, d.dish), servings ?? d.serves), date: d.date, short: !!d.dish.short } : null;
@@ -92,6 +96,7 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         const name = dish?.name ?? ("text" in what ? oneLine(what.text) : ""), serves = dish && (("dish" in what ? what.servings : undefined) ?? dish.serves);
         if (!name) throw problem("Say what to plan: a dish, or text like “Leftovers”.");
         const { back } = await add([{ date, at: Date.now(), name, ...(dish ? { serves, dish } : {}), ...(from ? { from } : {}) }]);
+        told({ dinners: "planned a dinner" });
         return { message: `Planned ${name}${serves ? ` for ${serves}` : ""}, ${dayInWords(date, today)}.${dish?.short && !theirs ? " Its steps are too long to share, so only the ingredients went along." : ""}`, undo: back };
       },
       async change(m, to) {
@@ -101,6 +106,7 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         // A moved dinner goes to the end of its new day.
         const made: DinnerValue = { ...was, ...(moves ? { date: to.date ?? was.date, at: Date.now() } : {}), ...(to.servings ? { serves: to.servings } : {}) };
         await send([{ op: "set", id: key, value: made, base: was }]);
+        told({ dinners: moves ? "moved a dinner" : "changed how many a dinner is for" });
         return {
           message: moves ? `Moved ${m.name} to ${dayInWords(made.date, today)}.` : `${m.name} is now for ${made.serves}.`,
           undo: async () => { const cur = valueAt(key); if (!same(cur, made)) throw problem(CHANGED, "conflict"); await send([{ op: "set", id: key, value: was, base: cur }]); },
@@ -110,11 +116,13 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         now(m.id);
         const gone = removeOps(all(), new Set([m.id])).flatMap((o): DinnersOp[] => { const value = valueAt(o.id); return value ? [{ op: "set", id: o.id, value }] : []; });
         await send(gone.map((o) => ({ op: "del", id: o.id })));
+        told({ dinners: "took a dinner off" });
         return { message: `Took ${m.name} off ${dayInWords(m.date, today)}.`, undo: () => send(gone) };
       },
       async takeOn(m, on) {
         const d = now(m.id), key = cookKey(m.id, meId), say = (yes: boolean): Promise<void> => send([yes ? { op: "set", id: key, value: { name: me.name } } : { op: "del", id: key }]);
         if (mine(d, meId) !== on) await say(on);
+        told({ dinners: on ? "will cook a dinner" : "will not cook a dinner after all" });
         return { message: on ? `You cook ${d.name}, ${dayInWords(d.date, today)}.` : `You do not cook ${d.name} any more.`, undo: () => say(!on) };
       },
       async eat(m, yes) {
@@ -135,6 +143,7 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         const { put, back } = await shopping.bring(each.flatMap((e) => e.needs), each.map((e) => e.src));
         // On the list first: a mark without the things would say they are there.
         try { await send(each.map((e) => ({ op: "set", id: shoppedKey(e.d.id), value: { serves: e.serves } }))); } catch (e) { await back(); throw e; }
+        told({ dinners: `put what ${counted(chosen.length, "dinner")} need${chosen.length === 1 ? "s" : ""} on the shopping list` });
         return {
           message: neededText(put, chosen.map((d) => d.name), [], [...new Set(each.flatMap((e) => e.leftOut))]) || `There is nothing to buy for ${counted(chosen.length, "dish", "dishes")}.`,
           undo: async () => { await back(); await send(each.map((e) => (e.d.shopped === undefined ? { op: "del", id: shoppedKey(e.d.id) } : { op: "set", id: shoppedKey(e.d.id), value: { serves: e.d.shopped } }))); },

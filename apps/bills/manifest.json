@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.5.0",
+  "version": "0.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -51,6 +51,12 @@
         "spending.linked.v1",
         "spending.linked.update.v1"
       ]
+    }
+  ],
+  "provides": [
+    {
+      "id": "dates.items",
+      "version": "1.0.0"
     }
   ],
   "settings": [
@@ -2885,6 +2891,79 @@
       }
     },
     {
+      "id": "bills.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: the days bills are paid and the last day to cancel one, by name. Never an amount. Schedule asks only when the person picked Bills there; other apps and assistants are refused. To answer a question, use bills.upcoming.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "day",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "bills.remind.v1",
       "title": "Send the morning reminder",
       "description": "Scheduled once a day while the person has the morning reminder on: tells them how many bills are to pay, and that a free trial or a last day to cancel is near, also for a team subscription they look after, at most once a day. Only Bills itself can run it.",
@@ -3010,6 +3089,30 @@
                 "about": {
                   "type": "string"
                 },
+                "costBefore": {
+                  "type": "array",
+                  "description": "What it cost before, the newest first",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "cost": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string"
+                      },
+                      "until": {
+                        "type": "string",
+                        "description": "The day the price changed, YYYY-MM-DD"
+                      }
+                    },
+                    "required": [
+                      "cost",
+                      "currency",
+                      "until"
+                    ]
+                  }
+                },
                 "usedBy": {
                   "type": "array",
                   "items": {
@@ -3082,9 +3185,39 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "bills.launcher.find.v1",
+      "title": "Find a bill in the launcher",
+      "description": "The bills as a screen of Mini's launcher, opened first and marked paid second. To read them, use bills.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "bills.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "upcoming",
@@ -3187,16 +3320,16 @@
       "preview": {
         "kind": "list",
         "title": "Bills",
-        "subtitle": "$84.99 still to come in March",
+        
         "unit": "bills",
         "glance": {
-          "text": "2 bills this week",
+          "text": "1 to pay",
           "icon": "cal"
         },
         "items": [
           {
             "title": "Electricity",
-            "subtitle": "Was due yesterday · about $62",
+            "subtitle": "Overdue 1 day · about $62",
             "icon": "bell",
             "action": {
               "id": "bills.paid.v1",
@@ -3232,7 +3365,7 @@
             "subtitle": "14 Apr · $240",
             "icon": "cal"
           }
-        ]
+        ], "footer": {"text": "About $84.99 still to come in March", "open": {"app": "dev.mini.bills", "view": "main"}}
       }
     }
   ],

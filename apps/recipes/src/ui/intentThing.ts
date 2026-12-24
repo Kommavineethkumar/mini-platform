@@ -1,6 +1,12 @@
 // A file or folder another app hands over to run a recipe on: the `recipe.run` intent (CONTRACT § 3.8; Files' "Run a recipe on
 // this…"). An app that may open Recipes itself passes `params.forThing`; Files may not, so what it sent becomes the same param
 // here. Only a place inside the workspace is taken, and nothing runs: the person picks a recipe and presses Run.
+// With `recipeId`, a recipe that comes with Mini and takes such a thing, it opens as a routine to save, that thing filled in
+// ("Do this every week?" after a folder was tidied in Files). Anything else in `recipeId` counts for nothing.
+import { BUILTIN } from "../core";
+import { inputsWith, readForThing } from "../forThing";
+import { type RoutineStart, readInputs, readRoutineStart } from "../offer";
+
 export const RUN_ON_INTENT = "recipe.run";
 // biome-ignore lint/suspicious/noTemplateCurlyInString: Mini's name for the workspace folder, not a template
 export const ROOT = "${workspace}";
@@ -20,10 +26,18 @@ export function thingOf(data: unknown): IntentThing | undefined {
   return { kind, path, title: (name || parts.at(-1) || "Workspace").slice(0, TITLE_MAX) };
 }
 
+/** The routine an intent asks to set up for its thing, as view params; undefined when it names no recipe of Mini's that takes it. */
+function routineFor(thing: IntentThing, data: unknown): { recipeId: string; inputs: Record<string, string>; routine: RoutineStart } | undefined {
+  const { recipeId, inputs, routine } = data as Record<string, unknown>;
+  const recipe = BUILTIN.find((r) => r.id === recipeId), read = readForThing(thing), into = recipe && read && inputsWith(recipe, read);
+  const start = readRoutineStart(routine);
+  return recipe && into && start ? { recipeId: recipe.id, inputs: { ...readInputs(inputs), ...into }, routine: start } : undefined;
+}
+
 /** View params with a handed-over thing as `forThing`; any others as they came. An intent never brings params of its own. */
 export function withIntentThing<T extends object>(params: T): T {
   const p = params as { intent?: unknown; data?: unknown };
   if (p.intent !== RUN_ON_INTENT) return params;
   const forThing = thingOf(p.data);
-  return (forThing ? { forThing } : {}) as T;
+  return (forThing ? routineFor(forThing, p.data) ?? { forThing } : {}) as T;
 }

@@ -210,6 +210,11 @@ describe("what is read is checked", () => {
     for (const bad of [{ ...plan, at: Number.NaN }, { ...plan, at: 9e15 }, { ...plan, at: "soon" }, { ...plan, who: "" }, null]) expect(indexProblem(`t:${T}`, bad)).not.toBeNull();
     expect(indexProblem("t:../x", plan)).not.toBeNull();
   });
+  it("in the list, a day to know a deck by", () => {
+    const by = { name: "Spanish", from: "u1", who: "Asha", day: 20_820 };
+    expect(indexProblem(`b:${T}`, by)).toBeNull();
+    for (const bad of [{ ...by, day: 1.5 }, { ...by, day: -1 }, { ...by, day: 1e9 }, { ...by, day: "Friday" }, { ...by, name: "" }, null]) expect(indexProblem(`b:${T}`, bad)).not.toBeNull();
+  });
   it("in storage, where a deck without a link stays as it was", () => {
     const { asha } = two(), back = cleanDeck(JSON.parse(JSON.stringify(asha.book.deck)));
     expect(back?.team).toEqual(asha.book.deck.team);

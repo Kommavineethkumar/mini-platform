@@ -14,13 +14,13 @@ describe("keys in the Browser's sentences", () => {
   const readLater = () => KINDS.flatMap((k) => k.offers).find((o) => o.name === "Read later")?.how;
   it("are Ctrl and Alt on Windows", () => {
     on("windows");
-    expect(lookAgainTitle()).toBe("Look again (Ctrl+R): reload and show what changed. Alt-click to only reload.");
+    expect(lookAgainTitle()).toBe("Reload and show what changed (Ctrl+R). Alt-click to only reload.");
     expect(readLater()).toMatch(/^Ctrl\+Shift\+B puts a page on your Read later list/);
     expect(historyRowTitle("https://a.example/", change, Date.now())).not.toContain("Option");
   });
   it("are ⌘ and Option on a Mac", () => {
     on("mac");
-    expect(lookAgainTitle()).toBe("Look again (⌘R): reload and show what changed. Option-click to only reload.");
+    expect(lookAgainTitle()).toBe("Reload and show what changed (⌘R). Option-click to only reload.");
     expect(readLater()).toMatch(/^⇧⌘B puts a page on your Read later list/);
   });
 });

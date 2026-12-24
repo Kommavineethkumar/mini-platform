@@ -47,7 +47,7 @@ it("ends an install review with What, Where, Cost and Undo, in that order", asyn
   const dl = must(document.body.querySelector<HTMLElement>('[data-testid="review-cells"]'), "review cells");
   expect(dl.tagName).toBe("DL");
   expect([...dl.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["What", "Where", "Cost", "Undo"]);
-  expect(cell("what")).toContain("Add Terminal Buddy");
+  expect(cell("what")).toContain("Install Terminal Buddy");
   expect(cell("what")).toContain("3 areas, 1 sensitive");
   expect(cell("where")).toContain("Library · just you");
   expect(cell("cost")).toBe("CostFree");

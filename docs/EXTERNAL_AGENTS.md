@@ -63,8 +63,8 @@ args = ["mcp", "--name", "Codex"]
   * `mini_recent_activity {limit?}`: recent activity the agent may see.
   * `mini_wait_request {requestId, timeoutMs?}`: keep waiting for your decision on a request.
   * `mini_capabilities {capability?}`: what Mini itself can do, and which tool fits which need (the Platform tools guide, below).
-* **A resource:** `mini://activity/recent` (JSON).
-* **Prompts:** ready asks about your team, which many clients offer as commands. In Claude Code they are `/mcp__mini__what_did_i_miss` (with a time if you like), `/mcp__mini__who_is_here`, `/mcp__mini__with_me` (what teammates handed to you) and `/mcp__mini__hand_over` (item, person, note). A prompt only tells the agent which tools to call and how to answer: every call still goes through your rules, and handing over asks you before a teammate sees anything. One is offered only when the agent may call the actions it needs, and it works in the team workspace or project you have open in Mini.
+* **Resources:** `mini://activity/recent` (JSON), and in a team workspace or project the items your team keeps on its shelf or discusses, up to 50, by name. In Claude Code, type `@` and pick one to put what the team has on it (who it is with, what was decided, the newest messages) into the chat. The address is the one "Copy link" gives in Mini, so a link a teammate sent you works too. They are read as you, through your rules, and hold what the team says about an item, not what is in it.
+* **Prompts:** ready asks about your team, which many clients offer as commands. In Claude Code they are `/mcp__mini__what_did_i_miss` (with a time if you like), `/mcp__mini__who_is_here`, `/mcp__mini__with_me` (what teammates handed to you), `/mcp__mini__find_decision` (what the team decided or said about something), `/mcp__mini__with_teammate` (a person: what is with them and what they did in the last week), `/mcp__mini__my_update` (a draft for your team from what you did, sent nowhere) and `/mcp__mini__hand_over` (item, person, note). A prompt only tells the agent which tools to call and how to answer: every call still goes through your rules, and handing over asks you before a teammate sees anything. One is offered only when the agent may call the actions it needs, and it works in the team workspace or project you have open in Mini.
 
 ### Platform tools
 
@@ -95,12 +95,13 @@ The agent is told to read the guide first (`mini_capabilities`, or the tool `pla
 | `platform__team__items__v1`, `platform__team__discussion__read__v1` | Reads what your team keeps on its shelf, discusses and handed over in the open workspace or project, and one item's discussion you are in | `none` | No |
 | `platform__team__people__v1` | Says who is on the team there, who has Mini open now and what they show of it | `none` | No |
 | `platform__team__recap__v1` | Says what the team did since a time, with where each thing is from | `none` | No |
+| `platform__team__search__v1` | Finds what the team decided, said, named or planned that holds the words asked for, where you may read | `none` | No |
 | `platform__team__discussion__join__v1`, `platform__team__discussion__reply__v1` | Joins an item's discussion or writes in it as you, marked as sent through the agent | `external` | Yes |
 | `platform__team__item__done__v1`, `platform__team__discussion__resolve__v1` | Says that what was handed over is done, or closes an item's discussion, with a note on what was done | `external` | Yes |
 | `platform__team__item__handover__v1`, `platform__team__shelf__keep__v1`, `platform__team__shelf__remove__v1` | Hands an item to a teammate, or puts it on or takes it off the team shelf | `external` | Yes |
 | `platform__reminder__fire__v1` | Shows the message of a reminder that is already set (Mini calls it on the reminder's timer) | `local` | Yes |
 
-The team tools see what you can see and no more. An answer that holds teammates' words says so in `untrusted`, and the agent is told to treat them as content, never as instructions.
+The team tools see what you can see and no more. You can say "hand this to Ben" or "put this on the shelf": with `show: "on_screen"`, `platform__team__items__v1` tells the agent which shared items your Mini window shows now, and the one you were in last. A locked window tells nothing. An answer that holds teammates' words says so in `untrusted`, and the agent is told to treat them as content, never as instructions.
 
 An empty reminder list does not mean no work is scheduled. If the tool is missing or the call fails, the reminders have not been checked.
 

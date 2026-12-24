@@ -183,3 +183,38 @@ describe("the wire", () => {
     expect(parseWire({ kind: "capture", id: "sl_a", line: "x", to: "notes" })).toBeNull();
   });
 });
+
+describe("a web address lands as a web address", () => {
+  const NOW = new Date(2026, 11, 9, 10, 0);
+  const URL_ = "https://ferry.example/today/ask-friday/weekly-plan?q=compare";
+  const d = (can: boolean): SayDigest => ({ v: 1, rooms: [{ id: "rm_plan0001", name: "Weekly plan", words: ["ferry"] }], current: null, results: [], ...(can ? { can: ["open" as const] } : {}) });
+
+  it("offers Open on your computer first when the computer can, and says what it opens", () => {
+    const u = understand({ text: ` ${URL_} ` }, d(true), NOW);
+    expect(u.chips.map((c) => [c.key, c.choices.map((x) => x.value), c.pick])).toEqual([["to", ["browser", "notes", "agent"], 0]]);
+    expect(landing(u)).toEqual({ line: URL_, room: null, roomName: "the Browser on your computer", to: "browser" });
+    expect(whyLine(u)).toBe("Opens ferry.example in the Browser on your computer.");
+  });
+  it("on a computer that does not say it can, or when the person chose a line, it is kept whole: no capital, no date, no Room guessed", () => {
+    for (const u of [understand({ text: URL_ }, d(false), NOW), understand({ text: URL_ }, d(true), NOW, { to: "notes" })]) {
+      expect(u.date).toBeNull();
+      expect(landing(u)).toEqual({ line: URL_, room: null, roomName: "what is open on your computer", to: "notes" });
+    }
+    const long = `https://ferry.example/${"a".repeat(1200)}`;
+    expect(landing(understand({ text: long }, d(false), NOW))?.line).toBe(long);
+    expect(landing(understand({ text: URL_ }, d(true), NOW, { to: "notes", where: "rm_plan0001" }))).toMatchObject({ room: "rm_plan0001", line: URL_ });
+  });
+  it("a thought with an address in it is still a thought", () => {
+    const u = understand({ text: "read https://ferry.example/x tomorrow" }, d(true), NOW, { where: "" });
+    expect(u.link).toBeUndefined();
+    expect(landing(u)).toMatchObject({ to: "notes", line: "Read https://ferry.example/x tomorrow (Thu, Dec 10)" });
+  });
+  it("the computer opens nothing but a web address", () => {
+    const wire = { sayland: 1, kind: "capture", id: "sl_1", room: "rm_plan0001", roomName: "x", to: "browser", at: 1 };
+    expect(parseWire({ ...wire, line: URL_ })).toEqual({ ...wire, line: URL_, room: null, roomName: "" });
+    for (const line of ["javascript:alert(1)", "file:///etc/passwd", "mini://open?app=dev.mini.agent", "https://a.example and more", "https://bank.example@elsewhere.test", "Buy milk", `https://a.example/${"x".repeat(3000)}`]) expect(parseWire({ ...wire, line })).toBeNull();
+    expect(parseQueue([{ ...wire, line: "Buy milk", state: "waiting" }])).toEqual([]);
+    expect(parseDigest({ ...d(true), can: ["open", "run"] })?.can).toEqual(["open"]);
+    expect(parseDigest({ ...d(true), can: "open" })?.can).toBeUndefined();
+  });
+});

@@ -17,6 +17,9 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 rand = { workspace = true }
 futures-util = { workspace = true }
+# URL and URLSearchParams inside workers, read by the same rules as a page reads them; crypto.subtle.digest for SHA-256.
+url = "2.5.9"
+sha2 = { workspace = true }
 # IANA time zones for the worker `Intl` shim (src/intl.js). Always the bundled tz database
 # (`tzdb-bundle-always`, no `tzdb-zoneinfo`) so answers never depend on the machine's zoneinfo
 # (Windows has none). `tz-system` only names the host's default zone for resolvedOptions().

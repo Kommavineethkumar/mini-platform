@@ -224,3 +224,14 @@ it("eases the offline line and the notice exit with tokens only, and keeps both 
   expect(media).toContain(".creative-notice-exit { display: none; animation: none; }");
   expect(css).toContain(':root[data-motion="reduced"] .creative-notice-exit { display: none; animation: none; }');
 });
+
+it("starts the keyboard at the session's title when it was opened from the list, and leaves it where it is otherwise", async () => {
+  fx.room = Promise.resolve(fakeRoom("live"));
+  const open = (enter: boolean) => act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} enter={enter} />, root); });
+  await open(false);
+  expect(document.activeElement).toBe(document.body);
+  await act(() => render(null, root));
+  await open(true);
+  expect(document.activeElement?.tagName).toBe("H1");
+  expect(document.activeElement?.textContent).toContain("Offsite ideas");
+});
