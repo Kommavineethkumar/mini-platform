@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.64.0",
+    "version": "1.64.1",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.20.0",
+    "version": "0.21.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -90,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.56.0",
+    "version": "1.59.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -184,7 +184,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.19.0",
+    "version": "0.20.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -233,7 +233,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.18.0",
+    "version": "1.18.1",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -558,7 +558,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.18.0",
+    "version": "1.19.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -578,7 +578,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.16.1",
+    "version": "0.17.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -591,8 +591,16 @@
     }
   },
   "dev.mini.spending": {
-    "version": "0.3.0",
+    "version": "0.4.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "bills.payments.v1",
+          "sharedcosts.mine.v1",
+          "sharedcosts.owed.v1",
+          "sharedcosts.groups.list.v1"
+        ]
+      },
       "storage.kv": {}
     }
   },
@@ -704,7 +712,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.17.0",
+    "version": "0.17.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
