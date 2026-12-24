@@ -12,6 +12,7 @@ import type { ChatFilter, Controller, UiState } from "./controller";
 import { pageStarters, type PageStarter } from "./composerAdd";
 import { foreignRunWords } from "./uiState";
 import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
+import { UnreadReply } from "./UnreadReply";
 import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
@@ -1164,8 +1165,10 @@ export function Chat({ c }: { c: Controller }) {
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running} />}
                   </div>
-                ) : (
+                ) : s.session.running && it.runId === s.session.runId ? (
                   <Skeleton key={it.id} width="50%" />
+                ) : (
+                  <div key={it.id} data-item={it.id} {...later(i)}><UnreadReply c={c} id={it.runId} /></div>
                 ),
               )}
               {/* Where the run is working, live: only once it is in an app, and floating at the edge while scrolled away. */}
