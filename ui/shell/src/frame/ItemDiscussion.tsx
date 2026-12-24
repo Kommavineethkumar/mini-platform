@@ -20,6 +20,7 @@ import { sharedViews } from "../state/sharedItems";
 import { appById, connection, toast } from "../state/store";
 import "./teamSheet.css";
 import { ItemLinkChip } from "./ItemLinkChip";
+import { StatusHint } from "./StatusHint";
 import "./itemDiscussion.css";
 
 /** What takes the keyboard first: the message box, the search for a person, the list's first row. */
@@ -298,6 +299,7 @@ function Composer({ t, item }: { t: Thread; item: DiscussedItem }) {
           onInput={(e) => { change({ ...draft, text: e.currentTarget.value }); look(e.currentTarget); }}
           onKeyDown={onKey} onClick={(e) => { if (at) look(e.currentTarget); }} onBlur={() => setAt(null)} />
       </div>
+      <StatusHint scope={item.scope} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
       <div class="idisc-send"><Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button></div>
     </form>
   );
@@ -341,6 +343,7 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
         {!people.length && <p class="idisc-quiet" role="status">{found.status === "failed" ? "Mini cannot look people up right now. Check the connection and type the name again." : found.status === "ready" ? "No one found." : "Looking for people"}</p>}
         {people.length > PEOPLE_SHOWN && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
+      <StatusHint scope={item.scope} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />
       <textarea class="inp" rows={2} aria-label="Note" placeholder="Add a note (optional)" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
       {failed && <ErrorNote error={`Not handed over. ${failed}`} />}
       <p class="idisc-quiet">{who ? `${who.name} gets a notification, and everyone here sees it is with them.` : "They get a notification, and everyone here sees who it is with."}</p>

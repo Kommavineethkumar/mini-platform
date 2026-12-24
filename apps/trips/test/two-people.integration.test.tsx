@@ -92,6 +92,19 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     expect(JSON.stringify(room.entries())).not.toMatch(/HX7K2P|Diary/);
     expect((await full(ben, lisbon)).bookings).toMatchObject([{ title: "Hotel Alma", codeWith: "Asha", hasCode: false }]);
 
+    // A thing for everyone: Ben brings it, Asha sees that, and it is on Ben's list to pack. The hotel says who booked it.
+    await pa.press("Packing");
+    await pa.adds("Add for everyone", "First-aid kit");
+    await pb.press("Packing");
+    await pb.press("I’ll bring it: First-aid kit");
+    await pb.says("You bring it");
+    await pa.says("Ben brings it");
+    await until("Ben’s own count", async () => (await ben.action("trips.list.v1", {})).next?.packing?.total === 1);
+    await pb.press("Bookings");
+    await pb.says("Asha booked it and has the code");
+    await pb.press("Plan");
+    await pa.press("Plan");
+
     // Vic reads all of it and is offered nothing that would fail.
     await pv.opens(lisbon);
     await pv.says("You can look at it, not change it.");
@@ -115,6 +128,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     const own = await full(asha, lisbon);
     expect(own.ideas.map((e) => e.text).sort()).toEqual(["Castle", "Fado", "Tram 28"]);
     expect(own.bookings).toMatchObject([{ code: "HX7K2P" }]);
+    expect((await full(ben, left.id)).packing.groups.flatMap((g) => g.items.map((i) => i.name))).toEqual(["First-aid kit"]);
     expect((await trips(asha)).map((x) => x.id).sort()).toEqual([lisbon, secret].sort());
     await until("an empty room", () => room.entries().length === 0);
     room.close();

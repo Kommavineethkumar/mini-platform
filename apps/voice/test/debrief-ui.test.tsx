@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { mini } from "@mini/sdk";
 import { Debrief } from "../src/ui/Debrief";
 import { createDebriefPlatform } from "../src/platform/debrief-host";
 import type { DebriefPlatform } from "../src/session/debrief";
@@ -164,15 +165,52 @@ describe("debrief draft, calm by default", () => {
     root.remove();
   });
 
-  it("says so when there is no project to share to, and reads the projects again when the person comes back", async () => {
+  it("sends the draft to any app when there is no project, with Send to… as the one primary button", async () => {
+    const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, handler: "dev.mini.notes/view:capture" });
+    const { root } = await draft({ projects: async () => [] });
+    expect(root.querySelector('select[aria-label="Project"]')).toBeNull();
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Send to…"]);
+    await act(() => must(button(root, "Send to…")).click());
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    const sent = must(send.mock.calls[0])[0] as { intent: string; choose: boolean; data: { title: string; text: string } };
+    expect(sent).toMatchObject({ intent: "share.text", choose: true });
+    expect(Object.keys(sent.data).sort()).toEqual(["back", "text", "title"]);
+    expect((sent.data as unknown as { back: unknown }).back).toEqual({ view: "main", params: { debrief: expect.any(String) } });
+    expect(sent.data.title).toMatch(/^Debrief /);
+    expect(sent.data.text).toContain("## Open questions\n\n- Who owns the on-call rota?");
+    expect(sent.data.text).toContain("## Tasks\n\n- [ ] Priya will write the runbook");
+    expect(sent.data.text).not.toMatch(/hunter2|4111/);
+    expect(root.textContent).toContain("Sent. The draft stays here until you discard it.");
+    await act(() => must(button(root, "Discard draft")).click()); await flush();
+    expect(root.textContent).toContain("Draft discarded here. What you sent is in the app you sent it to.");
+    expect(root.textContent).not.toContain("Nothing was kept or shared");
+    send.mockRestore();
+    root.remove();
+  });
+
+  it("does not send a draft that still holds a secret, and says why", async () => {
+    const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, handler: null });
+    const { root } = await draft({ projects: async () => [] });
+    const row = must([...root.querySelectorAll<HTMLElement>(".line-row")].find((r) => r.querySelector("textarea")?.value.includes("hunter2")));
+    await act(() => must(row.querySelector<HTMLInputElement>('input[type="checkbox"]')).click());
+    await act(() => must(button(root, "Send to…")).click());
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("looks like a secret, number or contact detail is still in the text");
+    send.mockRestore();
+    root.remove();
+  });
+
+  it("brings the project picker forward when a project turns up, and keeps Send to… beside it", async () => {
     let list: { id: string; name: string }[] = [];
     const { root } = await draft({ projects: async () => list });
-    expect(root.textContent).toContain("Voice found no team projects in Board");
     list = [{ id: "prj_1", name: "Apollo" }];
     await act(() => { window.dispatchEvent(new Event("focus")); });
     await flush();
-    expect(root.textContent).not.toContain("Voice found no team projects in Board");
     expect(must(root.querySelector<HTMLSelectElement>('select[aria-label="Project"]')).disabled).toBe(false);
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Preview what will be shared"]);
+    expect(button(root, "Send to…")).toBeTruthy();
     root.remove();
   });
 
@@ -183,7 +221,7 @@ describe("debrief draft, calm by default", () => {
     expect(head(root).getAttribute("aria-expanded")).toBe("true");
     for (const label of ["Heard as", "Should be"]) expect(shown(root.querySelector(`[aria-label="${label}"]`))).toBe(true);
     expect(shown(button(root, "Replace everywhere"))).toBe(true);
-    expect(shown(root.querySelector('[role="switch"][aria-label="Include the transcript in what is shared"]'))).toBe(true);
+    expect(shown(root.querySelector('[role="switch"][aria-label="Include the transcript in what is sent"]'))).toBe(true);
     root.remove();
   });
 
