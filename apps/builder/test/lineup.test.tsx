@@ -87,7 +87,7 @@ describe("Line up changes in the chat", () => {
     await enter();
     expect(p.onSend).not.toHaveBeenCalled();
     expect(box().value).toBe("Make it blue");
-    expect(box().placeholder).toBe("Type your next change");
+    expect(box().placeholder).toBe("Type your next change while this one finishes");
   });
 
   it("on: Enter while a change runs lines the words up and clears the box", async () => {

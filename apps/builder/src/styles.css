@@ -109,8 +109,6 @@
 .bd-apps-search-in { flex: 1; min-width: 0; height: var(--sp-8); border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
 .bd-apps-search-in::-webkit-search-cancel-button { display: none; }
 .bd-apps-search-key { margin-right: var(--sp-1); }
-/* A narrow pane: the heading keeps its line and the search takes one of its own. */
-@media (max-width: 520px) { .bd-apps-search { width: 100%; max-width: none; } }
 .bd-apps-empty { font-size: var(--fs-body); }
 .bd-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: var(--sp-2); }
 .bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
@@ -162,9 +160,6 @@
 @media (hover: none) { .bd-turn-reuse { opacity: 1; } }
 .bd-turn-when { white-space: nowrap; }
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.bd-turn > .bd-turn-foot { margin-top: var(--sp-05); padding-left: calc(var(--sp-35) + var(--sp-15)); }
-/* A plain button on its own has no edge to line up, so its word does. */
-.bd-turn > .bd-turn-foot > .btn.ghost:first-child { margin-left: calc(-1 * var(--sp-25)); }
 .bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 /* Plan first: the plan a turn was made from, closed until asked for. One quiet line; it opens in place. */
 /* What follows the question lines up with its words, not with the mark. */
@@ -234,6 +229,9 @@ button.bd-work-name:hover { background: var(--hover); }
 .bd-last > summary:hover { color: var(--ink); }
 .bd-last > pre { max-height: 240px; overflow: auto; margin: 0; }
 .bd-working > .mini-banner { margin: var(--sp-2) var(--sp-3) 0; }
+/* A notice with two lines and one button: the button sits at the middle of the notice, not beside its first line. */
+:is(.bd-start-col, .bd-working) > .mini-banner { align-items: center; }
+:is(.bd-start-col, .bd-working) > .mini-banner > .mini-banner-glyph { align-self: flex-start; }
 /* Build together (Labs, work.together 1.1): who made this app, one quiet line under its name; it fades in, and simply is there
    with reduced motion. */
 .bd-working > .bd-made-together {
@@ -439,7 +437,7 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 /* The words say it; without the pictures the bar keeps to one row. */
 .bd-narrow .bd-stage-bar { gap: var(--sp-1); }
 .bd-narrow .bd-stage-bar .btn > [aria-hidden], .bd-narrow .bd-hint-keys { display: none; }
-.bd-eye { font-size: var(--fs-meta); letter-spacing: var(--track-body); text-transform: uppercase; color: var(--muted); margin-bottom: var(--sp-1); }
+.bd-eye { font-size: var(--fs-meta); letter-spacing: var(--track-body); color: var(--muted); }
 .bd-title { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .bd-act { display: flex; gap: var(--sp-2); }
 .bd-body { display: flex; flex-direction: column; gap: var(--gap); flex: 1; min-width: 0; }

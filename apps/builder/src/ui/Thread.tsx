@@ -512,7 +512,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             <PointedLine names={splitPointed(running.ask).pointed} />
             {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. The clock
                 beside it says the change is alive when one step takes long (affectUI's Thinking State keeps the same count). */}
-            {running.progress && <div class="bd-turn-run"><span class="bd-turn-mark agent" aria-hidden="true"><Icon name="agent" size={14} /></span><p class="bd-turn-progress mini-shimmer">{runLine(running)}</p><RunClock /></div>}
+            {running.progress && <div class="bd-turn-run"><p class="bd-turn-progress mini-shimmer">{runLine(running)}</p><RunClock /></div>}
             <PlanView plan={running.plan} />
             {running.uses && (
               <div class="bd-turn-cap">
