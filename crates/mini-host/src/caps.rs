@@ -1407,6 +1407,7 @@ mod tests {
         assert_eq!(out["context"]["org"], "org_b");
         let ev = rx.try_recv().unwrap();
         assert_eq!(ev.kind, "view.open");
+        assert!(open_view(&h.state, &here(), "core", &json!({ "viewId": "reminders" }), &Actor::User).is_ok());
         let plain = open_view(&h.state, &here(), "core", &json!({ "viewId": "library" }), &Actor::User).unwrap();
         assert!(plain.get("context").is_none());
         assert!(open_view(&h.state, &here(), "dev.mini.teamboard", &json!({ "context": { "workspace": "local:ws_nope" } }), &Actor::User).is_err());
