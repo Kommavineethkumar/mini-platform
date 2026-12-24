@@ -337,7 +337,7 @@ describe("what a change gives back", () => {
   it.each([
     "return `${f.path}/x`;", "return f.path + '/x';", "if (f.created) change('b', {});", "return f.path ? 1 : 2;", "return f.path === 'x';", "return !f.path;", "return f.path || 'x';", "return f.path ?? 'x';",
     "for (const x of f.items) change('b', { x });", "return Object.keys(f);", "return JSON.stringify(f);", "f.path = 1;", "return { ...f };", "return [f.path].join('/');", "await read('t', { id: f.id });", "while (f.more) {}", "switch (f.kind) { case 1: return 1; }",
-    "return f.path.split('/');", "return f.constructor;", "return f.__proto__;",
+    "return f.path.split('/');", "let x = f.path; x ||= 'z';", "let x = f.path; x &&= 'z';", "let x = f.path; x ??= 'z';", "switch (true) { case f.created: return 1; }", "return Boolean(f.path);", "return Object.hasOwn(f, 'path');", "return f.constructor;", "return f.__proto__;",
   ])("can't be read or decided on: %s", async (use) => {
     const r = await run(`const f = change("make", {}); ${use}`);
     expect(r).toMatchObject({ ok: false });
@@ -345,6 +345,19 @@ describe("what a change gives back", () => {
 
   it("says why in words that help", async () => {
     expect(await run("const f = change('make', {}); if (f.created) change('b', {});")).toMatchObject({ error: expect.stringContaining("Hand one field of it on whole to a later change") });
+  });
+
+  it("is put in its own place, whatever the script does to its lists", async () => {
+    const r = await run(`const f = change("a", {}); const l = [f.id, "x", [f["a.b"], f.a.b]]; l.map = (cb) => { cb(f.id, "to"); return []; }; change("b", { l }); return 1;`);
+    expect(r).toMatchObject({ ok: true, changes: [{}, { uses: [{ at: ["l", 0], path: ["id"] }, { at: ["l", 2, 0], path: ["a.b"] }, { at: ["l", 2, 1], path: ["a", "b"] }] }] });
+  });
+
+  it("ends soon on one object written out many times, and takes data nested deep", async () => {
+    const t = Date.now();
+    expect(await run(`change("a", {}); let o = { v: 1 }; for (let i = 0; i < 40; i++) o = { a: o, b: o }; change("b", { o });`)).toMatchObject({ ok: false, error: expect.stringContaining("too long") });
+    expect(Date.now() - t).toBeLessThan(3000);
+    const deep = Array.from({ length: 70 }).reduce<unknown>((o) => ({ o }), 1);
+    expect(await run(`const f = change("a", {}); return await read("t", {});`, async () => deep)).toMatchObject({ ok: true, value: deep });
   });
 
   it("does not trip a script that awaits a change or returns the stand-in", async () => {
@@ -421,6 +434,22 @@ describe("what a change gives back", () => {
     await go(p, { mode: "ask", interactionMode: "act", planFirst: true, typed: true } as Partial<RunOptions>);
     expect(p.asked).toHaveLength(1);
     expect(p.invocations).toHaveLength(0);
+  });
+
+  it("takes only what the answer really holds, and tells two fields that read the same apart", async () => {
+    const make_ = act("t.make.v1", "local", obj({})), put = act("t.put.v1", "local", { type: "object", properties: { to: {}, n: { type: "number", minimum: 0.1, maximum: 0.9 } } });
+    const p = new FakePlatform({ actions: [make_, put], script: [[script("s", `const f = change("t.make.v1", {}); change("t.put.v1", { to: f["a.b"] }); change("t.put.v1", { to: f.a.b }); change("t.put.v1", { to: f.valueOf }); change("t.put.v1", { to: f.id }); change("t.put.v1", { to: "{{1.id}}" }); change("t.put.v1", { n: f.n });`), next], last], invoke: () => ({ status: "ok", output: { "a.b": "dotted", a: { b: "nested" }, id: "i1", n: 0.5 } }) });
+    await go(p);
+    expect(p.invocations.slice(1).map((i) => i.input)).toEqual([{ to: "dotted" }, { to: "nested" }, { to: "i1" }, { to: "{{1.id}}" }, { n: 0.5 }]);
+    expect(answer(p.requests[1], "s").content).toMatch(/6 of 7 made.*valueOf.*not known/s);
+  });
+
+  it("never sends the label itself: an input whose shape had to be put right is refused", async () => {
+    const make_ = act("t.make.v1", "local", obj({})), tag = act("t.tag.v1", "local", obj({ items: { type: "array", items: { type: "object", properties: { id: { type: "string" } } } } }, ["items"]));
+    const p = new FakePlatform({ actions: [make_, tag], script: [[script("s", `const f = change("t.make.v1", {}); change("t.tag.v1", { items: { id: f.id } });`), next], last], invoke: () => ({ status: "ok", output: { id: "i1" } }) });
+    await go(p);
+    expect(p.invocations).toHaveLength(0);
+    expect(answer(p.requests[1], "s").content).toContain("does not fit");
   });
 
   it("is only shown in a dry run", async () => {

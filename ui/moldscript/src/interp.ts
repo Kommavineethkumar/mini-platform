@@ -401,7 +401,7 @@ export class Interpreter {
         const d = this.known(yield* this.ev(st.disc, s));
         const inner = new Scope(s);
         let matched = -1;
-        for (let i = 0; i < st.cases.length && matched < 0; i++) { const t = st.cases[i].test; if (t && (yield* this.ev(t, inner)) === d) matched = i; }
+        for (let i = 0; i < st.cases.length && matched < 0; i++) { const t = st.cases[i].test; if (t && this.known(yield* this.ev(t, inner)) === d) matched = i; }
         if (matched < 0) matched = st.cases.findIndex((c) => !c.test);
         for (let i = Math.max(matched, 0); matched >= 0 && i < st.cases.length; i++) {
           const c = yield* this.block(st.cases[i].body, inner);
@@ -651,8 +651,8 @@ export class Interpreter {
       ref.set(v);
       return v;
     }
-    const cur = ref.get();
     const logic = e.op === "&&=" || e.op === "||=" || e.op === "??=";
+    const cur = logic ? this.known(ref.get()) : ref.get();
     if (logic && (e.op === "&&=" ? !cur : e.op === "||=" ? cur : cur !== null && cur !== undefined)) return cur;
     const rhs = yield* this.ev(e.value, s);
     const v = logic ? rhs : binop(e.op.slice(0, -1), cur, rhs);

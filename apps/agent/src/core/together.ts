@@ -147,7 +147,7 @@ export const knownToLack = (schema: unknown, path: readonly string[]): boolean =
   let s = schema;
   for (const p of path) {
     if (!isObj(s) || !isObj(s.properties)) return false;
-    if (!(p in s.properties)) return s.additionalProperties !== true;
+    if (!Object.hasOwn(s.properties, p)) return s.additionalProperties !== true;
     s = s.properties[p];
   }
   return false;

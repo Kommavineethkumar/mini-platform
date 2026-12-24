@@ -16,15 +16,21 @@ export interface Use {
 }
 export type Scalar = string | number | boolean;
 
-const MAX_DEPTH = 6, MAX_NEST = 60, MAX_VALUE = 512;
+const MAX_DEPTH = 6, MAX_NEST = 500, MAX_PARTS = 250_000, MAX_VALUE = 512;
 const UNKNOWN = "What a change gives back is known only once it has been made, after the script. Hand one field of it on whole to a later change, like { to: folder.path }; it can't be read, joined to a text or compared";
 
 export const useLabel = (u: Pick<Use, "from" | "path">) => `{{${[u.from, ...u.path].join(".")}}}`;
+/** A field, for people and models to read. Two fields can read the same ("a.b"), so a value is never looked up by it. */
+export const pathName = (path: readonly string[]) => path.join(".");
+/** A field, to look its value up by. */
+export const pathKey = (path: readonly string[]) => JSON.stringify(path);
 
 const isPlainObject = (v: object) => { const p: unknown = Object.getPrototypeOf(v); return p === Object.prototype || p === null; };
 
 export class Later {
   private readonly made = new WeakMap<object, { from: number; path: string[] }>();
+  /** There is a stand-in somewhere: until then nothing has to be looked through. */
+  private any = false;
 
   /** The stand-in for what change `from` gives back. */
   of(from: number, path: string[] = []): object {
@@ -40,8 +46,9 @@ export class Later {
         if (!field) fields.set(key, field = this.of(from, [...path, key]));
         return field;
       },
-      set: no, has: no, ownKeys: no, deleteProperty: no, defineProperty: no, setPrototypeOf: no,
+      set: no, has: no, ownKeys: no, deleteProperty: no, defineProperty: no, getOwnPropertyDescriptor: no, setPrototypeOf: no,
     });
+    this.any = true;
     this.made.set(stand, { from, path });
     return stand;
   }
@@ -49,15 +56,22 @@ export class Later {
   /** `v` with a label in the place of each stand-in, and what stood where. Anything else is left as it is. */
   takeOut(v: unknown): { value: unknown; uses: Use[] } {
     const uses: Use[] = [];
-    const walk = (x: unknown, at: (string | number)[]): unknown => {
+    if (!this.any) return { value: v, uses };
+    const at: (string | number)[] = [];
+    let parts = 0;
+    const inside = (key: string | number, y: unknown): unknown => { at.push(key); const out = walk(y); at.pop(); return out; };
+    const walk = (x: unknown): unknown => {
+      // The same object many times over counts each time: written out, it is that long.
+      if (++parts > MAX_PARTS) throw new RangeError("That is too long");
       if (typeof x !== "object" || x === null) return x;
       const here = this.made.get(x);
-      if (here) { uses.push({ at, ...here }); return useLabel(here); }
+      if (here) { uses.push({ at: [...at], ...here }); return useLabel(here); }
       if (at.length > MAX_NEST) throw new RangeError("That is nested too deep");
-      if (Array.isArray(x)) return x.map((y, i) => walk(y, [...at, i]));
-      return isPlainObject(x) ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y, [...at, k])])) : x;
+      // By hand and not with `map`, which is the script's to replace on a list of its own.
+      if (Array.isArray(x)) { const out: unknown[] = []; for (let i = 0; i < x.length; i++) out.push(inside(i, x[i])); return out; }
+      return isPlainObject(x) ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, inside(k, y)])) : x;
     };
-    return { value: walk(v, []), uses };
+    return { value: walk(v), uses };
   }
 
   /** `v`, when no stand-in is in it (`alone`: when it is not one itself). */
@@ -67,9 +81,7 @@ export class Later {
   }
 }
 
-const get = (v: unknown, path: readonly string[]): unknown => path.reduce<unknown>((x, p) => (typeof x === "object" && x !== null && Object.hasOwn(x, p) ? (x as Record<string, unknown>)[p] : undefined), v);
-export const pathKey = (path: readonly string[]) => path.join(".");
-
+const get = (v: unknown, path: readonly (string | number)[]): unknown => path.reduce<unknown>((x, p) => (typeof x === "object" && x !== null && Object.hasOwn(x, p) ? (x as Record<string, unknown>)[p] : undefined), v);
 /** The single values at `paths` of an answer: short ones only, as an id, a path or a name is. */
 export function pick(answer: unknown, paths: readonly string[][]): Record<string, Scalar> {
   return Object.fromEntries(paths.flatMap((p): [string, Scalar][] => {
@@ -77,6 +89,14 @@ export function pick(answer: unknown, paths: readonly string[][]): Record<string
     return typeof v === "number" || typeof v === "boolean" || (typeof v === "string" && v.length <= MAX_VALUE) ? [[pathKey(p), v]] : [];
   }));
 }
+
+/** What is known of field `path`: only what was really there, and never what every object has (`valueOf`). */
+export const known = (gave: Readonly<Record<string, Scalar>> | undefined, path: readonly string[]): Scalar | undefined => {
+  const key = pathKey(path);
+  return gave && Object.hasOwn(gave, key) ? gave[key] : undefined;
+};
+/** Whether each label is still where it was written: an input that was put right may have been given another shape. */
+export const inPlace = (input: unknown, uses: readonly Use[]): boolean => uses.every((u) => get(input, u.at) === useLabel(u));
 
 /** `input` with `value` put in each place that waits for one. */
 export function fill(input: unknown, uses: readonly Use[], value: (u: Use) => unknown): unknown {

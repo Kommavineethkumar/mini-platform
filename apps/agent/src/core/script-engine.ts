@@ -53,6 +53,7 @@ export const runHere: ScriptEngine = async (source, read, { thinkMs = THINK_MS, 
   const later = new Later();
   const interp = new Interpreter({
     ...stdlib(),
+    Boolean: (v: unknown) => Boolean(later.none(v, true)),
     read: async (tool: unknown, input: unknown) => {
       open();
       const name = named(tool, "read");

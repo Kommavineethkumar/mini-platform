@@ -44,7 +44,8 @@ later change can use such a value (`core/script-later.ts`), and the list still s
 - **On the list** the value is named by where it comes from: *Move a file · a.pdf · to: the new “Invoices”*. After
   the change was made its line has the real value.
 - **Nobody knows it yet, the script included.** Reading it, joining it to a text, comparing it or deciding on it (`if`, `?:`, `||`) is an
-  error that says so. So the list never depends on an answer, only a value on it does.
+  error that says so. So the list never depends on an answer, only a value on it does. A built-in that looks at it by itself, like
+  `includes`, can't say so and finds nothing.
 - **Checked before the first change:** a field that the answer does not have, a whole answer in place of one value, or a number where a
   text belongs refuses the list, as any bad entry does. For an app that does not say what it answers, this shows only when the value is due.
 - **Only a single short value goes on** (a text of up to 512 characters, a number, yes or no).
