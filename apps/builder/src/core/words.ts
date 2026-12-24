@@ -196,7 +196,9 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
     s.cssText = "position:fixed;z-index:2147483647;margin:0;box-sizing:border-box;resize:none;outline:2px solid var(--accent,#4f6bed);outline-offset:2px;border:0;border-radius:3px;padding:0;"; // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
     s.left = `${r.left}px`; s.top = `${r.top}px`;
     s.width = `${Math.max(r.width, 60)}px`; s.height = `${Math.max(r.height, 18)}px`;
-    s.font = cs.font; s.letterSpacing = cs.letterSpacing; s.textAlign = cs.textAlign; s.textTransform = cs.textTransform;
+    // One by one: the `font` shorthand reads as "" in WebKit when a part has no short form, and the words would shrink to plain text.
+    s.fontFamily = cs.fontFamily; s.fontSize = cs.fontSize; s.fontWeight = cs.fontWeight; s.fontStyle = cs.fontStyle;
+    s.letterSpacing = cs.letterSpacing; s.textAlign = cs.textAlign; s.textTransform = cs.textTransform;
     s.color = cs.color; s.background = paintOf(el); s.lineHeight = cs.lineHeight;
     box.addEventListener("keydown", (e) => {
       const k = e as KeyboardEvent;

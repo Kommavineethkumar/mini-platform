@@ -6,11 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TAPE_KEY } from "./deskTape";
 import { __resetTapeForTests } from "./deskTapeStore";
 import { paneNote } from "./forkMoment";
-import { backFromFork, closeFork, forkFromMoment, keepFork } from "./forkMomentStore";
+import { backFromFork, closeFork, forkFromMoment, forkOfMoment, keepFork } from "./forkMomentStore";
 import { labFork, labTape } from "./labs";
 import { columns, type ViewItem } from "./layout";
 import { emptyHistory } from "./layoutHistory";
-import { SAVE_DELAY, __resetRoomsForTests, currentRoom, currentRoomId, deleteRoomWithUndo, leaveRoom, roomsState, saveAsRoom } from "./roomsStore";
+import { SAVE_DELAY, __resetRoomsForTests, currentRoom, currentRoomId, deleteRoomWithUndo, leaveRoom, renameRoomTo, roomsKey, roomsState, saveAsRoom } from "./roomsStore";
 import { sidebarEntries, sidebarLayout } from "./sidebar";
 import { apps, hooks, layout, layoutHistory, sidebarSheet, toasts, undoLayout, winW } from "./store";
 
@@ -166,6 +166,60 @@ describe("forking from no room", () => {
     expect(lastToast()?.text).toBe("That moment is no longer on the tape.");
     expect(roomsState.value.rooms).toHaveLength(0);
     expect(columns(layout.value).map((c) => c.id)).toEqual(["t1"]);
+  });
+});
+
+/** The rooms as this device keeps them now: what a window that closes this moment leaves behind. */
+const stored = () => (JSON.parse(localStorage.getItem(roomsKey("")) ?? '{"rooms":[]}') as { rooms: { id: string; name: string; fork?: { kept?: boolean } }[] }).rooms;
+
+describe("a window that closes right away", () => {
+  it("a fork, keeping it and closing it are each saved at once, with no wait for the autosave", () => {
+    const fork = must(forkFromMoment("a"));
+    expect(stored().map((r) => r.id)).toEqual([fork.id]);
+    keepFork(fork.id);
+    expect(stored()[0]?.fork?.kept).toBe(true);
+    closeFork(fork.id);
+    expect(stored()).toEqual([]);
+  });
+
+  it("a room change still waiting to be saved is written when the window goes away or is hidden", () => {
+    const write = must(saveAsRoom({ name: "Write" }));
+    expect(stored()).toEqual([]);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(stored().map((r) => r.name)).toEqual(["Write"]);
+    renameRoomTo(write.id, "Draft");
+    expect(stored()[0]?.name).toBe("Write");
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden.mockRestore();
+    expect(stored()[0]?.name).toBe("Draft");
+  });
+
+  it("the panes moved just before the window goes are in the room too", () => {
+    saveAsRoom({ name: "Write" });
+    settle();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    layout.value = { mode: 2, items: [v("t1", "term"), v("n1", "notes")] };
+    window.dispatchEvent(new Event("pagehide"));
+    expect(JSON.stringify(stored()[0])).toContain('"notes"');
+  });
+});
+
+describe("the same moment again", () => {
+  it("gets a name of its own, and the first fork can be found", () => {
+    expect(forkOfMoment(at(10))).toBeNull();
+    const first = must(forkFromMoment("a"));
+    settle();
+    expect(forkOfMoment(at(10))?.id).toBe(first.id);
+    const second = must(forkFromMoment("a"));
+    settle();
+    const third = must(forkFromMoment("a"));
+    expect([first, second, third].map((r) => r.name)).toEqual(["Fork of Research at 10:00 AM", "Fork of Research at 10:00 AM (2)", "Fork of Research at 10:00 AM (3)"]);
+    expect(second.layout.name).toBe(second.name);
+    // The newest one is the one to go back to.
+    expect(forkOfMoment(at(10))?.id).toBe(third.id);
+    // Another moment is not this one.
+    expect(forkOfMoment(at(13))).toBeNull();
   });
 });
 

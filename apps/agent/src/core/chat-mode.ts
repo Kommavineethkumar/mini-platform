@@ -36,3 +36,11 @@ export const foldsWork = (m: ChatMode | undefined): boolean => m === "chat" || m
 
 /** `foldsWork` for a run, by the mode it ran in, so an earlier answer keeps the look it had when the mode changes. */
 export const runFoldsWork = (run: { mode: Mode; interactionMode?: InteractionMode }): boolean => foldsWork(chatModeOf(run.interactionMode, run.mode));
+
+const PERMISSION_WORDS: Record<Mode, string> = { ask: "asks first", full: "makes changes in Mini", read: "looks only" };
+
+/** The mode a run ran in, in the words of the Mode menu: "Work", or "Plan, looks only" for a pair that is no preset. */
+export function runModeWords(run: { mode: Mode; interactionMode?: InteractionMode }): string {
+  const preset = chatModeOf(run.interactionMode, run.mode);
+  return preset ? CHAT_MODE_INFO[preset].label : `${run.interactionMode === "review" ? "Review" : "Plan"}, ${PERMISSION_WORDS[run.mode]}`;
+}

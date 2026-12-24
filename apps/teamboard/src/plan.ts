@@ -30,7 +30,7 @@ export function weekStart(day: string): string {
 const minDay = (a: string, b: string): string => (a < b ? a : b);
 const maxDay = (a: string, b: string): string => (a > b ? a : b);
 
-function dayLabel(day: string, opts: Intl.DateTimeFormatOptions): string {
+export function dayLabel(day: string, opts: Intl.DateTimeFormatOptions): string {
   const [y, m, d] = day.split("-").map(Number);
   return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 }
@@ -69,9 +69,9 @@ export function orderMilestones(list: Milestone[]): Milestone[] {
   return [...list].sort((a, b) => rank(a) - rank(b) || (a.dueDate ?? "9999-99-99").localeCompare(b.dueDate ?? "9999-99-99") || a.title.localeCompare(b.title));
 }
 
-/** "Release 1.4 · 3/5" for a select option. */
+/** "Release 1.4 · 3/5" for a select option; one with no tasks yet says its name alone. */
 export function milestoneOption(m: Milestone, p: Progress): string {
-  return `${m.title}${m.status === "closed" ? " (closed)" : ""} · ${p.done}/${p.total}`;
+  return `${m.title}${m.status === "closed" ? " (closed)" : ""}${p.total ? ` · ${p.done}/${p.total}` : ""}`;
 }
 
 export const milestoneTitle = (list: Milestone[], id: string | null | undefined): string | null => (id ? list.find((m) => m.id === id)?.title ?? null : null);

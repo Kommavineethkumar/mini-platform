@@ -153,7 +153,7 @@ it("says loading, empty, unread and off in their own words", async () => {
   await draw(fake(), state([], { loading: true }));
   expect(root.textContent).toContain("Loading…");
   await draw(fake(), state([]));
-  expect(root.textContent).toContain("No issues. Runs that go wrong again and again will show up here.");
+  expect(root.textContent).toContain("No issues.Runs that go wrong again and again show up here.");
   await draw(fake(), state([], { unread: true }));
   expect(root.textContent).toContain("Could not read the issue list.");
   expect(root.textContent).not.toContain("No issues");

@@ -247,6 +247,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   sinceyou: "Says what changed on a board since you last had it open.",
   tasksfromlist: "Turns pasted lines into tasks, after you check them.",
   columnroom: "Shows when a column holds more cards than you want in it.",
+  severaltasks: "Move, hand over or date a few tasks in one go, with an undo.",
+  dueahead: "A strip of the next 14 days with how many tasks are due on each.",
   // Check-ins
   leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",
   blockersstay: "Lists what is still in everyone's way, and since when.",
@@ -274,17 +276,29 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   lookcloser: "Opens a widget large, with every row and its numbers.",
   calmboard: "Softens the widgets that say the same as when you last looked.",
   // Terminal
+  localsite: "A button opens the local address a running command printed.",
+  outputfilter: "Filter a long output without running the command again.",
+  coversecrets: "Covers what looks like keys and passwords while you share your screen.",
   cmdlist: "A list of the commands you ran, how each ended, and a way back to it.",
   openerrors: "When a command fails, lists the errors it named and opens each at its line.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
+  pagebeside: "Keep one page of a PDF in view while you read on.",
+  copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",
   keyfacts: "Lists the dates, amounts, duties and contacts in a PDF.",
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",
   // Recipes
+  recipefile: "Save a recipe as a file, or check and add one you were sent.",
+  stepfails: "Choose if a recipe stops, tries again or carries on when a step fails.",
   practicerun: "See what each step of a recipe would do before it changes anything.",
   routineweek: "See when your routines run over the next seven days.",
   rundetail: "See what each step of a run returned and what is new since last time.",
+  // Notes
+  findnote: "Find a word in the open note, see every match, and change one or all.",
+  relatednotes: "Shows other notes that share this one's unusual words, ready to link.",
+  followup: "Turns meeting notes into a message with what was decided and who does what.",
+  notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

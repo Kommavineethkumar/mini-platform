@@ -246,6 +246,43 @@ describe("what stays Pictures", () => {
     release();
   });
 
+  it("a page that is slow to go away: the pop-up may show, but the shell is told only once the page is gone", async () => {
+    vi.useFakeTimers();
+    ui.live = false;
+    let gone!: () => void;
+    local.mockImplementationOnce(() => new Promise<void>((r) => { gone = r; }));
+    const release = sh.occlude("dialog-backdrop");
+    let shown = false;
+    void sh.occlusionReady()?.then(() => { shown = true; });
+    await vi.advanceTimersByTimeAsync(sh.OCCLUDE_READY_MS + 10);
+    expect(shown).toBe(true);
+    expect(log).toEqual([]); // a picture taken now would be of the Browser's own page, painted above its pop-up
+    gone();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log).toEqual(["occlude:true"]);
+    release();
+    await vi.advanceTimersByTimeAsync(sh.OCCLUDE_TELL_MS);
+    expect(log).toEqual(["occlude:true", "occlude:false"]);
+  });
+
+  it("a page that never goes away: the shell is told after the longer limit, and not at all once the pop-up closed", async () => {
+    vi.useFakeTimers();
+    ui.live = false;
+    local.mockImplementation((on) => (on ? new Promise<void>(() => {}) : Promise.resolve()));
+    try {
+      const release = sh.occlude("dialog-backdrop");
+      await vi.advanceTimersByTimeAsync(sh.OCCLUDE_TELL_MS - 10);
+      expect(log).toEqual([]);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(log).toEqual(["occlude:true"]);
+      release();
+      log.length = 0;
+      sh.occlude("dialog-backdrop")();
+      await vi.advanceTimersByTimeAsync(sh.OCCLUDE_TELL_MS + 10);
+      expect(log.filter((l) => l === "occlude:true")).toEqual([]);
+    } finally { local.mockImplementation(async () => {}); }
+  });
+
   it("a pop-up without a backdrop (a suggestion list) is Pictures", async () => {
     const release = sh.occlude("menu");
     await wait();

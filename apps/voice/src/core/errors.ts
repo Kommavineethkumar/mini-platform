@@ -57,6 +57,9 @@ const currentOs = (): Os => {
  */
 export const NO_DEEP_LINK = "Mini can't open these settings for you.";
 
+/** A settings path never starts a line with its "›". For the screen; the words that are published keep plain spaces. */
+export const path = (t: string) => t.replace(/ ›/g, "\u00a0›");
+
 export function micSteps(kind: "denied" | "missing", os: Os): string[] {
   if (kind === "denied") {
     switch (os) {
@@ -104,6 +107,24 @@ export function explainWebSpeech(errorCode: string): VoiceError {
 
 export const NO_SPEECH: VoiceError = { kind: "no_speech", message: "I didn't catch anything. Check that the right microphone is selected, then try again." };
 export const TOO_SHORT: VoiceError = { kind: "too_short", message: "That was too short. Hold the key a little longer, or tap once to start and tap again to finish." };
+
+/** An error as Voice's own card says it: a title of its own, whether it is only a slip (nothing is broken: say it again), and the words. */
+export interface ErrorCard { title: string; text: string; slip: boolean }
+
+/** Pure. The island has room for one label ("Needs attention") and the message; the card names what happened and leaves out what its steps say. */
+export function errorCard(e: { kind: string; message: string; steps?: readonly string[] }): ErrorCard {
+  const steps = !!e.steps?.length;
+  switch (e.kind) {
+    case "no_speech": return { title: "I didn't catch that", text: "Check that the right microphone is selected, then try again.", slip: true };
+    case "too_short": return { title: "That was too short", text: path(e.message.replace(/^That was too short\.\s*/, "")), slip: true };
+    case "mic_denied": return { title: "Mini can't use the microphone", text: steps ? `${NO_DEEP_LINK} Here is how to turn it on yourself:` : path(e.message), slip: false };
+    case "mic_missing": return steps ? { title: "No microphone found", text: "Mini needs one to hear you. Here is what to check:", slip: false } : { title: "The microphone did not start", text: path(e.message), slip: false };
+    case "mic_grant": return { title: "Voice needs your microphone", text: path(e.message), slip: false };
+    case "transcribe": return { title: "Your words were not understood", text: path(e.message), slip: false };
+    case "send": return { title: "Your words were not sent", text: path(e.message), slip: false };
+    default: return { title: "Needs attention", text: path(e.message), slip: false };
+  }
+}
 
 /** A failed hand-off to the Agent. */
 export const explainSend = (e: unknown): VoiceError => ({ kind: "send", message: `Could not hand that to the Agent: ${msg(e)}` });

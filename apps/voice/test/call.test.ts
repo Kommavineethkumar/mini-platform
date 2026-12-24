@@ -217,6 +217,8 @@ describe("leaving a message", () => {
     await r.ctl.leaveMessage(scout, "home");
     await flush();
     expect(copyFor(r.ctl.s, r.ctl.face, "listen").status).toBe("Message for Scout");
+    // A long name ends in an ellipsis, not in the middle of a word with nothing to show for it.
+    expect(copyFor({ ...r.ctl.s, leaving: { ...scout, title: "Weekly planning and travel coordinator" } }, "listening", "listen").status).toMatch(/^Message for Weekly .*…$/);
     await r.talk();
     expect(r.ctl.s.phase).toBe("listening");
     r.ctl.done();

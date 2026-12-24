@@ -174,6 +174,9 @@ describe("Start › Your apps", () => {
     await press("Start from a template");
     await until(() => root.querySelector(".bd-start") === null && document.querySelector('[role="dialog"]') !== null, "the template picker");
     expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Compose");
+    // Leaving the picker without choosing goes back to where it was opened from.
+    await press("Cancel");
+    expect(root.querySelector(".bd-start")).not.toBeNull();
   });
 });
 

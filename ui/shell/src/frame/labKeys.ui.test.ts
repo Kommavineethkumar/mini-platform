@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-// The cue sheet's ⌘⇧G and the Commons' ⌘⇧H from inside an app frame (frame/labKeys.ts): the shell tells each frame which of them to
-// forward (`shell.keys`), only while the key's lab is on and only the ones its app does not use for itself (the Terminal and the
-// Editor keep ⌘⇧G, their Find); a forwarded key runs its lab's command under the shell's own rules. The real shell bridge, and a
+// The cue sheet's ⌘⇧G, the Commons' ⌘⇧H and Zoom out to the desk's ⌘⇧D from inside an app frame (frame/labKeys.ts): the shell tells
+// each frame which of them to forward (`shell.keys`), only while the key's lab is on and only the ones its app does not use for itself
+// (the Terminal and the Editor keep ⌘⇧G, their Find; the Terminal, the Agent, the Browser and the Canvas keep ⌘⇧D); a forwarded key runs its lab's command under the shell's own rules. The real shell bridge, and a
 // real SDK frame at the end; only the command runner is mocked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMini } from "@mini/sdk";
 import { LAB_KEYS } from "@mini/types/shellKeys";
-import { labCommons, labCueSheet } from "../state/labSignals";
+import { labCommons, labCueSheet, labZoomOut } from "../state/labSignals";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { shortcutOs, shortcutPrefs } from "../state/shortcuts";
 import { DEFAULT_KEYS, EMPTY_PREFS, assign } from "../state/shortcutsModel";
@@ -15,6 +15,7 @@ import { markReady, post, registerFrame } from "./bridge";
 import { COMMONS_SHORTCUT, COMMONS_TOGGLE } from "./commonsCommands";
 import { CUE_GO, CUE_SHORTCUT } from "./cueSheetCommands";
 import { APPS_KEEP, LAB_KEY_COMMAND, labKeysFor, wireLabKeys } from "./labKeys";
+import { ZOOM_SHORTCUT, ZOOM_TOGGLE } from "./zoomCommands";
 
 const run = vi.hoisted(() => vi.fn((_name: string) => true));
 vi.mock("./commandsLoader", async (orig) => ({ ...(await orig<Record<string, unknown>>()), runCommandSoon: run }));
@@ -23,6 +24,7 @@ const HOST = "http://127.0.0.1:7410";
 const TERMINAL = "dev.mini.terminal";
 const EDITOR = "dev.mini.editor";
 const NOTES = "dev.mini.notes";
+const off = () => { labCueSheet.value = false; labCommons.value = false; labZoomOut.value = false; paletteOpen.value = false; shortcutPrefs.value = EMPTY_PREFS; };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const regs: { unregister(): void }[] = [];
 
@@ -41,28 +43,48 @@ function recorder(appId: string, itemId = `${appId}-1`) {
 }
 
 beforeEach(() => {
-  labCueSheet.value = false; labCommons.value = false; paletteOpen.value = false; shortcutPrefs.value = EMPTY_PREFS;
+  off();
   run.mockClear();
   wireLabKeys();
 });
 afterEach(() => {
   regs.splice(0).forEach((r) => { r.unregister(); });
-  labCueSheet.value = false; labCommons.value = false; paletteOpen.value = false; shortcutPrefs.value = EMPTY_PREFS;
+  off();
 });
 
 describe("which keys a frame forwards", () => {
-  it("are the shell's own default keys for the two labs' commands", () => {
-    expect([...LAB_KEYS]).toEqual([CUE_SHORTCUT, COMMONS_SHORTCUT]);
-    expect(LAB_KEY_COMMAND).toEqual({ [CUE_SHORTCUT]: CUE_GO, [COMMONS_SHORTCUT]: COMMONS_TOGGLE });
+  it("are the shell's own default keys for their labs' commands", () => {
+    expect([...LAB_KEYS]).toEqual([CUE_SHORTCUT, COMMONS_SHORTCUT, ZOOM_SHORTCUT]);
+    expect(LAB_KEY_COMMAND).toEqual({ [CUE_SHORTCUT]: CUE_GO, [COMMONS_SHORTCUT]: COMMONS_TOGGLE, [ZOOM_SHORTCUT]: ZOOM_TOGGLE });
     expect(DEFAULT_KEYS[CUE_GO]).toBe(CUE_SHORTCUT);
     expect(DEFAULT_KEYS[COMMONS_TOGGLE]).toBe(COMMONS_SHORTCUT);
+    expect(DEFAULT_KEYS[ZOOM_TOGGLE]).toBe(ZOOM_SHORTCUT);
   });
 
-  it("the Terminal and the Editor keep ⌘⇧G for their Find; nobody keeps ⌘⇧H", () => {
-    expect(APPS_KEEP).toEqual({ "Mod+Shift+G": [TERMINAL, EDITOR], "Mod+Shift+H": [] });
+  it("the Terminal and the Editor keep ⌘⇧G for their Find; nobody keeps ⌘⇧H; four apps keep ⌘⇧D", () => {
+    expect(APPS_KEEP).toEqual({ "Mod+Shift+G": [TERMINAL, EDITOR], "Mod+Shift+H": [], "Mod+Shift+D": [TERMINAL, "dev.mini.agent", "dev.mini.browser", "dev.mini.canvas"] });
     expect(labKeysFor(TERMINAL, ["Mod+Shift+G", "Mod+Shift+H"])).toEqual(["Mod+Shift+H"]);
     expect(labKeysFor(EDITOR, ["Mod+Shift+G"])).toEqual([]);
     expect(labKeysFor(NOTES, ["Mod+Shift+G", "Mod+Shift+H"])).toEqual(["Mod+Shift+G", "Mod+Shift+H"]);
+  });
+
+  it("⌘⇧D reaches the shell from the Editor, whose own key is ⌘D, and never from the apps that use it", () => {
+    expect(labKeysFor(EDITOR, [ZOOM_SHORTCUT])).toEqual([ZOOM_SHORTCUT]);
+    const [notes, editor] = [recorder(NOTES), recorder(EDITOR)];
+    const keep = APPS_KEEP[ZOOM_SHORTCUT].map((id) => recorder(id));
+    labZoomOut.value = true;
+    expect(notes.lists()).toEqual([[ZOOM_SHORTCUT]]);
+    expect(editor.lists()).toEqual([[ZOOM_SHORTCUT]]);
+    expect(keep.map((f) => f.lists())).toEqual([[], [], [], []]);
+    keep.forEach((f) => { f.press(ZOOM_SHORTCUT); });
+    expect(run).not.toHaveBeenCalled();
+    editor.press(ZOOM_SHORTCUT);
+    expect(run).toHaveBeenLastCalledWith(ZOOM_TOGGLE);
+    labZoomOut.value = false;
+    expect(editor.lists()).toEqual([[ZOOM_SHORTCUT], []]);
+    run.mockClear();
+    editor.press(ZOOM_SHORTCUT);
+    expect(run).not.toHaveBeenCalled();
   });
 
   it("with every lab off, no frame is told anything", () => {
@@ -154,7 +176,10 @@ describe("a forwarded key", () => {
 });
 
 describe("with a real SDK frame", () => {
-  it("the press in the app reaches the shell only while the lab is on", async () => {
+  it.each([
+    { name: "the cue sheet", lab: labCueSheet, key: "G", go: CUE_GO },
+    { name: "the desk", lab: labZoomOut, key: "D", go: ZOOM_TOGGLE },
+  ])("the press in the app reaches the shell only while the lab is on: $name", async ({ lab, key, go }) => {
     const appListeners = new Set<(d: unknown, fromParent: boolean) => void>();
     const win = { postMessage: (m: unknown) => { queueMicrotask(() => appListeners.forEach((cb) => { cb(m, true); })); } } as unknown as Window;
     const init = { hostUrl: HOST, token: "tok_0123456789abcdef", app: { id: NOTES, version: "1.0.0" }, view: { id: "main", instance: "i1", slot: "pane" }, context: { workspace: "local:ws" }, settings: {}, theme: "light" };
@@ -177,18 +202,18 @@ describe("with a real SDK frame", () => {
     await mini.ready();
     // A press in the app's document, as the person makes it (a script's press is never forwarded).
     const press = () => {
-      const e = new KeyboardEvent("keydown", { key: "G", code: "KeyG", metaKey: shortcutOs === "mac", ctrlKey: shortcutOs !== "mac", shiftKey: true, bubbles: true, cancelable: true });
+      const e = new KeyboardEvent("keydown", { key, code: `Key${key}`, metaKey: shortcutOs === "mac", ctrlKey: shortcutOs !== "mac", shiftKey: true, bubbles: true, cancelable: true });
       Object.defineProperty(e, "isTrusted", { get: () => true });
       window.dispatchEvent(e);
       return e.defaultPrevented;
     };
     expect(press()).toBe(false); // the lab is off: the key is the app's
-    labCueSheet.value = true;
+    lab.value = true;
     await tick(); await tick();
     expect(press()).toBe(true);
     await tick(); await tick();
-    expect(run).toHaveBeenCalledWith(CUE_GO);
-    labCueSheet.value = false;
+    expect(run).toHaveBeenCalledWith(go);
+    lab.value = false;
     await tick(); await tick();
     run.mockClear();
     expect(press()).toBe(false);

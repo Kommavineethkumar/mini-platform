@@ -71,7 +71,7 @@ Sizes are in canvas units, which are the pixels at 100% zoom. The colour names a
 
 To draw a shape, pick its tool and drag on the board; the box you drag out becomes the shape. A click without a drag (one that moves less than 3 screen pixels in each direction) places a shape of the default size with its top-left corner at the click. The tool then goes back to `Select`, so each tool press draws one shape. A new shape is put in front of the others, and if its centre lies over a frame it is created inside that frame.
 
-A new `Text` shape opens for typing straight away. Every other kind takes text only when you double-click it; its text is then a label, centred in the shape and wrapped to the shape's width. Text that does not fit starts at the top and ends in `…` on the board (an exported SVG cuts it off at the edge of the shape). A `Text` shape wraps at its own width and starts at its top-left corner, and when you finish typing it grows taller to fit the lines you typed (each Enter counts as a line). Text that only wraps because the shape is narrow does not make it taller. Emptying a `Text` shape's text deletes the shape. A frame has no text field of its own in the Canvas: double-clicking a frame does not edit it, and Inspect shows no text field for it.
+A new `Text` shape or sticky note opens for typing straight away. Every other kind takes text only when you double-click it; its text is then a label, centred in the shape and wrapped to the shape's width. Text that does not fit starts at the top and ends in `…` on the board (an exported SVG cuts it off at the edge of the shape). A `Text` shape wraps at its own width and starts at its top-left corner, and when you finish typing it grows taller to fit the lines you typed (each Enter counts as a line). Text that only wraps because the shape is narrow does not make it taller. Emptying a `Text` shape's text deletes the shape. A frame has no text field of its own in the Canvas: double-clicking a frame does not edit it, and Inspect shows no text field for it.
 
 Text in a shape or on a connector is at most 4000 characters. Inspect refuses longer text with the message `Text is at most 4000 characters.`
 
@@ -208,7 +208,7 @@ The keys are read at every pointer move, so you can press or release them in the
 
 ### Guides
 
-A guide is a thin line drawn on the board while a drag or resize is snapped to a neighbour, along the edge or centre it matched. Guides appear only in your own window: teammates see the shape move but never see your guides. Guides are not drawn in `Mod` grid mode or with snapping off.
+A guide is a thin line drawn on the board while a drag or resize is snapped to a neighbour, along the edge or centre it matched. It stops at a shape or a label with words in it, so the words stay readable. Guides appear only in your own window: teammates see the shape move but never see your guides. Guides are not drawn in `Mod` grid mode or with snapping off.
 
 ### Align and distribute
 
@@ -259,7 +259,7 @@ Below the scope is `Transparent background`, a check item. Off (the default), th
 | `Download PNG` | Saves a PNG file. |
 | `Download SVG` | Saves an SVG file. |
 | `Copy as PNG` | Puts the PNG on the clipboard so it can be pasted into another app. |
-| `Download slides` | Saves the frames as a PowerPoint file (`.pptx`) that PowerPoint, Keynote, Google Slides and LibreOffice open. It is listed only when what you chose holds a frame, and its second line says how many slides you get. |
+| `Download PowerPoint` | Saves the frames as a PowerPoint file (`.pptx`) that PowerPoint, Keynote, Google Slides and LibreOffice open. It is listed only when what you chose holds a frame, and says how many slides you get. |
 
 The three picture items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing to export. Choose what to export and try again.` (`Nothing to copy. Choose what to copy and try again.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
 
@@ -642,7 +642,7 @@ With **Boards for outside agents** on in Settings › Labs, an agent you connect
 
 ### Limits
 
-A drawing holds at most 14 parts, 24 cables, 5 checks, 8 steps and 6 thoughts. A chat and its board both stay on the device they were made on; neither is carried to your other devices. Deleting a chat or a bot deletes its board, what Canvas kept about it included. If Canvas has that board open at that moment, the pane goes on showing it until you leave it, and a change you make there is kept again.
+A drawing holds at most 14 parts, 24 cables, 5 checks, 8 steps and 6 thoughts. A chat and its board both stay on the device they were made on; neither is carried to your other devices. Deleting a chat or a bot deletes its board, what Canvas kept about it included. If Canvas has that board open at that moment, the pane goes on showing it until you leave it. A change you make there is deleted too, when Canvas next shows another board.
 
 ## Mind maps
 
@@ -1155,7 +1155,7 @@ Measure spacing is a Labs feature and is off by default. Turn it on in Settings 
 Focus a frame is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Focus a frame`; the Canvas also lists it under its own settings as `Labs: Focus a frame`.
 
 - Select a frame, or anything in one, and press `Shift+F`, or open the command menu (`/`) and choose `Focus on this frame`. With nothing selected, it focuses on the frame in the middle of your view.
-- The view settles on the frame, and everything outside it fades back, so the frame reads as a page of its own. A note at the top names the frame and who else has their pointer in it.
+- The view settles on the frame, and everything outside it fades back, so the frame reads as a page of its own. A note at the top names the frame, by its title when it has one, and who else has their pointer in it. With the frame selected and Selection drops on, the note waits at the foot of the board instead, clear of the drops.
 - `Escape` with nothing selected, `Shift+F` again, `Done` on the note or `Leave focus` in the command menu steps back out, and the view goes back to where you were. If the frame is taken off the board, focus ends where you are.
 - Only your own view changes: nothing on the board is changed, nobody else sees the fade, and you can still select and edit anything, faded or not. `F` on its own is still the Frame tool.
 

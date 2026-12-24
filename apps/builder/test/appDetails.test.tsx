@@ -34,7 +34,9 @@ describe("what the sheet says", () => {
 
   it("offers only what the app does not do yet", () => {
     expect(inMini(plain).offers.map((o) => o.key)).toEqual(["records", "widget", "add", "reminders", "jobs"]);
-    expect(inMini(rich).offers.map((o) => o.key)).toEqual(["add", "reminders", "jobs"]);
+    expect(inMini(rich).offers.map((o) => o.key)).toEqual(["files", "add", "reminders", "jobs"]);
+    const withFile = tables.replace('"followUp":"date"', '"followUp":"date","contract":"file"');
+    expect(inMini(app(page(withFile, "document.title"))).offers.map((o) => o.key)).not.toContain("files");
     const job = `<script type="text/mini-job" id="digest" data-title="Write the morning digest" data-daily="08:30">return "Done";</script>`;
     expect(inMini(app(page(job, "document.title"))).offers.map((o) => o.key)).not.toContain("jobs");
     expect(inMini(rich).now.join(" ")).toMatch(/widget.*look up its deals/);
@@ -45,6 +47,15 @@ describe("what the sheet says", () => {
     expect(viewsOf("VIEWS: One view\nFEATURES:\n- Add")).toEqual([]);
     expect(whatItDoes(plain)).toEqual(["Add a deal", "Move a deal to its next stage", "Export the deals as a file"]);
     expect(whatItDoes({ ...plain, head: 0 })).not.toContain("Export the deals as a file");
+  });
+
+  it("reads the screens from the page on screen, so one added or taken away later is right", () => {
+    const views = (...names: string[]) => names.map((n) => `<section data-tab="${n}"></section>`).join("");
+    expect(screensOf({ ...plain, html: page(views("Board", "Report", "Team"), "") })).toEqual([
+      { name: "Board", about: "Every deal by stage" }, { name: "Report", about: "What is open this month" }, { name: "Team", about: "" },
+    ]);
+    expect(screensOf({ ...plain, html: page(views("report", "Follow-ups"), "") }).map((v) => v.name)).toEqual(["Report", "Follow-ups"]);
+    expect(screensOf({ ...plain, html: page(views("Board"), "") })).toEqual([]);
   });
 
   it("puts what Mini asks about first", () => {
@@ -78,6 +89,27 @@ describe("what the sheet does", () => {
     await press("Remind me");
     expect(p.onClose).toHaveBeenCalledOnce();
     expect(p.onAsk).toHaveBeenCalledWith("Remind me with a notification when something in this app is due.");
+  });
+
+  it("a screen, a new screen and a list each start a sentence for the person to finish", async () => {
+    const by = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    let p = await show();
+    await act(async () => { by("Change the Report screen")?.click(); });
+    expect(p.onClose).toHaveBeenCalledOnce();
+    expect(p.onAsk).toHaveBeenCalledWith("On the Report screen, ");
+    p = await show();
+    await press("Add a screen");
+    expect(p.onAsk).toHaveBeenCalledWith("Add a screen that shows ");
+    p = await show();
+    await act(async () => { by("Keep one more detail in Deals")?.click(); });
+    expect(p.onAsk).toHaveBeenCalledWith("In Deals, also keep ");
+  });
+
+  it("offers a small app its second screen", async () => {
+    const p = await show({ app: { ...rich, turns: rich.turns.map((t) => ({ ...t, plan: undefined })) } });
+    expect(root.textContent).toContain("give a part of it a screen of its own");
+    await press("Add a screen");
+    expect(p.onAsk).toHaveBeenCalledWith("Add a screen that shows ");
   });
 
   it("says when the check finds nothing", async () => {

@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { hiddenViewFor, isNoHandler, orderFrames, type FrameCandidate } from "./uiFrames";
+import { hiddenViewFor, isNoHandler, orderFrames, saysNoHandler, type FrameCandidate } from "./uiFrames";
 
 const f = (viewId: string, slot: string, ready = true, id = `${viewId}@${slot}`): FrameCandidate & { id: string } => ({ id, viewId, slot, ready });
 const ids = (l: { id: string }[]) => l.map((x) => x.id);
@@ -41,5 +42,11 @@ describe("no-handler answers", () => {
     expect(hiddenViewFor(["main", "panel"], "panel")).toBe("panel");
     expect(hiddenViewFor(["main"], "gone")).toBe("main");
     expect(hiddenViewFor([])).toBeUndefined();
+  });
+  it("tells the SDK's own no handler from an app's not_found, in the words the SDK uses", () => {
+    expect(readFileSync(new URL("../../../../sdk/js/src/mini.ts", import.meta.url), "utf8")).toContain('code: "not_found", message: `This view does not handle ');
+    expect(saysNoHandler({ code: "not_found", message: 'This view does not handle "sidebar.close".' })).toBe(true);
+    expect(saysNoHandler({ code: "not_found", message: "That tab is no longer open." })).toBe(false);
+    expect(saysNoHandler({ code: "internal", message: 'This view does not handle "x".' })).toBe(false);
   });
 });

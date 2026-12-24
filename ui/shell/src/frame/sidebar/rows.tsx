@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner, listStep, useHoverCard } from "@mini/kit";
 import { glanceAudience } from "../../state/glanceSafeStore";
 import { TabCardBody, tabCardOf } from "./tabCard";
-import { ARROW_LISTS, LISTS, stopAt, stopsOf } from "./listStops";
+import { ARROW_LISTS, focusStop, LISTS, stopAt, stopsOf } from "./listStops";
 import { api, hostUrl } from "../../api/client";
 import { folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
 import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
@@ -199,7 +199,8 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
           onDblClick={(ev) => { if (canRenameTab(e) && wantsRenameGesture(ev, labPair.value)) { ev.preventDefault(); askToRename(e); } }}
           onClick={(ev) => {
             if ((ev.metaKey || ev.ctrlKey) && canStack(e)) { togglePicked(e); return; }
-            clearPicked();
+            // The key means "more of these": a tab that cannot be picked (pinned, in a group) opens, and the picks stay.
+            if (!ev.metaKey && !ev.ctrlKey) clearPicked();
             if (!labPair.value || tapPairTab(e) !== "handled") void sidebarCommand(e, "activate");
           }}>
           <EntryIcon e={e} agentMark={v.agentMark} sharing={v.sharing} />
@@ -314,7 +315,7 @@ export function onListKey(ev: KeyboardEvent): void {
   const to = from < 0 ? null : listStep(ev.key, from, rows.length);
   if (to === null) return;
   ev.preventDefault(); // the list must not scroll by itself as well
-  rows[to]?.focus();
+  focusStop(rows[to]);
 }
 
 /** The snooze menu (direction 06), and "Pick a time…" (flow TAB-08), which opens the picker in its place. */
