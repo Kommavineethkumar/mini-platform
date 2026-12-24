@@ -130,7 +130,7 @@ describe("a press", () => {
     expect(card()).toBeUndefined(); expect(cameIn(scope)).toHaveLength(0);
     gone("budget"); hear(say("budget", over({ at: NOW })));
     expect(cameIn(scope)).toHaveLength(1);
-    act("act", "ok");
+    act("action", "ok");
     expect(card()).toBeUndefined(); expect(cameIn(scope)).toHaveLength(0);
   });
   it("is not needed once the person has read the discussion", () => {
