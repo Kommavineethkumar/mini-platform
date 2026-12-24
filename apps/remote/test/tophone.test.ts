@@ -158,8 +158,19 @@ describe("the wire: who may say what", () => {
     expect(parseToPhoneWire({ tophone: 1, kind: "done", id: "tp_1" }, true)).toEqual({ tophone: 1, kind: "done", id: "tp_1", phone: "your phone" });
     expect(parseToPhoneWire({ tophone: 1, kind: "seen", id: "tp_1", phone: "iPhone" }, false)).toBeNull();
   });
+  it("a paired phone says which one it opened, and only this computer asks to take what is on screen", () => {
+    expect(parseToPhoneWire({ tophone: 1, kind: "open", id: "a", phone: "iPhone", text: "x" }, true)).toEqual({ tophone: 1, kind: "open", id: "a", phone: "iPhone" });
+    expect(parseToPhoneWire({ tophone: 1, kind: "open", id: "a", phone: "iPhone" }, false)).toBeNull();
+    expect(parseToPhoneWire({ tophone: 1, kind: "take" }, false)).toEqual({ tophone: 1, kind: "take" });
+    expect(parseToPhoneWire({ tophone: 1, kind: "take" }, true)).toBeNull();
+  });
+  it("keeps the way back for the shell, and what is held for the phone goes without it", () => {
+    const back = { view: "main", params: { noteId: "n1" } }, w = parseToPhoneWire({ tophone: 1, kind: "send", item: { id: "a", kind: "text", title: "T", text: "x", app: "dev.mini.notes", back } }, false);
+    expect(w).toMatchObject({ item: { back } });
+    expect(w?.kind === "send" && JSON.stringify(heldItem(w.item, "Notes", 1))).not.toContain("n1");
+  });
   it("ignores anything else", () => {
-    for (const bad of [null, [], "x", {}, { tophone: 2, kind: "send", item }, { tophone: 1, kind: "open", id: "a" }, { tophone: 1, kind: "send" }, { tophone: 1, kind: "send", item: { ...item, url: "file:///x" } }, { tophone: 1, kind: "takeback", id: "../x" }]) {
+    for (const bad of [null, [], "x", {}, { tophone: 2, kind: "send", item }, { tophone: 1, kind: "opened", id: "a" }, { tophone: 1, kind: "send" }, { tophone: 1, kind: "send", item: { ...item, url: "file:///x" } }, { tophone: 1, kind: "takeback", id: "../x" }]) {
       expect(parseToPhoneWire(bad, false)).toBeNull();
       expect(parseToPhoneWire(bad, true)).toBeNull();
     }

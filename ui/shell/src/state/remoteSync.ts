@@ -17,6 +17,7 @@ import { runCardDigest, takeRunCardFromPhone, wireRunCard } from "./runCardStore
 import { TOPHONE_VIEW } from "../../../../apps/remote/src/tophone";
 import { takeToPhone, toPhoneDigest, wireToPhone } from "./toPhoneStore";
 import { TODAY_VIEW } from "../../../../apps/remote/src/today";
+import { wireCarryOn } from "./carryOn";
 import { phoneTodayDigest, takeTodayFromPhone, wirePhoneToday } from "./phoneTodayStore";
 import { PHONEPAD_VIEW } from "../../../../apps/remote/src/phonepad";
 import { TEAM_VIEW } from "../../../../apps/remote/src/teamcard";
@@ -48,6 +49,7 @@ export function wireRemoteSync(): void {
   wireRemoteHand();
   wireRunCard();
   wireToPhone();
+  if (relaySessionId.peek() === null) wireCarryOn();
   if (relaySessionId.peek() === null) wirePhoneToday();
   let lastActiveAppId: string | null = null;
   let lastShared: string | null = null;

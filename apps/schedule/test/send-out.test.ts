@@ -1,8 +1,8 @@
 // An event on its way out: the words it is sent as, and the way back (sendOut.ts).
 import { describe, expect, it } from "vitest";
-import type { ScheduleEvent, Stored } from "../src/model";
+import { dayKey, type ScheduleEvent, type Stored } from "../src/model";
 import { occurrenceAt, readEventAt } from "../src/openAt";
-import { eventBack, eventText, onDay, whenWords } from "../src/sendOut";
+import { carrySchedule, eventBack, eventText, onDay, whenWords } from "../src/sendOut";
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
 const base: ScheduleEvent = { title: "Launch review", kind: "review", start: at(28, 10), end: at(28, 11), host: { id: "u1", name: "Rico" }, attendees: [{ id: "u2", name: "Asha" }] };
@@ -40,5 +40,24 @@ describe("the way back", () => {
     expect(occurrenceAt([stored(base)], { eventId: "e1", day: "2026-12-01" })).toMatchObject({ dayStart: at(28, 0), occurrence: { day: "2026-12-28" } });
     expect(occurrenceAt([stored({ ...base, repeat: "weekly" })], { eventId: "e1", day: "2026-12-29" })?.occurrence).toBeUndefined();
     expect(occurrenceAt([], { eventId: "e1", day: "2026-12-28" })?.occurrence).toBeUndefined();
+  });
+});
+
+describe("taking the schedule along on the phone", () => {
+  const on = (value: ScheduleEvent) => ({ day: dayKey(value.start), value });
+  const now = at(28, 9);
+  it("is the open event when there is one, without who is on it", () => {
+    const c = carrySchedule({ open: { id: "e1", day: dayKey(base.start), value: base }, ahead: [], now, hour12: false }) as { data: { title: string; text: string; back: unknown } };
+    expect(c.data).toMatchObject({ title: "Launch review", back: eventBack("e1", dayKey(base.start)) });
+    expect(JSON.stringify(c)).not.toMatch(/Asha|Rico/);
+  });
+  it("is else what is still to come today, or on the next day with something", () => {
+    const later = { ...base, title: "Dinner", start: at(28, 19), end: at(28, 21), link: "https://meet.example/x" }, tomorrow = { ...base, title: "Dentist", start: at(29, 9), end: at(29, 10) };
+    const c = (ahead: ScheduleEvent[], t = now) => carrySchedule({ open: null, ahead: ahead.map(on), now: t, hour12: false }) as { data: { title: string; text: string } } | null;
+    expect(c([base, later, tomorrow])?.data.title).toBe("Today");
+    expect(c([base, later, tomorrow])?.data.text.split("\n")).toEqual([expect.stringMatching(/10:00.*Launch review$/), expect.stringMatching(/Dinner$/), "https://meet.example/x"]);
+    expect(c([base, later, tomorrow], at(28, 22))?.data.text).toContain("Dentist");
+    expect(c([base, later, tomorrow], at(28, 22))?.data.title).not.toBe("Today");
+    expect(c([])).toBeNull();
   });
 });

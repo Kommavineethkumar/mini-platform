@@ -1,4 +1,5 @@
 // Intents the Browser sends and takes (CONTRACT § 3.8). Pure.
+import type { Carry } from "@mini/sdk/carry";
 import { isEvidenceKind, type EvidenceKind } from "./evidence";
 import { hostOf, isWebUrl } from "./url";
 
@@ -10,6 +11,13 @@ export function shareData(tab: { url: string; title?: string; private?: boolean 
   const title = (tab.title ?? "").trim() || hostOf(tab.url) || tab.url;
   const ex = (excerpt ?? "").replace(/\s+/g, " ").trim();
   return { url: tab.url, title: title.slice(0, 300), ...(ex ? { excerpt: ex.slice(0, 600) } : {}) };
+}
+
+/** "Take this with me" (`@mini/sdk/carry`): the page in front, for the person's phone, with the way back to it here. */
+export function carryPage(tab: { url: string; title?: string; private?: boolean } | null | undefined): Carry | null {
+  if (tab?.private) return { no: "This is a private page, so it stays here." };
+  const page = shareData(tab);
+  return page && { intent: "share.url", data: { ...page, back: { view: "main", params: { url: page.url } } } };
 }
 
 /**

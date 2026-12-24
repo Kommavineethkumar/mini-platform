@@ -46,6 +46,7 @@ import { useFolds } from "../parts/useFolds";
 import { useParts } from "../parts/useParts";
 import { useNotePictures } from "../pictures/useNotePictures";
 import { RelatedNotes } from "../related/RelatedNotes";
+import { answerCarry, type Carry } from "@mini/sdk/carry";
 import { answerSelection, selectedMarkdown } from "@mini/sdk/sendTo";
 import { noteShare, sendNote } from "../sendTo";
 import { useFollowUp } from "../followup/useFollowUp";
@@ -258,6 +259,13 @@ export function NoteEditor({
     return picked.trim() ? noteShare({ id: sel.kind === "note" ? sel.id : undefined, title: draftTitle, text: draft }, picked) : null;
   };
   useEffect(() => answerSelection(mini, () => selectedShare.current()), []);
+  // "Take this with me": the note as it is on screen goes to the person's phone, with the way back to it. One in Trash is not taken.
+  const carried = useRef<() => Carry | null>(() => null);
+  carried.current = () => {
+    const made = sel.kind === "note" || sel.kind === "new" ? noteShare({ id: sel.kind === "note" ? sel.id : undefined, title: draftTitle, text: draft }) : null;
+    return made && { intent: "share.text", data: made.data };
+  };
+  useEffect(() => answerCarry(mini, () => carried.current()), []);
   /** Send to…: the note is saved first, so that a new one can be opened again from where it was sent. */
   const sendTo = async (words: string) => {
     const text = draft, title = draftTitle, ws = workspace.current;

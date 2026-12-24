@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData, openUrlOf, teammateShare } from "./share";
+import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, carryPage, shareData, openUrlOf, teammateShare } from "./share";
 import { downloadStatus, type Download } from "./downloads";
 
 describe("Send to a teammate", () => {
@@ -82,5 +82,14 @@ describe("pageAskParams (the shell's Agent button in front of a page)", () => {
     expect(pageAskParams({ url: "https://example.com/", title: "Secret", private: true }, "text")).toEqual({ prompt: "" });
     expect(pageAskParams({ url: "mini://newtab", title: "New Tab" })).toEqual({ prompt: "" });
     expect(pageAskParams(null)).toEqual({ prompt: "" });
+  });
+});
+
+describe("taking a page along on the phone", () => {
+  it("is its address and title with the way back, never a private one, and nothing for a start page", () => {
+    expect(carryPage({ url: "https://ferry.example/times", title: "Ferry times" })).toEqual({ intent: "share.url", data: { url: "https://ferry.example/times", title: "Ferry times", back: { view: "main", params: { url: "https://ferry.example/times" } } } });
+    expect(carryPage({ url: "https://bank.example/", title: "Bank", private: true })).toEqual({ no: "This is a private page, so it stays here." });
+    expect(carryPage({ url: "about:blank" })).toBeNull();
+    expect(carryPage(null)).toBeNull();
   });
 });

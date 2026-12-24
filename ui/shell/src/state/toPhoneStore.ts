@@ -10,6 +10,7 @@ import { computed, signal } from "@preact/signals";
 import {
   emptyToPhone, heldItem, hold, markDone, markSeen, nextExpiry, parseToPhone, parseToPhoneWire, takeBack, unexpired, type ToPhone,
 } from "../../../../apps/remote/src/tophone";
+import { __resetCarryOnForTests, keepWay, openedOnPhone } from "./carryOn";
 import { appById } from "./store";
 
 export const TOPHONE_KEY = "mini.tophone.v1";
@@ -24,6 +25,10 @@ function read(): ToPhone {
 export const toPhone = signal<ToPhone>(emptyToPhone());
 /** What the shell publishes for the paired phone and for Remote's own view; null while there is nothing. */
 export const toPhoneDigest = computed<ToPhone | null>(() => (toPhone.value.items.length || toPhone.value.done.length ? toPhone.value : null));
+
+/** "Take this with me" pressed in Remote's own view: what does it (frame/takeWithMe.ts), which needs the views on screen. */
+let takeAlong: (() => Promise<unknown>) | undefined;
+export const onTakeAlong = (fn: typeof takeAlong): void => { takeAlong = fn; };
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 function wait() {
@@ -43,12 +48,14 @@ function commit(next: ToPhone) {
 export function takeToPhone(params: unknown, paired: boolean): void {
   const w = parseToPhoneWire(params, paired);
   if (!w) return;
+  if (w.kind === "take") { void takeAlong?.(); return; }
   const now = Date.now();
   const s = unexpired(toPhone.peek(), now);
   switch (w.kind) {
-    case "send": commit(hold(s, heldItem(w.item, w.item.app ? (appById.peek().get(w.item.app)?.manifest.name ?? "") : "", now))); break;
+    case "send": keepWay(w.item); commit(hold(s, heldItem(w.item, w.item.app ? (appById.peek().get(w.item.app)?.manifest.name ?? "") : "", now))); break;
     case "takeback": commit(takeBack(s, w.id)); break;
     case "seen": commit(markSeen(s, w.id, w.phone, now)); break;
+    case "open": { const x = s.items.find((y) => y.id === w.id); if (x) { commit(markSeen(s, w.id, w.phone, now)); openedOnPhone(x, now); } break; }
     case "done": commit(markDone(s, w.id, w.phone, now)); break;
   }
   wait();
@@ -68,5 +75,6 @@ export function __resetToPhoneForTests(): void {
   wired = false;
   clearTimeout(timer);
   toPhone.value = emptyToPhone();
+  __resetCarryOnForTests();
   try { local?.removeItem(TOPHONE_KEY); } catch { /* none */ }
 }

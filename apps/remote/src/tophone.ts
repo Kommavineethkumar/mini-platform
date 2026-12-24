@@ -9,6 +9,8 @@
 // Wire: the existing Remote commands only, as `focus_app {appId: "core", viewId: "tophone", openIfClosed: false, params}`, which
 // the host hands to the desktop shell as `remote.command` and opens nothing. `send` and `takeback` count only from this computer;
 // `seen` and `done` only from a paired phone (the host marks those `via: "paired"`). No new endpoint, capability or scope.
+import { parseIntentBack } from "@mini/sdk";
+import type { IntentBack } from "@mini/types";
 import type { RemoteCommand } from "./protocol";
 
 export const TOPHONE_STATUS = "core.tophone";
@@ -35,11 +37,14 @@ export interface DoneItem { id: string; phone: string; at: number }
 export interface ToPhone { v: 1; items: PhoneItem[]; done: DoneItem[] }
 
 /** What the view asks the shell to hold. `app`: the sending app's id, which the host told the view; the shell puts its name on. */
-export type SendItem = { id: string; title: string; app: string } & ({ kind: "link"; url: string } | { kind: "text"; text: string; cut?: true });
+export type SendItem = { id: string; title: string; app: string; /** The way back to it in that app, for the shell alone: it never travels to a phone. */ back?: IntentBack } & ({ kind: "link"; url: string } | { kind: "text"; text: string; cut?: true });
 export type ToPhoneWire =
   | { tophone: 1; kind: "send"; item: SendItem }
   | { tophone: 1; kind: "takeback"; id: string }
-  | { tophone: 1; kind: "seen" | "done"; id: string; phone: string };
+  /** "Take this with me": the shell asks the view in front what it shows, and holds that. */
+  | { tophone: 1; kind: "take" }
+  /** `open`: the person opened it there, or ticked or copied something in it, so it is what they can carry on with. */
+  | { tophone: 1; kind: "seen" | "done" | "open"; id: string; phone: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -217,19 +222,20 @@ export function takeToPhone<T>(items: readonly T[]): { digest: ToPhone | null; r
 
 // ---------------------------------------------------------------- the wire, read on the computer
 
-/** One of the four messages, or null. `paired` is the host's word that a paired phone sent it; a phone can never send or take back. */
+/** One of the messages, or null. `paired` is the host's word that a paired phone sent it; a phone can never send or take back. */
 export function parseToPhoneWire(raw: unknown, paired: boolean): ToPhoneWire | null {
   if (!isObj(raw) || raw.tophone !== 1) return null;
   if (paired) {
-    if ((raw.kind !== "seen" && raw.kind !== "done") || typeof raw.id !== "string" || !ID.test(raw.id)) return null;
+    if ((raw.kind !== "seen" && raw.kind !== "done" && raw.kind !== "open") || typeof raw.id !== "string" || !ID.test(raw.id)) return null;
     return { tophone: 1, kind: raw.kind, id: raw.id, phone: oneLine(raw.phone, NAME_MAX) || "your phone" };
   }
+  if (raw.kind === "take") return { tophone: 1, kind: "take" };
   if (raw.kind === "takeback") return typeof raw.id === "string" && ID.test(raw.id) ? { tophone: 1, kind: "takeback", id: raw.id } : null;
   if (raw.kind !== "send" || !isObj(raw.item)) return null;
   const x = parseItem(raw.item);
   if (!x) return null;
   const app = typeof raw.item.app === "string" && APP.test(raw.item.app) ? raw.item.app : "";
-  const base = { id: x.id, title: x.title, app };
+  const back = parseIntentBack(raw.item.back), base = { id: x.id, title: x.title, app, ...(back ? { back } : {}) };
   return { tophone: 1, kind: "send", item: x.kind === "link" ? { ...base, kind: "link", url: x.url } : { ...base, kind: "text", text: x.text, ...(x.cut ? { cut: true as const } : {}) } };
 }
 

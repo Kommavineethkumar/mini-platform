@@ -16,6 +16,8 @@ import type { CompletionReference, NewTask, TaskReview } from "./portal";
 import { completionPending, type PendingCompletion } from "./completionPending";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
 import { CardFaces, OpenBy, useOpenTasksBy } from "./presence";
+import { answerCarry, type Carry } from "@mini/sdk/carry";
+import { carryBoard } from "./sendTo";
 import { boardDoneColumn, reviewMoveReason } from "./core";
 import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
@@ -948,6 +950,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const canApprove = !personal && canApproveRuns(can, mePerson);
   const canConfigure = !!data && (can.columns || !!can.levels?.org || !!can.levels?.workspace || !!can.levels?.project);
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
+  // "Take this with me": the open task, or the list on screen, for the person's phone.
+  const taken = useRef<() => Carry | null>(() => null);
+  taken.current = () => (data ? carryBoard({ open, tasks: searched, mine: (t) => !!meId && assignedUserId(t) === meId, board: data.board, done: doneColumn, personal, today }) : null);
+  useEffect(() => answerCarry(mini, () => taken.current()), []);
   // Not before it is known who I am: a task of mine has its row already.
   const openRow = open && data && meId ? shownTask(open, data.board, meId) : null;
   useEffect(() => openRows.current?.show(openRow), [openRow?.id, openRow?.title, openRow?.subtitle, openRow?.mine]);

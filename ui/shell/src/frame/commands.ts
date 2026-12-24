@@ -5,6 +5,7 @@ import { dockName } from "@mini/kit";
 import { onLinux } from "../state/desktopWords";
 import { toggleSidebar } from "./TopBand";
 import { windowBarKey } from "./palette/barPanes";
+import { DESK_PHONE_COMMANDS, DESK_PHONE_PALETTE_COMMANDS } from "./deskPhoneCommands";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { TOOLS_COMMANDS, TOOLS_PALETTE_COMMANDS } from "./toolsCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
@@ -311,6 +312,7 @@ export const COMMANDS: Record<string, () => void> = {
   ...ACTIVITY_COMMANDS,
   ...STARTER_COMMANDS,
   ...RESUME_FOCUS_COMMANDS,
+  ...DESK_PHONE_COMMANDS,
   ...TOOLS_COMMANDS,
   // Lasso area capture (frame/lassoCommands.ts).
   ...LASSO_COMMANDS,
@@ -456,6 +458,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "workspaceSearch", title: "Search this workspace…", sub: "Open tabs, Editor files and Agent chats in the workspace in front", keywords: ["search", "find", "workspace", "tab", "tabs", "file", "files", "chat", "chats", "conversation"], icon: "search", available: () => !isRuntimeWindow },
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
   ...RESUME_FOCUS_PALETTE_COMMANDS,
+  ...DESK_PHONE_PALETTE_COMMANDS,
   ...DISCUSSION_PALETTE_COMMANDS,
   ...SHELF_PALETTE_COMMANDS,
   ...ACTIVITY_PALETTE_COMMANDS,

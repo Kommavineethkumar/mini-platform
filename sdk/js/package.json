@@ -117,6 +117,10 @@
       "types": "./src/shortcut.ts",
       "default": "./src/shortcut.ts"
     },
+    "./carry": {
+      "types": "./src/carry.ts",
+      "default": "./src/carry.ts"
+    },
     "./write-down": {
       "types": "./src/writeDown.ts",
       "default": "./src/writeDown.ts"

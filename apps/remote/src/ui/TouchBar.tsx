@@ -5,6 +5,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Chip, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, useRovingGrid } from "@mini/kit";
 import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "../protocol";
 import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, isReader, liveStatus, needsConfirm, needsId, prettyAction, requiredKeys, runsAtOnce, type Layout, type TopbarEntry } from "../model";
+import { toPhoneCommand } from "../tophone";
 import { ActionSheet } from "./ActionSheet";
 import { notePocketUse } from "./pocketUse";
 import { AppGlyph, FeedbackIcon, Panel, focusFree, stripKeys, useNow } from "./bits";
@@ -229,6 +230,8 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   if (cut) rows.push({ key: "all-actions", icon: "more", label: "More actions…", onClick: () => setAllActions(true) });
   const system: MoreRow[] = [];
   if (!showAlerts) system.push({ key: "topbar", icon: "bell", label: "Top bar and system", onClick: () => { setAllActions(false); setOpen("topbar"); } });
+  // Leaving the desk: the view beside Remote goes to the phone (the shell asks it what it shows).
+  if (ctl.via === "mini" && ctl.target.source !== "relay") system.push({ key: "take", icon: "phone", label: "Take this with me", onClick: () => { close(); void ctl.source.send(toPhoneCommand({ tophone: 1, kind: "take" }), null); } });
   if (onExpand) system.push({ key: "expand", icon: strip ? "popout" : "minus", label: expandLabel ?? "Expand", onClick: () => { close(); onExpand(); } });
   if (onDetach) system.push({ key: "detach", icon: "window", label: "Open in a window", onClick: () => { close(); onDetach(); } });
   if (rows.length && system.length) rows.push("sep");

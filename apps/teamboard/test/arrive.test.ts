@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { originWords, readArrival, undated } from "../src/arrive";
 import type { Task } from "../src/core";
-import { taskFocus, taskShare } from "../src/sendTo";
+import { CARRY_TASKS, carryBoard, taskFocus, taskShare } from "../src/sendTo";
 
 const TODAY = "2026-03-11"; // a Wednesday
 const task: Task = {
@@ -92,5 +92,29 @@ describe("a page another app sent to Board", () => {
   it("takes web pages only, and no name or password with them", () => {
     for (const url of [undefined, 7, "", "javascript:alert(1)", "file:///etc/passwd", "mailto:a@example.org", "example.org", `https://example.org/${"x".repeat(5000)}`]) expect(page({ url, title: "T" })).toBeNull();
     expect(page({ url: "https://ana:secret@example.org/a", title: "T" })?.[1]).toBe("https://example.org/a");
+  });
+});
+
+describe("taking the board along on the phone", () => {
+  const cols = { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }], project: null } as never;
+  const t = (id: string, column: string, over: Partial<Task> = {}) => ({ id, title: `Task ${id}`, column, notes: "private words", due: null, assignee: null, ...over }) as Task;
+  const all = [t("a", "todo"), t("b", "doing", { due: "2026-12-28" }), t("c", "done"), t("d", "todo", { assignee: "user:me" })];
+  const ask = (o: Partial<Parameters<typeof carryBoard>[0]> = {}) => carryBoard({ open: null, tasks: all, mine: (x) => x.assignee === "user:me", board: cols, done: "done", personal: true, today: "2026-12-24", ...o }) as { data: { title: string; text: string; back?: unknown } } | null;
+  it("is the open task when there is one, with the way back to it", () => {
+    expect(ask({ open: all[1]! })?.data).toMatchObject({ title: "Task b", back: { view: "main", params: { task: "b" } } });
+  });
+  it("is else a list to tick: under way first, nothing done, titles and days only", () => {
+    const text = ask()!.data.text.split("\n");
+    expect(text).toHaveLength(3);
+    expect(text[0]).toMatch(/^- \[ \] Task b \(due .+\)$/);
+    expect(text.join()).not.toMatch(/Task c|private words/);
+  });
+  it("is the person's own on a team's board, or the board's when they have none", () => {
+    expect(ask({ personal: false })?.data).toMatchObject({ title: "My tasks", text: "- [ ] Task d" });
+    expect(ask({ personal: false, mine: () => false })?.data.title).toBe("Tasks on the board");
+  });
+  it("says how many more there are, and is nothing for an empty board", () => {
+    expect(ask({ tasks: Array.from({ length: CARRY_TASKS + 5 }, (_, i) => t(`x${i}`, "todo")) })?.data.text).toMatch(/And 5 more on the board\.$/);
+    expect(ask({ tasks: [all[2]!] })).toBeNull();
   });
 });

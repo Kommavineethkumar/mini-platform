@@ -272,6 +272,21 @@ describe("on the phone", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("says which one was opened, once: a link that is pressed, words that are ticked or stay on top of the page", async () => {
+    const opens = () => sent.filter((x) => x.kind === "open").map((x) => (x as { id: string }).id);
+    const list = { ...link, id: "tp_list", kind: "text", title: "Packing", text: "- [ ] Tent\n- [ ] Lamp" } as unknown as PhoneItem;
+    await phone({ d: held(link, list) });
+    expect(opens()).toEqual([]);
+    root.querySelector("a.fc-open")?.addEventListener("click", (e) => e.preventDefault());
+    await press("Open"); await press("Open");
+    expect(opens()).toEqual(["tp_link"]);
+    await act(async () => { root.querySelector<HTMLInputElement>('.fc-tick input[type="checkbox"]')?.click(); });
+    expect(opens()).toEqual(["tp_link", "tp_list"]);
+    await phone({ d: held({ ...list, id: "tp_top" }) });
+    await tick(5000);
+    expect(opens().at(-1)).toBe("tp_top");
+  });
+
   it("does not say seen while its tab is not open, nor offline, and counts it on the tab instead", async () => {
     await phone({ d: held(link), open: false });
     expect(root.querySelector(".fresh")?.textContent).toBe("1");
@@ -310,7 +325,8 @@ describe("on the phone", () => {
     // Every box ticked: Done steps forward, and nobody is left thinking the note on the computer changed.
     expect(button("Done with “Packing list”")?.classList.contains("on")).toBe(true);
     expect(words()).toContain("Ticks stay on this phone.");
-    expect(sent.map((w) => w.kind)).toEqual(["seen"]);
+    // The computer hears that it was opened, and not what was ticked.
+    expect(sent).toEqual([{ tophone: 1, kind: "seen", id: "tp_list", phone: "iPhone" }, { tophone: 1, kind: "open", id: "tp_list", phone: "iPhone" }]);
     await press("Copy");
     expect(writeText).toHaveBeenCalledWith("For Friday\n- [x] Socks\n- [x] Tent\n<img src=x onerror=alert(1)>");
     expect(said).toEqual(["Text copied."]);
@@ -342,7 +358,7 @@ describe("on the phone", () => {
     expect(sent).toEqual([]);
     await press("Done with “Ferry times”");
     await tick(UNDO_MS + 50);
-    expect(sent).toEqual([{ tophone: 1, kind: "done", id: "tp_link", phone: "iPhone" }]);
+    expect(sent.filter((w) => w.kind !== "open")).toEqual([{ tophone: 1, kind: "done", id: "tp_link", phone: "iPhone" }]);
     expect(button("Undo")).toBeUndefined();
   });
 
@@ -355,7 +371,7 @@ describe("on the phone", () => {
     await phone({ d: held(link) });
     expect(words()).not.toContain("Ferry times");
     await tick(50);
-    expect(sent).toEqual([{ tophone: 1, kind: "done", id: "tp_link", phone: "iPhone" }]);
+    expect(sent.filter((w) => w.kind !== "open")).toEqual([{ tophone: 1, kind: "done", id: "tp_link", phone: "iPhone" }]);
   });
 
   it("a long text is folded, and more than two cards wait behind Show more", async () => {

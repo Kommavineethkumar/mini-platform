@@ -89,7 +89,8 @@ import { APPS_PATH, joinInMini } from "./live";
 import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
-import { eventBack, eventText, onDay } from "./sendOut";
+import { answerCarry, type Carry } from "@mini/sdk/carry";
+import { carrySchedule, eventBack, eventText, onDay } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
 import { findMany, isMany, type Many } from "./sentMany";
 import { DONE_KEY, handoffKey, readDone, readSent, sentDraft, withDone, type Sent } from "./sentIn";
@@ -1283,6 +1284,10 @@ export function App() {
       else if (o.url) void mini.intents.send({ intent: "open.url", data: { url: o.url } });
     } catch (e) { toast(`Could not open ${appName(o.app, apps)}: ${explain(e)}`, true); }
   };
+  // "Take this with me": the open event, or what the day still holds, for the person's phone.
+  const carried = useRef<() => Carry | null>(() => null);
+  carried.current = () => carrySchedule({ open: editing && open?.mode === "edit" ? { id: editing.id, day: open.day, value: editing.value } : null, ahead: expandEvents(stored, { start: startOfDay(now), end: addDays(startOfDay(now), NEXT_DAYS) }), now, hour12 });
+  useEffect(() => answerCarry(mini, () => carried.current()), []);
   /** "Send to…": the event as the form shows it, on the day that was opened. */
   const sendEvent = async (s: Stored, value: ScheduleEvent, day: string) => {
     const v = onDay(value, day);

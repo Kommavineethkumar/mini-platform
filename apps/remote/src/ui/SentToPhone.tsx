@@ -76,8 +76,10 @@ export function useSentToPhone(ctl: RemoteCtl, mini?: SentMini): SentToPhoneApi 
       const back = parseIntentBack((i.data as { back?: unknown } | null)?.back);
       const read = readShare(i.intent, i.data, from, id);
       if (!read.ok) { clearTimeout(timer.current); setArrival({ id, item: null, from, back, state: "refused", reason: read.reason }); return; }
-      setArrival({ id, item: read.item, from, back, state: "sending" });
-      start(read.item);
+      // The way back stays on this computer: the shell keeps it for "Carry on from your phone".
+      const item: SendItem = { ...read.item, ...(back ? { back } : {}) };
+      setArrival({ id, item, from, back, state: "sending" });
+      start(item);
     });
     return () => { off(); clearTimeout(timer.current); };
   }, [mini, start]);
