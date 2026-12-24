@@ -12,7 +12,7 @@
   position: fixed; z-index: var(--z-dialog-scrim); top: var(--sp-12); left: 50%; translate: -50% 0;
   display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100vw - var(--sp-8));
   padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); border-radius: var(--r-pill);
-  background: var(--sheet); box-shadow: var(--card-lift); border: 1px solid var(--line);
+  background: var(--sheet); box-shadow: var(--card-lift);
   animation: door-chip-in var(--dur-enter) var(--ease-pop) both;
 }
 .door-knocks-faces { display: inline-flex; }
@@ -45,7 +45,7 @@
   position: relative; width: 168px; height: 240px; box-sizing: border-box;
   border-radius: var(--r-round) var(--r-round) var(--r-lg) var(--r-lg);
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 22%, var(--raised)), var(--raised2));
-  border: 1px solid var(--line-2); box-shadow: var(--card-lift);
+  border: 1px solid transparent; box-shadow: var(--card-lift);
   transform-origin: left center; transform-style: preserve-3d;
   animation: door-arrive var(--dur-settle) var(--ease-settle) both;
 }
@@ -101,5 +101,6 @@
 }
 @media (forced-colors: active) {
   .door { border-color: CanvasText; }
+  .door-knocks { border: 1px solid CanvasText; }
   .door-knob { background: CanvasText; }
 }

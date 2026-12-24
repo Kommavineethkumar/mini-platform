@@ -4,8 +4,10 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hook
 import { timeOfDay } from "./BarDryRun";
 import { ComingUp, PlanDue } from "./FocusTogetherView";
 import { dueRow, type PlanRow } from "./focusTogether";
-import { NoteBox, NotesLeft, type Draft } from "./FocusNotesView";
-import { everyone, people, peopleWords, type FocusRow } from "./inFocus";
+import { NoteBox, NotesLeft, NotesRead, type Draft, type Editing } from "./FocusNotesView";
+import { asking, type Note } from "./focusNotes";
+import { everyone, people, peopleWords, type FocusRow, type Mate } from "./inFocus";
+import { ReachView } from "./ReachView";
 import type { FocusNotes } from "./useFocusNotes";
 import type { FocusTogether } from "./useFocusTogether";
 import type { InFocus } from "./useInFocus";
@@ -17,7 +19,9 @@ function People({ row }: { row: Pick<FocusRow, "me" | "names"> }) {
   return <span class="in-focus-who">{people(row).map((p, i) => (p.name ? <bdi key={i}>{p.text}</bdi> : p.text))}</span>;
 }
 
-export function InFocusView({ focus, notes, together, began, usual, lengths, active, canJoin, onJoin, onPlan, onLost }: {
+export function InFocusView({ me, focus, notes, together, began, usual, lengths, active, canJoin, onJoin, onPlan, onLost }: {
+  /** The person looking. */
+  me: string | undefined;
   focus: InFocus;
   notes: FocusNotes | undefined;
   /** The plans to focus together at a time. */
@@ -51,6 +55,7 @@ export function InFocusView({ focus, notes, together, began, usual, lengths, act
   const written = useRef(draft);
   written.current = draft;
   const here = new Set(rows.flatMap((r) => r.others.map((o) => o.id)));
+  const reach = new Set(rows.flatMap((r) => r.others.flatMap((o) => (o.reach ? [o.id] : []))));
   const under = (d: Draft) => rows.find((r) => r.others.some((o) => (d.to ? o.id === d.to : d.who.some((w) => w.id === o.id))))?.key;
   const box = canJoin ? draft : undefined, boxAt = box && under(box);
   const lines = !box || boxAt === undefined || shown.some((r) => r.key === boxAt) ? shown : rows;
@@ -66,12 +71,12 @@ export function InFocusView({ focus, notes, together, began, usual, lengths, act
     const at = under(from);
     if (at !== undefined) section.current?.querySelector<HTMLElement>(`[data-leave="${at}"] button`)?.focus();
   });
-  const leave = async (to: { id: string; name: string }) => {
+  const leave = async (to: { id: string; name: string }, now: boolean) => {
     const mine = draft;
     if (!mine || !notes) return;
     back.current = mine;
     setDraft(undefined); setLost(""); setSaid("");
-    if (await notes.leave(to, mine.text)) { setSaid(`Your note for ${to.name} is left.`); return; }
+    if (await notes.leave(to, mine.text, now)) { setSaid(`Your note for ${to.name} is left.`); return; }
     if (written.current) setLost(`Your note for ${to.name} was not left: “${mine.text}”`);
     else setDraft({ ...mine, problem: "Your note was not left. Try again." });
   };
@@ -79,6 +84,32 @@ export function InFocusView({ focus, notes, together, began, usual, lengths, act
     setLost(""); setSaid("");
     if (await notes?.remove([n.id])) setSaid(`Your note for ${n.who} is taken back.`);
     else setLost(`Your note for ${n.who} could not be taken back. Try again.`);
+  };
+
+  // An answer that comes in while the page is open is said once, as it is written under the note.
+  const answers = useRef<Map<string, Note["answer"]>>();
+  const came = (notes?.left ?? []).map((n) => `${n.id} ${n.answer ?? ""}`).join("\n");
+  useEffect(() => {
+    const before = answers.current;
+    answers.current = new Map(notes?.left.map((n) => [n.id, n.answer]));
+    const n = before && notes?.left.find((x) => before.has(x.id) && before.get(x.id) !== x.answer && (x.answer === "after" || x.answer === "coming"));
+    if (n) setSaid(n.answer === "coming" ? `${n.who} is coming.` : `${n.who} answers your note after this block.`);
+  }, [came]);
+
+  // A note of their own that they are changing: kept in the same way.
+  const [edit, setEdit] = useState<Editing>();
+  const change = async (text: string) => {
+    if (!edit || !notes) return;
+    const { n } = edit;
+    setLost(""); setSaid("");
+    const came = await notes.change(n.id, text), problem = came === "failed" ? "Your change was not saved. Try again." : came === "offline" ? `Mini cannot reach ${place} right now, so your note is as it was. Try again later.` : "";
+    // One that was read in the meantime says so in its own place.
+    if (came === "done") { setEdit((e) => (e?.n.id === n.id ? undefined : e)); setSaid(`Your note for ${n.who} is changed.`); }
+    else setEdit((e) => (e?.n.id === n.id ? { n, text, ...(problem ? { problem } : {}) } : e));
+  };
+  const clearRead = async () => {
+    setLost(""); setSaid("");
+    if (!await notes?.remove(notes.read.flatMap((r) => r.ids))) setLost("That was not saved. Try again.");
   };
 
   // Someone else's block can end while the keyboard is on its Join: the next stop here takes over. When it left because the
@@ -93,13 +124,15 @@ export function InFocusView({ focus, notes, together, began, usual, lengths, act
     if (next) next.focus(); else onLost();
   });
 
-  const left = canJoin && !!notes?.left.length;
+  /** Teammates Focus has seen here, for the list of who may reach the person. That somebody left a note is not told while a block runs. */
+  const met: Mate[] = [...rows.flatMap((r) => r.others), ...(together?.rows.flatMap((r) => r.others) ?? []), ...[...(notes?.left ?? []), ...(active ? [] : notes?.got ?? [])].map((n) => ({ id: n.with, name: n.who }))];
+  const left = canJoin && !!(notes?.left.length || notes?.read.length || edit);
   // A plan whose time has come is offered while no block of the person's own runs, here or on another computer.
   const due = together && canJoin && !focus.elsewhere ? dueRow(together.rows, Date.now(), began) : undefined;
   const plans = canJoin && !!together && (!!due || together.coming.length > 0 || together.mayWrite);
   const out = async (row: PlanRow) => { setLost(""); if (!await together?.notThisTime(row)) setLost("That was not saved. Try again."); };
   if (!rows.length && !mayShare && !left && !box && !plans) return null;
-  const noteBox = box && notes && <li key={`note ${box.who.map((w) => w.id).join(" ")}`} ref={boxEl} class="in-focus-box"><NoteBox draft={box} here={here} place={place} full={notes.full} onChange={setDraft} onSend={(to) => void leave(to)} onClose={() => { back.current = box; setDraft(undefined); }} /></li>;
+  const noteBox = box && notes && <li key={`note ${box.who.map((w) => w.id).join(" ")}`} ref={boxEl} class="in-focus-box"><NoteBox draft={box} here={here} reach={reach} asked={(id) => asking(notes.left, id)} place={place} full={notes.full} onChange={setDraft} onSend={(to, now) => void leave(to, now)} onClose={() => { back.current = box; setDraft(undefined); }} /></li>;
   return <section ref={section} class={`in-focus${active ? " calm" : ""}`} aria-label="Focus together" data-mini-region="in-focus" data-mini-region-label="Focus together"
     onFocusIn={(e) => { held.current = e.target as HTMLElement; }}
     onFocusOut={(e) => { const el = e.target as HTMLElement; queueMicrotask(() => { if (held.current === el && el.isConnected) held.current = null; }); }}>
@@ -122,14 +155,16 @@ export function InFocusView({ focus, notes, together, began, usual, lengths, act
     </div>}
     {!folded && lines.length < rows.length && <LinkButton tone="muted" onClick={() => setAll(true)}>Show {more} more</LinkButton>}
     {together && <ComingUp together={together} show={canJoin} place={place} usual={usual} lengths={lengths} />}
-    {left && notes && <NotesLeft notes={notes} here={here} place={place} onTakeBack={(n) => void takeBack(n)} />}
+    {left && notes && <NotesLeft notes={notes} here={here} reach={reach} place={place} edit={edit} onEdit={setEdit} onSave={(text) => void change(text)} onTakeBack={(n) => void takeBack(n)} />}
+    {left && notes && <NotesRead notes={notes} onOk={() => void clearRead()} />}
     {notes && <p class="sr-only" role="status">{canJoin ? said : ""}</p>}
     {lost && canJoin && <p role="alert" class="in-focus-note">{lost}</p>}
     {mayShare && <div class="in-focus-share">
       <label id={`${id}-l`} for={`${id}-s`}>Let others see when I’m focusing</label>
       <button id={`${id}-s`} type="button" role="switch" class="mini-switch" aria-checked={sharing === true} aria-labelledby={`${id}-l`} aria-describedby={`${id}-d`} disabled={sharing === undefined} onClick={() => focus.share(!sharing)}><span class="thumb" /></button>
-      <p id={`${id}-d`}>Shows everyone in <bdi>{place}</bdi> your name and when your block ends, never what it is about. Kept up to date while Focus is open.</p>
+      <p id={`${id}-d`}>Shows everyone in <bdi>{place}</bdi> your name{focus.chosen.length > 0 ? ", when your block ends and who can reach you" : " and when your block ends"}, never what it is about. Kept up to date while Focus is open.</p>
     </div>}
+    {mayShare && sharing && notes?.mayWrite && <ReachView me={me} chosen={focus.chosen} met={met} place={place} onChoose={focus.choose} />}
     {focus.unsaved && <p role="alert" class="in-focus-note">Your choice could not be saved. Try again.</p>}
     {(focus.behind || (plans && together.offline && together.coming.length > 0)) && <p role="status" class="in-focus-note">Mini cannot reach <bdi>{place}</bdi> right now, so this may be out of date.</p>}
   </section>;

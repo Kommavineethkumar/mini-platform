@@ -254,6 +254,8 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
   padding: 0 var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
+/* The line of facts (or the bar of tabs) under the name is the same header, so the one line goes under both. */
+.preview-head:has(+ .preview-meta, + .git-diff > .git-bar, + .preview-content > :is(.pv, .kd, .tv, .note) > :is(.preview-meta, .tv-bar):first-child, + .preview-content > .note > .pv > .note-bar) { border-bottom: 0; }
 .preview-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .preview-title h2 { margin: 0; font-family: inherit; letter-spacing: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .preview-path { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--fs-meta) var(--mono); }
@@ -283,6 +285,8 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 
 /* A line of code carries its own number, so the two stay side by side when a long line wraps. Only the parts near what is in sight are laid out (NumberedCode.tsx). */
 .numbered-code .lined { --gutter: calc(max(34px, var(--digits) * 1ch) + 2 * var(--sp-25)); counter-reset: line; padding-left: 0; background: linear-gradient(var(--hair), var(--hair)) var(--gutter) 0 / 1px 100% no-repeat; }
+/* The gutter's line runs the whole height of the pane: the space over the first line and under the last is the text's own. */
+.numbered-code .code.lined { margin-block: calc(-1 * var(--sp-35)); padding-block: var(--sp-35); }
 .numbered-code .code-part { display: block; content-visibility: auto; }
 .numbered-code .code-line { display: block; position: relative; min-height: 1lh; padding-left: calc(var(--gutter) + 1px + var(--sp-35)); counter-increment: line; }
 .numbered-code .code-line::before { content: counter(line); position: absolute; left: 0; width: calc(var(--gutter) - var(--sp-25)); text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; }
@@ -314,6 +318,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 /* Centred, the line stood over the middle of the whole table: out of sight when the table is wider than the pane. */
 .csv-wrap caption { padding: 0 var(--sp-2) var(--sp-2); color: var(--muted); text-align: left; }
 .csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); text-align: left; vertical-align: top; }
+.csv-wrap tbody tr:last-child > td { border-bottom: 0; }
 .csv-wrap .fig { white-space: nowrap; font-variant-numeric: tabular-nums; } /* a date was broken at its hyphens */
 .csv-wrap th { position: sticky; top: 0; background: linear-gradient(var(--wash), var(--wash)), var(--cover); /* solid under every look: the rows pass under it */ color: var(--ink); font-weight: var(--fw-semibold); }
 
@@ -327,7 +332,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-25);
-  border-radius: var(--c-card-r, var(--r-md));
+  border-radius: var(--c-card-r, var(--r-xl));
   background: var(--c-card-c, var(--raised));
   box-shadow: var(--c-card-sh, var(--card-shadow));
 }

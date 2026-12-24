@@ -28,6 +28,8 @@ export interface WidgetViewProps {
   interactive?: boolean;
   onOpen?: (open: NonNullable<WidgetItem["open"]>) => void;
   onAction?: (action: NonNullable<WidgetItem["action"]>) => unknown;
+  /** Several at once, for a list pasted into the widget's box (`runWidgetMany`). */
+  onMany?: (actions: NonNullable<WidgetItem["action"]>[]) => Promise<(string | null)[]>;
   /** The widget's app id: its buttons then show their `mini call` line while ⌥ is held (Copy as call). */
   app?: string;
   /** Rows held back are a button ("Show 3 more") that shows them. */
@@ -42,7 +44,7 @@ export function widgetCallLine(appId: string, actionId: string): ScopedCall | nu
 
 export function WidgetView(p: WidgetViewProps) {
   const id = `wg-call-${useId()}`;
-  const act = p.interactive ? { open: p.onOpen as ((t: unknown) => void) | undefined, run: p.onAction as ((a: unknown) => unknown) | undefined } : undefined;
+  const act = p.interactive ? { open: p.onOpen as ((t: unknown) => void) | undefined, run: p.onAction as ((a: unknown) => unknown) | undefined, runMany: p.onMany } : undefined;
   const body = <WidgetBody data={p.data as unknown as WgData} rows={p.rows ?? 3} size={p.size} act={act} unfold={act && p.unfold} />;
   const app = p.app;
   if (!act?.run || !app) return body;
