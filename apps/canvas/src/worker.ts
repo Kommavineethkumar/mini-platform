@@ -6,7 +6,7 @@ import type { BoardKit } from "@mini/boardkit";
 import { chatBoard } from "./chatBoard";
 import { chatRooms, goneKey } from "./chatGone";
 import { type BrokenKit, type KitStore, listKits, removeKit, saveKit, useKit } from "./kits";
-import { READ_CAP, boardPrefixes, boardsWidget, ownBoards, ownBoardsKey, summarizeBoard, type Board, type BoardKind, type CanvasWidget } from "./widgets";
+import { READ_CAP, boardPrefixes, boardsWidget, ownBoards, ownBoardsKey, summarizeBoard, teamBoards, teamListKey, type Board, type BoardKind, type CanvasWidget } from "./widgets";
 
 export type CanvasActions = {
   "canvas.widget.boards.v1": { input: Record<string, never> | undefined; output: CanvasWidget };
@@ -64,7 +64,20 @@ async function readBoards(ctx: WorkerCtx): Promise<Board[]> {
     // A board too large to read whole was changed when it was last opened, at the latest that is known.
     out.push(own ? { ...board, editedAt: board.capped ? Math.max(board.editedAt ?? 0, own.at) : board.editedAt, own: { id: own.id, title: own.title } } : board);
   };
-  for (const { prefix, kind } of boardPrefixes(keys).slice(0, 4)) await add(kind, `${prefix}/canvas`);
+  const places = boardPrefixes(keys).slice(0, 4), teams = places.filter((p) => p.kind !== "personal");
+  for (const { prefix, kind } of places) await add(kind, `${prefix}/canvas`);
+  // The team's other boards, by the names on its list. A press goes right to one while there is only one team it can be of.
+  for (const { prefix, kind } of teams) {
+    const list = teamListKey(prefix), listKeys = keys.filter((k) => k.startsWith(list));
+    if (!listKeys.length) continue;
+    const { ids, values } = await readEntries(ctx, list, listKeys);
+    for (const b of teamBoards(ids, values)) {
+      const entries = `${prefix}/${b.id}/e/`, entryKeys = keys.filter((k) => k.startsWith(entries));
+      if (!entryKeys.length) continue;
+      const read = await readEntries(ctx, entries, entryKeys);
+      out.push({ ...summarizeBoard(kind, read.values, entryKeys.length, read.ids), team: { id: b.id, title: b.title, here: teams.length === 1 } });
+    }
+  }
   // The person's own boards, by the names they gave them. Without the list the shared ones are still shown.
   const mine = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: ownBoardsKey(ctx.context.workspace) }).then((r) => ownBoards(r?.value), () => []);
   for (const b of mine) await add("personal", `collab/v1/p/${b.id}`, b);

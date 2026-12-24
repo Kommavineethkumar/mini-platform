@@ -315,10 +315,16 @@ export interface BoardViewProps {
   textConflicts: readonly { id: number; text: string; reason: "changed" | "removed" | "unconfirmed"; dismiss(): void }[];
   toast: string | null;
   togglePin: () => Promise<void>;
-  /** The name of a board of the person's own (BoardName.tsx); absent on the shared board. */
+  /** The name of a board (BoardName.tsx); absent on the first shared board. */
   boardName?: ComponentChildren;
   /** Make another board and go to it; absent where boards can't be kept. */
   newBoard?: () => void;
+  /** Make another board for the team (useTeamBoards.ts); absent where there is no team to have it. */
+  newTeamBoard?: () => void;
+  /** Give the team a copy of this board of the person's own. */
+  shareBoard?: () => void;
+  /** This team board was taken off the team's list while it is open here. */
+  removed?: { text: string; putBack?: () => void } | null;
   tool: Tool;
   travel: (dir: "undo" | "redo") => void;
   views: ThreadView[];
@@ -715,6 +721,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       <Button size="sm" kind="ghost" onClick={copy.dismiss}>Dismiss unsaved text</Button>
     </section>
   ) });
+  if (p.removed) { const { text, putBack } = p.removed; notes.push({ key: "removed", node: (
+    <div class="cap-note board-removed" role="status" data-mini-region="removed-note" data-mini-region-label="Removed board">
+      <span>{text}</span>
+      {putBack && <Button size="sm" onClick={putBack}>Put it back</Button>}
+    </div>
+  ) }); }
   if (cap.state !== "ok") notes.push({ key: "limit", node: (
     <p class="cap-note" role="status" data-mini-region="limit-note" data-mini-region-label="Limit note">
       {cap.state === "full" ? fullMessage(cap.max) : `This board holds ${count} of ${cap.max} shapes and connectors. Start another board for more.`}
@@ -774,6 +786,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (end) end.last = true;
   }
   if (p.newBoard) moreDaily.push({ label: "New board", icon: "plus", run: p.newBoard });
+  if (p.newTeamBoard) moreDaily.push({ label: "New team board", icon: "users", run: p.newTeamBoard });
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "play", run: nav.startPresent });
   // With something selected those rows come first, and the ones that start something new wait behind "More…" to keep the menu short.
   const starting: MoreRow[] = readOnly ? [] : [
@@ -858,6 +871,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   } : null;
   const toggleCommenting = () => { setCommenting(!commenting); setComposeFor(null); };
   if (canAnnotate) moreRest.push({ label: "Comment for the Agent", icon: "agent", check: commenting, run: toggleCommenting });
+  if (p.shareBoard) moreRest.push({ label: "Share with the team", icon: "send", run: p.shareBoard });
   if (placeBoard(room) && kv) moreRest.push({ label: "Pin this board", icon: "bookmark", check: pinnedNow, run: () => void togglePin() });
   moreRest.push({ label: "Keyboard shortcuts", icon: "keyboard", shortcut: "?", run: keysHelp.show });
 

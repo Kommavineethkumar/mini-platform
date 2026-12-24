@@ -54,7 +54,7 @@ interface Connector { kind: "connector"; parent;   // same parent rules as a box
   stroke; text?;                                   // a box field on a connector is refused by validate; no connector joins a shape to itself
   line?: "dashed" | "thick" }                      // absent = plain. Added in Canvas 0.3.0. From 0.3.0 a connector keeps keys it does not know (DECISIONS D75, D77)
 // Board history (apps/canvas/src/history.ts): a second room beside the board's. Name: "canvas-history" for the shared board,
-// "canvas.past.<suffix>" for a copy board. One entry per moment:
+// "canvas.past.<suffix>" for a copy board, "canvas-history.team.<id>" for a team board "canvas.team.<id>" (open-apps.md). One entry per moment:
 interface Moment { v: 1; at; by: string[]; base: MomentId | null; set: Record<ShapeId, Shape>; del: ShapeId[]; hidden?; note? }
 // A moment is a delta (shapes set, ids deleted) against its base, not a whole board; an oversized delta is written as hidden entries
 // ending in the visible one. Caps: 120 moments, 400 entries, 3 MiB, 48 KiB an entry (portal: 2000 entries, 4 MB, 64 KB).
