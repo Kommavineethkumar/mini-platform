@@ -95,8 +95,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb-pill.alerts.dnd { color: var(--private); }
 
 .live { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
-/* A group has its own frame; one button alone is only itself, not a button inside a second ring. */
-.live:has(> :nth-child(2)) { padding: var(--sp-05); border-radius: var(--r-xl); background: var(--fill); box-shadow: inset 0 0 0 1px var(--line); }
+/* A group has its own quiet fill; one button alone is only itself, not a button inside a second box. */
+.live:has(> :nth-child(2)) { padding: var(--sp-05); border-radius: var(--r-xl); background: var(--fill); }
 .live-main { color: var(--tint, var(--ink)); }
 .mini-bar { width: 42px; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
 .mini-bar > span { display: block; height: 100%; background: var(--tint, var(--progress)); }
