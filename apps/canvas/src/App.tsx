@@ -38,6 +38,7 @@ import { readPalette } from "./palette";
 import { selectionBounds, type Palette } from "./render";
 import { Layout } from "./spatial";
 import { useBoardRoom } from "./useBoardRoom";
+import { movedOnly } from "./glideSignal";
 import { useDrawLoop } from "./useDrawLoop";
 import { BoardView } from "./BoardView";
 import { useBoardPour } from "./BoardPour";
@@ -742,11 +743,11 @@ export function App() {
   const sayEdit = (text: string) => say((was) => (was === text ? `${text}\u00a0` : text));
   const nameIn = (id: ShapeId, doc: Doc) => { const s = doc.get(id); return s ? layerName(s) : "Shape"; };
   const namesNow = (ids: readonly ShapeId[]) => ids.map((id) => nameIn(id, store.current.doc));
-  const travelled = useRef<{ dir: "undo" | "redo"; doc: Doc } | null>(null);
+  const travelled = useRef<{ dir: "undo" | "redo"; doc: Doc; moved: ShapeId[]; over: ShapeId[] } | null>(null);
   const commit = (ops: DocOp[], extend = false) => { travelled.current = null; return edits.current?.commit(ops, extend) ?? false; };
   const travel = (dir: "undo" | "redo") => {
     if (mode.current.kind !== "idle" || !edits.current) return;
-    if (historyLen[dir]) travelled.current = { dir, doc: store.current.doc };
+    if (historyLen[dir]) travelled.current = { dir, doc: store.current.doc, moved: [], over: [] };
     edits.current.travel(dir);
   };
 
@@ -1535,6 +1536,16 @@ export function App() {
           doc = new Map(store.current.doc);
           for (const x of e.entries) doc.set(x.id as ShapeId, x.value);
           for (const id of e.removed) doc.delete(id as ShapeId);
+        }
+        // What an undo or a redo put somewhere else glides there: a whole step at once, though its shapes may be heard one by one.
+        if (travelled.current) {
+          const moved = movedOnly(was, doc, e.entries.map((x) => x.id as ShapeId));
+          if (moved.length) {
+            const step = travelled.current;
+            step.moved = [...new Set([...step.moved, ...moved])];
+            step.over.push(...moved.filter((id) => was.get(id)?.parent.id !== doc.get(id)?.parent.id));
+            glide(step.moved, step.over);
+          }
         }
         store.current.update(doc);
         rejoin(e.entries.flatMap((x) => (was.has(x.id as ShapeId) ? [] : [x.id as ShapeId])));

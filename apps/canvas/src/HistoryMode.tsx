@@ -5,13 +5,14 @@
 // Keys, while it is open: Left and Right step, Space plays and pauses, Home and End jump, Escape leaves. The board's own
 // keys do not reach it underneath.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, IconButton, platformKind } from "@mini/kit";
+import { Button, Dialog, IconButton, platformKind, useExit } from "@mini/kit";
 import { boundsOfAll, fitViewport } from "./fit";
 import { diffDocs, diffText, type MomentId, type MomentInfo, type Timeline, unreadWords } from "./history";
 import type { Doc, ShapeId } from "./model";
 import { readPalette } from "./palette";
 import { draw } from "./render";
 import { Layout, hitTest } from "./spatial";
+import { showMomentChange } from "./momentChange";
 import type { Viewport } from "./tools";
 import { wheelZoom } from "./wheelZoom";
 
@@ -77,6 +78,9 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ x: number; y: number; vp: Viewport; moved: boolean } | null>(null);
+  useExit(root);
+  /** The moment the canvas shows, and what `momentChange.ts` keeps of when it last changed. */
+  const drawn = useRef<{ id: MomentId | undefined; at: number }>({ id: undefined, at: Number.NEGATIVE_INFINITY });
 
   const indexOf = (id: MomentId | null) => {
     const found = id === null ? -1 : moments.findIndex((m) => m.id === id);
@@ -184,6 +188,11 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
     if (c.width !== bw || c.height !== bh) { c.width = bw; c.height = bh; }
     const g = c.getContext("2d");
     if (!g) return;
+    if (drawn.current.id !== moment?.id) {
+      const now = performance.now();
+      if (drawn.current.id && moment) showMomentChange(c, now - drawn.current.at);
+      drawn.current = { id: moment?.id, at: now };
+    }
     draw(g, {
       layout, moved: new Map(), selection: chosen, peers: marked.length ? [{ hue: 0, name: diff.changed.length ? "Changed" : "Added", selection: marked }] : [],
       marquee: null, draft: null, editing: null, handles: false, crisp: true, depth: true,

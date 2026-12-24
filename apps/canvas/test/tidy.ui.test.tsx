@@ -23,6 +23,7 @@ vi.mock("@mini/sdk", async (actual) => {
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
+import { onGlide } from "../src/glideSignal";
 import { isBox, validShape, type BoxShape, type Shape } from "../src/model";
 import { arrangeRow, closeMenus, menuRows } from "./fixtures/boardMenus";
 
@@ -247,6 +248,22 @@ describe("align and distribute", () => {
     expect(await saved()).toMatchObject({ a: { x: 0, y: 0 }, b: { x: 203, y: 37 }, c: { x: 500, y: 300 } });
     await click("Redo");
     expect(await saved()).toMatchObject({ b: { y: 0 }, c: { y: 0 } });
+  });
+
+  it("glides the shapes an undo or a redo puts back, and not the drag that moved them", async () => {
+    const heard: number[] = [], off = onGlide((ms) => heard.push(ms));
+    await pointer("pointerdown", 50, 50, { ctrlKey: true });
+    await pointer("pointermove", 149, 85, { ctrlKey: true });
+    await pointer("pointerup", 149, 85, { ctrlKey: true });
+    await tick();
+    expect((await saved()).a).toMatchObject({ x: 96, y: 32 });
+    expect(heard).toEqual([]);
+    await click("Undo");
+    expect((await saved()).a).toMatchObject({ x: 0, y: 0 });
+    expect(heard).toHaveLength(1);
+    await click("Redo");
+    expect(heard).toHaveLength(2);
+    off();
   });
 
   it("distributes three shapes evenly, and answers the keyboard shortcuts", async () => {

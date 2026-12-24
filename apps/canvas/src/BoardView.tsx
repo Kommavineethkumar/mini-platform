@@ -25,7 +25,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, VersionsPrompt, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, VersionsPrompt, markActed, reducedMotion, RollingTally, useAutoChunk, useListMotion, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -58,6 +58,7 @@ import { COLLAB_LIMITS } from "@mini/types";
 import { VERSIONS_LINE, VERSIONS_PRESS, VERSIONS_SUB, alsoOnLine, longLine, surfaceTargets, surfaceVersions } from "@mini/types/oneSurface";
 import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
 import { revealLayerRow } from "./deleteNotice";
+import { useSettleBoard } from "./settlePicked";
 import { NOTICE_EXIT_MS, PANE_EXIT_MS, leavingProps, useLeaving, useLeavingValue } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
 import { BoardContextMenu, boardRows, selectionRows, type ContextActs } from "./BoardContextMenu";
@@ -352,6 +353,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     return frameTitle(s, frameName(id), (titleCount.get(frameTitle(s, "")) ?? 0) > 1);
   };
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
+  useSettleBoard(canvasRef, room ? JSON.stringify([room.scope.key, room.name]) : "", !unavailable && rs.status !== "loading");
   // The Layers pane slides out when closed; a canvas that has gone away takes it at once, and so does less motion.
   const layersPane = useLeaving(!unavailable && layersOpen, unavailable || reducedMotion() ? 0 : PANE_EXIT_MS);
   // Comments slides away as it closes, as Layers does. Each opening is a fresh panel: one opened again while the last
@@ -539,7 +541,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (!removed || removed.isConnected || rowIndex < 0 || !layers || !layersOpen || unavailable) return;
     const doc = layers.ownerDocument;
     if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== removed) return;
-    const rows = layers.querySelectorAll<HTMLButtonElement>("button[data-layer-id]");
+    // Not the fading copy of the row that just went.
+    const rows = layers.querySelectorAll<HTMLButtonElement>("li:not([data-exit]) > button[data-layer-id]");
     const next = rows[Math.min(rowIndex, rows.length - 1)];
     if (next) next.focus(); else canvasRef.current?.focus({ preventScroll: true });
   });
@@ -888,7 +891,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             onBlur={(e) => { delete e.currentTarget.dataset.pressed; }}
             onContextMenu={(e) => { openPressMenu(e); pressEnd(); }} onKeyDown={keyPressMenu}
             onPointerDown={(e) => { finger.current = e.pointerType === "touch"; e.currentTarget.dataset.pressed = ""; setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
-            onPointerUp={(e) => { onPointerUp(e); pressEnd(); }} onPointerCancel={(e) => { onPointerCancel(e); pressEnd(); }} onLostPointerCapture={(e) => { onPointerCancel(e); pressEnd(); }}
+            onPointerUp={(e) => { markActed(); onPointerUp(e); pressEnd(); }} onPointerCancel={(e) => { onPointerCancel(e); pressEnd(); }} onLostPointerCapture={(e) => { onPointerCancel(e); pressEnd(); }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
           {!unavailable && boardHint && <span id={BOARD_HINT_ID} hidden>{boardHint}</span>}
           {!unavailable && pour}
@@ -1035,7 +1038,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             e.stopPropagation();
             closeLayers(e);
           }}>
-            <header class="layers-head chat-head"><h2 class="chat-title">Layers{order.length > 0 && <span class="layers-total"><span class="sr-only">, </span><Badge>{order.length}</Badge></span>}</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
+            <header class="layers-head chat-head"><h2 class="chat-title">Layers{order.length > 0 && <span class="layers-total"><span class="sr-only">, </span><Badge><RollingTally value={order.length} /></Badge></span>}</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
             {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape you add is listed here, front first." /></div>}
             <LayersList room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} />
           </div>
@@ -1155,8 +1158,11 @@ function LayersList({
     const field = findRef.current?.querySelector("input");
     if (field?.isConnected && field.ownerDocument === doc && !field.closest("[inert]")) field.focus({ preventScroll: true });
   });
-  const chunk = useAutoChunk(reversed.length, { initial: 60, step: 60, resetKey: `${boardKey}\n${query}` });
+  const chunk = useAutoChunk(reversed.length, { initial: LAYERS_FIRST, step: LAYERS_FIRST, resetKey: `${boardKey}\n${query}` });
   const visible = chunk.hasMore ? reversed.slice(0, chunk.shown) : reversed;
+  // A shape added, deleted, brought back or put in front moves its row there. Only the rows a list starts with take part, so
+  // the ones that load as it scrolls are no change, and a board of thousands costs no more than one of sixty.
+  useListMotion(layersRef, visible.slice(0, LAYERS_FIRST), { selector: LAYERS_MOVING, view: `${boardKey}\n${query}` });
   const selectedSet = new Set(selection);
   // What the eye reads off the board and the indent: the frame a shape is in, and the ends of a connector whose name does not say both.
   const where = (id: ShapeId, s: Shape): string => {
@@ -1209,6 +1215,10 @@ function LayersList({
   );
 }
 
+/** How many rows Layers starts with, and how many more each time it is scrolled to its end. */
+const LAYERS_FIRST = 60;
+const LAYERS_MOVING = `li[data-flip-key]:nth-child(-n + ${LAYERS_FIRST})`;
+
 /** Where the board's description for a screen reader is: the selected shape, or where every shape is listed. */
 const BOARD_HINT_ID = "canvas-board-hint";
 
@@ -1243,7 +1253,7 @@ class LayerRow extends Component<LayerRowProps> {
   }
   override render({ id, shape, name, on, depth, where }: LayerRowProps) {
     return (
-      <li style={{ paddingLeft: 8 + depth * 12 }}>
+      <li data-flip-key={id} style={{ paddingLeft: 8 + depth * 12 }}>
         <button type="button" data-layer-id={id} aria-pressed={on} title={name.includes(": ") ? name.slice(name.indexOf(": ") + 2) : undefined} onClick={(e) => this.props.pick(id, e.shiftKey)}>
           <ToolIcon tool={shape.kind} /><LayerName name={name} wire={shape.kind === "connector" && !shape.text} />{where && <span class="sr-only">{where}</span>}
         </button>

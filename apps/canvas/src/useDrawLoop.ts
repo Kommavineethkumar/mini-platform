@@ -13,7 +13,7 @@ import { connectorBetween, reattachOps } from "./connectorOps";
 import { tellGlide } from "./glideSignal";
 import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
-import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
+import { descendants, isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
 import { loopBacks } from "./loops";
 import { portMarks, type PortMark } from "./ports";
@@ -126,9 +126,10 @@ export interface DrawLoopApi {
   /**
    * These shapes are about to be moved by Align, Distribute or Tidy: call it before the change, while the store still
    * has them where they were. The doc moves at once; only the picture glides them from there over the next few frames
-   * (not with reduced motion, nor for more than a couple of hundred shapes), and the connectors they hold follow.
+   * (not with reduced motion, nor for more than a couple of hundred shapes), and the connectors they hold follow. An undo
+   * or a redo glides what it moves too; `over` are the ones that change frame, drawn above the frames they cross.
    */
-  glide(ids: readonly ShapeId[]): void;
+  glide(ids: readonly ShapeId[], over?: readonly ShapeId[]): void;
   /** A connector I just drew: its line grows from its start to its end over the next few frames (not with reduced motion). */
   grow(id: ShapeId): void;
   /**
@@ -306,7 +307,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   // Shapes Align, Distribute or Tidy just moved: where each was drawn before the change, in world space, and since when.
   // The doc already has them in their new place; the picture eases them there. One glide at a time: a second one
   // starts from where the first had them drawn.
-  const glides = useRef<{ t0: number; from: Map<ShapeId, { x: number; y: number }> } | null>(null);
+  const glides = useRef<{ t0: number; from: Map<ShapeId, { x: number; y: number }>; over: ReadonlySet<ShapeId> } | null>(null);
   /** How far each gliding shape is still drawn from its place in the doc, in world space; null once none is. */
   const gliding = (t: number, idle: boolean): Map<ShapeId, { dx: number; dy: number }> | null => {
     const g = glides.current;
@@ -323,14 +324,14 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     }
     return out;
   };
-  const glide = (ids: readonly ShapeId[]) => {
+  const glide = (ids: readonly ShapeId[], over: readonly ShapeId[] = []) => {
     if (!ids.length || ids.length > MAX_GLIDES || reducedMotion() || mode.current.kind !== "idle") return;
     const layout = store.current, { doc, tree } = layout, t = now(), still = gliding(t, true), from = new Map<ShapeId, { x: number; y: number }>();
     for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
       const b = layout.bounds(id), o = still?.get(id);
       if (b && !isConnector(doc.get(id))) from.set(id, { x: b.x + (o?.dx ?? 0), y: b.y + (o?.dy ?? 0) });
     }
-    glides.current = from.size ? { t0: t, from } : null;
+    glides.current = from.size ? { t0: t, from, over: new Set(over.flatMap((id) => [id, ...descendants(tree, id)])) } : null;
     if (!from.size) return;
     invalidate();
     tellGlide(GLIDE_MS);
@@ -771,6 +772,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(finding ? { focus: finding } : focusing ? { focus: focusing } : {}),
       ...(!flat && host.votes?.current?.length ? { votes: host.votes.current } : {}),
       ...(sprouting ? { sprout: { buttons: sprouting.buttons, hot: sproutHot, ghost: sproutHot ? sproutGhost(layout, sprouting.from, sproutHot) : null } } : {}),
+      ...(glides.current?.over.size ? { over: glides.current.over } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length ? { leaving: gone } : {}),

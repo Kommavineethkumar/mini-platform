@@ -5,6 +5,7 @@ import { App } from "./App";
 import { watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import "./styles.css";
+import "./boardMotion.css";
 
 const root = document.getElementById("app")!;
 mini.ready().then(
