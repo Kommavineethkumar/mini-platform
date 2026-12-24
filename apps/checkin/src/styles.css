@@ -8,6 +8,8 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .viewbar { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-3); margin-bottom: var(--sp-1); border-bottom: 1px solid var(--hair); }
 /* The views scroll in their own strip when large text makes them wider than the page, so the page never slides sideways. */
 .viewbar > .mini-seg { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+/* Weekly check has no line for messages above it, which gives the other two views their gap. */
+.viewbar + .mode-view { margin-top: var(--sp-3); }
 .stack { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); }
 /* The column's gap is the space between its parts: the browser's own margins doubled it, and drew an h3 larger than the h2 above it. */
 :where(.stack, .entry-head) > p, :where(.stack) > h3 { margin: 0; }
@@ -29,9 +31,13 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   padding-bottom: var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
-.composer-foot { justify-content: space-between; }
+/* A box to type a name in takes the room that its button leaves. */
+.actions > div:has(> div > input.inp) { flex: 1 1 calc(200px * var(--text-scale)); }
+/* Health at the start, Post at the end. The word count comes after Health, so nothing moves when the first word is typed. */
+.composer-foot > .post-hint { order: 2; font-size: var(--fs-sm); margin-inline-start: auto; }
+.composer-foot > .post-checkin { order: 3; }
 /* The word count and the key hint sit on the button's middle, not on its bottom edge. */
-.composer-foot > span { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); }
+.composer-foot > span { order: 1; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); }
 .composer-foot > .mini-check { margin-block-end: max(0px, (var(--hit) - 1lh) / 2); }
 
 .entry {
@@ -64,9 +70,9 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 
 /* Blockers of your own latest check-in: the words, and "Make a task" at the end of their row. */
 .blocker-lines { display: flex; flex-direction: column; gap: var(--sp-05); white-space: normal; }
-.blocker-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
-.blocker-line > p { flex: 1; min-width: 0; white-space: pre-wrap; }
-.blocker-line > .btn { flex: none; }
+.blocker-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); }
+.blocker-line > p { flex: 1 1 220px; min-width: 0; white-space: pre-wrap; }
+.blocker-does { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); max-width: 100%; }
 .blocker-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); }
 .blocker-said:focus { outline: none; }
 .blocker-problem { color: var(--danger-ink); }
@@ -100,7 +106,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 @media (hover: none) { .signoff .ib { opacity: 1; } }
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-@media (max-width: 639px) { .page { padding: var(--sp-3); } .actions > * { max-width: 100%; } }
+@media (max-width: 639px) { .page { padding: var(--sp-3); } .actions > * { max-width: 100%; } .composer-foot > .post-hint { display: none; } .composer-foot > .post-checkin { margin-inline-start: auto; } }
 @media (pointer: coarse) { button, input, select, textarea { min-height: 44px; } }
 @media (forced-colors: active) { .entry, .composer, .checks li, .signoff { border: 1px solid CanvasText; box-shadow: none; } .signoff .ib { opacity: 1; } .viewbar { border-color: CanvasText; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -114,11 +120,12 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .feed-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-25); }
 .feed-head h2 { margin: 0; }
 .streak { font-size: var(--fs-sm); }
-.post-hint { font-size: var(--fs-sm); }
 /* Search past check-ins: a pill field with a "/" keycap hint. */
 .feed-search .inp { border-radius: var(--r-pill); }
 /* Copy as text rests hidden on a past check-in and shows on hover or keyboard focus; touch screens always show it. */
 .entry .entry-head strong { flex: 1; min-width: 0; }
+/* How it is going sits at the end of the row; the hidden buttons before it leave no gap there. */
+.entry > .entry-head > strong + span:not(.sr-only) { order: 1; }
 .entry-copy { display: inline-flex; opacity: 0; transition: opacity var(--t-swap, 0ms); }
 .entry:hover .entry-copy, .entry:focus-within .entry-copy, .entry-copy:has([data-open]) { opacity: 1; }
 @media (hover: none) { .entry-copy { opacity: 1; } }
@@ -251,6 +258,8 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 
 /* One of your own check-ins open for a change, in its own card (EditCheckin.tsx). */
 .entry-edit { margin-top: var(--sp-3); }
+/* Where a deleted check-in was. */
+.entry-gone { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); padding-inline: var(--sp-4); font-size: var(--fs-sm); }
 /* What just happened to the form, with its one way back. */
 .kept-draft { margin: 0; font-size: var(--fs-sm); }
 /* A shared project's release checklist: each line's words, who signed it under them, and what you can do at the end of the row. */

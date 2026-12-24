@@ -7,7 +7,8 @@ import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
 import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { BoardData, Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
-import { NoBoardError, boardApi, workspaceProjects } from "./portal";
+import { WORK_ROOM } from "./linkedWork";
+import { APP_ID, NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
 import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
 import { installedGuard } from "./installedGuard";
@@ -19,21 +20,26 @@ import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUn
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
 import { boardReport, type BoardReport } from "./report";
+import { madeAsked, roomEntries, tasksOfWork, workAsked, type WorkTasks } from "./workTasks";
 import type { LauncherAnswer } from "@mini/types";
+import { isMiniAppId } from "@mini/types/appNames";
 import type { BoardApi, PortalClient } from "./portal";
 import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
 
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
 export const PERSONAL_ACTION_TIMEOUT_MS = 600_000;
-import { ORIGINS, sentBy, type WayBack } from "./origins";
+import { ORIGINS, sentBy } from "./origins";
+import { type OneTask, oneTask } from "./oneTask";
 import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal";
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
     input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
-    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true }; tasks: (SlimTask & { from?: WayBack })[] };
+    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true }; tasks: SlimTask[] };
   };
+  "teamboard.task.get.v1": { input: { id: string }; output: OneTask };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
+  "teamboard.work.tasks.v1": { input: { from: string; back: Record<string, unknown>; tasks?: string[] }; output: WorkTasks };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
     input: Record<string, never>;
@@ -114,10 +120,11 @@ export function capClient(ctx: Pick<WorkerCtx, "cap" | "context">): PortalClient
  */
 export function viaOf(actor: Actor): string | undefined {
   // the portal takes at most 60 characters, without control characters
-  const fit = (s: string) => [...s.replace(/\p{Cc}/gu, " ").trim()].slice(0, 60).join("").trim() || "An agent";
-  if (actor.kind === "external") return fit(actor.name || actor.agentId || "");
+  const short = (s: string) => [...s.replace(/\p{Cc}/gu, " ").trim()].slice(0, 60).join("").trim() || "An agent";
+  // An agent picks its own name, so one that calls itself by the id of a Mini app must not be shown as that app.
+  if (actor.kind === "external") return isMiniAppId(actor.name || actor.agentId || "") ? "An agent" : short(actor.name || actor.agentId || "");
   if (actor.kind === "agent") return "Mini agent";
-  if (actor.kind === "app") return fit(actor.appId || "An app");
+  if (actor.kind === "app") return short(actor.appId || "An app");
   return undefined;
 }
 
@@ -199,6 +206,21 @@ async function readOnly(ctx: WorkerCtx, project: unknown): Promise<BoardApi | nu
   if (!(await store.get(personalKey(ctx.context.workspace)))) return null;
   const refuse = async () => { throw new Error("Your board can't be read right now. Open Board, then try again."); };
   return personalApi({ get: store.get, set: refuse }, ctx.context as Ctx);
+}
+
+/** Where linked work is kept: the board's room on the portal, or the same room on this device (the SDK's `personalDriver`). */
+const PERSONAL_WORK = `collab/v1/p/${WORK_ROOM}/e/`;
+async function workRoom(ctx: WorkerCtx): Promise<(readonly [string, unknown])[]> {
+  if (isPersonal(ctx)) {
+    const r = await ctx.cap<{ entries?: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: PERSONAL_WORK, limit: 2000 });
+    return (r?.entries ?? []).map((e) => [e.key.slice(PERSONAL_WORK.length), e.value] as const);
+  }
+  const r = await capClient(ctx).request<{ entries?: Record<string, unknown> }>("GET", workRoomPath(ctx.context as Ctx));
+  return Object.entries(r?.entries ?? {});
+}
+function workRoomPath(ctx: Ctx): string {
+  const [org, project] = [ctx.org, ctx.project].map((id) => encodeURIComponent(bare(id)));
+  return `/orgs/${org}/collab/${project ? `project/${project}` : `workspace/${encodeURIComponent(bare(ctx.workspace))}`}/${APP_ID}/${WORK_ROOM}`;
 }
 
 /** Per-action memoized lookup for the caller's own portal user id, fetched at most once when "me" is referenced. */
@@ -320,17 +342,21 @@ export default defineWorker<Actions>({
     if (want !== undefined && (typeof want !== "object" || want === null || Array.isArray(want))) throw new Error('"fields" must be an object like {"Priority": "High"}.');
     const defs = data.board.fields ?? [];
     const done = boardDoneColumn(data.board);
-    // An app that sent tasks here learns which ones, so a note can say where its to-dos went. A personal board's only, and only its own.
-    const app = ctx.actor.kind === "app" && isPersonal(ctx) ? ctx.actor.appId : undefined;
-    const sent = app ? sentBy(await workerStore(ctx).get(ORIGINS).catch(() => null), app) : undefined;
     const tasks = data.tasks
       .filter((t: Task) => !col || t.column === col)
       .filter((t: Task) => !want || matchesFieldFilter(visibleFields(defs), t.fields, want, data.people))
       .slice(0, limit)
-      .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...blockedFacts(t, done), ...(sent?.has(t.id) ? { from: sent.get(t.id) } : {}) }));
+      .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...blockedFacts(t, done) }));
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
       ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }) }, tasks };
+  },
+
+  /** One task in full, for a recipe run on it. Only a task of the board that is open here, as the list shows it. */
+  async "teamboard.task.get.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const data = await (await readOnly(ctx, undefined))?.board() ?? null;
+    return oneTask(id, data, dayString(new Date()), data ? boardDoneColumn(data.board) : undefined);
   },
 
   /** The state of the board in data and in words (report.ts). Only reads: it never makes the first personal board. */
@@ -347,6 +373,14 @@ export default defineWorker<Actions>({
     }
     // One person's report does not repeat their name, and a personal board has only one person.
     return boardReport(data, input, Date.now(), !isPersonal(ctx) && (!who || direct === "bots" || direct === "mybots"));
+  },
+
+  /** The tasks a note, a canvas or a session is linked to (workTasks.ts). Only reads, as the person: their board, their room. */
+  async "teamboard.work.tasks.v1"(input, ctx) {
+    const work = workAsked(input);
+    // On a personal board also the tasks made of it through "Send to…", which this device remembers beside them (origins.ts).
+    const sent = isPersonal(ctx) ? sentBy(await workerStore(ctx).get(ORIGINS).catch(() => null), work) : [];
+    return tasksOfWork(work, roomEntries(await workRoom(ctx)), async () => (await (await readOnly(ctx, undefined))?.board()) ?? null, [...sent, ...madeAsked(input)]);
   },
 
   async "teamboard.portfolio.schedule.v1"(input, ctx) {

@@ -28,7 +28,8 @@
 .pt-col { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: var(--sp-10); }
 .pt-col > span { display: block; width: min(100%, var(--sp-35)); border-radius: var(--r-xs); background: var(--ink2); }
 .pt-none .pt-col { align-items: center; }
-.pt-none .pt-col::after { content: ""; width: var(--sp-1); height: var(--sp-1); border-radius: var(--r-pill); background: var(--hair2); }
+.pt-none .pt-col > span { display: none; } /* the empty bar beside it pushed the dot off its day */
+.pt-none .pt-col::after { content: ""; width: var(--sp-1); height: var(--sp-1); border-radius: var(--r-pill); background: var(--faint); }
 .pt-day { font-size: var(--fs-meta); color: var(--muted); }
 .pt-today .pt-day { color: var(--ink); font-weight: var(--fw-semibold); }
 .pt-today .pt-col > span { background: var(--accent); }

@@ -89,6 +89,11 @@ body { overflow: hidden; background: var(--ground); }
 @container (max-width: 33em) { .notes .foot .agents-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 /* One line at any text size: the count stays whole, and the state beside it gives way first. */
 .notes .foot .count { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The Board tasks this note is on (ui/OnTasks.tsx): as quiet as the words beside it, and it is cut before the count is. */
+.notes .foot .btn.on-tasks { flex: 0 1 auto; min-width: 0; justify-content: flex-start; }
+.notes .foot :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-size: inherit; font-weight: inherit; }
+.notes .foot .on-tasks { display: inline-flex; align-items: center; }
+.notes .foot .btn.on-tasks > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes .center { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: auto; padding: var(--sp-6); }
 .notes .pad { padding: var(--sp-25); }
 .notes .skel { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); }
@@ -246,10 +251,6 @@ body { overflow: hidden; background: var(--ground); }
 .notes.compact :is(.collaboration, .surface-strip, .baton-strip, .history, .backlinks, .foot) { padding-inline: var(--sp-4); }
 .notes .backlinks-label { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); margin-right: var(--sp-1); }
 .notes .backlink { max-width: 220px; }
-/* Where the note came from and went. Its board line is said whole. */
-.notes .trail-board { max-width: none; }
-.notes .trail-said { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); padding-inline-start: var(--sp-1); }
-.notes.compact .trail > * { flex: none; }
 /* In a narrow pane the links keep to one row that scrolls sideways: wrapped, they took the note's room and were cut mid-chip. */
 .notes.compact .backlinks { flex-wrap: nowrap; }
 .notes.compact :is(.backlinks-label, .backlink) { flex: none; }

@@ -39,7 +39,7 @@ export function modeWords(c: Capture, m: CaptureMode): { label: string; sub: str
 export function sourceWords(c: Capture): string {
   // Only the Browser has private tabs to speak of.
   if (c.url) return `The page address and title are kept as the source.${fromBrowser(c) ? " Private tabs cannot be saved." : ""}`;
-  if (c.doc) return "The file's path and page are kept as the source.";
+  if (c.doc) return `The file's path${c.doc.web ? ", page and web address" : " and page"} are kept as the source.`;
   if (c.cites) return "A link back to where this came from is kept with a new note.";
   if (c.title || appLabel(c)) return "Where it came from is kept as the source.";
   return "";
@@ -150,7 +150,7 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
     setLine(next);
   };
   const [place, setPlace] = useState<Place>("mine");
-  const [existing, setExisting] = useState(false);
+  const [existing, setExisting] = useState(capture.into === "existing");
   const [target, setTarget] = useState<Target | null>(null);
   // The heading of the chosen note to add under, by its place in the list; null: at the end. It goes with the note it was chosen in.
   const [under, setUnder] = useState<{ note: Target; index: number } | null>(null);

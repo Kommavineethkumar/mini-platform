@@ -12,6 +12,7 @@ import { quietHeldRequests } from "./quietSignals";
 import { focusHeldRequests, unionHeld } from "./focusDimSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
+import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
@@ -65,6 +66,7 @@ import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
 import { startSwitchTimer } from "./switchTiming";
+import { setAppLookup } from "./askWords";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -297,6 +299,15 @@ export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value =
 export const desktopAppearance = computed<ThemePref>(() =>
   themePref.value === "system" && (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "linux" ? "system" : resolvedTheme.value);
 
+// A window kept ready beside the main one (the menu bar panel, the floating command bar) hears a new choice too: it read the theme
+// once, as it loaded, and stayed light over a dark Mini.
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("storage", (e: StorageEvent) => {
+    if (e.key !== "mini.theme" || !e.newValue) return;
+    try { const t: unknown = JSON.parse(e.newValue); if (t === "light" || t === "dark" || t === "system") themePref.value = t; } catch { /* not ours */ }
+  });
+}
+
 export function setTheme(pref: ThemePref) {
   crossfade(() => { themePref.value = pref; }); // light to dark is a fade of the whole window, not a flash (state/crossfade.ts)
   ls.set("mini.theme", pref);
@@ -385,6 +396,7 @@ function themeFromSettings(s: Record<string, unknown> | null | undefined): Theme
 
 // ------------------------------------------------------------------ derived
 export const appById = computed(() => new Map(apps.value.map((a) => [a.id, a])));
+setAppLookup((id) => appById.value.get(id));
 const APP_ORDER = ["browser", "agent", "terminal", "editor", "voice", "notes", "portal"];
 export const launchable = computed(() =>
   apps.value
@@ -2232,6 +2244,13 @@ export function handleEvent(ev: MiniEvent) {
       const view = ev.view as OpenRequest | undefined;
       const label = s(ev.action);
       const from = s(ev.appId);
+      const reminded = remindedOf(from, text);
+      if (reminded) {
+        toast(text, { icon: "bell", private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
+          api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now()) }).catch((e) => failToast(e));
+        } });
+        break;
+      }
       toast(text, {
         action: label,
         ...(ev.tone === "error" ? { icon: "warn" as const } : {}),

@@ -1,17 +1,15 @@
 // Where tasks of a personal board came from, as this device keeps it beside them (useArrivals.ts writes it, never on a task): the
-// key, and the one question another app may ask of it. Pure, and shared with the worker.
+// key, and which tasks were made of one note, canvas or session. Pure, and shared with the worker.
+import { WORK_APPS, isSameWork, readBack } from "./linkedWork";
+import type { Work } from "./linkedWork";
+
 export const ORIGINS = "teamboard.from";
 
-/** The way back in the app that sent a task here: the view params it gave, ids only. */
-export interface WayBack { view: string; params: Record<string, unknown> }
-
-/** The tasks that `app` itself sent, with the way back it gave. What any other app sent is not for it to know. */
-export function sentBy(raw: unknown, app: string): Map<string, WayBack> {
-  const out = new Map<string, WayBack>();
-  for (const row of Array.isArray(raw) ? raw : []) {
+/** The tasks that were made of `work`, by its app's id and the way back it gave. */
+export function sentBy(raw: unknown, work: Pick<Work, "from" | "back">): string[] {
+  return (Array.isArray(raw) ? raw : []).flatMap((row): string[] => {
     const [id, from] = Array.isArray(row) ? row : [];
-    const back = from?.app === app ? from.back : undefined;
-    if (typeof id === "string" && typeof back?.view === "string" && typeof back.params === "object" && back.params !== null) out.set(id, { view: back.view, params: back.params });
-  }
-  return out;
+    const back = typeof id === "string" && from?.app === WORK_APPS[work.from].id && from.back?.view === "main" ? readBack(work.from, from.back.params) : null;
+    return back && isSameWork({ back }, work) ? [id] : [];
+  });
 }

@@ -14,11 +14,7 @@ export const LINES_MAX = 50;
 export const SENT_MAX = 300;
 
 export interface Person { id: string; name: string; email?: string }
-export interface BoardTask {
-  id: string; title: string; column: string; done: boolean; who: string | null;
-  /** The note it was sent from with "Send to…": Board tells the app that sent a task, on a personal board only. */
-  note?: string;
-}
+export interface BoardTask { id: string; title: string; column: string; done: boolean; who: string | null }
 export type NeedType = "select" | "text" | "number" | "date" | "person";
 /** A field this board asks for on every new task. */
 export interface Need { id: string; name: string; type: NeedType | null; /** Its value is a list. */ many: boolean; options: { id: string; label: string }[] }
@@ -40,8 +36,7 @@ export function tasksOf(out: unknown, limit: number): { name: string | null; tas
   const tasks = o.tasks.flatMap((t): BoardTask[] => {
     const r = rec(t), id = r?.id;
     if (!r || typeof id !== "string" || !ID.test(id)) return [];
-    const note = rec(rec(r.from)?.params)?.noteId;
-    return [{ id, title: word(r.title, TITLE_MAX), column: word(r.column, 60), done: last !== undefined && r.columnId === last, who: word(r.assignee, 80) || null, ...(typeof note === "string" && ID.test(note) ? { note } : {}) }];
+    return [{ id, title: word(r.title, TITLE_MAX), column: word(r.column, 60), done: last !== undefined && r.columnId === last, who: word(r.assignee, 80) || null }];
   });
   return { name: word(board.project, 80) || word(board.workspace, 80) || null, tasks, whole: o.tasks.length < limit };
 }
@@ -151,35 +146,15 @@ const NEAR = 0.6;
 
 /** `sure`: the same words but for the date, capitals and small words. Not sure: most of the words are the same. */
 /**
- * What this note has on Board: the lines sent from its own sheet, and the tasks made of it through "Send to…", which Board names.
- * The second kind is remembered nowhere here, so it stands under the task's title as if it had been sent with those words.
+ * The note's open to-dos whose task on Board is finished. `sent` knows the lines its own sheet sent; a task that was made of the
+ * note any other way ("Send to…") is known by its title, as if it had been sent with those words.
  */
-export function withSentTo(sent: readonly Sent[], tasks: readonly BoardTask[], noteId: string, board: string): Sent[] {
-  const known = new Set(sent.map((s) => s.id));
-  return [...sent, ...tasks.flatMap((t): Sent[] => (t.note === noteId && !known.has(t.id) ? [{ key: `board:${t.id}`, board, words: t.title, title: t.title, id: t.id, at: 0 }] : []))];
-}
-
-export interface OnBoard {
-  /** The tasks of this note that are on Board now, open ones first. */
-  tasks: BoardTask[]; done: number;
-  /** The note's open to-dos whose task is finished. */
-  finished: { line: number; text: string }[];
-}
-/** Where a note's to-dos are on Board now. A task that was deleted there is not counted. */
-export function onBoardNow(markdown: string, tasks: readonly BoardTask[], sent: readonly Sent[], today: string): OnBoard {
-  const mine = new Set(sent.flatMap((s) => (s.id ? [s.id] : []))), here = tasks.filter((t) => mine.has(t.id));
-  const lines = taskLines(markdown), matched = matchSent(lines, sent, today), over = new Set(here.flatMap((t) => (t.done ? [t.id] : [])));
-  return {
-    tasks: [...here.filter((t) => !t.done), ...here.filter((t) => t.done)], done: over.size,
-    finished: lines.flatMap((l) => { const m = l.done ? undefined : matched.get(l.line); return m?.sure && m.sent.id && over.has(m.sent.id) ? [{ line: l.line, text: l.text }] : []; }),
-  };
-}
-
-/** "5 tasks on Board, 2 done". */
-export function onBoardWords({ tasks, done }: Pick<OnBoard, "tasks" | "done">): string {
-  const only = tasks.length === 1 ? tasks[0] : undefined;
-  if (only) return only.done ? "1 task on Board, done" : `1 task on Board${only.column ? `, in ${only.column}` : ""}`;
-  return `${tasksWord(tasks.length)} on Board${done === tasks.length ? ", all done" : done ? `, ${done} done` : ""}`;
+export function finishedLines(markdown: string, tasks: readonly { id: string; title: string; done: boolean }[], sent: readonly Sent[], today: string): NoteLine[] {
+  const done = new Set(tasks.flatMap((t) => (t.done ? [t.id] : []))), known = new Set(sent.map((s) => s.id));
+  if (!done.size) return [];
+  const lines = taskLines(markdown);
+  const matched = matchSent(lines, [...sent, ...tasks.flatMap((t): Sent[] => (known.has(t.id) ? [] : [{ key: t.id, board: "", words: t.title, title: t.title, id: t.id, at: 0 }]))], today);
+  return lines.filter((l) => { const m = l.done ? undefined : matched.get(l.line); return !!m?.sure && !!m.sent.id && done.has(m.sent.id); });
 }
 
 export interface Match { sent: Sent; sure: boolean }

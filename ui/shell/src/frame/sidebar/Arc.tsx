@@ -7,7 +7,7 @@ import { buildArc, flatten, keyOf, rowsByApp, type ArcModel, type Folder, type N
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, now, rowShow, toggleFold } from "../../state/sidebar";
 import { closedToday } from "../../state/sidebarHistory";
 import { ClosedToday } from "./ClosedTabs";
-import { EarlierFold, EntryIcon, EntryRow, SectionHead, tileLabel, useOpen, type MenuAt } from "./rows";
+import { AllRow, EarlierFold, EntryIcon, EntryRow, SectionHead, tileLabel, useOpen, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
 import { GroupMenuHost } from "./GroupMenu";
 import { openRows } from "../../state/openApps";
@@ -145,6 +145,7 @@ function ArcSection({ s, onMenu, bare }: { s: Section; onMenu: (m: MenuAt) => vo
           {s.earlier.map((n) => <EntryRow key={keyOf(n.entry)} node={n} level={1} onMenu={onMenu} dim sibs={sibs} />)}
         </EarlierFold>
       )}
+      {open && s.all && <AllRow e={s.all} />}
     </>
   );
 }
