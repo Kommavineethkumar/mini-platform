@@ -349,9 +349,8 @@ it("makes a new folder from More, says so and puts the keyboard on its row", asy
   expect(root.textContent).toContain("Folder is empty");
 });
 
-it("still marks the file on show while the cursor stands on another row, and says when that file is empty", async () => {
-  await mount({ "README.md": "" });
-  expect(root.querySelector(".preview-column")?.textContent).toContain("This file is empty");
+it("still marks the file on show while the cursor stands on another row", async () => {
+  await mount({ "README.md": "r" });
   const row = (name: string) => [...root.querySelectorAll<HTMLElement>(".file-row")].find((r) => r.textContent?.includes(name));
   expect(row("README.md")?.getAttribute("aria-current")).toBeNull();
   await press(moreRow(root, "New folder"));

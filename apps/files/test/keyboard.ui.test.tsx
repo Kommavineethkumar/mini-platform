@@ -159,18 +159,6 @@ it("starts an edit in the text and returns to Edit when it is cancelled or saved
   expect(focused()).toBe(button("Edit"));
 });
 
-it("saves the edit with the save shortcut", async () => {
-  await mount({ "a.md": "a" });
-  await opened("a.md");
-  await press(button("Edit"));
-  const text = focused() as HTMLTextAreaElement;
-  await act(async () => { text.value = "changed"; text.dispatchEvent(new Event("input", { bubbles: true })); });
-  const save = new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true });
-  await act(async () => { text.dispatchEvent(save); });
-  expect(save.defaultPrevented).toBe(true);
-  await vi.waitFor(() => expect(disk.fake.files.get("a.md")?.content).toBe("changed"));
-});
-
 it("goes back to the list after the open file moves to Trash", async () => {
   await mount({ "a.md": "a", "b.md": "b" });
   await opened("a.md");
