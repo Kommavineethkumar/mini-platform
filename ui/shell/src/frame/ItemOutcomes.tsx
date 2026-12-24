@@ -58,8 +58,8 @@ export function TaskMade({ m, t }: { m: Message; t: Thread }) {
 // ---------------------------------------------------------------- what was decided, at the top
 
 const SHOWN = 2;
-/** "Priya, 24 Dec": who marked it, as their Mini said. */
-const markedBy = (d: Decision, me: string | undefined, now: number): string => `${d.by.id === me ? "You" : d.by.name}, ${dayAt(d.at, now)}`;
+/** "Priya, 24 Dec", or "Priya via Claude, 24 Dec": who marked it, as their Mini said. */
+const markedBy = (d: Decision, me: string | undefined, now: number): string => `${d.by.id === me ? "You" : d.by.name}${d.via ? ` via ${d.via}` : ""}, ${dayAt(d.at, now)}`;
 /** Read without the messages: nobody here can say more than what was noted. */
 const everyUnread = (list: readonly Decision[]): Looked => Object.fromEntries(list.map((d) => [d.id, "unread"]));
 
