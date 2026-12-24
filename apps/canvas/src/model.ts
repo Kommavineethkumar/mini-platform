@@ -199,6 +199,8 @@ export interface Connector {
   /** Absent: a plain line. */
   line?: Line;
   text?: string;
+  /** How far along the line its label stands, from 0 at `from` to 1 at `to`. Absent: halfway. A build that does not know it keeps it and draws the label halfway. */
+  labelAt?: number;
   /**
    * Set on a connector between two cards (Live board, Labs; cards.ts): drawn as a thick cable of this kind that runs round the cards
    * in its way. A build that does not know the field keeps it and draws the plain connector.
@@ -285,6 +287,7 @@ function validConnector(id: string, c: Record<string, unknown>): string | null {
   if (c.stroke === "none" || !FILLS.includes(c.stroke as Fill)) return "unknown stroke";
   if (c.line !== undefined && !LINES.includes(c.line as Line)) return "unknown line style";
   if (c.text !== undefined && (typeof c.text !== "string" || c.text.length > MAX_TEXT)) return "the text is too long";
+  if (c.labelAt !== undefined && !(typeof c.labelAt === "number" && c.labelAt >= 0 && c.labelAt <= 1)) return "a label stands on its line";
   return null;
 }
 

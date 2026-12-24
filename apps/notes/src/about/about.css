@@ -24,6 +24,9 @@
 .about .about-app h4 .num { color: var(--muted); }
 .about .lock { display: inline-flex; align-self: center; color: var(--muted); flex: none; }
 .about .kept-item .sub.meta { margin-top: 0; }
+/* What is not in the list, and why: after the rows, as quiet as "and 4 more". */
+.about .about-missing { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); margin-top: var(--sp-3); padding: 0 var(--sp-4); font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); }
+.about .about-missing p { margin: 0; }
 /* No subject (opened from the palette): a pasted link to look up. */
 .about .about-paste { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-3) var(--sp-3); }
 .about .about-paste .about-acts { display: flex; justify-content: flex-end; }

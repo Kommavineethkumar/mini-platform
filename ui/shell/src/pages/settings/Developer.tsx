@@ -167,7 +167,7 @@ export function Developer(props: PageProps) {
         )}
         <ErrorNote error={link.error} />
       </SettingGroup>
-      <SettingGroup id="host-status" title="Host" sub="The Mini process on this computer">
+      <SettingGroup id="host-status" title="Host" sub="Mini's own process on this computer.">
         {!st ? <Loading rows={2} /> : (
           <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}>
             <KV keyWidth={130} rows={[

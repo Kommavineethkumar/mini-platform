@@ -2020,6 +2020,29 @@ impl EventHub {
         self.publish_about_message("message.reacted", d);
     }
 
+    /// `message.changed`: its author corrected a message or took it back. It says which message, not what it says now. The
+    /// old words also leave the log: whoever replays its `message.created` is told to read the message, as for a long one.
+    pub fn publish_message_changed(&self, d: MessageDraft) {
+        self.forget_words(&d.org_id, &d.conversation_id, d.seq);
+        self.publish_about_message("message.changed", d);
+    }
+
+    fn forget_words(&self, org_id: &str, conversation: &str, seq: i64) {
+        let bus = self.org_log(org_id);
+        let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+        for ev in log.buf.iter_mut().filter(|e| e.kind == "message.created") {
+            if !matches!(&ev.audience, Audience::Message(c, s) if c == conversation && *s == seq) {
+                continue;
+            }
+            let mut quiet = Event::clone(ev);
+            if let Some(data) = quiet.data.as_object_mut() {
+                data.remove("message");
+            }
+            quiet.sse_frame = std::sync::OnceLock::new();
+            *ev = Arc::new(quiet);
+        }
+    }
+
     fn publish_about_message(&self, kind: &'static str, d: MessageDraft) {
         self.publish(Draft {
             org_id: d.org_id,

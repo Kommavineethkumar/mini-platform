@@ -71,6 +71,20 @@ beforeEach(() => {
 afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); apps.value = []; });
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); };
 const props = () => ({ params: {}, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }) as never;
+/** Add a widget from its card: the one place it can go is the button itself, else Add opens the places. */
+const addTo = async (c: Element, place: string) => {
+  const direct = button(c as never, place);
+  if (direct) { await act(async () => { direct.click(); }); return; }
+  await act(async () => { (c.querySelector('button[aria-haspopup="menu"][aria-label^="Add "]') as HTMLButtonElement).click(); });
+  const row = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((m) => m.textContent?.includes(place));
+  if (!row) throw new Error(`no place: ${place}`);
+  await act(async () => { row.click(); });
+};
+/** The places its Add offers. */
+const placesOf = async (c: Element) => {
+  await act(async () => { (c.querySelector('button[aria-haspopup="menu"][aria-label^="Add "]') as HTMLButtonElement).click(); });
+  return [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+};
 const card = (key: string) => root.querySelector<HTMLElement>(`[data-widget="${key}"]`)!;
 const button = (el: Element, label: string) => Array.from(el.querySelectorAll("button")).find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
 
@@ -238,7 +252,7 @@ describe("the Widget Gallery", () => {
   it("adds one widget to the sidebar and another to the Dashboard", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
-    await act(async () => { must(button(card("dev.test.notes/recent"), "Add to sidebar")).click(); });
+    await addTo(card("dev.test.notes/recent"), "Add to sidebar");
     await settle();
     expect(sidebarWidgets.value.map((w) => `${w.app}/${w.widget}`)).toEqual(["dev.test.notes/recent"]);
     // Its row in "In your sidebar": the theme and Remove rest until the row is hovered or focused.
@@ -247,7 +261,7 @@ describe("the Widget Gallery", () => {
     expect(row.querySelector('button[aria-label$=" from the sidebar"]')?.closest('[data-rest="hover"]')).not.toBeNull();
     expect(row.querySelector('[aria-label^="Theme of "]')?.closest('[data-rest="hover"]')).not.toBeNull();
     expect(save).toHaveBeenCalledWith({ "sidebar.widgets": expect.objectContaining({ items: [expect.objectContaining({ app: "dev.test.notes", widget: "recent" })] }) });
-    await act(async () => { must(button(card("dev.test.sysmon/cpu"), "Add to Dashboard")).click(); });
+    await addTo(card("dev.test.sysmon/cpu"), "Add to Dashboard");
     await settle();
     expect(invoke).toHaveBeenCalledWith({ action: "dashboard.tile.add.v1", input: { kind: "widget", app: "dev.test.sysmon", widget: "cpu", size: "s" } });
   });
@@ -265,20 +279,21 @@ describe("the Widget Gallery", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it("does not let a widget go where it lists no placement", async () => {
+  it("offers only the places a widget can go: one place is one button, more are behind Add", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
-    const b = must(button(card("dev.test.board/due"), "Add to sidebar"));
-    expect(b.disabled).toBe(true);
-    expect(card("dev.test.board/due").textContent).toContain("cannot be placed in the sidebar");
-    expect(must(button(card("dev.test.board/due"), "Add to Dashboard")).disabled).toBe(false);
+    const board = card("dev.test.board/due");
+    expect(must(button(board, "Add to Dashboard")).disabled).toBe(false);
+    expect(board.textContent).not.toMatch(/sidebar|cannot/);
+    expect(board.querySelector('[aria-haspopup="menu"]')).toBeNull();
+    expect((await placesOf(card("dev.test.notes/recent"))).map((m) => m.textContent)).toEqual(["Add to sidebar", "Add to Dashboard"]);
   });
 
   it("asks to install an app that is not installed before it places its widget", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
     expect(card("dev.test.weather/now").textContent).toContain("Adding this also installs Weather.");
-    await act(async () => { must(button(card("dev.test.weather/now"), "Add to sidebar")).click(); });
+    await addTo(card("dev.test.weather/now"), "Add to sidebar");
     await settle();
     expect(document.body.textContent).toContain("Weather");
     expect(sidebarWidgets.value).toHaveLength(0);
@@ -319,6 +334,29 @@ describe("the sidebar widget block", () => {
     moveInSidebar("a", 1);
     await settle();
     expect(sidebarWidgets.value.map((w) => w.id)).toEqual(["c", "b", "a"]);
+  });
+
+  it("offers no way into an app that has no screen", async () => {
+    const had = apps.value;
+    apps.value = had.map((a) => (a.id === NOTES.id ? { ...a, manifest: { ...a.manifest, views: [] } } : a));
+    try {
+      await mountBlock(st({}));
+      await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")!.click(); });
+      expect(root.querySelector(".sw-body")?.textContent).toContain("12");
+      expect(root.querySelector(".sw-open")).toBeNull();
+    } finally { await act(async () => { apps.value = had; }); }
+  });
+
+  it("shows the rows it holds back at a press, and puts them away when the card is folded", async () => {
+    await mountBlock(st({ data: { kind: "list", items: Array.from({ length: 5 }, (_, i) => ({ title: `Note ${i + 1}` })) } as never }));
+    const title = () => root.querySelector<HTMLButtonElement>(".sw-title")!, rows = () => root.querySelectorAll(".sw-body .wv-title").length;
+    await act(async () => { title().click(); });
+    expect(rows()).toBe(2);
+    await act(async () => { must(button(root, "Show 3 more")).click(); });
+    expect(rows()).toBe(5);
+    await act(async () => { title().click(); });
+    await act(async () => { title().click(); });
+    expect(rows()).toBe(2);
   });
 
   it("opens the app while loading and after the initial read fails", async () => {
@@ -643,17 +681,15 @@ describe("widget themes and the catalog visuals (docs/design/liquid-glass-and-wi
     expect(c.querySelector(".wg")?.getAttribute("data-wsize")).toBe("s");
   });
 
-  it("says why a place is unavailable in a visible line the disabled button points at", async () => {
+  it("says in the list of places why one is full", async () => {
+    sidebarWidgets.value = Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, app: "dev.test.other", widget: `w${i}` })) as never;
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
-    const c = card(`${BOARD.id}/due`);
-    const side = must(button(c, "Add to sidebar"), "Add to sidebar");
-    expect(side.disabled).toBe(true);
-    expect(side.parentElement?.getAttribute("title")).toBeNull();
-    const note = must(document.getElementById(must(side.getAttribute("aria-describedby"), "aria-describedby")), "the note");
-    expect(note.classList.contains("wg-note")).toBe(true);
-    expect(note.textContent).toContain("cannot be placed in the sidebar");
-    expect(must(button(c, "Add to Dashboard"), "Add to Dashboard").hasAttribute("aria-describedby")).toBe(false);
+    const [side, dash] = await placesOf(card(`${NOTES.id}/recent`));
+    expect(must(side, "the sidebar row").disabled || side?.getAttribute("aria-disabled") === "true").toBe(true);
+    expect(side?.textContent).toContain("The sidebar holds at most 6 widgets.");
+    expect(dash?.textContent).toBe("Add to Dashboard");
+    expect(must(dash, "the Dashboard row").disabled).toBe(false);
   });
 
   it("lists the sidebar's widgets on the gallery page with a theme control and the six-widget count", async () => {

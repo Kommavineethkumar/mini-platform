@@ -143,6 +143,15 @@ export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter
   );
 }
 
+/** What a picked tool does, while the board is still empty: the card is out of the way of the first shape, and this stands in its place. */
+export function toolHint(tool: ToolEntry["value"], tools: readonly ToolEntry[]): string | null {
+  const name = tools.find((t) => t.value === tool)?.label.toLowerCase();
+  if (tool === "select" || !name) return null;
+  if (tool === "text") return "Click where the text starts.";
+  if (tool === "connector") return "Drag to draw a line.";
+  return `Click to add ${/^[aeiou]/.test(name) ? "an" : "a"} ${name}, or drag to size it.`;
+}
+
 /** "Start from a layout…": the same cards in a dialog, for a board that already has something on it. */
 export function StarterDialog({ onPick, timeline, onClose }: { onPick: (id: StarterId) => void; timeline?: (() => void) | undefined; onClose: () => void }) {
   return (

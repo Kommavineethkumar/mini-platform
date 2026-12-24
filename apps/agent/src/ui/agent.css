@@ -741,7 +741,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bots-card[data-state="trouble"] .bots-card-status { color: var(--danger-ink); font-weight: var(--fw-semibold); }
 .bots-card:is([data-state="working"], [data-state="thinking"]) .bots-card-status { color: var(--agent-ink); }
 .bots-card-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); line-height: 1.4; color: var(--ink2); }
-.bots-templates { display: flex; flex-direction: column; gap: var(--sp-1); }
+.bots-templates { display: flex; flex-direction: column; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- Bot Studio: blueprints, fields, settings (kit sheets) */
 .bot-studio { display: flex; flex-direction: column; gap: var(--sp-35); font-size: calc(12.5px * var(--text-scale)); }
@@ -777,6 +777,51 @@ button.bot-working-open:hover { background: var(--wash); }
 .br-requests, .br-reconcile { display: flex; flex-direction: column; gap: var(--sp-15); }
 .br-log { font-size: var(--fs-meta); }
 .br-log-list { overflow-wrap: anywhere; list-style: none; margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
+
+/* A bot that looks around by itself (bots/Looks.tsx): its offer and what it brought in its chat, its sheet, and For you on the Bots page. */
+.look-card { margin: 0; padding: 0; list-style: none; border-radius: var(--c-card-r, var(--r-xl)); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+.look-card dl { margin: 0; }
+.look-row { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-25) var(--sp-35); font-size: var(--fs-body); line-height: 1.45; }
+.look-row + .look-row { border-top: 1px solid var(--hair); }
+.look-row dt { color: var(--muted); }
+.look-row dd { margin: 0; overflow-wrap: anywhere; }
+.look-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-25) var(--sp-35); border-top: 1px solid var(--hair); }
+.look-card > .look-foot:first-child { border-top: 0; }
+.look-none { margin: 0; padding: var(--sp-25) var(--sp-35); color: var(--ink2); font-size: var(--fs-body); }
+.look-offer, .look-thread, .look-foryou, .look-sheet { display: flex; flex-direction: column; gap: var(--sp-3); }
+.look-thread { gap: var(--sp-5); }
+.look-said { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-25); align-items: start; font-size: var(--fs-title); line-height: 1.5; }
+.look-update { display: grid; gap: var(--sp-2); min-width: 0; }
+.look-update-title { margin: 0; font-size: var(--fs-title); font-weight: 650; overflow-wrap: anywhere; }
+.look-update-why { margin: 0 0 var(--sp-1); color: var(--ink2); overflow-wrap: anywhere; }
+.look-ready { padding: var(--sp-25) var(--sp-35) var(--sp-3); }
+.look-ready-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.look-ready-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.55; max-height: 320px; overflow: auto; }
+.look-under { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); font-size: var(--fs-sm); }
+.look-gap { flex: 1; }
+.look-earlier ul, .look-told { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
+.look-earlier li, .look-told li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); overflow-wrap: anywhere; }
+.look-quiet { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.look-quiet > span { flex: 1; min-width: 110px; }
+.look-levels { display: grid; gap: var(--sp-3); }
+.look-sheet { gap: var(--sp-5); }
+.look-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.look-hours { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-25); }
+.look-field { display: grid; gap: var(--sp-15); }
+.look-more { display: grid; gap: var(--sp-4); padding-top: var(--sp-2); }
+.look-say { display: flex; gap: var(--sp-2); }
+.look-say .inp { flex: 1; min-width: 0; }
+.look-btn-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.look-foryou-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.look-foryou-t { margin: 0; font-size: var(--fs-title); font-weight: 650; }
+.look-foryou-head .muted { font-size: var(--fs-sm); }
+.look-for { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-35); }
+.look-for + .look-for { border-top: 1px solid var(--hair); }
+.look-for-open { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.look-for-open > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink2); font-size: var(--fs-sm); }
+.look-for-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+@media (max-width: 560px) { .look-row { grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); } .look-for { flex-wrap: wrap; } .look-for-open { flex-basis: 70%; } .look-btn-line { display: none; } }
+@media (forced-colors: active) { .look-card { border: 1px solid CanvasText; } }
 
 /* ---------------------------------------------------------------- responsibilities strip and quiet checks */
 .bot-duties { margin: var(--sp-2) var(--sp-35) 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--wash); box-shadow: var(--canvas-shadow); display: flex; flex-direction: column; gap: var(--sp-1); font-size: calc(12.5px * var(--text-scale)); }

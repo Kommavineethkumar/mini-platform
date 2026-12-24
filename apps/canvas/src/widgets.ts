@@ -15,6 +15,8 @@ export interface Board {
   last?: string | null;
   /** One of the person's own boards on this device: its room and the name they gave it. */
   own?: { id: string; title: string };
+  /** One of the team's boards besides its first: its room, its name, and whether a press can go right to it (`here`). */
+  team?: { id: string; title: string; here: boolean };
 }
 
 export interface CanvasWidget {
@@ -53,6 +55,20 @@ export function ownBoards(raw: unknown, max = OWN_BOARDS): { id: string; title: 
     .sort((a, b) => b.at - a.at).slice(0, max);
 }
 
+/** Team boards read per refresh, the ones made last. */
+export const TEAM_BOARDS = 4;
+/** The team's list of boards (teamBoards.ts), under a team's prefix. */
+export const teamListKey = (prefix: string): string => `${prefix}/canvas.boards/e/`;
+const TEAM_BOARD = /^canvas\.team\.[a-z0-9][a-z0-9-]{5,39}$/;
+
+/** The team boards in the list's kept entries, the one made last first. One taken off the list is not here. */
+export function teamBoards(ids: readonly string[], entries: readonly unknown[]): { id: string; title: string; at: number }[] {
+  return entries.flatMap((e, i) => {
+    const id = ids[i] ?? "", v = (e as { value?: { title?: unknown; at?: unknown; gone?: unknown } } | null | undefined)?.value;
+    return TEAM_BOARD.test(id) && v && typeof v === "object" && typeof v.title === "string" && v.title.trim() && num(v.at) && !v.gone ? [{ id, title: v.title.trim().slice(0, 80), at: v.at }] : [];
+  }).sort((a, b) => b.at - a.at).slice(0, TEAM_BOARDS);
+}
+
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 /** One board from the entries read: tombstones and malformed records are not shapes. `ids` names the shape of each entry. */
@@ -72,7 +88,8 @@ export function summarizeBoard(kind: BoardKind, entries: unknown[], keyCount: nu
   return { kind, shapes, frames, texts, capped, editedAt, ...(last ? { last } : {}) };
 }
 
-const LABEL: Record<BoardKind, string> = { personal: "Personal canvas", workspace: "Team canvas", project: "Project canvas" };
+/** What a board nobody named is called, by whose it is. */
+export const BOARD_LABEL: Record<BoardKind, string> = { personal: "Personal canvas", workspace: "Team canvas", project: "Project canvas" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** "12 shapes · 2 frames" (counts only: a shape's text is never shown). */
@@ -85,8 +102,10 @@ export function describeBoard(b: Board): string {
 
 /** Opens a board at the shape changed last there. With two shared boards in the list nothing says which one the Canvas is on, so it just opens. */
 function openAt(b: Board, onlyShared: boolean): { app: string; view: string; params?: Record<string, string> } {
-  const link = b.last && (b.own || onlyShared) ? linkParams([b.last as `${string}:${number}`], b.own?.id ?? null) : null;
-  const params = link ?? (b.own ? { board: b.own.id } : null);
+  if (b.team && !b.team.here) return { app: APP_ID, view: "main" };
+  const board = (b.own ?? b.team)?.id ?? null;
+  const link = b.last && (board || onlyShared) ? linkParams([b.last as `${string}:${number}`], board) : null;
+  const params = link ?? (board ? { board } : null);
   return { app: APP_ID, view: "main", ...(params ? { params } : {}) };
 }
 
@@ -96,9 +115,9 @@ export function boardsWidget(boards: Board[], now = Date.now()): CanvasWidget {
   if (!used.length) return { kind: "empty", title: "Canvas", updatedAt: now, private: true, empty: { text: "Nothing on the board yet. Draw a shape and it shows up here." }, footer: { text: "Open Canvas", open }, glance: { text: "Empty", icon: "lay1" } };
   const total = used.reduce((n, b) => n + b.shapes, 0);
   const anyCapped = used.some((b) => b.capped);
-  const onlyShared = used.filter((b) => !b.own).length <= 1;
+  const onlyShared = used.filter((b) => !b.own && !b.team).length <= 1;
   const items = used.slice(0, MAX_ROWS).map((b, i) => ({
-    id: b.own?.id ?? `${b.kind}-${i}`, title: b.own?.title ?? LABEL[b.kind], subtitle: describeBoard(b), ...(b.editedAt ? { time: b.editedAt } : {}),
+    id: b.own?.id ?? b.team?.id ?? `${b.kind}-${i}`, title: b.own?.title ?? b.team?.title ?? BOARD_LABEL[b.kind], subtitle: describeBoard(b), ...(b.editedAt ? { time: b.editedAt } : {}),
     icon: "lay1", private: true as const, open: openAt(b, onlyShared),
   }));
   return {
