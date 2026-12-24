@@ -116,6 +116,17 @@ export function choiceFor(parts: readonly Part[], had: Choice | null): Choice {
   }
   return { parts, out, other };
 }
+/**
+ * Where the choice for a next version starts. What was left out of the last one is not ticked again by itself: it stays out while its
+ * text (`left`) is still among the parts, once for each. Where that is not known, or it reads differently now, only what was in the
+ * last version is chosen. A version that left nothing out has nothing to go by, and all of it is chosen.
+ */
+export function nextChoice(parts: readonly Part[], was: Pick<Change, "parts" | "left"> | null, left: readonly string[] | null): Choice | null {
+  if (!was?.left) return null;
+  const n = (of: readonly string[], text: string) => of.filter((x) => x === text).length, now = parts.map((p) => p.text);
+  if (left?.length && left.every((t) => n(now, t) === n(left, t))) return { parts, out: new Set(now.flatMap((t, i) => (left.includes(t) ? [i] : []))), other: false };
+  return choiceFor(parts, { parts: was.parts, out: new Set(), other: false });
+}
 /** `text` still reads as the old side of these parts: what they changed was not saved to it since. A part that ends without three unchanged lines ended with the file. */
 export function standsOn(parts: readonly Part[], text: string): boolean {
   const lines = text.split("\n");

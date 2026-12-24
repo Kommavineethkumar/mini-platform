@@ -2,6 +2,7 @@
 // through the worker's actions, and what the worker answers is what is shown.
 import { type BroughtFile, useBrought } from "@mini/bring";
 import { mini } from "@mini/sdk";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, openedFrom, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus, Waiting } from "@mini/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -124,7 +125,17 @@ export function App() {
     setSide("shared");
     if (unsaved.current) setHeld(to); else arrive(to);
   };
-  useEffect(() => mini.shared?.onOpen(shareTo), []);
+  /** One of the person's own dishes, from what it is linked to in another app: it waits for the list. */
+  const [linked, setLinked] = useState<string | null>(null);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setLinked(id); else shareTo(key); }), []);
+  useEffect(() => {
+    if (!linked || !data) return;
+    setLinked(null);
+    if (!data.dishes.some((d) => d.id === linked)) { fail(new Error("That dish is not there any more.")); return; }
+    const to: Parameters<typeof arrive>[0] = { screen: { at: "dish", id: linked } };
+    setSide("yours");
+    if (unsaved.current) setHeld(to); else arrive(to);
+  }, [linked, data]);
 
   const wanted = useRef(from);
   wanted.current = from;
@@ -153,7 +164,7 @@ export function App() {
         // Another workspace has its own cookbook: nothing of the last one stays on screen.
         workspace.current = c.workspace;
         setPlace(c.workspace); setSide(null);
-        setData(null); setToasts([]); setHeld(null); setSharing(null); setPlanning(null); setScreen({ at: "tab" }); void refresh();
+        setData(null); setToasts([]); setHeld(null); setLinked(null); setSharing(null); setPlanning(null); setScreen({ at: "tab" }); void refresh();
       }),
       // Opened from the launcher, the widget, Notes' shelf, or with something another app hands over.
       mini.onViewParams((p, handoff) => {
@@ -270,6 +281,9 @@ export function App() {
     takeOff: (d) => void change(async () => { const r = await pot?.takeOff(d); if (screen.at === "team dish") leave(); return r as Done; }),
   };
   const row = (id: string): DishRow | undefined => data?.dishes.find((d) => d.id === id);
+  // One of the team's is not the person's to link by this key, so only their own dish is named.
+  const own = screen.at === "dish" || screen.at === "cook" ? row(screen.id) : undefined;
+  useEffect(() => { mini.shared?.linkable?.(own ? { key: mineKey(own.id), title: own.name } : null); }, [own?.id, own?.name]);
 
   // Another place, dish or step settles under the tabs, and so does the list once the first dish is in it.
   const panel = useRef<HTMLDivElement>(null);

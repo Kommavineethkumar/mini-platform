@@ -123,7 +123,7 @@ export function ManageSheet({ templates, team, onCopy, loading, error, retry, on
               <><span class="tpl-gone" role="status">Deleted “{t.name}”</span>
                 <Button size="sm" class="tpl-undo" disabled={busy} onClick={() => void run(() => onUndo(t), () => { setGone(null); focus(rowOf(t.id)); })}>Undo</Button></>
             ) : (
-              <><span class="tpl-name"><b title={t.name}>{t.name}</b><span title={blanksOf(t.text).join(", ")}>{blanksOf(t.text).length ? blanksOf(t.text).join(", ") : "No blanks"}</span></span>
+              <><span class="tpl-name"><b title={t.name}>{t.name}</b><span title={blanksOf(t.text).join(", ")}>{blanksOf(t.text).length ? `To fill in: ${blanksOf(t.text).join(", ")}` : "No blanks"}</span></span>
                 <Button size="sm" label={`Edit ${t.name}`} onClick={() => { setFailed(null); setOpen(t); }}>Edit</Button>
                 {team?.canWrite && <Button size="sm" label={`Share ${t.name} with everyone in ${team.where}`} title={team.live ? `Share with everyone in ${team.where}` : OFFLINE} disabled={busy || !team.live} onClick={() => share(t)}>Share</Button>}
                 <IconButton icon="trash" label={`Delete ${t.name}`} disabled={busy} onClick={() => void run(() => onDelete(t), () => { setGone(t); focus(".tpl-undo"); })} /></>
