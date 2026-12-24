@@ -35,7 +35,7 @@ const on = () => shown.at(-1);
 it("names the chosen release while its shared checklist is on screen, and nothing on other views", async () => {
   await mount(App);
   expect(shown.filter(Boolean)).toEqual([]);
-  await view("Release gates");
+  await view("Milestones");
   expect(on()).toEqual({ key: "release:m1", title: "Beta" });
   const select = must(root.querySelector("select"), "Milestone");
   await act(async () => { select.value = "m2"; select.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -66,7 +66,7 @@ it("opens a teammate's release from any view, also one asked for before the page
 
 it("finds a release that is newer than the page", async () => {
   await mount(App);
-  await view("Release gates");
+  await view("Milestones");
   milestones = [{ id: "m1", title: "Beta" }, { id: "m3", title: "Brand new" }];
   await ask(releaseKey("m3"));
   expect(chosen()).toBe("m3");
@@ -96,7 +96,7 @@ it("does not call it gone when the milestones could not be read, and opens it on
 it("names nothing in a personal workspace, and says where a teammate's belongs", async () => {
   state.context = LOCAL;
   await mount(App);
-  await view("Release gates");
+  await view("Milestones");
   expect(shown.filter(Boolean)).toEqual([]);
   await ask(releaseKey("m1"));
   expect(said()).toContain("belongs to a team’s project");
@@ -105,7 +105,7 @@ it("names nothing in a personal workspace, and says where a teammate's belongs",
 it("works in a Mini that has no shared items", async () => {
   delete mini.shared;
   await mount(App);
-  await view("Release gates");
+  await view("Milestones");
   expect(chosen()).toBe("m1");
 });
 
