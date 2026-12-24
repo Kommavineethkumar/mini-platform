@@ -28,6 +28,7 @@ import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./not
 import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
+import { MemoryPop } from "./ChatMemory";
 import { besideRows, type BesideRow } from "./besideChips";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import type { SkillAsk } from "./uiState";
@@ -399,17 +400,21 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   );
 }
 
-/** How full the model's context is. Click to summarize older messages now. */
+/** How full the chat's memory is. A press shows what fills it and what to do about it (ChatMemory.tsx). */
 export function ContextMeter({ c, s }: { c: Controller; s: UiState }) {
+  const [open, setOpen] = useState(false);
   const m = c.contextMeter();
   if (!m) return null;
   const pct = Math.min(100, Math.round(m.ratio * 100));
-  const label = `Conversation memory ${m.estimated ? "about " : ""}${pct}% full (${kTokens(m.used)} of ${kTokens(m.window)} tokens)`;
+  const label = `Conversation memory ${m.estimated ? "about " : ""}${pct}% full`;
   return (
-    <button type="button" class={`meter${m.near ? " near" : ""}`} title={`${label}. ${m.near ? "Older messages are summarized automatically when you send." : "Click to summarize older messages now."}`} aria-label={`${label}. Summarize older messages`} disabled={s.session.running || s.compacting} onClick={() => void c.compact()}>
-      {s.compacting ? <Spinner size={10} /> : <span class="meter-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>}
-      <span>{pct}%</span>
-    </button>
+    <span style={{ position: "relative" }}>
+      <button type="button" class={`meter${m.near ? " near" : ""}`} title={`${label}. See what fills it.`} aria-label={`${label}. See what fills it`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {s.compacting ? <Spinner size={10} /> : <span class="meter-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>}
+        <span>{pct}%</span>
+      </button>
+      {open && <Pop label="Conversation memory" onClose={() => setOpen(false)} width={300}><MemoryPop c={c} s={s} onClose={() => setOpen(false)} /></Pop>}
+    </span>
   );
 }
 
