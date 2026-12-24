@@ -1288,6 +1288,22 @@ An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the i
 | a person's status: `ui/shell/src/state/teamStatus.ts` `sayStatus`, `clearStatus` | a ready one or "Save status" in "Here now"; "Clear" there and in the command bar | the words the person typed, when they said it and when it ends | the people of the workspace in front and of the person's other workspaces in that organisation, 12 at most (Portal room `core/status`, stored until it ends or is cleared) | nothing from a calendar, a focus block or idleness; nothing before a button is pressed; a workspace that could not be reached hears it within a day or not at all | `teamStatus.ui.test.ts`, `teamStatusLogic.test.ts` |
 | what changed: `ui/shell/src/state/teamActivity.ts` `tell`, from `mini.shared.did` and from Keep, Hand over and Resolve | a change the person made to an item on show, once the app has saved it; at most one write a minute for each item | the item's app, view, key and title, the person, and at most two phrases of 60 characters that the app wrote | the people of the item's workspace or project (Portal room `core/activity`, stored until 200 newer ones push it out) | nothing from the item itself; nothing for a viewer, a personal workspace or copy, or with "Show teammates what I have open" off | `teamActivityLogic.test.ts`, `TeamActivity.ui.test.ts`, `sharedItems.ui.test.ts`, `collab.e2e.mjs` `team-activity` |
 
+## Schedule: my working hours (Labs, `labsWorkHours`)
+
+A person sets when they work once, in Schedule (`apps/schedule/src/workHours.ts`). It is kept as Schedule's own setting `workingHours`: on
+this device, the same in every workspace, in no shared room. The apps that offer that person their own time ask for it and go on by the
+common hours (Monday to Friday, 8 AM to 6 PM) when they get no answer, or one with `own: false` (the switch is off, or none are set).
+
+| Way | What crosses | Where it is checked |
+|---|---|---|
+| `schedule.hours.read.v1` `{ from?, to? }`, at most 31 days | `{ own, days: [{ day, off, hours: [{ start, end }] }] }`, local times, with lunch between two of a day's `hours` | `mayReadHours`: Focus, Capital, Board, the Dashboard and the person; refused with a task behind the call (an assistant's work), and to every other app and guest |
+| Read by `ui/kit/src/workingDays.ts` (Board, Capital, the Dashboard, the launcher) and `apps/focus/src/focusGoal.ts` | days and minutes only | an answer that is not one counts as none; the Dashboard's tiles and pinned buttons cannot name the action (`apps/dashboard/src/host.ts`), since an assistant can choose a tile's action |
+| `schedule.time.open.v1` | the times it always gave | they go by the person's own hours only for the person and for Board (`asksForOwnTimes`); an assistant, a routine, a guest and every other app get the times the common hours give, as before |
+
+Lunch is not an event and is not shared as a busy time (`busy.ts`). Everyone's day and the times suggested for a first hello keep the common hours.
+
+Tests: `apps/schedule/test/work-hours.test.ts`, `work-hours.worker.test.ts`, `work-hours.ui.test.tsx`, `ui/kit/src/workingDays.test.tsx`, and a case in each app.
+
 ## Schedule: things ready for a meeting (Labs, `labsBring`)
 
 Schedule keeps a person's own list beside an event (`apps/schedule/src/bring.ts`), in its `storage.kv` on this device, one record for

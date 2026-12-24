@@ -254,6 +254,8 @@ select.pf-pick { appearance: none; -webkit-appearance: none; cursor: default; pa
 .cf-more { font-size: var(--fs-meta); color: var(--faint); }
 .cf.due.overdue, .cf.due.today { font-weight: var(--fw-medium); }
 
+/* A project may have a long name: the whole of it is in the title. */
+.tb-in-project { max-width: min(100%, 16rem); }
 .tb-ctl { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
 .grp-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: calc(11.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-15) var(--sp-05) 0; flex: none; }
 .grp-h:first-child { padding-top: 0; }
