@@ -136,6 +136,7 @@
 .onb-more > summary::-webkit-details-marker { display: none; }
 .onb-more > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--dur-base) var(--onb-swap-ease); opacity: .6; }
 .onb-more[open] > summary::before { transform: rotate(45deg); }
+.onb-more > summary:hover { background: var(--hover); }
 .onb-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .onb-more-body { padding: 0 var(--sp-35) var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-25); }
 
@@ -193,6 +194,7 @@
 .onb-looks-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
 .onb-look { width: max(28px, var(--hit-sm)); height: max(28px, var(--hit-sm)); border-radius: 50%; border: 1px solid var(--hair); padding: 0; cursor: default; /* style-ok: a round swatch the size of a hit target's core */
   background: radial-gradient(circle, var(--look-accent) 0 30%, var(--look-ground) 32%); }
+.onb-look:not([aria-checked="true"]):hover { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--hair3); } /* style-ok: the selection ring, in a hairline ink */
 .onb-look[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--accent); } /* style-ok: selection ring around the swatch */
 
 /* ---------------------------------------------------------------- Fifteen seconds (labs.fifteen): one sentence, its choices */

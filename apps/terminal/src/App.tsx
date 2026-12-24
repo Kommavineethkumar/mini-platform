@@ -804,6 +804,7 @@ export function App() {
       if (endedRef.current.has(id) && !(await newSession({ into: id, quiet: true, cwd: places.current[id]?.cwd, name: places.current[id]?.name }))) return;
     }
   };
+  const closeEnded = async () => { for (const id of [...endedRef.current]) await close(id); };
   const closedName = () => {
     const c = closedTabs.current.at(-1);
     const p = c?.places[c.tab.focus];
@@ -1960,7 +1961,11 @@ export function App() {
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
           {setupsLab.rows(() => setMoreMenu(null), noStart)}
           {closedName() && <MenuItem icon="refresh" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
-          {(activeId || broadcastable || closedName()) && <MenuSep />}
+          {ended.size > 1 && <>
+            <MenuItem icon="plus" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded([...ended]); }}>{`Start all ${ended.size} stopped shells`}</MenuItem>
+            <MenuItem icon="x" disabled={busy} onClick={() => { setMoreMenu(null); void closeEnded(); }}>{`Close all ${ended.size} stopped shells`}</MenuItem>
+          </>}
+          {(activeId || broadcastable || closedName() || ended.size > 1) && <MenuSep />}
           <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>
           <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>

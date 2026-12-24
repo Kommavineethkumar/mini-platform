@@ -276,7 +276,19 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-fail { margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-hist under the row's chevron */ padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
 .rc-fail-t { font-weight: var(--fw-semibold); }
 .rc-fail-why { overflow-wrap: anywhere; }
-.rc-fail-acts { display: flex; gap: var(--sp-2); margin-top: var(--sp-1); }
+.rc-fail-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); }
+
+/* Recently deleted, from More: what can be put back, one row each. */
+.rd { margin: 0; padding: 0; list-style: none; }
+.rd > li { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair); }
+.rd > li:first-child { border-top: 0; }
+.rd-ic { flex: none; display: inline-flex; color: var(--muted); }
+.rd-main ~ * { flex: none; }
+.rd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.rd-t { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); overflow-wrap: anywhere; }
+
+/* An earlier version is in the editor, not saved: said at the top, with the way back. */
+.rc-older { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); }
 
 /* Earlier runs in a recipe's sheet: one line a run, the open one's answer under it. */
 .er { margin: var(--sp-1) 0 0; padding: 0; list-style: none; }

@@ -124,6 +124,17 @@ describe("a file, a chat, a recipe and a bot", () => {
   });
 });
 
+describe("an event", () => {
+  it("can be joined from ten minutes before it starts until it ends, and only when it has a call", () => {
+    const MIN = 60_000, at = (from: number, until: number) => hit("event", { ref: "e1", facts: { call: { from: NOW + from * MIN, until: NOW + until * MIN } } }), c = ctx(["schedule.event.join.v1"]);
+    expect([titles(at(-1, 40), c), titles(at(1, 40), c), titles(at(-60, 0), c), titles(hit("event"), c), titles(at(-1, 40))]).toEqual([["Join it"], [], [], [], []]);
+    const join = does(at(-1, 40), "join", "run", c);
+    expect(join).toMatchObject({ action: "schedule.event.join.v1", input: { id: "e1" } });
+    // Schedule says why it did not join.
+    expect((join.said as (o: unknown) => string)({ joined: false, message: "This event is over." })).toBe("This event is over.");
+  });
+});
+
 describe("every kind", () => {
   it("offers nothing its apps do not list, so nothing it offers is missing", () => {
     for (const h of [task(), hit("note", { facts: { pinned: false } }), hit("chat"), hit("recipe", { facts: { runs: true } }), hit("bot")]) expect(titles(h, ctx([]))).toEqual([]);

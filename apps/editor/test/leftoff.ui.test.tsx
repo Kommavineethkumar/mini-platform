@@ -6,7 +6,8 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { fileDraftKey } from "../src/hostDrafts";
-import { lineHash, placesKey } from "../src/lastPlaces";
+import { workKey } from "../src/lastWork";
+import { lineHash } from "../src/sameLine";
 import { sessionKey } from "../src/session";
 import { gitHost } from "./gitHost";
 
@@ -39,8 +40,8 @@ const press = async (name: string) => { const b = [...root.querySelectorAll<HTML
 const settled = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 25)); }); };
 const editor = () => { const el = root.querySelector<HTMLElement>(".cm-editor"), v = el && EditorView.findFromDOM(el); if (!v) throw new Error("no editor"); return v; };
 const caretLine = () => { const s = editor().state; return s.doc.lineAt(s.selection.main.head).number; };
-const used = (ago: number, line = 12) => mocks.kv.set(placesKey("w"), { files: [{ path: "a.txt", line, column: 1, at: Date.now() - ago }], edit: { path: "a.txt", line, column: 3, at: Date.now() - ago, hash: lineHash(`line ${line} of it`) } });
-const kept = () => mocks.kv.get(placesKey("w")) as { told?: number };
+const used = (ago: number, line = 12) => mocks.kv.set(workKey("w"), { used: Date.now() - ago, edit: { path: "a.txt", line, column: 3, at: Date.now() - ago, hash: lineHash(`line ${line} of it`) } });
+const kept = () => mocks.kv.get(workKey("w")) as { told?: number };
 
 beforeEach(() => {
   localStorage.clear(); mocks.heard.clear(); mocks.kv.clear(); mocks.params = undefined;
@@ -78,7 +79,7 @@ it("over an open file it sits in the corner, opens files, closes on Escape, and 
   expect(card()).toBeNull();
   act(() => render(null, root)); root.remove();
   await soon(() => expect(kept().told).toBeGreaterThan(0));
-  used(DAY); mocks.kv.set(placesKey("w"), { ...kept(), told: Date.now() });
+  used(DAY); mocks.kv.set(workKey("w"), { ...kept(), told: Date.now() });
   await mount(); await settled();
   expect(card()).toBeNull();
 });

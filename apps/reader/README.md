@@ -133,8 +133,8 @@ Every workspace PDF you have open is a row in Mini's sidebar, with its title and
 * **Closing a row** goes back to the start screen, as Close PDF does. With a comment not sent yet, the PDF stays open and Reader says why.
 * **The plus** opens a Reader with nothing open, or uses this one when nothing is open in it.
 
-A pinned PDF keeps its pin's row and has no second one. *Back to where you were* in that row's menu still moves the view
-it is asked in. A PDF chosen from the computer and a review have no row, because they have
+A pinned PDF keeps its pin's row and has no second one. *Back to where you were* in that row's menu never takes
+the place of another PDF either: while the view shows one, the pinned PDF opens in a view of its own, on the kept spot. A PDF chosen from the computer and a review have no row, because they have
 no place in the workspace to open again. Rows belong to the workspace they were made in.
 
 ## Keyboard
@@ -167,7 +167,8 @@ view" link for screen-reader users; `prefers-reduced-motion`, `prefers-reduced-t
   `src/ranged.ts`; over the capability channel, so no token in a URL and the same on desktop and a future mobile IPC). Files up to 4 MiB
   are read whole. A host that ignores `offset`/`length` answers with the whole file, which is used as is; a host that also refuses
   files over 10 MB still shows the old "larger than 10 MB" message, and *Open file…* (no limit but memory) is the way around it. Such
-  a file has no workspace path, so no saved position and the Agent reaches it only while it is open.
+  a file has no workspace path, so the Agent reaches it only while it is open. The page it was left at is kept by a fingerprint of
+  its bytes (`src/filePlace.ts`), with no name or title, so opening the same file again goes back there.
 * **Long books show text early.** The pages around the one you are on are read first and the reading view appears after the first 10
   (`extractionOrder`, `previewModel`); search and the Agent's text actions wait for the whole book, as before.
 * **No OCR.** A scanned PDF opens in page view; reflow, search and the agent actions say plainly that there is no text.

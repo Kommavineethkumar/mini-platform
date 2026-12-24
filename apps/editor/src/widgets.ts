@@ -54,7 +54,7 @@ export const iconOf = (name: string) => { const l = langOf(name); return l === "
 
 /**
  * The project widget: folder name, how many files changed in the last day, and the files changed most recently. First of all the
- * line the person edited last (`last`, from lastPlaces.ts), which opens there.
+ * line the person edited last (`last`, from lastWork.ts), which opens there.
  */
 export function projectWidget(o: { name?: string | null; files: Changed[]; truncated?: boolean; now?: number; noWorkspace?: boolean; last?: { path: string; line: number; at: number } }) {
   const now = o.now ?? Date.now();

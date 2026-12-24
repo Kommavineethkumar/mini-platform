@@ -2,9 +2,12 @@
 import { Chip, LinkButton } from "@mini/kit";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { timeOfDay } from "./BarDryRun";
+import { ComingUp, PlanDue } from "./FocusTogetherView";
+import { dueRow, type PlanRow } from "./focusTogether";
 import { NoteBox, NotesLeft, type Draft } from "./FocusNotesView";
 import { everyone, people, peopleWords, type FocusRow } from "./inFocus";
 import type { FocusNotes } from "./useFocusNotes";
+import type { FocusTogether } from "./useFocusTogether";
 import type { InFocus } from "./useInFocus";
 
 /** How many lines show before "Show 3 more". */
@@ -14,14 +17,23 @@ function People({ row }: { row: Pick<FocusRow, "me" | "names"> }) {
   return <span class="in-focus-who">{people(row).map((p, i) => (p.name ? <bdi key={i}>{p.text}</bdi> : p.text))}</span>;
 }
 
-export function InFocusView({ focus, notes, active, canJoin, onJoin, onLost }: {
+export function InFocusView({ focus, notes, together, began, usual, lengths, active, canJoin, onJoin, onPlan, onLost }: {
   focus: InFocus;
   notes: FocusNotes | undefined;
+  /** The plans to focus together at a time. */
+  together: FocusTogether | undefined;
+  /** When the last block of the person's own began here. */
+  began: number | null;
+  /** The length Start would use, and the saved ones. */
+  usual: number;
+  lengths: readonly number[];
   /** A block of the person's own is on. Then who else is in focus takes one line, and nothing here asks for anything. */
   active: boolean;
   /** The timer is read and no block is on here: one that ends with theirs can start, and a note can be written. */
   canJoin: boolean;
   onJoin: (row: FocusRow) => void;
+  /** Start the block of a plan whose time has come. */
+  onPlan: (row: PlanRow) => void;
   /** The Join the person was on is gone, and nothing here can take the keyboard: the timer should. */
   onLost: () => void;
 }) {
@@ -82,11 +94,16 @@ export function InFocusView({ focus, notes, active, canJoin, onJoin, onLost }: {
   });
 
   const left = canJoin && !!notes?.left.length;
-  if (!rows.length && !mayShare && !left && !box) return null;
+  // A plan whose time has come is offered while no block of the person's own runs, here or on another computer.
+  const due = together && canJoin && !focus.elsewhere ? dueRow(together.rows, Date.now(), began) : undefined;
+  const plans = canJoin && !!together && (!!due || together.coming.length > 0 || together.mayWrite);
+  const out = async (row: PlanRow) => { setLost(""); if (!await together?.leave(row)) setLost("That was not saved. Try again."); };
+  if (!rows.length && !mayShare && !left && !box && !plans) return null;
   const noteBox = box && notes && <li key={`note ${box.who.map((w) => w.id).join(" ")}`} ref={boxEl} class="in-focus-box"><NoteBox draft={box} here={here} place={place} full={notes.full} onChange={setDraft} onSend={(to) => void leave(to)} onClose={() => { back.current = box; setDraft(undefined); }} /></li>;
   return <section ref={section} class={`in-focus${active ? " calm" : ""}`} aria-label="Focus together" data-mini-region="in-focus" data-mini-region-label="Focus together"
     onFocusIn={(e) => { held.current = e.target as HTMLElement; }}
     onFocusOut={(e) => { const el = e.target as HTMLElement; queueMicrotask(() => { if (held.current === el && el.isConnected) held.current = null; }); }}>
+    {together && <PlanDue row={due} mayWrite={together.mayWrite} onStart={onPlan} onOut={(row) => void out(row)} />}
     {(rows.length > 0 || noteBox) && <div class={`in-focus-now${open ? " open" : ""}`}>
       {rows.length > 0 && <h2 id={`${id}-h`}>In focus now</h2>}
       {folded && <span class="in-focus-line"><People row={everyone(rows)} /></span>}
@@ -97,13 +114,14 @@ export function InFocusView({ focus, notes, active, canJoin, onJoin, onLost }: {
           {canJoin && <span class="in-focus-acts">
             {notes?.mayWrite && r.others.length > 0 && <span data-leave={r.key}><LinkButton tone="muted" expanded={boxAt === r.key} label={`Leave a note for ${r.others.length > 1 ? "one of " : ""}${peopleWords({ me: false, names: r.names })}`}
               onClick={() => { setSaid(""); if (boxAt === r.key) { setDraft(undefined); return; } setDraft({ who: r.others, to: r.others.length === 1 ? r.others[0]?.id ?? "" : "", text: draft?.text ?? "" }); }}>Leave a note</LinkButton></span>}
-            {r.join !== null && <Chip size="sm" icon="play" label={`Join ${peopleWords({ me: false, names: r.names })} until ${timeOfDay(r.until)}`} title={`Start your own block that ends at ${timeOfDay(r.until)}`} onClick={() => onJoin(r)}>Join</Chip>}
+            {r.join !== null && !(due && Math.floor(due.end / 60_000) === Math.floor(r.until / 60_000)) && <Chip size="sm" icon="play" label={`Join ${peopleWords({ me: false, names: r.names })} until ${timeOfDay(r.until)}`} title={`Start your own block that ends at ${timeOfDay(r.until)}`} onClick={() => onJoin(r)}>Join</Chip>}
           </span>}
         </li>, ...(boxAt === r.key ? [noteBox] : [])]), boxAt === undefined && noteBox]}
       </ul>}
       {active && rows.length > 1 && <LinkButton tone="muted" expanded={open} label={open ? "Show less of who is in focus" : "Show who is in focus until when"} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show"}</LinkButton>}
     </div>}
     {!folded && lines.length < rows.length && <LinkButton tone="muted" onClick={() => setAll(true)}>Show {more} more</LinkButton>}
+    {together && <ComingUp together={together} show={canJoin} place={place} usual={usual} lengths={lengths} />}
     {left && notes && <NotesLeft notes={notes} here={here} place={place} onTakeBack={(n) => void takeBack(n)} />}
     {notes && <p class="sr-only" role="status">{canJoin ? said : ""}</p>}
     {lost && canJoin && <p role="alert" class="in-focus-note">{lost}</p>}
@@ -113,6 +131,6 @@ export function InFocusView({ focus, notes, active, canJoin, onJoin, onLost }: {
       <p id={`${id}-d`}>Shows everyone in <bdi>{place}</bdi> your name and when your block ends, never what it is about. Kept up to date while Focus is open.</p>
     </div>}
     {focus.unsaved && <p role="alert" class="in-focus-note">Your choice could not be saved. Try again.</p>}
-    {focus.behind && <p role="status" class="in-focus-note">Mini cannot reach <bdi>{place}</bdi> right now, so this may be out of date.</p>}
+    {(focus.behind || (plans && together.offline && together.coming.length > 0)) && <p role="status" class="in-focus-note">Mini cannot reach <bdi>{place}</bdi> right now, so this may be out of date.</p>}
   </section>;
 }

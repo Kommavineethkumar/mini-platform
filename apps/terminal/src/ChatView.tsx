@@ -81,6 +81,8 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
   // Follow new messages unless the person scrolled up to read.
   useLayoutEffect(() => { const el = list.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [items]);
   useEffect(() => { box.current?.focus(); }, []);
+  // The field is as tall as what is in it, however that got there: typed, brought back with Up, or gone after Send.
+  useLayoutEffect(() => { const el = box.current; if (!el) return; el.style.height = "auto"; if (draft) el.style.height = `${Math.min(el.scrollHeight, 180)}px`; }, [draft]);
 
   // An answer, Latest, Send and Stop go away (or turn off) once pressed: from the keyboard, the message field is next.
   const thenWrite = (e: MouseEvent) => { if (e.detail === 0) box.current?.focus(); };
@@ -169,9 +171,9 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
         <div class="chat-field">
           <textarea ref={box} rows={1} value={draft} disabled={p.ended} aria-label={`Message ${name}`}
             placeholder={p.ended ? "This session has ended" : p.agent ? `Reply to ${name}…` : "Type a command or a message…"}
-            onInput={(e) => { const el = e.currentTarget; setDraft(el.value); el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 180)}px`; }}
+            onInput={(e) => setDraft(e.currentTarget.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); e.currentTarget.style.height = "auto"; }
+              if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
               else if (e.key === "Escape" && !draft && working) { e.preventDefault(); p.source.type("\x1b"); }
               // Up in an empty box brings back your last message, to send again or change.
               else if (e.key === "ArrowUp" && !draft && lastMine()) { e.preventDefault(); setDraft(lastMine()); }

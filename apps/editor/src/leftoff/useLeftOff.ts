@@ -1,5 +1,5 @@
 // Where you left off in the code (Labs, `labsCodeLeftOff`), the Editor's half: after a real break it looks once, at what the
-// Editor itself keeps on this device (lastPlaces.ts, drafts, pins) and at what git says of the folder where that may be read.
+// Editor itself keeps on this device (lastWork.ts, drafts, pins) and at what git says of the folder where that may be read.
 // Nothing is looked at while the switch is off, and nothing is said when there is nothing worth saying.
 import type { Text } from "@codemirror/state";
 import { mini } from "@mini/sdk";
@@ -8,16 +8,17 @@ import { explain, fsx } from "../files";
 import { changedFiles, reviewPaths } from "../gitchanges/model";
 import { fileDraftKey } from "../hostDrafts";
 import { useLabSwitch } from "../labSwitch";
-import { type LastPlaces, spotNow } from "../lastPlaces";
+import type { LastWorkStore } from "../lastWork";
 import { basename, MAX_OPEN_BYTES } from "../paths";
 import { loadPlaces } from "../place";
+import { spotNow } from "../sameLine";
 import { catchUpAsk, due, type LeftOff, worthSaying } from "./model";
 
 const linesOf = (text: string) => { const all = text.split(/\r\n?|\n/); return { lines: all.length, line: (n: number) => ({ text: all[n - 1] ?? "" }) }; };
 const orNothing = <T,>(p: Promise<T>): Promise<T | undefined> => p.catch(() => undefined);
 
 export interface LeftOffDeps {
-  places: LastPlaces;
+  work: LastWorkStore;
   workspace(): string;
   /** Counts up when the tabs of a workspace are back; 0 before that. */
   restored: number;
@@ -36,12 +37,12 @@ export function useLeftOff(d: LeftOffDeps) {
   const [asking, setAsking] = useState(false);
   const now = useRef(d); now.current = d;
   const onRef = useRef(on); onRef.current = on;
-  const turn = useRef(0), { places, restored } = d;
+  const turn = useRef(0), { work, restored } = d;
   const close = useCallback(() => { turn.current++; setFound(null); }, []);
 
   const look = useCallback(async (used: number) => {
-    if (!onRef.current || !due({ used, told: places.facts.told }, Date.now())) return;
-    const mine = ++turn.current, ws = now.current.workspace(), kv = mini.kv, { edit: last } = places.facts;
+    if (!onRef.current || !due({ used, told: work.facts.told }, Date.now())) return;
+    const mine = ++turn.current, ws = now.current.workspace(), kv = mini.kv, { edit: last } = work.facts;
     const [edit, git, drafts, pins] = await Promise.all([
       orNothing((async (): Promise<LeftOff["edit"]> => {
         if (!last) return undefined;
@@ -62,9 +63,9 @@ export function useLeftOff(d: LeftOffDeps) {
     if (mine !== turn.current || !onRef.current || ws !== now.current.workspace()) return;
     const about: LeftOff = { ...(edit ? { edit } : {}), ...(git ? { git } : {}), drafts: drafts ?? [], pins: pins ?? [] };
     if (!worthSaying(about)) return;
-    places.told();
+    work.told();
     setFound({ ws, about });
-  }, [places]);
+  }, [work]);
 
   // Once the tabs are back.
   const first = useRef(true);
@@ -72,18 +73,18 @@ export function useLeftOff(d: LeftOffDeps) {
     if (!restored || !on) return;
     const opening = first.current;
     first.current = false;
-    void (opening ? now.current.launched().catch(() => false) : Promise.resolve(false)).then((busy) => { if (!busy) void look(places.facts.before); });
-  }, [restored, on, look, places]);
+    void (opening ? now.current.launched().catch(() => false) : Promise.resolve(false)).then((busy) => { if (!busy) void look(work.facts.before); });
+  }, [restored, on, look, work]);
   // The Editor often stays open for days: coming back to it after a break counts as opening it.
   useEffect(() => {
     if (!on) { close(); return; }
     const offs = [
-      mini.on("visibility", (v) => { if (v) void look(places.facts.used); }),
+      mini.on("visibility", (v) => { if (v) void look(work.facts.used); }),
       mini.on("context", close),
     ];
-    places.onEdit = close; // typing again: the person has carried on
-    return () => { for (const off of offs) off(); places.onEdit = undefined; };
-  }, [on, look, close, places]);
+    work.onEdit = close; // typing again: the person has carried on
+    return () => { for (const off of offs) off(); work.onEdit = undefined; };
+  }, [on, look, close, work]);
 
   const about = found && found.ws === d.workspace() ? found.about : null;
   return {
@@ -91,7 +92,7 @@ export function useLeftOff(d: LeftOffDeps) {
     close,
     /** To the line of the last edit, wherever it is in the file now. */
     carryOn: () => {
-      const last = places.facts.edit;
+      const last = work.facts.edit;
       close();
       if (last) void now.current.go(last.path, (doc) => spotNow(last, doc)).catch(() => {}); // the Editor says why itself
     },

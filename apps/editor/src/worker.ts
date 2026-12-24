@@ -4,7 +4,7 @@ import { actionPath } from "./openPath";
 import { relPath, toHostPath } from "./paths";
 import { isNoWorkspaceError, projectWidget, recentWidget, scanChanged, type FsListEntry } from "./widgets";
 import { recentKey } from "./recent";
-import { placesKey, readKeptPlaces } from "./lastPlaces";
+import { readWork, workKey } from "./lastWork";
 import { recentScreen } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
 import { readSession, sessionKey } from "./session";
@@ -42,10 +42,10 @@ export function makerOf(kinFrom: unknown, actor: unknown): { appId: string; id: 
   return link?.appId ? { appId: link.appId, id: link.id } : undefined;
 }
 
-/** The line the person edited last here (lastPlaces.ts), if that file is still there. The widget does without when it can't be told. */
+/** The line the person edited last here (lastWork.ts), if that file is still there. The widget does without when it can't be told. */
 async function lastEdit(ctx: WorkerCtx): Promise<{ path: string; line: number; at: number } | undefined> {
   try {
-    const { edit } = readKeptPlaces((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: placesKey(ctx.context?.workspace ?? "") }))?.value);
+    const { edit } = readWork((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: workKey(ctx.context?.workspace ?? "") }))?.value);
     if (!edit) return undefined;
     const st = await ctx.cap<{ exists?: boolean; kind?: string }>("host.fs", "stat", { path: toHostPath(relPath(edit.path)) });
     return st?.exists === false || st?.kind === "dir" ? undefined : edit;

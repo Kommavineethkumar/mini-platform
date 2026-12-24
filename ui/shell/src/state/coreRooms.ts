@@ -1,11 +1,11 @@
-// Mini's own team rooms: what the shell itself shares in a workspace or project (who has what open, the index of discussions),
-// kept under the shell's app id `core`. No app's token reaches them (the host takes an app's id from its token). A teammate's shell
-// can write them, so whoever reads an entry or a heartbeat checks it as someone else's word.
+// Mini's own team rooms: what the shell itself shares in a workspace or project (who has what open, the index of discussions, the
+// team shelf), kept under the shell's app id `core`. No app's token reaches them (the host takes an app's id from its token). A
+// teammate's shell can write them, so whoever reads an entry or a heartbeat checks it as someone else's word.
 import type { CollabScope } from "@mini/types";
 import { req } from "../api/client";
 import { CORE } from "./layout";
 
-export type CoreRoom = "people" | "items";
+export type CoreRoom = "people" | "items" | "shelf";
 
 /** An entry as the Portal answers it. Its value was written by a teammate: check it before use. */
 export interface CoreEntry { id: string; value: unknown; seq: number; by: string; at: number }
@@ -55,8 +55,8 @@ export async function writeCoreRoom(scope: CollabScope, room: CoreRoom, session:
   return { applied: Array.isArray(r?.applied) ? r.applied : [], rejected: Array.isArray(r?.rejected) ? r.rejected : [] };
 }
 
-/** One heartbeat: relayed to teammates, never stored. The Portal adds who sent it from the person's own token. */
-export async function beatCoreRoom(scope: CollabScope, room: CoreRoom, body: { session: string; live?: Record<string, unknown>; bye?: true }): Promise<void> {
+/** One heartbeat: relayed to teammates, never stored. The Portal adds who sent it from the person's own token. `last` outlives the page. */
+export async function beatCoreRoom(scope: CollabScope, room: CoreRoom, body: { session: string; live?: Record<string, unknown>; bye?: true }, last = false): Promise<void> {
   const path = coreRoomPath(scope, room, "/presence");
-  if (path) await req("POST", path, body);
+  if (path) await req("POST", path, body, last ? { keepalive: true } : undefined);
 }

@@ -239,6 +239,8 @@ export const workspaceGoCommand = (n: number): string => `workspaceGo.${n}`;
 export const LAST_APP = "openapps.last";
 export const NEXT_APP = "openapps.next";
 export const PREV_APP = "openapps.prev";
+/** The launcher on the list of every open view (frame/palette/openNow.ts). */
+export const GO_TO_OPEN = "openapps.goto";
 /** Into the sidebar with the keyboard, and back out (frame/sidebarKey.ts). */
 export const SIDEBAR_GO = "sidebar.go";
 export function platformKeys(os: Os): Readonly<Record<string, string>> {
@@ -270,6 +272,7 @@ export const HYPER_DEFAULTS: Readonly<Record<string, string>> = {
   "quickStyle.toggle": "Hyper+G",
   openInbox: "Hyper+I",
   "rooms.next": "Hyper+R",
+  [GO_TO_OPEN]: "Hyper+E",
   openShortcuts: "Hyper+/",
   ...Object.fromEntries(Array.from({ length: PANE_KEYS }, (_, i) => [paneFocusCommand(i + 1), `Hyper+${i + 1}`])),
 };
@@ -510,6 +513,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: SIDEBAR_GO, title: "Go to the sidebar", sub: "Then the arrow keys and Enter; the same key goes back", keywords: ["sidebar", "side bar", "focus", "keyboard", "tabs", "list"] },
   { name: "toggleAgent", title: "Show or hide the Agent", keywords: ["agent", "assistant", "chat"] },
   { name: LAST_APP, title: "Back to the last app", sub: "The app you were in before this one", keywords: ["switch app", "open apps", "last app", "previous", "recent"] },
+  { name: GO_TO_OPEN, title: "Go to something open", sub: "Every open view, the one used last first", keywords: ["switch app", "open apps", "open views", "switcher", "go to"] },
   { name: NEXT_APP, title: "Next open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
   { name: PREV_APP, title: "Previous open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
   { name: "focusMode", title: "Focus mode", sub: "Hide the sidebar to give panes the room", keywords: ["focus", "zen"] },
