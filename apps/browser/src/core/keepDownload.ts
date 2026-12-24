@@ -38,8 +38,8 @@ export function mimeFor(name: string): string | undefined {
   return app === "reader" ? "application/pdf" : app === "editor" ? "text/plain" : undefined;
 }
 
-/** Where copies go when nothing else is said. */
-export const KEEP_FOLDER = "downloads";
+/** Where copies go when nothing else is said, and where Reader keeps the PDFs it gets itself (crates/mini-caps/src/web_pdf.rs `FOLDER`). */
+export const KEEP_FOLDER = "downloads", PDF_FOLDER = "PDFs";
 const FOLDER_MAX = 240;
 // What a person can't see in a name, or that changes the order it reads in.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are exactly what is refused here.
@@ -57,17 +57,17 @@ export function readFolder(typed: string): { folder: string } | { problem: strin
   return { folder: parts.join("/") };
 }
 
-/** Where a copy goes by itself: the folder of the project the page belongs to, else the workspace's `downloads`. */
+/** Where a copy goes by itself: the folder of the project the page belongs to, else the workspace's `downloads`, or `PDFs` for a PDF. */
 export interface KeepPlace { folder: string; project?: string }
-export function placeFor(d: Pick<Download, "tabId">, project: ProjectHere | null): KeepPlace {
+export function placeFor(d: Pick<Download, "tabId" | "name" | "path">, project: ProjectHere | null): KeepPlace {
   const mine = project?.folder && d.tabId && project.ids.has(d.tabId) ? readFolder(project.folder) : null;
-  return mine && "folder" in mine && mine.folder ? { folder: `${mine.folder}/${KEEP_FOLDER}`, project: project?.name } : { folder: KEEP_FOLDER };
+  return mine && "folder" in mine && mine.folder ? { folder: `${mine.folder}/${KEEP_FOLDER}`, project: project?.name } : { folder: appForDownload(d) === "reader" ? PDF_FOLDER : KEEP_FOLDER };
 }
 
-/** A folder in a sentence. */
-export const folderWords = (folder: string): string => folder || "the workspace’s own folder";
+/** A folder in a sentence. The workspace is named, as the computer has a Downloads folder of its own and the file is there too. */
+export const folderWords = (folder: string): string => (folder ? `this workspace, in ${folder}` : "this workspace’s own folder");
 /** Said under the button before the press. */
-export const placeLine = (p: KeepPlace): string => `Keeps a copy in ${p.project ? `${p.project}, in ` : ""}${folderWords(p.folder)}`;
+export const placeLine = (p: KeepPlace): string => `Keeps a copy in ${p.project ? `${p.project}, in ${p.folder}` : folderWords(p.folder)}`;
 
 /** The copy of a download, remembered with its row: the path in the folder of the workspace it was made in. */
 export interface Kept { path: string; workspace: string }

@@ -226,11 +226,11 @@ shell test suite.
   buttons: Open (PDFs only, through the existing `open.file` intent to Reader, only on a press), Copy location, Put on the
   shelf. Nothing is ever opened or run on its own.
 - One press takes a finished download into the person's work: a copy goes in the workspace's folder (in the folder of the
-  project the page belongs to, else in `downloads`, said under the button before the press; another folder can be typed) and
+  project the page belongs to, else in `downloads`, or `PDFs` for a PDF as Reader has it, said under the button before the press; another folder can be typed) and
   opens in the app for it: a table in Tables, a PDF in Reader, text or code in Editor, anything else shown in Files. A file
   that can run is only shown. The next press opens the same copy. The download itself stays where it was saved. The same
-  button is on the rows of the Downloads list. With the switch on, a PDF link offers "Open in Reader" and does not open it by
-  itself, since that makes a copy. An older Mini, without `keepDownload`, keeps the buttons it had.
+  button is on the rows of the Downloads list. A PDF link opens in Reader by itself as before (Settings › Browser › PDF links),
+  from this copy. An older Mini, without `keepDownload`, keeps the buttons it had.
 - The shelf: recent finished downloads (7 days, at most 8), opened from the strip or from Shelf in the Downloads list.
   Taking one off the shelf keeps it in the Downloads list and the file where it was saved; only its id is stored
   (`browser.downloadShelf`, never for private downloads).

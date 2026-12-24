@@ -36,9 +36,11 @@ describe("where the copy goes", () => {
     expect(placeFor(row(), project())).toEqual(plain);
     expect(placeFor(row({ tabId: "t2" }), project("marketing"))).toEqual(plain);
     for (const bad of ["../up", "/etc", ".git", "~/x"]) expect(placeFor(row(), project(bad)), bad).toEqual(plain);
-    expect(placeLine(plain)).toBe("Keeps a copy in downloads");
-    expect(keptLine({ path: "a/b/c.csv", workspace: "w" })).toBe("Kept in a/b");
-    expect(keptLine({ path: "c.csv", workspace: "w" })).toBe("Kept in the workspace’s own folder");
+    expect(placeFor(row({ name: "a.pdf", path: "/d/a.pdf" }), null)).toEqual({ folder: "PDFs" });
+    expect(placeFor(row({ name: "a.pdf", path: "/d/a.pdf" }), project("marketing")).folder).toBe("marketing/downloads");
+    expect(placeLine(plain)).toBe("Keeps a copy in this workspace, in downloads");
+    expect(keptLine({ path: "a/b/c.csv", workspace: "w" })).toBe("Kept in this workspace, in a/b");
+    expect(keptLine({ path: "c.csv", workspace: "w" })).toBe("Kept in this workspace’s own folder");
   });
   it("reads a typed folder, and says why one can't be", () => {
     expect(readFolder(" reports\\2026/ ")).toEqual({ folder: "reports/2026" });

@@ -68,7 +68,7 @@ describe("one press on a finished download", () => {
     expect(send).toHaveBeenCalledTimes(1);
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the host's literal placeholder, not a template
     expect(send.mock.calls[0]?.[0]).toEqual({ intent: "open.file", data: { path: "${workspace}/marketing/downloads/q3.csv", mime: "application/csv", kinFrom: "t1", source: { kind: "page", url: "https://a.test/q3.csv" } } });
-    expect(text()).toContain("Kept in marketing/downloads");
+    expect(text()).toContain("Kept in this workspace, in marketing/downloads");
     await press("Show in Files");
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the host's literal placeholder, not a template
     expect(send.mock.calls[1]?.[0]).toEqual({ intent: "show.file", data: { path: "${workspace}/marketing/downloads/q3.csv" } });
@@ -118,7 +118,7 @@ describe("one press on a finished download", () => {
     await act(() => settled(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }));
     expect(cap.mock.calls[0]?.[2]).toMatchObject({ folder: "reports/2026" });
     expect(root.querySelector(".keep-in")).toBeNull();
-    expect(text()).toContain("Kept in reports/2026");
+    expect(text()).toContain("Kept in this workspace, in reports/2026");
     await press("Keep q3.csv in another folder");
     const again = must(root.querySelector<HTMLInputElement>(".keep-in input"));
     expect(again.value).toBe("reports/2026");
@@ -155,7 +155,7 @@ describe("when it can't", () => {
     show(); finish("q3.csv");
     send.mockResolvedValueOnce({ ok: false, status: "none" });
     await press("Open in Tables");
-    expect(must(root.querySelector(".keep-no")).textContent).toBe("Tables is not here to open it. The copy is in downloads.");
+    expect(must(root.querySelector(".keep-no")).textContent).toBe("Tables is not here to open it. The copy is in this workspace, in downloads.");
     expect(has("Show in Files")).toBe(true);
     send.mockRejectedValueOnce(new Error("gone"));
     await press("Open in Tables");
@@ -246,15 +246,16 @@ describe("what stays as it was", () => {
     await press("Open in Reader");
     expect(cap).toHaveBeenCalledTimes(1);
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the host's literal placeholder, not a template
-    expect(send.mock.calls[0]?.[0].data).toMatchObject({ path: "${workspace}/downloads/a.pdf", mime: "application/pdf" });
+    expect(send.mock.calls[0]?.[0].data).toMatchObject({ path: "${workspace}/PDFs/a.pdf", mime: "application/pdf" });
   });
 
-  it("a PDF link makes no copy without a press", () => {
+  it("a PDF link opens the one copy that its card then shows", async () => {
     finish("a.pdf");
-    const open = vi.fn(async () => {}), note = vi.fn();
+    const note = vi.fn();
     state.tabs.value = { ...state.tabs.value, tabs: [{ ...must(state.tabs.value.tabs[0] ?? ({} as never)), id: "t1", url: "https://a.test/page", private: false, agent: false }] };
-    notePdfLink([], live.downloads.value, { open, note });
-    expect(open).not.toHaveBeenCalled();
-    expect(note).toHaveBeenCalledWith("a.pdf downloaded", expect.objectContaining({ label: "Open in Reader" }));
+    await act(async () => { notePdfLink([], live.downloads.value, { open: K.openPdf, note }); await new Promise((r) => setTimeout(r)); });
+    expect(note).toHaveBeenCalledTimes(1);
+    expect(cap.mock.calls[0]?.[2]).toMatchObject({ folder: "PDFs" });
+    expect(live.downloads.value[0]?.kept?.path).toBe("PDFs/a.pdf");
   });
 });
