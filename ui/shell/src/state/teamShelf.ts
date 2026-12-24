@@ -17,7 +17,7 @@ import { PREVIEW } from "./packPreview";
 import { selfWindowId } from "./runtimeBus";
 import { sharedViews, type SharedView } from "./sharedItems";
 import { appById, connection, contexts, eventTaps, toast } from "./store";
-import { SHELF_MAX, cleanNote, firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
+import { SHELF_MAX, cleanNote, firstPos, moved, parseShelfEntry, retitled, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
 
 // ---------------------------------------------------------------- the sheet
 
@@ -111,7 +111,7 @@ export function loadShelf(scope: CollabScope): Promise<void> {
 const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.then(() => loadShelf(scope)) ?? loadShelf(scope);
 
 /** Whether the Portal of this scope can be asked, as far as this window knows. */
-const reachable = (scope: Pick<CollabScope, "account">): boolean =>
+export const reachable = (scope: Pick<CollabScope, "account">): boolean =>
   connection.value === "online" && contexts.value?.accounts.find((a) => a.id === scope.account)?.status !== "offline";
 /** Shown from memory: a teammate may have changed it since. */
 export const shelfIsOld = (scope: CollabScope): boolean => shelfOf(scope)?.status === "failed" || !reachable(scope);
@@ -223,6 +223,10 @@ export async function setShelfNote(scope: CollabScope, id: string, text: string,
   } catch (e) { return { why: whyNot(e), ...(newer ? { newer } : {}) }; }
 }
 
+/** The item was renamed (state/titleFollow.ts): its new title, if the shelf still says `from`. Quiet, and thrown when it does not go through. */
+export const retitleOnShelf = (v: Pick<SharedView, "scope" | "appId" | "key" | "title">, from: string): Promise<void> =>
+  change(v.scope, (now) => ({ set: retitled(now.get(itemId(v)), from, v.title) }));
+
 /** Move an item one step up (-1) or down (1). */
 export async function moveOnShelf(scope: CollabScope, id: string, step: -1 | 1): Promise<void> {
   try { await change(scope, (now) => ({ set: moved(shelfOrder(now.values()), id, step) })); }
@@ -242,6 +246,8 @@ function shownTitle(scope: Pick<CollabScope, "key">, e: ShelfEntry): string {
 
 export interface ShelfRow {
   id: string;
+  /** The item's own key in its app, to tell whether another list has it too. */
+  key: string;
   title: string;
   appId: string;
   /** The app's name, when it is here. */
@@ -256,12 +262,13 @@ export interface ShelfRow {
   open: () => boolean;
 }
 
+/** Until the shelf was asked for, what this computer saw last, so that a page drawn at the start has it from its first paint. */
 export function rowsOf(scope: CollabScope): ShelfRow[] {
-  return shelfOrder(shelfOf(scope)?.entries.values() ?? []).map((e) => {
+  return shelfOrder((shelfOf(scope)?.entries ?? lastSeen(scope)).values()).map((e) => {
     const app = appById.value.get(e.app), title = shownTitle(scope, e);
     const blocked = !app ? "Its app is not installed here." : app.enabled !== true ? `${app.manifest.name} is turned off here.` : undefined;
     return {
-      id: e.id, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
+      id: e.id, key: e.key, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
       by: e.by.id === scope.self?.id ? "you" : e.by.name, at: e.at, ...(blocked ? { blocked } : {}),
       open: () => {
         if (!blocked && openItemOf({ appId: e.app, key: e.key, viewId: e.view })) return true;
@@ -271,6 +278,8 @@ export function rowsOf(scope: CollabScope): ShelfRow[] {
     };
   });
 }
+/** The workspace or project in words: "Design". */
+export const placeName = (s: Pick<CollabScope, "kind" | "label">): string => (s.kind === "project" ? s.label.project : undefined) ?? s.label.workspace;
 /** The shelf of the workspace or project on screen, in order, for any page that shows it. Empty in a personal workspace. */
 export const shelfRows = computed<readonly ShelfRow[]>(() => (activeTeamScope.value ? rowsOf(activeTeamScope.value).slice(0, SHELF_MAX) : []));
 

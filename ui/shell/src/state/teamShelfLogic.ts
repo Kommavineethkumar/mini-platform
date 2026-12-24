@@ -56,6 +56,14 @@ export const shelfValue = (e: ShelfEntry): Record<string, unknown> => ({
 export const shelfOrder = (entries: Iterable<ShelfEntry>): ShelfEntry[] =>
   [...entries].sort((a, b) => a.pos - b.pos || b.at - a.at || (a.id < b.id ? -1 : 1));
 
+/**
+ * The entry with the item's new title and everything else as it is, to be written. None when the shelf no longer says `from`:
+ * somebody was here first, and theirs stands.
+ */
+export function retitled(e: ShelfEntry | undefined, from: string, title: string): ShelfEntry[] {
+  return e && e.title === from && title !== from ? [{ ...e, title }] : [];
+}
+
 /** The place in front of everything: what was kept last is what the team is on now. */
 export const firstPos = (order: readonly ShelfEntry[]): number => (order.length ? order[0].pos - 1 : 0);
 

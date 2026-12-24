@@ -251,7 +251,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { firstPos, moved, parseShelfEntry, retitled, shelfOrder, shelfValue } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -3601,8 +3601,20 @@ async function teamShelf() {
   const both = await read(B);
   must(mine(both) === "Plan,Budget" && both.find((e) => e.id === plan.id)?.note === "For Friday", "the move and the line are not both there", both);
 
+  // The item is renamed while both have it open. Both write the new name at once: one does, and the other, reading again, finds
+  // it done and writes nothing. Its place, its line and who kept it stay.
+  const old = both.find((e) => e.id === plan.id), name = "Plan for May";
+  const follow = async (h, e) => { const set = sdk.retitled(e, "Plan", name); return set.length ? write(h, set.map(put)) : null; };
+  const tries = await Promise.all([follow(A, old), follow(B, old)]);
+  must(tries.filter((r) => r.applied?.length === 1).length === 1 && tries.filter((r) => r.rejected?.[0]?.code === "conflict").length === 1, "two windows that followed one rename did not end as one write", tries);
+  const renamed = (await read(A)).find((e) => e.id === plan.id);
+  must(await follow(B, renamed) === null, "a window wrote a name that was there already");
+  must(JSON.stringify(sdk.shelfValue(renamed)) === JSON.stringify(sdk.shelfValue({ ...old, title: name })), "a rename changed more than the title", renamed);
+  must(mine(await read(B)) === `${name},Budget`, "B does not see the new name", await read(B));
+  await write(A, [put({ ...renamed, title: "Plan" })]);
+
   // Taken off for everyone, and put back with Undo as it was.
-  const was = both.find((e) => e.id === plan.id);
+  const was = (await read(A)).find((e) => e.id === plan.id);
   await write(B, [{ op: "del", id: was.id, ifSeq: was.seq }]);
   must(mine(await read(A)) === "Budget", "A still sees what B took off");
   must((await write(B, [put({ ...was, seq: 0 })])).applied?.length === 1, "Undo was refused");
