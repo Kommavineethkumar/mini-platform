@@ -5435,6 +5435,13 @@
           "default": false
         },
         {
+          "key": "labsCompare",
+          "type": "boolean",
+          "title": "Labs: Compare sources",
+          "description": "With 2 to 6 sources attached, Compare these answers your questions in a table with a column for each source. Mini looks for every quoted passage in its own source and says when it is not there. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsLiveBoard",
           "type": "boolean",
           "title": "Labs: Live board",
