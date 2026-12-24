@@ -402,20 +402,24 @@ const actions: WorkerActions<Actions> = {
   async "people.save.v1"(input, ctx) {
     const draft = cleaned(input?.contact);
     const { id } = input.contact;
+    /** Kept only once nothing else can refuse the card, and gone again when it is not saved. */
+    const keepPhoto = async () => (input.photo === undefined ? [] : (await actions["people.photos.keep.v1"]({ photos: [input.photo] }, ctx)).ids);
     if (id === undefined || id === null) {
       const taken = await room(ctx, 1);
+      const photos = await keepPhoto();
       const at = Date.now();
-      const contact: Contact = { ...draft, from: draft.from ?? { kind: "typed" }, id: freshId(taken), createdAt: at, updatedAt: at };
-      return { contact, change: await commit(ctx, at, `Added ${nameOf(contact)}`, [{ id: contact.id, before: null, next: contact }], NOT_SAVED) };
+      const contact: Contact = { ...draft, ...photoOf({ photo: photos[0] }), from: draft.from ?? { kind: "typed" }, id: freshId(taken), createdAt: at, updatedAt: at };
+      return { contact, change: await withPhotos(ctx, photos, () => commit(ctx, at, `Added ${nameOf(contact)}`, [{ id: contact.id, before: null, next: contact }], NOT_SAVED)) };
     }
     const old = await contactOf(ctx, id);
     if (typeof input.was === "number" && input.was !== old.updatedAt) {
       throw changedSince(`${nameOf(old)} was changed somewhere else since you opened it. Open it again to see the change, then edit it.`);
     }
+    const photos = await keepPhoto();
     const at = timeAfter(old);
     const from = draft.from ?? old.from;
-    const contact: Contact = { ...draft, ...photoOf(old), ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: at };
-    return { contact, change: await commit(ctx, at, `Changed ${nameOf(contact)}`, [{ id: old.id, before: old, next: contact }], NOT_SAVED) };
+    const contact: Contact = { ...draft, ...photoOf(photos.length ? { photo: photos[0] } : old), ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: at };
+    return { contact, change: await withPhotos(ctx, photos, () => commit(ctx, at, `Changed ${nameOf(contact)}`, [{ id: old.id, before: old, next: contact }], NOT_SAVED)) };
   },
 
   async "people.remove.v1"(input, ctx) {

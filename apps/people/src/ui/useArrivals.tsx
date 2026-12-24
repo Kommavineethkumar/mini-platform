@@ -4,6 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HANDED_TEXT, type Handed, readHanded } from "../core/handed";
+import type { ListRead } from "../core/list";
 import type { FileRead } from "../types";
 import { type Adding, hasTyped, NOTHING_TYPED } from "./AddSomeone";
 import { Arrived } from "./Arrived";
@@ -19,8 +20,11 @@ export interface ArrivalsHost {
   onAdd: boolean;
   /** Something is on screen that opening another page would lose. */
   held: boolean;
+  today: string;
   adding: Adding; setAdding: (a: Adding) => void;
   openAdd: () => void; openFile: (fileName: string, read: FileRead) => void;
+  /** Several people in a text: `kept` is for when they are in People. */
+  openList: (list: ListRead, kept: () => void) => void;
   warn: (text: string) => void; startedOver: (undo: () => void) => void;
 }
 
@@ -34,7 +38,7 @@ export function useArrivals(host: ArrivalsHost): { arrive: (intent: unknown, dat
   count.current = waiting.length;
 
   const arrive = (intent: unknown, data: unknown) => {
-    const got = readHanded(intent, data);
+    const got = readHanded(intent, data, host.today);
     if (!got) return;
     if (got.kind === "no") { host.warn(got.why); return; }
     asked.current = null;
@@ -63,7 +67,7 @@ export function useArrivals(host: ArrivalsHost): { arrive: (intent: unknown, dat
   const next = waiting[0];
   const joined = next?.kind === "text" ? `${adding.text.trimEnd()}\n${next.text}`.trimStart() : "";
   const note = next?.kind === "text" ? (
-    <Arrived text={next.text} more={waiting.length - 1} onLeave={() => done(next)}
+    <Arrived text={next.text} today={host.today} more={waiting.length - 1} onList={(list) => host.openList(list, () => done(next))} onLeave={() => done(next)}
       onJoin={adding.form || joined.length > HANDED_TEXT ? undefined : () => { setAdding({ ...adding, text: joined }); done(next); }}
       onReplace={() => { done(next); startWith(next.text); if (hasTyped(adding)) host.startedOver(() => setAdding(adding)); }} />
   ) : null;

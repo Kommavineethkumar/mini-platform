@@ -40,6 +40,10 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
   it opens the days of the next month, which is also what stands beside the list while no one is open.
 - **Add someone** is the one main button. It opens one box: type or paste what you know ("Asha Rao, asha@example.com, 4 May"),
   or a whole email signature, and each piece is marked as what it was read as before it is saved.
+  A picture pasted or dropped there, or chosen from the round preview, is kept with the card as one change with one Undo. A paste
+  that has words too (cells of a spreadsheet) is taken as words.
+- **Several people at once.** When what is in the box is plainly a list, a line under it says "This looks like 6 people." with "Look
+  at all 6", which opens the look of an import. It is an offer: Save still makes one card. See "Pasted lists".
 - **Add to People, from anywhere in Mini.** Text selected on a page, in a mail, a note or a PDF can be sent here (`share.text`),
   and so can a contacts file (`share.file`, for `.vcf` and `.csv` only, so it does not stand on every file). Text opens in the Add
   box, a file in the look before an import. Both go to the view, never to an action: nothing is kept before the person presses
@@ -102,6 +106,22 @@ Starred people stay on top in each. Selecting, ranges, the keys, search and tags
 - **Added last** has the last 7 days, the last 30 days and earlier. "This week" would be one day long on a Monday.
 - Only headings and rows in sight are drawn, so 5,000 people with a company each cost what twenty do.
 
+## Pasted lists
+
+- **What is a list.** The To or Cc line of a mail; one person per line, with bullets, numbers, tabs or commas; rows of a spreadsheet, with
+  or without headings; signatures with an empty line between them; a contacts file as text. Three lines or more that are nothing
+  but whole names count too.
+- **When it is unclear, it is one person**, and nothing is said. Each part has to name someone and say how to reach them. So two numbers
+  and two emails in a signature, offices by city ("London +44 20..."), "Sales" and "Support", two addresses without a name, and a
+  person with their company under them all stay one. Two people with nothing to tell them from that are missed: that costs a
+  press, and the other mistake would tear someone apart.
+- **Read like a typed line**, by the same code, and never more than the line says. A name stays as written ("Rao, Asha"). First and last
+  name in two columns are joined only when the email says so ("asha.rao@"); otherwise the second word goes to About, where it is seen.
+- **Nothing goes missing in silence.** The look opens with everyone new in sight, each with what was read, and a check box to leave them
+  out. Lines that name no one ("Choir committee:") are quoted there. Closing it goes back to the box with the text still in it.
+- **Limits.** The box takes 200,000 characters, a few thousand people, and says so when it is full. One card still reads the first 10,000.
+  Text sent from another app may be longer than 10,000 only when it is a list.
+
 ## People who belong together
 
 - **Only what the person said.** A connection is chosen, typed, or named in a file they bring in. None is ever suggested, not from
@@ -147,7 +167,7 @@ Two apps know people, and each thing has one home. **People** is who someone is 
 the birthday as a detail of the card, imports, two cards for one person, tags, the code, Together. **Keep in touch** is when to
 talk again: how often, the talks, what to remember, gift ideas, the morning reminder. So People has no reminder, no "last
 talked" and no widget of days, and Keep in touch knows nothing of People. What joins them is in People, in
-`keepintouch-client.ts` and `core/keepintouch.ts`, and needs four actions of Keep in touch.
+`keepintouch-client.ts` and `core/keepintouch.ts`, and needs five actions of Keep in touch.
 
 - **On a person's page** People searches Keep in touch for their name, while the page is on screen, and stores nothing. It is the
   same person when the whole name is the same, whatever the case and accents. With several of that name the birthday tells; when
@@ -157,9 +177,10 @@ talked" and no widget of days, and Keep in touch knows nothing of People. What j
     other days on the card, and that the Agent can read Keep in touch. A phone number, an email, an address, what is written
     under About and tags never go. A card that has only an email or a number for a name is not offered.
   - *Not readable:* it says so with "Try again", and never that the person is not there.
-- **Taking it back.** Keep in touch answers an add and a talk with an undo, but as actions of its own: `keepintouch.undo.v1`, and
-  for an add `keepintouch.person.delete.v1`, which can delete anyone there. People does not ask for those two, so its message has
-  "Open", where the talk or the person can be taken away, and no Undo.
+- **Taking it back.** "We talked today" has an Undo. Keep in touch names the way back in its answer, and People follows it only when it is
+  exactly `keepintouch.undo.v1`, for this person and with a change; any other action named there is never run. The way back from an
+  add is `keepintouch.person.delete.v1`, which can delete anyone there, so People does not ask for it: after "Add them" there is
+  "Open", where the person can be taken away, and no Undo.
 - **Bring in from Keep in touch**, under More above the list and on the empty page, only while someone is there. On that press
   it reads everyone (200 at most, a few at a time) and opens the look of an import: people are matched with the cards that are
   here, nothing is written before the button, and one Undo takes all of it back. Name, birthday, yearly days, phone number, email,
@@ -190,23 +211,25 @@ time come in as arguments).
 | `core/same.ts` | `samePairs(people, notSame: string[]): SamePair[]`; `pairKey(a, b): string`; `mergeOf(keep: Contact, drop: Contact): Draft`; `planImport(drafts, people, connected?): ImportPlan` |
 | `core/links.ts` | `connectionsOf(id, links, nameOf): Connection[]` as one page says them; `connect` and `moveLinks`: what a change does to the links; `whoIsNamed(people)`; `cleanWord`, `turned`, `WORDS` |
 | `core/typed.ts` | `readTyped(text, today: string): TypedRead` |
+| `core/list.ts` | `readList(text, today): ListRead \| null`: the people of a pasted text, or null when it is not plainly a list; `LIST_TEXT`, the most the box takes |
 | `core/handed.ts` | `readHanded(intent, data): Handed \| null` (what another app sent: text, a file already read, or why not) |
 | `core/order.ts` | `groupPeople(people, order, { today, companies }): Group[]`: the list under its headings; `lastPart(name)`; `companyKey(company)` and `companiesOf(people)`: which companies are one, and how it is written |
 | `core/lacks.ts` | `lacksOf(people)`: what cards are without, counted; `lacks(contact, what)`; `fits(contact, only)`: whether a card belongs in the narrowed list |
 | `core/days.ts` | `coming(people, today: string, within: number): Coming[]`; `dayWords(day: YearDay): string` |
 | `core/find.ts` | `findPeople(people, query, named?): Contact[]` (names, nicknames, companies, tags, numbers and addresses; every word must match) |
 | `core/together.ts` | `gather(contact, sources, now): Together` from what the three apps answered |
-| `core/keepintouch.ts` | `whoIs(contact, answer): Meant`; `sentFor(contact, today): Sent` and `sentWords(sent)`: all that goes there, and the line that says it; `cardsFrom(people): FileRead` |
+| `core/keepintouch.ts` | `whoIs(contact, answer): Meant`; `sentFor(contact, today): Sent` and `sentWords(sent)`: all that goes there, and the line that says it; `backOf(undo, id)`: the way back from a talk, when it is the one that is known; `cardsFrom(people): FileRead` |
 | `core/zones.ts` | `zoneOf(value): string \| null` (a real zone, under the one name it is kept by), `zoneName(zone)`, `findPlaces(text)`, `placeInAddress(address)`; `timeThere(zone, here, now)` and `thereWords(...)`; `timesNow(...)`, `sharedHours(...)` for several people |
 | `core/places.ts` | the small table of countries, their zones and big cities, and the zone ids that were renamed |
 | `core/named.ts` | `nameOf(contact)`: what to call a card in a change, a message or a launcher row |
 | `store.ts`, `photoStore.ts` | the worker's reads and writes; keeping, reading and erasing photos |
 | `ui/drawPhoto.ts` | `drawPhoto(bytes)`: the small photo of a picture; `asJpeg(photo)` for a file |
-| `ui/photos.ts`, `ui/filePhotos.ts`, `ui/Photo.tsx` | the photos on screen; those of a file being imported; a face, and the one on a page |
+| `ui/photos.ts`, `ui/filePhotos.ts`, `ui/Photo.tsx` | the photos on screen; those of a file being imported; a face, the one on a page, and the one being added |
+| `ui/ListOffer.tsx` | "This looks like 6 people", in the Add box and above it for text from another app |
 | `ask.ts` | asking another app once a minute, only while the view is on screen; `together-client.ts` and `keepintouch-client.ts` ask through it |
 | `ui/usePicks.ts`, `ui/several.ts` | who is selected, and the words and copied values of a selection |
 | `ui/OrderRows.tsx`, `ui/GroupHead.tsx`, `ui/ToComplete.tsx`, `ui/WorkLine.tsx` | the order menu, a company's heading, the cards to complete with their chip and end, the company on a page |
 | `client.ts` | the view's typed calls to the worker |
 | `together-client.ts` | `loadTogether(contact)` |
-| `keepintouch-client.ts` | `loadInTouch(contact)` for the page; `addThere`, `talkedToday` and `readEveryone`, each only on a press |
+| `keepintouch-client.ts` | `loadInTouch(contact)` for the page; `addThere`, `talkedToday`, `takeBack` and `readEveryone`, each only on a press |
 | `worker.ts` | the actions in `types.ts` |

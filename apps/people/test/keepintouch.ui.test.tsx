@@ -46,12 +46,59 @@ it("says when they last talked and how often, notes a talk on a press, and opens
   expect(maybe("We talked today")).toBeUndefined();
   expect(named(document.activeElement)).toBe("Open");
   expect(says()).toContain("You talked to Asha Rao today");
-  expect(says()).toContain("To take it back, open it there.");
+  expect(says()).toContain("Noted in Keep in touch.");
   await act(async () => { section()?.querySelector<HTMLElement>("button")?.click(); });
   expect(openView).toHaveBeenCalledWith({ app: "dev.mini.keepintouch", view: "main", params: { person: there.id } });
   // Nothing of it is written on the card.
   expect(store.people[0]).toEqual(a);
   expect(call.mock.calls.filter(([x]) => String(x).startsWith("people.save"))).toEqual([]);
+});
+
+it("takes the talk back with Undo, there and on the page, and says why when it cannot", async () => {
+  await kit.add("Asha Rao", { lastTalked: "2026-12-05" });
+  await open();
+  await press("We talked today");
+  await press("Undo");
+  expect(line()).toBe("Last talked 5 December.");
+  expect((await kit.everyone())[0]?.talkedToday).toBe(false);
+  expect(says()).toContain("Taken back. The talk with Asha Rao is no longer noted");
+  expect(maybe("Undo")).toBeUndefined();
+  expect(button("We talked today")).toBeTruthy();
+  await press("We talked today");
+  kit.failing.set("keepintouch.undo.v1", { code: "conflict", message: "This was changed again since." });
+  await press("Undo");
+  expect(says()).toContain("This was changed again since.");
+  expect(line()).toBe("You talked today.");
+});
+
+it("runs nothing else that an answer names as a way back, and has no Undo then", async () => {
+  await kit.add("Asha Rao");
+  await kit.add("Zoe Park");
+  const [asha, zoe] = await kit.everyone();
+  const run = kit.run, used: string[] = [];
+  const odd: unknown[] = [
+    { action: "keepintouch.person.delete.v1", input: { ids: [asha?.id] }, title: "Remove" }, { action: "keepintouch.undo.v1", input: { id: zoe?.id, change: "x" } }, { action: "keepintouch.undo.v1", input: { id: asha?.id } },
+    { action: "keepintouch.undo.v1" }, { action: ["keepintouch.undo.v1"], input: { id: asha?.id, change: "x" } }, "keepintouch.undo.v1", null,
+  ];
+  for (const undo of odd) {
+    store.other = async (action, input) => { used.push(action); return action === "keepintouch.talked.v1" ? { person: { ...asha, talkedToday: true }, date: "2026-12-24", already: false, undo } : run(action, input); };
+    forget(["keepintouch.people.search.v1"]);
+    await open();
+    await press("We talked today");
+    expect(maybe("Undo")).toBeUndefined();
+    expect(says()).toContain("To take it back, open it there.");
+    const other = store.other;
+    await reset();
+    store.other = other;
+  }
+  expect(used.filter((a) => /undo|delete/.test(a))).toEqual([]);
+});
+
+it("offers no Undo for adding someone, whose way back could delete anyone there", async () => {
+  await open();
+  await press(ADD);
+  expect(says()).toContain("To take it back, delete them there.");
+  expect(maybe("Undo")).toBeUndefined();
 });
 
 it("adds someone there on a press, with no more than their name and their days", async () => {
@@ -176,6 +223,7 @@ it("uses only the actions of Keep in touch that the manifest names", async () =>
   await open();
   await press(ADD);
   await press("We talked today");
+  await press("Undo");
   await press("More");
   await press(BRING);
   const allowed = manifest.capabilities.find((c) => c.id === "actions.invoke")?.actions?.filter((a) => a.startsWith("keepintouch."));

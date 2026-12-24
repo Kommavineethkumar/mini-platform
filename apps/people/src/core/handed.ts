@@ -3,9 +3,10 @@
 // file to the look before an import. Pure: the hand-off in, what to show out.
 import { type FileRead, LIMITS } from "../types";
 import { readContactsFile } from "./file";
+import { LIST_TEXT, readList } from "./list";
 import { nothingRead } from "./vcard";
 
-/** The most text the Add box takes, which is what the store keeps of "About". Longer is a page, not a person. */
+/** The most text that can be about one person, which is what the store keeps of "About". Longer is a page, or a list of people. */
 export const HANDED_TEXT = LIMITS.about;
 /** The largest file an app can hand over (the host's own limit for `share.file`). */
 export const HANDED_BYTES = 2 * 1024 * 1024;
@@ -36,7 +37,10 @@ function bytesOf(base64: string): Uint8Array | null {
   } catch { return null; }
 }
 
-function readText(data: Record<string, unknown>): Handed {
+const TOO_LONG = "That text is too long to be about one person. Select only the part with their details and send it again.";
+const LONG_LIST = `That text is too long to read here. A list of people can have up to ${LIST_TEXT.toLocaleString("en-US")} characters, so send it in parts.`;
+
+function readText(data: Record<string, unknown>, today: string): Handed {
   if (typeof data.text !== "string") return { kind: "no", why: "What was sent to People is not text, so there is nothing to add." };
   const text = tidy(data.text), title = lastPart(data.title);
   if (!text) return { kind: "no", why: "The text sent to People was empty, so there is nothing to add." };
@@ -51,7 +55,8 @@ function readText(data: Record<string, unknown>): Handed {
       if (read.drafts.length) return { kind: "file", name: title, read };
     }
   }
-  if (text.length > HANDED_TEXT) return { kind: "no", why: "That text is too long to be about one person. Select only the part with their details and send it again." };
+  if (text.length > LIST_TEXT) return { kind: "no", why: LONG_LIST };
+  if (text.length > HANDED_TEXT && !readList(text, today)) return { kind: "no", why: TOO_LONG };
   return { kind: "text", text };
 }
 
@@ -65,9 +70,9 @@ function readFile(data: Record<string, unknown>): Handed {
   return bytes ? { kind: "file", name, read: readContactsFile(bytes, name) } : refusedFile(name, "The file was damaged on the way. Choose it here to look it over.");
 }
 
-/** What arrived, checked. Null when it is not something People takes. Never throws. */
-export function readHanded(intent: unknown, data: unknown): Handed | null {
+/** What arrived, checked. Null when it is not something People takes. `today` is for the birthdays in a list. Never throws. */
+export function readHanded(intent: unknown, data: unknown, today = ""): Handed | null {
   if (intent !== "share.text" && intent !== "share.file") return null;
   const given = typeof data === "object" && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
-  return intent === "share.text" ? readText(given) : readFile(given);
+  return intent === "share.text" ? readText(given, today) : readFile(given);
 }

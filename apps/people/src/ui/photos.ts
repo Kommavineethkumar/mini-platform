@@ -60,13 +60,20 @@ export function usePhoto(id: string | undefined): string | null | undefined {
 /** An <img> could not draw it. The initials stand in its place from now on. */
 export const brokenPhoto = (id: string): void => put(id, null);
 
+/** The small photo of the one picture among `files`. Throws a sentence. */
+export function pictureOf(files: readonly File[]): Promise<string> {
+  const [file, more] = files;
+  return file && !more ? photoOfFile(file) : Promise.reject(new PhotoProblem("Choose one picture for one person."));
+}
+
+/** A photo that was just kept under this id is here already, so the page shows it at once. */
+export const showPhoto = (id: string | undefined, photo: string | undefined): void => { if (id && photo) put(id, photo); };
+
 /** Puts the picture among `files` on a card, or takes the photo off (`null`). Throws a sentence. */
 export async function changePhoto(id: string, files: File[] | null): Promise<{ contact: Contact; change: Change | null }> {
-  if (files && files.length !== 1) throw new PhotoProblem("Choose one picture for one person.");
-  const photo = files?.[0] ? await photoOfFile(files[0]) : null;
+  const photo = files ? await pictureOf(files) : null;
   const done = await call("people.photo.set.v1", { id, photo });
-  // It is here already, so the page shows it at once.
-  if (photo && done.contact.photo) put(done.contact.photo, photo);
+  showPhoto(done.contact.photo, photo ?? undefined);
   return done;
 }
 

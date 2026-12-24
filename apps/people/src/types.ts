@@ -68,6 +68,8 @@ export interface FileRead {
   left: Record<string, number>;
   /** Values cut to the limits above. */
   shortened: number;
+  /** Lines of a pasted list that name no one, as written: "Choir committee:" (core/list.ts). */
+  unread?: string[];
   /** A sentence for the person when the file cannot be read at all. */
   problem?: string;
 }
@@ -117,8 +119,11 @@ export interface Change { id: string; at: number; /** "Imported 36 people from c
 export interface Mine { id: string; show?: string[] }
 export interface PeopleActions {
   "people.list.v1": { input: Record<string, never> | undefined; output: { people: Contact[] } };
-  /** Adds (no `id`) or replaces one contact. `was` is the `updatedAt` the view last saw: an older one is refused as a conflict. */
-  "people.save.v1": { input: { contact: Draft & { id?: string }; was?: number }; output: { contact: Contact; change: Change } };
+  /**
+   * Adds (no `id`) or replaces one contact. `was` is the `updatedAt` the view last saw: an older one is refused as a conflict.
+   * `photo` is a picture that goes on the card with it, as in `people.photo.set.v1`; without it the card keeps the one it has.
+   */
+  "people.save.v1": { input: { contact: Draft & { id?: string }; was?: number; photo?: string }; output: { contact: Contact; change: Change } };
   "people.remove.v1": { input: { ids: string[] }; output: { change: Change } };
   /**
    * Adds a tag to these contacts, takes one off, or both. Tags are the same whatever their case. `changed`: cards written;

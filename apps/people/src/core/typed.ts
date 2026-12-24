@@ -12,7 +12,7 @@
 import { LIMITS, type Detail, type Draft, type TypedKind, type TypedPart, type TypedRead, type YearDay } from "../types";
 import { addressLine, emptyDraft, oneLine } from "./clean";
 import { isRealDay, MONTHS, readDay } from "./days";
-import { emailKey, fold, nameWords, phoneKey, plainDigits } from "./keys";
+import { emailKey, fold, isFullName, nameKey, nameWords, phoneKey, plainDigits } from "./keys";
 
 /** Stands for what was cut out. Private-use characters are taken out of what was typed first. */
 const CUT = "\uE000";
@@ -203,7 +203,8 @@ function readTokens(r: Reader, draft: Draft): void {
     const glued = /^[\p{L}-]{1,12}:(?!\/\/)/u.exec(token)?.[0].length ?? 0;
     from += glued; token = token.slice(glued);
     const comma = token.search(/[,;]/);
-    if (comma >= 0 && !/^https?:/i.test(token)) token = token.slice(0, comma);
+    // "Asha Rao,asha@example.com": what comes after the comma is a token of its own.
+    if (comma >= 0 && !/^https?:/i.test(token)) { tokens.lastIndex = from + comma + 1; token = token.slice(0, comma); }
     if (token.length > LIMITS.detail) continue;
     let bare = token;
     while (bare && /[.,;:!?'’)\]}]/.test(bare[bare.length - 1]) && !(bare.endsWith(")") && bare.includes("("))) bare = bare.slice(0, -1);
@@ -389,6 +390,25 @@ function looksLikeName(s: string): boolean {
 const startsBig = (s: string): boolean => /^[^\p{L}]*[^\P{L}\p{Ll}]/u.test(s);
 const isSignOff = (s: string): boolean => { const words = wordsOf(s); return words.length <= 6 && words.every((w) => SIGN_OFF.has(w)) && words.some((w) => SIGN_OFF_CORE.has(w)); };
 const isGreeting = (s: string): boolean => /^(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))\b/i.test(s) && s.split(/\s+/).length <= 4;
+
+/** Words for a desk or a shared line, which may stand where a name does: "Reception +44 20 7946 0000". */
+const DESK = set("press team support info information reception switchboard enquiries inquiries help helpdesk admin accounts billing orders bookings reservations emergency headquarters hq branch store shop warehouse front general customer service services contacts");
+/**
+ * Whether these words could be what someone is called, rather than a label, a desk, a company, a role or a sentence. For a list,
+ * where each line has to be about someone: "Ravi Plumber" can be a name there, "Plumber" alone is not. Never proof of anything.
+ */
+export function soundsLikePerson(name: string): boolean {
+  const words = wordsOf(name);
+  return looksLikeName(name) && !isSignOff(name) && !isGreeting(name) && roleAt(name) !== 0 && !COMPANY_END.test(name) && !COMPANY_START.test(name) && !DEPARTMENT.test(name) && !words.some((w) => DESK.has(w) || ALL_LABELS.has(w));
+}
+const ON_A_MAP = /(?:^|\s)(?:streets?|roads?|rd|avenue|ave|boulevard|blvd|nagar|marg|salai|layout|colony|sector|highway|square|terrace|crescent|quay|gardens?|buildings?|tower|floor)(?=$|\s)/i;
+/** Whether a line is nothing but a whole name, with no detail beside it to say so: two to four words, each with a capital where its script has them. */
+export function isBareName(line: string): boolean {
+  const words = line.split(/\s+/);
+  return isFullName(nameKey(line)) && words.length <= 4 && !/[^\p{L}\p{M}\s.'’-]/u.test(line) && words.every((w, i) => /^[^\p{L}]*[^\P{L}\p{Ll}]/u.test(w) || (i > 0 && w.length <= 3)) && soundsLikePerson(line) && roleAt(line) < 0 && !ON_A_MAP.test(line);
+}
+/** "Best regards" and "Hi Ben", which stand around a list in a mail. */
+export { isGreeting, isSignOff };
 
 /** Where a role starts in a piece, or -1: at its first role word, and the words before it that belong to it ("Senior Product"). */
 function roleAt(s: string): number {

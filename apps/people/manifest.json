@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.people",
   "name": "People",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Your own contacts, kept on this device. Add someone by typing what you know, bring in a contacts file, join two cards for one person, and see your meetings, notes and tasks with them.",
+  "description": "Your own contacts, kept on this device. Add someone by typing what you know, paste a list of people, bring in a contacts file, join two cards for one person, and see your meetings, notes and tasks with them.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -55,6 +55,9 @@
           },
           "was": {
             "type": "number"
+          },
+          "photo": {
+            "type": "string"
           }
         },
         "required": [
@@ -611,7 +614,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show your meetings, notes, tasks and last talk with a person on their page, and when you press for it: add them to Keep in touch, note a talk there, or bring people in from it",
+      "reason": "Show your meetings, notes, tasks and last talk with a person on their page, and when you press for it: add them to Keep in touch, note a talk there or take that back, or bring people in from it",
       "actions": [
         "schedule.events.list.v1",
         "notes.search.v1",
@@ -620,7 +623,8 @@
         "keepintouch.people.search.v1",
         "keepintouch.person.get.v1",
         "keepintouch.person.add.v1",
-        "keepintouch.talked.v1"
+        "keepintouch.talked.v1",
+        "keepintouch.undo.v1"
       ]
     },
     {
