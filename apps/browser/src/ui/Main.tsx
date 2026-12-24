@@ -1,4 +1,5 @@
 import { computed, effect, signal, untracked, useComputed } from "@preact/signals";
+import type { ReaderLinks } from "./ReaderLink";
 import { readerFinder } from "../typesetFind";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, textPx } from "@mini/kit";
@@ -1491,6 +1492,15 @@ export function Main() {
     () => (readerZoomOn ? { condenser: mini.condense, private: readerTabPrivate } : undefined),
     [readerZoomOn, readerTabPrivate],
   );
+  // The article's links go where the page's own would: this tab, a tab behind it or beside it. A private tab's stay in that tab,
+  // and a tab the agent is driving is not the person's to steer.
+  const readerLinks = useMemo<ReaderLinks | undefined>(() => (!tab || agentDriving ? undefined : {
+    open: (u) => goFromStart(tab, u),
+    ...(tab.private ? {} : {
+      background: (u: string) => void openTab(u, { after: tab.id, activate: false, profile: tab.profile ?? null }).catch(toastErr),
+      beside,
+    }),
+  }), [tab?.id, tab?.url, tab?.private, tab?.profile, agentDriving]);
 
   return (
     <div class="br" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e).catch(toastErr)} onKeyDown={(e) => { if (e.key === "Escape" && find.open && !menu && !findComposing.current && !e.isComposing && e.keyCode !== 229) closeFind(); }}>
@@ -1596,11 +1606,11 @@ export function Main() {
               with the tab's zoom, and Pinch to shorten works in it as in the plain Reader. */}
           {rd?.state === "ready" && !internal && !rewriteFront && !settings.value.labsTypeset && <LazyReaderView key={tab?.id} article={rd.article} prefs={prefs} position={rd.position}
             gather={readerGatherProp}
-            onOpenPage={(u, id) => void openGathered(u, id)} tab={kinTabOf(tab)}
+            onOpenPage={(u, id) => void openGathered(u, id)} tab={kinTabOf(tab)} links={readerLinks}
             zoom={readerZoomProp} />}
           {rd?.state === "ready" && !internal && !rewriteFront && settings.value.labsTypeset && <LazyTypesetView key={tab?.id} article={rd.article} prefs={prefs}
             page={typesetPageProp}
-            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed} tab={kinTabOf(tab)}
+            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed} tab={kinTabOf(tab)} links={readerLinks}
             zoom={readerZoomProp} />}
           {/* The web, rewritten for you (Labs): the rewrite in front of Reader, or the way into it. The original stays as it is. */}
           {rd?.state === "ready" && !internal && tab && rewriteFront && <LazyRewriteView tabId={tab.id} article={rd.article} prefs={prefs} condenser={mini.condense} isPrivate={!!tab.private} />}
