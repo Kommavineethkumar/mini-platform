@@ -36,7 +36,7 @@ const workspaceScope = (workspace: string | undefined): CollabScope | null => {
   return s && s.kind !== "personal" ? s : null;
 };
 /** The team workspace in front, or the one the project in front is in. Null in a personal workspace. */
-export const statusScope = computed<CollabScope | null>(() => workspaceScope(contexts.value?.active.workspace));
+export const statusScope = computed<CollabScope | null>(() => workspaceScope(contexts.value?.active?.workspace));
 export const canSay = computed(() => !!statusScope.value?.self && statusScope.value.capabilities.canWrite);
 
 /** Workspaces a status goes to at most, the one in front among them. */
