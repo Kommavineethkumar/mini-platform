@@ -55,6 +55,19 @@ function stateOf(values: Values): State {
   return { rows: new Map(shelf.flatMap((r) => { const row = readRow(r); return row ? [[row.id, row]] : []; })), dishes, meals, shopping: readShopping(values[SHOPPING]), basics: readBasics(values[BASICS]), avoid: readAvoid(values[AVOID]), beside: {} };
 }
 
+/** The list inside a stored value, or null when the value is there and has none: then it cannot be read. */
+const listIn = (v: unknown, field: string): unknown[] | null => (v === undefined || v === null ? [] : isObj(v) && Array.isArray(v[field]) ? v[field] : null);
+const unreadable = (what: string): Error => refuse(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Cookbook, or a backup, may bring it back.`, "conflict");
+/** What is about to be written over must have been read: what was not is left as it is, and the person is told. Answers with the
+ *  rows in it that cannot be read, which go along as they are. */
+function odd(v: unknown, field: string, what: string, reads: (row: unknown) => boolean): unknown[] {
+  const list = listIn(v, field);
+  if (!list) throw unreadable(what);
+  return list.filter((row) => !reads(row));
+}
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const monthName = (month: string): string => `${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`;
+
 const readAvoid = (v: unknown): string[] => (isObj(v) && Array.isArray(v.items) ? v.items.filter((w): w is string => typeof w === "string" && !!w.trim()).slice(0, AVOID_MAX) : []);
 
 export const read = async (ctx: WorkerCtx, want: Want = {}): Promise<State> => stateOf(await getMany(ctx, keysFor(want)));
@@ -134,20 +147,24 @@ async function write<T>(ctx: WorkerCtx, want: Want, work: (s: State, kept: Kept[
     for (const key of want.beside ?? []) if (Object.hasOwn(values, key)) s.beside[key] = values[key];
     const out = work(s, kept);
     for (const [id, d] of Object.entries(s.dishes)) if (!same(d, was.dishes[id])) s.rows.set(id, rowOf(d));
-    for (const id of want.dishes ?? []) if (!s.dishes[id]) s.rows.delete(id);
+    // A dish that is there and cannot be read was not taken off the shelf: it stays, and is not written over.
+    const unread = new Set((want.dishes ?? []).filter((id) => values[DISH + id] !== undefined && values[DISH + id] !== null && !was.dishes[id]));
+    for (const id of want.dishes ?? []) if (!s.dishes[id] && !unread.has(id)) s.rows.delete(id);
     check(s, was);
 
     const entries: Values = {}, deleteKeys: string[] = [];
     const set = (key: string, value: unknown): void => { if (!same(values[key], value)) entries[key] = value; };
-    if (!same([...was.rows.values()], [...s.rows.values()])) set(SHELF, { v: 1, rows: [...s.rows.values()] });
-    for (const id of new Set([...(want.dishes ?? []), ...Object.keys(s.dishes)])) { const d = s.dishes[id]; if (d) set(DISH + id, d); else if (Object.hasOwn(values, DISH + id)) deleteKeys.push(DISH + id); }
+    if (!same([...was.rows.values()], [...s.rows.values()])) set(SHELF, { v: 1, rows: [...odd(values[SHELF], "rows", "Your list of dishes", (r) => readRow(r) !== null).filter((r) => !(isObj(r) && s.rows.has(String(r.id)))), ...s.rows.values()] });
+    for (const id of new Set([...(want.dishes ?? []), ...Object.keys(s.dishes)])) { const d = s.dishes[id]; if (unread.has(id)) { if (d) throw unreadable(d.name); } else if (d) set(DISH + id, d); else if (Object.hasOwn(values, DISH + id)) deleteKeys.push(DISH + id); }
     for (const month of new Set((want.days ?? []).map(monthOf))) {
-      const meals = inOrder(Object.values(s.meals).filter((m) => monthOf(m.date) === month));
+      const now = inOrder(Object.values(s.meals).filter((m) => monthOf(m.date) === month)), kept = values[PLAN + month];
+      if (!now.length && !listIn(kept, "meals")) continue;
+      const meals = [...odd(kept, "meals", `What you planned for ${monthName(month)}`, (m) => readMeals({ meals: [m] }).some((x) => monthOf(x.date) === month)), ...now];
       if (meals.length) set(PLAN + month, { v: 1, meals }); else if (Object.hasOwn(values, PLAN + month)) deleteKeys.push(PLAN + month);
     }
-    if (want.shopping && !same(was.shopping, s.shopping)) set(SHOPPING, { v: 1, lines: linesOf(s.shopping), meals: s.shopping.meals, groups: s.shopping.groups });
-    if (!same(was.basics, s.basics)) set(BASICS, { v: 1, items: s.basics });
-    if (!same(was.avoid, s.avoid)) set(AVOID, { v: 1, items: s.avoid });
+    if (want.shopping && !same(was.shopping, s.shopping)) set(SHOPPING, { v: 1, lines: [...odd(values[SHOPPING], "lines", "Your shopping list", (l) => linesOf(readShopping({ lines: [l] })).length > 0), ...linesOf(s.shopping)], meals: s.shopping.meals, groups: s.shopping.groups });
+    if (!same(was.basics, s.basics) && odd(values[BASICS], "items", "What you always have at home", () => true)) set(BASICS, { v: 1, items: s.basics });
+    if (!same(was.avoid, s.avoid) && odd(values[AVOID], "items", "The foods you leave out", () => true)) set(AVOID, { v: 1, items: s.avoid });
     for (const key of want.beside ?? []) if (s.beside[key] !== undefined) set(key, s.beside[key]); else if (Object.hasOwn(values, key)) deleteKeys.push(key);
     if (out.undo) set(UNDO, { v: 1, items: out.undo });
     // A new dish has a key that was not read: it must still be free.

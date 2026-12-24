@@ -302,7 +302,7 @@ it("never says the block before was the one that ended, while the record of this
   await emit("storage.changed", changed("focus.session"));
   expect(host.querySelector(".done")?.textContent).toBe("Your focus block is complete. Take a breath.");
   mocks.status = { ...mocks.status, todayCount: 2, lastDigest: { id: startedAt, summary: 'Focused 58 min on "Quick things"' } };
-  await emit("storage.changed", changed("focus.count.1/1/2026"));
+  await emit("storage.changed", changed("focus.digests"));
   expect(host.querySelector(".done")?.textContent).toBe('Focused 58 min on "Quick things". Take a breath.');
 });
 

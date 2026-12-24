@@ -932,7 +932,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
         <span style={{ flex: 1 }} />
         {onTasks && <IconButton icon="list" label={running > 1 ? `Tasks (${running} running)` : "Tasks"} active={tasksOpen} pressed={!!tasksOpen} onClick={onTasks} />}
         {onNewBot && <Button size="sm" icon="agent" haspopup="dialog" onClick={onNewBot}>New bot</Button>}
-        {onNewWorktree && c.mini.git && <IconButton icon="branch" label="New worktree thread: its own branch and folder" haspopup="dialog" onClick={onNewWorktree} />}
+        {onNewWorktree && c.mini.git && <IconButton icon="branch" label="New chat with its own branch and folder" haspopup="dialog" onClick={onNewWorktree} />}
         <IconButton icon="plus" label="New chat" onClick={() => { c.newChat(); onPicked?.(); }} />
       </div>
       <div style={{ padding: "0 var(--sp-2) var(--sp-15)" }}>
@@ -1082,8 +1082,8 @@ export function FolderCollisionNote({ conv, s, onWorktree, onMove }: { conv: Con
   const who = rivals.length === 1 ? `\u201c${rivals[0]?.title}\u201d is` : `${rivals.length} other chats are`;
   return (
     <div class="ag-folder-note" role="status" data-folder-collision="">
-      <span>{who} working in this folder, so edits may collide. A worktree thread is a separate chat on its own branch and folder; this chat and its draft stay here.</span>
-      <Button size="sm" kind="ghost" onClick={onWorktree}>Start a worktree thread</Button>
+      <span>{who} working in this folder, so edits may collide. A new chat with its own branch and folder keeps them apart. This chat and its draft stay here.</span>
+      <Button size="sm" kind="ghost" onClick={onWorktree}>Start one</Button>
       {onMove && <Button size="sm" kind="ghost" disabled={!saved || !!s.sessions[conv.id]?.running} onClick={onMove}>Move to a worktree</Button>}
       {onMove && !saved && <span class="muted" data-folder-unsaved="">{UNSAVED_MOVE_NOTE}</span>}
     </div>

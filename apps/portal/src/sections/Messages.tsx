@@ -35,12 +35,12 @@ import { asRead, GOT_IT } from "../sendTo";
 import { tellRead } from "../waiting";
 import { SentCard } from "./SendTo";
 import { DraftItems, ItemPicker, MessageCards, itemsFull, sameItem } from "./MessageItems";
-import { AddFromMessage, moveBetweenAdds, type AddTools } from "./FromMessage";
+import { AddFromMessage, moveBetweenAdds, type AddTools, type PlaceOption } from "./FromMessage";
 import { Answering, Answers, ReplyButton } from "./AnswerTo";
 import { MarkChips, ReactButton } from "./MessageMarks";
 import { canAnswer } from "../answering";
 import { mayStart, mayWriteIn } from "../answerHere";
-import { meOf } from "./answerParts";
+import { mayWriteTo, meOf } from "./answerParts";
 import { canCorrect, isOwn, lastToCorrect } from "../changing";
 import { useChanges } from "../useChanges";
 import { ChangeButton, MessageEditor, askTakeBack } from "./ChangeMessage";
@@ -1785,7 +1785,7 @@ function OutsideRoute({ hosts, compact = false }: { hosts: string[]; compact?: b
 
 // ---------------------------------------------------------------- new conversation
 
-function scopeOptions(s: Session): { value: string; label: string }[] {
+function scopeOptions(s: Session): PlaceOption[] {
   const out: { value: string; label: string }[] = [];
   for (const w of s.org.workspaces ?? []) {
     out.push({ value: `workspace:${bare(w.id)}`, label: w.name });
@@ -1805,7 +1805,9 @@ function NewConversation({ initial, initialTo = "", initialProject = "", msgs, m
   const dmTo = useRecipients(people, { ...base, remote: true, single: true }, initialTo);
   const channelMembers = useRecipients(people, { ...base, remote: false });
   const mailTo = useRecipients(people, { ...base, remote: true });
-  const scopes = useMemo(() => scopeOptions(s), [s.org]);
+  // Where someone may only look, the Portal takes no channel from them: those places are not in the list.
+  const places = useMemo(() => scopeOptions(s), [s.org]);
+  const scopes = useMemo(() => places.filter((p) => mayWriteTo(s, p.value)), [places]);
   const ctxWs = bare(mini.context?.workspace);
   const [scope, setScope] = useState(() => scopes.find((x) => x.value === `project:${initialProject}`)?.value ?? scopes.find((x) => x.value === `workspace:${ctxWs}`)?.value ?? scopes[0]?.value ?? "");
   const [title, setTitle] = useState("");
@@ -1945,7 +1947,7 @@ function NewConversation({ initial, initialTo = "", initialProject = "", msgs, m
           <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
           {scopes.length
             ? <Select label="Belongs to" value={scope} options={scopes} onChange={(value) => changeDestination(setScope, value)} hint="Members of that workspace or project can be added. Channels stay inside the organisation." />
-            : <p class="hint">You are in no workspace or project yet, so you cannot start a channel.</p>}
+            : <p class="hint">{places.length ? "You can only look in the workspaces and projects you are in, so you cannot start a channel there." : "You are in no workspace or project yet, so you cannot start a channel."}</p>}
           <RecipientPicker r={channelMembers} id="msg-new-members" onEdit={() => { destinationRevision.current++; }} label="Members" hint="You are a member too. Add more later from the channel's members." />
           {group && <EveryoneHere key={scope} group={group} has={[me, ...channelMembers.chips.map((c) => c.address)]} onBusy={setGathering}
             onAdd={(list) => { destinationRevision.current++; channelMembers.addMany(list); }} />}

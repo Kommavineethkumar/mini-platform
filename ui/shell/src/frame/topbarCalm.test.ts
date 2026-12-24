@@ -77,8 +77,10 @@ describe("top bar visual calm", () => {
 
   it("gives every chip on the band one shape: a filled pill with no border", () => {
     expect([decl(".topband .tb-chip", "border-radius"), decl(".topband .tb-chip", "background"), decl(".topband .tb-chip", "border"), decl(".topband .tb-chip", "font-size")])
-      .toEqual(["var(--r-pill)", "var(--fill2)", "0", "var(--fs-meta)"]);
-    expect([decl(".tb-status .tb-st", "border-radius"), decl(".tb-status .tb-st", "background")]).toEqual(["var(--r-pill)", "var(--fill2)"]);
+      .toEqual(["var(--r-pill)", "var(--tb-fill, var(--fill2))", "0", "var(--fs-meta)"]);
+    expect([decl(".tb-status .tb-st", "border-radius"), decl(".tb-status .tb-st", "background")]).toEqual(["var(--r-pill)", "var(--tb-fill, var(--fill2))"]);
+    // On the right of the band the fill is made of the ink that reads on the page's own colour, as the text on it is.
+    expect(decl(".tb-right", "--tb-ink")).toBe("var(--card-ink, var(--ink))");
   });
 
   it("uses kit tokens, never literal colours, for the top bar", () => {

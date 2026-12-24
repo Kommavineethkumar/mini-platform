@@ -125,8 +125,50 @@ import { RECIPE_OFFER, foundRecipes } from "./recipeOffer";
 import { RESULT_INLINE_CHARS } from "./prompt";
 import { changedLines, linesChanged, nearlySameNote } from "./same-result";
 import { closeChecked, closeUnchecked, doubtNote, doubts, checkWords, parsePlanCheck, planOpenNote } from "./plan-check";
-import { BIG_SPREAD, PLAN_OWED, PLAN_SENT_BACK, PLAN_WAITS, PlanGate, changeKey, mayStart, planFromList, planHeldNote, waitingPlanNote } from "./plan-first";
-import { carryOnNote, changesMade, doneItems, lastWordsNote, nextLimit, openItemsNote, openWorkNote, outcomeUnknown, promiseNote, claimsChange, claimNote, ownsUp, overclaimNote, withNotice, stepsLeftNote, stillRunningNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, stuckNote, stuckWordsNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import {
+  // sorted:begin
+  BIG_SPREAD,
+  PLAN_OWED,
+  PLAN_SENT_BACK,
+  PLAN_WAITS,
+  PlanGate,
+  changeKey,
+  mayStart,
+  planFromList,
+  planHeldNote,
+  waitingPlanNote,
+  // sorted:end
+} from "./plan-first";
+import {
+  // sorted:begin
+  STOP_APPROVED_NOT_RUN,
+  STOP_APPROVED_UNKNOWN,
+  STOP_WAITING,
+  carryOnNote,
+  changesMade,
+  claimNote,
+  claimsChange,
+  doneItems,
+  lastWordsNote,
+  nextLimit,
+  openItemsNote,
+  openWorkNote,
+  outcomeUnknown,
+  overclaimNote,
+  ownsUp,
+  promiseNote,
+  promisesAction,
+  stepLimitNote,
+  stepsLeftNote,
+  stillRunningNote,
+  stuckNote,
+  stuckWordsNote,
+  unresolvedLabels,
+  unresolvedNotice,
+  unresolvedSteps,
+  withNotice,
+  // sorted:end
+} from "./unresolved";
 import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
@@ -368,7 +410,28 @@ const RECEIPT_TOOL = sanitizeToolName(RECEIPT_REVIEW);
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL, CHANGE_TOGETHER, RUN_SCRIPT,
+  // sorted:begin
+  ACTIVATE_TOOLS,
+  ASK_TOOL,
+  CHANGE_TOGETHER,
+  CHECK_PLAN,
+  DELEGATE_PARALLEL_TOOL,
+  ESCALATE_MODEL,
+  FIND_TOOLS,
+  FINISH_QUIET_CHECK,
+  HANDOFF_TOOL,
+  MAIL_SEND_TOOL,
+  PLAN_STEP_UPDATE,
+  PROJECT_ASK,
+  REPORT_ISSUE,
+  RUN_SCRIPT,
+  START_PLAN,
+  SUBMIT_PLAN,
+  SUBMIT_REVIEW,
+  SUBMIT_TASK_GRAPH,
+  TODO_TOOL,
+  TODO_UPDATE_TOOL,
+  // sorted:end
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL, BRING_UPDATE, KEEP_JOB,
 ]);
