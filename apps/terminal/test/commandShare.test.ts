@@ -6,7 +6,6 @@ import {
 
 const entry = { command: "npm test", untold: null, running: false, exit: 1, startedAt: 1000, endedAt: 4200 } as const;
 const share = { v: 1, kind: "command", by: "Kim", at: 5, command: "ls", output: "a\nb", left: 0, run: { exit: 0, took: 5 }, note: "" };
-const TO = `${"a".repeat(16)}~usr_kim`;
 const TOKEN = `ghp_${"a1B2".repeat(9)}`;
 
 describe("what goes", () => {
