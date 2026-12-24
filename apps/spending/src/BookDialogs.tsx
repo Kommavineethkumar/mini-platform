@@ -51,7 +51,7 @@ export function LimitsDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
     );
   };
   return (
-    <Dialog title="Monthly limit" sub="Spending shows what is left. It never stops you from adding an entry." width={420} onClose={onClose}
+    <Dialog title="Monthly limit" sub="Spending shows what is left. It never stops you from adding an entry." width={420} typed={[...now].filter(([, limit]) => limit)} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <div class="fields">
         <ErrorNote error={error} />
