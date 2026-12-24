@@ -495,7 +495,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
                         : <time class="num">{chatTime(m.at)}</time>}
                     </div>
                     <Body text={m.body} names={chat.names} me={chat.me} />
-                    {comment && <Button size="sm" kind="ghost" class="flush" icon="note" onClick={comment}>Open the comment</Button>}
+                    {comment && <Button size="sm" kind="ghost" class="flush" icon="chat" onClick={comment}>Open the comment</Button>}
                   </li>
                 );
               })}
