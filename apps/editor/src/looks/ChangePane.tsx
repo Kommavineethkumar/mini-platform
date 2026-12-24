@@ -45,9 +45,9 @@ function Pane({ looks, snap, change: c, onNext, onClosed }: { looks: Looks; snap
   useLayoutEffect(() => {
     const el = root.current;
     if (!el || typeof ResizeObserver !== "function") return;
-    const fit = () => setWide(el.clientWidth >= WIDE);
-    fit();
-    const ro = new ResizeObserver(fit);
+    const measure = () => setWide(el.clientWidth >= WIDE);
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
