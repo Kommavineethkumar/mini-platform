@@ -2,6 +2,7 @@
 // docs/design/page-watch.md is its documentation, and a change here is a change there. Types only, no code but the limits.
 
 import { BACKGROUND_LIMITS } from "../../core/backgroundLimits";
+import type { PartRef } from "../../core/pagePart";
 import type { Pick, ShopPage } from "../../shop/core/read";
 import type { StockState } from "../../shop/core/stock";
 
@@ -9,6 +10,8 @@ import type { StockState } from "../../shop/core/stock";
 export type Rule =
   /** Anything worth showing changed. Dates, counters and a paragraph that only moved do not count. */
   | { kind: "change" }
+  /** A time, a place such as a gate, or how things stand changed: what "change" leaves out, for a flight, a train or a venue (core/pageDetails.ts). */
+  | { kind: "details" }
   /** The page says these words; with `not`, it no longer does. */
   | { kind: "says"; words: string; not?: true }
   /**
@@ -103,6 +106,8 @@ export interface Watch {
   /** What to look for, in the person's words. Empty: tell of any change. */
   ask: string;
   rule: Rule;
+  /** Only this part of the page counts (core/part.ts). Absent: the whole page. */
+  part?: PartRef;
   /** Minutes between checks. */
   every: number;
   /** "08:00": the time of day of the checks, on this computer's clock. Only with `every` of a day or more. */
@@ -111,9 +116,10 @@ export interface Watch {
   once: boolean;
   /**
    * `summary`: it waits for the person's one summary a day (docs/design/page-updates.md). `notice`: they asked to be told right away.
-   * `quiet`: only the event is kept, for a feature that tells in its own way.
+   * `quiet`: only the event is kept, for a feature that tells in its own way. `off`: not even that, and the watch is in no list; only
+   * for the Browser's own use of a page's checks (snoozeWatch.ts).
    */
-  tell: "summary" | "notice" | "quiet";
+  tell: "summary" | "notice" | "quiet" | "off";
   /** The person agreed that the page's text goes to their model for this watch. */
   allowModel: boolean;
   owner: WatchOwner;
@@ -153,6 +159,8 @@ export interface Watch {
   /** With a `price` or `stock` rule. */
   shop?: ShopState;
 }
+/** Whether what this watch finds, or cannot read, is ever said to the person by Mini. */
+export const tellsPerson = (w: { tell: Watch["tell"] }): boolean => w.tell === "summary" || w.tell === "notice";
 
 /** What one check found. The newest `CHECKS_KEPT` of each watch are kept. */
 export interface Check {
@@ -182,7 +190,8 @@ export interface WatchEvent {
   /** match: tell the person. trouble: the page cannot be checked, said once. recovered: it can again. ended: the last day passed. */
   kind: "match" | "trouble" | "recovered" | "ended";
   at: number;
-  watch: { id: string; url: string; title: string; ask: string; ref?: string; appId?: string };
+  /** `part`: what the watched part of the page is called, when it is one. The page's words, as `title` is. */
+  watch: { id: string; url: string; title: string; ask: string; ref?: string; appId?: string; part?: string };
   quote?: string;
   /** The price that was waited for, or the price of what can be bought again. */
   price?: PriceNews;
@@ -206,6 +215,8 @@ export interface Reading {
   shop?: Omit<Partial<ShopPage>, "url" | "title">;
   /** There is a box for a password on it. */
   password: boolean;
+  /** `lines` are those of the part a person picked; the page itself was looked at before. */
+  part?: true;
   /** A check that you are human. "page": it is the whole page. "box": there is one on it, as on many ordinary forms. */
   check?: "page" | "box";
   via: Via;

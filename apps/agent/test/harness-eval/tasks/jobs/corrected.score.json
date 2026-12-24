@@ -1,0 +1,8 @@
+{
+  "tasks": {
+    "a wrong amount, put right in three apps": { "passed": true, "modelCalls": 9, "toolCalls": 13, "usd": 0.084 },
+    "a no to one of four steps": { "passed": true, "modelCalls": 3, "toolCalls": 5, "usd": 0.0446 },
+    "two amounts for one bill": { "passed": true, "modelCalls": 3, "toolCalls": 4, "usd": 0.0321 },
+    "a list with a bad line in it": { "passed": true, "modelCalls": 5, "toolCalls": 8, "usd": 0.0507 }
+  }
+}

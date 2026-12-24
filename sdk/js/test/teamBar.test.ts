@@ -379,6 +379,24 @@ describe("comments on a record", () => {
     expect(box().value).toBe("I think");
   });
 
+  it("the app's page leads to those on one record, and the person goes on where they were", async () => {
+    const { team } = talkTeam({}, [ben("Who calls them?")]);
+    const own = document.createElement("button"); document.body.append(own); own.focus();
+    let talk: ((table: string, id: string) => void) | undefined;
+    off = mountTeamBar(team, document, undefined, { words, onTalk: (cb) => { talk = cb; } }); await tick();
+    talk?.("deals", "a"); await tick();
+    expect(rows()).toEqual(["Who calls them? | Ben"]);
+    expect(document.activeElement).toBe(box());
+    await press("Close"); await tick();
+    expect(document.activeElement).toBe(own);
+    // Without a press the app cannot open them.
+    Object.defineProperty(navigator, "userActivation", { value: { isActive: false }, configurable: true });
+    try { talk?.("deals", "a"); await tick(); expect(document.activeElement).toBe(own); } finally { Reflect.deleteProperty(navigator, "userActivation"); }
+    // From the line's own list, the way back is that list.
+    await press("1 comment"); await press("Acme"); await press("Back");
+    expect(bar()?.textContent).toContain("Acme");
+  });
+
   it("one that was not sent stays in the box with the reason, and one's own can be taken back into it", async () => {
     const { team, comment, uncomment } = talkTeam({}, [ben("Mine <b>now</b>", { key: "m", mine: true }), ben("Theirs")]);
     off = mountTeamBar(team, document, undefined, { words }); await tick();

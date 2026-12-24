@@ -22,9 +22,9 @@ export interface EventWhen {
  */
 export function eventWhen(events: Stored[], input: unknown, now: number, o: { includePrivate: boolean; incomplete?: boolean; onlyMe?: ReadonlySet<Stored> }): EventWhen {
   const i = (typeof input === "object" && input !== null ? input : {}) as { id?: unknown; day?: unknown };
-  if (typeof i.id !== "string" || !i.id) throw new Error('"id" must be the event\'s id.');
+  if (typeof i.id !== "string" || !i.id) throw Object.assign(new Error('"id" must be the event\'s id.'), { code: "invalid_input" });
   const day = i.day === undefined ? null : typeof i.day === "string" ? dayFromKey(i.day) : Number.NaN;
-  if (Number.isNaN(day) || (i.day !== undefined && day === null)) throw new Error('"day" must be a day, like 2026-12-31.');
+  if (Number.isNaN(day) || (i.day !== undefined && day === null)) throw Object.assign(new Error('"day" must be a day, like 2026-12-31.'), { code: "invalid_input" });
   const e = eventOf(events, i.id, (s) => (o.onlyMe ? o.onlyMe.has(s) : s.private));
   if (!e) return { found: false, ...(o.incomplete ? { incomplete: true as const } : {}) };
   const repeats = (e.value.repeat ?? "none") !== "none";
