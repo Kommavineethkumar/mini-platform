@@ -120,6 +120,9 @@ describe("before it renews", () => {
     await press("Studio");
     expect(group("Decide soon")).toContain("Keep or cancel Hosting");
     expect(group("Running")).toContain("Asha looks after it");
+    // To a screen reader: dates in full, and lists that keep their role.
+    expect(buttons().map(nameOf).find((n) => n.startsWith("Keep or cancel Hosting"))).toMatch(/\. Renews 10 January for /);
+    expect([...root.querySelectorAll("ul")].map((l) => l.getAttribute("role"))).toEqual(["list", "list"]);
     await press("Keep Hosting");
     expect(values()["s:1"]?.plan).toEqual({ say: "keep", for: "2027-01-10", name: "Ben" });
     expect(group("Decide soon")).toBe("");
@@ -265,6 +268,23 @@ describe("when the price changes", () => {
     await press("Undo");
     expect(Object.keys(values()).sort()).toEqual(["p:1", "s:1"]);
   });
+});
+
+it("finds one in a long list, also among those that are over", async () => {
+  for (let i = 1; i <= 7; i++) team.put("u1", `s:${i}`, { ...mail, name: `Tool ${i}` });
+  await mount();
+  await press("Studio");
+  expect(document.querySelector("input[type=search]")).toBeNull();
+  await does(() => { team.put("u1", "s:8", { ...hosting, name: "Old forum", over: "2026-11-01" }); });
+  await type("Search what Studio pays for", "forum");
+  await settle();
+  expect(group("Cancelled")).toContain("Old forum");
+  expect(group("Running")).toBe("");
+  await type("Search what Studio pays for", "tool 9");
+  await settle();
+  expect(text()).toContain("Nothing fits");
+  await press("Show all subscriptions");
+  expect(group("Running")).toContain("Tool 7");
 });
 
 describe("a teammate's link", () => {

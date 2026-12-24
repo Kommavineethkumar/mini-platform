@@ -5,7 +5,7 @@ import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
-import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
+import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -15,6 +15,8 @@ export interface UiPlatformOptions {
   onEvent: (ev: AgentEvent) => void;
   /** Ask the person whether a run over its token budget may go on. */
   onBudget: (q: BudgetQuestion, signal?: AbortSignal) => Promise<"continue" | "stop">;
+  /** The title of a run's chat while the person can see that chat in this view. */
+  chatOnScreen?: (run: Run) => string | undefined;
   /** Bots' mail (`platform/mail.ts`). */
   mail?: MailPort;
 }
@@ -256,7 +258,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         // No progress fraction: `progress` is steps taken against the step budget, which says nothing about how far the
         // task is, so it is not drawn as a progress bar either.
         try {
-          mini.ui.island(ev.state, islandText(ev.text, runs.values()), undefined);
+          mini.ui.island(ev.state, endedText(islandText(ev.text, runs.values()), runs.values(), (run) => o.chatOnScreen?.(run)), undefined);
         } catch {
           // outside the shell
         }

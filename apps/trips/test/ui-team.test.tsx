@@ -262,6 +262,41 @@ describe("a teammate", () => {
     await says("You booked it");
     expect(text()).not.toContain("Not booked yet");
   });
+  it("says whom a booking is for, leaves out what is not theirs, and joins in with one press", async () => {
+    await ashaShares();
+    shell.apps = [{ id: "dev.mini.sharedcosts" }];
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await press("I’m going");
+    await press("Bookings");
+    await press("Add booking");
+    await type("Title", "Ferry");
+    const chips = (): string[] => [...document.querySelectorAll(".tr-for button[aria-pressed=true]")].map((b) => b.textContent ?? "");
+    expect(chips()).toEqual(["Everyone"]);
+    await press("Asha");
+    expect(chips()).toEqual(["Asha"]);
+    await says("Nobody else is reminded of it, or sees it as what comes next.");
+    await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
+    await says("For Asha");
+    expect(shell.did.at(-1)).toBe("added a booking");
+    const cards = (): string[] => [...document.querySelectorAll(".tr-booking h2")].map((h) => h.textContent ?? "");
+    expect(cards()).toEqual(["Hotel Alma", "Ferry"]);
+    const mine = await until("the filter", () => [...document.querySelectorAll<HTMLElement>(".tr-bookings-bar button")].find((b) => b.textContent?.startsWith("For me")));
+    await act(async () => { mine.click(); });
+    await until("only his", () => cards().join() === "Hotel Alma");
+    await act(async () => { mine.click(); });
+    await press("More for Ferry");
+    await press("It is for me too");
+    await says("For you and Asha");
+    // Whom it is for is whom its cost is split between.
+    await press("More for Ferry");
+    await press("Add its cost…");
+    expect(shell.opened.at(-1)).toMatchObject({ params: { forTrip: { cost: { what: "Ferry", paidBy: "me", splitBetween: ["me", "Asha"] } } } });
+    await press("More for Ferry");
+    await press("It is not for me");
+    await until("Asha alone again", () => text().includes("For Asha"));
+  });
   it("starts the costs with those who go, and is told how everyone gets to add to them", async () => {
     await ashaShares();
     shell.apps = [{ id: "dev.mini.sharedcosts" }];
@@ -304,6 +339,7 @@ describe("a teammate", () => {
     await press("I’ll bring it: First-aid kit");
     await says("You bring it");
     await says("All taken care of");
+    expect(document.querySelector("ul")?.getAttribute("role")).toBe("list");
     await says("0 of 1 packed");
     const box = await until("its box", () => document.querySelector<HTMLInputElement>('.tr-pack input[type="checkbox"]'));
     await act(async () => { box.click(); });

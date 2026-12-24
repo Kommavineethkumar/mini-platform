@@ -72,7 +72,8 @@ export function CookView({ id, name, servings, given, today, onBack }: { id: str
             <>
               {steps.length > 1 && <div class="cook-choice"><Segmented kind="choice" label="Steps" value={place.all ? "all" : "one"} onChange={(v) => set({ all: v === "all" })} items={[{ value: "one", label: "One step" }, { value: "all", label: "All steps" }]} /></div>}
               {place.all || steps.length === 1 ? (
-                <ol class="cook-all" ref={text as RefObject<HTMLOListElement>}>{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>
+                // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+                <ol role="list" class="cook-all" ref={text as RefObject<HTMLOListElement>}>{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>
               ) : (
                 <>
                   <div class="cook-one" ref={text as RefObject<HTMLDivElement>} aria-live="polite">

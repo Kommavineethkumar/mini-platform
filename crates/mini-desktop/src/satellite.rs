@@ -212,6 +212,8 @@ pub enum ShellMessage {
     Appearance(crate::ipc::Appearance),
     /// The shell painted a new ground: Linux gives a client-side title bar that colour.
     Ground(crate::window_state::Ground),
+    /// The app holds changes that are not saved, or none any more: the window's close button asks the shell first ([`crate::unsaved`]).
+    Unsaved(bool),
 }
 
 /// The largest message the satellite reads.
@@ -246,6 +248,7 @@ pub fn parse_shell_message(raw: &str) -> Option<ShellMessage> {
         ShellIpc::Window(WindowOp::Close) => Some(ShellMessage::Close),
         ShellIpc::Window(WindowOp::Appearance(a)) => Some(ShellMessage::Appearance(a)),
         ShellIpc::Window(WindowOp::Ground(g)) => Some(ShellMessage::Ground(g)),
+        ShellIpc::Window(WindowOp::Unsaved(on)) => Some(ShellMessage::Unsaved(on)),
         _ => None,
     }
 }
@@ -665,6 +668,7 @@ mod imp {
         // gives their corner back), as Mini's own windows tell theirs (native/appearance.rs `push_full_screen`).
         let mut full_screen = false;
         let mut same_host = SameHost::default();
+        let mut unsaved = crate::unsaved::Unsaved::default();
         let save_profile = profile.clone();
         let save_app = app_id.clone();
         let save = move |state: &WindowState| save_window_state(&save_profile, &save_app, state);
@@ -718,13 +722,22 @@ mod imp {
                     save_at = Some(at);
                     *control_flow = ControlFlow::WaitUntil(at);
                 }
-                Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => close = true,
+                Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => match unsaved.close("main", Instant::now()) {
+                    crate::unsaved::Close::Now => close = true,
+                    crate::unsaved::Close::Ask => {
+                        if let Some(view) = webview.as_ref() {
+                            let _ = view.evaluate_script(&crate::scripts::shell_command_script("closeWindow"));
+                        }
+                    }
+                    crate::unsaved::Close::Wait => {}
+                },
                 Event::UserEvent(SatEvent::Shell(msg)) => match msg {
                     ShellMessage::Close => close = true,
                     // On macOS also puts the traffic lights back where the title change moved them.
                     ShellMessage::Title(t) => Current::set_pop_title(&window, &t),
                     ShellMessage::Appearance(a) => set_appearance(&window, a, backdrop),
                     ShellMessage::Ground(g) => Current::ground(g),
+                    ShellMessage::Unsaved(on) => unsaved.set("main", on),
                     // Moving and sizing ran in the IPC handler already ([`window_now`]).
                     other => {
                         window_now(&window, &other);
@@ -946,7 +959,7 @@ mod imp {
             ShellMessage::Minimize => window.set_minimized(true),
             ShellMessage::Zoom => window.set_maximized(!window.is_maximized()),
             ShellMessage::TitleDoubleClick => Current::title_double_click(window),
-            ShellMessage::Close | ShellMessage::Title(_) | ShellMessage::Appearance(_) | ShellMessage::Ground(_) => return false,
+            ShellMessage::Close | ShellMessage::Title(_) | ShellMessage::Appearance(_) | ShellMessage::Ground(_) | ShellMessage::Unsaved(_) => return false,
         }
         true
     }
@@ -1240,6 +1253,7 @@ mod tests {
         assert_eq!(parse_shell_message(r#"{"type":"window","op":"appearance","value":"sepia"}"#), None);
         assert_eq!(parse_shell_message(r#"{"type":"window","op":"appearance"}"#), None);
         // What a main window or a pop-out may ask, but a standalone app has nothing to do with: refused.
+        assert_eq!(parse_shell_message(r#"{"type":"window","op":"unsaved","value":true}"#), Some(ShellMessage::Unsaved(true)));
         for refused in ["moveBack", "showMain", "firstPaint", "forceGlass", "float", "nonsense"] {
             assert_eq!(op(refused), None, "{refused}");
         }

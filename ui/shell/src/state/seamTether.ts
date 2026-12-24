@@ -83,7 +83,7 @@ export function tetherLeaving(views: readonly TetherView[], at: number = Date.no
 
 /** What a screen reader hears when a view came back with its crossings: kinds and counts only. */
 export function tetherBackLine(name: string, n: number): string {
-  return `${name} is back, with its ${n === 1 ? "crossing" : `${n} crossings`} in the seam ledger.`;
+  return `${name} is back, with its ${n === 1 ? "crossing" : `${n} crossings`} in the list between the panes.`;
 }
 
 /**

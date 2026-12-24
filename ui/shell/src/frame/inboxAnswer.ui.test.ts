@@ -5,15 +5,21 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { OrgNotification } from "@mini/types";
+import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { HostError, api } from "../api/client";
 import { inboxItems, inboxOpen } from "../state/inbox";
 import { answerAt, resetAnswersForTests, typeAnswer } from "../state/inboxAnswer";
 import { toItems } from "../state/inboxLogic";
+import { resetDiscussionsForTests } from "../state/itemDiscussions";
+import { entryValue, type DiscussionEntry } from "../state/itemDiscussionsLogic";
 import { contexts } from "../state/store";
 import { must } from "../testSupport";
 import { FrameInbox } from "./Inbox";
 
 vi.mock("../state/inbox", async (orig) => ({ ...(await orig<typeof import("../state/inbox")>()), wireInbox: vi.fn(), refreshInbox: vi.fn(async () => {}) }));
+
+const room = vi.hoisted(() => ({ entries: [] as unknown[] }));
+vi.mock("../state/coreRooms", async (orig) => ({ ...(await orig<typeof import("../state/coreRooms")>()), readCoreRoom: vi.fn(async () => ({ head: 1, entries: room.entries, gone: [], whole: true })) }));
 
 const base = { sender: "Ana", workspaceId: "ws_1", projectId: null, readAt: null };
 const said = (id: string, body: string, createdAt: number): OrgNotification => ({ ...base, id, kind: "message", conversationId: "cv_1", messageId: "ms_1", title: "general", body, createdAt });
@@ -75,7 +81,7 @@ it("shows what was said around it once Reply is pressed, and only then", async (
   const was = portal;
   portal = (method, path, body) => (method === "GET" && path.includes("/messages") ? { messages: all } : was(method, path, body));
   await show(said("n1", "@{user:u} is 3 PM fine?", 10));
-  expect(calls).toEqual([]);
+  expect(calls.filter((c) => !c.path.endsWith("/tasks/given"))).toEqual([]);
   act(() => must(button(row("n1"), "Reply")).click());
   await settle();
   const talk = must(row("n1").querySelector(".inbox-talk"));
@@ -167,6 +173,121 @@ it("a task that went to somebody else is not taken", async () => {
   expect(posted("comments")).toHaveLength(0);
   expect(row("n1").textContent).toContain("Zed has this task now.");
   expect(row("n1").classList.contains("unread")).toBe(true);
+});
+
+it("what was handed over in a comment is taken only while the task is still theirs", async () => {
+  await show({ ...base, id: "n1", kind: "task", taskId: "t_1", commentId: "c_1", title: "Ship it", body: "Handed over to @{u}", createdAt: 10 } as unknown as OrgNotification);
+  const over = { id: "c_1", author: { id: "ana", name: "Ana" }, body: "Handed over to @{u}", createdAt: 10 }, was = portal;
+  let task = { assignee: "user:zed", assigneeLabel: "Zed" };
+  portal = (m, p, b) => (p === "tasks/t_1/comments" && m === "GET" ? { comments: [over] } : p === "tasks/t_1" ? { task, comments: [over] } : was(m, p, b));
+  act(() => must(button(row("n1"), "I have this")).click());
+  await settle();
+  expect(posted("comments")).toHaveLength(0);
+  expect(row("n1").textContent).toContain("Zed has this now.");
+  task = { assignee: "user:u", assigneeLabel: "U" };
+  act(() => must(button(row("n1"), "I have this")).click());
+  await settle();
+  expect(posted("tasks/t_1/comments")).toHaveLength(1);
+});
+
+it("an item handed over is taken only while it is still theirs, and can be answered either way", async () => {
+  const CANVAS = "dev.mini.canvas", ana = { id: "ana", name: "Ana" };
+  const withWhom = (to: { id: string; name: string } | null) => { room.entries = [{ id: discussionEntryId(CANVAS, "plan"), seq: 1, by: "ana", at: 1, value: entryValue({ id: "", seq: 0, app: CANVAS, key: "plan", title: "The plan", conversation: "cv_1", count: 2, lastSeq: 2, lastAt: 1, last: ana, ...(to ? { with: { to, by: ana, at: 1 } } : {}) } as DiscussionEntry) }]; };
+  for (const [to, says] of [[{ id: "zed", name: "Zed" }, "Zed has this now."], [null, "This is no longer with you."], [{ id: "u", name: "U" }, "You have this"]] as const) {
+    resetDiscussionsForTests(); resetAnswersForTests(); calls = [];
+    withWhom(to);
+    await show({ ...said("n1", "@{user:u} over to you: the last page", 10), title: `comments:${CANVAS}:plan` } as OrgNotification);
+    act(() => must(button(row("n1"), "I have this")).click());
+    await settle();
+    expect(row("n1").textContent).toContain(says);
+    expect(posted("/messages")).toHaveLength(to?.id === "u" ? 1 : 0);
+    if (to?.id === "u") break;
+    await press(row("n1"), "r");
+    await write("n1", "Zed knows more");
+    await press(must(row("n1").querySelector("textarea")), "Enter");
+    expect(posted("/messages")).toHaveLength(1);
+    act(() => { inboxOpen.value = false; });
+  }
+});
+
+const WANTED = { ...base, id: "n1", kind: "task", taskId: "t_1", commentId: "c_1", title: "Ship it", body: "Can I have this back? @{u}", createdAt: 10 } as unknown as OrgNotification;
+/** A task whose giver asked for it back; `t.holder` is who has it. */
+const askedBack = (fails: (method: string) => number = () => 0) => {
+  const t = { holder: "u" }, asked = { id: "c_1", author: { id: "ana", name: "Ana" }, body: "Can I have this back? @{u}", createdAt: 10 };
+  portal = (m, p, b) => {
+    const status = fails(m);
+    if (m === "PATCH" && status !== 403) t.holder = String(b?.assignee).slice(5);
+    if (status) throw new HostError(status, { code: "x", message: "It did not work." } as never);
+    return p === "tasks/t_1/comments" ? { comments: [asked] } : { task: { id: "t_1", assignee: `user:${t.holder}`, assigneeLabel: t.holder === "ana" ? "Ana" : "Zed" }, comments: [asked] };
+  };
+  return t;
+};
+const patched = () => calls.filter((c) => c.method === "PATCH");
+
+it("a task somebody wants back goes to them with its note, and the keyboard goes on to the next row", async () => {
+  askedBack();
+  await show(WANTED, said("n2", "hi", 5));
+  row("n1").focus();
+  act(() => must(button(row("n1"), "Give back")).click());
+  await settle();
+  expect(patched()).toEqual([{ method: "PATCH", path: "tasks/t_1", body: { assignee: "user:ana", base: expect.objectContaining({ assignee: "user:u" }) } }]);
+  expect(posted("tasks/t_1/comments")).toEqual([{ method: "POST", path: "tasks/t_1/comments", body: { body: "Giving this back. @{ana}", parentId: "c_1" } }]);
+  expect(row("n1").textContent).toContain("Given back");
+  expect(document.activeElement).toBe(row("n2"));
+});
+
+it("a task that went to somebody else is not given back", async () => {
+  askedBack().holder = "zed";
+  await show(WANTED);
+  act(() => must(button(row("n1"), "Give back")).click());
+  await settle();
+  expect([...patched(), ...posted("comments")]).toHaveLength(0);
+  expect(row("n1").textContent).toContain("Zed has this now.");
+});
+
+it("giving back is not done twice after a lost answer, and says when it was refused", async () => {
+  let status = 403;
+  askedBack((m) => (m === "PATCH" ? status : 0));
+  await show(WANTED);
+  const give = async () => { act(() => must(button(row("n1"), "Give back")).click()); await settle(); };
+  await give();
+  expect(row("n1").textContent).toContain("Not given back.");
+  status = 504;
+  await give();
+  expect(row("n1").textContent).toContain("could not confirm");
+  await give();
+  expect(patched()).toHaveLength(2);
+  expect(posted("tasks/t_1/comments")).toHaveLength(1);
+  expect(row("n1").textContent).toContain("Given back");
+});
+
+it("a task somebody wants back can be kept, and they are told", async () => {
+  askedBack();
+  await show(WANTED);
+  act(() => must(button(row("n1"), "I still have this")).click());
+  await settle();
+  expect(patched()).toHaveLength(0);
+  expect(posted("tasks/t_1/comments")[0].body).toEqual({ body: "I have this. @{ana}", parentId: "c_1" });
+  expect(row("n1").textContent).toContain("You have this");
+});
+
+it("Got it leaves one thumbs up on the comment and writes nothing", async () => {
+  const n = { ...WANTED, body: "@{u} the room is booked" } as OrgNotification, reactions: { emoji: string; userId: string }[] = [{ emoji: "👍", userId: "zed" }];
+  let lost = true;
+  portal = (m, _p, b) => {
+    if (m !== "POST") return { comments: [{ id: "c_1", author: { id: "ana", name: "Ana" }, body: "@{u} the room is booked", createdAt: 10, thread: { parentId: null, reactions } }] };
+    reactions.push({ emoji: String(b?.emoji), userId: "u" });
+    if (lost) { lost = false; throw new HostError(504, { code: "timeout", message: "It took too long." } as never); }
+    return {};
+  };
+  await show(n);
+  const got = async () => { act(() => must(button(row("n1"), "Got it")).click()); await settle(); };
+  await got();
+  expect(row("n1").textContent).toContain("could not confirm");
+  await got();
+  expect(calls.filter((c) => c.method === "POST" && !c.path.endsWith("/read"))).toEqual([{ method: "POST", path: "tasks/t_1/comments/c_1/reactions", body: { emoji: "👍" } }]);
+  expect(answerAt(inboxItems.value[0].key).done).toBe("Got it");
+  expect(row("n1").classList.contains("unread")).toBe(false);
 });
 
 it("a comment whose answer was lost is looked for before it is written again", async () => {
