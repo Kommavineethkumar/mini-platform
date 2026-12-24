@@ -534,7 +534,7 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 
 /* Touch (iPad, phones, touch laptops): 44 px targets, hover-only affordances shown. */
 @media (pointer: coarse) {
-  .portal-page .btn, .portal-page .inp, .portal-topbar .inp, .portal-page .ib, .portal-cardbtn, .portal-rowbtn, nav .row, .mini-sheet .btn, .mini-sheet .ib, .mini-dialog .btn {
+  .portal-page .btn, .portal-page .btn:not(.sm, .lg, .mini-linkbtn), .portal-page .inp, .portal-topbar .inp, .portal-page .ib, .portal-cardbtn, .portal-rowbtn, nav .row, .mini-sheet .btn, .mini-sheet .ib, .mini-dialog .btn {
     min-height: 44px;
   }
   .portal-page .ib, .mini-sheet .ib { min-width: 44px; }
@@ -566,7 +566,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 
 /* Narrow panes (a phone, a split view) with a mouse or a stylus: the same 44 px targets as touch, and the tab strip never runs past the edge. */
 @media (max-width: 520px) {
-  .portal-page .btn, .portal-page .inp, .portal-topbar .inp, .portal-page .ib, .portal-cardbtn, .portal-rowbtn, .mini-sheet .btn, .mini-sheet .ib, .mini-dialog .btn, .mini-dialog .ib {
+  .portal-page .btn, .portal-page .btn:not(.sm, .lg, .mini-linkbtn), .portal-page .inp, .portal-topbar .inp, .portal-page .ib, .portal-cardbtn, .portal-rowbtn, .mini-sheet .btn, .mini-sheet .ib, .mini-dialog .btn, .mini-dialog .ib {
     min-height: 44px;
   }
   .portal-page .ib, .mini-sheet .ib, .mini-dialog .ib { min-width: 44px; }
@@ -1107,6 +1107,7 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 }
 /* The button after a row's words stands a step away from them. */
 .portal-list > li > strong ~ .btn { margin: var(--sp-05) 0 var(--sp-05) var(--sp-2); }
+.portal-list > li > p ~ .btn { margin-left: 0; }
 .portal-row:empty { display: none; }
 /* Keyboard focus on the page itself draws inside its edges, where the pane would cut all but one side of the ring. */
 .portal-pane > main:focus-visible { outline-offset: -2px; }
