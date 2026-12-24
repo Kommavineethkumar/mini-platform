@@ -109,8 +109,8 @@ export const itemInFront = computed(() => { const v = paneInFront.value?.view; r
 
 /** Whether the Portal of this place can be told anything now, as far as this window knows. */
 const inReach = (s: CollabScope): boolean => {
-  const status = contexts.value?.accounts.find((a) => a.id === s.account)?.status;
-  return connection.value === "online" && status !== "offline" && status !== "signed_out";
+  const at = contexts.value?.accounts.find((a) => a.id === s.account);
+  return connection.value === "online" && at?.status !== "offline" && at?.status !== "signed_out";
 };
 
 /** What Mini says in `live` beside where the person is: asks and answers (state/joinMe.ts), for one scope only. Said even when the choice above is off, because the person said it. */
