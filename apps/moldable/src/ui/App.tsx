@@ -1,9 +1,10 @@
 // The shell: surface navigation, the shared inspector dock, global shortcuts and announcements.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, Tabs, useSettle } from "@mini/kit";
 import { preview } from "../core/views";
 import type { Labs, Services, SurfaceProps } from "../services";
 import type { DockLayout } from "./Inspector";
+import { focusLost, macCtrl } from "./hooks";
 import { requestNav } from "./nav";
 import { pushPane, type DockState } from "./panes";
 import { Playground } from "./Playground";
@@ -117,6 +118,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   const [surface, setSurface] = useState<SurfaceId>("play");
   // Another section picked: the page settles into place (the surface stays mounted, so the Playground keeps its state).
   const page = useRef<HTMLElement>(null);
+  const opened = useRef(surface);
   useSettle(page, surface);
   const [dock, setDock] = useState<DockState>({ panes: [], open: false, grab: null });
   const [size, setSize] = useState({ right: 56, bottom: 45 });
@@ -147,6 +149,9 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
 
   const shown = dock.open && dock.panes.length > 0;
   const focusSurface = () => root.current?.querySelector<HTMLElement>('[data-region="surface"]')?.focus();
+  // Another section opened from inside the last one (Open in Play, a page found by the search): what had the keyboard went
+  // with that section, so the keyboard goes to the new one.
+  useLayoutEffect(() => { if (opened.current !== surface) { opened.current = surface; if (focusLost()) focusSurface(); } }, [surface]);
   const go = (id: SurfaceId) => { setSurface(id); setMessage(SURFACES.find((s) => s.id === id)!.label); };
 
   const props: SurfaceProps = {
@@ -172,7 +177,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   const onKeyDown = (e: KeyboardEvent) => {
     const digit = /^Digit([1-5])$/.exec(e.code)?.[1];
     if (e.altKey && digit) { go(SURFACES[Number(digit) - 1]!.id); focusSurface(); }
-    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") setSpotter(true);
+    else if ((e.metaKey || e.ctrlKey) && !macCtrl(e) && e.key.toLowerCase() === "k") setSpotter(true);
     else if (e.key === "F6") cycleRegion(e.shiftKey ? -1 : 1);
     else return;
     e.preventDefault();
@@ -181,6 +186,17 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   const Other = useLazy(surface === "play" ? null : SURFACE_LOADERS[surface]);
   const InspectorComp = useLazy(shown ? loadInspector : null);
   const SpotterComp = useLazy(spotter ? loadSpotter : null);
+  // On a narrow pane the inspector covers the section it was opened from: the keyboard moves into it, and back out when it
+  // is hidden, once the section can be seen again.
+  const covered = shown && layout === "full" && !!InspectorComp;
+  const wasShown = useRef(false);
+  useLayoutEffect(() => {
+    const hid = wasShown.current && !shown;
+    wasShown.current = shown;
+    if (!focusLost()) return;
+    if (covered) root.current?.querySelector<HTMLElement>('[data-region="dock"] [data-pane]:last-of-type')?.focus();
+    else if (hid) focusSurface();
+  }, [covered, shown]);
   const label = SURFACES.find((s) => s.id === surface)!.label;
   const pct = layout === "right" ? size.right : size.bottom;
   return (

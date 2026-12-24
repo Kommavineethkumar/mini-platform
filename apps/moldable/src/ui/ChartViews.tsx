@@ -98,7 +98,8 @@ function GraphChart({ nodes, edges, onInspect }: Spec<"graph"> & { onInspect: In
   const [pad, W, H] = [6, layout.width + 12, layout.height + 12];
   return (
     <>
-      <div class="mo-scroll">
+      {/* A graph wider than the pane scrolls: with the keyboard on it, the arrows do that. */}
+      <div class="mo-scroll" role="region" aria-label="Graph" tabIndex={0}>
         <svg class="mo-chart mo-graph" role="img" width={W} height={H} viewBox={`${-pad} ${-pad} ${W} ${H}`}
           aria-label={`Graph, ${nodes.length} nodes and ${edges.length} edges.`}>
           <defs>

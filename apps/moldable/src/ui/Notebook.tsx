@@ -3,6 +3,7 @@ import { Banner, Button, Empty, Spinner } from "@mini/kit";
 import { findPage, newPage, type Page } from "../core/notebook";
 import { deletePage, listPages, savePage } from "../pages";
 import type { Store, SurfaceProps } from "../services";
+import { useFocusAfter } from "./hooks";
 import { useNav } from "./nav";
 import { NotebookPage } from "./NotebookPage";
 import { PageList } from "./PageList";
@@ -33,6 +34,9 @@ export function Notebook(p: SurfaceProps) {
   const [query, setQuery] = useState("");
   const [missing, setMissing] = useState<string>();
   const root = useRef<HTMLDivElement>(null);
+  const focusAfter = useFocusAfter();
+  const asked = useRef<HTMLElement | null>(null);
+  const titleField = () => root.current?.querySelector<HTMLElement>(".sf-page .sf-toolbar input");
   const autosave = useAutosave(store);
 
   const load = async () => {
@@ -69,7 +73,10 @@ export function Notebook(p: SurfaceProps) {
   };
   const openTitle = (title: string) => {
     const found = findPage(pages, title);
-    if (found) select(found.id); else setMissing(title);
+    if (found) { select(found.id); focusAfter(titleField); return; }
+    // The link that asked: "Not now" gives the keyboard back to it.
+    asked.current = document.activeElement as HTMLElement | null;
+    setMissing(title);
   };
 
   if (!pages.length) {
@@ -87,12 +94,12 @@ export function Notebook(p: SurfaceProps) {
         {missing && (
           <Banner tone="warn" layout="bleed" role="alert" action={<>
             <Button size="sm" onClick={() => add(newPage(missing))}>Create page</Button>
-            <Button size="sm" onClick={() => setMissing(undefined)}>Not now</Button>
+            <Button size="sm" onClick={() => { focusAfter(() => (asked.current?.isConnected ? asked.current : titleField())); setMissing(undefined); }}>Not now</Button>
           </>}>Page '{missing}' does not exist. Create it?</Banner>
         )}
         {page && (
           <NotebookPage key={page.id} page={page} pages={pages} services={p.services} inspect={p.inspect} onChange={change}
-            onOpenTitle={openTitle} onOpenPage={select} onImport={add} onDelete={() => remove(page)} />
+            onOpenTitle={openTitle} onOpenPage={(id) => { select(id); focusAfter(titleField); }} onImport={add} onDelete={() => remove(page)} />
         )}
       </main>
     </div>
