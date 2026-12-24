@@ -36,7 +36,7 @@
 .mo-editor { display: flex; min-height: 240px; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 .mo-editor-gutter, .mo-editor-input { font: calc(12.5px * var(--text-scale))/calc(20px * var(--text-scale)) var(--mono); padding: var(--sp-2) 0; margin: 0; }
 .mo-editor-gutter { flex: none; width: 44px; overflow: hidden; text-align: right; color: var(--muted); border-right: 1px solid var(--hair); user-select: none; }
-.mo-editor-gutter div { padding-right: var(--sp-2); height: 20px; }
+.mo-editor-gutter div { padding-right: var(--sp-2); height: calc(20px * var(--text-scale)); }
 .mo-editor-gutter .err { background: var(--danger-wash); color: var(--danger-ink); }
 .mo-editor-gutter .err svg { margin-right: 3px; vertical-align: -1px; }
 .mo-editor-input { flex: 1; min-width: 0; padding-left: var(--sp-25); border: 0; background: transparent; color: var(--ink); resize: vertical; tab-size: 2; white-space: pre; overflow: auto; }
@@ -141,6 +141,13 @@ th[aria-sort="descending"] .mo-sort::after { content: " \25BC"; }
 .mo-gutter::after { content: counter(ln); }
 .mo-gutter svg { margin-right: var(--sp-1); vertical-align: -1px; }
 .mo-text { padding: var(--sp-15) var(--sp-2); }
+
+/* Forced colours drop the washes that say which tab is open, which row is chosen and which line failed. */
+@media (forced-colors: active) {
+  .mo-tabs [role="tab"][aria-selected="true"], .mo-row[aria-selected="true"], .mo-row[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .mo-line[aria-current] { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .mo-split { background: CanvasText; }
+}
 
 /* charts */
 .mo-chart { display: block; width: 100%; height: auto; }

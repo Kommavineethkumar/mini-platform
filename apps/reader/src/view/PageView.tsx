@@ -10,11 +10,14 @@ import { findInItems, type FindOptions } from "./find";
 import type { PageBox, Size } from "./layout";
 import { LinkLayer, type LinkBox } from "./LinkLayer";
 import { linksOf, type LinkTarget, type PageLink, type Rect } from "./links";
-import { MarksLayer, marksFor, type MarkRect } from "./MarksLayer";
+import type { Passage } from "../labs/passage";
+import { MarksLayer, marksFor, passageMarks, type MarkRect } from "./MarksLayer";
 import { outputScale, type RenderJob, type RenderQueue } from "./renderQueue";
 
 /** What find marks on a page: the query and options, and the ordinal of the match the reader is on here, if any. */
-export interface PageFind { query: string; opts: FindOptions; current: number | null }
+export interface PageFind { query: string; opts: FindOptions; current: number | null;
+  /** One passage to light instead of a query's matches (the Labs tools). */
+  passage?: Passage }
 
 export interface PageViewProps {
   doc: PdfDocument;
@@ -125,6 +128,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   const findOn = query.trim() !== "";
   const matchCase = find?.opts.matchCase === true, wholeWord = find?.opts.wholeWord === true;
   const current = find?.current ?? null;
+  const passage = find?.passage;
   const matches = useMemo(() => (textNow && findOn ? findInItems(textNow.items, query, { matchCase, wholeWord }) : null),
     [textNow, findOn, query, matchCase, wholeWord]);
   const [marks, setMarks] = useState<MarkRect[]>(NO_MARKS);
@@ -132,8 +136,9 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   // generation) or for an earlier `current`: once painted, the marks are those of the props.
   useLayoutEffect(() => {
     const el = pageRef.current;
-    setMarks(matches && matches.length > 0 && textNow && el ? marksFor(textNow.divs, matches, current, el) : NO_MARKS);
-  }, [matches, textNow, current]);
+    setMarks(passage && textNow && el ? passageMarks(textNow.divs, textNow.items, passage, el)
+      : matches && matches.length > 0 && textNow && el ? marksFor(textNow.divs, matches, current, el) : NO_MARKS);
+  }, [matches, textNow, current, passage]);
   // Only over the picture they were measured on: a turn, or a picture given up for a redraw, takes them off with it.
   const shownMarks = live && !failed && drawn ? marks : NO_MARKS;
 

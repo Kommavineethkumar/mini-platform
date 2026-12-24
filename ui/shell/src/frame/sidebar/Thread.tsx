@@ -839,12 +839,11 @@ export function ThreadList({ onMenu, tabScope, search }: {
     const rows = rowButtons();
     const at = rows.indexOf(t);
     if (at < 0) return;
+    const to = ev.key === "Home" ? rows[0] : ev.key === "End" ? rows[rows.length - 1] : ev.key === "ArrowDown" ? rows[at + 1] : rows[at - 1] ?? filterInput();
+    // Past either end the keys are the sidebar's (rows.tsx `onListKey`): up into the open apps, down to Later.
+    if (!to) return;
     ev.preventDefault();
-    if (ev.key === "Home") rows[0]?.focus();
-    else if (ev.key === "End") rows[rows.length - 1]?.focus();
-    else if (ev.key === "ArrowDown") rows[Math.min(rows.length - 1, at + 1)]?.focus();
-    else if (at > 0) rows[at - 1]?.focus();
-    else filterInput()?.focus();
+    to.focus();
   };
 
   tabKeys.current = listKey;

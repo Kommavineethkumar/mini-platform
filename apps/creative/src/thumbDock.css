@@ -13,7 +13,7 @@
   transition: transform var(--dur-enter) var(--ease), opacity var(--dur-base) var(--ease);
 }
 .creative-app .thumb-dock > .ib { flex: none; min-width: 44px; min-height: 44px; border-radius: var(--r-pill); }
-.creative-app .thumb-dock > .ib:disabled { opacity: .35; }
+.creative-app .thumb-dock > .ib:disabled { opacity: var(--op-disabled); }
 .creative-app .thumb-dock > .ib svg:dir(rtl) { transform: scaleX(-1); }
 .creative-app .thumb-mid { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); }
 .creative-app .thumb-add { box-sizing: border-box; width: 100%; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: color-mix(in srgb, var(--k) 18%, transparent); color: var(--ink); font: inherit; font-size: var(--fs-body); cursor: pointer; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }

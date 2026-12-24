@@ -60,7 +60,7 @@ const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.h
 const isPlatformGuide = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && a.id === PLATFORM_GUIDE_ACTION;
 /** A Platform tools action an allowlist must name even when it only reads. The guide is documentation and stays open. */
 const platformGated = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && !isPlatformGuide(a);
-export const PLATFORM_NAMESPACE_HINT = "platform holds Mini's own capabilities (web requests, run a program, git, storage, reminders, notifications).";
+export const PLATFORM_NAMESPACE_HINT = "platform holds Mini's own capabilities (web requests, run a program, git, storage, reminders, notifications, the launcher).";
 
 export interface ToolFilter {
   mode: Mode;

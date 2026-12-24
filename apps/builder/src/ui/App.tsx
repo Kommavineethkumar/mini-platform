@@ -66,6 +66,7 @@ import type { SmokeResult } from "../core/app/smoke";
 import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 import { partsOf } from "../core/app/changes";
+import { askedArrival } from "../core/draftCreate";
 import {
   APP_NAME, addSeen, handoffId, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
 } from "../core/handoff";
@@ -260,6 +261,9 @@ export interface Host {
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
+/** Words that fill Start's box: a prompt from Canvas or Creative, or an app an agent asked for (`project`: built in that draft). */
+type Arrival = Omit<PromptArrival, "from"> & { from: PromptArrival["from"] | "agent"; project?: string; quiet?: true; trail?: TrailStop[] };
+
 export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; forceOpen?: Pane }) {
   const [draft, setDraft] = useState<Draft>(initial);
   // A deep link opens its pane; the Workshop only when this copy has one.
@@ -300,7 +304,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   useEffect(() => { setAboutOpen(false); setChangesAt(null); setAnotherAt(null); setNotesOpen(false); }, [draft.projectId, atStart]);
   // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
   // from; a send that could not be used is said on Start instead. A hand-off from here that did not open says why.
-  const [arrival, setArrival] = useState<(PromptArrival & { quiet?: true; trail?: TrailStop[] }) | null>(null);
+  // An app an agent asked for (core/draftCreate.ts `askedArrival`) arrives the same way, and is built in the project it was kept in.
+  const [arrival, setArrival] = useState<Arrival | null>(() => (host.model && !forceOpen ? askedArrival(initial) : null));
   const [arrivalProblem, setArrivalProblem] = useState<string | undefined>(undefined);
   /** Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back that opened an app and said where it came from. */
   const [backArrival, setBackArrival] = useState<TrailArrival | null>(null);
@@ -971,7 +976,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     }
   };
   // An ask from Start makes a new project, so whatever was open stays as it was, saved first.
-  const startApp = async (ask: string, ctl = new AbortController()) => {
+  const startApp = async (ask: string, ctl = new AbortController(), into?: string) => {
     if (runCtl.current !== ctl) runCtl.current?.abort();
     runCtl.current = ctl;
     const chat = `new-${Date.now()}`;
@@ -985,7 +990,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const base = currentDraft.current ?? draft;
       cancelPendingSave();
       if (stored.current !== base) await host.store.save(base);
-      const fresh = await host.store.create("");
+      const empty = await host.store.create("", undefined, into);
+      // The words stay with an agent's draft until it is built, so a build that came to nothing can be started again from Start.
+      const fresh = into ? { ...empty, asked: ask } : empty;
+      if (into) await host.store.save(fresh);
       // Trail (Labs): the new app keeps the path its words came by. Kept on this device; the app is made either way.
       const trail = pendingTrail.current;
       pendingTrail.current = null;
@@ -1258,8 +1266,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setSample(undefined);
       setStageData("empty");
       setAtStart(false);
+      const asked = host.model ? askedArrival(next) : null;
+      if (!asked) setArrival((a) => (a?.from === "agent" ? null : a));
       if (next.app) setWorking(true);
-      else { setWorking(false); setPane(next.visual ? "visual" : "compose"); }
+      else {
+        if (asked) { setArrival(asked); setArrivalProblem(undefined); }
+        setWorking(false);
+        setPane(next.visual ? "visual" : "compose");
+        if (asked) setAtStart(true);
+      }
     } catch (e) {
       if (switchSeq.current === seq) setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
     }
@@ -1618,11 +1633,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       <div class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
         <StartScreen key={arrival?.id ?? "start"} initial={arrival?.prefill ?? host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} openId={draft.app && draft.projectId} model={modelStatus}
           origin={arrival && !arrival.quiet ? {
-            text: `From ${APP_NAME[arrival.from]}: ${arrival.title}`, icon: arrival.from === "canvas" ? "note" : "users",
+            text: arrival.from === "agent" ? "An agent wrote this for you. Change what you like, then press Make it." : `From ${APP_NAME[arrival.from]}: ${arrival.title}`,
+            icon: arrival.from === "agent" ? "sparkles" : arrival.from === "canvas" ? "note" : "users",
             ...(arrivalTrail ? { trail: trailView(arrivalTrail, "New app", shownHere) } : {}),
-            ...(arrival.back && view && !arrivalTrail ? { back: `Open in ${APP_NAME[arrival.back.app]}`, onBack: () => { const b = arrival.back; if (b) void openBack(b); } } : {}),
-            // The words stay in the box; only the note goes.
-            onDismiss: () => setArrival((a) => a && { ...a, quiet: true }),
+            ...(arrival.from !== "agent" && arrival.back && view && !arrivalTrail ? { back: `Open in ${APP_NAME[arrival.back.app]}`, onBack: () => { const b = arrival.back; if (b) void openBack(b); } } : {}),
+            // The words stay in the box; only the note goes. What is made from them then is a new app, as from any words typed here.
+            onDismiss: () => setArrival((a) => a && { ...a, quiet: true, project: undefined }),
           } : undefined}
           {...(trailLab && arrival?.screen ? { sketch: <ArrivedSketch screen={arrival.screen} /> } : {})}
           problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
@@ -1633,7 +1649,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               // The review follows the sketch into the app (core/reviewFollows.ts): the review the sketch had in Creative.
               ...(arrival.review ? { review: arrival.review } : {}),
             } : null;
-            setArrival(null); void startApp(ask);
+            const into = arrival?.project; setArrival(null); void startApp(ask, undefined, into);
           }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
@@ -1642,7 +1658,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onRenameApp={(id, name) => { void renameApp(id, name); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
           onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
-        <TrailArrive arrival={promptArrived(arrival, trailLab)} target={promptBox} />
+        <TrailArrive arrival={!arrival || arrival.from === "agent" ? null : promptArrived({ ...arrival, from: arrival.from }, trailLab)} target={promptBox} />
         {deleted && (
           <ToastStack label="Deleted app" center items={[{
             id: `deleted-${deleted.projectId ?? ""}`, icon: "trash", text: `Deleted ${deleted.name.trim() || "Untitled app"}`, duration: 8000,

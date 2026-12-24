@@ -113,6 +113,25 @@ try {
     assert.match(await answers().last().textContent(), /last words\.$/);
   });
 
+  await check("chat: held words go into the run at once when asked", async () => {
+    await box().fill("Tell me slowly again");
+    await box().press("Enter");
+    await menu.locator('.mb-mini[data-state="working"] .mb-answer').waitFor({ timeout: 10000 });
+    await box().fill("Just say hello instead");
+    await box().press("Enter");
+    await menu.getByRole("button", { name: "Send now" }).waitFor();
+    await shot("menubar-send-now");
+    const gap = () => menu.locator(".mb-body").evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight);
+    await until(async () => (await gap()) < 4, "the end of the answer is in view", 3000);
+    await menu.getByRole("button", { name: "Send now" }).click();
+    await until(async () => (await menu.locator('.mb-mini[data-state="done"]').count()) === 6, "what was written and the changed answer", 20000);
+    await menu.waitForTimeout(300);
+    await shot("menubar-steered");
+    const said = await answers().last().textContent();
+    assert.match(said, /^Hello! I'm Mini's agent/);
+    assert.doesNotMatch(await answers().nth(-2).textContent(), /last words/);
+  });
+
   await check("chat: a step that needs a yes is answered in the window, and the run goes on", async () => {
     await box().fill("Make a note: buy oat milk");
     await box().press("Enter");
@@ -124,7 +143,7 @@ try {
     if ((await allow.textContent())?.trim() === "Allow once") {
       await until(async () => allow.isEnabled(), "Allow once wakes");
       await allow.click();
-      await until(async () => (await menu.locator('.mb-mini[data-state="done"]').count()) === 5, "the answer after the yes", 30000);
+      await until(async () => /Saved it/.test(await menu.locator('.mb-mini[data-state="done"]').last().textContent()), "the answer after the yes", 30000);
       assert.match(await answers().last().textContent(), /Saved it as a new note/);
     } else {
       await menu.getByRole("button", { name: "Stop", exact: true }).first().click();
@@ -184,12 +203,12 @@ try {
     await row.waitFor({ timeout: 10000 });
     await row.click();
     await menu.locator(".mb-head.is-chat").waitFor({ timeout: 10000 });
-    assert.match(await menu.locator(".mb-chat").textContent(), /Hello there/);
+    assert.match(await menu.locator(".mb-chat").textContent(), /And once more/);
     await shot("menubar-pick-up");
-    const before = await answers().count();
     await box().fill("Still with me?");
     await box().press("Enter");
-    await until(async () => (await answers().count()) === before + 1, "an answer in the chat that was picked up", 30000);
+    // The window shows the newest twelve messages, so it is the last answer that tells, not how many there are.
+    await until(async () => /Still with me\?.*Hello! I'm Mini's agent/s.test(await menu.locator(".mb-chat").textContent()) && !(await menu.locator(".mb-going").count()), "an answer in the chat that was picked up", 30000);
     const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("Still with me?")));
     assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "it was sent to the chat it was picked up from");
   });

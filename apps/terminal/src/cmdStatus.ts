@@ -39,7 +39,7 @@ export function cmdPill(run: CmdRun, now: number): { text: string; kind: PillKin
 
 /** The text of a command's output from its screen lines: each line without trailing spaces, blank lines at either end dropped. */
 export function outputText(lines: readonly string[]): string {
-  const out = lines.map((l) => l.replace(/\s+$/, ""));
+  const out = lines.map((l) => l.trimEnd());
   while (out.length && !out[0]) out.shift();
   while (out.length && !out[out.length - 1]) out.pop();
   return out.join("\n");
