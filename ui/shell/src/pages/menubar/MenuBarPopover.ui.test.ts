@@ -72,6 +72,42 @@ describe("the menu bar popover", () => {
     expect(named("Control panel")).toBeNull();
   });
 
+  it("keeps the keyboard when what had it goes away", async () => {
+    await show(model({ ...ASK, requests: [req("a"), req("b")], counts: { requests: 2, urgent: 0, activities: 0 } }));
+    must(button("Don't allow")).focus();
+    await show(model({ ...ASK, requests: [req("b")], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    expect(document.activeElement).toBe(box());
+    const grid = must(named("Control panel"));
+    grid.focus();
+    await tap(grid);
+    expect(view()).toBe("panel");
+    expect(document.activeElement).toBe(named("Back"));
+    expect(root.querySelector("[role=dialog]")?.getAttribute("aria-label")).toBe("Mini, control panel");
+  });
+
+  it("says how a chat ended, and says it again the next time", async () => {
+    const said = () => root.querySelector("[aria-live=polite]")?.textContent;
+    const ended = (state: "error" | "stopped" | "done") => { const c = must(turns()); return { ...c, turns: c.turns.map((t) => (t.who === "mini" ? { ...t, state } : t)) }; };
+    for (const [state, words] of [["error", "Mini could not answer"], ["stopped", "Mini stopped"], ["done", "Mini answered"]] as const) {
+      await show(model({ ...ASK, chat: turns(true) }));
+      expect(said()).toBe("");
+      await show(model({ ...ASK, chat: ended(state) }));
+      expect(said()).toBe(words);
+    }
+  });
+
+  it("reads on with Page Down from the box", async () => {
+    await show(model({ ...ASK, chat: turns() }));
+    const body = must(root.querySelector<HTMLElement>(".mb-body"));
+    Object.defineProperties(body, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+    body.scrollTop = 0;
+    box().focus();
+    await key("PageDown");
+    expect(body.scrollTop).toBe(260);
+    await key("PageUp");
+    expect(body.scrollTop).toBe(0);
+  });
+
   it("without a model, shows a count only above 0", async () => {
     await show(null, snapshot({ pendingApprovals: 0, services: 2, routines: 0 }));
     expect([...root.querySelectorAll(".mb-stat")].map((b) => b.getAttribute("aria-label"))).toEqual(["Running services: 2"]);
@@ -328,11 +364,11 @@ describe("the menu bar popover", () => {
   it("says in one line under the name what Mini is doing", async () => {
     const at = { locked: false, pausedUntil: null, now: 1000, waiting: 0, running: 0 };
     expect(headLine(at)).toBe("All quiet");
-    expect(headLine({ ...at, waiting: 2, running: 1 })).toBe("2 waiting for you · 1 running");
+    expect(headLine({ ...at, waiting: 2, running: 1 })).toBe("2 waiting · 1 running");
     expect(headLine({ ...at, pausedUntil: 1000 + 40 * 60_000 })).toBe("Paused · 40 min left");
     expect(headLine({ ...at, locked: true, waiting: 2 })).toBe("Locked");
     await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 2 } }));
-    expect(root.querySelector(".mb-line")?.textContent).toBe("1 waiting for you · 2 running");
+    expect(root.querySelector(".mb-line")?.textContent).toBe("1 waiting · 2 running");
     expect(root.querySelector(".mb-face")?.getAttribute("data-mood")).toBe("needs-you");
   });
 
@@ -469,7 +505,7 @@ describe("the menu bar popover", () => {
     expect(tile("Presenting")?.getAttribute("aria-pressed")).toBe("true");
     await tap(tile("Do Not Disturb"));
     expect(send).toHaveBeenLastCalledWith({ kind: "switch", name: "dnd", on: true });
-    expect(tile("Do Not Disturb")?.disabled).toBe(true);
+    expect(tile("Do Not Disturb")?.getAttribute("aria-disabled")).toBe("true");
     await act(async () => { answer({ ok: true }); await Promise.resolve(); });
     await show({ ...on, audience: "dnd", switches: { dnd: true, presenting: false, dndEnds: "until 6:00 PM" } });
     expect(tile("Do Not Disturb")?.querySelector(".s")?.textContent).toBe("until 6:00 PM");
@@ -611,6 +647,37 @@ describe("the menu bar popover", () => {
     expect(view()).toBe("panel");
     await key("Escape");
     expect(box().value).toBe("Buy oat milk");
+  });
+
+  it("asks for the closed window to be held while a picture waits in it, and says so when it is gone all the same", async () => {
+    const posted: { type?: string; on?: boolean }[] = [];
+    vi.stubGlobal("__MINI__", { desktop: true });
+    vi.stubGlobal("ipc", { postMessage: (raw: string) => { posted.push(JSON.parse(raw)); } });
+    const holds = () => posted.filter((m) => m.type === "menubar.hold").map((m) => m.on);
+    const add = () => act(async () => {
+      const e = new Event("paste", { bubbles: true, cancelable: true });
+      Object.assign(e, { clipboardData: { files: [new File([new Uint8Array([1, 2, 3])], "a.png", { type: "image/png" })], getData: () => "" } });
+      box().dispatchEvent(e);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await show(model(ASK));
+    expect(holds()).toEqual([]);
+    await add();
+    expect(holds()).toEqual([true]);
+    await tap(named("Remove Copied picture"));
+    expect(holds()).toEqual([true, false]);
+    await add();
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    expect(send).toHaveBeenLastCalledWith({ kind: "keep", keep: { files: true } });
+    await show(model({ ...ASK, keep: { files: true } }));
+    expect(root.querySelector(".mb-file")).not.toBeNull();
+    expect(root.querySelector(".mb-ask .mb-err")).toBeNull();
+    await act(() => { render(null, root); presenter.glance.value = null; });
+    await act(() => { render(h(MenuBarPopover, {}), root); });
+    await show(model({ ...ASK, keep: { text: "What is this?", to: "agent", files: true } }));
+    expect(box().value).toBe("What is this?");
+    expect(root.querySelector(".mb-ask .mb-err")?.textContent).toBe("What you added to this message is gone. Add it again.");
+    vi.unstubAllGlobals();
   });
 
   it("talks to one of your bots, picked from the name on top", async () => {

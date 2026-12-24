@@ -12,8 +12,15 @@ import { CellReader } from "./CellReader";
 import { clamp, colAt, edgesOf, fitWidths, forms, MIN_W, oneLine, pasted, type Pen, sampleRows, sortWords, type Tall, tallPlace, tallScroll, wantWidth, wordsPattern } from "./gridMath";
 import "./tables.css";
 
-export interface GridHandle { reveal(row: number, col?: number): void; focus(): void }
+export interface GridHandle {
+  reveal(row: number, col?: number): void;
+  /** Slides sideways until this column is in sight. The cell the person is on stays the one it was. */
+  show(col: number): void;
+  focus(): void;
+}
 export interface GridCell { row: number; col: number; text: string }
+/** How far the table is scrolled, in px. */
+export interface GridPlace { top: number; left: number }
 export interface GridProps {
   sheet: Sheet | FileSheet;
   /** Which rows, in the order to draw them. */
@@ -34,6 +41,12 @@ export interface GridProps {
   /** The heading's own menu was asked for. `anchor` is what to open it under. */
   onColumn?: (col: number, anchor: HTMLElement) => void;
   gridRef?: { current: GridHandle | null };
+  /** Where to be scrolled to: when the table is first drawn, and again whenever another object is given. */
+  place?: GridPlace;
+  onPlace?: (place: GridPlace) => void;
+  /** The widths the person gave the columns, by column. Left out: they last as long as the table is on the page. */
+  widths?: readonly (number | undefined)[];
+  onWidths?: (widths: (number | undefined)[]) => void;
 }
 
 /** A place in the grid: `v` counts the rows as shown, from 0, and -1 is the heading row. */
@@ -116,7 +129,7 @@ export function Grid(props: GridProps) {
   const gut = Math.max(44, String(sheet.rows).length * 8 + 26);
 
   // ------------------------------------------------------------------ widths: worked out from what is in the columns, then the person's own
-  const hand = useRef<(number | undefined)[]>([]);
+  const hand = useRef<(number | undefined)[]>([...(props.widths ?? [])]);
   const shape = `${name}\u0001${sheet.columns.map((c) => `${c.name}\u0002${c.kind}`).join("\u0001")}`;
   const lastShape = useRef(shape);
   if (lastShape.current !== shape) { lastShape.current = shape; hand.current = []; at.current = anchor.current = { v: 0, c: 0 }; touched.current = false; typing.current = null; }
@@ -264,6 +277,7 @@ export function Grid(props: GridProps) {
     moving.current = true;
     settle.current = window.setTimeout(() => { moving.current = false; paint(0); }, 120);
     box.current.left = el.scrollLeft;
+    now.current.onPlace?.({ top: el.scrollTop, left: el.scrollLeft });
     // The browser moves the rows; only when others come into sight is anything drawn.
     if (keyOf() !== windowKey.current) paint(0);
   };
@@ -277,10 +291,16 @@ export function Grid(props: GridProps) {
     else if (at.current.v >= 0) at.current = anchor.current = legal({ v: 0, c: at.current.c });
     if (!near) flash.current = -2; // other rows: they are read from the top
   }
+  const placed = useRef<GridPlace | undefined>(undefined);
   useLayoutEffect(() => {
-    if (flash.current === -2) { flash.current = -1; scrollTo(0); }
+    const el = root.current, to = props.place;
+    if (to && to !== placed.current) {
+      placed.current = to;
+      flash.current = -1;
+      if (el && (el.scrollTop !== to.top || el.scrollLeft !== to.left)) { el.scrollTop = to.top; el.scrollLeft = to.left; tall.current = tallScroll(tall.current, el.scrollTop, box.current.h, real); box.current.left = el.scrollLeft; paint(0); }
+    } else if (flash.current === -2) { flash.current = -1; scrollTo(0); }
     if (adding.current && count > 0) { adding.current = false; root.current?.focus({ preventScroll: true }); go({ v: count - 1, c: 0 }); }
-  }, [rows, sort]);
+  }, [rows, sort, props.place]);
   useLayoutEffect(() => {
     const ref = props.gridRef;
     if (!ref) return;
@@ -293,6 +313,7 @@ export function Grid(props: GridProps) {
         reveal(at.current, true);
         paint(0);
       },
+      show: (col) => { if (col >= 0 && col < nCols) reveal({ v: -1, c: col }); },
       focus: () => root.current?.focus({ preventScroll: true }),
     };
     return () => { ref.current = null; };
@@ -366,7 +387,7 @@ export function Grid(props: GridProps) {
   };
 
   // ------------------------------------------------------------------ the pointer
-  const resize = (c: number, w: number) => { hand.current = [...hand.current]; hand.current[c] = Math.round(clamp(w, MIN_W, 1_200)); paint(0); };
+  const resize = (c: number, w: number) => { hand.current = [...hand.current]; hand.current[c] = Math.round(clamp(w, MIN_W, 1_200)); now.current.onWidths?.(hand.current); paint(0); };
   const fitTo = (c: number) => resize(c, clamp(wantWidth(sheet, c, penFor(root.current), sampleRows(sheet.rows, 3_000, 2_000)), MIN_W, 640));
   const hit = (x: number, y: number): Place => {
     const el = root.current, r = el?.getBoundingClientRect();
@@ -483,7 +504,7 @@ export function Grid(props: GridProps) {
   const bubble = tip.current;
 
   return (
-    <div class="tb-grid" style={{ "--tb-gut": `${gut}px`, "--tb-row": `${rowH}px`, "--tb-head": `${HEAD}px` }}>
+    <div class={`tb-grid${lit && lit.size >= count ? " all-lit" : ""}`} style={{ "--tb-gut": `${gut}px`, "--tb-row": `${rowH}px`, "--tb-head": `${HEAD}px` }}>
       <span ref={probe} class="tb-probe" aria-hidden="true" />
       <div ref={root} class={`tb-scroll${box.current.left > 0 ? " slid" : ""}`} role="grid" tabIndex={0} aria-label={name} aria-describedby={`${id}-how`} aria-multiselectable="true" aria-readonly={props.onEdit ? undefined : true}
         aria-rowcount={count + 1 + (onAddRow ? 1 : 0)} aria-colcount={nCols + 1} aria-activedescendant={!e && touched.current && activeDrawn ? `${id}-${a.v}-${a.c}` : undefined}

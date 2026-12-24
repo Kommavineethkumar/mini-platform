@@ -1,21 +1,48 @@
 // The files open in one Tables view and everything the person does to them: opening, looking, typing, saving. One file is in front;
 // the others keep their sheet, order, words and place. A plain observable class, so the view draws from it and the tests drive it
 // without one. It owns no words of the start screen and no DOM.
-import type { FileSheet, RowSort, TableFile } from "@mini/tables";
+import type { Answer, FileSheet, Filter, Question, RowSort, TableFile } from "@mini/tables";
+import { another, answerCsv, answerName } from "./answerFile";
+import { chosenAt, groupOf, handAfter, has, packAsk, questionOf, together, unpackAsk, type AskPlace } from "./asking";
 import { fingerprint, readAll, replaceFile, same, Stopped, writeNew, type Disk, type Stamp } from "./disk";
 import { Edits, type Typed } from "./edits";
 import { fitsDraft, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
-import { find, openTable, order, withCells } from "./parts";
-import { basename, joinPath, requireTable, wrongKind } from "./policy";
+import { answer, find, fits, keep, openTable, order, read, starters, withCells } from "./parts";
+import { basename, folderOf, joinPath, requireTable, wrongKind } from "./policy";
 import { copyFailure, count, openFailure, saveFailure, type Failure } from "./words";
 
-export interface SheetView extends SheetPlace {
+/** What is being said to the person about the last thing they asked. */
+export interface Talk {
+  words: string;
+  busy?: boolean;
+  /** For when the work takes more than a moment. */
+  wait?: string;
+  note?: string;
+  /** Their model was asked, whatever came of it. */
+  sent?: boolean;
+}
+type Spot = { top: number; left: number };
+
+export interface SheetView extends SheetPlace, AskPlace {
   /** The sheet as the file had it when it was opened. */
   base: FileSheet;
   /** The sheet as it reads now, with what was typed. */
   shown: FileSheet;
   /** The rows to draw, in order. Typing never moves or hides a row: they are put in order again when the person asks. */
   rows: readonly number[];
+  /** The conditions the person set by pressing, not in the words of a question. */
+  hand: Filter[];
+  /** The question's answer over the sheet as it reads now. */
+  answer: Answer | null;
+  /** Questions worth asking of it. Null until there was a quiet moment to look. */
+  starters: Question[] | null;
+  talk: Talk;
+  /** The widths the person gave the columns, while the file is open. */
+  widths: (number | undefined)[];
+  /** Where the table is to be scrolled to. Another object: go there now. */
+  at: Spot;
+  /** Where the person was before the answer, and before one group's rows were gathered. */
+  before: { answer?: Spot; group?: Spot };
 }
 
 /** The one line under the bar, the most important first (App draws one at a time). */
@@ -64,6 +91,8 @@ export interface DeskDeps {
   dayFirst?: boolean;
   /** Writes to storage and slow looks wait this long for more. */
   settleMs?: number;
+  /** False while the person is typing in a cell: nothing slow is done then. */
+  quiet?(): boolean;
 }
 
 /** Files without unsaved changes kept in memory; the one used longest ago is let go first and is read again when it is wanted. */
@@ -94,6 +123,9 @@ export class Desk {
     clearTimeout(this.waits.get(key));
     this.waits.set(key, setTimeout(() => { this.waits.delete(key); fn(); }, ms));
   }
+
+  /** Work that would hold the page still for a moment: not while someone types. */
+  private calmly(key: string, ms: number, fn: () => void): void { this.later(key, ms, () => { if (this.d.quiet?.() === false) this.calmly(key, 400, fn); else fn(); }); }
 
   // ---------------------------------------------------------------------------------------------- opening
 
@@ -169,18 +201,39 @@ export class Desk {
     const base = await f.table.sheet(i);
     const again = f.sheets.get(i);
     if (again) return again;
-    const v: SheetView = { base, shown: base, rows: [], sort: null, words: "", top: 0, left: 0, ...at };
-    if (v.sort && v.sort.column >= base.columns.length) v.sort = null;
+    const v: SheetView = {
+      base, shown: base, rows: [], sort: null, words: "", top: 0, left: 0, only: [], asked: null, chosen: null, was: [], hand: [], answer: null,
+      starters: null, talk: { words: "" }, widths: [], at: { top: 0, left: 0 }, before: {},
+    };
     f.sheets.set(i, v);
-    this.arrange(v);
+    this.settle(v, at, `reckon:${f.id}:${i}`);
+    // The questions to start with are there with the table when that costs nothing, and come once it is drawn when it does.
+    if (base.rows <= QUICK_ROWS) v.starters = starters(base);
+    else this.calmly(`starters:${f.id}:${i}`, 300, () => {
+      v.starters = starters(v.shown);
+      this.tell();
+      // The first reading of a long table is slow: done now, it is not when a question is typed.
+      this.calmly(`starters:${f.id}:${i}`, 50, () => { read(v.shown, "total"); });
+    });
     return v;
+  }
+  /** A sheet as it was left: its order, words, place, question and conditions, as far as they still fit it. */
+  private settle(v: SheetView, at: SheetPlace | undefined, key: string): void {
+    if (at) {
+      const { ask, ...place } = at, kept = unpackAsk(v.base, ask);
+      Object.assign(v, place, kept, { byModel: kept.byModel, hand: kept.asked ? kept.only.filter((f) => has(kept.was, f)) : kept.only, at: { top: at.top, left: at.left } });
+      if (v.sort && v.sort.column >= v.base.columns.length) v.sort = null;
+    }
+    // A long table is drawn first and its answer worked out after.
+    if (v.asked && v.base.rows > QUICK_ROWS) this.calmly(key, 100, () => { this.reckon(v); this.arrange(v); this.tell(); }); else this.reckon(v);
+    this.arrange(v);
   }
 
   /** Back to the sheet, the order, the words and the place the file was left at. */
   private async place(f: OpenFile, last: Recent | null): Promise<void> {
     for (const [i, at] of Object.entries(last?.places ?? {})) {
       const n = Number(i), v = f.sheets.get(n);
-      if (v) { Object.assign(v, at); if (v.sort && v.sort.column >= v.base.columns.length) v.sort = null; this.arrange(v); }
+      if (v) this.settle(v, at, `reckon:${f.id}:${n}`);
     }
     this.places.set(f, last?.places ?? {});
     if (last?.sheet && f.table?.sheets[last.sheet]) await this.setSheet(last.sheet, f).catch(() => { /* the first sheet is open */ });
@@ -274,6 +327,7 @@ export class Desk {
   private drop(f: OpenFile): void {
     this.stops.get(f)?.abort();
     clearTimeout(this.waits.get(`draft:${f.id}`));
+    for (const [key, timer] of this.waits) if (/^(starters|reckon):/.test(key) && key.slice(key.indexOf(":") + 1, key.lastIndexOf(":")) === f.id) { clearTimeout(timer); this.waits.delete(key); }
     this.files = this.files.filter((x) => x !== f);
     this.places.delete(f);
     this.aside.delete(f);
@@ -293,7 +347,11 @@ export class Desk {
   // ---------------------------------------------------------------------------------------------- looking
 
   private arrange(v: SheetView): void {
-    v.rows = order(v.shown, v.words.trim() ? find(v.shown, v.words) : all(v.shown.rows), v.sort);
+    const g = v.answer && groupOf(v.answer, v.chosen), m = v.answer?.question.measure;
+    const kept = g ? g.rows : v.answer ? v.answer.rows : v.only.length ? keep(v.shown, v.only) : all(v.shown.rows);
+    // "The highest" is a row to be looked at: it comes first, unless the person has an order of their own.
+    const found = g && (m?.of === "highest" || m?.of === "lowest") ? { column: m.column, down: m.of === "highest" } : null;
+    v.rows = order(v.shown, v.words.trim() ? find(v.shown, v.words, kept) : kept, v.sort ?? found);
   }
   setSort(sort: RowSort | null): void {
     const f = this.front, v = this.view();
@@ -310,6 +368,84 @@ export class Desk {
     const go = () => { this.arrange(v); this.note(f); this.tell(); };
     if (v.shown.rows <= QUICK_ROWS) go(); else { this.later("words", 150, go); this.tell(); }
   }
+
+  // ---------------------------------------------------------------------------------------------- asking
+
+  /** Works the answer out over the sheet as it reads now. A group that is gone is no longer chosen. */
+  private reckon(v: SheetView): void {
+    const q = questionOf(v);
+    v.answer = q ? answer(v.shown, q) : null;
+    if (v.chosen && !(v.answer && groupOf(v.answer, v.chosen))) v.chosen = null;
+  }
+  private counted(f: OpenFile, v: SheetView): void { this.reckon(v); this.arrange(v); this.note(f); this.tell(); }
+
+  /** Shows the answer to a question over the rows the person narrowed the table to. `v` may be behind another sheet by now. */
+  ask(q: Question, how: { words?: string; byModel?: boolean; note?: string; sent?: boolean } = {}, f = this.front, v = this.view(f)): void {
+    if (!f || !v) return;
+    const { only, ...asked } = together(v.hand, q);
+    if (!v.asked) { v.was = v.only; v.before.answer = { top: v.top, left: v.left }; }
+    v.before.group = undefined;
+    Object.assign(v, { asked, only, chosen: null, byModel: how.byModel, talk: { words: how.words ?? "", note: how.note, sent: how.sent } });
+    this.counted(f, v);
+  }
+  /** One of the questions to start with, or one from a heading's menu. */
+  start(q: Question): void { const v = this.view(), now = v && fits(v.shown, q); if (now) this.ask(now); }
+  /** The sentence was changed by pressing its words: it says what is meant now, and the words typed before do not. */
+  change(q: Question): void {
+    const f = this.front, v = this.view(), { only, ...asked } = q;
+    if (!f || !v) return;
+    Object.assign(v, { hand: handAfter(v.hand, v.only, only), asked, only, byModel: undefined, talk: { words: "" } });
+    this.counted(f, v);
+  }
+  /** The conditions on the rows, set on the table itself. They are the question's too. */
+  setOnly(only: Filter[]): void {
+    const f = this.front, v = this.view();
+    if (!f || !v) return;
+    if (v.asked) { this.change({ ...v.asked, only }); return; }
+    v.only = v.hand = only;
+    this.counted(f, v);
+  }
+  showEvery(): void { this.setWords(""); this.setOnly([]); }
+  /** Gathers the rows behind a figure, or lets go of them. */
+  choose(at: number | "all" | null): void {
+    const f = this.front, v = this.view();
+    if (!f || !v?.answer) return;
+    if (v.chosen === null) v.before.group = { top: v.top, left: v.left };
+    v.chosen = chosenAt(v.answer, at);
+    this.arrange(v);
+    if (v.chosen === null && v.before.group) { v.at = v.before.group; v.before.group = undefined; }
+    this.note(f);
+    this.tell();
+  }
+  /** Puts the answer away. The table is as it was before the question. */
+  putAway(talk: Talk = { words: "" }, f = this.front, v = this.view(f)): void {
+    if (!f || !v) return;
+    const { asked } = v;
+    v.talk = talk;
+    if (asked) {
+      Object.assign(v, { asked: null, only: v.was, hand: v.was, was: [], chosen: null, byModel: undefined });
+      if (v.before.answer) v.at = v.before.answer;
+      v.before = {};
+      this.counted(f, v);
+    } else this.tell();
+  }
+  /** What is said about the question being worked out. */
+  say(talk: Talk, v = this.view()): void { if (v) { v.talk = talk; this.tell(); } }
+
+  /** Writes the answer to a CSV file of its own beside the table. A name that is taken is never written over. */
+  async saveAnswer(f = this.front, v = this.view(f)): Promise<boolean> {
+    if (!f || !v?.answer || this.folderTaken) return false;
+    const folder = folderOf(f.path), sheets = f.table?.sheets ?? [], name = answerName(f.name, sheets.length > 1 ? sheets[f.sheet]?.name ?? "" : "", v.shown, v.answer);
+    const bytes = new TextEncoder().encode(answerCsv(v.shown, v.answer));
+    for (let n = 1; n <= 50; n++) {
+      const as = another(name, n), r = await writeNew(this.d.disk, joinPath(folder, as), bytes);
+      if (r.ok) { this.d.toast(`Saved as ${as}`, "Open it", () => { void this.open(joinPath(folder, as)); }); return true; }
+      if (r.why !== "exists") { this.d.toastError(copyFailure(as, r)); return false; }
+    }
+    this.d.toastError("There are many answers with this name already. Remove some and try again.");
+    return false;
+  }
+
   scrolled(top: number, left: number): void {
     const f = this.front, v = this.view();
     if (!f || !v || (v.top === top && v.left === left)) return;
@@ -345,6 +481,9 @@ export class Desk {
     this.redraw(f);
     this.typed(f);
     if (at.sheet !== f.sheet) await this.setSheet(at.sheet, f);
+    // The cell is shown even where a condition or a word had left its row out.
+    const v = f.sheets.get(at.sheet);
+    if (v && at.row < v.shown.rows && !v.rows.includes(at.row)) { v.rows = order(v.shown, [...v.rows, at.row].sort((a, b) => a - b), v.sort); this.tell(); }
     return at;
   }
   /** Takes back everything that is not saved. It is one step: Undo brings it all again. */
@@ -363,6 +502,9 @@ export class Desk {
       v.shown = withCells(v.base, f.edits.cells(i));
       const { rows } = v.shown;
       if (rows !== had) v.rows = [...v.rows.filter((r) => r < rows), ...all(rows).slice(had)];
+      if (!v.asked) continue;
+      const again = () => { const was = v.chosen; this.reckon(v); if (was && !v.chosen) this.arrange(v); };
+      if (rows <= QUICK_ROWS) again(); else this.calmly(`reckon:${f.id}:${i}`, 250, () => { again(); this.tell(); });
     }
   }
   /** After the changes changed: the screen now, the storage in a moment. */
@@ -394,7 +536,7 @@ export class Desk {
   }
   private recentOf(f: OpenFile): Recent {
     const places: Record<string, SheetPlace> = { ...this.places.get(f) };
-    for (const [i, v] of f.sheets) places[i] = { sort: v.sort, words: v.words, top: v.top, left: v.left };
+    for (const [i, v] of f.sheets) { const ask = packAsk(v.base, v); places[i] = { sort: v.sort, words: v.words, top: v.top, left: v.left, ...(ask ? { ask } : {}) }; }
     const unsaved = this.unsaved(f) || this.aside.get(f)?.cells.length || 0;
     return { path: f.path, at: f.usedAt, sheet: f.sheet, places, ...(unsaved ? { unsaved } : {}) };
   }

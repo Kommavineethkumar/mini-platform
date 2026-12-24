@@ -2,5 +2,8 @@
 export { AnswerView, type AnswerViewProps } from "./AnswerView";
 export { AskBox, type AskBoxProps } from "./AskBox";
 export { ColumnMenu, type ColumnMenuProps } from "./ColumnMenu";
-export { Grid, type GridCell, type GridHandle, type GridProps } from "./Grid";
+export { Conditions, type ConditionsProps } from "./Conditions";
+export { Grid, type GridCell, type GridHandle, type GridPlace, type GridProps } from "./Grid";
 export { Sentence, type SentenceProps } from "./Sentence";
+export { forms } from "./gridMath";
+export { answerTable, figureTitle } from "./words";

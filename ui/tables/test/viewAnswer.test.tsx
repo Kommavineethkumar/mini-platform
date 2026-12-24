@@ -7,7 +7,7 @@ import { answer, starters } from "./viewAsk";
 import { sheetOf, spending } from "./viewSheet";
 
 vi.mock("../src/ask", () => import("./viewAsk"));
-const { AnswerView, AskBox, ColumnMenu, Sentence } = await import("../src/view");
+const { AnswerView, answerTable, AskBox, ColumnMenu, Conditions, Sentence } = await import("../src/view");
 
 let root: HTMLDivElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
@@ -116,8 +116,8 @@ const words = () => root.querySelector(".tb-say")?.textContent;
 
 it("reads as a sentence, and only the words that can change are buttons", () => {
   showSentence({ ...byCategory, only: [{ column: 0, is: "any", values: ["Soup"] }] });
-  expect(words()).toBe("Add up Amount for each Category, only where Item is Soup, highest first Another condition");
-  expect([...root.querySelectorAll(".tb-word")].map((b) => b.textContent)).toEqual(["Add up", "Amount", "Category", "Item is Soup", "highest first", "Another condition"]);
+  expect(words()).toBe("Add up Amount for each Category, only where Item is Soup, highest first Another");
+  expect([...root.querySelectorAll(".tb-word")].map((b) => b.textContent)).toEqual(["Add up", "Amount", "Category", "Item is Soup", "highest first", "Another"]);
 });
 
 it("changes what is worked out, and takes a column that suits it", () => {
@@ -200,8 +200,10 @@ it("asks on Enter, keeps quiet while busy, and offers up to three questions", ()
   expect(onAsk).toHaveBeenCalledWith("total by category");
   show(true); enter();
   expect(onAsk).toHaveBeenCalledTimes(1);
+  expect(root.querySelector('[role="status"]')?.textContent).toBe("");
+  show(false);
   expect(root.querySelector('[role="status"]')?.textContent).toBe("No column is called “colour”.");
-  press(button("Add up Amount for each Item, highest first", root));
+  press(button("Add up Amount for each Item", root));
   expect(onStart).toHaveBeenCalledWith(starters(sheet)[0]);
 });
 
@@ -212,7 +214,7 @@ it("sorts, keeps some rows and asks from a column's menu, in words that fit the 
   show(2, [], { column: 2, down: true });
   expect(items().slice(0, 4)).toEqual(["Oldest first", "Newest first", "Back to the order of the file", "Keep only some rows…"]);
   show(3);
-  expect(items()).toEqual(["Smallest first", "Largest first", "Keep only some rows…", "Add up Amount for each Item, highest first", "Average Amount"]);
+  expect(items()).toEqual(["Smallest first", "Largest first", "Keep only some rows…", "Add up Amount for each Item", "Average Amount"]);
   press([...document.querySelectorAll('[role="menuitem"]')].find((i) => i.textContent === "Average Amount"));
   expect(onAsk).toHaveBeenCalledWith({ measure: { of: "average", column: 3 }, only: [] });
   expect(onClose).toHaveBeenCalled();
@@ -224,4 +226,38 @@ it("sorts, keeps some rows and asks from a column's menu, in words that fit the 
   await wait();
   press([...document.querySelectorAll<HTMLElement>(".tb-tick")].find((t) => t.textContent?.startsWith("Home"))?.querySelector("input"));
   expect(onOnly).toHaveBeenLastCalledWith([other, { column: 1, is: "any", values: ["Food", "Home"] }]);
+});
+
+it("says what it is doing only once the work has taken a second, and can be stopped", async () => {
+  vi.useFakeTimers();
+  try {
+    const onStop = vi.fn(), sheet = spending();
+    act(() => render(<AskBox sheet={sheet} onAsk={() => {}} starters={[]} onStart={() => {}} busy wait="Your model is working…" onStop={onStop} words="spent" />, root));
+    const said = () => root.querySelector('[role="status"]')?.textContent;
+    act(() => { vi.advanceTimersByTime(900); });
+    expect(said()).toBe("");
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(said()).toBe("Your model is working…Stop");
+    press(button("Stop", root));
+    expect(onStop).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it("says the conditions on the rows as a line whose parts can be changed and taken away", async () => {
+  const sheet = spending(), onOnly = vi.fn(), only: Filter[] = [{ column: 1, is: "any", values: ["Food"] }, { column: 3, is: "filled" }];
+  act(() => render(<Conditions sheet={sheet} only={only} onOnly={onOnly} />, root));
+  expect(root.querySelector(".tb-only")?.textContent).toBe("OnlyCategory is FoodAmount is filled in");
+  press(button("Remove: Category is Food", root));
+  expect(onOnly).toHaveBeenLastCalledWith([only[1]]);
+  press(button("Only where Category is Food. Change this condition", root));
+  await wait();
+  press([...document.querySelectorAll<HTMLElement>(".tb-tick")].find((t) => t.textContent?.startsWith("Home"))?.querySelector("input"));
+  expect(onOnly).toHaveBeenLastCalledWith([{ column: 1, is: "any", values: ["Food", "Home"] }, only[1]]);
+});
+
+it("writes an answer out as a table, with the total only where it is asked for", () => {
+  const sheet = spending(), a = answer(sheet, byCategory);
+  expect(answerTable(sheet, a)).toEqual([["Category", "Amount added up"], ["Travel", "$18.00"], ["Food", "$10.50"], ["Home", "$0.00"], ["All together", "$28.50"]]);
+  expect(answerTable(sheet, a, false)).toHaveLength(4);
+  expect(answerTable(sheet, answer(sheet, { measure: { of: "rows" }, only: [] }))).toEqual([["Rows"], ["6"]]);
 });

@@ -21,7 +21,13 @@ export function createLabHost() {
     calls: [] as { name: string; input: Args }[],
     invokes: [] as Args[],
     opened: [] as unknown[],
+    /** What the view was opened with (`init.view.params`). */
+    params: undefined as Args | undefined,
+    /** Asked before another app's action runs: true lets it run, an error refuses it. */
+    rule: undefined as undefined | ((name: string, waiting: () => void) => Promise<true | { code: string; message: string }>),
   };
+  type Handed = (params: Args, handoff: { initial: boolean; resume: boolean }) => void;
+  const paramsFns = new Set<Handed>();
   const ticks = new Set<() => void>();
   const store = (ws = state.context.workspace) => {
     const s = stores.get(ws) ?? new Map<string, unknown>();
@@ -78,9 +84,21 @@ export function createLabHost() {
       if (!other) throw new Error(`No app provides ${name}.`);
       return other(input);
     },
+    invokeOrWait: async (name: string, input: Args = {}, opts: { onPending?: (request: string) => void } = {}): Promise<unknown> => {
+      const may = state.rule ? await state.rule(name, () => opts.onPending?.("req_1")) : true;
+      return may === true ? { status: "ok", output: await mini.call(name, input), invocation: "inv_1" } : { status: "denied", error: may, invocation: "inv_1" };
+    },
+    onViewParams: (fn: Handed) => {
+      paramsFns.add(fn);
+      const first = state.params;
+      if (first) queueMicrotask(() => { if (paramsFns.has(fn)) fn(first, { initial: true, resume: false }); });
+      return () => { paramsFns.delete(fn); };
+    },
   };
   return {
     mini, state, store, emit,
+    /** Hand the open view new params, as `openView` from another app does. */
+    hand: (params: Args, handoff = { initial: false, resume: false }) => { for (const fn of [...paramsFns]) fn(params, handoff); },
     onInvoke: (fn: (args: Args) => unknown) => { invoke = fn; },
     callsTo: (name: string) => state.calls.filter((c) => c.name === name),
     /** Run what `activeInterval` holds once, as if each one's time had come. */
@@ -91,10 +109,14 @@ export function createLabHost() {
     setContext: (context: Context) => { state.context = context; emit("context", context); },
     reset: () => {
       stores.clear(); listeners.clear(); ticks.clear(); invoke = () => ({ status: "ok", output: {} });
-      Object.assign(state, { context: { workspace: "local:one" }, settings: {}, actions: new Map(), listing: undefined, failKeys: undefined, calls: [], invokes: [], opened: [] });
+      Object.assign(state, { context: { workspace: "local:one" }, settings: {}, actions: new Map(), listing: undefined, failKeys: undefined, calls: [], invokes: [], opened: [], params: undefined, rule: undefined }); paramsFns.clear();
     },
   };
 }
+
+/** What a lab asked of Mini, without what Focus always reads: which apps are here (for Schedule), and the current block's task. */
+export const beyondFocus = (calls: readonly (readonly unknown[])[]) =>
+  calls.filter(([cap, op, args]) => !(cap === "actions.invoke" && op === "list") && !(cap === "storage.kv" && (args as Args | undefined)?.key === "focus.taskLink"));
 
 /** The one the test's `vi.mock("@mini/sdk")` hands to the app. */
 export const host = createLabHost();

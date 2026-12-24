@@ -15,6 +15,10 @@ export class FakeHost {
   toasts: { text: string; action?: string; error?: boolean }[] = [];
   opened: unknown[] = [];
   title = "";
+  settings: Record<string, unknown> = {};
+  /** The person's model: none, or what it says to a letter. */
+  model: ((letter: { system: string; user: string }, signal?: AbortSignal) => Promise<string>) | undefined;
+  letters: { system: string; user: string }[] = [];
   workspace = "ws-a";
   params: Record<string, unknown> = {};
   clock = 1000;
@@ -91,6 +95,16 @@ export class FakeHost {
     return {
       get context() { return { workspace: host.workspace }; },
       get view() { return { params: host.params, instance: "v1", slot: "full-page" }; },
+      get settings() { return host.settings; },
+      model: {
+        catalog: async () => ({ models: host.model ? [{ id: "m", provider: "p" }] : [] }),
+        async *complete(req: { system: string; messages: { content: string }[] }, o: { signal?: AbortSignal } = {}) {
+          const letter = { system: req.system, user: req.messages[0].content };
+          host.letters.push(letter);
+          yield { type: "text", text: await host.model?.(letter, o.signal) };
+          yield { type: "done" };
+        },
+      },
       cap: (_id: string, op: string, a: Args) => host.fs(op, a),
       fs: { watch: async (path: string, tell: () => void) => { const w = { path: path.replace("${workspace}/", ""), tell }; host.watches.add(w); return () => { host.watches.delete(w); }; } },
       kv: {
@@ -125,6 +139,6 @@ export class FakeHost {
   async touched(path: string): Promise<void> { for (const w of this.watches) if (w.path === path) w.tell(); }
   reset(): void {
     for (const m of [this.files, this.kv, this.rows, this.listeners, this.handlers, this.sidebar]) m.clear();
-    this.apply.clear(); this.watches.clear(); this.calls = []; this.toasts = []; this.opened = []; this.params = {}; this.workspace = "ws-a"; this.fault = this.after = undefined;
+    this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.params = {}; this.workspace = "ws-a"; this.fault = this.after = undefined;
   }
 }

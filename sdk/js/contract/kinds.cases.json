@@ -23,6 +23,7 @@
     {"name": "apps/recipes", "file": "apps/recipes/manifest.json", "kind": "app"},
     {"name": "apps/schedule", "file": "apps/schedule/manifest.json", "kind": "app"},
     {"name": "apps/sysmon", "file": "apps/sysmon/manifest.json", "kind": "app"},
+    {"name": "apps/tables", "file": "apps/tables/manifest.json", "kind": "app"},
     {"name": "apps/teamboard", "file": "apps/teamboard/manifest.json", "kind": "app"},
     {"name": "apps/terminal", "file": "apps/terminal/manifest.json", "kind": "app"},
     {"name": "apps/theme-dusk", "file": "apps/theme-dusk/manifest.json", "kind": "pack"},

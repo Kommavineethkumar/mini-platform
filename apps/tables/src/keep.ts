@@ -21,7 +21,11 @@ export interface Store {
 }
 
 /** Where the person was on one sheet. */
-export interface SheetPlace { sort: RowSort | null; words: string; top: number; left: number }
+export interface SheetPlace {
+  sort: RowSort | null; words: string; top: number; left: number;
+  /** The question, the conditions and the chosen group. Only the sheet itself can say whether they still fit it (asking.ts, unpackAsk). */
+  ask?: unknown;
+}
 export interface Recent {
   path: string;
   at: number;
@@ -54,7 +58,7 @@ export function readPlace(raw: unknown): SheetPlace | null {
   const p = rec(raw);
   if (!p) return null;
   const s = rec(p.sort);
-  return { sort: s && whole(s.column) ? { column: s.column, down: s.down === true } : null, words: typeof p.words === "string" ? p.words.slice(0, 200) : "", top: whole(p.top) ? p.top : 0, left: whole(p.left) ? p.left : 0 };
+  return { sort: s && whole(s.column) ? { column: s.column, down: s.down === true } : null, words: typeof p.words === "string" ? p.words.slice(0, 200) : "", top: whole(p.top) ? p.top : 0, left: whole(p.left) ? p.left : 0, ...(rec(p.ask) ? { ask: p.ask } : {}) };
 }
 export function readRecent(raw: unknown): Recent | null {
   const r = rec(raw);

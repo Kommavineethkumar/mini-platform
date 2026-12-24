@@ -311,3 +311,35 @@ describe("looking", () => {
     host.workspace = "ws-a";
   });
 });
+
+describe("a long table", () => {
+  const long = ["Kind,Cost", ...Array.from({ length: 6000 }, (_, i) => `${i % 3 ? "a" : "b"},${i % 7}`)].join("\n");
+  const q = { measure: { of: "sum", column: 1 }, by: { column: 0 }, only: [], order: "most" } as const;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("is drawn before anything slow is worked out of it, and nothing slow is done while someone types in a cell", async () => {
+    let typing = true;
+    desk = new Desk({ disk: hostDisk("ws-a"), keep: new Keep(host.mini.kv, "ws-a"), settleMs: 0, toast: () => {}, toastError: () => {}, quiet: () => !typing });
+    host.put("long.csv", long);
+    await desk.open("long.csv");
+    expect([desk.front?.status, desk.view()?.starters]).toEqual(["ready", null]);
+    desk.ask({ ...q, only: [] });
+    const before = desk.view()?.answer?.all.shown;
+    desk.type(1, 1, "100");
+    await wait(500);
+    expect([desk.view()?.starters, desk.view()?.answer?.all.shown]).toEqual([null, before]);
+    typing = false;
+    await wait(700);
+    expect(desk.view()?.starters?.length).toBeGreaterThan(0);
+    expect(desk.view()?.answer?.all.value).toBe((Array.from({ length: 6000 }, (_, i) => i % 7).reduce((a, b) => a + b, 0)) - 1 + 100);
+  });
+});
+
+it("shows a cell taken back even where a condition has left its row out", async () => {
+  await desk.open("a.csv");
+  desk.type(1, 0, "kiwi");
+  desk.setOnly([{ column: 0, is: "any", values: ["pear"] }]);
+  expect(desk.view()?.rows).toEqual([0]);
+  expect(await desk.undo()).toMatchObject({ row: 1 });
+  expect(desk.view()?.rows).toEqual([0, 1]);
+});

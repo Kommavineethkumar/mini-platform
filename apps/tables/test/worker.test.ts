@@ -24,7 +24,7 @@ describe("Tables in the launcher", () => {
   it("is found by the words people use for such files", () => {
     const [c] = launcherCommandsOf(manifest);
     expect(c).toMatchObject({ id: "open", title: "Open a table", mode: "screen" });
-    expect(c?.keywords).toEqual(expect.arrayContaining(["spreadsheet", "excel", "csv"]));
+    expect(c?.keywords).toEqual(expect.arrayContaining(["spreadsheet", "excel", "csv", "budget", "average"]));
   });
 
   it("lists the files opened lately, then the ones of the workspace, newest first", async () => {
@@ -54,5 +54,5 @@ it("takes a file off the list, but not one with changes that are not saved", asy
 
 it("declares an action for each handler, and none that answers with what is in a table", () => {
   expect(Object.keys(worker).sort()).toEqual(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort());
-  expect(manifest.actions.map((a) => a.id).sort()).toEqual(["tables.choose.v1", "tables.find.v1", "tables.forget.v1", "tables.launcher.open.v1", "tables.open.v1"]);
+  expect(manifest.actions.map((a) => a.id).sort()).toEqual(["tables.ask.v1", "tables.choose.v1", "tables.find.v1", "tables.forget.v1", "tables.launcher.open.v1", "tables.open.v1"]);
 });

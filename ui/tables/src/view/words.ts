@@ -1,6 +1,6 @@
 // The plain words the parts share: what each way of working something out is called, which columns it makes sense for, and what
 // an answer's figure is. Nothing here draws.
-import { starters } from "../ask";
+import { say, starters } from "../ask";
 import type { Answer, Column, Every, Filter, Measure, Question, Sheet } from "../types";
 import { sampleRows } from "./gridMath";
 
@@ -8,6 +8,15 @@ export type Of = Measure["of"];
 export const EVERY: readonly Every[] = ["day", "week", "month", "quarter", "year"];
 export const many = (n: number, one: string, more = `${one}s`): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : more}`;
 export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** A long condition cut short where it stands in a line; its whole text is in the title. */
+export const capped = (s: string, most = 60): string => (s.length > most ? `${s.slice(0, most - 1).trimEnd()}…` : s);
+
+/** A question as it stands on a button: what is worked out, without the order the answer comes in. */
+export function shortSay(sheet: Sheet, q: Question): string {
+  const { order: _order, top: _top, ...bare } = q;
+  return say(sheet, bare).map((p) => p.text).join("");
+}
 
 /** What a way of working out is called where one is chosen. */
 export function measureName(of: Of, column?: Column): string {
@@ -99,4 +108,13 @@ export function leftWords(sheet: Sheet, a: Answer): string {
   const c = sheet.columns[m.column], name = c?.name ?? "", kind = c?.kind === "date" ? "a date" : "a number", all = empty + other;
   const what = [empty ? `${many(empty, "row")} ${empty === 1 ? "has" : "have"} no ${name}` : "", other ? `${empty ? other.toLocaleString("en-US") : many(other, "row")} ${other === 1 ? "has" : "have"} something there that is not ${kind}` : ""].filter(Boolean).join(" and ");
   return `${empty ? what : what.replace("something there", `something in ${name}`)}, so ${all === 1 ? "it is" : "they are"} not counted in this.`;
+}
+
+/** The minus of print is no minus to a spreadsheet, which would take the figure for words. */
+const typed = (s: string): string => s.replace(/^−/, "-");
+/** An answer as a table of words, its headings first: what is copied, and what a file of it holds. */
+export function answerTable(sheet: Sheet, a: Answer, together = true): string[][] {
+  const title = figureTitle(sheet, a.question.measure), by = a.question.by ? sheet.columns[a.question.by.column]?.name ?? "" : null;
+  if (by === null) return [[title], [typed(a.all.shown)]];
+  return [[by, title], ...a.groups.map((g) => [g.label, typed(g.shown)]), ...(together ? [["All together", typed(a.all.shown)]] : [])];
 }

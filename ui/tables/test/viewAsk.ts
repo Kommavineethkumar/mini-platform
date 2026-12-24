@@ -123,6 +123,7 @@ export function say(sheet: Sheet, q: Question): Part[] {
   }
   return out;
 }
+export const sayFilter = (sheet: Sheet, f: Filter): string => say(sheet, { measure: { of: "rows" }, only: [f] }).find((p) => typeof p.slot === "object")?.text ?? "";
 export function starters(sheet: Sheet): Question[] {
   const n = sheet.columns.findIndex((c) => c.adds), t = sheet.columns.findIndex((c) => c.kind === "text"), d = sheet.columns.findIndex((c) => c.kind === "date"), out: Question[] = [];
   if (n >= 0 && t >= 0) out.push({ measure: { of: "sum", column: n }, by: { column: t }, only: [], order: "most" });

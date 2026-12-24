@@ -18,6 +18,10 @@ function fakeRoom(rows: Record<string, { seq: number; value: ScheduleEvent; pend
       rows[id] = next;
       return next;
     }),
+    remove: async (id: string, o?: { ifSeq?: number }) => {
+      if (rows[id]?.seq !== o?.ifSeq) throw new Error("conflict");
+      delete rows[id];
+    },
   };
 }
 const change = (room: UndoRoom, o: Partial<Undoable> = {}): Undoable => ({ room, private: false, id: "a", value: ev(), before: 1, after: 2, day: at(10), ...o });
@@ -33,6 +37,23 @@ describe("taking a change back", () => {
     const room = fakeRoom({ a: { seq: 2, value: ev({ start: at(12), end: at(13) }) } });
     expect((await takeBack(change(room))).result).toBe("done");
     expect(room.rows.a?.value.start).toBe(at(10));
+  });
+
+  it("gives a series its date back and takes away the event that date became", async () => {
+    const room = fakeRoom({ a: { seq: 2, value: ev({ repeat: "daily", skipped: ["2024-02-05"] }) }, one: { seq: 3, value: ev({ start: at(14), end: at(15) }) } });
+    const it = change(room, { value: ev({ repeat: "daily" }), made: { id: "one", seq: 3 } });
+    room.update.mockRejectedValueOnce(new Error("offline"));
+    await expect(takeBack(it)).rejects.toThrow("offline");
+    // Trying again finishes it, though the event is already gone.
+    expect((await takeBack(it)).result).toBe("done");
+    expect(room.rows).toEqual({ a: { seq: 51, value: ev({ repeat: "daily" }) } });
+  });
+
+  it("leaves both alone when the event the date became was changed since", async () => {
+    const room = fakeRoom({ a: { seq: 2, value: ev({ repeat: "daily" }) }, one: { seq: 9, value: ev() } });
+    expect((await takeBack(change(room, { made: { id: "one", seq: 3 } }))).result).toBe("changed");
+    expect(Object.keys(room.rows)).toEqual(["a", "one"]);
+    expect(room.update).not.toHaveBeenCalled();
   });
 
   it("changes nothing when the event was changed, removed or put back meanwhile", async () => {

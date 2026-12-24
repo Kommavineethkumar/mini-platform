@@ -2,7 +2,8 @@ import { isTeamWorkspace } from "@mini/types/workspace";
 export type Health = "on_track" | "at_risk" | "off_track";
 export interface Task { id: string; title: string; column: string; columnId?: string; due?: string | null; blocked?: boolean; labels?: string[]; milestoneId?: string | null; fields?: Record<string, unknown>; assignee?: unknown; risk?: string; approvalStatus?: string; updatedAt?: number }
 export interface Draft { done: string; next: string; blockers: string; suggestedHealth: Health }
-export interface Signoff { id: string; title: string; reviewedAt: number | null; reviewer?: string }
+/** `waits`: why it still waits, when there is more to say than that it does (a shared checklist, signoffs.ts). */
+export interface Signoff { id: string; title: string; reviewedAt: number | null; reviewer?: string; waits?: string }
 export interface Update { id: string; health: Health; title?: string; body: string; createdAt: number; author?: { name: string } }
 export interface Milestone { id: string; title: string; status?: string }
 export const bare = (id?: string | null) => (id ?? "").split("/").pop() ?? "";
@@ -34,10 +35,10 @@ export function explain(e: unknown): string {
 }
 export const healthLabel = (h: Health) => h === "on_track" ? "On track" : h === "at_risk" ? "At risk" : "Off track";
 
-export type SourceId = "board" | "agent" | "focus" | "notes";
+export type SourceId = "board" | "schedule" | "agent" | "focus" | "notes";
 export type Bucket = "done" | "today" | "blockers";
-export interface Candidate { key: string; source: SourceId; bucket: Bucket; title: string; detail?: string }
-export const sourceLabel: Record<SourceId, string> = { board: "Board", agent: "Agent runs", focus: "Focus sessions", notes: "Notes" };
+export interface Candidate { key: string; source: SourceId; bucket: Bucket; title: string; detail?: string; /** A whole note: listed after the to-dos, and folded away while there are any. */ whole?: true }
+export const sourceLabel: Record<SourceId, string> = { board: "Board", schedule: "Schedule", agent: "Agent runs", focus: "Focus sessions", notes: "Notes" };
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
@@ -62,20 +63,12 @@ export function runCandidates(out: unknown, now = Date.now(), days = 3): Candida
     return [{ key: `agent:${str(r.id)}`, source: "agent", bucket: "done", title: oneLine(str(r.title)), detail: "Agent run" }];
   }).slice(0, 10);
 }
-export function focusCandidates(out: unknown): Candidate[] | null {
-  const digests = rec(out)?.digests; if (!Array.isArray(digests)) return null;
-  return digests.flatMap((x): Candidate[] => {
-    const d = rec(x); if (!d || !str(d.id) || !str(d.title)) return [];
-    const m = num(d.focusedMin);
-    return [{ key: `focus:${str(d.id)}`, source: "focus", bucket: "done", title: oneLine(str(d.title)), detail: m !== undefined ? `${Math.round(m)} min focused` : "Focus session" }];
-  }).slice(0, 10);
-}
 export function noteCandidates(out: unknown): Candidate[] | null {
   const notes = rec(out)?.notes; if (!Array.isArray(notes)) return null;
   return notes.flatMap((x): Candidate[] => {
     const n = rec(x); if (!n || !str(n.id)) return [];
     const title = str(n.title) || str(n.text).split("\n")[0]; if (!title) return [];
-    return [{ key: `notes:${str(n.id)}`, source: "notes", bucket: "today", title: oneLine(title), detail: "Note" }];
+    return [{ key: `notes:${str(n.id)}`, source: "notes", bucket: "today", title: oneLine(title), detail: "Note", whole: true }];
   }).slice(0, 8);
 }
 /** Structured Done · Today · Blockers draft from the chosen candidates. */

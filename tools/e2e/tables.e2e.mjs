@@ -1,5 +1,6 @@
 // Tables against the real host: opening a file of the workspace, finding, sorting, typing, saving over the real rename, a file that
-// changed on disk meanwhile, changes that come back, a locked file and the narrow view.
+// changed on disk meanwhile, changes that come back, a locked file, the narrow view, and asking: a question pressed and typed, the
+// rows behind a figure, one set of conditions, an answer saved, and Escape. No model is set up here, so none is ever asked.
 import assert from "node:assert/strict";
 import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +18,7 @@ const clean = () => assert.deepEqual(readdirSync(t.host.workspace).filter((n) =>
 const open = async (name, opts = {}) => {
   const v = await t.open(APP, { w: 1000, h: 640, ...opts });
   await v.frame.getByRole("button", { name }).first().click();
-  await v.frame.getByText("3 rows", { exact: true }).waitFor();
+  await v.frame.locator(".tb-foot").getByText("3 rows", { exact: true }).waitFor();
   return v;
 };
 const type = async ({ page, frame }, was, words) => {
@@ -34,9 +35,9 @@ await check("a file of the workspace opens, is found through and sorted, and is 
   assert.equal(await save(frame).count(), 0, "nothing to save, no Save");
   await page.keyboard.press("ControlOrMeta+f");
   await page.keyboard.type("corner");
-  await frame.getByText("2 of 3 rows", { exact: true }).waitFor();
+  await frame.locator(".tables > [role=status]").getByText("2 of 3 rows", { exact: true }).waitFor({ state: "attached" });
   await page.keyboard.press("Escape");
-  await frame.getByText("3 rows", { exact: true }).waitFor();
+  await frame.locator(".tables > [role=status]").getByText("3 rows", { exact: true }).waitFor({ state: "attached" });
   assert.equal(text("Shopping.csv"), CSV);
   await page.close();
 });
@@ -112,6 +113,86 @@ await check("narrow", async () => {
   assert.ok(await v.frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page does not slide sideways");
   await snap(v.page, "tables-narrow");
   await v.page.close();
+});
+
+const BUDGET = ["Item,Category,Cost,Paid", "pear,Food,$10.00,Yes", "train,Travel,$30.00,No", "soup,Food,$6.50,Yes", "bus,Travel,$2.00,Yes", "lamp,Home,$24.00,No", "rug,Home,$80.00,Yes", ""].join("\n");
+put("Budget.csv", BUDGET);
+const budget = async (opts = {}) => {
+  const v = await t.open(APP, { w: 1100, h: 700, ...opts });
+  await v.frame.getByRole("button", { name: "Budget.csv" }).first().click();
+  await v.frame.getByRole("button", { name: "Add up Cost for each Category", exact: true }).waitFor();
+  return v;
+};
+const figure = (frame, words) => frame.locator(".tb-big").getByText(words, { exact: true }).waitFor();
+
+await check("one press answers a question, and pressing a bar gathers the rows it is made of", async () => {
+  const { page, frame } = await budget();
+  await snap(page, "tables-ask-rest");
+  await frame.getByRole("button", { name: "Add up Cost for each Category", exact: true }).click();
+  await figure(frame, "$152.50");
+  await frame.getByRole("button", { name: "Food: $16.50, 2 rows" }).click();
+  await frame.getByText("2 rows make up").waitFor();
+  assert.equal(await frame.locator(".tb-row.lit").count(), 2);
+  assert.equal(await frame.locator(".tb-row").count(), 2);
+  await snap(page, "tables-ask-rows");
+  await frame.getByRole("button", { name: "Show all" }).click();
+  await type({ page, frame }, "$6.50", "$16.50");
+  await figure(frame, "$162.50");
+  await page.keyboard.press("ControlOrMeta+z");
+  await figure(frame, "$152.50");
+  await frame.getByRole("button", { name: "Close the answer" }).click();
+  await frame.getByRole("button", { name: "Add up Cost for each Category", exact: true }).waitFor();
+  assert.equal(text("Budget.csv"), BUDGET);
+  await page.close();
+});
+
+await check("a slash goes to the field, plain words are answered, an unclear word is named, and Escape gives the table back", async () => {
+  const { page, frame } = await budget({ theme: "dark" });
+  await page.keyboard.press("/");
+  await page.keyboard.type("total cost for travel");
+  await page.keyboard.press("Enter");
+  await figure(frame, "$32.00");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("refunds by category");
+  await page.keyboard.press("Enter");
+  await frame.getByText("Not sure what “refunds” means here. Press a word to change it.").waitFor();
+  await snap(page, "tables-ask-unsure-dark");
+  await page.keyboard.press("Escape");
+  await frame.locator(".answer").waitFor({ state: "detached" });
+  await frame.locator(".tb-foot").getByText("6 rows", { exact: true }).waitFor();
+  await page.close();
+});
+
+await check("rows kept from a heading are the question's rows too, and an answer is saved as a file beside the table", async () => {
+  const { page, frame } = await budget();
+  await frame.getByRole("columnheader", { name: /Paid/ }).hover();
+  await frame.getByRole("button", { name: "More for Paid" }).click();
+  await frame.getByRole("menuitem", { name: "Keep only some rows…" }).click();
+  await frame.locator(".tb-tick").filter({ hasText: "No" }).locator("input").check();
+  await page.keyboard.press("Escape");
+  await frame.getByRole("button", { name: "Only where Paid is no. Change this condition" }).waitFor();
+  await snap(page, "tables-kept");
+  await frame.getByRole("button", { name: "Add up Cost for each Category", exact: true }).click();
+  await figure(frame, "$54.00");
+  await frame.getByRole("button", { name: "More for this answer" }).click();
+  await frame.getByRole("menuitem", { name: "Save as a CSV file" }).click();
+  await page.getByText("Saved as Budget, Cost added up for each Category.csv").first().waitFor();
+  assert.equal(text("Budget, Cost added up for each Category.csv").replace(/^\ufeff/, ""), "Category,Cost added up\r\nTravel,$30.00\r\nHome,$24.00\r\n");
+  clean();
+  await page.close();
+});
+
+await check("in a narrow view the rows take the place of the answer, and Show all goes back to it", async () => {
+  const { page, frame } = await budget({ w: 320, h: 560 });
+  await frame.getByRole("button", { name: "Add up Cost for each Category", exact: true }).click();
+  await figure(frame, "$152.50");
+  await snap(page, "tables-ask-narrow");
+  await frame.getByRole("button", { name: "Home: $104.00, 2 rows" }).click();
+  await frame.locator(".answer").waitFor({ state: "hidden" });
+  await frame.getByRole("button", { name: "Show all" }).click();
+  await figure(frame, "$152.50");
+  assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page does not slide sideways");
+  await page.close();
 });
 
 await t.close();

@@ -1,20 +1,25 @@
 // "In focus now" and the choice to be on it: a quiet part under the timer, only in a team workspace or project (inFocus.ts).
 import { Chip, LinkButton } from "@mini/kit";
-import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { timeOfDay } from "./BarDryRun";
-import { people, peopleWords, type FocusRow } from "./inFocus";
+import { NoteBox, NotesLeft, type Draft } from "./FocusNotesView";
+import { everyone, people, peopleWords, type FocusRow } from "./inFocus";
+import type { FocusNotes } from "./useFocusNotes";
 import type { InFocus } from "./useInFocus";
 
 /** How many lines show before "Show 3 more". */
 export const ROWS = 5;
 
-function People({ row }: { row: FocusRow }) {
+function People({ row }: { row: Pick<FocusRow, "me" | "names"> }) {
   return <span class="in-focus-who">{people(row).map((p, i) => (p.name ? <bdi key={i}>{p.text}</bdi> : p.text))}</span>;
 }
 
-export function InFocusView({ focus, canJoin, onJoin, onLost }: {
+export function InFocusView({ focus, notes, active, canJoin, onJoin, onLost }: {
   focus: InFocus;
-  /** No block is on here, so one that ends with theirs can start. */
+  notes: FocusNotes | undefined;
+  /** A block of the person's own is on. Then who else is in focus takes one line, and nothing here asks for anything. */
+  active: boolean;
+  /** The timer is read and no block is on here: one that ends with theirs can start, and a note can be written. */
   canJoin: boolean;
   onJoin: (row: FocusRow) => void;
   /** The Join the person was on is gone, and nothing here can take the keyboard: the timer should. */
@@ -23,7 +28,46 @@ export function InFocusView({ focus, canJoin, onJoin, onLost }: {
   const { rows, place, mayShare, sharing } = focus;
   const id = useId();
   const [all, setAll] = useState(false);
-  const shown = all ? rows : rows.slice(0, ROWS), more = rows.length - shown.length;
+  const shown = all || active ? rows : rows.slice(0, ROWS), more = rows.length - shown.length;
+  // Folded again with each block.
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(false); }, [active]);
+  const folded = active && rows.length > 1 && !open;
+
+  // A note being written is kept through anything that takes its line away: the line moving, their block ending, one's own starting.
+  const [draft, setDraft] = useState<Draft>(), [said, setSaid] = useState(""), [lost, setLost] = useState("");
+  const written = useRef(draft);
+  written.current = draft;
+  const here = new Set(rows.flatMap((r) => r.others.map((o) => o.id)));
+  const under = (d: Draft) => rows.find((r) => r.others.some((o) => (d.to ? o.id === d.to : d.who.some((w) => w.id === o.id))))?.key;
+  const box = canJoin ? draft : undefined, boxAt = box && under(box);
+  const lines = !box || boxAt === undefined || shown.some((r) => r.key === boxAt) ? shown : rows;
+  const boxEl = useRef<HTMLLIElement>(null), back = useRef<Draft>();
+  const writing = !!boxEl.current?.contains(document.activeElement), wrote = useRef<Element | null>(null);
+  wrote.current = writing ? document.activeElement : null;
+  useLayoutEffect(() => {
+    // Moved to another line, the box lets go of the keyboard.
+    if (wrote.current instanceof HTMLElement && wrote.current.isConnected && document.activeElement !== wrote.current && document.activeElement === document.body) wrote.current.focus();
+    const from = back.current;
+    if (!from || draft) return;
+    back.current = undefined;
+    const at = under(from);
+    if (at !== undefined) section.current?.querySelector<HTMLElement>(`[data-leave="${at}"] button`)?.focus();
+  });
+  const leave = async (to: { id: string; name: string }) => {
+    const mine = draft;
+    if (!mine || !notes) return;
+    back.current = mine;
+    setDraft(undefined); setLost(""); setSaid("");
+    if (await notes.leave(to, mine.text)) { setSaid(`Your note for ${to.name} is left.`); return; }
+    if (written.current) setLost(`Your note for ${to.name} was not left: “${mine.text}”`);
+    else setDraft({ ...mine, problem: "Your note was not left. Try again." });
+  };
+  const takeBack = async (n: { id: string; who: string }) => {
+    setLost(""); setSaid("");
+    if (await notes?.remove([n.id])) setSaid(`Your note for ${n.who} is taken back.`);
+    else setLost(`Your note for ${n.who} could not be taken back. Try again.`);
+  };
 
   // Someone else's block can end while the keyboard is on its Join: the next stop here takes over. When it left because the
   // person's own block began, the timer card takes it (App).
@@ -37,21 +81,32 @@ export function InFocusView({ focus, canJoin, onJoin, onLost }: {
     if (next) next.focus(); else onLost();
   });
 
-  if (!rows.length && !mayShare) return null;
-  return <section ref={section} class="in-focus" aria-label="Focus together" data-mini-region="in-focus" data-mini-region-label="Focus together"
+  const left = canJoin && !!notes?.left.length;
+  if (!rows.length && !mayShare && !left && !box) return null;
+  const noteBox = box && notes && <li key={`note ${box.who.map((w) => w.id).join(" ")}`} ref={boxEl} class="in-focus-box"><NoteBox draft={box} here={here} place={place} full={notes.full} onChange={setDraft} onSend={(to) => void leave(to)} onClose={() => { back.current = box; setDraft(undefined); }} /></li>;
+  return <section ref={section} class={`in-focus${active ? " calm" : ""}`} aria-label="Focus together" data-mini-region="in-focus" data-mini-region-label="Focus together"
     onFocusIn={(e) => { held.current = e.target as HTMLElement; }}
     onFocusOut={(e) => { const el = e.target as HTMLElement; queueMicrotask(() => { if (held.current === el && el.isConnected) held.current = null; }); }}>
-    {rows.length > 0 && <>
-      <h2 id={`${id}-h`}>In focus now</h2>
+    {(rows.length > 0 || noteBox) && <div class={`in-focus-now${open ? " open" : ""}`}>
+      {rows.length > 0 && <h2 id={`${id}-h`}>In focus now</h2>}
+      {folded && <span class="in-focus-line"><People row={everyone(rows)} /></span>}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
-      <ul role="list" aria-labelledby={`${id}-h`}>
-        {shown.map((r) => <li key={r.key} title={r.names.length > 2 ? r.names.join(", ") : undefined}>
+      {!folded && <ul class="in-focus-list" role="list" aria-labelledby={rows.length ? `${id}-h` : undefined}>
+        {[...lines.flatMap((r) => [<li key={r.key} title={r.names.length > 2 ? r.names.join(", ") : undefined}>
           <span class="in-focus-line"><People row={r} /> <span class="in-focus-until">until {timeOfDay(r.until)}</span></span>
-          {canJoin && r.join !== null && <Chip size="sm" icon="play" label={`Join ${peopleWords({ me: false, names: r.names })} until ${timeOfDay(r.until)}`} title={`Start your own block that ends at ${timeOfDay(r.until)}`} onClick={() => onJoin(r)}>Join</Chip>}
-        </li>)}
-      </ul>
-      {more > 0 && <LinkButton tone="muted" onClick={() => setAll(true)}>Show {more} more</LinkButton>}
-    </>}
+          {canJoin && <span class="in-focus-acts">
+            {notes?.mayWrite && r.others.length > 0 && <span data-leave={r.key}><LinkButton tone="muted" expanded={boxAt === r.key} label={`Leave a note for ${r.others.length > 1 ? "one of " : ""}${peopleWords({ me: false, names: r.names })}`}
+              onClick={() => { setSaid(""); if (boxAt === r.key) { setDraft(undefined); return; } setDraft({ who: r.others, to: r.others.length === 1 ? r.others[0]?.id ?? "" : "", text: draft?.text ?? "" }); }}>Leave a note</LinkButton></span>}
+            {r.join !== null && <Chip size="sm" icon="play" label={`Join ${peopleWords({ me: false, names: r.names })} until ${timeOfDay(r.until)}`} title={`Start your own block that ends at ${timeOfDay(r.until)}`} onClick={() => onJoin(r)}>Join</Chip>}
+          </span>}
+        </li>, ...(boxAt === r.key ? [noteBox] : [])]), boxAt === undefined && noteBox]}
+      </ul>}
+      {active && rows.length > 1 && <LinkButton tone="muted" expanded={open} label={open ? "Show less of who is in focus" : "Show who is in focus until when"} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show"}</LinkButton>}
+    </div>}
+    {!folded && lines.length < rows.length && <LinkButton tone="muted" onClick={() => setAll(true)}>Show {more} more</LinkButton>}
+    {left && notes && <NotesLeft notes={notes} here={here} place={place} onTakeBack={(n) => void takeBack(n)} />}
+    {notes && <p class="sr-only" role="status">{canJoin ? said : ""}</p>}
+    {lost && canJoin && <p role="alert" class="in-focus-note">{lost}</p>}
     {mayShare && <div class="in-focus-share">
       <label id={`${id}-l`} for={`${id}-s`}>Let others see when I’m focusing</label>
       <button id={`${id}-s`} type="button" role="switch" class="mini-switch" aria-checked={sharing === true} aria-labelledby={`${id}-l`} aria-describedby={`${id}-d`} disabled={sharing === undefined} onClick={() => focus.share(!sharing)}><span class="thumb" /></button>

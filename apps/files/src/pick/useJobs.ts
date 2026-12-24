@@ -25,7 +25,7 @@ export interface JobHost {
 }
 
 export interface Job {
-  /** The lab switch it belongs to: turned off, its result is no longer shown. */
+  /** The lab switch it belongs to: turned off, its result is no longer shown. Empty when no switch stands before it. */
   owner: string;
   kind: JobKind;
   total: number;
@@ -44,6 +44,9 @@ export interface Jobs {
 }
 
 export const steps: JobSteps = { move: api.move, copy: api.copy, rename: api.rename, trash: api.trashItem, restore: api.restoreTrash };
+
+/** Whether a job's line may show: its lab is on, or it belongs to none. */
+export const ownerOn = (owner: string): boolean => !owner || labSwitchOn(owner);
 
 export function useJobs(host: JobHost): Jobs {
   const now = useRef(host);
@@ -82,7 +85,7 @@ export function useJobs(host: JobHost): Jobs {
         words: explain,
       });
       if (!live.current) return;
-      if (current() && labSwitchOn(owner)) setEnded({ job, owner, result: out });
+      if (current() && ownerOn(owner)) setEnded({ job, owner, result: out });
       else mini.ui.toast(resultWords(out));
       if (current()) now.current.finished();
     } finally { if (live.current) paintRunning(undefined); }
