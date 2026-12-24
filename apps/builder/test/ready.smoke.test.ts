@@ -9,6 +9,7 @@ import { applyFields, readFields } from "../src/core/fieldsEdit";
 import { newRow } from "../src/core/fieldRows";
 import { composeApp } from "../src/core/ready/compose";
 import { SPECS } from "../src/core/ready/specs";
+import { retext } from "../src/core/words";
 import { runApp } from "./smokeRun";
 
 describe.each(SPECS.map((s) => [s.id, composeApp(s).html, s] as const))("%s in the smoke run", (_id, html, spec) => {
@@ -25,7 +26,17 @@ describe.each(SPECS.map((s) => [s.id, composeApp(s).html, s] as const))("%s in t
   it("opens on its empty screens when nothing is kept", async () => {
     const pass = await runApp(html, { ...FRESH_SEED });
     expect(pass.errors).toEqual([]);
-  });  // Fields (core/fieldsEdit.ts): the script reads its fields as it runs, so none of them may be one it cannot do without.
+  });
+  // Edit text (core/words.ts): its script names the button for the view that is open, and used to put the old words back.
+  it("keeps other words put on its main button", async () => {
+    const was = `New ${(spec.tables[Object.values(spec.views)[0].table] as { one: string }).one}`;
+    const got = retext(html, was, "Put one in");
+    if (!("html" in got)) throw new Error(got.miss);
+    let shown: string | undefined;
+    await runApp(got.html, { ...FRESH_SEED }, (words) => { shown = words("#add"); });
+    expect(shown).toBe("Put one in");
+  });
+  // Fields (core/fieldsEdit.ts): the script reads its fields as it runs, so none of them may be one it cannot do without.
   it("runs with everything hidden that may be, and with a field of every kind added", { timeout: 40_000 }, async () => {
     const tables = readFields(html)?.tables ?? [];
     const kinds = ["text", "number", "date", "choice", "yesno", "email", "url", "long", "file"] as const;

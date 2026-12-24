@@ -51,7 +51,9 @@ export function App() {
   const say = (t: Omit<StackToast, "id" | "duration">) => { const id = ++toastId.current; setToasts((all) => [...all, { ...t, id, duration: TOAST_MS }]); return id; };
   const fail = useCallback((e: unknown) => { say({ text: typeof e === "string" ? e : explain(e), kind: "warn" }); }, []);
   const again = useRef<() => void>(() => {});
-  const team = useTeam(() => again.current(), (text) => { say({ text, kind: "warn" }); });
+  const team = useTeam(() => again.current(), (text, offer) => {
+    const id: number = say({ text, kind: "warn", ...(offer ? { actions: [{ label: offer.label, run: () => { drop(id); void offer.run().then((done) => say({ text: done }), fail); } }] } : {}) });
+  });
   // A trip that a team no longer shares says so itself.
   const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => !team || team.personal, (was) => { setPlace(null); if (!was?.trip.shared && !quiet.current) fail("That trip is not there any more."); });
   useEffect(() => {

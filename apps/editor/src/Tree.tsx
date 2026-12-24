@@ -1,4 +1,4 @@
-import { FsEntry } from "@mini/sdk";
+import type { FsEntry } from "@mini/sdk";
 import { Button, Icon, Spinner, useRowWindow, type RowWindow } from "@mini/kit";
 import type { JSX } from "preact";
 import { memo } from "preact/compat";

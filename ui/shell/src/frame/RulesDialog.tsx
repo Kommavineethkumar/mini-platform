@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, ListRow, Segmented, Select, Skeleton, Toggle, agoInline } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { RULES_MAX, missingIn, ruleWords, undoable, withNames, type Rule, type Run } from "@mini/types/teamRules";
+import { RULES_MAX, missingIn, ruleWords, stepsFor, undoable, withNames, type Rule, type Run } from "@mini/types/teamRules";
 import { openItemOf } from "../state/itemDiscussions";
-import { choices, dayChoices, draftOf, ideas, maySay, newDraft, newStep, ruleOf, sameDraft, typedText, typedTitle, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
+import { choices, dayChoices, draftOf, eventDay, hourChoices, ideas, maySay, newDraft, newStep, ruleOf, sameDraft, typedText, typedTitle, withOn, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
 import { placeName, placeWord } from "../state/starters";
 import { toast } from "../state/store";
 import { closeRules, rulesHeard, rulesSheet } from "../state/teamRulesOpen";
@@ -142,9 +142,12 @@ function Did({ scope, runs, busy, onUndo }: { scope: CollabScope; runs: readonly
 
 const WHEN: { value: On; label: string }[] = [
   { value: "done", label: "A task is finished" }, { value: "moved", label: "A task is moved to a column" }, { value: "added", label: "A task is added" }, { value: "given", label: "A task is given to somebody" },
+  { value: "kept", label: "Something is put on the team shelf" }, { value: "handed", label: "Something is handed to somebody" }, { value: "good", label: "Somebody says it looks good" }, { value: "changes", label: "Somebody asks for changes" },
+  { value: "decided", label: "Something is decided in a discussion" }, { value: "settled", label: "A discussion is resolved" },
 ];
 const THEN: { value: Do; label: string }[] = [
-  { value: "task", label: "Add a task" }, { value: "say", label: "Write a comment on it" }, { value: "give", label: "Give it to somebody" }, { value: "move", label: "Move it to a column" }, { value: "shelf", label: "Put it on the team shelf" },
+  { value: "task", label: "Add a task" }, { value: "say", label: "Write a comment on it" }, { value: "give", label: "Give it to somebody" }, { value: "move", label: "Move it to a column" }, { value: "hand", label: "Hand it to somebody" }, { value: "shelf", label: "Put it on the team shelf" },
+  { value: "note", label: "Start a note" }, { value: "event", label: "Put a time on the Schedule" },
 ];
 type Option = { value: string; label: string };
 const need = (value: string, options: Option[], ask: string): Option[] => (options.some((o) => o.value === value) ? options : [{ value, label: ask }, ...options]);
@@ -160,9 +163,9 @@ function Form({ draft, place, busy, me, onChange }: { draft: Draft; place: Place
     <div class="rules-form">
       <fieldset class="rules-when" disabled={busy}>
         <legend>When</legend>
-        <Select ariaLabel="What starts the rule" value={draft.on} options={WHEN} disabled={busy} onChange={(on) => onChange({ ...draft, on })} />
+        <Select ariaLabel="What starts the rule" value={draft.on} options={WHEN} disabled={busy} onChange={(on) => onChange(withOn(draft, on))} />
         {draft.on === "moved" && <Select ariaLabel="Which column" value={draft.column} options={need(draft.column, columns(draft.column), "Choose a column")} disabled={busy} onChange={(column) => onChange({ ...draft, column })} />}
-        {draft.on === "given" && <Select ariaLabel="Given to whom" value={draft.who} options={[{ value: "", label: "Anybody" }, ...people]} disabled={busy} onChange={(who) => onChange({ ...draft, who })} />}
+        {(draft.on === "given" || draft.on === "handed") && <Select ariaLabel={draft.on === "given" ? "Given to whom" : "Handed to whom"} value={draft.who} options={[{ value: "", label: "Anybody" }, ...people]} disabled={busy} onChange={(who) => onChange({ ...draft, who })} />}
       </fieldset>
       <fieldset class="rules-then" disabled={busy}>
         <legend>Do this</legend>
@@ -171,7 +174,7 @@ function Form({ draft, place, busy, me, onChange }: { draft: Draft; place: Place
           return (
             <li key={s.key} data-step={s.key}>
               <div class="rules-kind">
-                <Select ariaLabel={`What the rule does${n}`} value={s.do} options={THEN} disabled={busy} onChange={(kind) => step(s.key, { do: kind })} />
+                <Select ariaLabel={`What the rule does${n}`} value={s.do} options={THEN.filter((o) => stepsFor(draft.on).includes(o.value))} disabled={busy} onChange={(kind) => step(s.key, { do: kind })} />
                 {draft.steps.length > 1 && <IconButton icon="x" label={`Take out step ${i + 1}`} disabled={busy} onClick={() => { onChange({ ...draft, steps: draft.steps.filter((x) => x.key !== s.key) }); setFocus((draft.steps[i + 1] ?? draft.steps[i - 1])?.key ?? null); }} />}
               </div>
               {s.do === "task" && <>
@@ -185,12 +188,20 @@ function Form({ draft, place, busy, me, onChange }: { draft: Draft; place: Place
                 <Field ariaLabel={`The comment${n}`} placeholder="This is ready for you to look at" value={s.text} disabled={busy} onInput={(v) => step(s.key, { text: typedText(v) })} />
                 <Select ariaLabel={`Whom to tell${n}`} value={s.to} options={[{ value: "", label: "Tell nobody in particular" }, ...people.map((p) => ({ ...p, label: `Tell ${p.label}` }))]} disabled={busy} onChange={(to) => step(s.key, { to })} />
               </>}
-              {s.do === "give" && <Select ariaLabel={`Who gets it${n}`} value={s.to} options={need(s.to, people, "Choose somebody")} disabled={busy} onChange={(to) => step(s.key, { to })} />}
+              {s.do === "note" && <Field ariaLabel={`Name of the note${n}`} placeholder="Notes on" value={s.title} disabled={busy} onInput={(v) => step(s.key, { title: typedTitle(v) })} />}
+              {s.do === "event" && <>
+                <Field ariaLabel={`Name of the event${n}`} placeholder="Look at it together" value={s.title} disabled={busy} onInput={(v) => step(s.key, { title: typedTitle(v) })} />
+                <div class="rules-pair">
+                  <Select label="Day" value={eventDay(s.days)} options={dayChoices(eventDay(s.days)).filter((d) => Number(d.value) > 0)} disabled={busy} onChange={(days) => step(s.key, { days })} />
+                  <Select label="Time" value={s.at} options={hourChoices(s.at)} disabled={busy} onChange={(at) => step(s.key, { at })} />
+                </div>
+              </>}
+              {(s.do === "give" || s.do === "hand") && <Select ariaLabel={`Who gets it${n}`} value={s.to} options={need(s.to, people, "Choose somebody")} disabled={busy} onChange={(to) => step(s.key, { to })} />}
               {s.do === "move" && <Select ariaLabel={`Which column it goes to${n}`} value={s.column} options={need(s.column, columns(s.column), "Choose a column")} disabled={busy} onChange={(column) => step(s.key, { column })} />}
             </li>
           );
         })}</ol>
-        {maySay(draft) && <Button class="rules-out" size="sm" kind="ghost" icon="plus" disabled={busy} onClick={() => { const s = newStep("say"); onChange({ ...draft, steps: [...draft.steps, s] }); setFocus(s.key); }}>And then…</Button>}
+        {maySay(draft) && <Button class="rules-out" size="sm" kind="ghost" icon="plus" disabled={busy} onClick={() => { const s = newStep(stepsFor(draft.on).includes("say") ? "say" : "task"); onChange({ ...draft, steps: [...draft.steps, s] }); setFocus(s.key); }}>And then…</Button>}
       </fieldset>
     </div>
   );
