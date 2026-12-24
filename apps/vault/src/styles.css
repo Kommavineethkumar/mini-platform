@@ -679,3 +679,7 @@ h1, h2, h3, p { margin: 0; }
   .segments button.active, .checks input:checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .item-row.selected { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+/* On a login whose new password waits in a note of its own (KeptNote). */
+.kept-note { margin: 0 0 var(--sp-3); overflow-wrap: anywhere; }
+.kept-note p + p, .change-body .change-actions + p { margin-top: var(--sp-15); }
+.change-card :is(p, h4) { overflow-wrap: anywhere; }

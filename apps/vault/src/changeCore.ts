@@ -55,3 +55,29 @@ export function savedId(answer: unknown): string | null {
   const a = answer as { status?: unknown; item?: { id?: unknown } } | null;
   return (a?.status === "updated" || a?.status === "unchanged" || a?.status === "created") && typeof a.item?.id === "string" ? a.item.id : null;
 }
+
+// The copy kept in the vault while a change is under way (changeFlow.ts). It is a secure note that holds the new password and
+// nothing else, so Copy in Settings, Vault gives exactly what the site asks for. A note and not a second login: a login with the
+// same site and username would make `saveLogin` ambiguous. Vault can never read it back; it is found again by its name.
+const KEPT = "new password, not saved on the login yet";
+const KEPT_NAME = new RegExp(`: ${KEPT}(?: \\(\\d+\\))?$`);
+const clip = (text: string, max: number) => { const chars = [...text.trim()]; return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : chars.join(""); };
+/** Starts as the login does, so the two are beside each other in a list sorted by name. */
+const keptBase = (login: Item) => `${clip(login.name, 60)}${login.username?.trim() ? ` (${clip(login.username, 40)})` : ""}: ${KEPT}`;
+
+/** The name for a new kept copy: numbered when an earlier one is still there, so a sentence can name one of them. */
+export function keptName(login: Item, items: Item[]): string {
+  const base = keptBase(login);
+  const taken = new Set(items.map(item => item.name));
+  for (let n = 1; ; n++) { const name = n === 1 ? base : `${base} (${n})`; if (!taken.has(name)) return name; }
+}
+export const isKept = (item: Item): boolean => item.kind === "note" && KEPT_NAME.test(item.name);
+/** The kept copies of this login's new passwords. None when another login has the same name and username: they could be that one's. */
+export function keptFor(login: Item, items: Item[]): Item[] {
+  if (login.kind !== "login") return [];
+  const base = keptBase(login);
+  if (items.some(other => other.id !== login.id && other.kind === "login" && keptBase(other) === base)) return [];
+  return items.filter(item => isKept(item) && item.name.startsWith(base));
+}
+/** The login was changed after the copy was made, so the copy may be saved on it already. Any change counts: Vault cannot tell which. */
+export const changedSince = (login: Item, copy: Item): boolean => (login.updatedAt ?? 0) > (copy.updatedAt ?? Number.POSITIVE_INFINITY);
