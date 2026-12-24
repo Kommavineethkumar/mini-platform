@@ -278,6 +278,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pdfchanges: "Compare two versions of a PDF and go to each change.",
   keyfacts: "Lists the dates, amounts, duties and contacts in a PDF.",
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",
+  // Recipes
+  practicerun: "See what each step of a recipe would do before it changes anything.",
+  routineweek: "See when your routines run over the next seven days.",
+  rundetail: "See what each step of a run returned and what is new since last time.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

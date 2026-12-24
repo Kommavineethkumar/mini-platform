@@ -18577,14 +18577,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "sha256": "c813b47f503d291e3c56b436cfffdca072057c6f6d8b16af00d35f5d9b68a69a",
     "size": 224276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19819,6 +19819,27 @@
             "none"
           ],
           "default": "toast"
+        },
+        {
+          "key": "labsPractice",
+          "type": "boolean",
+          "title": "Labs: Practice run",
+          "description": "A Practice button beside Run in a recipe goes through its steps without changing anything. Steps that only read are really read; every other step shows what it would send. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRoutineWeek",
+          "type": "boolean",
+          "title": "Labs: Your week of routines",
+          "description": "A List and Week switch in Routines. Week shows the next seven days with each routine at its time, what ran earlier today and how it ended, and says when several start together. It only shows; nothing is moved. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRunDetail",
+          "type": "boolean",
+          "title": "Labs: What this run found",
+          "description": "A run in a routine's history opens to show what each step returned, in readable form, and what is different from the last good run before it. Only what the history already keeps. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [

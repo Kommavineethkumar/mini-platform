@@ -50,6 +50,9 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | What changed between two PDFs | Reader app setting `labsCompare` | Reader, More › Compare with another version… | Off: checked in unit tests on made-up and fixture PDFs; not yet seen in a running Mini |
 | Dates, amounts and duties | Reader app setting `labsKeyFacts` | Reader, More › Dates, amounts and duties | Off: works by rules and duties are English only; not yet seen in a running Mini |
 | Terms explained | Reader app setting `labsTerms` | Reader, point at a term, and More › Terms in this PDF | Off: the card's place on a drawn page needs a look in a running Mini |
+| Practice run | Recipes app setting `labsPractice` | Recipes, open a recipe: Practice beside Run | Off: checked against a stand-in host; not yet seen in a running Mini |
+| Your week of routines | Recipes app setting `labsRoutineWeek` | Recipes, Routines: Week | Off: custom cron routines show only their next run; not yet seen in a running Mini |
+| What this run found | Recipes app setting `labsRunDetail` | Recipes, Routines: open a routine and press a run | Off: results that history had to shorten are shown but not compared; not yet seen in a running Mini |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |

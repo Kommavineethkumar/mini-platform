@@ -1,0 +1,345 @@
+// "Practice run" (Labs, `labsPractice`): go through a recipe's steps as a run would, but only read. A step is really called
+// only when two things hold: the host lists its action as `sideEffect: "none"`, and it is one of Mini's own actions on the
+// checked list below (`READS`). Every other step is left alone and says exactly what it would send. Nothing here saves,
+// counts, sends an event or writes history.
+//
+// It runs in the view, not in a new worker action, on purpose:
+//   - the view calls each reading step as this app (`mini.call`), which is what the worker's `ctx.invoke` does in a real run,
+//     so the host applies the same grant, the same rules and the same questions to it;
+//   - there is no action to call, so an agent, a schedule or another app cannot start a practice: only a press in the sheet can;
+//   - Stop takes effect at once.
+// The gates are the worker's (`runSteps`), in its order: the recipe's list of actions, an app that is missing (the run stops
+// there), the recipe's mode, a step that asks first. Whether a step only reads is decided from the host's list as read when the
+// practice starts and from `READS`, never from the recipe. An action the list does not vouch for counts as one that changes
+// something. The host's word alone is not enough: "none" is what an app says of itself, and some actions listed so still
+// change something (Focus ends a block that ran out, Team Board makes the first board, Check-in moves its schedules).
+//
+// Pure: the host's list and the calls are handed in.
+import { type Recipe, type SideEffect, BOT_TRIGGER, allowed, composePrompt, dateVars, gateReason, mayRun, render, renderDeep, stepName } from "./core";
+import { type Part, Mixed, maskSecrets, secretKey } from "./readable";
+
+/**
+ * What became of a step in a practice:
+ *   read     really run, because it only reads        failed   tried to read and could not; a real run would stop here
+ *   held     not run: it would change something       asks     not run: it asks the person first in a real run
+ *   waits    says it only reads, but a step that did not run gives what it needs or may change what it finds, or its app is not checked
+ *   screen   only moves what is on screen, so it is left alone
+ *   skipped  a real run would skip it too (the recipe's list of actions, or its mode)
+ *   missing  no installed app provides it; a real run would stop here
+ *   after    a real run would have stopped before it  stopped  the person stopped the practice first
+ *   reading  being read now                           todo     its turn has not come
+ */
+export type PracticeFate = "read" | "failed" | "held" | "asks" | "waits" | "screen" | "skipped" | "missing" | "after" | "stopped" | "reading" | "todo";
+
+export interface PracticeStep {
+  name: string;
+  action: string;
+  fate: PracticeFate;
+  /** Why, or what it would do, in words. */
+  why: string;
+  /** What it was given, or would be: strings with a part from a step that did not run are `Mixed`. */
+  input?: unknown;
+  /** What it found (a step that was read). */
+  output?: unknown;
+  /** The step before it (1-based) that would have changed something first, so what it found is how things are now. */
+  before?: number;
+}
+
+export interface PracticeAgent {
+  /** Would it get its prompt? Not when a real run stops before it. */
+  reached: boolean;
+  parts: Part[];
+  /** The steps (1-based) that did not run and whose results are added to the prompt in a real run. */
+  later: number[];
+}
+
+export interface PracticeResult {
+  recipeId: string;
+  steps: PracticeStep[];
+  agent: PracticeAgent | null;
+  stopped: boolean;
+  /** One line for the whole practice. */
+  line: string;
+}
+
+export interface ListedAction { id: string; appId?: unknown; sideEffect?: unknown }
+
+export interface PracticeDeps {
+  now: number;
+  /** Minutes east of UTC, for the dates in templates. */
+  tz: number;
+  /** The host's list of actions, read when the practice starts. */
+  list: () => Promise<readonly ListedAction[]>;
+  /** Call one reading action as this app. */
+  call: (action: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
+  explain: (e: unknown) => string;
+  signal: AbortSignal;
+  /** The steps so far, after each change. */
+  onSteps?: (steps: PracticeStep[]) => void;
+}
+
+const SIDES: readonly SideEffect[] = ["none", "local", "external", "destructive"];
+/**
+ * Mini's own actions a practice may call: each one was read through and only reads. An action missing here is not run, so a new
+ * one waits for a real run until somebody has checked it. Left out on purpose, though listed as reading: the ones a view
+ * answers (calling one opens that app, and may load a page), all of the Agent's (some repair their lists or keep health
+ * marks), `focus.session.digest` and `focus.digest.list` (end a block that ran out), Team Board's and Check-in's (make the
+ * first board, move schedules), and Recipes' routine lists (keep the schedule in step).
+ */
+const READS: ReadonlySet<string> = new Set([
+  "browser.bookmarks.list.v1", "browser.history.search.v1", "browser.tabs.export.v1", "browser.tabs.list.v1",
+  "capital.analytics.weekly.v1", "capital.backlog.list.v1", "capital.hour.list.v1", "capital.task.list.v1",
+  "editor.files.recent.v1", "editor.read.v1",
+  "files.bookmark.list.v1", "files.checkpoint.diff.v1", "files.checkpoint.list.v1", "files.list.v1", "files.read.v1", "files.search.v1", "files.trash.list.v1",
+  "focus.presets.list.v1", "focus.widget.active.v1",
+  "moldable.page.read.v1", "moldable.pages.list.v1", "moldable.search.v1",
+  "notes.about.v1", "notes.export.v1", "notes.get.v1", "notes.list.v1", "notes.revisions.list.v1", "notes.search.v1", "notes.trash.list.v1",
+  "platform.activity.recent.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.git.status.v1", "platform.guide.v1", "platform.reminder.list.v1", "platform.store.get.v1", "platform.store.list.v1",
+  "recipes.activity.v1", "recipes.kept.list.v1", "recipes.list.v1",
+  "schedule.events.list.v1",
+  "sysmon.report.v1", "sysmon.snapshot.v1",
+  "terminal.sessions.v1",
+]);
+/** What a practice adds to a reading step's input so that it leaves no trace: Files puts a file it reads in Recent unless told not to. */
+const QUIET: Readonly<Record<string, Record<string, unknown>>> = { "files.read.v1": { trackRecent: false } };
+/** Agent actions that start a Bot or the agent, whatever they are listed as. */
+const STARTS_AGENT = /^agent\.(?:ask|bot\.(?:trigger|test))(?:\.|$)/;
+/** Listed as reading because they keep nothing, but they move, open or close what is on screen. */
+const SCREEN_WORDS: ReadonlySet<string> = new Set(["open", "goto", "toggle", "dismiss", "hover", "scroll", "navigate", "focus", "picker"]);
+
+/** What the host says of an action: what it does, and the app it belongs to. */
+export interface Listed { side: SideEffect | "unknown"; app: string }
+
+/**
+ * What the host says each action does. An id listed twice takes the more serious of the two (and belongs to nobody when two
+ * apps claim it), and anything but the four known words is `unknown`: it is there, but nothing vouches for it.
+ */
+export function listedOf(actions: readonly ListedAction[]): Map<string, Listed> {
+  const rank = (s: Listed["side"]) => (s === "unknown" ? 4 : SIDES.indexOf(s));
+  const out = new Map<string, Listed>();
+  for (const a of actions) {
+    if (typeof a?.id !== "string" || !a.id) continue;
+    const side = SIDES.includes(a.sideEffect as SideEffect) ? (a.sideEffect as SideEffect) : "unknown";
+    const app = typeof a.appId === "string" ? a.appId : "";
+    const had = out.get(a.id);
+    out.set(a.id, had ? { side: rank(side) > rank(had.side) ? side : had.side, app: had.app === app ? app : "" } : { side, app });
+  }
+  return out;
+}
+
+export type PracticeRight = "read" | "screen" | "held" | "unchecked";
+/** May a practice really call this action? Only one the host lists as reading, from Mini's own app, that is on the checked list. */
+export function practiceRight(action: string, { side, app }: Listed): PracticeRight {
+  if (side !== "none" || action === BOT_TRIGGER || STARTS_AGENT.test(action)) return "held";
+  const [name = "", ...words] = action.split(".");
+  if (READS.has(action)) return app === `dev.mini.${name}` ? "read" : "unchecked";
+  if (name === "recipes") return "held";
+  return name !== "mcp" && words.some((w) => SCREEN_WORDS.has(w)) ? "screen" : "unchecked";
+}
+
+/** Apps that work on the same files: a change by one is what another reads. */
+const ON_FILES: ReadonlySet<string> = new Set(["editor", "files", "platform", "terminal"]);
+/** What a step reads or changes, told by its app: a read after a change in the same place would find something else in a real run. */
+const placeOf = (action: string): string => { const name = action.split(".")[0] ?? ""; return ON_FILES.has(name) ? "files" : name; };
+
+function heldWhy(action: string, side: SideEffect | "unknown"): string {
+  if (action === BOT_TRIGGER) return "It would start a Bot.";
+  if (STARTS_AGENT.test(action)) return "It would start Mini's agent.";
+  if (action.startsWith("recipes.") && side === "none") return "Recipes' own actions wait for the real run.";
+  switch (side) {
+    case "local": return "It would change something on this device.";
+    case "external": return "It would send something outside Mini.";
+    case "destructive": return "It would delete or replace something.";
+    default: return "Mini doesn't say what this step changes, so it was left alone.";
+  }
+}
+
+// ---------------------------------------------------------------- templates with parts that are not known yet
+
+const TEMPLATE = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
+
+/** The step (0-based) a template path reads that did not run, or undefined. `{{steps}}` alone reads all of them. */
+function unknownStep(path: string, unknown: ReadonlySet<number>): number | undefined {
+  const [head, at] = path.split(".");
+  if (head !== "steps") return undefined;
+  if (at === undefined) return unknown.size ? Math.min(...unknown) : undefined;
+  return /^\d+$/.test(at) && unknown.has(Number(at)) ? Number(at) : undefined;
+}
+
+/** A template filled in as far as it can be: known text, and which step each missing piece comes from. */
+export function renderParts(template: string, vars: Record<string, unknown>, unknown: ReadonlySet<number>): Part[] {
+  const out: Part[] = [];
+  const add = (text: string) => {
+    if (!text) return;
+    const last = out[out.length - 1];
+    if (last && "text" in last) last.text += text;
+    else out.push({ text });
+  };
+  let at = 0;
+  for (const m of template.matchAll(TEMPLATE)) {
+    add(template.slice(at, m.index));
+    at = (m.index ?? 0) + m[0].length;
+    const from = unknownStep(m[1] ?? "", unknown);
+    if (from === undefined) add(render(m[0], vars));
+    else out.push({ from: from + 1 });
+  }
+  add(template.slice(at));
+  return out;
+}
+
+/** A step's input filled in, with `Mixed` where a string needs a step that did not run; `needs` is the first such step. */
+export function renderInput(v: unknown, vars: Record<string, unknown>, unknown: ReadonlySet<number>): { value: unknown; needs?: number } {
+  let needs: number | undefined;
+  const walk = (x: unknown): unknown => {
+    if (typeof x === "string") {
+      const parts = renderParts(x, vars, unknown);
+      const from = parts.find((p): p is { from: number } => "from" in p);
+      if (!from) return render(x, vars);
+      needs ??= from.from;
+      return new Mixed(parts);
+    }
+    if (Array.isArray(x)) return x.map(walk);
+    if (typeof x === "object" && x !== null) return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)]));
+    return x;
+  };
+  const value = walk(v);
+  return { value, ...(needs !== undefined ? { needs } : {}) };
+}
+
+/** What the person typed into an input named like a secret, so it is never shown back. */
+function secretValues(recipe: Recipe, values: Record<string, string>): string[] {
+  return recipe.inputs.filter((i) => secretKey(i.name) || secretKey(i.label)).map((i) => values[i.name] ?? "").filter((v) => v.length > 0);
+}
+
+function without(v: unknown, secrets: readonly string[]): unknown {
+  if (!secrets.length) return v;
+  const cut = (s: string) => secrets.reduce((t, x) => t.split(x).join("(hidden)"), s);
+  if (typeof v === "string") return cut(v);
+  if (v instanceof Mixed) return new Mixed(v.parts.map((p) => ("text" in p ? { text: cut(p.text) } : p)));
+  if (Array.isArray(v)) return v.map((x) => without(x, secrets));
+  if (typeof v === "object" && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, without(x, secrets)]));
+  return v;
+}
+
+// ---------------------------------------------------------------- the practice
+
+const aborted = Symbol("stopped");
+/** The call's answer, or `aborted` as soon as the person stops, whatever the call is still waiting for. */
+function orStop<T>(p: Promise<T>, signal: AbortSignal): Promise<T | typeof aborted> {
+  if (signal.aborted) { p.catch(() => undefined); return Promise.resolve(aborted); }
+  return new Promise((resolve, reject) => {
+    const stop = () => resolve(aborted);
+    signal.addEventListener("abort", stop, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
+/** Practise a recipe with inputs already checked (`resolveInputs`). Rejects only when the host's list could not be read. */
+export async function practise(recipe: Recipe, values: Record<string, string>, d: PracticeDeps): Promise<PracticeResult> {
+  const secrets = secretValues(recipe, values);
+  const steps: PracticeStep[] = recipe.steps.map((s) => ({ name: stepName(s), action: s.action, fate: "todo", why: "" }));
+  const tell = () => d.onSteps?.(steps.map((s) => ({ ...s })));
+  const put = (i: number, s: Partial<PracticeStep>) => { steps[i] = { ...(steps[i] as PracticeStep), ...s }; tell(); };
+  tell();
+  const listed = await orStop(d.list(), d.signal);
+  if (listed !== aborted && !listed.length) throw new Error("Mini listed no actions.");
+  const actions = listedOf(listed === aborted ? [] : listed);
+
+  const results: { output?: unknown; error?: string }[] = [];
+  const vars: Record<string, unknown> = { ...values, inputs: values, ...dateVars(d.now, d.tz), steps: results };
+  const unknown = new Set<number>();
+  const notes: string[] = [];
+  let changedFirst: number | undefined;
+  /** Where a step that did not run may change something, and the first such step (1-based). */
+  const changed = new Map<string, number>();
+  let ends = false;
+
+  for (const [i, step] of recipe.steps.entries()) {
+    if (d.signal.aborted) { put(i, { fate: "stopped", why: "You stopped the practice." }); continue; }
+    if (ends) { put(i, { fate: "after", why: "A real run would stop before this step." }); continue; }
+    const skip = (why: string) => { results.push({ error: "skipped" }); put(i, { fate: "skipped", why: `A real run skips it: ${why}.` }); };
+    const leave = (fate: "held" | "asks" | "waits" | "screen", why: string, input: unknown, mayChange = fate === "held") => {
+      results.push({});
+      unknown.add(i);
+      if (mayChange) {
+        changedFirst ??= i + 1;
+        if (!changed.has(placeOf(step.action))) changed.set(placeOf(step.action), i + 1);
+      }
+      put(i, { fate, why, input: without(input, secrets) });
+    };
+    if (!allowed(recipe.actions, step.action)) { skip("it is not on this recipe's list of allowed actions"); continue; }
+    const known = actions.get(step.action);
+    if (!known) { ends = true; put(i, { fate: "missing", why: "No installed app provides it, so a real run would stop here." }); continue; }
+    const { side } = known;
+    if (!mayRun(recipe.mode, side === "unknown" ? undefined : side)) { skip(gateReason(side === "unknown" ? undefined : side)); continue; }
+    const { value, needs } = renderInput(step.input ?? {}, vars, unknown);
+    const right = practiceRight(step.action, known);
+    if (step.ask) { leave("asks", "It asks you first each time, so it waits for a real run.", value, right !== "read" && right !== "screen"); continue; }
+    if (right === "held") { leave("held", heldWhy(step.action, side), value); continue; }
+    if (right === "screen") { leave("screen", "It only moves what is on screen, so it was left alone.", value); continue; }
+    if (right === "unchecked") { leave("waits", "Its app says it only reads. Mini hasn't checked that, so it waits for a real run.", value, true); continue; }
+    if (needs !== undefined) { leave("waits", `It only reads, but it needs what step ${needs} gives, so it waits for a real run.`, value); continue; }
+    const after = changed.get(placeOf(step.action));
+    if (after !== undefined) { leave("waits", `It only reads, but step ${after} may change what it finds, so it waits for a real run.`, value); continue; }
+
+    const input = renderDeep(step.input ?? {}, vars);
+    const shown = without(input, secrets);
+    put(i, { fate: "reading", why: "Reading now.", input: shown });
+    try {
+      const output = await orStop(d.call(step.action, { ...(input as Record<string, unknown>), ...QUIET[step.action] }, d.signal), d.signal);
+      if (output === aborted) { put(i, { fate: "stopped", why: "You stopped the practice while it was reading." }); continue; }
+      results.push({ output });
+      const said = typeof output === "string" ? output : JSON.stringify(output);
+      notes.push(`- ${step.label ?? step.action}: ${said}`.slice(0, 4000));
+      put(i, { fate: "read", why: changedFirst === undefined ? "It was read. Reading changes nothing." : `It was read as things are now, before step ${changedFirst} has run.`, output: without(output, secrets), ...(changedFirst !== undefined ? { before: changedFirst } : {}) });
+    } catch (e) {
+      if (d.signal.aborted) { put(i, { fate: "stopped", why: "You stopped the practice while it was reading." }); continue; }
+      ends = true;
+      put(i, { fate: "failed", why: `It could not be read, so a real run would stop here: ${maskSecrets(String(without(d.explain(e), secrets)))}` });
+    }
+  }
+
+  const stopped = d.signal.aborted;
+  let agent: PracticeAgent | null = null;
+  if (recipe.prompt.trim()) {
+    const parts = renderParts(recipe.prompt.trim(), vars, unknown);
+    const tail = composePrompt(recipe, "", notes);
+    const last = parts[parts.length - 1];
+    if (last && "text" in last) last.text = `${last.text.trimEnd()}${tail}`; else parts.push({ text: tail });
+    agent = {
+      reached: !ends && !stopped,
+      parts: (without(new Mixed(parts), secrets) as Mixed).parts,
+      later: [...unknown].map((i) => i + 1),
+    };
+  }
+  return { recipeId: recipe.id, steps, agent, stopped, line: practiceLine(steps, agent, stopped) };
+}
+
+const steps = (n: number) => `${n} ${n === 1 ? "step" : "steps"}`;
+
+/** "2 steps read, 1 would change something, nothing was changed." */
+export function practiceLine(list: readonly PracticeStep[], agent: PracticeAgent | null, stopped: boolean): string {
+  const bits: string[] = [];
+  const count = (say: string | ((n: number) => string), ...f: PracticeFate[]) => {
+    const n = list.filter((s) => f.includes(s.fate)).length;
+    if (n) bits.push(`${bits.length ? n : steps(n)} ${typeof say === "string" ? say : say(n)}`);
+  };
+  count("read", "read");
+  count("would change something", "held");
+  count("would ask you first", "asks");
+  count((n) => `${n === 1 ? "waits" : "wait"} for a real run`, "waits", "screen");
+  count("would be skipped", "skipped");
+  count("could not be read", "failed");
+  count((n) => `${n === 1 ? "needs" : "need"} an app that isn't here`, "missing");
+  count("would not be reached", "after");
+  if (agent?.reached) bits.push("the agent part was not sent");
+  bits.push("nothing was changed");
+  const line = bits.join(", ");
+  return `${stopped ? `Practice stopped: ${line}` : line.charAt(0).toUpperCase() + line.slice(1)}.`;
+}
+
+/** Which of Recipes' inputs a practice was made with, to tell when they changed since. */
+export const sameInputs = (a: Record<string, string>, b: Record<string, string>): boolean => {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every((k) => (a[k] ?? "") === (b[k] ?? ""));
+};
