@@ -22,9 +22,13 @@ const LONG = 7, SHOWN = 40, MENU_W = 260;
 function WhoCanSee({ scope, item, ask }: { scope: CollabScope; item?: string; ask: boolean }) {
   const place = placeName(scope), word = placeWord(scope);
   const [lists, setLists] = useState<Lists | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0), [asking, setAsking] = useState(ask), [q, setQ] = useState("");
-  const live = useRef(true);
-  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  useEffect(() => { setFailed(false); readLists(scope).then((l) => { if (live.current) setLists(l); }, () => { if (live.current) setFailed(true); }); }, [turn, accessTurn.value]);
+  // A read that is overtaken by a later one says nothing any more: the list shows the last change, whichever answer comes first.
+  useEffect(() => {
+    let last = true;
+    setFailed(false);
+    readLists(scope).then((l) => { if (last) setLists(l); }, () => { if (last) setFailed(true); });
+    return () => { last = false; };
+  }, [turn, accessTurn.value]);
   const names = namesOf(scope), may = scope.capabilities.canWrite;
   const seen = lists && whoSees(lists, names, scope.self ?? null, may), me = seen?.people.find((p) => p.id === scope.self?.id);
   const lift = lists && me?.why ? whoCanLift(me.why, lists, me.id) : [];
