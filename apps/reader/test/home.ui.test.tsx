@@ -320,3 +320,60 @@ describe("an excerpt in the reading view", () => {
     for (const b of e.rects) { expect(b.x).toBeGreaterThan(0.05); expect(b.y).toBeLessThan(0.3); expect(b.h).toBeLessThan(0.05); }
   });
 });
+
+describe("find in all PDFs, on the start screen", () => {
+  const field = () => must(host.querySelector<HTMLInputElement>(".find-all input"));
+  const type = async (v: string) => { await act(async () => { const i = field(); i.focus(); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
+  const went = () => host.querySelector(".find-all-went")?.textContent ?? "";
+  const key_ = async (el: Element | null, k: string) => { await act(async () => { must(el).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await flush(); };
+  const rows = () => [...host.querySelectorAll<HTMLElement>(".find-all [data-row]")];
+
+  // The document of the test before stays open, as it does while the Reader's view is put away.
+  beforeEach(async () => { if (host.querySelector(".reader")?.getAttribute("data-status") !== "idle") await more("Close PDF"); });
+
+  it("finds words inside PDFs never opened, opens at them, and has the list again afterwards", async () => {
+    await type("audit batch");
+    await settled(() => expect(went()).toBe("Looked in 2 of 3 PDFs."));
+    expect(host.querySelector(".find-all-page")?.textContent).toBe("Page 3");
+    expect([...host.querySelectorAll(".find-all mark")].map((m) => m.textContent)).toEqual(["audit", "batch"]);
+    expect(host.querySelector(".find-all-unread")?.textContent).toContain("scan.pdfA scan, with no text to look in");
+    expect(byText("Open a PDF…", host)).toBeUndefined();
+
+    await key_(field(), "ArrowDown");
+    await key_(document.activeElement, "ArrowDown");
+    expect(document.activeElement).toBe(rows()[1]);
+    await press(document.activeElement as HTMLElement);
+    await ready();
+    expect(stub.props?.view.page).toBe(3);
+    await settled(() => expect(stub.props?.find?.passage).toMatchObject({ page: 3 }));
+
+    await more("Close PDF");
+    await settled(() => expect(document.activeElement).toBe(rows()[1]));
+    expect(field().value).toBe("audit batch");
+    await key_(document.activeElement, "Escape");
+    expect(document.activeElement).toBe(field());
+    await key_(field(), "Escape");
+    expect(field().value).toBe("");
+    expect(byText("Open a PDF…", host)).toBeTruthy();
+  });
+
+  it("sends a passage to Notes with the PDF and its page", async () => {
+    await type("durable queues");
+    await settled(() => expect(host.querySelector(".find-all-act")).toBeTruthy());
+    await press(host.querySelector<HTMLElement>(".find-all-act button"));
+    expect(fx.sent.at(-1)).toMatchObject({ intent: "share.text", data: { path: "papers/paper.pdf", page: 3, app: "Reader" } });
+    expect(fx.sent.at(-1)?.data.text).toContain("Durable queues keep every audit write until the batch is flushed.");
+  });
+
+  it("says when nothing has the words, and Enter opens the PDF of that name", async () => {
+    await type("zebra");
+    await settled(() => expect(host.querySelector(".find-all-none")?.textContent).toContain("No PDF has these words."));
+    await type("plants");
+    await settled(() => expect(host.querySelector(".find-all-title")?.textContent).toBe("plants"));
+    await settled(() => expect(went()).toContain("Looked in"));
+    await key_(field(), "Enter");
+    await ready();
+    expect(host.querySelector("h1")?.textContent).toBeTruthy();
+    expect(stub.props?.view.page).toBe(1);
+  });
+});

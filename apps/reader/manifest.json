@@ -240,6 +240,36 @@
       "handler": "worker"
     },
     {
+      "id": "reader.launcher.find.v1",
+      "title": "Find words in your PDFs in the launcher",
+      "description": "Passages from the PDFs Reader has looked in before, as a screen of Mini's launcher, for the person only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words to look for"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "reader.widget.continue.v1",
       "title": "Continue reading widget",
       "input": {
@@ -519,6 +549,21 @@
         ],
         "mode": "screen",
         "action": "reader.launcher.continue.v1"
+      },
+      {
+        "id": "find",
+        "title": "Find words in your PDFs",
+        "subtitle": "Passages from the PDFs Reader has looked in",
+        "icon": "search",
+        "keywords": [
+          "search pdf",
+          "inside pdf",
+          "all pdfs",
+          "passage",
+          "quote"
+        ],
+        "mode": "screen",
+        "action": "reader.launcher.find.v1"
       }
     ]
   },

@@ -14,6 +14,8 @@ import { isPdfPath, openTarget, placeTarget, requirePdfPath } from "./policy";
 import { citeWithWeb, documentCapture, keptAboutView, passageSource, shareText, textWithWeb } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
+import { FindAll } from "./findall/FindAll";
+import { useFindAll, type FindAllApi } from "./findall/useFindAll";
 import { markCurrent, Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { CopySourceError, ReaderSession, type DocState } from "./session";
@@ -550,6 +552,9 @@ export function App() {
     focusFind: () => {
       const L = layers.current;
       const doc = rootRef.current?.ownerDocument, focused = doc?.activeElement;
+      // With no PDF open there is nothing to find in but all of them.
+      const start = session.state.status === "idle" && rootRef.current?.querySelector<HTMLInputElement>(".find-all input");
+      if (start) { start.focus(); start.select(); return; }
       const generation = session.state.generation;
       L.findOpen = true; setFindOpen(true);
       if (widthRef.current >= 760) { if (!L.sidebar) findBroughtSide.current = true; setTab("results"); L.sidebar = true; setSidebar(true); }
@@ -1259,12 +1264,12 @@ export function App() {
     return done;
   } };
   const pathContext = activeContext();
-  const openByPath = async (path: string, typed = false) => {
+  const openByPath = async (path: string, typed = false, page?: number) => {
     if (!sameWorkspace(pathContext, activeContext())) return;
     setNotice("");
     try {
       const before = session.state.generation, visit = commentsContextVisit.current;
-      const opening = session.openPath(path);
+      const opening = session.openPath(path, page);
       const started = session.state;
       // An actual new open, not an ignored submission or a same-path request already in flight.
       if (typed && pathContext && started.generation !== before && started.status === "loading") {
@@ -1282,6 +1287,11 @@ export function App() {
   marksNow.current = bookmarks;
   const bookmarked = bookmarks.pages.includes(s.page);
   const openRecent = (path: string) => { if (currentRecent()) void openByPath(path); };
+  // Find in all PDFs, on the start screen (findall/). A passage opens as one another app names: its page, with its words lit.
+  const findAll = useFindAll({ session, idle: s.status === "idle", recent, webOf: (path) => home.webOf(path)?.url, open: (path, at) => {
+    const opening = openByPath(path, false, at?.page);
+    if (at) void arrivalRef.current?.seek(at.text, at.page, path, opening.then(() => session.state));
+  } });
   const pathVisitCurrent = (path: TypedPdfPath) => path.visit === commentsContextVisit.current && sameWorkspace(path.context, activeContext());
   const retryOpening = (generation: number) => {
     const typed = typedOpening.current;
@@ -1589,7 +1599,7 @@ export function App() {
       const focusClosedPath = focusAfterClose?.generation === s.generation && focusAfterClose.visit === commentsContextVisit.current;
       return <Empty key={seed?.generation} initialPath={seed?.text} focusInitialPath={seed?.focus || focusClosedPath} recent={recent} recentLoading={recentLoading}
         onRetryRecent={retryRecent} notice={notice} onRetryReview={retryReview} onPick={() => fileInput.current?.click()}
-        onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onRemoveRecent={removal.remove} onShortcuts={openShortcuts} />;
+        onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onRemoveRecent={removal.remove} onShortcuts={openShortcuts} find={session.folder.closed ? undefined : findAll} />;
     }
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert">
@@ -1905,7 +1915,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void }) {
+export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview, find }: { recent: DocRecord[]; find?: FindAllApi; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void }) {
   const [path, setPath] = useState(initialPath);
   const pathField = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -1920,17 +1930,18 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
   // a notice, or the field is to take focus. Once open it is the person's to close.
   const moreOpen = useRef(false);
   if (path || notice || focusInitialPath) moreOpen.current = true;
-  const shell = inShell();
+  const shell = inShell(), finding = !!find?.asking;
   // In a project (labs): its PDFs first. A PDF's row in the sidebar goes by its path when it is pinned, else by `openRowId`.
   const project = useProjectHere();
   const { inside, rest } = inProjectFirst(recent, project, (d) => (project?.ids.has(d.path) ? d.path : openRowId(d.path)));
   return (
-    <div class={`empty-state${shell ? " in-shell" : ""}`}>
-      {shell && <h1 class="sr">Open a PDF</h1>}
-      <EmptyState icon="book" title={shell ? "Open a document" : <h1>{APP_NAME}</h1>} sub="Read, search and cite your PDFs."
-        action={<button ref={openPrimary} type="button" class="btn primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>} />
+    <div class={`empty-state${shell ? " in-shell" : ""}`} data-finding={finding ? "" : undefined}>
+      {(shell || finding) && <h1 class="sr">Open a PDF</h1>}
+      {!finding && <EmptyState icon="book" title={shell ? "Open a document" : <h1>{APP_NAME}</h1>} sub="Read, search and cite your PDFs."
+        action={<button ref={openPrimary} type="button" class="btn primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>} />}
       {notice && <div class="err-line"><p role="alert">{notice}</p>{onRetryReview && <Button size="sm" onClick={onRetryReview}>Retry opening review</Button>}</div>}
-      {(recentLoading || onRetryRecent) && <section aria-label="Continue reading">
+      {find && <FindAll find={find} />}
+      {!finding && (recentLoading || onRetryRecent) && <section aria-label="Continue reading">
         <h2>Continue reading</h2>
         {recentLoading ? <p role="status">Checking recent PDFs…</p> : <>
           <p class="err-line" role="alert">Could not load recent PDFs.</p>
@@ -1942,13 +1953,13 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
           }}>Retry recent PDFs</Button>
         </>}
       </section>}
-      {[{ label: project && inProjectLabel(project), docs: inside }, { label: "Continue reading", docs: rest }].map(({ label, docs }) => label && docs.length > 0 && (
+      {[{ label: project && inProjectLabel(project), docs: inside }, { label: "Continue reading", docs: rest }].map(({ label, docs }) => !finding && label && docs.length > 0 && (
         <section key={label} aria-label={label}>
           <h2>{docs === inside && <><i class="mini-project-dot" style={{ background: project?.color }} aria-hidden="true" /> </>}{label}</h2>
           <RecentList docs={docs} onOpen={onOpenRecent ?? onOpen} onRemove={onRemoveRecent} />
         </section>
       ))}
-      <details class="more-opts" open={moreOpen.current || undefined}>
+      {!finding && <details class="more-opts" open={moreOpen.current || undefined}>
         <summary>More options</summary>
         <div class="more-opts-body">
           <form class="path-field" onSubmit={(e) => {
@@ -1964,7 +1975,7 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
           </form>
           {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}
         </div>
-      </details>
+      </details>}
     </div>
   );
 }
