@@ -35,7 +35,11 @@ export async function stateOf(ctx: WorkerCtx, group: Pick<Group, "id" | "currenc
 
 const updateThere = async (ctx: WorkerCtx, key: string, to: Record<string, unknown>): Promise<Result> => (await ctx.invoke<{ result: Result }>("spending.linked.update.v1", { key, ...to })).result;
 async function addThere(ctx: WorkerCtx, id: string, s: NonNullable<Cost["spent"]>, g: Group): Promise<boolean> {
-  return !(await ctx.invoke<{ already?: boolean }>("spending.add.v1", { key: id, amount: toDecimal(s.amount, g.currency), currency: g.currency, what: s.what, date: s.date, note: `My share, ${g.name}` })).already;
+  const now = { amount: toDecimal(s.amount, g.currency), currency: g.currency, what: s.what, date: s.date };
+  const { already, entry } = await ctx.invoke<{ already?: boolean; entry: { amount: number; what: string; date: string } }>("spending.add.v1", { key: id, ...now, note: `My share, ${g.name}` });
+  // One from before the cost was changed, when Mini stopped in between: it becomes what the share is now.
+  if (already && (entry.amount !== now.amount || entry.what !== now.what || entry.date !== now.date)) await updateThere(ctx, id, now);
+  return !already;
 }
 
 /** Keeps what was written for each cost, or null when it is not there any more. */

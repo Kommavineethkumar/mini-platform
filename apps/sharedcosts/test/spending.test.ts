@@ -150,6 +150,15 @@ describe("a group with the switch on", () => {
     expect(await write()).toBe("");
     expect([await spending.rows(), await marked()]).toEqual([["2026-12-20 Dinner 300"], ["Dinner"]]);
   });
+  it("puts right what Spending has from before the cost was changed, although Mini stopped in between", async () => {
+    await turn(true);
+    const { entry } = await cost("Dinner", 1200);
+    const [key, month] = [...host.kv].find(([k]) => k.startsWith("costs:")) ?? [];
+    const { entries } = month as { entries: { spent?: unknown }[] };
+    host.kv.set(key ?? "", { v: 1, entries: entries.map(({ spent: _gone, ...e }) => e) });
+    await run("sharedcosts.cost.update.v1", { id: entry.id, amount: 1600, what: "Supper" });
+    expect(await spending.rows()).toEqual(["2026-12-20 Supper 400"]);
+  });
   it("cannot write into another currency, and says which", async () => {
     await start("EUR");
     await turn(true);

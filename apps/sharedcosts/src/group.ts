@@ -98,6 +98,9 @@ function readShares(v: unknown, people: readonly Person[]): Share[] | null {
   return out.length ? out : null;
 }
 
+/** A rate given as a number may have three decimals. Typed like that it could be thousands, so it is written with a zero more. */
+const clear = (rate: string): string => (/^[1-9]\d{0,2}\.\d{3}$/.test(rate) ? `${rate}0` : rate);
+
 /** One entry as kept, or null when it is not one, or names someone who is not in the group. */
 export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
   if (!isObj(v) || !text(v.id) || !isDay(v.date) || !isAmount(v.amount)) return null;
@@ -113,7 +116,7 @@ export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
   if (o !== undefined && !(isObj(o) && isCurrency(o.currency) && /^\d+(\.\d+)?$/.test(text(o.rate)) && /[1-9]/.test(text(o.rate)))) return null;
   return {
     ...base, what: text(v.what), paid, split, of,
-    ...(isObj(o) ? { other: { currency: text(o.currency), rate: text(o.rate), ...(o.flipped === true ? { flipped: true as const } : {}) } } : {}),
+    ...(isObj(o) ? { other: { currency: text(o.currency), rate: clear(text(o.rate)), ...(o.flipped === true ? { flipped: true as const } : {}) } } : {}),
     ...(isObj(s) && isAmount(s.amount) && isDay(s.date) ? { spent: { amount: s.amount, date: s.date, what: text(s.what) } } : {}),
   };
 }
