@@ -26,11 +26,14 @@ export type AppKey = "canvas" | "creative" | "builder";
 export type ResearchKey = "browser" | "reader" | "notes" | "agent";
 /** Every app that sends to the board or is opened from it. */
 export type SenderKey = AppKey | ResearchKey;
-export const APP_ID: Record<SenderKey, string> = {
+/** The apps a board is kept in. They are only asked for by name; nothing arrives from them. */
+export type KeeperKey = "files";
+export const APP_ID: Record<SenderKey | KeeperKey, string> = {
   canvas: "dev.mini.canvas", creative: "dev.mini.creative", builder: "dev.mini.builder",
   browser: "dev.mini.browser", reader: "dev.mini.reader", notes: "dev.mini.notes", agent: "dev.mini.agent",
+  files: "dev.mini.files",
 };
-export const APP_NAME: Record<SenderKey, string> = { canvas: "Canvas", creative: "Creative", builder: "Builder", browser: "Browser", reader: "Reader", notes: "Notes", agent: "Agent" };
+export const APP_NAME: Record<SenderKey | KeeperKey, string> = { canvas: "Canvas", creative: "Creative", builder: "Builder", browser: "Browser", reader: "Reader", notes: "Notes", agent: "Agent", files: "Files" };
 /** The icon beside "From <app>" in the notice. */
 export const SENDER_ICON: Record<SenderKey, string> = { canvas: "lay1", creative: "users", builder: "puzzle", browser: "globe", reader: "book", notes: "note", agent: "agent" };
 const isResearch = (v: unknown): v is ResearchKey => v === "browser" || v === "reader" || v === "notes" || v === "agent";
@@ -471,8 +474,16 @@ export interface SendHost {
 export type Sent = { ok: true } | { ok: false; message: string };
 export const APPS_PATH = "/api/v1/apps?context=current";
 
-export const notInstalled = (to: SenderKey) => `${APP_NAME[to]} is not installed here. Install it from the Library, then try again.`;
-export const turnedOff = (to: SenderKey) => `${APP_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
+export const notInstalled = (to: SenderKey | KeeperKey) => `${APP_NAME[to]} is not installed here. Install it from the Library, then try again.`;
+export const turnedOff = (to: SenderKey | KeeperKey) => `${APP_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
+
+/** Why `to` cannot take anything now, in words: not installed, or switched off. Null when it can, or when the list cannot be read. */
+export async function appAway(to: SenderKey | KeeperKey, request: SendHost["request"]): Promise<string | null> {
+  const apps = await request("GET", APPS_PATH).catch(() => null);
+  if (!Array.isArray(apps)) return null;
+  const app = apps.find((a) => rec(a)?.id === APP_ID[to]) as { enabled?: unknown } | undefined;
+  return !app ? notInstalled(to) : app.enabled === false ? turnedOff(to) : null;
+}
 
 /**
  * Open `to` with these params. The shell does not say whether an open worked (a refused one shows the shell's own notice), so
@@ -481,12 +492,8 @@ export const turnedOff = (to: SenderKey) => `${APP_NAME[to]} is turned off. Turn
  */
 export async function sendTo(to: SenderKey, params: unknown, host: SendHost, where: { view: string; slot?: string } = { view: "main" }): Promise<Sent> {
   try {
-    const apps = await host.request("GET", APPS_PATH).catch(() => null);
-    if (Array.isArray(apps)) {
-      const app = apps.find((a) => rec(a)?.id === APP_ID[to]) as { enabled?: unknown } | undefined;
-      if (!app) return { ok: false, message: notInstalled(to) };
-      if (app.enabled === false) return { ok: false, message: turnedOff(to) };
-    }
+    const away = await appAway(to, (method, path) => host.request(method, path));
+    if (away) return { ok: false, message: away };
     host.openView({ app: APP_ID[to], ...where, params });
     return { ok: true };
   } catch (e) {

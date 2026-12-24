@@ -161,6 +161,7 @@ import { listNotesLab } from "./listNotes";
 import { useListNotes } from "./useListNotes";
 import { speakerNotesLab } from "./speakerNotes";
 import { useSpeakerNotes } from "./useSpeakerNotes";
+import { useSaveToFiles } from "./useSaveToFiles";
 import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, startIndex, stepIndex, viewFor, type FindLook, type FindMatch } from "./find";
 import { FindBar } from "./FindBar";
 import { heldSketch } from "./sketchMade";
@@ -2427,6 +2428,11 @@ export function App() {
     }, to === "notes" ? { view: "capture", slot: "pane" } : AGENT_PANEL);
     if (current() && !sent.ok) setToast(sent.message);
   };
+  // Save to Files (useSaveToFiles.tsx, Labs): a frame or the board kept as a picture or slides, and brought up to date later.
+  const saveFiles = useSaveToFiles({
+    kv, layout: () => store.current, selection: () => selRef.current, board: () => boardKey(roomRef.current), workspace: workspaceNow, frameName, target: readableCopyTarget, say: sayDone,
+    boardName: () => boards.title || boardPlace(roomRef.current?.scope, copyBoard), palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null), team: () => mini.team ?? null,
+  });
   const wordsRef = useRef(sendWords);
   wordsRef.current = sendWords;
   const sendRef = useRef(sendSelection);
@@ -2699,7 +2705,7 @@ export function App() {
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
   });
   return (<>
-    <BoardView tasks={tasks} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView tasks={tasks} saveFiles={saveFiles} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
