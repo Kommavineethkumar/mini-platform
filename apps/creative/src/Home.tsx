@@ -71,9 +71,20 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
   const [ready, setReady] = useState(false);
   const hintId = useFieldId("kind-hint");
   useLayoutEffect(() => {
-    const on = group.current?.querySelector<HTMLElement>('[aria-checked="true"]');
-    if (!on || on.offsetWidth === 0) { setBox(undefined); return; }
-    setBox({ x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight });
+    const node = group.current;
+    if (!node) return;
+    const measure = () => {
+      const on = node.querySelector<HTMLElement>('[aria-checked="true"]');
+      if (!on || on.offsetWidth === 0) { setBox(undefined); return; }
+      const next = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+      setBox((b) => (b && b.x === next.x && b.y === next.y && b.w === next.w && b.h === next.h ? b : next));
+    };
+    measure();
+    // The row folds into two by two on a phone: the indicator follows its kind there.
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(node);
+    return () => ro.disconnect();
   }, [value]);
   // The indicator takes its first place without moving; only later choices slide it.
   useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);

@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.63.0",
+    "version": "1.64.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -90,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.55.0",
+    "version": "1.56.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -233,7 +233,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.18.0",
+    "version": "1.18.1",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -307,7 +307,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.24.0",
+    "version": "0.25.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -317,7 +317,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.12.1",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -426,7 +426,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.33.0",
+    "version": "1.34.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -475,7 +475,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.23.0",
+    "version": "0.24.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -567,7 +567,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.61.0",
+    "version": "0.62.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -577,7 +577,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.16.0",
+    "version": "0.16.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -690,7 +690,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.17.0",
+    "version": "0.17.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
