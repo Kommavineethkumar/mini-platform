@@ -11,12 +11,12 @@ import { Main } from "../src/ui/Main";
 import { fakeVoice } from "./fakeVoice";
 
 const h = vi.hoisted(() => ({
-  state: null as unknown as VoiceSessionState, calls: [] as [string, unknown][], answer: undefined as unknown, kv: new Map<string, unknown>(), params: {} as unknown,
+  state: null as unknown as VoiceSessionState, calls: [] as [string, unknown][], answer: undefined as unknown, kv: new Map<string, unknown>(), params: {} as unknown, pane: "p1",
   on: new Map<string, Set<(v: unknown) => void>>(), opened: [] as unknown[], errors: [] as string[], sent: [] as unknown[],
 }));
-vi.mock("@mini/sdk", () => ({ mini: {
+vi.mock("@mini/sdk", async (real) => ({ parseIntentBack: (await real<typeof import("@mini/sdk")>()).parseIntentBack, mini: {
   on: (e: string, f: (v: unknown) => void) => { const s = h.on.get(e) ?? new Set(); s.add(f); h.on.set(e, s); return () => { s.delete(f); }; },
-  get view() { return { id: "main", params: h.params }; },
+  get view() { return { id: "main", instance: h.pane, params: h.params }; },
   activities: { onOpen: (f: (v: unknown) => void) => { h.on.set("activity.open", new Set([f])); return () => {}; } }, app: async () => null, cap: async () => [], invoke: async () => ({ status: "ok", output: { projects: [] } }),
   intents: { send: async (r: unknown) => { h.sent.push(r); return { ok: true, handler: "x" }; } },
   kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { h.kv.delete(k); }, compareExchange: async () => true },
@@ -37,7 +37,7 @@ let speakers: unknown[] = [];
 const host = (): Host => ({
   platform: { webSpeech: null, tts: hasTts ? voice.tts : null, now: () => Date.now(), after: (ms: number, fn: () => void) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); } } as unknown as Host["platform"],
   agentInstalled: () => true, refreshAgent: async () => true, speech: async () => ({ listeners: [], speakers: speakers as never }), packs: async () => { throw new Error("no packs"); }, pack: async () => { throw new Error("no packs"); },
-  browserVoice: hasTts, forgetRecent: async () => {},
+  browserVoice: hasTts, forgetRecent: async () => {}, forgetOne: async () => null, putBackOne: async () => {},
 });
 let current = readSettings({});
 const theHost = { h: null as unknown as Host };
@@ -58,7 +58,7 @@ const status = () => root.querySelector('.reader [role="status"]')?.textContent;
 const readingCalls = () => h.calls.filter(([n]) => n === "reading").map(([, a]) => a as { id: string; on: boolean; at?: number });
 
 beforeEach(() => {
-  voice = fakeVoice(); hasTts = true; speakers = []; h.calls = []; h.answer = undefined; h.kv.clear(); h.on.clear(); h.opened = []; h.errors = []; h.sent = []; h.params = {};
+  voice = fakeVoice(); hasTts = true; speakers = []; h.calls = []; h.answer = undefined; h.kv.clear(); h.on.clear(); h.opened = []; h.errors = []; h.sent = []; h.params = {}; h.pane = "p1";
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); });
@@ -270,6 +270,44 @@ describe("the start screen", () => {
     await mount(); await tab();
     await act(async () => { must(root.querySelector<HTMLButtonElement>(".read-row")).click(); }); await flush();
     expect(root.textContent).toContain("“Old one” is no longer kept here.");
+  });
+});
+
+describe("what this pane was opened with, handed over again when Mini starts", () => {
+  const start = async () => { h.params = NOTE; await mount(); await arrive(NOTE); };
+  const restart = async () => { await act(() => render(null, root)); h.on.clear(); voice = fakeVoice(); await start(); };
+  it("comes back at its place while it is unfinished, and stays quiet", async () => {
+    await start(); await click("Play");
+    await act(async () => { await voice.end(); }); await flush();
+    await restart();
+    expect(now()).toBe("We ship Friday.");
+    expect(voice.said).toEqual([]);
+  });
+  it("does not come back once it was closed or read to the end, but the same text sent again does", async () => {
+    await start(); await click("Close");
+    await restart();
+    expect(root.querySelector(".reader")).toBeNull();
+    expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Talk");
+    await arrive({ ...NOTE, data: { ...NOTE.data } }); await click("Play");
+    for (let i = 0; i < 4; i++) { await act(async () => { await voice.end(); }); await flush(); }
+    expect(status()).toBe("Finished reading.");
+    await restart();
+    expect(root.querySelector(".reader")).toBeNull();
+    // Another pane with the same text is its own.
+    h.pane = "p2"; await restart();
+    expect(button("Play")).toBeTruthy();
+    expect(JSON.stringify(h.kv.get("voice.over"))).not.toContain("Friday");
+  });
+});
+
+describe("Send to… on something said", () => {
+  it("sends all of it with its answer, though the list shows the start", async () => {
+    const words = "word ".repeat(60).trim();
+    h.answer = { text: `${words} and the end`, reply: "Done, all of it." };
+    await mount({ history: [{ id: "h1", text: words.slice(0, 200), at: 1, agent: "done", reply: "Done" }] });
+    await act(async () => { must(root.querySelector<HTMLElement>(".hist-more button")).click(); }); await flush();
+    await act(async () => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Send to…"))).click(); }); await flush();
+    expect(h.sent).toMatchObject([{ intent: "share.text", choose: true, data: { text: `${words} and the end\n\nMini answered: Done, all of it.` } }]);
   });
 });
 

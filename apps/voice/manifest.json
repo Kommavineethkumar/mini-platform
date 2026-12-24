@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.voice",
   "name": "Voice",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -255,7 +255,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. No recording is kept."
+      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. No recording is kept."
     },
     {
       "id": "actions.invoke",
@@ -392,7 +392,7 @@
       "key": "keepRecent",
       "type": "boolean",
       "title": "Keep my last 5 transcripts",
-      "description": "Keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. They stay in Mini and no recording is kept. Turning this off deletes them at once.",
+      "description": "Keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. They stay in Mini and no recording is kept. Turning this off deletes them at once.",
       "default": true
     }
   ],

@@ -1,10 +1,11 @@
-// Read aloud: what a text sent or pasted to Voice becomes. Pure (no DOM, no SDK), so all of it is tested with hostile input.
+// Read aloud: what a text sent or pasted to Voice becomes. Pure (no DOM, no host), so all of it is tested with hostile input.
 //
 //   - `readArrival`: what `share.text` and `share.url` hand over (CONTRACT § 3.8), read as untrusted: known fields only, cut to size.
 //   - `readable`: the text as blocks to show (a heading, a paragraph, a list row, a quote, code) and as sentences to speak, one by one.
 //     Markdown is taken off both; what is shown is always plain text, never HTML. Code is shown and not spoken.
 //
 // Every pattern here runs in time that grows with the text, not with its square: runs inside brackets and tags are bounded.
+import { parseIntentBack } from "@mini/sdk";
 import { hostOf, webUrl } from "./webUrl";
 
 /** The most of one text Voice reads: about four hours aloud. `share.text` allows a megabyte. */
@@ -14,7 +15,6 @@ export const MAX_SENTENCES = 4000;
 export const MAX_READ_TITLE = 200;
 /** A "sentence" longer than this (a list without stops, a pasted log) is read in pieces, so back and forward stay useful. */
 export const MAX_SENTENCE = 400;
-const MAX_BACK = 4096;
 
 // ------------------------------------------------------------------ what arrives
 
@@ -41,12 +41,8 @@ export const cleanText = (v: unknown, max: number): string =>
 const oneLine = (v: unknown, max: number) => cleanText(v, max * 4).replace(/\s+/g, " ").trim().slice(0, max);
 const appId = (v: unknown) => (typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(v) ? v : "");
 
-/** `back` when it is one: a view name and an object, small enough to be ids. Anything else is no way back. */
-export function readBack(v: unknown): Back | undefined {
-  const b = rec(v), params = rec(b?.params);
-  if (!b || !params || typeof b.view !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(b.view)) return undefined;
-  try { return JSON.stringify(params).length <= MAX_BACK ? { view: b.view, params } : undefined; } catch { return undefined; }
-}
+/** `back` when it is one (CONTRACT § 3.8), read again when it comes back from storage. */
+export const readBack = (v: unknown): Back | undefined => parseIntentBack(v) ?? undefined;
 
 /** What an intent hands to Read aloud, or null when it is not for it or holds nothing to read. Never throws. */
 export function readArrival(i: { intent?: unknown; data?: unknown; from?: unknown } | null | undefined): ToRead | null {

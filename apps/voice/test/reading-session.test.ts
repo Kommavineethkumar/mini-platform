@@ -71,7 +71,7 @@ describe("a text read aloud", () => {
   });
   it("is Voice's own business: another app is refused, and so is a wrong id", async () => {
     const r = rig();
-    for (const n of ["reading", "words"]) await expect(r.call(n, { id: "r1", on: true }, "dev.mini.island")).rejects.toMatchObject({ code: "forbidden" });
+    for (const n of ["reading", "words"]) await expect(r.call(n, { id: "r1", on: true }, "dev.mini.island")).rejects.toMatchObject({ code: "not_found" });
     for (const a of [null, {}, { id: 4, on: true }, { id: "<b>", on: true }, { id: "x".repeat(41), on: true }]) await expect(r.call("reading", a)).rejects.toMatchObject({ code: "invalid_input" });
     expect(r.last()).toBe("");
   });
@@ -87,7 +87,7 @@ describe("the whole of what was said", () => {
     const row = (r.published.at(-1) as unknown as { history: { id: string; text: string }[] }).history[0];
     expect(row?.text).toHaveLength(200);
     expect(await r.call("words", { id: row?.id })).toMatchObject({ text: words });
-    expect(await r.call("words", { id: "h99" })).toEqual({});
+    expect(await r.call("words", { id: "h99" })).toEqual({ text: "", reply: "" });
   });
 });
 

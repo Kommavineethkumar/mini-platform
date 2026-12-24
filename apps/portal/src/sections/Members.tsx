@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
+import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
 import { useSession, type Session } from "../session";
-import { bare, fmtDate, inviteWhen, parseEmails, restoreRefusal, workspaceDisplayNames } from "../util";
+import { bare, fmtDate, inviteWhen, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
 import { mini, plainText, toPortalError } from "../host";
 import { OffboardSheet } from "./Offboarding";
 import { MemberPasswordResetDialog, canResetPasswords } from "./MemberPasswordReset";
@@ -26,6 +26,12 @@ export const personSub = (email: string, word: string, at: number | undefined): 
 /** An invitation's dates on one line: when it was sent, then when it expires or what became of it. */
 export const inviteDates = (i: Invite, now = Date.now()): string =>
   [i.createdAt ? `Sent ${ago(i.createdAt, now)}` : "", inviteWhen(i)].filter(Boolean).join(" · ");
+
+/** How many people the list shows. The portal sends a page at a time and no total, so a list with more pages counts only its own. */
+export const membersLine = (n: number, o: { filtered: boolean; paged: boolean }): string => {
+  const people = plural(n, o.filtered ? "matching person" : "person", o.filtered ? "matching people" : "people");
+  return o.paged ? `${people} on this page` : people;
+};
 
 export type Tab = "active" | "invited" | "removed" | "reviews";
 /** The tab named in the page location, or Members when it names none we have. */
@@ -160,15 +166,25 @@ export function Members() {
   const roleCell = (m: Member) => manage && m.status === "active" && m.userId !== s.me.user.id
     ? <Select ariaLabel={`Role for ${memberLabel(m)}`} width={118} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
+  const removeNow = async (m: Member) => {
+    if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
+    await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
+  };
   // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span class="portal-rowacts">
       {m.status === "active" && canResetPasswords(s.role, s.isOperator) && <Button size="sm" onClick={() => setResetting(m)}>Reset password</Button>}
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
-      <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
-        if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
-        await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
-      }} />
+      <IconButton icon="trash" label={`Remove ${m.name}`} onClick={() => void removeNow(m)} />
+    </span>);
+  /** A narrow row has room for one: Offboard, which moves the person's work on. The rest is in its menu. */
+  const narrowActions = (m: Member) => m.userId === s.me.user.id ? null : (
+    <span class="portal-rowacts mem-acts">
+      {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+      <MoreMenu label={`More for ${m.name || m.email}`} items={[
+        ...(m.status === "active" && canResetPasswords(s.role, s.isOperator) ? [{ label: "Reset password", icon: "lock", onClick: () => setResetting(m) }] : []),
+        { label: "Remove now…", icon: "trash", danger: true, onClick: () => void removeNow(m) },
+      ]} />
     </span>);
   const daysLeftText = (m: Member) => m.daysLeft === undefined ? "" : m.daysLeft === 1 ? "1 day left" : `${m.daysLeft} days left`;
   const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
@@ -188,7 +204,16 @@ export function Members() {
     if (!ok) claimed.delete(i.id);
   }}>Revoke</Button> : null;
 
+  // Only a settled page is counted or copied: never the rows of the filter before.
+  const settled = tab === "active" && !!page && !list.loading && !list.error;
+  const emails = settled ? rows.map((m) => m.email).filter(Boolean) : [];
+  const copyAddresses = async () => {
+    const ok = await copyText(emails.join(", "));
+    toast(ok ? `Copied ${plural(emails.length, "email address", "email addresses")}` : "Could not copy. Select the addresses and copy them by hand.", ok ? "ok" : "error");
+  };
+
   const more: PageHeadMoreItem[] = [
+    ...(emails.length > 1 ? [{ label: `Copy ${plural(emails.length, "email address", "email addresses")}`, icon: "copy", onClick: () => void copyAddresses() }] : []),
     ...(manage ? [{ label: "Removed people", icon: "history", onClick: () => pickTab("removed") }, { label: "Access reviews", icon: "check", onClick: () => pickTab("reviews") }] : []),
     { label: "What each role can do", icon: "info", check: roleHelp, sep: manage, onClick: () => {
       // From another view it opens the list on Members; on Members it switches the list on or off.
@@ -208,10 +233,11 @@ export function Members() {
           ...(tab === "removed" ? [{ value: "removed" as const, label: "Removed" }] : []),
           ...(tab === "reviews" ? [{ value: "reviews" as const, label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }] : [])]} />}
         {tab === "active" && <>
-          <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
+          <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" page />
           <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
         </>}
       </div>
+      {tab === "active" && <p class="muted" role="status" style={{ margin: 0, minHeight: "1lh", fontSize: "var(--fs-sm)" }}>{settled && rows.length > 0 ? membersLine(rows.length, { filtered: !!(q.trim() || role), paged: !!nextCursor || cursors.length > 0 }) : ""}</p>}
       {tab === "active" && roleHelp && (
         <Arrive><dl class="portal-rolehelp" aria-label="What each role can do">
           {ORG_ROLES.map((r) => <div key={r}><dt>{ROLE_LABEL[r]}</dt><dd>{ROLE_BLURB[r]}</dd></div>)}
@@ -229,7 +255,7 @@ export function Members() {
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
                     {roleCell(m)}
                     <StatusPill status={m.status} />
-                    {actions(m)}
+                    {manage && narrowActions(m)}
                   </div>
                 </div>) },
             ] : [

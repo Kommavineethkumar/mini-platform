@@ -38,6 +38,11 @@ export interface Reader {
   /** Who reads, when that is a service the words are sent to. */
   sentTo: string;
   open(what: ToRead, o?: { play?: boolean; at?: number }): void;
+  /**
+   * A text another app sent. `restored`: it is what this pane was opened with, which Mini hands over again each time it starts; one
+   * that was finished or closed here is left alone then. Says whether it opened.
+   */
+  arrive(what: ToRead, restored: boolean): Promise<boolean>;
   openKept(p: KeptPlace): Promise<boolean>;
   forget(p: KeptPlace): void;
   close(): void;
@@ -46,6 +51,7 @@ export interface Reader {
 
 /** The nearest step at or under what Settings says, so "1.2" stays 1.2 and an odd value is not a missing option. */
 export const rateFrom = (rate: number): number => READ_RATES.reduce<number>((best, r) => (Math.abs(r - rate) < Math.abs(best - rate) ? r : best), 1);
+const pane = () => mini.view?.instance ?? "";
 const newId = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg: VoiceSettings): Reader {
@@ -68,8 +74,8 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const chosen = speaker.engine === "server" ? speakers.find((s) => s.id === speaker.provider) : undefined;
   const sentTo = chosen && chosen.kind !== ON_DEVICE ? nameOf(chosen) : "";
 
-  const loadPlaces = () => void kept.list().then(setPlaces);
-  useEffect(() => { loadPlaces(); void host.speech().then((c) => setSpeakers(c.speakers), () => { /* the device's own voice is left */ }); }, []);
+  const loadPlaces = () => kept.list().then((l) => { setPlaces(l); return l; });
+  useEffect(() => { void loadPlaces(); void host.speech().then((c) => setSpeakers(c.speakers), () => { /* the device's own voice is left */ }); }, []);
 
   const savePlace = (t: OpenText) => kept.keep(t.what, t.name, t.reading.state.at, t.doc.sentences.length);
   /** Take a text off the screen. Pausing first keeps its place and gives the voice back (`follow`). */
@@ -116,7 +122,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
         turn.current = { id: "", heard: false };
       }
       was = on;
-      if (s.phase === "done") void kept.drop(t.id).then(loadPlaces);
+      if (s.phase === "done") { void kept.over(pane(), t.id); void kept.drop(t.id).then(loadPlaces); }
       else if (s.phase === "paused" || (on && Date.now() - kepAt >= KEEP_EVERY_MS)) { kepAt = Date.now(); void savePlace(t).then(on ? undefined : loadPlaces); }
     });
   };
@@ -142,17 +148,26 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   return {
     text, state, rate, busy, sentTo, draft, setDraft, open,
     kept: text ? places.filter((p) => p.id !== text.id) : places,
+    async arrive(what, restored) {
+      const id = readId(what);
+      if (restored && await kept.isOver(pane(), id)) return false;
+      // Where it stopped last time is read now: this may be the first thing this view does.
+      const place = (await loadPlaces()).find((p) => p.id === id);
+      open(what, place ? { at: place.at } : {});
+      return true;
+    },
     async openKept(p) {
       const what = await kept.open(p);
-      if (!what) { await kept.drop(p.id); loadPlaces(); return false; }
+      if (!what) { await kept.drop(p.id); void loadPlaces(); return false; }
       open(what, { at: p.at, play: true });
       return true;
     },
     forget(p) { setPlaces((l) => l.filter((x) => x.id !== p.id)); void kept.drop(p.id); },
     close() {
+      if (now.current.text) void kept.over(pane(), now.current.text.id);
       drop(now.current.text);
       now.current.text = null;
-      setText(null); setState(null); loadPlaces();
+      setText(null); setState(null); void loadPlaces();
     },
     setRate(r) { setRateState(r); now.current.text?.reading.setRate(r); },
   };

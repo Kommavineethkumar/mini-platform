@@ -5,7 +5,7 @@ import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Table } from "@mini/kit";
-import { Arrive, Panel, Rows, TableRows } from "./moves";
+import { Arrive, Panel, Reveal, Rows, TableRows } from "./moves";
 
 interface Played { el: HTMLElement; frames: Keyframe[]; onfinish: (() => void) | null; oncancel: (() => void) | null; cancel: () => void }
 let played: Played[] = [];
@@ -64,7 +64,7 @@ it("follows a kit table's rows by the keys given, though the table itself number
   const table = (ids: string[]) => <TableRows keys={ids}><Table rows={ids} columns={[{ key: "n", title: "Name", render: (r) => r }]} /></TableRows>;
   show(table(["Ann", "Ben", "Cy"])); press(); show(table(["Ann", "Cy"]));
   expect(slid()).toEqual([["Cy", "translate(0px, 40px)"]]);
-  expect(root.querySelector("[data-exit]")).toBeNull();
+  expect([...root.querySelectorAll("[data-exit]")].map((n) => n.textContent)).toEqual(["Ben"]);
 });
 
 it("a panel settles for another view after a press, not for its first content or by itself", () => {
@@ -81,4 +81,27 @@ it("a panel that changes with nobody pressing anything stays still", () => {
   expect(played).toEqual([]);
   press(); show(<><Panel shows="r2" id="p" /><Arrive key="b" id="b" /></>);
   expect(settled()).toEqual(["b"]);
+});
+
+it("what stands under a list, or under a part a press shows, follows it; nothing moves for a change nobody pressed for", () => {
+  // Every element stands where the rows and fields before it in the document end.
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+    const top = [...root.querySelectorAll("li, .field")].filter((n) => !n.closest("[data-exit]") && n !== this && !!(n.compareDocumentPosition(this) & Node.DOCUMENT_POSITION_FOLLOWING)).length * 40;
+    return { left: 0, top, right: 100, bottom: top + 40, width: 100, height: 40, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+  });
+  const moved = () => slid().filter(([text, by]) => text !== "" && by?.toString().startsWith("translate(")); // an empty Reveal draws no box in the real page
+  const page = (ids: string[], field = "") => <main>
+    <div>{list(ids)}</div>
+    <Reveal shows={field}>{field && <p class="field">{field}</p>}</Reveal>
+    <footer>end</footer>
+  </main>;
+  show(page(["a", "b"])); show(page(["a"])); show(page(["a"], "one")); show(page(["a", "b"]));
+  expect(played).toEqual([]);
+  press(); show(page(["a"]));
+  expect(moved()).toEqual([["end", "translate(0px, 40px)"]]);
+  played = []; show(page(["a"], "domains"));
+  expect(moved()).toEqual([["end", "translate(0px, -40px)"]]);
+  expect(played.filter((p) => p.frames[0]?.opacity === 0).map((p) => p.el.textContent)).toEqual(["domains"]);
+  played = []; show(page(["a"]));
+  expect(moved()).toEqual([["end", "translate(0px, 40px)"]]);
 });

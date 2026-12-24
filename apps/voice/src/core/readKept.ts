@@ -37,6 +37,15 @@ export interface KeptStore {
   delete(key: string): Promise<unknown>;
 }
 
+/**
+ * Mini opens a pane again with the params it was opened with, the text in them too, each time it starts. This names the ones that were
+ * finished or closed here (the pane and the text's id, no words), so such a text does not come back by itself. Outside `voice.read.`,
+ * whose keys go after three days: a pane may stay longer than that.
+ */
+export const READ_OVER_KEY = "voice.over";
+const OVER_MAX = 20;
+const overs = (raw: unknown): [string, string][] => (Array.isArray(raw) ? raw.filter((x): x is [string, string] => Array.isArray(x) && x.length === 2 && x.every((y) => typeof y === "string" && y.length <= 200)).slice(0, OVER_MAX) : []);
+
 /** The same words from the same place have the same id. Two 32-bit hashes, only to tell a handful of texts apart. */
 export function readId(r: Pick<ToRead, "text" | "title" | "from">): string {
   let a = 0x811c9dc5, b = 0x1b873593;
@@ -110,6 +119,14 @@ export class Kept {
       const raw = await this.kv.get(READ_LIST_KEY);
       if (Array.isArray(raw) && raw.some((p) => (p as { id?: unknown } | null)?.id === id)) await this.write(readPlaces(raw, this.now()).filter((p) => p.id !== id), raw);
     }, undefined);
+  }
+
+  /** The person is done with this text in the pane `pane`: it was read to the end, or closed. */
+  over(pane: string, id: string): Promise<void> {
+    return this.turn(async () => { await this.kv.set(READ_OVER_KEY, [[pane, id], ...overs(await this.kv.get(READ_OVER_KEY)).filter(([p]) => p !== pane)].slice(0, OVER_MAX)); }, undefined);
+  }
+  isOver(pane: string, id: string): Promise<boolean> {
+    return this.turn(async () => overs(await this.kv.get(READ_OVER_KEY)).some(([p, x]) => p === pane && x === id), false);
   }
 
   /** The text of a kept place, ready to read, or null when it is gone. */

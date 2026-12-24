@@ -18,6 +18,7 @@ async function open(script?: string) {
 const editor = () => current!.q("textarea")!;
 const panes = () => current!.qa("[data-pane]");
 const runKey = (shift = false) => key(editor(), "Enter", { ctrlKey: true, shiftKey: shift });
+const typeInto = (el: HTMLElement, value: string) => act(() => { (el as HTMLTextAreaElement).value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
 
 describe("Play", () => {
   it("starts with the first script and runs it with Mod+Enter, saying how long it took", async () => {
@@ -100,6 +101,41 @@ describe("errors", () => {
     runKey();
     await settle();
     expect(current!.q('[role="alert"]')).not.toBeNull();
+  });
+
+  it("brings back an earlier script, and saves the one in the editor as a notebook page", async () => {
+    await open("// Sum\n1 + 1");
+    runKey();
+    await settle();
+    typeInto(editor(), "// Product\n2 * 3");
+    await settle();
+    const more = () => click(must(must(current).q('.mo-toolbar button[aria-label="More"]')));
+    more();
+    click(menuItem("Sum"));
+    await settle();
+    expect((editor() as HTMLTextAreaElement).value).toBe("// Sum\n1 + 1");
+    more();
+    expect(menuItem("Sum")).toBeUndefined();
+    expect(menuItem("Product")).not.toBeUndefined();
+    click(menuItem("Save as a notebook page"));
+    await settle();
+    await vi.waitFor(() => expect(must(current).q("article")?.getAttribute("aria-label")).toBe("Sum"));
+  });
+
+  it("opens a data file as an object, and says the name scripts can use", async () => {
+    await open("1");
+    const pick = async (name: string, text: string) => {
+      const input = must(must(current).q("[data-data-file]")) as HTMLInputElement;
+      Object.defineProperty(input, "files", { configurable: true, value: [new File([text], name)] });
+      await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+      await settle();
+    };
+    await pick("Orders 2026.csv", "id,total\n7,12.5\n8,3");
+    const play = () => must(must(current).q(".mo-play")).textContent;
+    expect(play()).toContain("Orders 2026.csv is open. Scripts can use it as orders2026.");
+    await vi.waitFor(() => expect(must(current).qa(".mo-pane tbody tr").map((r) => r.textContent)).toEqual(["712.5", "83"]));
+    await pick("bad.json", "{");
+    expect(play()).toContain("Couldn't open bad.json. The file is not valid JSON.");
   });
 
   it("Print and Clear live in the toolbar's More", async () => {

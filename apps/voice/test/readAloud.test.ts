@@ -29,7 +29,7 @@ describe("what arrives", () => {
     expect(readArrival({ intent: "share.text", data: { text: "a", back } })?.back).toBeUndefined();
     expect(readArrival({ intent: "share.text", from: "<img>", data: { text: "a", back } })).toEqual({ title: "", text: "a", from: "" });
     const loop: Record<string, unknown> = {}; loop.self = loop;
-    for (const b of [null, "main", { view: "main" }, { view: "", params: {} }, { view: "a b", params: {} }, { view: "main", params: [] }, { view: "main", params: { t: "x".repeat(4100) } }, { view: "main", params: loop }]) expect(readBack(b)).toBeUndefined();
+    for (const b of [null, "main", { view: "main" }, { view: "", params: {} }, { view: "main", params: [] }, { view: "main", params: { t: "x".repeat(4100) } }, { view: "main", params: loop }]) expect(readBack(b)).toBeUndefined();
   });
   it("drops control characters and text-direction overrides, and cuts to size", () => {
     expect(cleanText("a\u0000b\u202ec\r\nd\u2028e\ue040", 100)).toBe("abc\nd\ne");

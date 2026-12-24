@@ -7,7 +7,8 @@
 //            uses there. Appending names the version it was made on (`ifSeq`), so a newer one is not overwritten.
 import type { NotesRoom } from "../collab";
 import { captureText, newId, searchNotes, titleOf, withKind, type Note, type NoteView, type SearchHit } from "../core";
-import { appLabel, appendBlock, appendedText, createInput, kindFor, undoOf, type Capture, type CaptureMode } from "./capture";
+import { addedText } from "./add";
+import { appLabel, createInput, kindFor, undoOf, type Capture, type CaptureMode } from "./capture";
 
 /** A note the capture can be added to. */
 export interface Target { id: string; title: string; text: string; updatedAt: number }
@@ -19,7 +20,8 @@ export interface CaptureStore {
   recent(limit?: number): Promise<Target[]>;
   search(query: string, limit?: number): Promise<Target[]>;
   create(c: Capture, mode: CaptureMode, line: string): Promise<Saved>;
-  append(target: Target, c: Capture, mode: CaptureMode, line: string): Promise<Saved>;
+  /** `under`: where the heading to add under starts in the target's text (add.ts); left out, at the end. */
+  append(target: Target, c: Capture, mode: CaptureMode, line: string, under?: number): Promise<Saved>;
 }
 
 type Call = (action: string, input: unknown) => Promise<unknown>;
@@ -44,8 +46,8 @@ export function workerStore(call: Call, workspace?: string): CaptureStore {
       const r = (await call("notes.create.v1", createInput(c, mode, line, workspace))) as { id: string; note?: { title?: string; text?: string }; undo?: unknown };
       return { id: r.id, title: r.note?.title ?? titleOf(r.note?.text ?? ""), appended: false, ...undoWith(r.undo) };
     },
-    async append(t, c, mode, line) {
-      const text = appendedText(t.text, appendBlock(c, mode, line));
+    async append(t, c, mode, line, under) {
+      const text = addedText(t.text, c, mode, line, under);
       const r = (await call("notes.update.v1", { id: t.id, text, expectedUpdatedAt: t.updatedAt, ...ws })) as { note?: { title?: string }; undo?: unknown };
       return { id: t.id, title: r.note?.title ?? t.title, appended: true, ...undoWith(r.undo) };
     },
@@ -73,12 +75,12 @@ export function teamStore(room: NotesRoom): CaptureStore {
         undo: async () => { const cur = room.get(id); if (cur && cur.value.updatedAt === now) await room.remove(id, { ifSeq: cur.seq }); else throw new Error(CHANGED_IN_ROOM); },
       };
     },
-    async append(t, c, mode, line) {
+    async append(t, c, mode, line, under) {
       const entry = room.get(t.id);
       if (!entry) throw new Error("That note no longer exists.");
       if (entry.value.updatedAt !== t.updatedAt || entry.value.text !== t.text) throw new Error(CHANGED_IN_ROOM);
       const before = entry.value;
-      const next: Note = { ...before, text: appendedText(before.text, appendBlock(c, mode, line)), updatedAt: Date.now() };
+      const next: Note = { ...before, text: addedText(before.text, c, mode, line, under), updatedAt: Date.now() };
       await room.batch([{ op: "set", id: t.id, value: next, ifSeq: entry.seq }]);
       return {
         id: t.id, title: titleOf(next.text), appended: true,

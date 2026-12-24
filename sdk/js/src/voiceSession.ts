@@ -94,9 +94,8 @@ export function parseVoiceSession(d: unknown): VoiceSessionState | null {
 
 /** The calls a consumer may make with `link.call`. Voice answers `{ok:true}` (or, for `say`, `{spoken, reason?}`). */
 /** `start` may carry `{call: {id, title, kind: "bot" | "chat"}}` to call that bot or chat, or `{call: {}}` for the main Agent (feature `calls`). `{message: ...}`, named the same way, leaves a voice message instead (feature `messages`). */
-/** `reading` and `words` are for Voice's own view, and refused to any other app: what is being read aloud (`{id, on, at, of}`), and the whole of one history row (`{id}` gives `{text, reply}`; the published state cuts both). */
 /** `keep`: the person wants the open session to stay (the "Keep listening" of the closing countdown); it starts the silence clock again. */
-export const VOICE_CALLS = ["start", "press", "release", "orb", "done", "mute", "retry", "end", "stopSpeaking", "say", "keep", "reading", "words"] as const;
+export const VOICE_CALLS = ["start", "press", "release", "orb", "done", "mute", "retry", "end", "stopSpeaking", "say", "keep"] as const;
 export type VoiceCall = (typeof VOICE_CALLS)[number];
 export const isVoiceCall = (v: unknown): v is VoiceCall => typeof v === "string" && (VOICE_CALLS as readonly string[]).includes(v);
 

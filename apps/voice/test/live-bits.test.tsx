@@ -112,19 +112,12 @@ describe("HistoryList (VOI-06)", () => {
     expect(keepView("  what's on today? ")).toEqual({ app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "Said to Voice", text: "what's on today?", app: "Voice", kind: "transcript", prefer: "page" } } });
     expect(keepView("   ")).toBeNull();
   });
-  it("Send to… hands on what was said with the answer, and asks for the whole of a long one", async () => {
-    const onSend = vi.fn(), words = "word ".repeat(60).trim();
-    const call = vi.fn(async (name: string) => (name === "words" ? { text: `${words} and the end`, reply: "Done." } : undefined));
-    const rows = [...history, { id: "h1", text: words.slice(0, 200), at: 1, agent: "done", reply: "Done." }];
-    const r = await mount(<HistoryList s={state({ history: rows })} call={call as never} pill={() => null} onOpenAgent={vi.fn()} onSend={onSend} />);
+  it("Send to… hands on the row it belongs to", async () => {
+    const onSend = vi.fn();
+    const r = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} onSend={onSend} />);
     await openMore(r, "what's on today?");
     await act(async () => { must(menuItem("Send to…")).click(); });
-    expect(onSend).toHaveBeenLastCalledWith("what's on today?", "Design crit at 3:00.");
-    expect(call).not.toHaveBeenCalled();
-    await openMore(r, words.slice(0, 200));
-    await act(async () => { must(menuItem("Send to…")).click(); await Promise.resolve(); });
-    expect(call).toHaveBeenCalledWith("words", { id: "h1" });
-    expect(onSend).toHaveBeenLastCalledWith(`${words} and the end`, "Done.");
+    expect(onSend).toHaveBeenLastCalledWith(expect.objectContaining({ text: "what's on today?", reply: "Design crit at 3:00." }));
   });
   it("names what is sent by its first words", () => {
     expect(wordsToSend(" Rerun the\nfailing shard ", "On it.")).toEqual({ title: "Rerun the failing shard", text: "Rerun the\nfailing shard\n\nMini answered: On it." });
