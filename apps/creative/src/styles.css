@@ -409,6 +409,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    press: it is not a kit menu row, so it never lights up under the pointer, and it wraps instead of cutting names off. */
 .voted-by { display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25) var(--sp-1) var(--sp-2); color: var(--ink); font-size: var(--fs-body); cursor: default; }
 .voted-by-ic { display: flex; flex: none; margin-top: var(--sp-05); color: var(--muted); }
+/* Who voted (WhoVoted.tsx): the count, then a face and a name on each line. */
+.who-voted { display: grid; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); font-size: var(--fs-sm); }
+.who-voted-n { color: var(--muted); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.who-voted ul { display: grid; gap: var(--sp-15); max-height: 260px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.who-voted li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--ink); font-size: var(--fs-body); }
+.who-voted-face { box-sizing: border-box; flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-round); background: var(--peer); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat); }
+.who-voted-name { min-width: 0; overflow-wrap: anywhere; }
+@media (forced-colors: active) { .who-voted-face { border: 1px solid CanvasText; } }
 .creative-app .card-edit > :first-child { flex: 1 1 100%; min-width: 0; }
 /* On a phone: where a card someone moved while it was being edited here has gone. One quiet line under the field. */
 .creative-app .card-edit .card-away { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: var(--fs-sm); }

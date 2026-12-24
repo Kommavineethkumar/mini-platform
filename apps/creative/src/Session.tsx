@@ -67,6 +67,7 @@ import { useHoldPick } from "./holdPick";
 import { NEXT_FAILED, OPEN_NEXT, START_NEXT } from "./nextSession";
 import { FrontRows, RestRows, rowsOf, type MenuRow } from "./menuRows";
 import { topLine } from "./topLine";
+import { useHoldPress, WhoVoted } from "./WhoVoted";
 import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoBanner, useUndo } from "./undo";
 import { arranged, byPlace, gapAt, NO_PLACES, placeAt, placesAt, placeKey, placesOf, type Places } from "./places";
 import { cardsText, NO_PICKS, pickedCards, pickedSaid, pickedStay, pickedText, pickLane, pickNext, pickRange, togglePick, tooFewVotes, type Picks } from "./picked";
@@ -724,6 +725,9 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
   // Card reactions (Labs): the row of reactions to pick from, under the card's React button.
   const [reactAt, setReactAt] = useState<MenuAt | null>(null);
   const reactPick = (k: ReactionKind) => () => { setReactAt(null); act.react(view, k); };
+  // Who voted (WhoVoted.tsx): from the menu's row, or by holding the vote button.
+  const [votersAt, setVotersAt] = useState<MenuAt | null>(null);
+  const holdVote = useHoldPress(view.voters.length > 0, (b) => { const r = b.getBoundingClientRect(); setVotersAt({ x: r.left, y: r.bottom + 4 }); });
   // Stickers and stamps (Labs): the set to pick from, opened from the card's menu.
   const [stickAt, setStickAt] = useState<MenuAt | null>(null);
   // Replace rows in place; Back returns to the opener in this card's menu.
@@ -905,8 +909,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
     const one = several === 1, whose = act.going(view), labelNow = one && label ? LABEL_TEXT[label] : undefined;
     return rowsOf([
       !one && { key: "picked", rank: 1, row: <div role="menuitem" aria-disabled="true" tabIndex={-1} class="voted-by"><span class="voted-by-ic" aria-hidden="true"><Icon name="check" size={14} /></span>{pickedSaid(several)}</div> },
-      // Who voted, for people who cannot hover the vote button: read out in the menu, but no stop and no action.
-      one && view.voters.length > 0 && { key: "voters", rank: 1, row: <div role="menuitem" aria-disabled="true" tabIndex={-1} class="voted-by"><span class="voted-by-ic" aria-hidden="true"><Icon name="up" size={14} /></span>{votedBy(view.voters)}</div> },
+      // Who voted, for people who cannot hover the vote button; it opens their names with their pictures.
+      one && view.voters.length > 0 && { key: "voters", rank: 1, row: <MenuItem icon="up" onClick={pick(() => setVotersAt(menu))}>{votedBy(view.voters)}</MenuItem> },
       one && canShow && { key: "screen", rank: 1, sep: true, row: <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Put on screen"}</MenuItem> },
       one && !fixed && { key: "edit", rank: 1, sep: !canShow, row: <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem> },
       { key: "copy", rank: 2, sep: !one || (fixed && !canShow), row: <MenuItem icon="copy" shortcut={keyLabel(COPY_KEYS)} onClick={pick(copyWords)}>Copy</MenuItem> },
@@ -1076,7 +1080,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
             aria-label={coins ? voteLabel(mineOn(view), short, votes) : `${view.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
             title={held ? spent : veiled ? (view.mine ? "You voted for this card. Votes are hidden until they are shown." : "Votes are hidden until they are shown") : view.voters.length ? `Voted by ${view.voters.join(", ")}` : readonly ? "No votes yet" : "Vote for this card"}
             aria-description={held ? spent : votedBy(view.voters) || undefined}
-            onClick={() => act.vote(view)}
+            onClick={() => act.vote(view)} {...holdVote}
           >
             {coins && view.mine ? <CoinStack n={mineOn(view)} /> : <Icon name="up" size={12} />}
             {veiled ? <span class="vote-n vote-veil">{view.mine ? "Voted" : <span class="sr-only">Hidden</span>}</span>
@@ -1112,6 +1116,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
           </div>
         </Popover>
       )}
+      {votersAt && view.voters.length > 0 && <WhoVoted x={votersAt.x} y={votersAt.y} voters={view.voters} votes={view.votes} hues={hues} onClose={() => setVotersAt(null)} />}
       {stickAt && stuck && (
         <StickerPick x={stickAt.x} y={stickAt.y} label={`Stickers for ${short}`} list={stuck} onClose={() => setStickAt(null)}
           onPick={(k) => { setStickAt(null); act.sticker(view, k, "toggle"); }} />
