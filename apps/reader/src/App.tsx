@@ -30,6 +30,8 @@ import type { PdfDocument } from "./pdf";
 import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
 import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
+import { selectedParagraphs } from "./view/copySelection";
+import { copyHtml } from "./view/copyText";
 import { usePageFind } from "./view/usePageFind";
 import { lazyPanel } from "./lazyPanel";
 import { useReaderLabs } from "./labs/useReaderLabs";
@@ -90,6 +92,8 @@ function selectedTextOnPage(stage: HTMLElement | null, page: number): string {
   return anchor && stage.contains(anchor) && anchor === owningPage(selection.focusNode) && anchor.dataset.page === String(page)
     ? String(selection).trim() : "";
 }
+/** The Reader's setting "Copy text as paragraphs": on unless the person turned it off. */
+const paragraphsOn = () => { try { return (mini.settings as { copyParagraphs?: unknown } | undefined)?.copyParagraphs !== false; } catch { return true; } };
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 /** The Portal as the signed-in person, when this workspace has an account; null keeps Reader a plain PDF reader. */
@@ -808,6 +812,20 @@ export function App() {
     document.addEventListener("selectionchange", onSel);
     return () => { clearTimeout(t); document.removeEventListener("selectionchange", onSel); };
   }, []);
+  // Copying from a page gives paragraphs, not a break at the end of every line (view/copyText.ts). Asked at each copy, so the
+  // setting applies at once; the reading view's own copy is right already.
+  useEffect(() => {
+    const onCopy = (e: ClipboardEvent) => {
+      if (e.defaultPrevented || !e.clipboardData || isTyping(e.target) || !paragraphsOn()) return;
+      const text = selectedParagraphs(scroller.current, session.state.model ?? session.state.preview);
+      if (text === null) return;
+      e.clipboardData.setData("text/plain", text);
+      e.clipboardData.setData("text/html", copyHtml(text));
+      e.preventDefault();
+    };
+    document.addEventListener("copy", onCopy);
+    return () => document.removeEventListener("copy", onCopy);
+  }, []);
   const activeReview = ready && review && review.generation === s.generation ? review : null;
   const visibleReviewView = useRef<ReviewView>();
   visibleReviewView.current = activeReview?.view;
@@ -1193,7 +1211,8 @@ export function App() {
     const c = citation(s.title, model, s.page, sel || undefined);
     // Notes' capture sheet opens with the selection (or the page's text) and where it came from; nothing is saved until the
     // person presses Save there (notesHandoff.ts).
-    const handoff = shareText({ title: s.title, path: s.path, page: s.page }, sel, model.pages[s.page - 1]?.text ?? "", c.text);
+    const chosen = (sel && paragraphsOn() && selectedParagraphs(scroller.current, model)) || sel;
+    const handoff = shareText({ title: s.title, path: s.path, page: s.page }, chosen, model.pages[s.page - 1]?.text ?? "", c.text);
     notesPending.current = s.generation;
     paintHandoffs(n => n + 1);
     setPopover("");

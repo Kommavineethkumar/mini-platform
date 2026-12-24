@@ -602,6 +602,13 @@
   "provides": [{ "id": "kept.items", "version": "1.0.0", "features": ["list", "about"] }],
   "settings": [
     {
+      "key": "copyParagraphs",
+      "type": "boolean",
+      "title": "Copy text as paragraphs",
+      "description": "Words copied from a page paste as whole paragraphs, without a break at the end of every line. Turn it off to keep the line breaks as they are on the page.",
+      "default": true
+    },
+    {
       "key": "labsStudy",
       "type": "boolean",
       "title": "Labs: Study",
