@@ -190,6 +190,9 @@ describe("your own templates", () => {
     expect(all(".tpl-text mark").map((m) => m.textContent)).toEqual(["{Client}"]);
     await act(async () => { text.value = "# {Client} {When}"; text.dispatchEvent(new Event("input", { bubbles: true })); }); await tick();
     await press(named("Cancel")); expect(document.querySelector(".tpl-foot")?.textContent).toBe("Your changes are not saved.");
+    // The keyboard stands on the answer that loses nothing, so Cancel pressed twice throws nothing away.
+    expect(document.activeElement?.textContent).toBe("Keep editing"); await press(named("Keep editing"));
+    expect(document.querySelector(".tpl-foot")?.textContent).toBe("");
     await press(named("Save changes"));
     expect(templates()[0]).toMatchObject({ name: "Call", text: "# {Client} {When}" }); expect(document.activeElement?.getAttribute("aria-label")).toBe("Edit Call");
     await press(named("Delete Call"));

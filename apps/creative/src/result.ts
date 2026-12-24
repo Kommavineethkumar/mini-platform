@@ -1,6 +1,6 @@
 // What a session came to, in one short line: a row of the list of sessions (waitingFor.ts) and of the widget (widget.ts) says it, and cameTo.ts keeps it. Pure, and
 // light enough for the worker: it imports the model alone.
-import { boardOf, isTask, type Entry, type Item, type Kind, type LaneView } from "./model";
+import { boardOf, isTask, oneLine, rulesOf, type Entry, type Item, type Kind, type LaneView } from "./model";
 
 export const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
@@ -23,4 +23,19 @@ export function countsOf(lanes: readonly LaneView[], kind: Kind): string {
 export function resultOf(entries: readonly Entry<Item>[], kind: Kind, me: string): string | null {
   const board = boardOf(entries, kind, me);
   return board.cards === 0 ? null : countsOf(board.lanes, kind) || count(board.cards, "card", "cards");
+}
+
+/** The longest a decision is said in a row; the rest is in the session. */
+const DECISION_LONGEST = 80;
+
+/** The same for the list inside Creative, where a brainstorm that decided something says what, since that is what it is opened again
+ *  for: "Decided: Warm Oven", "Decided: Warm Oven and 2 more", with its actions after it. The one with the most votes is named, or the
+ *  first written while votes are hidden, which gives nothing away. */
+export function saidOf(entries: readonly Entry<Item>[], kind: Kind, me: string): string | null {
+  const { lanes } = boardOf(entries, kind, me, !rulesOf(entries).hidden);
+  const decided = kind === "brainstorm" ? lanes.find((l) => l.lane.id === "decided")?.cards ?? [] : [];
+  const top = oneLine(decided[0]?.card.text ?? "", DECISION_LONGEST);
+  if (!top) return resultOf(entries, kind, me);
+  const actions = countsOf(lanes.filter((l) => l.lane.id !== "decided"), kind);
+  return [`Decided: ${top}${decided.length > 1 ? ` and ${decided.length - 1} more` : ""}`, actions].filter(Boolean).join(" · ");
 }
