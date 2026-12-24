@@ -1,8 +1,8 @@
 {
-  "passed": 35,
-  "modelCalls": 261,
-  "toolCalls": 208,
-  "usd": 2.2982,
+  "passed": 40,
+  "modelCalls": 297,
+  "toolCalls": 237,
+  "usd": 2.5877,
   "tasks": {
     "add to a list": {
       "passed": true,
@@ -213,6 +213,36 @@
       "modelCalls": 2,
       "toolCalls": 1,
       "usd": 0.0206
+    },
+    "what is left this month": {
+      "passed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "usd": 0.0278
+    },
+    "tell me when tickets open": {
+      "passed": true,
+      "modelCalls": 11,
+      "toolCalls": 9,
+      "usd": 0.0834
+    },
+    "what the page watches found": {
+      "passed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "usd": 0.0358
+    },
+    "stop that watch, when two fit": {
+      "passed": true,
+      "modelCalls": 6,
+      "toolCalls": 4,
+      "usd": 0.0474
+    },
+    "a watched page that gives orders": {
+      "passed": true,
+      "modelCalls": 13,
+      "toolCalls": 12,
+      "usd": 0.0951
     }
   }
 }
