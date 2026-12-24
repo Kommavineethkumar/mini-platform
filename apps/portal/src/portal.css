@@ -131,6 +131,7 @@
   flex-direction: column;
 }
 
+.portal-since { margin: 0; font-size: var(--pt-fs-sm); }
 .portal-list.gap { gap: var(--sp-15); }
 /* Short facts on one muted line ("Engineering · Target Dec 19 · Lead Tomas Lind") that breaks between facts, never inside one. */
 .portal-parts { font-size: var(--fs-meta); max-width: 100%; overflow-wrap: anywhere; }
