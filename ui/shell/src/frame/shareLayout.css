@@ -1,7 +1,7 @@
 /* Share a layout with a person, or make it a team layout (frame/ShareLayoutDialog.tsx; shareable layouts). */
 .sl-modal { position: fixed; inset: 0; z-index: var(--z-modal-scrim); display: grid; place-items: center; background: var(--scrim-modal); }
 .sl-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100 * var(--dvh) - 48px - var(--bottom-inset, 0px)); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-4); border-radius: var(--c-dlg-r, var(--r-xl));
-  background: var(--sheet, var(--raised)); color: var(--ink); border: 1px solid var(--hair); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-sm); }
+  background: var(--sheet, var(--raised)); color: var(--ink); border: 1px solid transparent; box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-sm); }
 .sl-dialog h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .sl-sub { color: var(--muted); line-height: var(--lh); }
 .sl-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }

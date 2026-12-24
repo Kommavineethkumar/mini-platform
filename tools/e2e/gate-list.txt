@@ -281,3 +281,7 @@ canvas-meeting-board.e2e.mjs
 # Alice makes it from a frame, Bob sees when it is, goes to it and back, it moves and goes; three marks on one note, narrow and dark, and
 # nothing with it off. 8 of 8 checks. Needs packed apps. About 45 seconds.
 canvas-team-event.e2e.mjs
+# Added 2026-12-24 with a timeline on a board ("Time on the board", Labs): made, a note dragged onto a day and moved by hand, key and
+# date, Undo, over several days, other days, Schedule showing it and leading back, forty notes, dark, narrow, far out, and switched off.
+# 10 of 10 checks, three runs in a row. Needs packed apps. About 70 seconds.
+canvas-timeline.e2e.mjs
