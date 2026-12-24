@@ -65,6 +65,7 @@ import { useTodos } from "./todos/useTodos";
 import { useAsk } from "./ask/useAsk";
 import { useConnections } from "./connections/useConnections";
 import { useTags } from "./tags/useTags";
+import { useCards } from "./cards/useCards";
 import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from "./shelf/model";
 import { useListAgain } from "./todos/TickedMenu";
 import { ShelfPicker, ShelfRail } from "./shelf/ShelfRail";
@@ -652,7 +653,7 @@ export function App() {
     // The "Undo" on the toast shown after a delete comes back the same way, as `command toast.action`.
     const offParams = mini.on("command", ({ name, args }) => {
       if (name === "view.params") applyParams(args);
-      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !listAgainRef.current.undo()) void acts.current.undoDelete();
+      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !cardsRef.current.undo() && !listAgainRef.current.undo()) void acts.current.undoDelete();
     });
     // Notes' rows in Mini's sidebar: clicking one opens it here (ui/useSideRows.ts); its menu pins, unpins or renames it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
@@ -900,6 +901,7 @@ export function App() {
   // Top-bar actions (AK17): "New note" and "Search" in the strip run these through the UI-handled actions below.
   const back = () => backIf();
   const listAgainRef = useRef<Pick<ReturnType<typeof useListAgain>, "undo" | "forget">>({ undo: () => false, forget: () => {} });
+  const cardsRef = useRef<Pick<ReturnType<typeof useCards>, "undo" | "forget">>({ undo: () => false, forget: () => {} });
   const acts = useRef({ startNew, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
   /** Ask your notes (labs): puts a question handed over in view params in its box; only the person's press asks it. */
   const askFill = useRef((_question: unknown) => {});
@@ -1030,7 +1032,7 @@ export function App() {
         setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
       }
       // One surface (labs): the delete is this note's only; a sticky with the same words stays on its canvas and stops following.
-      listAgainRef.current.forget();
+      listAgainRef.current.forget(); cardsRef.current.forget();
       mini.ui.toast(surface.stillOn(surface.unlinkTrashed(ws ?? "", id) ?? [], inRoom ? "Note deleted" : "Note moved to Trash"), inRoom ? undefined : UNDO);
     } catch (e) {
       if (!inScope() || navigation.current !== nav) return;
@@ -1382,8 +1384,14 @@ export function App() {
   const tidy = useTags(refs, { sel, notes, blocked: inTrash || !!keptEntry, compact, shared: !!room || (!!scope && scope.kind !== "personal"),
     other: { shown: todos.shown || ask.shown || connections.shown, close: () => { todos.close(); ask.hide(); connections.hide(); } }, upsert, setDraft, openNote, leaveNote: back, showInList: setTag });
   const pageShown = todos.shown || ask.shown || connections.shown || tidy.shown;
-  const showList = !compact || (!editing && !shelfOpen && !pageShown);
-  const showEditor = !compact || editing || shelfOpen;
+  // The notes as cards (labs): they take the pane, and a note opened from one takes their place until Back.
+  const cards = useCards(refs, { sel, notes, shown: shown === null || notes === null ? null : shown, trash, query, kind, tag, quick, blocked: inTrash || !!keptEntry, aside: pageShown, own: personal, readOnly, compact,
+    closeAside: () => { todos.close(); ask.hide(); connections.hide(); tidy.close(); }, loading: notes === null && listError === null, searching: !!query.trim() && shown === null && !(hits?.query === query && hits.error),
+    sort: sortBy(), toggleSort, first: sections[0] && "color" in sections[0] ? sections[0] : undefined, rootRef, scroller: rowsRef, back, composing: composingNote, tick: todos.tick, undoing: listAgain.forget, announce });
+  cardsRef.current = cards;
+  const alone = compact || cards.on;
+  const showList = !alone || (!editing && !shelfOpen && !pageShown);
+  const showEditor = !alone || editing || shelfOpen;
   const noteChanges = showEditor && !keptEntry && !briefOpen ? readChanges() : undefined;
   const shownChanges = noteChanges && noteChanges.before === drawnOpeningRead.current ? noteChanges : undefined;
   useLayoutEffect(() => {
@@ -1410,17 +1418,17 @@ export function App() {
   const files = useNoteFiles({ current, draft, canImport: !room && !readOnly, load, workspace, announce });
   // Pinning, deleting, restoring or adding a note: its row leaves, arrives or moves where the eye can follow (kit listMotion.ts).
   const rowKeys = useMemo(() => sections.flatMap((s) => [...(s.label ? [`sec:${s.label}`] : []), ...s.items.map((n) => n.id)]), [sections]);
-  useListMotion(rowsRef, keptEntry ? NO_ROWS : rowKeys, { view: [keptEntry?.id, inTrash ? "trash" : "", query, kind, tag, quick, workspace.current, room?.scope.key].join("\u0003") });
+  useListMotion(rowsRef, keptEntry || cards.shown ? NO_ROWS : rowKeys, { view: [keptEntry?.id, inTrash ? "trash" : "", query, kind, tag, quick, workspace.current, room?.scope.key].join("\u0003") });
   // Pick several notes (labs): rows are picked in the list, and one job at a time runs over them (picknotes/).
   const pickRows = useMemo(() => (shown ? sections.flatMap((s) => s.items) : null), [shown, sections]);
   const pick = usePickNotes(refs, {
-    rows: pickRows, blocked: inTrash || !!keptEntry, view: JSON.stringify([query.trim(), kind, tag, quick, room?.scope.key]), query, sel, tags, own: !room && !team, compact, composing: composingNote,
+    rows: cards.on ? cards.rows : pickRows, whole: cards.on && cards.whole, blocked: inTrash || !!keptEntry, view: JSON.stringify([query.trim(), kind, tag, quick, room?.scope.key]), query, sel, tags, own: !room && !team, compact, composing: composingNote,
     flush, back, openNote, setNotes, order, setDraft, load, loadTrash, announce, keepSpot: place.keepSpot, trashed: (id) => { surface.unlinkTrashed(workspace.current ?? "", id); },
   });
   const list: NoteListProps = {
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, pickRow, railOn, lastRow, todayRow: today.row, ask: ask.search, pick: pick.list,
+    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, pickRow, railOn, lastRow, todayRow: today.row, ask: ask.search, pick: pick.list, cards: cards.head,
   };
 
   // The control with the keyboard went away with the view it was in: on to what took its place. While the same note stays
@@ -1451,7 +1459,7 @@ export function App() {
       <h1 class="sr-only">{inTrash ? "Trash" : "Notes"}</h1>
       {railOn && <ShelfRail groups={groups} current={inTrash && !keptEntry ? "" : railCurrent} loading={shelf.railLoading && !shelf.rail} onPick={(e) => void pickEntry(e)} onRefresh={shelf.refresh} />}
       {showList && (
-        <section class={keptEntry?.private ? "list shelf-wide" : "list"} aria-label={keptEntry ? `${keptEntry.label} from ${keptEntry.provider.appName}` : "Notes list"} data-mini-region="note-list" data-mini-region-label="Notes list">
+        <section class={keptEntry?.private ? "list shelf-wide" : cards.shown ? "list cards-wide" : "list"} aria-label={keptEntry ? `${keptEntry.label} from ${keptEntry.provider.appName}` : "Notes list"} data-mini-region="note-list" data-mini-region-label="Notes list">
           {!railOn && (keptEntry || offersApps) && <ShelfPicker groups={groups} current={railCurrent} loading={false} onPick={(e) => void pickEntry(e)} />}
           {keptEntry ? (
             <div class="list-head shelf-list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header"><ShelfListHead shelf={shelf} entry={keptEntry} /></div>
@@ -1460,12 +1468,14 @@ export function App() {
           ) : (
             <div class="list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">{NoteListHead(list)}</div>
           )}
+          {cards.strip(<>
           {!keptEntry && !inTrash && ask.row}
           {!keptEntry && !inTrash && todos.row}
           {!keptEntry && !inTrash && connections.row}
           {!keptEntry && !inTrash && tidy.row}
           {!keptEntry && <NoteListNotices {...list} />}
-          <div ref={rowsRef} class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes" {...pick.list?.listen}>{keptEntry ? <ShelfItems shelf={shelf} entry={keptEntry} /> : <NoteListItems {...list} />}</div>
+          </>)}
+          <div ref={rowsRef} class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes" {...pick.list?.listen}>{keptEntry ? <ShelfItems shelf={shelf} entry={keptEntry} /> : cards.body(<NoteListItems {...list} />, { pick: pick.list, onPick: pickRow, peers: peerByNote, changed: since.changed })}</div>
           {!keptEntry && pick.foot(<NoteListFoot {...list} />)}
         </section>
       )}
@@ -1476,7 +1486,7 @@ export function App() {
       {connections.page}
       {tidy.page}
       {showEditor && !keptEntry && !pageShown && (
-        <NoteEditor refs={refs} sel={sel} compact={compact} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
+        <NoteEditor refs={refs} sel={sel} compact={alone} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
           notes={notes} room={room} ctx={ctx} error={error} setError={setError}
           trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
           back={back} startNew={startNew} startFrom={startFrom}
@@ -1487,7 +1497,7 @@ export function App() {
           onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: draft, org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
           onAddToTask={canAddWork({ at: ctx, saved: !!current && sel.kind === "note", teamNote: team && !personalCopy && !!room }) ? () => void addToTask() : undefined}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
-          surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeTicked={listAgain.change} tickTodo={todos.tick} onConnections={connections.show}
+          surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeTicked={(...change) => { cards.forget(); listAgain.change(...change); }} tickTodo={todos.tick} onConnections={connections.show}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
           dayStrip={today.strip}
           sharedChanges={since.line && !conflict ? <SinceRead key={since.line.id} line={since.line} draft={draft} onClose={closeSince} /> : shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}
