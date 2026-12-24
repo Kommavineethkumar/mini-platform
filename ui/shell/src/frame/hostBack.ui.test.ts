@@ -79,6 +79,23 @@ describe("the host comes back", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("says so over an app whose page loads but never says a word, until it is put away", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      vi.spyOn(api, "appToken").mockResolvedValue({ token: "t" } as never);
+      await act(async () => render(h(AppFrame, { item, app, layered: true }), root));
+      await act(async () => { must(root.querySelector("iframe")).dispatchEvent(new Event("load")); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+      expect(root.querySelector(".fl-boot")).toBeNull(); // an app without the SDK is not covered
+      expect(root.textContent).toBe("");
+      await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+      expect(root.querySelector(".frame-fault")?.textContent).toContain("Notes is taking longer than usual to open.");
+      expect([...root.querySelectorAll("button")].map((b) => b.textContent || b.title)).toEqual(["Try again", "Dismiss"]);
+      act(() => { must(root.querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')).click(); });
+      expect(root.querySelector(".frame-fault")).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("asks for the window's token again, and says only a new one is new", async () => {
     vi.restoreAllMocks();
     let token = "msh_one", up = true;
