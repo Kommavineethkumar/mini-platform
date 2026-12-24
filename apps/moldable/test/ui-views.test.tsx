@@ -48,6 +48,22 @@ describe("list", () => {
 });
 
 describe("table", () => {
+  it("finds rows by words once it is long, in any column, and keeps the sort", () => {
+    const people = [["Ana", "Oslo"], ["Bo", "Rome"], ["Cy", "Oslo"], ["Di", "Bonn"], ["Ed", "Rome"], ["Flo", "Oslo"], ["Gus", "Bonn"], ["Hal", "Rome"]].map(([name, city]) => ({ name, city }));
+    show(table(people.slice(0, 7)));
+    expect(ui().q('input[placeholder="Search rows"]')).toBeNull();
+    current!.unmount();
+    show(table(people));
+    const said = () => ui().q('[role="status"]')!.textContent;
+    expect(said()).toBe("8 rows");
+    const find = (v: string) => act(() => { const i = ui().q('input[placeholder="Search rows"]') as HTMLInputElement; i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    find("oslo a");
+    expect(ui().qa("tbody tr").map((r) => r.textContent)).toEqual(["AnaOslo"]);
+    expect(said()).toBe("1 of 8 rows");
+    find("zz");
+    expect(said()).toBe("No matches");
+  });
+
   it("sorts from a header button and says so with aria-sort", () => {
     show(table([{ n: "b" }, { n: "a" }, { n: "c" }]));
     const cells = () => current!.qa("tbody tr").map((r) => r.textContent);

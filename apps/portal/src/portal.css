@@ -945,5 +945,24 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .pt-can > ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .pt-can li { display: flex; align-items: flex-start; gap: var(--sp-15); }
 .pt-can li > svg { flex: none; margin-top: var(--sp-05); color: var(--ok); }
+
+/* Work you gave out (sections/GaveOut.tsx): a row's words and its question sit under the task, in line with its title. */
+.pt-gave { display: flex; flex-direction: column; gap: var(--sp-3); }
+.pt-gave h4 { margin: 0 0 var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.pt-gave-row { flex-direction: column; align-items: stretch; gap: var(--sp-05); }
+.pt-gave-row > .portal-rowbtn { flex: none; }
+.pt-gave-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pt-gave-main > .ell { font-size: var(--fs-body); }
+.pt-gave-due { flex: none; font-size: var(--fs-meta); color: var(--muted); }
+.pt-gave-due.late { color: var(--danger-ink); }
+.pt-gave-foot, .pt-gave-ask { margin-inline-start: calc(26px + var(--sp-25) + var(--sp-15)); }
+.pt-gave-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pt-gave-ask { display: flex; flex-direction: column; gap: var(--sp-2); padding-block: var(--sp-1) var(--sp-15); }
+.pt-gave-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+.pt-gave-acts .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* Since you last looked (sections/SinceLooked.tsx): one line that opens to what changed. It wraps on a narrow pane. */
+.pt-since > .btn.mini-linkbtn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.pt-since > .btn.mini-linkbtn > svg { flex: none; }
 /* The headings of Home's two columns on one line, whether or not there is a button beside them. */
 .portal-home-columns > section > :first-child { min-height: var(--hit-sm); }

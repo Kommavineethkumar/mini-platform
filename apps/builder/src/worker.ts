@@ -3,9 +3,12 @@
 //     MAX_ROWS drafts, and never writes.
 //   * `builder.draft.create.v1`: a new draft from a sentence, or from a name and blocks (core/draftCreate.ts), kept under those
 //     same keys so Builder opens on it. It writes a draft and nothing else: it does not install, export or publish.
+//   * `builder.apps.list.v1` and `builder.app.change.v1`: the apps Builder keeps, and a change left with one of them for the person
+//     to read and send (core/appChange.ts). Neither changes an app.
 //   * `builder.drawing.look.v1`: a picture of a drawing the Agent made, and what is wrong with it (core/draw/lookAction.ts). Keeps nothing.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { type AppChangeOutput, type AppRow, keepChange, listApps } from "./core/appChange";
 import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from "./core/draftCreate";
 import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./core/draw/lookAction";
 import { addDraft, type KvLike } from "./core/persist";
@@ -16,6 +19,8 @@ export type BuilderActions = {
   "builder.widget.drafts.v1": { input: Record<string, never> | undefined; output: BuilderWidget };
   "builder.drawing.look.v1": { input: DrawingLookInput; output: DrawingLookOutput };
   "builder.draft.create.v1": { input: DraftCreateInput; output: DraftCreateOutput };
+  "builder.apps.list.v1": { input: { find?: string } | undefined; output: { apps: AppRow[]; more: number } };
+  "builder.app.change.v1": { input: { app: string; change: string }; output: AppChangeOutput };
 };
 
 const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null;
@@ -45,5 +50,11 @@ export default defineWorker<BuilderActions>({
     const { draft, output } = draftFromRequest(input, uniqueId());
     await addDraft(kvOf(ctx), draft);
     return output;
+  },
+  async "builder.apps.list.v1"(input, ctx) {
+    return listApps(kvOf(ctx), input);
+  },
+  async "builder.app.change.v1"(input, ctx) {
+    return keepChange(kvOf(ctx), input);
   },
 });

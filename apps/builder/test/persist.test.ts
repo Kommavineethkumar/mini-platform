@@ -52,6 +52,17 @@ describe("drafts are kept", () => {
     await s.save({ ...d, name: "Kept in memory" });
     expect((await s.load("focus")).name).toBe("Kept in memory");
   });
+  it("tells when another view changed a project since this one read or saved it", async () => {
+    const kv = memoryKv();
+    const a = new Store(kv), b = new Store(kv);
+    const mine = await a.create("Mine");
+    expect(await a.newerThan(mine)).toBeNull();
+    const theirs = setFile(await b.project(mine.projectId as string), "view", "// theirs");
+    await b.save(theirs);
+    expect((await a.newerThan(mine))?.files.view).toBe("// theirs");
+    expect(await b.newerThan(theirs)).toBeNull();
+    expect(await new Store(null).newerThan(mine)).toBeNull();
+  });
   it("can discard a draft", async () => {
     const kv = memoryKv();
     const s = new Store(kv);

@@ -3,8 +3,8 @@
 // so no key press or click reaches the shell underneath; the host also refuses sealed reads while locked.
 import { render } from "preact";
 import { effect } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, useFocusScope, useOverlayHold } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Icon, leaveGhost, useFocusScope, useOverlayHold } from "@mini/kit";
 import type { DataProtectionStatus } from "../api/client";
 import { LockedPanel } from "../pages/onboarding/Recovery";
 import { protection, showsLock, startLockWatch } from "../state/lock";
@@ -21,8 +21,14 @@ export function LockScreen({ st, onUnlocked }: { st: DataProtectionStatus; onUnl
   // page is inert. `useLockScreen` gives focus back once unlocked, after the inert is lifted, so the scope does not.
   const box = useRef<HTMLDivElement>(null);
   useFocusScope(box, { first: "input", restore: false });
+  // Locking hides the window in one frame, as it must; unlocking lets a picture of the screen fade off it. A copied field
+  // carries what was typed in it, so the picture's fields are emptied: a passphrase or key is never drawn after the unlock.
+  useLayoutEffect(() => {
+    const el = box.current;
+    return () => { if (el) for (const f of leaveGhost(el)?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea") ?? []) f.value = ""; };
+  }, []);
   return (
-    <div ref={box} role="dialog" aria-modal="true" aria-label="Mini is locked" data-testid="lock-screen"
+    <div ref={box} class="lock-screen" role="dialog" aria-modal="true" aria-label="Mini is locked" data-testid="lock-screen"
       style={{ position: "fixed", inset: 0, zIndex: 1000, background: "var(--ground-solid)", display: "flex", alignItems: "center", justifyContent: "center", padding: "var(--sp-6)", overflow: "auto" }}>
       {/* Only the shell under this host is inert, so the strip and the window buttons stay live while locked. */}
       <BootDrag />
@@ -62,6 +68,8 @@ export function useLockScreen(active: boolean, autoLock = true): void {
     if (!locked) return;
     const host = document.createElement("div");
     host.id = HOST_ID;
+    // The host goes with the screen: a portal's class (kit exit.ts) has the screen leave its fading copy beside it.
+    host.className = "mini-portal";
     document.body.appendChild(host);
     // Where focus was, to give it back after unlocking (saved before the blur below).
     const prev = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
