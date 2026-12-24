@@ -18,6 +18,7 @@ import {
 } from "./heard";
 import { sendWave } from "./PlayLayer";
 import "./heard.css";
+import { onDevice } from "./kept";
 
 /** Whether the Everyone heard lab is on, kept up to date as Settings change. */
 export function useHeardLab(): boolean {
@@ -34,7 +35,7 @@ const BLOOM_MS = 1_200;
 const WAVES = 3;
 
 const hideKey = (session: string) => `creative.heard.hidden.${session}`;
-const hiddenHere = (session: string): boolean => { try { return localStorage.getItem(hideKey(session)) === "1"; } catch { return false; } };
+const hiddenHere = (session: string): boolean => { try { return onDevice.getItem(hideKey(session)) === "1"; } catch { return false; } };
 
 export interface HeardChipProps {
   live: LiveSessionLike | LiveSession;
@@ -122,7 +123,7 @@ export function HeardChip({ live, session, entries, peers, me, wave = false, onR
       {open && (
         <HeardPanel heard={heard} at={open} live={live as LiveSessionLike} timer={state?.timer !== null && state?.timer !== undefined}
           wave={wave} onRound={onRound} bloom={bloom}
-          onHide={() => { try { localStorage.setItem(hideKey(session), "1"); } catch { /* private window */ } setHidden(true); setOpen(null); }}
+          onHide={() => { try { onDevice.setItem(hideKey(session), "1"); } catch { /* private window */ } setHidden(true); setOpen(null); }}
           onClose={() => { setOpen(null); chip.current?.focus(); }} />
       )}
     </>

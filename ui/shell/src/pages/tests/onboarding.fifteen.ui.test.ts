@@ -92,7 +92,7 @@ describe("Fifteen seconds on setup's first screen", () => {
     expect(choiceText("room")).toBe("Your first room, Shipping: Editor and Terminal side by side, Editor wider. It sits at the top of Rooms.");
     expect(choiceText("leash")).toContain("Mini's default; nothing gets more room");
     expect(document.querySelectorAll(".fif-sketch .fif-pane").length).toBe(2);
-    for (const name of ["Undo the first room", "Undo the start page", "Undo quiet hours", "Undo the agent's leash"]) expect(button(name)).toBeTruthy();
+    for (const name of ["Undo the first room", "Undo the start page", "Undo quiet hours", "Undo what the Agent may do"]) expect(button(name)).toBeTruthy();
 
     await choose("What you mostly use Mini for", "write");
     expect(choiceText("room")).toContain("Writing: Notes and Browser side by side at equal width");

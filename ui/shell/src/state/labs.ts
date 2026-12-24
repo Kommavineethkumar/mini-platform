@@ -464,7 +464,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards";
+  | "collectpage" | "earliertimes" | "afterwards" | "during";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -2531,6 +2531,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Once a meeting is over, plan a follow-up with the same people in one press. Its notes start with the next steps and what was not reached. You can also send what came of it to Notes or another app you pick.",
     where: "Schedule, in an event that is over: \"After it\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAfterwards" },
+  },
+  {
+    id: "during",
+    name: "While a meeting is on",
+    sentence: "While one of your meetings is on, its card in Up next says which point you are at, about how long each open one has, and what comes next. Tick it off, write down what came of it or add a next step right there. Near the end it says what is still open.",
+    where: "Schedule, on the card of the meeting that is on, in Up next",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsDuring" },
   },
   {
     id: "todos",
