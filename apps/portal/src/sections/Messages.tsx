@@ -35,7 +35,13 @@ import { SentCard } from "./SendTo";
 import { DraftItems, ItemPicker, MessageCards, itemsFull, sameItem, type PickedItem } from "./MessageItems";
 import { AddFromMessage, moveBetweenAdds, type AddTools } from "./FromMessage";
 import { Answering, Answers, ReplyButton } from "./AnswerTo";
+import { MarkChips, ReactButton } from "./MessageMarks";
 import { canAnswer } from "../answering";
+import { canCorrect, isOwn, lastToCorrect } from "../changing";
+import { useChanges } from "../useChanges";
+import { ChangeButton, MessageEditor, askTakeBack } from "./ChangeMessage";
+import type { Mark } from "../marks";
+import { useMarks } from "../useMarks";
 import { newestOf } from "../fromMessage";
 
 /** Words for a failure; a missing grant says which one, since Portal reaches messages through its own capability. */
@@ -221,6 +227,8 @@ export function Messages() {
   // Labs: the last few messages of each, for whose turn it is, read with the last line.
   const [recents, setRecents] = useState<Record<string, Message[]>>({});
   const fetched = useRef(new Map<string, number>());
+  const few = useRef(1);
+  few.current = brief ? RECENT : 1;
   const previewReads = useMemo(() => new Map<string, Promise<ChatMessage[]>>(), [msgs, brief]);
   // Turned on while Messages is open: one line of each is not enough, so they are read again.
   useLayoutEffect(() => { if (brief) fetched.current.clear(); }, [brief]);
@@ -327,6 +335,13 @@ export function Messages() {
         if (!known || !m) soon();
       }));
       offs.push(mini.on("portal.resync", (e: any) => { if (ours(e)) soon(); }));
+      // The last line of a conversation was corrected or taken back: read it again.
+      offs.push(mini.on("portal.event", (e: any) => {
+        const id = e?.targetId;
+        if (e?.action !== "message.changed" || !ours(e) || typeof id !== "string" || fetched.current.get(id) === undefined || Number(e.detail?.seq) <= fetched.current.get(id)! - few.current) return;
+        fetched.current.delete(id);
+        setConvs((list) => [...list]);
+      }));
     } catch { /* no host events: the list refreshes when it is opened again */ }
     return () => { if (timer) clearTimeout(timer); offs.forEach((f) => f()); };
   }, [s.account, org, load, observedHeads, me]);
@@ -870,11 +885,15 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     return () => { current = false; retryableLink.current = undefined; };
   }, [focus, status, linkAttempt]);
 
+  // Brief lines (Labs) carry no marks of their own.
+  const { of: marksOn, press: pressMark, canChange } = useMarks({ account: s.account, org: bare(s.org.id), conversation: id, me: bare(me.replace(/^user:/, "")), items, ready: status === "ready" && !brief });
+  const marks = useMemo(() => items.reduce((n, m) => n + (m.pending || !marksOn(m.id).length ? 0 : 1), 0), [items, marksOn]);
+
   // Keep the newest in view while the reader is at the bottom.
   useEffect(() => {
     const el = log.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items.length, status]);
+  }, [items.length, status, marks]);
   const onScroll = () => {
     scrollVersion.current++;
     const el = log.current;
@@ -966,6 +985,46 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     b.go(land.message, land.line);
   }, [status, items.length]);
   useEffect(() => { if (brief && highlight) b.go(highlight); }, [brief, highlight]);
+
+  // One's own message, corrected or taken back; what others do to theirs comes in the same way.
+  const [changing, setChanging] = useState<{ id: string; /** The message box, when it was opened from there. */ from?: HTMLElement } | null>(null);
+  const changed = (now: Message[]) => {
+    setItems((l) => now.reduce((all, m) => (l.some((x) => !x.pending && x.id === m.id) ? upsert(all, m) : all), l));
+    if (now.some((m) => m.removed && m.id === replying?.id)) setReplying(null);
+  };
+  useChanges({ account: s.account, org: bare(s.org.id), conversation: id, handle, items, ready: status === "ready", onRead: changed });
+  const change = async (ask: Promise<Message | null>): Promise<boolean> => {
+    const h = handle.current;
+    try {
+      const m = await ask;
+      if (m && handle.current === h) changed([m]);
+      return true;
+    } catch (e) { toast(explain(e), "error"); return false; }
+  };
+  // The keyboard goes back to where the box was opened: the message, whose button stands again, or the message box. Not when
+  // the person went on elsewhere while it was saved.
+  const closeChange = (m: Message, back: boolean) => {
+    const from = changing?.from;
+    setChanging(null);
+    requestAnimationFrame(() => {
+      const row = [...(log.current?.querySelectorAll<HTMLElement>(".msg-item[data-id]") ?? [])].find((el) => el.dataset.id === m.id), doc = row?.ownerDocument;
+      if (doc && (back || !doc.activeElement || doc.activeElement === doc.body)) (from?.isConnected ? from : row?.querySelector<HTMLElement>('[data-add="change"]') ?? row)?.focus({ preventScroll: true });
+    });
+  };
+  const takeBack = (m: Message) => change(api.takeBackMessage(s.account, bare(s.org.id), id, m.id));
+  const changeOf = (m: ChatMessage): Change | undefined => {
+    if (!canChange || !member || !isOwn(m, me)) return undefined;
+    const correct = canCorrect(m);
+    return { correct,
+      onPress: () => { if (correct) setChanging({ id: m.id }); else void askTakeBack().then((yes) => { if (yes) void takeBack(m); }); },
+      ...(correct && changing?.id === m.id ? { editor: <MessageEditor m={m} names={names} people={people} onSave={(body) => change(api.correctMessage(s.account, bare(s.org.id), id, m.id, body))}
+        onTakeBack={() => takeBack(m)} onClose={(back) => closeChange(m, back)} /> } : {}) };
+  };
+  const correctLast = (from: HTMLElement) => {
+    const m = canChange && member ? lastToCorrect(items, me) : undefined;
+    if (m) setChanging({ id: m.id, from });
+    return !!m;
+  };
 
   // The message the next one answers. The portal tells whoever wrote it, also where they are not named.
   const [replying, setReplying] = useState<Message | null>(null);
@@ -1066,6 +1125,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
             return <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
               highlight={!m.pending && m.id === highlight} onDm={onDm} sent={sentCard(m)} add={addTools} addStop={!m.pending && m.id === newest}
+              marks={m.pending ? [] : marksOn(m.id)} change={changeOf(m)} {...(pressMark ? { onMark: pressMark } : {})}
               answers={<Answers m={m} items={items} names={names} me={me} onFind={onFind} />} {...(member && canAnswer(m) ? { onReply: (to: Message) => setReplying({ ...to }) } : {})}
               onShowOriginal={original ? event => showOriginal(event, m, original) : undefined} />;
           })}
@@ -1083,7 +1143,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       {status === "ready" && conv && (member
         ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} canAdd={!outsideHosts(conv.members).length} brief={brief}
           replying={replying} answering={replying && <Answering m={replying} names={names} me={me} onStop={() => setReplying(null)} />} onStopReply={() => setReplying(null)}
-          onSend={async (body, subject, written) => { const to = replying, r = await send(body, subject, written, to); if (r !== "failed") setReplying(now => (now === to ? null : now)); return r; }} returned={returned} unsentKey={`${receiptTarget}/${id}`}
+          onSend={async (body, subject, written) => { const to = replying, r = await send(body, subject, written, to); if (r !== "failed") setReplying(now => (now === to ? null : now)); return r; }} returned={returned} unsentKey={`${receiptTarget}/${id}`} onCorrectLast={correctLast}
           receiptScope={JSON.stringify([receiptTarget, conv.org, conv.id, conv.scope.kind, conv.scope.id, conv.scope.kind === "project" ? conv.scope.workspaceId : undefined])} />
         : <p class="msg-note msg-readonly" role="note" id={historyScope ? `${historyId}-read-only` : undefined}>{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
       {membersOpen && conv && <MembersPanel conv={conv} item={!!about} msgs={msgs} me={me} names={names} directory={directory}
@@ -1107,9 +1167,12 @@ function MessageTime({ at }: { at: number }) {
 /** How old an own message may be to still be the one just sent. */
 const JUST_SENT_MS = 10_000;
 
-function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent, add, addStop, answers, onReply, onShowOriginal }: {
+/** What its writer can do about a message. */
+interface Change { /** Its words can be changed. */ correct: boolean; onPress: () => void; /** Its words in a box, while they are being changed. */ editor?: ComponentChildren }
+
+function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent, add, addStop, answers, marks, change, onMark, onReply, onShowOriginal }: {
   m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean;
-  onDm: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; /** What it answers, over its words. */ answers?: ComponentChildren; onReply?: (m: Message) => void; onShowOriginal?: (event: MouseEvent) => void;
+  onDm: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; /** What it answers, over its words. */ answers?: ComponentChildren; marks: readonly Mark[]; change?: Change; onMark?: (m: Message, emoji: string) => void; onReply?: (m: Message) => void; onShowOriginal?: (event: MouseEvent) => void;
 }) {
   // The message this person just sent settles into the log; one that comes in by itself does not move.
   const item = useRef<HTMLLIElement>(null);
@@ -1129,6 +1192,13 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent
   const id = m.pending ? undefined : m.id;
   const via = m.pending ? undefined : viaWords(m.via);
   const { text, items: cards } = splitItems(m.body);
+  // Its writer took it back: who and when, and the portal's own words for it.
+  if (!m.pending && m.removed) {
+    return <li ref={item} class="msg-item" data-mine={mine ? "" : undefined} data-gone="" data-highlight={highlight ? "" : undefined} data-id={id} tabIndex={-1}>
+      <div class="msg-meta"><span class="msg-who">{author?.host ? `${author.name}@${author.host}` : who}</span> <MessageTime at={m.at} /></div>
+      <p class="msg-body">{m.body}</p>
+    </li>;
+  }
   return (
     <li ref={item} class="msg-item" data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-highlight={highlight ? "" : undefined} data-id={id} tabIndex={-1}>
       <div class="msg-meta">
@@ -1139,16 +1209,20 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent
         {m.pending
           ? <span class="msg-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
           : <MessageTime at={m.at} />}
-        {!m.pending && onReply && <ReplyButton m={m} names={names} me={me} stop={addStop} onReply={onReply} />}
-        {!m.pending && add && <AddFromMessage m={asRead(m)} tools={add} stop={addStop} />}
+        {!m.pending && m.edited !== undefined && <span class="muted" title={Number.isFinite(new Date(m.edited).getTime()) ? preciseMessageTime.format(m.edited) : undefined}>Edited</span>}
+        {change && !change.editor && <ChangeButton correct={change.correct} stop={addStop} onPress={change.onPress} />}
+        {!m.pending && !change?.editor && onMark && <ReactButton m={m} marks={marks} names={names} me={me} stop={addStop} onPress={onMark} />}
+        {!m.pending && !change?.editor && onReply && <ReplyButton m={m} names={names} me={me} stop={addStop} onReply={onReply} />}
+        {!m.pending && !change?.editor && add && <AddFromMessage m={asRead(m)} tools={add} stop={addStop} />}
       </div>
       {answers}
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
-      {(text || !cards.length) && <p class="msg-body"><Words text={cards.length ? text : asRead(m).body} names={names} me={me} onDm={onDm} mention="msg-mention" /></p>}
+      {change?.editor ?? ((text || !cards.length) && <p class="msg-body"><Words text={cards.length ? text : asRead(m).body} names={names} me={me} onDm={onDm} mention="msg-mention" /></p>)}
       <MessageCards items={cards} />
       {sent}
       {!m.pending && <ShareRef text={m.body} />}
       <ReceivedPartnerProposal message={m} conversationId={conversationId} kind={kind} me={me} />
+      {!m.pending && <MarkChips m={m} marks={marks} names={names} me={me} {...(onMark ? { onPress: onMark } : {})} />}
     </li>
   );
 }
@@ -1173,10 +1247,11 @@ function ShareRef({ text }: { text: string }) {
 
 type ComposeSendOutcome = "accepted" | "confirmed" | "failed";
 
-function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope, brief, returned, unsentKey, replying, answering, onStopReply }: {
+function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope, brief, returned, unsentKey, replying, answering, onStopReply, onCorrectLast }: {
   brief: boolean; returned: Written | null; unsentKey: string;
   /** The message the next one answers, its line over the box, and Escape taking it off. */
   replying: Message | null; answering: ComponentChildren; onStopReply: () => void;
+  /** The Up arrow in an empty box: the person's last message, to correct. Answers whether there was one. */ onCorrectLast: (from: HTMLElement) => boolean;
   kind: ConversationKind; subject?: string; people: Person[]; /** Tasks and projects can be added: not where someone reads on another portal, whose own has neither. */ canAdd: boolean; onSend: (body: string, subject?: string, written?: Written) => Promise<ComposeSendOutcome>; receiptScope: string;
 }) {
   // A return to an identically named/accounted conversation is still a new presentation lifetime.
@@ -1291,6 +1366,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
     }
     if (e.key === "Escape" && replying) { e.preventDefault(); e.stopPropagation(); onStopReply(); return; }
+    if (e.key === "ArrowUp" && !replying && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !currentDraft.current.draft && !currentDraft.current.items.length && input.current && onCorrectLast(input.current)) { e.preventDefault(); return; }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
   };
   return (
@@ -1310,7 +1386,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
         if (field instanceof HTMLTextAreaElement) typed(field);
         else edit({ subject: field.value });
       }}>
-      <span id="msg-compose-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
+      <span id="msg-compose-keys" class="sr-only">Enter sends. Shift+Enter starts a new line. The Up arrow in an empty box edits your last message.</span>
       {kind === "mail" && withSubject && <input class="inp msg-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => edit({ subject: e.currentTarget.value })}
         onKeyDown={e => {
           if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || composing.current ||

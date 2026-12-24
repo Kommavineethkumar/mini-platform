@@ -37,7 +37,7 @@ const PROMPTS: &[Prompt] = &[
         description: "Who of your team has Mini open now, and what they are looking at, as far as they show it.",
         args: &[],
         actions: &["platform.team.people.v1"],
-        text: "Tell me who of my team is in Mini now and what they have open. Call {0}. Keep to those who are here and one line on the others. If it says it cannot know, say that instead of calling someone away.",
+        text: "Tell me who of my team is in Mini now and what they have open. Call {0}. Keep to those who are here, give what people say of themselves (`status`) as they say it, and one line on the others. If it says it cannot know, say that instead of calling someone away.",
     },
     Prompt {
         name: "with_me",
@@ -93,6 +93,17 @@ const PROMPTS: &[Prompt] = &[
         ],
         actions: &["platform.team.items.v1", "platform.team.item.handover.v1"],
         text: "Hand an item over to a teammate for me in Mini.\nItem: {item}\nTo: {to}\nNote: {note}\nFind the item with {0}; when I say \"this\", call it with {\"show\": \"on_screen\"} and take the one with front. If more than one fits, or none does, ask me which. Then call {1} with its app, key and title as given there, the person, and my note word for word if I gave one. Mini asks me before anyone sees it.",
+    },
+    Prompt {
+        name: "set_status",
+        title: "Set my status",
+        description: "Tells your team in a few words how things are with you. Mini asks you before they see it.",
+        args: &[
+            Arg { name: "say", title: "Status", description: "For example: Out today.", required: true },
+            Arg { name: "until", title: "Until", description: "For example: Monday, 3 pm, or until I clear it.", required: false },
+        ],
+        actions: &["platform.team.status.set.v1"],
+        text: "Set my status in Mini, which my team sees beside my name.\nStatus: {say}\nUntil: {until}\nCall {0} with my words as they are, up to 60 characters, and work out `until` from what I gave and the time now where I am. When I gave no end and my words do not say one, ask me. Mini asks me before anyone sees it. Then say in one line until when it stands, and name any workspace it did not reach.",
     },
 ];
 

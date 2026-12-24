@@ -16,7 +16,7 @@ export function LockSection({ s, reload }: { s: DataProtectionStatus; reload: ()
     <SettingGroup id="lock" title="Lock" sub="Closes your data until you open it again.">
       <Setting id="lock-now" title="Lock Mini now" sub={unlockHint(s)} help="Mini keeps running; what you had open stays where it is."
         control={<Button icon="lock" disabled={act.busy} onClick={async () => { if (await act.run(() => api.dpLock("manual"))) reload(); }}>Lock now</Button>} />
-      <Setting id="lock-idle" title="Lock when I am away" sub={`After this long without using Mini.${s.hasOsSlot && !al.custom ? " Off by default, because Mini opens again by itself when it restarts." : ""}`}
+      <Setting id="lock-idle" title="Lock when I am away" sub="After this long without using Mini." help={s.hasOsSlot && !al.custom ? "Off by default, because Mini opens again by itself when it restarts." : undefined}
         control={<Select<string> ariaLabel="Lock when I am away" value={idle} width={220} options={options.map((c) => ({ value: String(c.minutes), label: c.label }))} onChange={(v) => { setIdle(v); void set({ idleMinutes: Number(v) }); }} />} />
       <Setting id="lock-sleep" title="Lock when the computer sleeps" sub="Also when the lid closes or the screen locks." help="As far as Mini can tell, which depends on what your system reports."
         control={<Toggle on={al.onSleep} label="Lock when the computer sleeps" onChange={(v) => void set({ onSleep: v })} />} />

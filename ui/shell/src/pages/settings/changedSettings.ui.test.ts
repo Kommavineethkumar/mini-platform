@@ -3,13 +3,18 @@
 // alone or all at once, with Undo.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getTextFont, getTextSize, setTextFont, setTextSize } from "@mini/kit";
 import { api, invalidateCoreSettingsCache } from "../../api/client";
+import { loadCommands } from "../../frame/commandsLoader";
 import { forgetSettingFacts } from "../../frame/palette/settingFacts";
 import { SETTINGS } from "../../frame/palette/settingRows";
 import { densityPref, setDensity } from "../../state/appearance";
 import { setTipsOff } from "../../state/firstHints";
+import { gesturePrefs } from "../../state/gestures";
+import { EMPTY_GESTURES } from "../../state/gesturesModel";
+import { shortcutOs, shortcutPrefs } from "../../state/shortcuts";
+import { EMPTY_PREFS, bindingOf, formatChord } from "../../state/shortcutsModel";
 import { apps, themePref, topbarVoiceButton } from "../../state/store";
 import { must } from "../../testSupport";
 import { ENTRY_DEFAULTS, NOT_LISTED, PASSING, changedSettings, loadChangedFacts, putSetting } from "./changedModel";
@@ -17,6 +22,9 @@ import { ChangedSettings } from "./ChangedSettings";
 import { BROWSER_APP } from "./engineLogic";
 import { ROW_IDS, searchSettings } from "./search";
 import { VOICE_APP_ID } from "./voiceModel";
+
+// The names of actions come with the shell's commands, which are slow to load the first time here.
+beforeAll(async () => { await loadCommands(); }, 60_000);
 
 let core: Record<string, unknown>, own: Record<string, Record<string, unknown>>;
 let root: HTMLElement;
@@ -35,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root)); root.remove(); document.body.innerHTML = "";
   act(() => { setTextSize("default"); setTextFont("default"); setDensity("comfortable"); setTipsOff(false); topbarVoiceButton.value = true; themePref.value = "system"; });
+  shortcutPrefs.value = EMPTY_PREFS; gesturePrefs.value = EMPTY_GESTURES;
   apps.value = []; forgetSettingFacts(); vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
@@ -64,6 +73,33 @@ describe("what is changed", () => {
     expect(own[BROWSER_APP]).toEqual({ sleepAfterMinutes: 3, other: "kept" });
     expect(own[VOICE_APP_ID]).toEqual({ rate: 1, wake: "listen", other: "kept" });
     expect(getTextSize()).toBe("default");
+  });
+  it("lists a changed key and a changed gesture by what they do, and puts each back alone", async () => {
+    shortcutPrefs.value = { overrides: { toggleSidebar: { key: "Alt+Shift+Z" }, togglePalette: { key: null }, "open:gone.app": { key: "Alt+Shift+G" } }, capsHyper: false };
+    gesturePrefs.value = { swipes: { "topbar.swipe": "pane" }, presses: { "pane.double": "closeView" } };
+    const facts = await loadChangedFacts(), list = changedSettings(facts);
+    const was = (cmd: string) => { const c = bindingOf({}, cmd, "key", { os: shortcutOs, hyper: false }); return c ? formatChord(c, shortcutOs) : "No key"; };
+    expect(list.map((c) => [c.section, c.title, c.now, c.dflt])).toEqual([
+      ["shortcuts", "Swipe sideways on the top bar", "Switch pane", "Do nothing"],
+      ["shortcuts", "Double-click a pane's name", "Close view", "Do nothing"],
+      ["shortcuts", "Show or hide the sidebar", formatChord("Alt+Shift+Z", shortcutOs), was("toggleSidebar")],
+      ["shortcuts", "Open the bar", "No key", was("togglePalette")],
+      ["shortcuts", "An action that is not here now", formatChord("Alt+Shift+G", shortcutOs), "No key"],
+    ]);
+    const before = structuredClone(shortcutPrefs.value.overrides), one = must(list[2]);
+    expect(await putSetting(one.id, one.back, facts)).toBe(true);
+    expect(Object.keys(shortcutPrefs.value.overrides)).toEqual(["togglePalette", "open:gone.app"]);
+    expect((core.shortcuts as { bindings: unknown }).bindings).toEqual(shortcutPrefs.value.overrides);
+    // Undo: the row is not in the list any more, and the key still comes back as it was.
+    expect(await putSetting(one.id, one.value, facts)).toBe(true);
+    expect(shortcutPrefs.value.overrides).toEqual(before);
+    for (const c of changedSettings(facts)) await putSetting(c.id, c.back, facts);
+    expect(changedSettings(await loadChangedFacts())).toEqual([]);
+    expect(gesturePrefs.value).toEqual(EMPTY_GESTURES);
+  });
+  it("leaves out a Hyper key while its lab is off", async () => {
+    shortcutPrefs.value = { overrides: { voice: { hyper: "Hyper+J" } }, capsHyper: true };
+    expect(changedSettings(await loadChangedFacts())).toEqual([]);
   });
   it("leaves out what the organisation chose", async () => {
     core["general.startPage"] = "newtab"; core["general.startPageLocked"] = true;

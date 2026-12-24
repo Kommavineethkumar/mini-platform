@@ -43,14 +43,14 @@ const press = (c: Chord, target: EventTarget = canvas, type: "keydown" | "keyup"
 /** Every act called, as `name(args)`, in order; not the Laser's or Focus's look at Escape (whether it is in hand, whether a frame has the focus), which act only when they say so. */
 const called = (): string[] =>
   (Object.keys(acts) as ActName[]).flatMap((name) => acts[name].mock.calls.map((args) => `${name}(${args.filter((a) => !(a instanceof KeyboardEvent)).map((a) => JSON.stringify(a)).join(",")})`))
-    .filter((c) => c !== 'laserKey("off")' && c !== 'focusKey("escape")' && !c.startsWith("hopKey("));
+    .filter((c) => c !== 'laserKey("off")' && c !== 'focusKey("escape")' && c !== "putToolDown()" && !c.startsWith("hopKey("));
 /** The same, without the first looks at each key: Enter's at the picked tool, the mind map's, and Frame hop's (Labs) whether an offer is up. */
 const did = (): string[] => called().filter((c) => !c.startsWith("mindKey(") && !c.startsWith("hopKey(") && !c.startsWith("focusKey(") && c !== "place()");
 
 beforeEach(() => {
   acts = {
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), walk: vi.fn(), voteKey: vi.fn(() => false), resize: vi.fn(), place: vi.fn(() => false), mindKey: vi.fn(() => false), focusKey: vi.fn(() => false),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), walk: vi.fn(), voteKey: vi.fn(() => false), resize: vi.fn(), place: vi.fn(() => false), putToolDown: vi.fn(() => false), mindKey: vi.fn(() => false), focusKey: vi.fn(() => false),
   };
   const store = new Layout();
   store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
@@ -112,6 +112,35 @@ describe("the board's keys", () => {
     press({ key: "Escape" }, button);
     expect(called()).toEqual(["setSelection([])"]);
     button.remove();
+  });
+
+  it("Escape puts a picked tool down before anything else, from the toolbar too, and with a shape half drawn", () => {
+    let held = true;
+    acts.putToolDown = vi.fn(() => { const was = held; held = false; return was; });
+    press({ key: "Escape" });
+    expect(held).toBe(false);
+    expect(called()).toEqual([]);
+    press({ key: "Escape" });
+    expect(called()).toEqual(["setSelection([])"]);
+    const bar = document.createElement("div"), button = document.createElement("button"), menu = document.createElement("div"), row = document.createElement("button");
+    bar.className = "bar";
+    menu.setAttribute("role", "menu");
+    menu.append(row);
+    bar.append(button, menu);
+    document.body.append(bar);
+    acts.putToolDown.mockClear();
+    acts.setSelection.mockClear();
+    press({ key: "Escape" }, row);
+    expect(acts.putToolDown).not.toHaveBeenCalled();
+    press({ key: "Escape" }, button);
+    expect(acts.putToolDown).toHaveBeenCalledOnce();
+    expect(called()).toEqual([]);
+    bar.remove();
+    acts.putToolDown.mockClear();
+    host.mode.current = { kind: "drawing", shape: "rect", from: { x: 0, y: 0 }, to: { x: 9, y: 9 } };
+    press({ key: "Escape" });
+    expect(called()).toEqual(['dispatch({"type":"cancel"})']);
+    expect(acts.putToolDown).toHaveBeenCalledOnce();
   });
 
   it.each<[string, Chord, string]>([

@@ -31,9 +31,11 @@ describe("a shared trip", () => {
   it("lets go of a code kept back once a teammate shares one", () => {
     const own = shared(false).contents, rows = rowsFor(toShare(whole, ASHA, false)).map((r) => (r.id.startsWith("b.") ? { ...r, value: { ...r.value, code: "NEW1" } } : r));
     const b = fromRoom(ID, rows, TEAM, own)?.contents.bookings[0];
-    expect(b).toMatchObject({ code: "NEW1" });
-    expect(b?.mine).toBeUndefined();
-    expect(b?.phone).toBeUndefined();
+    // The phone number nobody shared is still hers alone.
+    expect(b).toMatchObject({ code: "NEW1", phone: "+351 1", mine: "phone" });
+    const both = fromRoom(ID, rows.map((r) => (r.id.startsWith("b.") ? { ...r, value: { ...r.value, phone: "+351 2" } } : r)), TEAM, own)?.contents.bookings[0];
+    expect(both).toMatchObject({ code: "NEW1", phone: "+351 2" });
+    expect(both?.mine).toBeUndefined();
   });
   it("counts a tick and a kept code as the person's own, and everything else as the team's", () => {
     const was = shared(false), b = was.contents.bookings[0];
@@ -51,6 +53,10 @@ describe("a shared trip", () => {
     expect(left?.contents.packing).toEqual(contents.packing);
     expect(leftWith({ ...was, contents: { ...was.contents, plan: [], packing: [] } }, "trip000002")).toBeNull();
   });
+  it("stays with whoever shared it, with its note, also when somebody else ends the sharing", () => {
+    const was: Whole = { trip: { ...trip, note: "Bring the keys", team: { ...TEAM, going: [] } }, contents: emptyContents() };
+    expect(leftWith(was, "trip000002")).toEqual({ trip: { ...trip, id: "trip000002", note: "Bring the keys" }, contents: emptyContents() });
+  });
   it("says who wants what, and forgets it when it is a trip of one's own again", () => {
     const rows = [...rowsFor(toShare(whole, ASHA, false)), votesRow("w", BEN, ["plan000001", "gone000001"]), votesRow("w", ASHA, ["plan000001"])], back = fromRoom(ID, rows, TEAM, emptyContents());
     expect(back?.contents.plan[0]?.wants).toEqual([ASHA, BEN]);
@@ -66,7 +72,7 @@ describe("a shared trip", () => {
     expect(back?.contents.dates).toEqual([{ ...may, can: [BEN] }]);
     expect(back && changesFrom(back, { ...back, contents: { ...back.contents, dates: [may] } })).toEqual([]);
     expect(back && toOwn(back).contents.dates).toEqual([]);
-    expect(back && leftWith(back, "trip000002")).toBeNull();
+    expect(leftWith({ ...open, trip: { ...open.trip, team: { ...TEAM, self: BEN, going: [] } } }, "trip000002")).toBeNull();
     for (const dates of [undefined, [], ["2027-05-14"], ["2027-05-21", "2027-05-14"], ["2027-05-14", "2029-05-14"], "2027-05-14"]) expect(tripProblem("d.date000001", { dates }), JSON.stringify(dates)).not.toBeNull();
     expect(tripProblem("c.u9", "x")).not.toBeNull();
   });

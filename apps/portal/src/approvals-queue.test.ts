@@ -459,11 +459,10 @@ describe("Approvals queue", () => {
     state.listings = []; state.devices = []; state.agent = [];
     state.readProject = outcome === "failed" ? () => { throw { status: 503, message: "Unavailable" }; } : () => ({ toDecide: null });
     mount();
-    await vi.waitFor(() => expect(buttons("Project access")).toHaveLength(1));
-    await press("Project access");
+    // Nothing else waits, so the page opens on what could not be checked and Retry is in sight.
     await findText("Couldn’t check project access requests.");
     expect(root.textContent).not.toContain("Nothing waiting");
-    expect(state.projectReads).toBe(1);
+    const before = state.projectReads;
     expect(state.posts).toEqual([]);
 
     let complete!: (value: unknown) => void;
@@ -474,7 +473,7 @@ describe("Approvals queue", () => {
       await vi.waitFor(() => expect(complete).toBeDefined());
       await findText("Checking project access requests…");
       expect(root.textContent).not.toContain("Nothing waiting");
-      expect(state.projectReads).toBe(2);
+      expect(state.projectReads).toBe(before + 1);
     } finally { if (complete) await act(async () => complete({ toDecide: [] })); }
     await findText("Nothing waiting");
     expect(root.textContent).not.toContain("Couldn’t check project access requests.");

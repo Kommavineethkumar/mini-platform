@@ -389,4 +389,37 @@ describe("deciding from the keyboard", () => {
     expect(state.posts).toHaveLength(1);
     expect(state.posts[0]?.path).toContain("r2");
   });
+
+  const side = () => root.querySelector<HTMLElement>('.adm-queue-main [aria-label="The chosen request"]');
+  const inSide = (label: string) => [...(side()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === label);
+
+  it("shows a device beside the list: who asks, since when, what they would get, and the two answers at the foot", async () => {
+    const device = (id: string, name: string, createdAt: number) => ({ id, name, userId: "u_k", ownerName: "Kofi", os: "Linux", miniVersion: "1.4", status: "pending", createdAt });
+    state.listings = []; state.agent = []; state.devices = [device("d1", "Linux box", Date.now() - 7_200_000), device("d2", "Spare Mac", Date.now() - 60_000)];
+    mount();
+    await vi.waitFor(() => expect(side()?.textContent).toContain("Linux box"));
+    expect(side()?.textContent).toContain("Kofi asked");
+    expect(side()?.textContent).toContain("Waiting 2 hours");
+    expect(side()?.textContent).toContain("with the access they already have");
+    // One pair of buttons on the page, not one in every row.
+    expect([...root.querySelectorAll("button")].filter((b) => b.textContent === "Approve")).toHaveLength(1);
+    await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".pt-queue-list button")].find((b) => b.textContent?.includes("Spare Mac"))?.click(); });
+    expect(side()?.textContent).toContain("Spare Mac");
+    await vi.waitFor(() => expect(inSide("Approve")?.disabled).toBe(false));
+    await act(async () => { inSide("Approve")?.click(); });
+    await vi.waitFor(() => expect(state.posts.map((p) => p.path)).toEqual(["/orgs/acme/devices/d2/approve"]));
+  });
+
+  it("shows a request to rejoin a project beside the list, and says what each answer means", async () => {
+    state.listings = []; state.agent = []; state.devices = [];
+    state.project = [{ id: "r1", projectId: "p1", projectName: "Billing", requester: { userId: "r1", name: "Sara" }, createdAt: Date.now() - 86_400_000 }];
+    mount();
+    await vi.waitFor(() => expect(side()?.textContent).toContain("Sara wants back into Billing"));
+    expect(side()?.textContent).toContain("Sara rejoins Billing as a member.");
+    expect(side()?.textContent).toContain("Sara stays out of Billing. They can ask again.");
+    await act(async () => { inSide("Deny")?.click(); });
+    expect(dialog()?.textContent).toContain("Deny Sara's request?");
+    await answer("Deny");
+    await vi.waitFor(() => expect(state.posts).toHaveLength(1));
+  });
 });

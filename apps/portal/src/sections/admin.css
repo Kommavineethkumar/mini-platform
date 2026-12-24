@@ -79,6 +79,10 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 /* Narrow: what it was about is a second line under what they did, and both take the room they need instead of being cut. */
 .portal-audit.narrow .tbl td { white-space: normal; overflow-wrap: anywhere; }
 .adm-when { display: block; font-size: var(--fs-sm); }
+/* A name in the log is a button that looks like the name: the underline says so under the pointer and on focus. */
+.adm-person { all: unset; cursor: pointer; border-radius: var(--r-md); }
+.adm-person:hover, .adm-person:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+.adm-person:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .adm-about { display: block; font-size: var(--fs-sm); }
 
 /* Server health: what a service does wraps under its name instead of being cut. */
