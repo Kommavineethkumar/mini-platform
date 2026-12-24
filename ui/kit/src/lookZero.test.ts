@@ -293,6 +293,8 @@ const ADDED_RULES: readonly string[] = [
   ".mini-pane-mark{box-sizing: border-box;}",
   ".mk-setup-text{overflow-wrap: break-word;}",
   ".hint, .card{overflow-wrap: break-word;}",
+  // A notice with actions keeps its close button on the first line under a finger (tokens.css).
+  ".mini-toast.acts .tt{flex-basis: calc(100% - 36px - var(--hit-sm));}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

@@ -904,6 +904,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-toast .ta { display: flex; flex-wrap: wrap; gap: 6px; flex: none; align-items: center; max-width: 100%; }
 .mini-toast.acts { flex-wrap: wrap; row-gap: 6px; padding-bottom: 8px; }
 .mini-toast.acts .tt { flex-basis: calc(100% - 60px); -webkit-line-clamp: 3; }
+/* The icon, two gaps and the close button beside it: under a finger the button is 40 px, which left no room and dropped it to a line of its own. */
+.mini-toast.acts .tt { flex-basis: calc(100% - 36px - var(--hit-sm)); }
 .mini-toast.acts .ta { order: 3; width: 100%; justify-content: flex-end; padding-right: 0; }
 .mini-toast .tx { width: var(--hit-sm); height: var(--hit-sm); }
 .mini-toast.dragging { transition: none !important; animation: none; }

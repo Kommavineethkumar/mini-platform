@@ -3,6 +3,8 @@
    side (a long label, a narrow window) it still drops below, as the kit draws it. Notices with more actions keep the kit's row. */
 .toasts .mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) .tt { flex: 1 1 200px; }
 .toasts .mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) .ta { order: 0; width: auto; margin-inline-start: auto; }
+/* A finger's buttons are wider: the text asks for less, or the close mark fell to a line of its own on a phone. */
+:root[data-pointer="coarse"] .toasts .mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) .tt { flex-basis: 140px; }
 /* The line under the title wraps here instead of being cut in the middle of a letter ("expires in 4 r"). */
 .toasts .mini-toast.acts .ts { white-space: normal; overflow: visible; }
 /* Beside a title cut at two lines it takes two of its own at most. */
