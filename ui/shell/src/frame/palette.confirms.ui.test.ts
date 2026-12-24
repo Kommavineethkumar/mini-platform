@@ -213,7 +213,7 @@ describe("SRC-06: risky rows ask once", () => {
     labTape.value = true;
     await mount();
     await type("forget this hour of the tape");
-    await arrowTo("Forget this hour of the desk history");
+    await arrowTo("Delete the last hour of the desk history");
     await press("Enter");
     expect(runCommand).not.toHaveBeenCalled();
     expect(step()?.textContent).toContain("Remove every desk moment from the last 60 minutes on this device. This may not be undone.");

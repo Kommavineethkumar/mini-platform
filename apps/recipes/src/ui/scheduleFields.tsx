@@ -2,10 +2,12 @@
 import { Checkbox, Field, NumberField, Segmented, Select, TimeField } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { defaultCatchUp, deviceTzOffset, deviceZone, type ScheduleForm, validZone, zoneOffsetAt } from "../core";
+import { type CalendarKind, isCalendarKind } from "../calendar";
+import { CalendarFields, MoreChoices, useCalendarFields } from "./CalendarFields";
 import { focusFell } from "./focus";
 import { DayPicker, EventTrigger } from "./parts";
 
-export type ScheduleKind = "interval" | "daily" | "weekdays" | "days" | "cron";
+export type ScheduleKind = "interval" | "daily" | "weekdays" | "days" | "cron" | CalendarKind;
 
 /** "Asia/Kolkata (UTC+5:30)": the IANA zone if the schedule has one, else just the fixed offset. */
 export function tzName(off: number, zone?: string): string {
@@ -34,7 +36,7 @@ export function useActiveSheet(onClose: () => void) {
 
 export function useScheduleFields(
   given: ScheduleForm,
-  saved: { schedule: ScheduleForm; tzOffsetMinutes?: number } | undefined,
+  saved: { schedule: ScheduleForm; tzOffsetMinutes?: number; enabled?: boolean; skipUntil?: number } | undefined,
   defaults: { every: number; at: string },
 ) {
   // A routine that only waits for an event has no times yet: turned to a schedule, it starts as a new one does.
@@ -47,6 +49,7 @@ export function useScheduleFields(
   const [at, setAt] = useState(sug.at ?? defaults.at);
   const [days, setDays] = useState<number[]>(sug.days ?? [1, 2, 3, 4, 5]);
   const [cron, setCron] = useState(sug.cron ?? "0 9 * * 1-5");
+  const cal = useCalendarFields(sug);
 
   // A new routine reads its times in the device's IANA zone; one made before zones keeps its fixed offset.
   const zone = routine ? (validZone(routine.schedule.timeZone) ? routine.schedule.timeZone : undefined) : deviceZone();
@@ -55,10 +58,12 @@ export function useScheduleFields(
       ? { kind: unit, every: Number(every) }
       : kind === "cron"
         ? { kind: "cron", cron }
-        : { kind, at, ...(kind === "days" ? { days } : {}), ...(zone ? { timeZone: zone } : {}) };
+        : isCalendarKind(kind)
+          ? { kind, at, ...cal.form(kind), ...(zone ? { timeZone: zone } : {}) }
+          : { kind, at, ...(kind === "days" ? { days } : {}), ...(zone ? { timeZone: zone } : {}) };
   const tz = zone && form.timeZone ? zoneOffsetAt(zone, Date.now()) : (routine?.tzOffsetMinutes ?? deviceTzOffset());
 
-  return { kind, setKind, every, setEvery, unit, setUnit, at, setAt, days, setDays, cron, setCron, form, tz };
+  return { kind, setKind, every, setEvery, unit, setUnit, at, setAt, days, setDays, cron, setCron, cal, form, tz, routine };
 }
 
 export function ScheduleFields({ s }: { s: ReturnType<typeof useScheduleFields> }) {
@@ -85,6 +90,7 @@ export function ScheduleFields({ s }: { s: ReturnType<typeof useScheduleFields> 
             ...(s.kind === "cron" ? [{ value: "cron" as const, label: "Custom" }] : []),
           ]}
         />
+        <MoreChoices kind={s.kind} onChange={s.setKind} />
       </div>
       {s.kind === "days" && <DayPicker days={s.days} onChange={s.setDays} />}
       {s.kind === "interval" ? (
@@ -110,6 +116,8 @@ export function ScheduleFields({ s }: { s: ReturnType<typeof useScheduleFields> 
           <Field label="Custom schedule" value={s.cron} onInput={s.setCron} mono />
           <div class="rc-sub">Cron format: minute hour day month weekday</div>
         </div>
+      ) : isCalendarKind(s.kind) ? (
+        <CalendarFields s={s} kind={s.kind} />
       ) : (
         <TimeField label="At" value={s.at} onInput={s.setAt} />
       )}

@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.10.0",
+ "version": "0.12.1",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -44,6 +44,9 @@
   }
  ],
  "launcher": {
+  "search": {
+   "action": "sharedcosts.launcher.find.v1"
+  },
   "commands": [
    {
     "id": "add",
@@ -5750,12 +5753,419 @@
    }
   },
   {
+   "id": "sharedcosts.dates.list.v1",
+   "title": "Give Schedule its dates",
+   "description": "For the person's Schedule: when each cost that comes every month comes next, by what it is for and its group. Never an amount or who pays. Schedule asks only when the person picked Shared costs there; other apps and assistants are refused. To answer a question, use sharedcosts.costs.list.v1 instead.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string",
+      "description": "First day, YYYY-MM-DD, local."
+     },
+     "to": {
+      "type": "string",
+      "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+     }
+    },
+    "required": [
+     "from",
+     "to"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "icon": {
+      "type": "string"
+     },
+     "dates": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "day": {
+         "type": "string"
+        },
+        "detail": {
+         "type": "string"
+        },
+        "open": {
+         "type": "object"
+        }
+       },
+       "required": [
+        "id",
+        "title",
+        "day",
+        "open"
+       ]
+      }
+     }
+    },
+    "required": [
+     "dates"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.import.preview.v1",
+   "title": "Check a file of shared costs before importing",
+   "description": "Says what importing the CSV export of a Splitwise group, or a file Shared costs saved, would add, what is already here and what is left out and why. Changes nothing.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "description": "The content of the CSV file.",
+      "maxLength": 1000000
+     },
+     "name": {
+      "type": "string",
+      "description": "The file's name. A new group is named after it.",
+      "maxLength": 200
+     },
+     "me": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Which of the people in the file keeps this group, by place: the first is 0. Left out, it is known from the file or from the person's own name."
+     },
+     "target": {
+      "type": "string",
+      "description": "The group it goes to, by its id, or “new”. Left out: the group that has everyone in the file, else a new one.",
+      "maxLength": 80
+     }
+    },
+    "required": [
+     "text"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "adds": {
+      "type": "integer"
+     },
+     "message": {
+      "type": "string"
+     },
+     "sample": {
+      "type": "array",
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "description": "The first of what would be added"
+     },
+     "notes": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "What is already here and what does not come along"
+     },
+     "leftOut": {
+      "type": "integer"
+     },
+     "leftReasons": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "leftRows": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "line": {
+         "type": "integer"
+        },
+        "text": {
+         "type": "string"
+        },
+        "reason": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "text",
+        "reason"
+       ]
+      }
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The people in the file"
+     },
+     "me": {
+      "type": "integer",
+      "description": "Which of them is the person, -1 when that is not clear"
+     },
+     "targets": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "value": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "value",
+        "label"
+       ]
+      },
+      "description": "The groups it can go to"
+     },
+     "target": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "adds",
+     "message",
+     "sample",
+     "notes",
+     "leftOut",
+     "leftReasons",
+     "leftRows",
+     "people",
+     "me",
+     "targets",
+     "target"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.import.v1",
+   "title": "Import shared costs",
+   "description": "Adds the costs and payments of a Splitwise group's CSV export, or of a file Shared costs saved, to a group or to a new one. Entries that are already here are not added again. Check it first with sharedcosts.import.preview.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "description": "The content of the CSV file.",
+      "maxLength": 1000000
+     },
+     "name": {
+      "type": "string",
+      "description": "The file's name. A new group is named after it.",
+      "maxLength": 200
+     },
+     "me": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Which of the people in the file keeps this group, by place: the first is 0. Left out, it is known from the file or from the person's own name."
+     },
+     "target": {
+      "type": "string",
+      "description": "The group it goes to, by its id, or “new”. Left out: the group that has everyone in the file, else a new one.",
+      "maxLength": 80
+     }
+    },
+    "required": [
+     "text"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "added": {
+      "type": "integer"
+     },
+     "alreadyHere": {
+      "type": "integer"
+     },
+     "leftOut": {
+      "type": "integer"
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "name"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of Shared costs's own actions and its input, with what it does. Mini's bar offers it on the person's press."
+     }
+    },
+    "required": [
+     "id",
+     "added",
+     "alreadyHere",
+     "leftOut",
+     "message"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Adds the costs in {name} that are not here yet; Undo takes them back"
+   }
+  },
+  {
+   "id": "sharedcosts.import.undo.v1",
+   "title": "Take back an import",
+   "description": "Removes the entries one import added, and the group it made. Entries the person changed since then stay.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The import's id, from sharedcosts.import.v1 or sharedcosts.import.last.v1."
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "removed": {
+      "type": "integer"
+     },
+     "deletedGroup": {
+      "type": "string",
+      "description": "The id of a group that went away with it"
+     },
+     "message": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "removed",
+     "message"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Removes the entries that import added, except the ones changed since"
+   }
+  },
+  {
+   "id": "sharedcosts.import.last.v1",
+   "title": "See the last import",
+   "description": "The last file that was imported and can still be taken back, or null.",
+   "input": {
+    "type": "object",
+    "properties": {}
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "last": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "group": {
+        "type": "string"
+       },
+       "count": {
+        "type": "integer"
+       },
+       "at": {
+        "type": "integer"
+       }
+      }
+     }
+    },
+    "required": [
+     "last"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
    "id": "sharedcosts.launcher.balances.v1",
    "title": "Who owes whom, for the launcher",
    "description": "The groups in use as a launcher screen.",
    "input": {
     "type": "object",
     "properties": {}
+   },
+   "output": {
+    "type": "object",
+    "additionalProperties": true
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.launcher.find.v1",
+   "title": "Find a group in the launcher",
+   "description": "The groups in use by name and by who is in them, for Mini's launcher.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     }
+    }
    },
    "output": {
     "type": "object",
@@ -5778,6 +6188,12 @@
    },
    "sideEffect": "none",
    "handler": "worker"
+  }
+ ],
+ "provides": [
+  {
+   "id": "dates.items",
+   "version": "1.0.0"
   }
  ],
  "intents": [

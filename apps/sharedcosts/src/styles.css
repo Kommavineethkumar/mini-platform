@@ -12,6 +12,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A group is read in a few frames: grey bars for that long would only blink. */
 .waiting { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-slow) backwards; }
 .starters { justify-content: center; }
+.starters + p { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
 .figure { white-space: nowrap; }
 .reveal { display: contents; }
 

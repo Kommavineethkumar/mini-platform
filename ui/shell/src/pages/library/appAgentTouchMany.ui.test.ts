@@ -102,7 +102,7 @@ describe("the dates an app's Trust area writes", () => {
   });
 });
 
-describe("Agents in this app with 300 yeses", () => {
+describe("Agents in this app with 300 permissions", () => {
   it("draws every row once as it opens, in order, quickly, and writes no date with a new formatter", async () => {
     // The fastest of five opens, so a busy machine does not fail it. Before this round an open took about 100 to 115 ms here at best
     // and a draw of the list with nothing changed about 40 to 50 ms; the bounds are far above, only to catch a list that is many
@@ -136,7 +136,7 @@ describe("Agents in this app with 300 yeses", () => {
     expect(rowsDrawn).toBe(0);
     const first = Math.min(...times);
     const redraw = Math.min(...redraws);
-    console.info(`Agents in this app, 300 yeses: open ${first.toFixed(0)} ms, a draw with nothing changed ${redraw.toFixed(1)} ms at best (happy-dom); ${times.map((x) => x.toFixed(0)).join(", ")}`);
+    console.info(`Agents in this app, 300 permissions: open ${first.toFixed(0)} ms, a draw with nothing changed ${redraw.toFixed(1)} ms at best (happy-dom); ${times.map((x) => x.toFixed(0)).join(", ")}`);
     expect(first).toBeLessThan(1000);
     expect(redraw).toBeLessThan(200);
   });
@@ -151,7 +151,7 @@ describe("Agents in this app with 300 yeses", () => {
       // A draw that left the row alone first, so its press goes through the list's current state.
       act(() => render(list({ onYeses: () => {} }), root));
       const button = rows().find((r) => r.getAttribute("data-line") === `rule:r${i}`)?.querySelector("button");
-      expect(button?.getAttribute("aria-label")).toBe(`Revoke Agent's yes for Action ${i % 12}`);
+      expect(button?.getAttribute("aria-label")).toBe(`Revoke Agent's permission for Action ${i % 12}`);
       rowsDrawn = 0;
       const t = performance.now();
       await act(async () => { button?.click(); });
@@ -165,7 +165,7 @@ describe("Agents in this app with 300 yeses", () => {
       expect(rowsDrawn).toBe(0);
     }
     const best = Math.min(...times);
-    console.info(`Agents in this app, 300 yeses: a Revoke ${best.toFixed(0)} ms at best (happy-dom); ${times.map((x) => x.toFixed(0)).join(", ")}`);
+    console.info(`Agents in this app, 300 permissions: a Revoke ${best.toFixed(0)} ms at best (happy-dom); ${times.map((x) => x.toFixed(0)).join(", ")}`);
     expect(best).toBeLessThan(500);
   });
 
@@ -183,7 +183,7 @@ describe("Agents in this app with 300 yeses", () => {
   });
 });
 
-describe("an app's page with 300 grants and 300 yeses", () => {
+describe("an app's page with 300 grants and 300 permissions", () => {
   it("opens quickly with each yes's row drawn once, and a key typed in its settings stays quick", async () => {
     labTouch.value = true;
     const app = {
@@ -234,7 +234,7 @@ describe("an app's page with 300 grants and 300 yeses", () => {
     expect(save).not.toHaveBeenCalled();
     const best = Math.min(...times);
     const key = Math.min(...keys);
-    console.info(`An app's page, 300 grants and 300 yeses: open ${best.toFixed(0)} ms, a key typed in its settings ${key.toFixed(1)} ms at best (happy-dom); ${times.map((x) => x.toFixed(0)).join(", ")}; keys ${keys.map((x) => x.toFixed(0)).join(", ")}`);
+    console.info(`An app's page, 300 grants and 300 permissions: open ${best.toFixed(0)} ms, a key typed in its settings ${key.toFixed(1)} ms at best (happy-dom); ${times.map((x) => x.toFixed(0)).join(", ")}; keys ${keys.map((x) => x.toFixed(0)).join(", ")}`);
     expect(best).toBeLessThan(2000);
     expect(key).toBeLessThan(200);
   });

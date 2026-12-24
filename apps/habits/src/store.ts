@@ -2,14 +2,14 @@
 // every day there ever was. A change is a compare-and-swap, so quick presses and two windows never undo each other.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { conflict, notFound } from "./edits";
-import { firstYear, type Habit, type HabitView, habitView, HABITS_MAX, type Mark, Marks, markIn, readHabit, readPage, storeHabit, withMark } from "./core";
+import { firstYear, type Habit, type HabitView, habitView, HABITS_MAX, type Mark, Marks, markIn, readHabit, readPage, storeHabit, withMark, type YearPage } from "./core";
 import { dateText, yearOf } from "./days";
 
 const HABIT = "habit:", TICKS = "ticks:", GONE = "gone:", ORDER = "order";
 /** How long a deleted habit can still be brought back. */
 const KEEP_DELETED_MS = 30 * 24 * 60 * 60 * 1000;
-const habitKey = (id: string) => `${HABIT}${id}`;
-const ticksKey = (id: string, year: number) => `${TICKS}${id}:${year}`;
+export const habitKey = (id: string) => `${HABIT}${id}`;
+export const ticksKey = (id: string, year: number) => `${TICKS}${id}:${year}`;
 
 type Entry = { key: string; value: unknown };
 const kv = <T,>(ctx: WorkerCtx, op: string, args: unknown) => ctx.cap<T>("storage.kv", op, args);
@@ -91,6 +91,12 @@ export async function viewsOf(ctx: WorkerCtx, habits: readonly Habit[], today: n
     waiting = waiting.filter((one) => one.marks.short);
   }
   return all.map((one) => one.view as HabitView);
+}
+
+/** The stored years of one habit, as they are. */
+export async function pagesOf(ctx: WorkerCtx, id: string): Promise<Map<number, YearPage>> {
+  const prefix = `${TICKS}${id}:`;
+  return new Map((await getPrefix(ctx, prefix)).flatMap((e) => { const year = Number(e.key.slice(prefix.length)); return Number.isInteger(year) ? [[year, readPage(e.value)] as const] : []; }));
 }
 
 /** Every mark of one habit there ever was. */

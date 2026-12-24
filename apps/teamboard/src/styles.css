@@ -192,6 +192,18 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .mine-sep { white-space: pre; }
 .mine-meta > .due { flex: none; }
 .mine-meta > .due:is(.overdue, .today) { background: none; }
+/* My tasks everywhere (Labs): one list of every place's tasks. */
+.every:focus { outline: none; }
+/* "Here | Everywhere" beside a count and "Hand over my work" is more than a narrow panel is wide: the buttons go under it. */
+.panel-head:has(> .mini-seg) { flex-wrap: wrap; }
+.every-dot { flex: none; display: inline-flex; justify-content: center; width: 18px; }
+.every .mine-meta { font-variant-numeric: tabular-nums; }
+.every-chips { padding: var(--sp-1) var(--sp-15); }
+.every-chips .ell { max-width: 16ch; }
+.every-note { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
+.every-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); margin: var(--sp-1) var(--sp-15); padding: var(--sp-2); border-radius: var(--r-sm); background: var(--fill2); font-size: var(--fs-sm); }
+.every-failed > p { flex: 1 1 16ch; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.every-gap { height: var(--sp-15); }
 .tb.compact { padding: var(--sp-3); }
 
 /* ---------------------------------------------------------------- custom fields */
@@ -516,14 +528,24 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .work-undo:empty { display: none; }
 .work-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* One line for each thing: the title gives way last, and the whole of it is in its tooltip. */
-.work-list .work-t, .work-thing .work-t { display: flex; align-items: baseline; gap: var(--sp-15); white-space: nowrap; }
-.work-list .work-t > *, .work-thing .work-t > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.work-list .work-t, .work-thing .work-t, .work-row .work-t { display: flex; align-items: baseline; gap: var(--sp-15); white-space: nowrap; }
+.work-list .work-t > *, .work-thing .work-t > *, .work-row .work-t > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .work-meta { flex-shrink: 3; color: var(--muted); font-size: var(--fs-sm); }
 .work-add { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .work-thing { padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
 .work-hint { margin: 0; font-size: var(--fs-sm); }
 .work-hint:empty { display: none; }
 .work-add .dep-opt[aria-disabled="true"] { cursor: default; }
+/* "Link something…" (LinkFind.tsx): each app's rows are a group of their own. */
+.work > .work-link { align-self: flex-start; }
+.work-found, .work-found > section { display: flex; flex-direction: column; min-width: 0; }
+.work-found { gap: var(--sp-3); }
+.work-found:empty { display: none; }
+.work-found > section { gap: var(--sp-1); }
+.work-found .lbl { margin: 0; }
+.work-found .dep-pick > li { min-width: 0; }
+.work-row { gap: var(--sp-2); }
+.work-more { color: var(--muted); }
 .gate { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-body); }
 .gate-p { margin: 0; }
 .gate-list { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 3px; }

@@ -81,6 +81,20 @@ it("changes how often one repeats, and puts one back as it was", async () => {
   await settle();
   expect(calls.at(-1)).toMatchObject({ action: "platform.reminder.set.v1", input: { id: "vit", text: "Vitamins", daily: "09:00" } });
 });
+it("changes the days one comes on, and says them", async () => {
+  list = [{ id: "bins", text: "Bins out", when: "Thu at 19:00", nextAt: new Date(2030, 0, 3, 19).getTime(), daily: "19:00", days: [4] }] as never;
+  await mount();
+  expect(root.querySelector(".rem-when")!.textContent).toMatch(/^Every Thursday at 7:00.PM, next /);
+  await press("Change Bins out");
+  const save = async () => { act(() => { root.querySelector(".rem-edit")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await settle(); };
+  expect(button("Thursday").getAttribute("aria-pressed")).toBe("true");
+  await press("Thursday");
+  await save();
+  expect(root.querySelector('[role="alert"]')!.textContent).toContain("at least one day");
+  await press("Monday"); await press("Friday");
+  await save();
+  expect(calls.at(-1)).toMatchObject({ action: "platform.reminder.set.v1", input: { id: "bins", daily: "19:00", days: [1, 5] } });
+});
 it("refuses a time that has passed, in words", async () => {
   await mount();
   await press("Change 5-minute timer");
@@ -111,4 +125,11 @@ it("without Platform tools it says so and where to go", async () => {
   expect(root.textContent).toContain("Reminders need Platform tools");
   await press("Open in the Library");
   expect(navigate).toHaveBeenCalledWith("library", { appId: "dev.mini.platform" });
+});
+it("opened at one of them, marks its row and takes the keyboard there", async () => {
+  apps.value = [{ id: "dev.mini.platform", enabled: true, manifest: { name: "Platform tools", views: [] } }] as never;
+  act(() => { render(h(RemindersPage, { params: { sub: "water" }, navigate, openApp: () => {}, toast: () => {} } as unknown as PageProps), root); });
+  await settle();
+  expect([...root.querySelectorAll<HTMLElement>("[data-here]")].map((r) => r.dataset.row)).toEqual(["water"]);
+  expect((document.activeElement as HTMLElement).dataset.row).toBe("water");
 });
