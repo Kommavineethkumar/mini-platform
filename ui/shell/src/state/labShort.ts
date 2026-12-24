@@ -304,6 +304,11 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
   tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
+  // Editor
+  twofiles: "Keep one file open to read beside the one you are writing.",
+  fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
+  replacefiles: "See each change first, then replace a word across the whole folder in one press.",
+  filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */
