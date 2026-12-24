@@ -64,6 +64,12 @@ it("does not take the focus again when the person comes back to the section", as
   expect(document.activeElement?.textContent).toBe("Backlog");
 });
 
+it("shows today for a goal that plans the day, whatever section is open", async () => {
+  mocks.view.params = { backlogId: "b1" };
+  await mount();
+  await hand({ startWith: "day" });
+  expect(section()).toBe("Today");
+});
 it("goes from a widget to the hour it names, or to its section, wherever Capital was left", async () => {
   const d = new Date(), date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   mocks.hours = ["09:00", "11:00"].map((startTime, i) => ({ id: `h${i}`, date, startTime, intention: `Hour ${i}`, category: "Learning", workMode: "human", status: "planned" }));
