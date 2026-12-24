@@ -94,7 +94,7 @@ function OldWords({ change, onPutBack }: { change: Change; onPutBack?(change: Ch
   return (
     <div class="sf-pin">
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it */}
-      {before.trim() ? <pre class={`sf-old ${kind}`} dir="auto" tabIndex={0} aria-label="What it said">{before}</pre> : <p class="sf-muted">It was empty.</p>}
+      {before.trim() ? <section class={`sf-old ${kind}`} dir="auto" tabIndex={0} aria-label="What it said">{before}</section> : <p class="sf-muted">It was empty.</p>}
       {onPutBack && !!before.trim() && <Button size="sm" onClick={() => onPutBack(change)}>Put this back</Button>}
     </div>
   );

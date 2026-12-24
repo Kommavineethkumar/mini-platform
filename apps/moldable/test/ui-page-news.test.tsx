@@ -37,7 +37,7 @@ async function back(change: (id: string, parts: string[]) => void, role: CollabR
   const ran = vi.fn(async () => "file"), items = miniItems(), dev = device(teamScope(role, "Sam"), net);
   const show = async () => {
     const t = makeProps({ team: {
-      where: () => ({ key: dev.scope().key, name: dev.scope().label.workspace }), onWhere: (f) => dev.onScope(f), items, did: items.did,
+      where: () => ({ key: dev.scope().key, name: dev.scope().label.workspace }), onWhere: (f) => dev.onScope(f), items,
       open: () => openTeamBook(dev, { kv, did: items.did }), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(dev), session: () => new Session({ show: ran, readFile: ran }),
     } });
     current = mount(<Notebook {...t.props} />);

@@ -340,7 +340,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     await ben.says("Asha changed it again.");
     await ben.press("Show the newest"); await ben.press("Put this back", "button", () => ben.snippets()[0]);
     await until("the old words with Asha", () => words(book, id)?.[0] === "Rent\nFood\nTravel");
-    expect(raw.get(`s/${id}/${first}`)?.by).toBe(raw.scope.self.id);
+    expect(raw.get(`s/${id}/${first}`)?.by).toBe(raw.scope.self?.id);
     await ben.press("Undo");
     await until("hers again", () => words(book, id)?.[0] === "Rent\nFood, drink\nTravel");
     await ben.press("Put this back", "button", () => ben.root.querySelector(".sf-news-gone"));
