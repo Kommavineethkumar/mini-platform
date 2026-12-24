@@ -26,7 +26,7 @@ import {
 const recipes = mini.typed<RecipesActions>();
 export const NOTES_APP = "dev.mini.notes";
 
-export interface ActionInfo { id: string; appId: string; appName?: string; title: string; description?: string; sideEffect: SideEffect; handler?: string; /** Its JSON schema. */ input?: unknown }
+export interface ActionInfo { id: string; appId: string; appName?: string; title: string; description?: string; sideEffect: SideEffect; handler?: string; /** Its JSON schema. */ input?: unknown; /** The schema of what it gives back. */ output?: unknown }
 
 /** Host view of a schedule (schedule/list). */
 export interface HostSchedule { id: string; nextAt: number | null; lastAt?: number | null; lastStatus?: string | null; lastError?: string | null; runs: number; describe: string; enabled: boolean; consecutiveFailures?: number; pausedReason?: string | null }
@@ -57,6 +57,9 @@ export const api = {
   /** `confirmed`: the steps that ask first which the person said yes to for this run. */
   run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = []): Promise<RunOutput> =>
     recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}) }),
+  /** "Undo this run" (../runUndo.ts), on the person's press. `confirmed`: the steps whose undo deletes something, said yes to. */
+  undoRun: (run: RunRecord, steps: number[], confirmed: number[]) =>
+    recipes.call("recipes.run.undo.v1", { runId: run.id, ...(run.routineId ? { routineId: run.routineId } : { recipeId: run.recipeId }), steps, confirmed }),
   /**
    * "Keep in Notes": a copy of the recipe as a recipe note (the form in @mini/sdk/runs), made by the person's press, then
    * opened in Notes. The recipe here stays as it is; the note runs through Recipes from then on, on its own.

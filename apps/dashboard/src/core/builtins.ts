@@ -8,6 +8,8 @@ export interface BuiltinSpec {
   sizes: Size[]; defaultSize: Size; refreshSec: number;
   /** Per-instance settings: a JSON schema form, or the Dashboard's own link editor. */
   schema?: JsonSchema; settings?: "links";
+  /** Holds something of the team's: offered only in a team workspace, and says so where it is opened without one. */
+  team?: boolean;
 }
 
 export const BUILTINS: BuiltinSpec[] = [
@@ -15,12 +17,16 @@ export const BUILTINS: BuiltinSpec[] = [
   { id: "needs-you", title: "Needs you", description: "Requests waiting for your decision.", icon: "bell", sizes: ["m", "l", "xl"], defaultSize: "l", refreshSec: 30 },
   { id: "activity", title: "Recent activity", description: "What you, your apps and your agents did lately.", icon: "history", sizes: ["m", "l", "xl"], defaultSize: "l", refreshSec: 60 },
   { id: "links", title: "Quick links", description: "Your own shortcuts to views, pages and sites.", icon: "link", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 0, settings: "links" },
+  { id: "team-links", title: "Team links", description: "Links your whole team keeps together. Everyone sees the same list, and members can change it.", icon: "users", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 0, team: true },
   { id: "clock", title: "Clock and date", description: "The time and today's date.", icon: "clock", sizes: ["s", "m"], defaultSize: "s", refreshSec: 0 },
   { id: "summary", title: "Workspace summary", description: "Installed apps, widgets and what happened today.", icon: "layers", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 60 },
   { id: "today", title: "Today", description: "Your daily briefing: waiting requests, agent runs, the bot fleet, focus, due tasks and next routines.", icon: "cal", sizes: ["m", "l", "xl"], defaultSize: "xl", refreshSec: 60 },
 ];
 
 export const builtinSpec = (id: string): BuiltinSpec | undefined => BUILTINS.find((b) => b.id === id);
+
+/** What may be offered here: a widget that needs a team only where there is one. */
+export const builtinsFor = (team: boolean): BuiltinSpec[] => (team ? BUILTINS : BUILTINS.filter((b) => !b.team));
 
 export const DEFAULT_LINKS: QuickLink[] = [
   { id: "l1", title: "Agent", icon: "agent", app: "dev.mini.agent", view: "main" },

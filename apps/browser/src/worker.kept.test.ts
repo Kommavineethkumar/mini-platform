@@ -406,6 +406,10 @@ describe("browser.bookmarks.list.v1 and a bookmark made in a private tab", () =>
     expect(await listed({ kind: "user" })).toContain("x6");
     expect(await listed({ kind: "app", appId: "dev.mini.browser" })).toContain("x6");
   });
+  it("is marked private there, so what lists it never hands it on; the others carry no mark", async () => {
+    const { bookmarks } = await worker["browser.bookmarks.list.v1"]({}, ctx({ actor: { kind: "user" } }));
+    expect(bookmarks.filter((b) => "private" in b)).toEqual([expect.objectContaining({ id: "x6", private: true })]);
+  });
   it("is never listed to an agent run, a guest agent, another app (Notes too), Mini's background calls or the person inside a run", async () => {
     for (const [actor, task] of [[{ kind: "agent", appId: "dev.mini.agent" }, "run-1"], [{ kind: "external" }], [NOTES], [{ kind: "app", appId: "dev.example.other" }], [{ kind: "system" }], [{ kind: "user" }, "run-2"]] as [Actor, string?][]) {
       const ids = await listed(actor, task);

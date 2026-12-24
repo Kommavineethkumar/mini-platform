@@ -1,7 +1,7 @@
 // Notebook pages (Lepiter-like): a page is a title plus snippets of prose, scripts and examples. Pure data and string work.
 export type SnippetKind = "text" | "script" | "example";
 export interface Snippet { id: string; kind: SnippetKind; source: string }
-export interface Page { id: string; title: string; snippets: Snippet[]; updated: number }
+export interface Page { id: string; title: string; snippets: Snippet[]; updated: number; /** Kept at the top of the page list. */ pinned?: boolean }
 
 const rid = (prefix: string): string => `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 

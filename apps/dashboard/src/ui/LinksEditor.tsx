@@ -4,17 +4,16 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, IconButton, Select } from "@mini/kit";
 import type { QuickLink } from "../core/builtins";
 import { uid } from "../core/doc";
-import { linkIcon, moveLink, newLink, siteName, webAddress } from "../core/links";
+import { CORE_PAGES, linkIcon, moveLink, newLink, siteName, webAddress } from "../core/links";
 import type { Store } from "../store";
 import { useStore } from "./ctx";
 
-const CORE_PAGES = [["library", "Library"], ["requests", "Requests"], ["activity", "Activity"], ["map", "Map"], ["settings", "Settings"], ["vault", "Vault"]] as const;
 /** The words a person sees for each link icon; the stored value stays the icon's name. */
 const LINK_ICONS: Record<string, string> = {
   agent: "Agent", grid: "Apps", bell: "Bell", history: "History", map: "Map", gear: "Gear", note: "Note", globe: "Web",
   folder: "Folder", star: "Star", book: "Book", term: "Terminal", code: "Code", kanban: "Board", mail: "Mail", cal: "Calendar",
 };
-const SITE = "url|";
+export const SITE = "url|";
 
 /** An app's name from the widgets it offers, or from its id when Mini does not say ("dev.mini.agent" is Agent). */
 function appName(store: Store, id: string, given?: string): string {
@@ -23,8 +22,19 @@ function appName(store: Store, id: string, given?: string): string {
   return store.decls.value.find((d) => d.appId === id)?.appName ?? last.charAt(0).toUpperCase() + last.slice(1);
 }
 /** What a link opens, in words. */
-export const targetName = (store: Store, l: QuickLink): string =>
+export const targetName = (store: Store, l: Pick<QuickLink, "app" | "view">): string =>
   l.app === "core" ? CORE_PAGES.find(([v]) => v === l.view)?.[1] ?? "Mini" : appName(store, l.app ?? "");
+
+/** What a link may open, for the Opens menu: a website, the apps here, and Mini's own pages. */
+export function useTargets(store: Store): { value: string; label: string }[] {
+  const [apps, setApps] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { store.host.summary().then((s) => setApps(s.apps)).catch(() => {}); }, []);
+  return [
+    { value: SITE, label: "A website" },
+    ...apps.filter((a) => !a.id.startsWith("core")).map((a) => ({ value: `${a.id}|main`, label: appName(store, a.id, a.name) })).sort((a, b) => a.label.localeCompare(b.label)),
+    ...CORE_PAGES.map(([v, n]) => ({ value: `core|${v}`, label: `${n} (Mini page)` })),
+  ];
+}
 
 const field = (id: string) => `link-address-${id}`;
 export const focusAddress = (id: string) => document.querySelector<HTMLElement>(`[name="${field(id)}"]`)?.focus();
@@ -34,8 +44,7 @@ export function LinksEditor({ links, errors, onChange, onEnter }: {
   onChange: (l: QuickLink[]) => void; onEnter: () => void;
 }) {
   const store = useStore();
-  const [apps, setApps] = useState<{ id: string; name: string }[]>([]);
-  useEffect(() => { store.host.summary().then((s) => setApps(s.apps)).catch(() => {}); }, []);
+  const targets = useTargets(store);
   const box = useRef<HTMLDivElement>(null);
   const [said, setSaid] = useState("");
   // The button to be on once the list is drawn again: a moved row takes its own along, a removed one leaves it to a neighbour.
@@ -62,11 +71,6 @@ export function LinksEditor({ links, errors, onChange, onEnter }: {
     onChange(links.filter((x) => x !== l));
   };
   const add = () => { const l = newLink(uid("l")); onChange([...links, l]); setTimeout(() => focusAddress(l.id), 0); };
-  const targets = [
-    { value: SITE, label: "A website" },
-    ...apps.filter((a) => !a.id.startsWith("core")).map((a) => ({ value: `${a.id}|main`, label: appName(store, a.id, a.name) })).sort((a, b) => a.label.localeCompare(b.label)),
-    ...CORE_PAGES.map(([v, n]) => ({ value: `core|${v}`, label: `${n} (Mini page)` })),
-  ];
   return (
     <div class="lk-ed" ref={box}>
       {links.map((l, i) => {
