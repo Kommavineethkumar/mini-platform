@@ -20,8 +20,8 @@ export function noteEntry(p: Of<"note">, at: number): Entry {
 
 /** Schedule: hosted by the person who made it, with nobody invited yet. */
 export function eventEntry(p: Of<"event">, host: Person): Entry {
-  const { type: kind, start, end, notes, repeat, every, until, title } = p;
-  return { id: crypto.randomUUID(), value: { title, kind, start, end, host, attendees: [], ...(notes ? { notes } : {}), ...(repeat ? { repeat, ...(every ? { every } : {}), ...(until ? { until } : {}) } : {}) } };
+  const { type: kind, start, end, notes, repeat, every, count, until, title } = p;
+  return { id: crypto.randomUUID(), value: { title, kind, start, end, host, attendees: [], ...(notes ? { notes } : {}), ...(repeat ? { repeat, ...(every ? { every } : {}), ...(count ? { count } : {}), ...(until ? { until } : {}) } : {}) } };
 }
 
 // ---------------------------------------------------------------- the canvas
