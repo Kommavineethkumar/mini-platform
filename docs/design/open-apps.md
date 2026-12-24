@@ -16,6 +16,7 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 * The triangle looks inside an app without leaving the one in front, so an item of another app is one press on the triangle and one on the item. Folding and unfolding is remembered per app.
 * An app joins the list when one of its views is shown in a pane or the dock. It leaves only when the person closes it. A hidden frame that is let go to save memory does not take its row with it.
 * The close button on a row closes the app's views here, shown and hidden, brings back the app before it, and offers Undo.
+* What was only open in the app goes with it: its files, PDFs and pages, the rows with a close button of their own. Before, a closed Editor still stood in the list as "Editor 2" with both files under it. The app keeps them and the search still finds them, and the rows are back when the app is, or with Undo. A pinned row stays, and so does one that works or waits for the person, and an app's own list (notes, boards, chats, tabs).
 * Past seven apps, the ones left alone longest wait behind "More". An app that is on screen, busy or waiting for the person always shows.
 * The list is kept per workspace on this device (`mini.openApps.<workspace>`).
 
@@ -57,9 +58,9 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 | --- | --- | --- |
 | Notes | The pinned notes, the nine newest others, the open one wherever it stands, and All notes | New note |
 | Browser, Agent and the others that did before | As before | none |
-| Builder | Every kept app, with a spinner while it is being built and a dot when it needs an answer or was finished out of sight | New app |
+| Builder | Every kept app, the ones pinned on Start first, with a spinner while it is being built and a dot when it needs an answer or was finished out of sight. Its menu has Start's Pin to top and Name and icon… | New app |
 | Canvas | The shared board, pinned boards, and boards of the person's own | New board |
-| Editor | The open files, beside the pinned ones | none |
+| Editor | The open files, each with a close button, beside the pinned ones | none |
 | Creative | The sessions of the workspace | New session |
 
 **The plus** is offered when the app's `shell.sidebar` capability has `create`, the words it says. A press brings the app to the front and sends `sidebar.create {}`.
