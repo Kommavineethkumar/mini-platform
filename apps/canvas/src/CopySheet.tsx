@@ -1,0 +1,129 @@
+// Bring both up to date (Labs, `labsOutAndBack`; useCopies.tsx): what changed on the board and in the note since both were the same, line by
+// line, and one button that brings the chosen ones over. Two sheets of paper stand behind the bar: the board with a few of its notes, and
+// the note; the bar says what pressing the button would do, and counts again with every tick.
+//
+// Everything that adds or changes words is ticked; what would take something away is not, and says what ticking it does. A line changed on
+// both sides has to be chosen: until then it is left as it is on both. Nothing is written here: `bring` reads both sides again, and when
+// they no longer say what this shows it answers with what they say now, which is shown in its place with a word about it.
+import { useRef, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, ErrorNote, Icon, Segmented } from "@mini/kit";
+import { KIND_WORD, placeWords, rowSub, willDo } from "./copyWords";
+import { changeSign, firstPicks, goesTo, wordParts, type Change, type InStep, type Picks } from "./inStep";
+import type { NoteNow } from "./notesLink";
+import "./copies.css";
+
+/** What the sheet shows: both sides as they were read, and what is different between them. */
+export interface SheetNow {
+  step: InStep; note: NoteNow;
+  /** The frame's name, or the board's, and the words on it in reading order. */
+  name: string; words: readonly string[];
+  noteTitle: string; noteWords: readonly string[];
+}
+export interface CopySheetProps {
+  now: SheetNow;
+  /** About one frame; else the whole board. */
+  frame: boolean;
+  shared: boolean; readOnly: boolean;
+  /** Null when it was done. */
+  bring(shown: SheetNow, picks: Picks): Promise<{ now?: SheetNow; problem?: string } | null>;
+  onClose(): void;
+}
+
+/** What someone who may only look at the board can still bring over. */
+const mayGo = (c: Change, readOnly: boolean): boolean => !c.blocked && !(readOnly && c.to === "board");
+const startPicks = (step: InStep, readOnly: boolean): Map<string, true | "board" | "other"> => new Map([...firstPicks(step)].filter(([id]) => { const c = step.changes.find((x) => x.id === id); return !!c && mayGo(c, readOnly); }));
+
+/** A row's words: before and after, what went struck through and what came underlined, so the colour is not needed to tell them. */
+function Words({ change: c }: { change: Change }) {
+  const sub = rowSub(c), under = sub && <span class="copy-sub">{sub}</span>;
+  if (c.what === "place") return <span class="copy-words"><span>{c.where}</span><span class="copy-was">{placeWords(c.before)}<span aria-hidden="true"> → </span><span class="sr-only"> to </span>{placeWords(c.after)}</span>{under}</span>;
+  if (c.kind === "changed") {
+    const parts = wordParts(c.before, c.after);
+    return (
+      <span class="copy-words">
+        <span class="copy-was"><span class="sr-only">Before: </span>{parts.flatMap((p, i) => (p.is === "in" ? [] : [p.is === "out" ? <del key={i}>{p.text}</del> : p.text]))}</span>
+        <span><span class="sr-only">After: </span>{parts.flatMap((p, i) => (p.is === "out" ? [] : [p.is === "in" ? <ins key={i}>{p.text}</ins> : p.text]))}</span>
+        {under}
+      </span>
+    );
+  }
+  return <span class="copy-words"><span class={c.kind === "gone" ? "copy-was" : undefined}>{c.kind === "gone" ? c.before : c.after}</span>{under}</span>;
+}
+
+function ChangeRow({ change: c, on, disabled, pick }: { change: Change; on: boolean; disabled: boolean; pick(on: boolean): void }) {
+  return (
+    <li class="copy-row">
+      <Checkbox checked={on} disabled={disabled} onChange={pick} label={<span class="copy-line"><span class="copy-kind" data-kind={c.kind}>{KIND_WORD[c.kind]}</span><Words change={c} /></span>} />
+    </li>
+  );
+}
+
+function BothRow({ change: c, chosen, readOnly, disabled, pick }: { change: Change; chosen: "board" | "other" | undefined; readOnly: boolean; disabled: boolean; pick(side: "board" | "other"): void }) {
+  const words = c.what === "words", board = words ? c.before : placeWords(c.before), note = words ? c.after : placeWords(c.after);
+  const items = [{ value: "board" as const, label: words ? "Board’s words" : "Board’s place" }, ...(readOnly ? [] : [{ value: "other" as const, label: words ? "Note’s words" : "Note’s place" }])];
+  return (
+    <li class="copy-row copy-both">
+      <span class="copy-kind" data-kind="both">{KIND_WORD.both}</span>
+      {!words && <span>{c.where}</span>}
+      <dl><dt>Board</dt><dd data-kept={chosen === "board" ? "" : undefined}>{board}</dd><dt>Note</dt><dd data-kept={chosen === "other" ? "" : undefined}>{note}</dd></dl>
+      <div class="copy-choice" inert={disabled || undefined}>
+        <Segmented kind="choice" label={`Which to keep: “${board}” on the board, or “${note}” in the note`} items={items} value={(chosen ?? "") as "board"} onChange={pick} />
+        {!chosen && <span class="muted">Left as it is on both until you choose</span>}
+      </div>
+    </li>
+  );
+}
+
+const first = (words: string): string => words.split("\n", 1)[0] ?? "";
+/** The two papers behind the bar: the board with its first few notes, the note with its first lines. Only a picture of what the rest says. */
+function Papers({ now }: { now: SheetNow }) {
+  return (
+    <div class="copy-papers" aria-hidden="true">
+      <div class="copy-paper copy-paper-board"><b>{now.name}</b><span class="copy-notes">{now.words.slice(0, 4).map((w, i) => <i key={i}>{first(w)}</i>)}</span></div>
+      <div class="copy-paper copy-paper-note"><b>{now.noteTitle}</b>{now.noteWords.slice(0, 4).map((w, i) => <span key={i}>{first(w)}</span>)}</div>
+    </div>
+  );
+}
+
+export function CopySheet({ now: opened, frame, shared, readOnly, bring, onClose }: CopySheetProps) {
+  const [now, setNow] = useState(opened), [picks, setPicks] = useState(() => startPicks(opened.step, readOnly));
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState<string | null>(null), working = useRef(false);
+  const { changes } = now.step, side = (to: "board" | "other") => changes.filter((c) => c.to === to), both = changes.filter((c) => c.to === null);
+  const going = changes.map((c) => goesTo(c, picks)), board = going.filter((g) => g === "board").length, note = going.filter((g) => g === "other").length, left = both.filter((c) => !picks.has(c.id)).length;
+  const set = (id: string, value: true | "board" | "other" | undefined) => setPicks((was) => { const next = new Map(was); if (value === undefined) next.delete(id); else next.set(id, value); return next; });
+  const go = async () => {
+    if (working.current || !(board + note)) return;
+    working.current = true;
+    setBusy(true); setProblem(null);
+    const answer = await bring(now, picks);
+    working.current = false;
+    setBusy(false);
+    if (!answer) { onClose(); return; }
+    setProblem(answer.problem ?? null);
+    if (!answer.now) return;
+    // What was chosen for a change that is still there stays chosen; what is new starts as it would in a sheet just opened.
+    const seen = new Map(changes.map((c) => [changeSign(c), c.id])), start = startPicks(answer.now.step, readOnly);
+    setPicks(new Map(answer.now.step.changes.flatMap((c) => { const old = seen.get(changeSign(c)), p = old === undefined ? start.get(c.id) : picks.get(old); return p === undefined ? [] : [[c.id, p] as const]; })));
+    setNow(answer.now);
+  };
+  const what = frame ? "frame" : "board", tell = shared && board > 0 ? "Everyone on this board will see them." : left ? `${left === 1 ? "1 line is" : `${left} lines are`} waiting for your choice.` : "";
+  const group = (title: string, list: readonly Change[], none?: string) => (list.length > 0 || none) && (
+    <section class="copy-group"><h3>{title}</h3>{none && <p class="muted">{none}</p>}
+      <ul>{list.map((c) => <ChangeRow key={c.id} change={c} on={picks.has(c.id)} disabled={busy || !mayGo(c, readOnly)} pick={(on) => set(c.id, on ? true : undefined)} />)}</ul>
+    </section>
+  );
+  return (
+    <Dialog class="copy-sheet" title="Bring both up to date" sub={`What changed on the ${what} and in its note since both were the same.`} width={600} onClose={onClose} first=".copy-bar .btn.primary:not(:disabled)">
+      <Papers now={now} />
+      <div class="copy-bar">
+        <span class="copy-bar-words"><strong>{now.name}</strong><span role="status">{willDo(board, note)}{tell && <span class="copy-bar-tell">{tell}</span>}</span></span>
+        <Button kind="primary" busy={busy} disabled={busy || !(board + note)} onClick={() => void go()}>{busy ? "Bringing up to date…" : "Bring up to date"}</Button>
+      </div>
+      <ErrorNote error={problem} />
+      {!changes.length && <p class="copy-none"><Icon name="check" size={14} /> Both are the same now.</p>}
+      {both.length > 0 && <section class="copy-group"><h3>Changed in both</h3><ul>{both.map((c) => <BothRow key={c.id} change={c} chosen={picks.get(c.id) as "board" | "other" | undefined} readOnly={readOnly} disabled={busy} pick={(v) => set(c.id, v)} />)}</ul></section>}
+      {group(`Coming to the ${frame ? "frame" : "board"}`, side("board"), readOnly && side("board").length ? "You can look at this board and not change it, so only the note can be brought up to date." : undefined)}
+      {group("Going to the note", side("other"))}
+    </Dialog>
+  );
+}

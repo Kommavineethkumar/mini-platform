@@ -159,6 +159,8 @@ import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, p
 import type { LineUpNoteProps } from "./LineUpNote";
 import { listNotesLab } from "./listNotes";
 import { useListNotes } from "./useListNotes";
+import { outAndBackLab } from "./copies";
+import { useCopies } from "./useCopies";
 import { speakerNotesLab } from "./speakerNotes";
 import { useSpeakerNotes } from "./useSpeakerNotes";
 import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, startIndex, stepIndex, viewFor, type FindLook, type FindMatch } from "./find";
@@ -432,6 +434,7 @@ export function App() {
   // Find on the board (Labs, find.ts): what is typed, the match in view, and how often the bar was asked for.
   const [findOn, setFindOn] = useState(() => { try { return findLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [listNotesOn, setListNotesOn] = useState(() => { try { return listNotesLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const [outAndBackOn, setOutAndBackOn] = useState(() => { try { return outAndBackLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [speakerNotesOn, setSpeakerNotesOn] = useState(() => { try { return speakerNotesLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const findOnRef = useRef(findOn);
   findOnRef.current = findOn;
@@ -510,7 +513,7 @@ export function App() {
   /** Study from Reader (Labs; StudyWays.tsx): the layer of "Open in Reader" buttons under selected nodes. */
   const studyPinsRef = useRef<HTMLDivElement>(null);
   /** Tasks made from the board (MakeTask.tsx): the layer of marks that say where they stand. */
-  const taskPinsRef = useRef<HTMLDivElement>(null);
+  const taskPinsRef = useRef<HTMLDivElement>(null), copyPinsRef = useRef<HTMLDivElement>(null);
   /** Where a shape came from (useShapeSources.tsx): the layer of the button under the one selected shape. */
   const sourcePinsRef = useRef<HTMLDivElement>(null);
   /** What an edit may write on this board, and the sources kept beside it (set each render below). */
@@ -674,7 +677,7 @@ export function App() {
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
   const { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, sourcePinsRef, palette, canvasRect, frameReq, dirty,
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, sourcePinsRef, copyPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), plain: () => nav.presenting, deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
@@ -698,6 +701,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => setFindOn(findLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setListNotesOn(listNotesLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setSpeakerNotesOn(speakerNotesLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setOutAndBackOn(outAndBackLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = focusLab(s); setFocusOn(on); if (!on && focusedRef.current) focusAct.current.leave(); }), []);
   useEffect(() => mini.on("settings", (s) => setTimerOn(timerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFacesOn(facesLab(s))), []);
@@ -2698,8 +2702,15 @@ export function App() {
     collab, room: team && !copyBoard && roomBoard === copyBoard && rs.status !== "loading" ? room : null, doc: store.current.doc, selection, readOnly: readOnly || past.open,
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
   });
+  // A frame or the whole board kept as a note, in step both ways (useCopies.tsx, Labs).
+  const copies = useCopies({
+    on: outAndBackOn, kv, board: room && roomBoard === copyBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" ? boardKey(room) : null, workspace: workspaceNow,
+    title: () => boards.title || boardPlace(roomRef.current?.scope, copyBoard) || "Board", shared: team && !copyBoard, readOnly, hidden: past.open || nav.presenting, layout: () => store.current, selection,
+    sourceOf: (id) => sources.current?.of(id) ?? null, frameName, marked: new Set((trailOn && madeHere ? madeHere : []).map((m) => m.frame)), tasked: tasks.on,
+    layer: copyPinsRef, vp, place: () => placePins(moved()), nextId, commit: (ops) => commit(ops), undo: () => travel("undo"), history: historyLen, say: sayDone,
+  });
   return (<>
-    <BoardView tasks={tasks} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView tasks={tasks} copies={copies} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
@@ -2772,7 +2783,7 @@ export function App() {
           openReview={(frame) => void sendSelection("creative", undefined, frame as ShapeId)}
           openTalk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards, open: true }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} open={openInReader} />
-        {tasks.marks}
+        {tasks.marks}{copies.marks}
         {sources.current.node}{dropping}
       </>}
       sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }
