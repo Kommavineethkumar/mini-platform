@@ -46,8 +46,10 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   same `Session`.
 - **Light.** No dependency beyond Preact and the Mini kit. See "Numbers".
 
-- **One view per notebook page.** Each page the person opened, made or edited has a row in Mini's sidebar and a Moldable view of its
-  own (`src/openPages.ts`). Views share the pages: each follows the others' changes and writes a page only when it was edited there
+- **One view per page, file and script.** Each notebook page the person opened, made or edited, each file opened in Code and the
+  script in Play (once it is edited or run) has a row in Mini's sidebar and a Moldable view of its own (`src/openPages.ts`).
+  Closing a file's row closes the file; closing the script's row keeps the script, saved as it is. A file whose path is over
+  about 190 bytes has no row. Views share the pages: each follows the others' changes and writes a page only when it was edited there
   (`src/pageBook.ts`). When two views edit the same page at the same moment, the last one typed wins.
 
 - **Moldable by talking (Labs, `labsMoldTalk`, off by default).** In Tools, say how a saved table, list, bar chart or tree view
