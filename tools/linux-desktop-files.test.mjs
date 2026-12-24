@@ -26,7 +26,7 @@ test("the launcher entry says what the window is and is one main window", () => 
   assert.equal(main.StartupWMClass, "mini");
   assert.equal(main.SingleMainWindow, "true", "or docks offer a New Window that only shows the same one");
   assert.ok(main.Comment.length <= 60 && !main.Comment.endsWith("."), main.Comment);
-  assert.deepEqual(list(main.MimeType), ["x-scheme-handler/mini"]);
+  assert.deepEqual(list(main.MimeType), ["x-scheme-handler/mini", "x-scheme-handler/ai"]);
 });
 
 test("every launcher action opens a view that accepts links from outside Mini", () => {
@@ -40,6 +40,8 @@ test("every launcher action opens a view that accepts links from outside Mini", 
   for (const action of actions) {
     const { Name, Exec } = groups[`Desktop Action ${action}`];
     assert.ok(Name);
+    // Mini's own Settings: the desktop opens this link itself (deeplink.rs), with no app view to opt in.
+    if (Exec === "mini mini://settings") continue;
     const app = /^mini "mini:\/\/open\?app=([a-z0-9.]+)"$/.exec(Exec)?.[1];
     assert.ok(app, Exec);
     const manifest = manifests.find((m) => m.id === app);

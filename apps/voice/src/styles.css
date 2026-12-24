@@ -75,7 +75,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   max-width: 100%;
   min-height: max(28px, var(--row));
   padding: 0 var(--sp-2);
-  border-radius: var(--c-field-r, var(--r-sm));
+  border-radius: min(var(--c-field-r, var(--r-sm)), 16px); /* style-ok: 16px clamp, so a look with round fields cannot turn a tall box into a stadium */
   border: 1px solid var(--faint);
   background: var(--field);
   color: var(--ink);

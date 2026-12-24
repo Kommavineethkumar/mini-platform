@@ -1,0 +1,187 @@
+// The bots that work on lines of messages, for a whole inbox: which take work, what each was given, and where Board says it
+// stands. A press gives a line after a few seconds in which it can be taken back. What was given is remembered on this device.
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import type { Address } from "@mini/types";
+import { givenRecord, newsOf, notesAgain, readGiven, standingOfWork, unfinished, type BotAsk, type BotDesk, type BotLook, type DeskBot, type Given } from "./bots";
+
+export const GIVE_MS = 5_000;
+/** How often Board is asked while something is unfinished, beside its own events. */
+const LOOK_MS = 15_000;
+const SOON_MS = 500;
+/** The newest this many tasks are followed. */
+const FOLLOWED = 30;
+
+export interface GivenLine { conversation: string; key: string; given: Given; look?: BotLook }
+export interface Giving { conversation: string; key: string; name: string }
+/** One conversation's part of it. */
+export interface BotLines {
+  /** Null while it is not known yet. */
+  bots: readonly DeskBot[] | null;
+  /** The bot one press gives to, once the person has chosen one. */
+  usual: DeskBot | null;
+  preferred: Address | null;
+  /** Other people can read the board it goes on. */
+  shared: boolean;
+  given: ReadonlyMap<string, Given>;
+  look: (task: string) => BotLook | undefined;
+  giving: Giving | null;
+  /** What was typed for a line that did not get there. */
+  typed: Map<string, BotAsk>;
+  give: (key: string, ask: BotAsk, task: { title: string; notes: string }) => void;
+  undo: () => void;
+  /** Closes the news of a line until there is more, or opens it again. */
+  see: (key: string, seen: boolean) => void;
+  forget: (key: string) => void;
+  /** Null when it is queued again, else why not. */
+  again?: (key: string, more: string) => Promise<string | null>;
+}
+export interface Bots {
+  lines: (conversation: string) => BotLines;
+  /** Everything still going, and news not closed yet, newest first. */
+  open: GivenLine[];
+  /** What a row of the list says about it, when a bot has something of that conversation. */
+  chipOf: (conversation: string) => { kind: "bot"; words: string } | null;
+}
+
+type All = ReadonlyMap<string, ReadonlyMap<string, Given>>;
+const NOTHING: ReadonlyMap<string, Given> = new Map();
+const EMPTY: All = new Map();
+const lost = (e: unknown): boolean => /network|timeout|unreachable|offline/i.test(String((e as { code?: unknown })?.code ?? "")) || (e as { status?: number })?.status === 0;
+
+export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk: BotDesk | null; scope: string; workspace: string; say: (words: string) => void }): Bots {
+  const live = on && !!desk;
+  const at = useRef({ desk, say });
+  at.current = { desk, say };
+  const [bots, setBots] = useState<readonly DeskBot[] | null>(null);
+  const [preferred, setPreferred] = useState<Address | null>(null);
+  const [all, setAll] = useState<All>(EMPTY);
+  const [looks, setLooks] = useState<ReadonlyMap<string, BotLook>>(new Map());
+  const [giving, setGiving] = useState<Giving | null>(null);
+  const typed = useRef(new Map<string, BotAsk>()).current;
+  const known = useRef(all);
+  known.current = all;
+  const seenLooks = useRef(looks);
+  seenLooks.current = looks;
+  const prefix = `inbox-bots:${scope}/`, prefKey = `inbox-bot:${scope}`, deskKey = desk?.key ?? "";
+
+  // Which bots take work: asked again when the window comes back, since one may have been set up meanwhile.
+  useEffect(() => {
+    setBots(null); setAll(EMPTY); setLooks(new Map()); setPreferred(null);
+    if (!live) return;
+    let here = true;
+    const list = () => { at.current.desk?.bots().then((l) => { if (here) setBots(l); }, () => { if (here) setBots((was) => was ?? []); }); };
+    list();
+    const off = mini.on("visibility", (v) => { if (v) list(); });
+    mini.kv.get(prefKey, workspace).then((x) => { if (here && typeof x === "string") setPreferred(x as Address); }).catch(() => {});
+    mini.kv.list(prefix, workspace).then((keys) => Promise.all(keys.map(async (k) => [k.slice(prefix.length), readGiven(await mini.kv.get(k, workspace))] as const)))
+      .then((rows) => { if (here) setAll((was) => new Map([...rows.filter(([, m]) => m.size), ...was])); }).catch(() => { /* the work goes on, on Board */ });
+    return () => { here = false; off(); };
+  }, [live, deskKey, prefix, prefKey, workspace]);
+
+  const change = useCallback((conversation: string, f: (m: Map<string, Given>) => void) => {
+    const mine = new Map(known.current.get(conversation) ?? []);
+    f(mine);
+    const next = new Map(known.current);
+    if (mine.size) next.set(conversation, mine); else next.delete(conversation);
+    known.current = next;
+    setAll(next);
+    const key = `${prefix}${conversation}`;
+    (mine.size ? mini.kv.set(key, givenRecord(mine), workspace) : mini.kv.delete(key, workspace)).catch(() => { /* it lasts until the view closes; Board keeps the work */ });
+  }, [prefix, workspace]);
+
+  // Where each stands: asked at once, when Board changes, and now and then while one is unfinished.
+  const followed = useMemo(() => [...all.values()].flatMap((m) => [...m.values()]).sort((a, b) => b.at - a.at).slice(0, FOLLOWED), [all]);
+  const read = useRef<(every?: boolean) => void>(() => {});
+  const asked = useRef({ turn: 0, last: new Map<string, number>() }).current;
+  read.current = (every) => {
+    const d = at.current.desk;
+    if (!live || !d) return;
+    const turn = ++asked.turn;
+    for (const g of followed) {
+      const was = seenLooks.current.get(g.task);
+      if (was && !every && !unfinished(was)) continue;
+      d.look(g.task, g.bot).then((l) => l, (e) => ((e as { code?: string })?.code === "not_found" || (e as { status?: number })?.status === 404 ? { state: null, notes: "", report: null, gone: true } as BotLook : null))
+        .then((l) => { if (!l || at.current.desk !== d || turn < (asked.last.get(g.task) ?? 0)) return; asked.last.set(g.task, turn); setLooks((m) => new Map(m).set(g.task, l)); });
+    }
+  };
+  const tasks = followed.map((g) => g.task).join(" ");
+  useEffect(() => { read.current(); }, [live, deskKey, tasks]);
+  const waiting = live && followed.some((g) => unfinished(looks.get(g.task)));
+  useEffect(() => {
+    if (!live || !tasks) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const soon = () => { clearTimeout(timer); timer = setTimeout(() => read.current(true), SOON_MS); };
+    const offs = [mini.on("portal.event", (e) => { const { action } = e as { action?: unknown }; if (typeof action === "string" && action.startsWith("task.")) soon(); }), mini.on("portal.resync", soon), mini.on("visibility", (v) => { if (v) soon(); })];
+    const poll = waiting ? setInterval(() => { if (document.visibilityState !== "hidden") read.current(); }, LOOK_MS) : undefined;
+    return () => { clearTimeout(timer); clearInterval(poll); for (const off of offs) off(); };
+  }, [live, !!tasks, waiting]);
+
+  // Giving a line: it waits a moment, and goes at once when another is given or the inbox is left or hidden.
+  const job = useRef<{ run: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const go = useCallback(() => { const j = job.current; job.current = null; if (j) { clearTimeout(j.timer); j.run(); } }, []);
+  useEffect(() => {
+    const hidden = () => { if (document.visibilityState === "hidden") go(); };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", go);
+    const off = mini.on("visibility", (v) => { if (!v) go(); });
+    return () => { document.removeEventListener("visibilitychange", hidden); window.removeEventListener("pagehide", go); off(); go(); };
+  }, [go, deskKey, live]);
+
+  const give = (conversation: string, key: string, ask: BotAsk, task: { title: string; notes: string }) => {
+    const d = at.current.desk, bot = bots?.find((b) => b.address === ask.bot);
+    if (!d || !bot) return;
+    go();
+    typed.set(key, ask);
+    setPreferred(bot.address);
+    mini.kv.set(prefKey, bot.address, workspace).catch(() => {});
+    setGiving({ conversation, key, name: bot.name });
+    const run = () => {
+      setGiving(null);
+      d.give({ ...task, bot }).then((id) => {
+        typed.delete(key);
+        change(conversation, (m) => { m.delete(key); m.set(key, { task: id, bot: bot.address, name: bot.name, job: ask.job, words: ask.words, at: Date.now() }); });
+      }, (e: unknown) => at.current.say(lost(e) ? `Mini could not tell whether ${bot.name} got it. Look on Board before you give it again.` : `${bot.name} did not get it. ${(e as Error)?.message ?? ""}`.trim()));
+    };
+    job.current = { run, timer: setTimeout(go, GIVE_MS) };
+  };
+  const undo = () => { const j = job.current; job.current = null; if (j) clearTimeout(j.timer); setGiving(null); };
+  const again = async (conversation: string, key: string, more: string): Promise<string | null> => {
+    const d = at.current.desk, g = known.current.get(conversation)?.get(key), l = g && looks.get(g.task), from = l?.state;
+    if (!d?.again || !g || !l || (from !== "done" && from !== "failed")) return "It is not waiting for more now.";
+    try { await d.again(g.task, notesAgain(l.notes, more), from); } catch (e) { return (e as Error)?.message || "It could not be asked again."; }
+    asked.last.set(g.task, ++asked.turn); // an older answer must not bring the last report back
+    setLooks((m) => new Map(m).set(g.task, { ...l, state: "queued", error: null }));
+    change(conversation, (m) => { const { seen: _, ...rest } = g; m.set(key, { ...rest, at: Date.now() }); });
+    return null;
+  };
+
+  // One deleted on Board, or given to someone else there, is no bot's any more: its line can be given again.
+  const heldIn = (conversation: string): ReadonlyMap<string, Given> => {
+    const m = all.get(conversation) ?? NOTHING;
+    return [...m.values()].some((g) => standingOfWork(looks.get(g.task)) === "gone") ? new Map([...m].filter(([, g]) => standingOfWork(looks.get(g.task)) !== "gone")) : m;
+  };
+  const isMine = (a: Address) => bots?.find((b) => b.address === a)?.mine ?? true;
+  const open = [...all].flatMap(([conversation, m]) => [...m].map(([key, given]): GivenLine => { const look = looks.get(given.task); return { conversation, key, given, ...(look ? { look } : {}) }; }))
+    .filter((x) => { const s = standingOfWork(x.look); return s !== "gone" && (s === "going" || x.given.seen !== newsOf(x.look)); }).sort((a, b) => b.given.at - a.given.at);
+  return {
+    open,
+    chipOf: (conversation) => {
+      const mine = open.filter((x) => x.conversation === conversation);
+      const first = (s: string) => mine.find((x) => standingOfWork(x.look) === s);
+      const needs = first("needs") ?? first("failed"), done = first("done"), going = first("going");
+      if (needs) return { kind: "bot", words: isMine(needs.given.bot) || standingOfWork(needs.look) === "failed" ? `${needs.given.name} needs you` : `${needs.given.name} waits` };
+      if (done) return { kind: "bot", words: `${done.given.name} is done` };
+      return going ? { kind: "bot", words: `${going.given.name} is on it` } : null;
+    },
+    lines: (conversation) => ({
+      bots, preferred, shared: desk?.shared ?? true, usual: bots?.find((b) => b.address === preferred) ?? null,
+      given: heldIn(conversation), look: (task) => looks.get(task),
+      giving: giving?.conversation === conversation ? giving : null, typed,
+      give: (key, ask, task) => give(conversation, key, ask, task), undo,
+      see: (key, seen) => change(conversation, (m) => { const g = m.get(key); if (g) { const { seen: _, ...rest } = g; m.set(key, seen ? { ...rest, seen: newsOf(looks.get(g.task)) } : rest); } }),
+      forget: (key) => change(conversation, (m) => { m.delete(key); }),
+      ...(desk?.again ? { again: (key: string, more: string) => again(conversation, key, more) } : {}),
+    }),
+  };
+}
