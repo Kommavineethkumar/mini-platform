@@ -8,6 +8,7 @@ import { computed, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { HostError, api, explain, req } from "../api/client";
 import { readCoreRoom, readTeamRoom, teamRoomPath, writeCoreRoom, type CoreEntry } from "./coreRooms";
+import { asHello, keptFor, mailKey, parseComing, waiting } from "./coming";
 import { HELLO_KEPT_MS, CREW_MAX, cleanWords, freeTasks, helloId, helloValue, isTold, lookAt, newcomers, noNews, parseCrews, parseHello, putCrew, type Crew, type CrewBook, type Hello } from "./firstDay";
 import { bare } from "./inboxLogic";
 import { activeTeamScope, eventIn } from "./itemDiscussions";
@@ -22,14 +23,19 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const list = (v: unknown, key: string): Record<string, unknown>[] => { const l = isObj(v) ? v[key] : null; return Array.isArray(l) ? l.filter(isObj) : []; };
 const get = (scope: CollabScope, path: string) => api.portal<unknown>(scope.account ?? "", "GET", path);
 
-export const membersOf = (raw: unknown): Member[] => list(raw, "members").flatMap((m) => (typeof m.userId === "string" && typeof m.name === "string" ? [{ userId: m.userId, name: m.name, role: typeof m.role === "string" ? m.role : "" }] : []));
+export const membersOf = (raw: unknown): Member[] => list(raw, "members").flatMap((m) => (typeof m.userId === "string" && typeof m.name === "string" ? [{ userId: m.userId, name: m.name, role: typeof m.role === "string" ? m.role : "", ...(typeof m.email === "string" && m.email ? { mail: m.email.toLowerCase() } : {}) }] : []));
 /** Who is in a place. A project may be open to its whole workspace without naming anybody but the person: then it is the workspace's. */
 export async function peopleOf(scope: CollabScope, me: string): Promise<Member[]> {
   const own = membersOf(await get(scope, `${placePath(scope)}/members`));
   return scope.kind === "project" && !own.some((m) => m.userId !== me) ? membersOf(await get(scope, `workspaces/${encodeURIComponent(bare(scope.workspaceId))}/members`)) : own;
 }
-/** Every hello left in a place. */
-export const readHellos = async (scope: CollabScope): Promise<Hello[]> => ((await readCoreRoom(scope, "starters"))?.entries ?? []).flatMap((e) => parseHello(e) ?? []);
+/** Every hello left in a place, and what was kept for `people` before they were here (coming.ts). */
+export const readHellos = async (scope: CollabScope, people: readonly Pick<Member, "userId" | "mail">[] = []): Promise<Hello[]> => (await readLeft(scope, people)).hellos;
+async function readLeft(scope: CollabScope, people: readonly Pick<Member, "userId" | "mail">[]): Promise<{ hellos: Hello[]; /** The tasks that wait for somebody who is not here yet. */ kept: Map<string, string> }> {
+  const all = (await readCoreRoom(scope, "starters"))?.entries ?? [], ahead = all.flatMap((e) => parseComing(e) ?? []), who = new Map<string, string>();
+  if (ahead.length) for (const m of people) if (m.mail) who.set(await mailKey(bare(scope.orgId ?? ""), m.mail), m.userId);
+  return { hellos: [...all.flatMap((e) => parseHello(e) ?? []), ...ahead.flatMap((c) => { const to = who.get(c.key); return to && to !== c.by.id ? [asHello(c, to)] : []; })], kept: keptFor(waiting(ahead, new Set(who.keys()), Date.now())) };
+}
 
 // ------------------------------------------------------------------ who joined
 
@@ -41,7 +47,7 @@ function save(place: string, crew: Crew): void { held = putCrew(book(), place, c
 
 /** One place for one person on this computer. */
 const placeOf = (scope: CollabScope | null): string | null => (scope?.self && scope.account ? JSON.stringify([scope.account, scope.self.id, scope.key]) : null);
-const found = signal<{ place: string; scope: CollabScope; who: Member[]; free: number } | null>(null);
+const found = signal<{ place: string; scope: CollabScope; who: Member[]; free: number; /** What this person had ready for one of them. */ ahead: Hello[] } | null>(null);
 /** When each place was last asked about: Home comes up often, and people join seldom. */
 const asked = new Map<string, number>();
 const AGAIN_MS = 10 * 60_000;
@@ -58,10 +64,10 @@ export async function lookWhoJoined(): Promise<void> {
     const was = book()[place], crew = lookAt(was, members.map((m) => m.userId), Date.now());
     if (!was || JSON.stringify(was) !== JSON.stringify(crew)) save(place, crew);
     if (!Object.keys(crew.since).length) { if (found.peek()?.place === place) found.value = null; return; }
-    const [about, hellos, board] = await Promise.all([get(scope, placePath(scope)), readHellos(scope), get(scope, `${placePath(scope)}/board`)]);
+    const [about, hellos, board] = await Promise.all([get(scope, placePath(scope)), readHellos(scope, members), get(scope, `${placePath(scope)}/board`)]);
     const it = isObj(about) && isObj(about[scope.kind]) ? (about[scope.kind] as Record<string, unknown>) : {}, str = (v: unknown) => (typeof v === "string" ? v : null);
     const who = isTold(members, me, { lead: str(it.leadUserId), createdBy: str(it.createdBy) }) ? newcomers(crew, members, me, hellos) : [];
-    found.value = who.length ? { place, scope, who, free: countFree(parseBoard(board)) } : null;
+    found.value = who.length ? { place, scope, who, free: countFree(parseBoard(board)), ahead: hellos.filter((h) => h.ahead && h.by.id === me && who.some((m) => m.userId === h.to)) } : null;
   } catch { asked.delete(place); }
 }
 /** The people Home names, in the place in front. */
@@ -87,15 +93,16 @@ export const helpSheet = signal<{ scope: CollabScope; to?: string } | null>(null
 export function openHelp(to?: string, scope = activeTeamScope.peek()): void { if (scope?.self && scope.capabilities.canWrite) helpSheet.value = { scope, ...(to ? { to } : {}) }; }
 export const closeHelp = (): void => { helpSheet.value = null; };
 
-export interface FirstDay { members: Member[]; board: OnBoard; hellos: Hello[]; events: CoreEntry[]; busy: CoreEntry[] }
+export interface FirstDay { members: Member[]; board: OnBoard; hellos: Hello[]; /** Tasks a teammate keeps for somebody who is not here yet, and for whom. */ kept: Map<string, string>; events: CoreEntry[]; busy: CoreEntry[] }
 /** What the dialog needs to know. Reads only. */
 export async function readFirstDay(scope: CollabScope): Promise<FirstDay> {
   const meets = starterAppHere(STARTER_APPS.event.id), app = STARTER_APPS.event.id;
-  const [members, board, hellos, events, busy] = await Promise.all([
-    peopleOf(scope, scope.self?.id ?? ""), get(scope, `${placePath(scope)}/board`), readHellos(scope),
+  const people = peopleOf(scope, scope.self?.id ?? "");
+  const [members, board, { hellos, kept }, events, busy] = await Promise.all([
+    people, get(scope, `${placePath(scope)}/board`), people.then((p) => readLeft(scope, p)),
     meets ? readTeamRoom(scope, app, "schedule") : [], meets ? readTeamRoom(scope, app, "schedule-busy").catch(() => []) : [],
   ]);
-  return { members, board: parseBoard(board), hellos, events, busy };
+  return { members, board: parseBoard(board), hellos, kept, events, busy };
 }
 
 /** Why it was not done, in words. */

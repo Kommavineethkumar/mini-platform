@@ -6,7 +6,7 @@ import { AppIcon, Avatar, Button, Icon, ago } from "@mini/kit";
 import { api } from "../api/client";
 import { teamPlace } from "../state/homeTeamStore";
 import type { Thing } from "../state/newHere";
-import { gotIt, helloCame, joinThem, lookIfNew, newHere, openThing } from "../state/newHereStore";
+import { gotIt, helloCame, joinThem, lookIfNew, newHere, openThing, takeThing } from "../state/newHereStore";
 import { STARTER_APPS } from "../state/starterApps";
 import { openStory, placeName } from "../state/starters";
 import { connection, eventTaps } from "../state/store";
@@ -60,7 +60,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
         </ul>
       )}
       <div class="new-here-acts">
-        {first && <Button size="sm" kind="primary" onClick={() => open(first)}>{first.kind === "task" ? "Open the first task" : "Read what the team keeps"}</Button>}
+        {first && <Button size="sm" kind="primary" onClick={() => { if (first.kind !== "task" || !first.take) open(first); else if (takeThing(first)) focusFrontView(); }}>{first.kind !== "task" ? "Read what the team keeps" : first.take ? "Take the first task" : "Open the first task"}</Button>}
         {join && <Button size="sm" kind="primary" onClick={() => { if (joinThem(join.id)) focusFrontView(); }}>See what {join.name} has open</Button>}
         {past && <Button size="sm" onClick={() => openStory(scope)}>Read the story so far</Button>}
         {asks.value.length > 0 && <Button size="sm" onClick={() => openAsk(scope)}>See who to ask</Button>}
