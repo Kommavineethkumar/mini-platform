@@ -224,5 +224,5 @@ export function showsWords(s: Shows, tables: readonly ScreenTable[]): string {
 export function madeAbout(html: string): Map<string, string> {
   if (!html.includes("madeView({")) return new Map();
   const got = readScreens(html);
-  return new Map((got?.screens ?? []).filter((s) => !s.own).map((s) => [s.id, showsWords(s.shows, got?.tables ?? [])]));
+  return new Map((got?.screens ?? []).filter((s) => !s.own).map((s) => [s.id, capital(showsWords(s.shows, got?.tables ?? []))]));
 }

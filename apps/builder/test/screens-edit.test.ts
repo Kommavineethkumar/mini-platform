@@ -66,9 +66,9 @@ describe("a new screen", () => {
     const near = add(words, { kind: "list", table: "tasks", date: "due", days: 14 }, "Near");
     const no = add(near, { kind: "list", table: "tasks", by: "done", only: [false] }, "To do");
     expect(read(no).screens.slice(-2).map((s) => s.shows)).toEqual([{ kind: "list", table: "tasks", date: "due", days: 14 }, { kind: "list", table: "tasks", by: "done", only: [false] }]);
-    expect(Object.fromEntries(madeAbout(no))).toEqual({ two: "projects whose Status is In progress or Done", near: "tasks with Due in the next 14 days", toDo: "tasks whose Done is no" });
+    expect(Object.fromEntries(madeAbout(no))).toEqual({ two: "Projects whose Status is In progress or Done", near: "Tasks with Due in the next 14 days", toDo: "Tasks whose Done is no" });
     // The map and About this app say what it shows, though no plan does.
-    expect(screensOf({ html: no, turns: [], head: -1 }).at(-1)).toEqual({ name: "To do", about: "tasks whose Done is no" });
+    expect(screensOf({ html: no, turns: [], head: -1 }).at(-1)).toEqual({ name: "To do", about: "Tasks whose Done is no" });
   });
   it("gives an app of one screen its tabs, and takes them away with the last but one", () => {
     const html = page("shopping");
