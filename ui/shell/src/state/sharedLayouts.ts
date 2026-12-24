@@ -419,8 +419,8 @@ async function send(account: string, org: string, conv: string, b: Bundle, kind:
 
 export interface Person { userId: string; name: string }
 /** People in the organisation to send a layout to (the Portal's directory). */
-export async function findPeople(q: string): Promise<Person[]> {
-  const p = portalTarget.peek();
+export async function findPeople(q: string, where?: { account: string; org: string; me: string }): Promise<Person[]> {
+  const p = where ?? portalTarget.peek();
   if (!p) return [];
   const r = await api.portal<{ people?: { userId: string; name?: string; email?: string }[] }>(p.account, "GET", `orgs/${enc(p.org)}/people?limit=20${q.trim() ? `&q=${enc(q.trim())}` : ""}`);
   return (r.people ?? []).filter((x) => x.userId !== p.me).map((x) => ({ userId: x.userId, name: x.name || x.email || x.userId }));

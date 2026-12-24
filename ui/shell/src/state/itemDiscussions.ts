@@ -1,0 +1,293 @@
+// Item discussions, the shell's side (docs/design/collaboration-framework.md, "Discussions"): the index of a workspace's or
+// project's discussions, kept live; what I have read, on this computer; what each item on show has (`sharedInfos`); and which
+// discussion the sheet shows. The messages themselves are itemThread.ts, loaded with the sheet. The rules are in
+// itemDiscussionsLogic.ts.
+//
+// Nothing here makes a channel or writes the index: that takes a message somebody sends, or a button somebody presses.
+import { computed, effect, signal, untracked } from "@preact/signals";
+import type { CollabScope, Context, MiniEvent } from "@mini/types";
+import { discussionEntryId, discussionTitle, parseDiscussionTitle } from "@mini/types/itemDiscussion";
+import { SHARED_PARAM, type SharedInfo } from "@mini/types/sharedItem";
+import { api } from "../api/client";
+import { scopeFor } from "./collabScope";
+import { parseCoreDoc, readCoreRoom, writeCoreRoom } from "./coreRooms";
+import {
+  applyChange, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex,
+  type DiscussedItem, type DiscussionChange, type DiscussionEntry, type Marks,
+} from "./itemDiscussionsLogic";
+import type { InboxItem, NoteWords } from "./inboxLogic";
+import { CORE } from "./layout";
+import { selfWindowId } from "./runtimeBus";
+import { openShared, sharedAsked, sharedInfos, sharedRef, sharedViews, type SharedView } from "./sharedItems";
+import { appById, contexts, eventTaps, openView } from "./store";
+
+const enc = encodeURIComponent;
+/** The Portal's own id: a workspace or project reaches the shell as `<account>/<id>` or `<org>:<id>`. */
+export const bareId = (id: string | undefined): string => (id ? id.slice(Math.max(id.lastIndexOf(":"), id.lastIndexOf("/")) + 1) : "");
+/** A path under the scope's organisation, for `api.portal`. */
+export const orgPath = (scope: CollabScope, path: string): string => `orgs/${enc(scope.orgId ?? "")}/${path}`;
+
+// ---------------------------------------------------------------- the sheet
+
+export type DiscussionSheet =
+  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. */
+  | { mode: "item"; item: DiscussedItem; hand?: boolean; back?: boolean }
+  | { mode: "list"; scope: CollabScope };
+export const discussionSheet = signal<DiscussionSheet | null>(null);
+export const closeDiscussions = (): void => { discussionSheet.value = null; };
+
+export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; back?: boolean } = {}): void {
+  discussionSheet.value = { mode: "item", item: { appId: v.appId, ...(v.viewId ? { viewId: v.viewId } : {}), key: v.key, title: v.title, scope: v.scope }, ...o };
+}
+
+/** The team scope this window works in, or null in a personal workspace. */
+export const activeTeamScope = computed<CollabScope | null>(() => {
+  const s = scopeFor(contexts.value, "team");
+  return s && s.kind !== "personal" ? s : null;
+});
+export function openDiscussionList(): void {
+  const scope = activeTeamScope.peek();
+  if (scope) discussionSheet.value = { mode: "list", scope };
+}
+
+// ---------------------------------------------------------------- read marks, on this computer
+// The Portal keeps them too (`POST …/read`); this copy answers at once, offline, and for discussions I only looked at.
+
+const MARKS_KEY = "mini.discussions.read.v1";
+const ls = typeof localStorage === "undefined" ? undefined : localStorage;
+function storedMarks(): Record<string, Marks> { try { return parseMarks(JSON.parse(ls?.getItem(MARKS_KEY) ?? "{}")); } catch { return {}; } }
+const marks = signal<Record<string, Marks>>(storedMarks());
+
+/** I have read this conversation up to `seq`. */
+export function markRead(scope: CollabScope, conversation: string, seq: number): void {
+  if (!scope.self || !scope.account) return;
+  // Another window may have moved a mark since: start from what is stored.
+  const now = ls ? storedMarks() : marks.peek();
+  const next = markSeq(now, marksKey(scope.account, scope.self.id), conversation, seq);
+  marks.value = next;
+  if (next !== now) try { ls?.setItem(MARKS_KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
+}
+export const readSeq = (scope: CollabScope, conversation: string): number =>
+  (scope.account && scope.self && marks.value[marksKey(scope.account, scope.self.id)]?.[conversation]) || 0;
+
+// ---------------------------------------------------------------- the index
+
+export interface DiscussionIndex {
+  scope: CollabScope;
+  /** The room's seq this holds. */
+  head: number;
+  status: "loading" | "ready" | "failed";
+  entries: ReadonlyMap<string, DiscussionEntry>;
+}
+const indexes = signal<ReadonlyMap<string, DiscussionIndex>>(new Map());
+export const indexOf = (scope: Pick<CollabScope, "key">): DiscussionIndex | undefined => indexes.value.get(scope.key);
+export const entryOf = (i: Pick<DiscussedItem, "scope" | "appId" | "key">): DiscussionEntry | undefined => indexOf(i.scope)?.entries.get(discussionEntryId(i.appId, i.key));
+
+function putIndex(scope: CollabScope, change: Partial<DiscussionIndex>): void {
+  const cur = indexes.peek().get(scope.key) ?? { scope, head: 0, status: "loading" as const, entries: new Map() };
+  indexes.value = new Map(indexes.peek()).set(scope.key, { ...cur, scope, ...change });
+}
+
+const reads = new Map<string, Promise<void>>();
+/** Read what the index holds since it was last read; the whole room the first time. One read at a time per scope. */
+export function loadIndex(scope: CollabScope): Promise<void> {
+  const under = reads.get(scope.key);
+  if (under) return under;
+  const have = indexes.peek().get(scope.key), first = have?.status !== "ready";
+  if (first) putIndex(scope, { status: "loading" });
+  const read = (async () => {
+    try {
+      const doc = await readCoreRoom(scope, "items", first ? 0 : have.head);
+      const cur = indexes.peek().get(scope.key);
+      if (!doc || !cur) return;
+      putIndex(scope, { status: "ready", head: Math.max(cur.head, doc.head), entries: patchIndex(cur.entries, doc) });
+      if (first && doc.entries.length) void learnMarks(scope);
+    } catch {
+      // Offline, or a Portal without the room: what is known stays, and the next resync reads again.
+      const cur = indexes.peek().get(scope.key);
+      if (cur && first) putIndex(scope, { status: "failed" });
+    } finally { reads.delete(scope.key); }
+  })();
+  reads.set(scope.key, read);
+  return read;
+}
+
+/** Something changed that a read under way may have missed: read once more after it. */
+const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.then(() => loadIndex(scope)) ?? loadIndex(scope);
+
+/** What I read on another computer: the Portal's marks for the discussions I am in. */
+async function learnMarks(scope: CollabScope): Promise<void> {
+  if (!scope.account || !scope.self) return;
+  try {
+    const r = await api.portal<{ conversations?: { id?: unknown; title?: unknown; mine?: { address?: unknown; readSeq?: unknown }[] }[] }>(scope.account, "GET", orgPath(scope, "conversations?kind=channel"));
+    const mine = `user:${scope.self.id}`;
+    for (const c of Array.isArray(r.conversations) ? r.conversations : []) {
+      const seq = Array.isArray(c.mine) ? c.mine.find((m) => m?.address === mine)?.readSeq : undefined;
+      if (typeof c.id === "string" && parseDiscussionTitle(c.title) && Number.isSafeInteger(seq) && (seq as number) > 0) markRead(scope, c.id, seq as number);
+    }
+  } catch { /* what this computer knows is enough */ }
+}
+
+const session = `items-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100);
+const TRIES = 4;
+/**
+ * Put a change on the item's entry. Someone else's change that came first is kept: this one is put on top of theirs and tried
+ * again. Throws when the Portal cannot be reached or does not take it.
+ */
+export async function changeEntry(item: DiscussedItem, conversation: string, change: DiscussionChange): Promise<void> {
+  const base = { app: item.appId, ...(item.viewId ? { view: item.viewId } : {}), key: item.key, title: item.title, conversation };
+  let current: DiscussionEntry | null = untracked(() => entryOf(item)) ?? null;
+  let ifSeq = current?.seq ?? 0;
+  for (let i = 0; i < TRIES; i++) {
+    const next = applyChange(current, base, change), value = entryValue(next);
+    if (current && JSON.stringify(value) === JSON.stringify(entryValue(current))) return;
+    const r = await writeCoreRoom(item.scope, "items", session, [{ op: "set", id: next.id, value, ifSeq }]);
+    const done = r?.applied[0];
+    if (done) {
+      const cur = indexes.peek().get(item.scope.key);
+      // Its head stays: a change between ours and the last one read has still to arrive.
+      if (cur && (cur.entries.get(next.id)?.seq ?? 0) < done.seq) putIndex(item.scope, { entries: new Map(cur.entries).set(next.id, { ...next, seq: done.seq }) });
+      return;
+    }
+    const now = r?.rejected[0]?.current as { value?: unknown; seq?: unknown; tomb?: unknown } | undefined;
+    if (r?.rejected[0]?.code !== "conflict") break;
+    // A deleted entry counts as none; one this Mini cannot read is written over, still only as the one that was seen.
+    const seq = typeof now?.seq === "number" ? now.seq : 0, gone = !now || now.tomb === true;
+    current = gone ? null : parseEntry({ id: next.id, value: now.value, seq });
+    ifSeq = gone ? 0 : seq;
+  }
+  throw new Error("Someone else was changing this at the same time. Try again.");
+}
+
+// ---------------------------------------------------------------- what each item on show has
+
+const infos = computed<ReadonlyMap<string, SharedInfo>>(() => {
+  const out = new Map<string, SharedInfo>();
+  for (const v of sharedViews.value.values()) {
+    const e = entryOf(v);
+    out.set(sharedRef(v.scope.key, v.appId, v.key), infoFor(e, v.scope.capabilities.canWrite, e ? readSeq(v.scope, e.conversation) : 0, v.scope.self?.id));
+  }
+  return out;
+});
+
+// ---------------------------------------------------------------- opening an item from its discussion
+
+/** Bring up the item itself, when its app is here. What names it came from a teammate, so it goes through `openShared`. */
+export function openItemOf(item: Pick<DiscussedItem, "appId" | "key" | "viewId">): boolean {
+  return appById.peek().get(item.appId)?.enabled === true && openShared(item.appId, item.key, item.viewId) !== null;
+}
+
+/**
+ * Open the item a discussion's channel is about, with the discussion beside it. False when the title does not lead to one (a
+ * title with only a hash, for an item the index does not have): the caller shows the conversation in Portal instead.
+ */
+export async function openDiscussed(title: string, where: Context): Promise<boolean> {
+  const ref = parseDiscussionTitle(title), tree = contexts.peek();
+  const scope = tree ? scopeFor({ ...tree, active: where }, "team") : null;
+  if (!ref || ref.appId === CORE || !scope || scope.kind === "personal") return false;
+  if (!ref.key && untracked(() => indexOf(scope))?.status !== "ready") await loadIndex(scope);
+  const entry = entryFor(untracked(() => indexOf(scope))?.entries ?? new Map(), title);
+  const key = ref.key ?? entry?.key;
+  if (!key) return false;
+  const app = appById.peek().get(ref.appId);
+  const view = app?.manifest.views.find((v) => v.id === entry?.view && v.unlisted !== true)?.id;
+  const elsewhere = activeTeamScope.peek()?.key !== scope.key;
+  // In this workspace, an app that is not here has nothing to open, and the discussion can still be read.
+  if (elsewhere || app?.enabled) openView({ appId: ref.appId, ...(view ? { viewId: view } : {}), params: { [SHARED_PARAM]: key }, context: where });
+  openDiscussion({ appId: ref.appId, ...(view ? { viewId: view } : {}), key, title: entry?.title ?? "", scope });
+  return true;
+}
+
+/** An entry by its channel's title: under its own id when the title has the key, else by looking. */
+function entryFor(entries: ReadonlyMap<string, DiscussionEntry>, title: string): DiscussionEntry | undefined {
+  const ref = parseDiscussionTitle(title);
+  if (!ref) return undefined;
+  return ref.key ? entries.get(discussionEntryId(ref.appId, ref.key)) : [...entries.values()].find((e) => discussionTitle(e.app, e.key) === title);
+}
+
+/** The words the inbox uses for a mention in a discussion: the item's name where the index of its workspace has it. */
+export const noteWords: NoteWords = {
+  app: (id) => appById.value.get(id)?.manifest.name,
+  item: ({ account, org, note }: InboxItem) => {
+    if (typeof note.title !== "string" || !parseDiscussionTitle(note.title)) return undefined;
+    for (const { scope: s, entries } of indexes.value.values()) {
+      const here = s.kind === "project" ? bareId(note.projectId ?? "") === bareId(s.projectId) : !note.projectId;
+      if (s.account === account && bareId(s.orgId) === bareId(org) && bareId(note.workspaceId ?? "") === bareId(s.workspaceId) && here) return entryFor(entries, note.title)?.title;
+    }
+    return undefined;
+  },
+};
+
+/** An item's name as it is known now: what its view says, else what the index has. Empty when nobody said. */
+export function titleOf(item: DiscussedItem): string {
+  for (const v of sharedViews.value.values()) if (v.scope.key === item.scope.key && v.appId === item.appId && v.key === item.key) return v.title;
+  return entryOf(item)?.title ?? item.title;
+}
+
+// ---------------------------------------------------------------- wiring
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** Is a host event about this scope? Events carry the Portal's own ids. */
+export function eventIn(ev: MiniEvent, scope: CollabScope): boolean {
+  const at = isObj(ev.scope) ? ev.scope : {};
+  return ev.account === scope.account && typeof ev.orgId === "string" && bareId(ev.orgId) === bareId(scope.orgId) && at.kind === scope.kind
+    && (scope.kind === "project" ? bareId(String(at.projectId ?? "")) === bareId(scope.projectId) : bareId(String(at.workspaceId ?? "")) === bareId(scope.workspaceId));
+}
+
+function onEvent(ev: MiniEvent): void {
+  if (ev.type === "portal.resync" || ev.type === "events.lagged") {
+    for (const i of indexes.peek().values()) if (ev.type === "events.lagged" || !ev.account || ev.account === i.scope.account) void readAgain(i.scope);
+    return;
+  }
+  if (ev.type !== "portal.collab.ops" || !isObj(ev.target) || ev.target.id !== `${CORE}/items`) return;
+  for (const i of indexes.peek().values()) {
+    if (!eventIn(ev, i.scope)) continue;
+    const ops = isObj(ev.data) && Array.isArray(ev.data.ops) ? ev.data.ops : null;
+    const doc = parseCoreDoc(ev.data);
+    // A large change comes without its content, and one we have no start for cannot be put in its place: read them.
+    if (!ops || i.status !== "ready" || missedOps(i.head, doc, ops.length)) { void readAgain(i.scope); continue; }
+    putIndex(i.scope, { head: Math.max(i.head, doc.head), entries: patchIndex(i.entries, doc) });
+  }
+}
+
+let wired = false;
+/** Once per window: the index for the workspace on screen and for every item on show, live. */
+export function wireDiscussions(): void {
+  if (wired) return;
+  wired = true;
+  eventTaps.add(onEvent);
+  try { window.addEventListener("storage", (e) => { if (e.key === MARKS_KEY) marks.value = storedMarks(); }); } catch { /* no window */ }
+  effect(() => {
+    const want = new Map<string, CollabScope>();
+    if (activeTeamScope.value) want.set(activeTeamScope.value.key, activeTeamScope.value);
+    for (const v of sharedViews.value.values()) want.set(v.scope.key, v.scope);
+    const sheet = discussionSheet.value;
+    if (sheet) { const s = sheet.mode === "item" ? sheet.item.scope : sheet.scope; want.set(s.key, s); }
+    untracked(() => {
+      if ([...indexes.peek().keys()].some((k) => !want.has(k))) indexes.value = new Map([...indexes.peek()].filter(([k]) => want.has(k)));
+      for (const [k, s] of want) if (!indexes.peek().has(k)) void loadIndex(s);
+    });
+  });
+  effect(() => { const next = infos.value; sharedInfos.value = keepInfos(sharedInfos.peek(), next); });
+  effect(() => {
+    const ask = sharedAsked.value;
+    if (!ask) return;
+    untracked(() => { sharedAsked.value = null; openDiscussion(ask.view, ask.act === "handOver" ? { hand: true } : {}); });
+  });
+  // A discussion of a workspace the person has left closes. Asked only when the workspace changes: one opened from the inbox is
+  // for the workspace the window is about to show.
+  let was = activeTeamScope.peek()?.key;
+  effect(() => {
+    const now = activeTeamScope.value?.key;
+    if (now === was) return;
+    was = now;
+    untracked(() => {
+      const sheet = discussionSheet.peek();
+      const at = sheet && (sheet.mode === "item" ? sheet.item.scope.key : sheet.scope.key);
+      if (at && at !== now && ![...sharedViews.peek().values()].some((v) => v.scope.key === at)) closeDiscussions();
+    });
+  });
+}
+
+/** For tests: forget everything this window holds. */
+export function resetDiscussionsForTests(): void { indexes.value = new Map(); reads.clear(); marks.value = {}; discussionSheet.value = null; }
