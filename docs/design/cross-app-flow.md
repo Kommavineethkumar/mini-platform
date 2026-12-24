@@ -387,6 +387,26 @@ the note, last time's note and the record are one conditional write, and last ti
 | `apps/schedule/src/meetingNotes.ts` `startNotes` (`meetingFacts`) | the button "Take notes" or "Open notes" in an event | `notes.meeting.start.v1` `{ key, series?, start, title, end, people[], agenda?, dayText, timeText, carry, expectedWorkspace }` - the event as it is saved, not what is typed in the form; `people` the names of the others, `agenda` the event's notes | Notes (writes a note on this device; nothing is shared or sent) | the join link, people's ids, the person's own name, whether it is live, other occurrences | `apps/schedule/test/meeting-notes.test.ts`, `meeting-notes.ui.test.tsx`; `apps/notes/test/meeting.test.ts` |
 | `apps/schedule/src/TakeNotes.tsx` | after "Take notes" or "Open notes"; "Open" beside last time | `openView` `{ app: "dev.mini.notes", view: "main", params: { noteId } }`; in a team space Notes shows the person's own notes for it, with a way back to the team's (`apps/notes/src/ui/useOwnNotes.tsx`) | Notes | anything but the note's id | `meeting-notes.ui.test.tsx`; `apps/notes/test/collab.ui.test.tsx` |
 
+## Schedule and Canvas: a board for a meeting
+
+"Open its board" on an event, beside "Take notes", opens the board of the same workspace or project at a frame for that meeting.
+Behind Canvas's `labsBoardTime` ("Time on the board", Labs, off). The first press makes the frame, as one step of Undo: what to talk
+about as sticky notes (the first 8 lines), Notes, Decisions and Next steps. After that anyone's press opens the same frame, and a
+mark on it says when the meeting is and opens the event. Each time of a repeating meeting has its own frame, and leads to last time's.
+Which meeting has which frame is in the shared room `canvas-meetings` beside the board (`apps/canvas/src/meetingFrames.ts`): the
+event's id and day, series, title, start, end, frame and the name of who made it, which everyone who can open the board can read. The
+place is taken before the frame is made, so two presses at once make one; a frame that was deleted frees its meeting. An Only me event
+of a team's schedule has no such button, and Canvas drops one that is sent anyway. Copy boards and chat boards have no meetings.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/itsBoard.ts` `boardReady` | an event opened in Schedule that is not Only me beside a team's schedule, and Schedule back in view with it open; only when the host lists the action | `canvas.meeting.ready.v1` `{}`; the answer is `{ on }`, whether the Labs switch is on | Canvas | everything about the event; about any board | `apps/schedule/test/its-board.ui.test.tsx` |
+| the same file `boardParams`, `TakeNotes.tsx` | "Open its board" | view params `{ meeting: { v: 1, key, series?, title, start, end, agenda? }, at }`: the event as it is saved, `key` as for Notes, `agenda` the open points under What to talk about or else the event's notes, at most 4,000 characters | Canvas, which drops it after two minutes and acts once for each press; the lines go on the board as sticky notes, for everyone who can open it | the people, answers, join link and other times | the same; `apps/canvas/test/meetingFrames.test.ts` |
+| `apps/canvas/src/MeetingBoard.tsx` | the mark on a frame; "Open this meeting in Schedule" in the command menu | view params `{ eventId, day }` | Schedule | what is in the frame | `apps/canvas/test/meetingBoard.ui.test.tsx` |
+| the same file `useFreshTimes` | a team's board with such marks opens or is come back to; never on a timer | `schedule.events.list.v1` `{ from, to, limit: 100 }`, 31 days once; only the times of shared events that a mark's own id names are kept, in memory | Schedule, a read | the titles of the meetings on the board; what the answer says of anything else is dropped | both Canvas tests |
+
+End to end: `tools/e2e/canvas-meeting-board.e2e.mjs`.
+
 ## Notes and Board
 
 "Add to-dos to Board…" in a note's More menu, offered while Board is installed and the note has open to-dos (`apps/notes/src/board/`).

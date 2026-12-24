@@ -249,3 +249,8 @@ builder-share.e2e.mjs
 # Added 2026-12-24 with widgets that act in place: every widget of every app read on the real host, and the everyday buttons pressed.
 # Needs packed apps (`pnpm build`), and no browser.
 widgets-in-place.e2e.mjs
+
+# Written 2026-12-24, not in the gate yet: canvas-meeting-board.e2e.mjs, a board for a meeting from Schedule and back ("Time on the
+# board", Labs). It has never been run: the machine it was written on had no Chrome. Run it against a real binary, look at its
+# screenshots, then take the "# " off the next line.
+# canvas-meeting-board.e2e.mjs

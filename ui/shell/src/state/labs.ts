@@ -639,7 +639,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "boardtime",
     name: "Time on the board",
-    sentence: "Set time aside on your Schedule for a sticky note, a shape or a frame, and see under it when that is.",
+    sentence: "Set time aside on your Schedule for a sticky note, a shape or a frame, and see under it when that is. Open a board for a meeting from its event.",
     where: "Canvas, right-click a sticky note: Plan time",
     switch: { kind: "app", app: CANVAS_APP, key: "labsBoardTime" },
   },
