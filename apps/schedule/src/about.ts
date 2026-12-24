@@ -87,11 +87,11 @@ export function plannedToday(events: Stored[], now: number, incomplete = false):
 // ------------------------------------------------------------------ in the event's dialog
 
 /** The apps whose things an event can open, as a person says them. An event for any other app but Reader says nothing about it. */
-export const CANVAS_APP = "dev.mini.canvas";
+export const CANVAS_APP = "dev.mini.canvas", TERMINAL_APP = "dev.mini.terminal";
 const APPS: ReadonlyMap<string, { thing: string; place: string }> = new Map([
   [BOARD_APP, { thing: "task", place: "on Board" }],
   [CANVAS_APP, { thing: "note", place: "on Canvas" }],
-  ["dev.mini.terminal", { thing: "command", place: "in Terminal" }],
+  [TERMINAL_APP, { thing: "command", place: "in Terminal" }],
 ]);
 
 /** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, "command" for one Terminal keeps, or "PDF" for one Reader made. */

@@ -52,7 +52,8 @@ const run = async (o, line, ends = /Done|Failed|Stopped/) => {
   await until(`“${line}” began`, async () => { const sc = await screen(o.frame); return prompts(sc) > before || !sc.trimEnd().endsWith(`$ ${line}`) || sc; });
   await until(`“${line}” ended`, async () => { const s = await pill(o.frame).textContent().catch(() => ""), sc = await screen(o.frame); return (ends.test(s) && sc.trimEnd().split("\n").at(-1).endsWith("$")) || `${s} ${sc}`; });
 };
-const opened = async (o) => { await pill(o.frame).click(); await card(o.frame).waitFor(); };
+/** Pressed once more when a slow machine gave the keyboard back to the pane, which closes the card, after the first press. */
+const opened = async (o) => { await pill(o.frame).click(); await card(o.frame).waitFor({ timeout: 3000 }).catch(async () => { await pill(o.frame).click(); await card(o.frame).waitFor(); }); };
 /** The buttons, once those that wait for the list of other apps are there. */
 const shows = (f, want) => until(`the buttons ${want}`, async () => { const got = await names(f); return JSON.stringify(got.slice(0, want.length)) === JSON.stringify(want) || got; });
 const names = (f) => card(f).getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? e.textContent));

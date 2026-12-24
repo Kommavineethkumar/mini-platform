@@ -53,7 +53,7 @@ it("keeps it through an edit, and a press opens the task on Board", async () => 
   await start();
   await click(body("Write the launch post"), "the event");
   await click(line()?.querySelector("button"), "the task");
-  expect(lab.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t1", at: expect.any(Number) } });
+  expect(lab.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t1" } });
   await type("Title", "Launch post, draft");
   await press("Save");
   expect(lab.mine.update).toHaveBeenCalledExactlyOnceWith("p1", expect.objectContaining({ title: "Launch post, draft", about }), { ifSeq: 1 });

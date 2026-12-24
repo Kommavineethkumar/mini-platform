@@ -135,7 +135,7 @@ import { openAll } from "./bringOpen";
 import { offersNotes } from "./aroundMeeting";
 import { undoIs, undoOffered } from "./whoseUndo";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { aboutSaid, aboutThing, boardTaskOf, dayAsked, planAsked, planDraft, todosOf, type PlanAsk } from "./about";
+import { aboutSaid, aboutThing, TERMINAL_APP, boardTaskOf, dayAsked, planAsked, planDraft, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
 
@@ -1953,7 +1953,7 @@ export function App() {
     const said = aboutSaid(about);
     return about && said ? { said, title: about.title, more, open: () => {
       // `at`: Terminal answers a press once, not again when its window comes back.
-      try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task, at: Date.now() } }); }
+      try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task, ...(about.app === TERMINAL_APP ? { at: Date.now() } : {}) } }); }
       catch (e) { setNotice(`Could not open that ${aboutThing(about)}: ${explain(e)}`); }
     } } : undefined;
   };

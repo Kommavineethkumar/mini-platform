@@ -212,3 +212,15 @@ it("opens from More, runs the command again, and Escape gives the keyboard back 
   expect(card()).toBeNull();
   expect(socket().typed()).toContain("ls\r");
 });
+
+it("a computer too busy to say which apps are here in time: the card opens anyway, and their buttons come after", async () => {
+  await boot();
+  await feed(ran("kubectl get pods", PODS));
+  let tell = () => {};
+  f.actions = new Promise((ok) => { tell = () => ok(ALL); }) as never;
+  await shown();
+  expect(button("Open in Tables")).toBeUndefined();
+  await act(async () => { tell(); });
+  await vi.waitFor(() => expect(button("Open in Tables")).toBeDefined());
+  expect(button("Save to Notes")).toBeDefined();
+});

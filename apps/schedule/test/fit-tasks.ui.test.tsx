@@ -307,7 +307,7 @@ it("a block opens to its task and to Focus, and says which task it is for", asyn
   expect(lab.sendIntent).toHaveBeenCalledExactlyOnceWith({ intent: "focus.start", data: { title: "Work on t1", minutes: 60, linkedTaskId: "t1", expectedWorkspace: "team:first" } });
   expect(document.querySelector(".task-row")?.textContent).toContain("Focus started.");
   await press("Work on t1", need(document.querySelector(".about-line"), "the line"));
-  expect(lab.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t1", at: expect.any(Number) } });
+  expect(lab.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t1" } });
 });
 
 it("offers no Focus where it is not installed, and nothing on other events", async () => {

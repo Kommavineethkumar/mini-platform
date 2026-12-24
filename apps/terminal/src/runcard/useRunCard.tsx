@@ -13,8 +13,9 @@ import type { TermSettings } from "../settings";
 import type { Apps, Run, Tools } from "./parts";
 
 const NOTES_APP = "dev.mini.notes", TABLES_APP = "dev.mini.tables", CREATE_FILE = "files.create.v1";
-/** The card waits this long at most to hear which apps are here. */
+/** The card waits this long at most to hear which apps are here. On a busy computer it opens without them, and their buttons come after. */
 const APPS_WAIT = 800;
+const NO_APPS: Apps = { files: false, tables: false, notes: false };
 let Card: typeof import("./RunCard").RunCard | null = null;
 
 export interface RunCardDeps {
@@ -45,7 +46,7 @@ export interface RunCardApp {
 
 /** Which of the apps the card hands things to are here and turned on. None when Mini does not say. */
 async function appsHere(): Promise<Apps> {
-  const list = await Promise.race([mini.actions.list().catch(() => []), new Promise<[]>((ok) => { setTimeout(() => ok([]), APPS_WAIT); })]) as { id?: unknown; appId?: unknown }[];
+  const list = await mini.actions.list().catch(() => []) as { id?: unknown; appId?: unknown }[];
   const has = (test: (a: { id?: unknown; appId?: unknown }) => boolean) => Array.isArray(list) && list.some((a) => !!a && test(a));
   return { files: has((a) => a.id === CREATE_FILE), tables: has((a) => a.appId === TABLES_APP), notes: has((a) => a.appId === NOTES_APP) };
 }
@@ -71,9 +72,12 @@ export function useRunCard(d: RunCardDeps): RunCardApp {
     const id = now.current.activeId, n = id ? now.current.session(id)?.last.entry?.n : undefined;
     if (!id || n === undefined) { mini.ui.toast("Run a command first"); return; }
     try {
-      const [m, apps] = await Promise.all([import("./RunCard"), appsHere()]);
+      const here = appsHere();
+      const [m, apps] = await Promise.all([import("./RunCard"), Promise.race([here, new Promise<null>((ok) => { setTimeout(() => ok(null), APPS_WAIT); })])]);
       Card = m.RunCard;
-      if (now.current.activeId === id && now.current.session(id)?.last.entry?.n === n && now.current.settings().labsRunCard) setOpen({ id, n, ...at, apps });
+      if (now.current.activeId !== id || now.current.session(id)?.last.entry?.n !== n || !now.current.settings().labsRunCard) return;
+      setOpen({ id, n, ...at, apps: apps ?? NO_APPS });
+      if (!apps) void here.then((late) => setOpen((was) => (was && was.id === id && was.n === n ? { ...was, apps: late } : was)));
     } catch { mini.ui.toastError("Could not open the card. Try again."); }
   };
   const under = (el: Element) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.bottom + 4 }; };
