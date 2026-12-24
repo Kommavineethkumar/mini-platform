@@ -79,6 +79,8 @@ describe("From your work", () => {
     await say(links.get("coding.lastrun"), { v: 1, run: RUN });
     await say(links.get("editor.front"), { v: 1, file: { path: "src/cart.ts", name: "cart.ts", line: 2 } });
     expect(rows()).toEqual(["Last errors in Terminal | npm run typecheck, failed, 2 errors", "Changes since last commit | 2 files", "File in the Editor | src/cart.ts, line 2"]);
+    await say(links.get("coding.lastrun"), { v: 1, run: { ...RUN, command: "npm run dev", watching: true, server: true } });
+    expect(rows()[0]).toBe("Last errors in Terminal | npm run dev, still running, 2 errors"); // a server has not failed: it goes on
     await say(links.get("coding.lastrun"), { v: 1, run: { ...RUN, exit: 0, errors: 0, files: [] } });
     await say(links.get("editor.front"), { v: 1, file: { path: "certs/.env", name: ".env", line: 1 } });
     expect(rows()).toEqual(["Changes since last commit | 2 files"]);
