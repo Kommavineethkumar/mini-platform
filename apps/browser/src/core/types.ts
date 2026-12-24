@@ -285,6 +285,8 @@ export const KV = {
   askSystem: "browser.askSystem",
   /** Recently closed tabs, newest first (B1b), for Shift+Cmd+T. Never from private or agent tabs. */
   closed: "browser.closed",
+  /** Labs, Projects (core/projectTabs.ts): closed pages of the person's projects, as they were. Never from private or agent tabs. */
+  projectTabs: "browser.projectTabs",
   /** The engine Mini browsed with when this view last looked (the host's core setting `browser.engine` is not readable by apps). */
   engine: "browser.engine",
   /** Project profiles (core/identity.ts `ProjectProfile[]`). */
@@ -320,6 +322,10 @@ export const KV = {
    * so listing this prefix lists every site that has agent storage. Never written from private tabs.
    */
   agentStoragePrefix: "browser.agentStorage.",
+  /** Labs, Projects (projectTrail.ts): a prefix, one key for each project, with the addresses of the pages that belong to it. Addresses only; never from private or agent tabs. */
+  projectTrailPrefix: "browser.projectTrail.",
+  /** Labs, Projects: whether the person's lists last showed only the project they were in. */
+  projectOnly: "browser.projectOnly",
 } as const;
 
 export const HISTORY_CAP = 5000;

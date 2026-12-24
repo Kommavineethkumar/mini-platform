@@ -1500,7 +1500,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, open what is linked to a task in its own app, and open Recipes with a task to run one on it"
+      "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, open what is linked to a task in its own app, put tasks into a session in Creative, and open Recipes with a task to run one on it"
     },
     {
       "id": "collab.messages",
