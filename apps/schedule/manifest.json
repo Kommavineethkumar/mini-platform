@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.42.0",
+  "version": "0.45.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1455,6 +1455,13 @@
       "type": "boolean",
       "title": "Labs: While a meeting is on",
       "description": "While one of your meetings is on, its card in Up next also says which point it is at and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNextSteps",
+      "type": "boolean",
+      "title": "Labs: Your next steps",
+      "description": "Adds “Your next steps…” to More: what you said you would do in the meetings on this schedule, what is due first, and below it what others took on in your meetings or because you wrote it down for them. Tick a step off there or in its event, make it a task on the Board, or open the meeting it came from. Everyone on the schedule sees in the event that a step is done, and who said so. A step that is a task already is left to the Board. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

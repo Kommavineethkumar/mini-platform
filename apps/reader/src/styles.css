@@ -565,6 +565,11 @@ button.reader-at:hover { background: var(--hover); }
 .look-line { flex-basis: 100%; }
 .look-mine, .look-form { display: flex; flex-direction: column; gap: var(--sp-15); }
 .look-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); }
+/* a comment becomes a task (src/tasks/) */
+.note-task { margin-top: var(--sp-15); }
+.note .note-task-made { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--ink2); font-size: var(--fs-sm); }
+.note-task-form { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); }
+.note-task-h { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .look-ask { display: flex; flex-direction: column; gap: var(--sp-3); line-height: 1.5; }
 .look-ask .note-status, .look-ask .look-first { margin: 0; }
 .look-who { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }

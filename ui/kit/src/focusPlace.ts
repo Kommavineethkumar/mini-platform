@@ -144,8 +144,12 @@ export function useKeepFocus(ref: RefObject<HTMLElement>): void {
       if (!place || (place.el.isConnected && canFocus(place.el))) return;
       if (!focusFree() && document.activeElement !== place.el) { place = null; return; }
       const was = place;
-      place = null;
-      focusNear(was, root);
+      // What is inside may look after the keyboard itself, and knows better where it goes: it has its turn first.
+      queueMicrotask(() => {
+        if (place !== was) return;
+        place = null;
+        if (focusFree() || document.activeElement === was.el) focusNear(was, root);
+      });
     });
     root.addEventListener("focusin", onIn);
     root.addEventListener("focusout", onOut);

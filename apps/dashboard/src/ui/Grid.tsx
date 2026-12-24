@@ -11,7 +11,7 @@ import type { Instance, WidgetData } from "../core/types";
 import { SIZES } from "../core/types";
 import type { Store, WState } from "../store";
 import { ActionTileView } from "./ActionTile";
-import { BuiltinView, waitingCount } from "./builtins";
+import { BuiltinView, atRest, canRest, waitingCount } from "./builtins";
 import { calmMarks, editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
 import { useLazy } from "./lazy";
 import { pinCount, pinHeading } from "./PinTiles";
@@ -35,7 +35,9 @@ export function Grid() {
   const box = useRef<HTMLDivElement>(null);
   const ctl = useMemo(() => new GridCtl(store), [store]);
   useLayoutEffect(() => { ctl.attach(box.current!); gridRef.current = ctl; return () => { ctl.detach(); if (gridRef.current === ctl) gridRef.current = null; }; }, [ctl]);
-  useLayoutEffect(() => { ctl.update(items, editing); }, [ctl, items, editing]);
+  // "All clear" needs no more than a row: a tile with nothing in it lets the ones below move up until it has something again.
+  const resting = editing ? "" : items.filter((i) => canRest(i) && atRest(i, store.state(i.id).value)).map((i) => i.id).join(" ");
+  useLayoutEffect(() => { ctl.setRest(new Set(resting ? resting.split(" ") : [])); ctl.update(items, editing); }, [ctl, items, editing, resting]);
   // A tile that was just pinned, or that another app opened: once it is drawn and the Dashboard is on screen, bring it into sight.
   const show = store.pins.show.value, away = store.hiddenSince.value !== null;
   useEffect(() => { if (show && !away && store.pins.show.peek() === show && ctl.reveal(show.id)) store.pins.show.value = null; }, [show, away, items]);

@@ -1192,13 +1192,22 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
   // Another bot, the fleet or the create flow picked: the right side settles into place.
   const main = useRef<HTMLDivElement>(null);
   useSettle(main, botId ?? (home ? "" : "new"), SETTLE_SM);
+  // The picked bot stands in sight in the list, which scrolls: down beside the panel, sideways above it on a phone.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const ul = list.current, on = ul?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!ul || !on) return;
+    const box = ul.getBoundingClientRect(), at = on.getBoundingClientRect();
+    if (at.left < box.left || at.right > box.right) ul.scrollLeft += at.left - box.left;
+    if (at.top < box.top || at.bottom > box.bottom) ul.scrollTop += at.top - box.top;
+  }, [botId]);
   return (
     <div class="bs-studio">
       <nav class="bs-sidebar" aria-label="Bots and templates" data-bot={botId ? "" : undefined}>
         <button type="button" class="bsx-home" aria-pressed={!botId && home} onClick={goHome}><Icon name="grid" size={14} /><span>Fleet home</span></button>
         <div class="bs-side-head"><span class="lbl">Bots</span><Button size="sm" icon="plus" onClick={() => startNew(BLANK_TEMPLATE)}>New bot</Button></div>
         {bots.length ? (
-          <ul class="bs-bots">
+          <ul ref={list} class="bs-bots">
             {bots.map((b) => {
               const t = botHealthTone(s, b);
               return (
@@ -1269,7 +1278,7 @@ export function BotStudioModal({ c, s }: { c: Controller; s: UiState }) {
   const close = () => c.closeBotStudio();
   const title = s.convs.find((x) => x.id === s.studioBotId)?.title;
   return (
-    <Sheet title={s.studioBotId ? "Bot settings" : "Bots"} sub={title ?? "A new bot"} label={s.studioBotId ? "Bot settings" : "Bots"} width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
+    <Sheet title={s.studioBotId ? "Bot settings" : "Bots"} sub={title ?? "Your bots, and templates to start from"} label={s.studioBotId ? "Bot settings" : "Bots"} width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
       <BotStudioShell c={c} s={s} botId={s.studioBotId} tab={s.studioTab} onSelect={(id) => c.openBotStudio(id)} onTab={(t) => c.set({ studioTab: t })} />
     </Sheet>
   );

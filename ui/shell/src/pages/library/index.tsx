@@ -142,7 +142,7 @@ function ScopedRecommendations({ scope, nameOf }: { scope: NonNullable<ReturnTyp
       if (attempt.current === request) attempt.current = undefined;
     }
   };
-  return <section aria-label="Workspace recommendations">
+  return <section class="lib-rec" aria-label="Workspace recommendations">
     <Button size="sm" disabled={read.kind === "loading"} onClick={() => void check()}>
       {read.kind === "idle" ? "Review workspace recommendations" : read.kind === "loading" ? "Checking recommendations…" :
         read.kind === "failed" ? "Retry recommendations" : "Check recommendations again"}
@@ -610,9 +610,8 @@ export function LibraryPage(props: PageProps) {
         {tab === "apps" && !(hostDown && !entries.length) && <CatalogSources rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} />}
         {tab === "apps" && updates.length > 0 && (
           // A quiet line, not a banner: the Updates tab carries the count and the review shows new permissions first.
-          <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
-            <span style={{ color: "var(--progress)", display: "flex" }}><Icon name="refresh" size={15} /></span>
-            <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{updates.length} {updates.length === 1 ? "update" : "updates"} ready:</b> <span class="muted">{nameTwo(updates)}</span></span>
+          <div role="status" class="lib-ready">
+            <span class="lib-ready-t"><Icon name="refresh" size={15} /><span><b>{updates.length} {updates.length === 1 ? "update" : "updates"} ready:</b> <span class="muted">{nameTwo(updates)}</span></span></span>
             <Button size="sm" onClick={() => setTab("updates")}>Review updates</Button>
             {!checkingContext && !catalog.error && <UpdateAllButton offers={updates.flatMap((e) => offerFromEntry(e) ?? [])} onDone={refresh}
               onGone={() => { if (focusIsLost()) document.querySelector<HTMLElement>('.lib-bar [role="tab"][aria-selected="true"]')?.focus(); }}
@@ -621,8 +620,8 @@ export function LibraryPage(props: PageProps) {
         )}
         {tab === "updates" && browserUnverified && <div role="status" class="lib-strip">Couldn’t verify the built-in Browser update.</div>}
         {tab === "updates" && unchecked.length > 0 && (
-          <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "var(--sp-25) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--warn-wash)" }}>
-            <span style={{ flex: 1 }}>Couldn’t check updates for {nameTwo(unchecked)}. Installed versions are unchanged.</span>
+          <div role="status" class="lib-strip">
+            <span>Couldn’t check updates for {nameTwo(unchecked)}. Installed versions are unchanged.</span>
             <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check again</Button>
           </div>
         )}

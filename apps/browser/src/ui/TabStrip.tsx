@@ -419,7 +419,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, 
       onAuxClick={(e: MouseEvent) => { if (e.button === 1) closeStripTab(t.id); }}>
       {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
       <TabMark tab={t} />
-      <span class="t" style={{ opacity: t.sleeping ? "var(--op-soft)" : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
+      <span class="t" style={{ opacity: t.sleeping ? "var(--op-strong)" : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
       {t.sleeping && <span class="br-chip-zz" role="img" aria-label={SLEEP_MARK} title={SLEEP_TITLE} data-asleep="">ᶻᶻ</span>}
       {asking && <AskMark line={asking} />}
       <MuteButton tab={t} tabIndex={tabIndex} />

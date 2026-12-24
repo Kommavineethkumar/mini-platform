@@ -308,7 +308,7 @@ function RowDialog({ onAdd, onClose }: { onAdd(name: string): void; onClose(): v
   const [name, setName] = useState(""), ok = !!name.trim();
   return (
     <Dialog title="Add a row" sub="For something the pages don't say, or say in their own way. You fill it in for each page." width={400} onClose={onClose}
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ok} onClick={() => onAdd(name)}>Add row</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ok} onClick={() => onAdd(name)}>Add row</Button></>}>
       <Field label="Name" value={name} placeholder="Distance to work" onInput={(v) => setName(v.slice(0, MAX_ROW_NAME))} onEnter={() => { if (ok) onAdd(name); }} />
     </Dialog>
   );
@@ -320,7 +320,7 @@ function PageDialog({ c, onClose }: { c: Comparison; onClose(): void }) {
   const any = comparableTabs().some((t) => !without.includes(t.id)), n = picked.length;
   return (
     <Dialog title="Add a page" sub={any ? (room === 1 ? "One more page fits." : `Up to ${room} more pages fit.`) : undefined} width={460} onClose={onClose}
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!n} onClick={() => { onClose(); void addPages(c.id, picked); }}>{n > 1 ? `Add ${n} pages` : "Add page"}</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!n} onClick={() => { onClose(); void addPages(c.id, picked); }}>{n > 1 ? `Add ${n} pages` : "Add page"}</Button></>}>
       {any ? <div class="cmp-pick"><TabPicker picked={picked} onPick={setPicked} max={room} without={without} /></div> : <p class="muted">Every open page is in this table already. Open another one first.</p>}
     </Dialog>
   );
