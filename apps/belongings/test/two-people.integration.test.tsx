@@ -50,7 +50,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     const { thing } = await t.of("Asha").action("belongings.add.v1", { name: "Projector", place: "Cellar", price: 450, serial: "SN-77" }) as { thing: { id: string } };
     await t.of("Asha").action("belongings.photo.add.v1", { id: thing.id, photo: `${THUMB}BBBB`, thumb: THUMB });
     const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
-    const teamTab = async (p: typeof asha) => { const tab = await until("the team's tab", () => p.root.querySelectorAll<HTMLElement>("[role=tab]")[1]); tab.click(); };
+    const teamTab = async (p: typeof asha) => { const tab = await until("the team's tab", () => p.root.querySelectorAll<HTMLElement>('[aria-label="Whose things"] button')[1]); tab.click(); };
     await teamTab(ben); await teamTab(vic);
     await ben.says("share?");
     expect(vic.find("Add a shared thing")).toBeUndefined();

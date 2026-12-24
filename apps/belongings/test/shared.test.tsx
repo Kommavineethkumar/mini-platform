@@ -69,7 +69,7 @@ afterEach(async () => { await act(async () => { render(null, root); }); document
 describe("a personal workspace", () => {
   it("shows nothing of teams", async () => {
     await mount(team.scope("owner", "personal"));
-    expect(document.querySelector("[role=tab]")).toBeNull();
+    expect(document.querySelector('[aria-label="Whose things"]')).toBeNull();
     expect(text()).toContain("What do you own, and where is it?");
   });
 });

@@ -46,7 +46,8 @@ try {
   });
 
   await check("Copy diagnostics gives a privacy-safe report (copied, or a select-and-copy fallback)", async () => {
-    await frame.getByRole("button", { name: "Copy diagnostics" }).click();
+    await frame.getByRole("button", { name: "More", exact: true }).click();
+    await frame.getByRole("menuitem", { name: "Copy diagnostics" }).click();
     const copied = frame.getByText("Diagnostics copied.");
     const manual = frame.getByRole("textbox", { name: "Diagnostics report" });
     await Promise.race([copied.waitFor(), manual.waitFor()]);

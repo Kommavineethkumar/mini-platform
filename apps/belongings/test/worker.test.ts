@@ -299,7 +299,7 @@ describe("the team's things, where Belongings is not open", () => {
     await host.run(worker, "belongings.add.v1", { name: "Tripod" }, HERE);
     const all = await find();
     expect(checkLauncherScreen(all)).toBeNull();
-    expect(all.sections?.map((s) => [s.title, s.items.map((i) => i.title)])).toEqual([["My things", ["Tripod"]], ["Shared in Studio, as of 22 Dec", expect.arrayContaining(["Projector", "Camera", "Test phone"])]]);
+    expect(all.sections?.map((s) => [s.title, s.items.map((i) => i.title)])).toEqual([["Yours", ["Tripod"]], ["Shared in Studio, as of 22 Dec", expect.arrayContaining(["Projector", "Camera", "Test phone"])]]);
     for (const a of (all.sections ?? []).flatMap((s) => s.items).flatMap((i) => i.actions as LauncherAction[])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
     const [mine, team] = (await find({ query: "asha phone" })).sections ?? [];
     expect(mine?.items).toEqual([]);
