@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { projectWord } from "./projectFrames";
+import { projectFolder, projectWord } from "./projectFrames";
 import { PROJECT_COMMAND } from "./projectFrames";
 import { PROJECT_COMMAND as HEARD } from "@mini/kit";
 import type { Project } from "../state/projects";
@@ -24,5 +24,23 @@ describe("what an app is told of the project", () => {
     expect(projectWord(p, "dev.mini.agent")).toEqual({});
     expect(projectWord({ ...p, items: p.items.map((i) => ({ ...i, appId: "com.someone.app" })) }, "com.someone.app")).toEqual({});
     expect(projectWord(null, N)).toEqual({});
+  });
+});
+
+describe("what Files is told", () => {
+  const F = "dev.mini.files";
+  const env = (folder: string) => ({ kind: "development" as const, folder, vars: [], setup: [] });
+  it("is its files, and the folder the work is in when the workspace holds it", () => {
+    const withFile = { ...p, items: [...p.items, { appId: F, id: "open:a.md", kind: "item" as const, title: "a.md", addedAt: 0 }] };
+    expect(projectWord(withFile, F)).toEqual({ name: "Trip", color: expect.any(String), ids: ["open:a.md"] });
+    expect(projectWord({ ...p, env: env("/home/v/work/app") }, F, "/home/v/work")).toMatchObject({ ids: [], folder: "app" });
+    expect(projectWord({ ...p, env: env("/home/v/work/app") }, N, "/home/v/work")).not.toHaveProperty("folder");
+    // Where anything else is on this computer is not told, nor is a project with nothing for Files.
+    expect(projectWord({ ...p, env: env("/home/v/other") }, F, "/home/v/work")).toEqual({});
+  });
+  it("is never a full path", () => {
+    expect(projectFolder("app/web/", undefined)).toBe("app/web");
+    expect(projectFolder("C:\\work\\app", "C:\\work\\")).toBe("app");
+    for (const [f, root] of [["/a/b", undefined], ["~/a", "/home/v"], ["/work2/a", "/work"], ["/work", "/work"], ["/work/", "/work"], ["/", "/work"], [".", "/work"], ["", "/work"]] as const) expect(projectFolder(f, root)).toBe("");
   });
 });

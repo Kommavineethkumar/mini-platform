@@ -15,6 +15,8 @@ export interface ProjectHere {
   ids: ReadonlySet<string>;
   /** Only the Browser hears these: its own pages in the project, a closed one too. */
   pages: readonly ProjectPage[];
+  /** Only Files hears this: the folder the project's work is in, as a path in the workspace. */
+  folder?: string;
 }
 
 const text = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
@@ -22,15 +24,16 @@ const MAX = 300;
 
 /** What the shell said, or null when there is no project or the message does not read. */
 export function parseProjectHere(args: unknown): ProjectHere | null {
-  const a = args as { name?: unknown; color?: unknown; ids?: unknown; pages?: unknown } | null | undefined;
+  const a = args as { name?: unknown; color?: unknown; ids?: unknown; pages?: unknown; folder?: unknown } | null | undefined;
   const name = text(a?.name, 80).trim();
   if (!a || !name || !Array.isArray(a.ids)) return null;
   const pages = (Array.isArray(a.pages) ? a.pages : []).slice(0, MAX).flatMap((p: { id?: unknown; title?: unknown; url?: unknown } | null) => {
     const id = text(p?.id, 2100), url = text(p?.url, 4096);
     return id && /^https?:\/\//i.test(url) ? [{ id, url, title: text(p?.title, 200).trim() || url }] : [];
   });
+  const folder = text(a.folder, 513);
   return {
-    name, pages,
+    name, pages, ...(folder && folder.length <= 512 ? { folder } : {}),
     color: /^#[0-9a-f]{6}$/i.test(text(a.color, 9)) ? String(a.color) : "",
     ids: new Set(a.ids.slice(0, MAX).filter((i): i is string => typeof i === "string" && i.length > 0)),
   };
