@@ -2221,6 +2221,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In the Browser, record what you do on a page, like signing up or searching, and run it again whenever you like. Each run says pass or fail in one sentence, with a picture of the step that failed and what was on the page instead. When a button moved or was renamed, Mini offers to update the check. Passwords, cards and codes are never recorded, private tabs never are, and no model is used.",
     where: "Browser menu: \"Record a page check\" and \"Page checks\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageChecks" },
+  },
   // Compare pages (docs/design/compare-pages.md): the Browser's own setting (apps/browser compareOpen.ts, comparePages.ts, core/compare*.ts,
   // ui/ComparePages.tsx). Off, no menu row is offered, no page is read and nothing is kept.
   {
