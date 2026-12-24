@@ -10,6 +10,7 @@ import type { Tab } from "../core/types";
 import { bookmarks, history, searchChoice, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
 import { teamFound } from "../teamFound";
+import { teamLinks } from "../teamPages";
 import { PAGE_NOT_OPEN, PAGE_OPENING, usePageNotOpen, usePageOpening } from "../pageNotOpen";
 import { Popup, SiteTile } from "./common";
 import { TaskMarks } from "./AskMarks";
@@ -151,7 +152,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
       if (menuUp.current) afterClose.current = apply;
       else apply();
     };
-    const p = typeof text === "string" ? pasteAndGo(text, searchChoice.value) : undefined;
+    const p = typeof text === "string" ? pasteAndGo(text, searchChoice.value, tab?.agent ? undefined : teamLinks.peek()) : undefined;
     if (p?.kind === "go") {
       settle(() => {
         clearTimeout(menuTimer.current);
@@ -202,12 +203,12 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
   const listFor = (q: string): Suggestion[] => {
     if (composingText || !focused || draft === "dismissed") return [];
     if (site) return siteSuggestions(q, site, hist);
-    return addressSuggestions(q, tab, { tabs: tabs.value.tabs, history: hist, bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites });
+    return addressSuggestions(q, tab, { tabs: tabs.value.tabs, history: hist, bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites, links: teamLinks.value });
   };
   const typed = draft === "edited" && !composingText ? text : "";
   const throttled = useThrottled(typed, SUGGEST_MS);
   const query = typed.trim() ? throttled : typed;
-  const rows = useMemo(() => listFor(query), [composingText, focused, draft, query, url, tabs.value, hist, bookmarks.value, searchChoice.value, teamFound.value, sites, site]);
+  const rows = useMemo(() => listFor(query), [composingText, focused, draft, query, url, tabs.value, hist, bookmarks.value, searchChoice.value, teamFound.value, teamLinks.value, sites, site]);
   const shownFor = draft === "initial" ? text : query;
   /** The list for what is in the field now: ⇥ and ↵ never act on a list that has not caught up with the last key. */
   const rowsNow = (value: string) => suggestionsDismissed.current ? [] : value === shownFor ? rows : listFor(value);
