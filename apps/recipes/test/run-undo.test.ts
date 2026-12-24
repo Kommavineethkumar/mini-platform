@@ -131,7 +131,7 @@ describe("what is said about it", () => {
     expect(canUndo(did)).toEqual([]);
     const more = withUndone(run, [1], [], NOW + 1);
     expect(more.undone).toEqual({ at: NOW + 1, steps: [1, 3] });
-    expect(undoneText(run, [3], run.undone?.left ?? [])).toBe("Undone: write (“log/today.md”). “Standup” was not undone. That note changed since, so it was left as it is.");
+    expect(undoneText(run, [3], run.undone?.left ?? [])).toBe("Undone: Write (Files) (“log/today.md”). “Standup” was not undone. That note changed since, so it was left as it is.");
   });
 });
 

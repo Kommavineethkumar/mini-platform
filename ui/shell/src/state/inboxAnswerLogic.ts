@@ -85,7 +85,6 @@ export function saidIn(n: OrgNotification, me: string | undefined, nameOf?: (id:
   return words.replace(/^@you\b[,:]?\s*/, "").replace(/: @you$/, "") || words || undefined;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** A task's comment as the Portal answers it, or null for anything else. */
 export const commentIn = readComment;
 

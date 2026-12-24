@@ -5,7 +5,7 @@
 /* A draft is dashed: it is Mini's guess and it stays on this Mac until you keep it. */
 .cn-stone[data-state="draft"] { border-style: dashed; background: transparent; }
 .cn-where { color: var(--muted); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cn-about { font-weight: var(--fw-semibold); overflow-wrap: anywhere; line-height: 1.35; }
+.cn-about { font-weight: var(--fw-semibold); overflow-wrap: anywhere; line-height: var(--lh-tight); }
 .cn-edit { flex: none; width: 100%; }
 .cn-meta { color: var(--muted); font-size: var(--fs-meta); }
 .cn-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-1); }

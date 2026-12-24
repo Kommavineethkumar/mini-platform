@@ -4,7 +4,7 @@ import { CollabError, CollabPermissionError } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, ben, button, buttons, click, lab, me, need, press, root, row, setUp, tearDown, type } from "./labsHarness";
+import { asha, ben, button, buttons, click, lab, me, need, openFolds, press, root, row, setUp, tearDown, type } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -21,7 +21,7 @@ const point = (n: number, o: Partial<Point> = {}, who: Person = me) =>
 const planning = (o: Partial<ScheduleEvent> = {}) => row("a", { title: "Planning", host: asha, attendees: [me, ben], start: on(7, 12), end: on(7, 14), ...o });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const start = async () => { await act(async () => render(<App />, root)); await vi.waitFor(() => expect(button("Week")).toBeTruthy()); await settle(); };
-const openEvent = async (title = "Planning") => click([...root.querySelectorAll<HTMLElement>(".ev")].find((e) => e.querySelector(".t")?.textContent === title)?.querySelector<HTMLElement>(".ev-body"), "the event");
+const openEvent = async (title = "Planning") => { await click([...root.querySelectorAll<HTMLElement>(".ev")].find((e) => e.querySelector(".t")?.textContent === title)?.querySelector<HTMLElement>(".ev-body"), "the event"); await openFolds(); };
 const talk = () => need(document.querySelector<HTMLElement>(".talk"), "what to talk about");
 const rows = () => [...document.querySelectorAll<HTMLElement>(".talk-row")];
 const words = () => rows().map((r) => r.querySelector(".mini-check, .talk-read")?.textContent?.replace(/\s+/g, " "));

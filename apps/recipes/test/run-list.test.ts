@@ -85,8 +85,8 @@ describe("reading the pasted list", () => {
     expect(planList(WHO, "Smith, Ana\nJones, Ben").byCommas).toBeUndefined();
   });
   it("says when there are too many, and reads no endless text", () => {
-    const p = planList(WHO, Array.from({ length: 63 }, (_, i) => `n${i}`).join("\n"));
-    expect(planLine(p)).toBe("63 values are too many: a list can make up to 50 runs. Take 13 out.");
+    const p = planList(WHO, Array.from({ length: 113 }, (_, i) => `n${i}`).join("\n"));
+    expect(planLine(p)).toBe("113 values are too many: a list can hold up to 100. Take 13 out.");
     expect(planList(WHO, "x\n".repeat(200_000)).problem).toContain("more than a list can hold");
     expect(planList(WHO, "x".repeat(4001)).bad[0]?.why).toBe("Name is too long.");
   });

@@ -18,6 +18,7 @@ import { teamGroupProblem, type TeamGroup, type TeamGroupPage } from "./core/tea
 import { teamPickProblem, type TeamChoice, type TeamPicked } from "./core/teamPicks";
 import { shareGroupRows, teamGroupAsk } from "./teamGroups";
 import { pickLabel, pickTab } from "./teamPicks";
+import { KEEP_WALK, askKeepWalk, showedPage, walkOver, walkToKeep } from "./walkthroughShown";
 import { laterSide, openTeamPages, teamGroups } from "./teamPages";
 
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -225,6 +226,49 @@ describe("the sharer", () => {
     expect(inGroup("gtrip")).toHaveLength(3);
     expect(tabs.value.groups.find((g) => g.id === "gtrip")?.team).toBeUndefined();
     expect(offered("a")).toBe("Share group with the team…");
+  });
+});
+
+describe("the pages of a walkthrough", () => {
+  const walk = { room: "walkthrough-1", title: "Harbour tour", scopeKey: "w:acc/org/ws" };
+  const show = (seq: number, site: string, highlight?: string) => showedPage(walk, { seq, url: `https://${site}.example/`, title: `Page ${site}`, at: seq, ...(highlight ? { highlight } : {}) });
+
+  it("go to the team only from the dialog, with the words shown, and into no tab group here", async () => {
+    show(1, "one", "The ferry leaves at nine");
+    show(2, "two");
+    walkOver("walkthrough-9");
+    expect(toast).not.toHaveBeenCalled();
+    walkOver(walk.room);
+    expect(toast).toHaveBeenLastCalledWith("The walkthrough is over. You showed 2 pages.", KEEP_WALK);
+    expect(entries.size).toBe(0);
+    await act(async () => { askKeepWalk(); await wait(); });
+    const d = need(dialog());
+    expect(d.textContent).toContain("Keep the walkthrough for the team");
+    expect(d.textContent).toContain("“The ferry leaves at nine”");
+    expect(entries.size).toBe(0);
+    await press("Share 2 pages", d);
+    expect(dialog()).toBeNull();
+    expect(teamGroups.value).toMatchObject([{ name: "Harbour tour", mine: true, pages: [{ url: "https://one.example/", quote: "The ferry leaves at nine" }, { url: "https://two.example/" }] }]);
+    expect(tabs.value.groups).toEqual([]);
+    // Kept once: the offer goes with it.
+    expect(walkToKeep.value).toBeNull();
+    await list();
+    await act(async () => { need(root.querySelector<HTMLElement>(".tg-item .lnk")).click(); await wait(); });
+    expect(root.querySelector(".tg-quote")?.textContent).toBe("“The ferry leaves at nine”");
+  });
+
+  it("stay offered when the dialog is closed or the team could not be reached, and are not kept from another project", async () => {
+    showedPage({ ...walk, scopeKey: "p:another" }, { seq: 1, url: "https://x.example/", title: "X", at: 1 });
+    expect(walkToKeep.value).toBeNull();
+    show(1, "one");
+    await act(async () => { askKeepWalk(); await wait(); });
+    await press("Cancel");
+    expect(walkToKeep.value).toEqual({ title: "Harbour tour", pages: 1 });
+    failAfter = 0;
+    await act(async () => { askKeepWalk(); await wait(); });
+    await press("Share 1 page");
+    expect(need(dialog()).textContent).toContain("The group was not shared.");
+    expect(walkToKeep.value).toEqual({ title: "Harbour tour", pages: 1 });
   });
 });
 

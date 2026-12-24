@@ -63,6 +63,8 @@ export interface CompleteRequest {
   thinking?: Thinking;
   /** Groups requests of one conversation for OpenAI prompt caching (host ignores it elsewhere). */
   promptCacheKey?: string;
+  /** The project folder a coding agent (Claude Code, Codex) works in for this chat, and whether it may change files there without asking. */
+  project?: { folder: string; edit?: boolean };
   stream: true;
 }
 
@@ -226,6 +228,8 @@ export interface FanoutChild {
   id: string;
   subRunId: string;
   task: string;
+  /** What it does, in a few words the agent gave it for the person. */
+  title?: string;
   role?: string;
   model?: string;
   mode?: Mode;
@@ -388,6 +392,8 @@ export interface Run {
   interactionMode?: InteractionMode;
   /** The plan a plan-mode run produced, or the approved plan an act-mode run executes. */
   plan?: PlanArtifact;
+  /** The run turned out to be a big job and only looks from here on, until its plan is started (core/plan-first.ts). */
+  planning?: { why: "list" | "spread" | "asked"; at: number };
   /** The project playbook revision this run follows (core/playbooks.ts), so the result shows which version made it. */
   playbook?: PlaybookRef;
   /** The report of a review-mode run. */
@@ -605,12 +611,16 @@ export interface Conversation {
   permission?: Mode;
   /** The plan this chat is working from. */
   activePlan?: PlanArtifact;
+  /** Whether this chat shows a plan before a big job, when the person chose it here (core/plan-first.ts). Absent: their setting. */
+  planFirst?: boolean;
   /** The same-project task graph this chat proposed (`task-graph:<id>`, core/task-graph.ts), shown in the Plan tab. */
   activeGraphId?: string;
   /** The chat this one was forked from. */
   forkOf?: { conversationId: string; title: string; itemId?: string; at: number };
   /** A worktree thread: the chat's runs work in this git worktree. */
   worktree?: WorktreeInfo;
+  /** The project folder the person gave this chat, by name: a coding agent works there (core/project-folder.ts). Never on a bot's chat. */
+  projectFolder?: string;
   /** Branches of this chat. The active one's state is the chat's own `items` and `history`; the others are kept here. */
   branches?: BranchInfo[];
   activeBranchId?: string;
@@ -685,6 +695,7 @@ export interface ConversationSummary {
   unread?: boolean;
   interactionMode?: InteractionMode;
   permission?: Mode;
+  planFirst?: boolean;
   forkOf?: { conversationId: string; title: string };
   branchCount?: number;
   worktree?: WorktreeInfo;
@@ -745,7 +756,15 @@ export interface PlanStep {
   verification?: string;
   /** A skill's step where the run checks with the person before going on (core/skillSteps.ts). */
   stop?: true;
+  /** What came of the step when the result was checked against the plan (core/plan-check.ts). */
+  outcome?: PlanOutcome;
+  /** One plain sentence with it: what shows it was done, or what is missing and why. */
+  note?: string;
+  /** What Mini itself recorded that speaks against "done" (a change that was refused or failed). */
+  doubt?: string;
 }
+
+export type PlanOutcome = "done" | "partly" | "not_done";
 
 export interface PlanArtifact {
   id: string;
@@ -753,9 +772,16 @@ export interface PlanArtifact {
   summary: string;
   steps: PlanStep[];
   risks?: string[];
-  status: "draft" | "approved" | "executing" | "completed" | "revised";
+  /** `dropped`: the person said not now. */
+  status: "draft" | "approved" | "executing" | "completed" | "revised" | "dropped";
   createdAt: number;
   approvedAt?: number;
+  /** What the run had already changed when it showed this plan, in words (core/plan-first.ts). */
+  before?: string[];
+  /** The person changed the steps before they started it. */
+  edited?: true;
+  /** The result was held against the plan: by the agent (`check_plan`), or by Mini from its own record when the agent did not. */
+  check?: { at: number; by: "agent" | "mini" };
   /** The skill whose steps these are, by name (core/skillSteps.ts): its words are the skill's, so they never go in the system prompt. */
   skill?: string;
 }
@@ -1463,6 +1489,8 @@ export interface RunOptions {
   interactionMode?: InteractionMode;
   /** The setup a new chat starts with (core/setups.ts). A chat that exists has its own (`Conversation.setup`). */
   setup?: import("./setups").Setup;
+  /** The project folder a new chat starts with. A chat that exists has its own (`Conversation.projectFolder`). */
+  projectFolder?: string;
   /** `mode` is what the person picked for this chat, so it stands as it is; absent, the chat's setup can make it stricter. */
   modePicked?: true;
   /** What the person set this chat's `permission` to, kept on the chat; null: their default again. Absent: left as it is. */
@@ -1516,6 +1544,10 @@ export interface RunOptions {
   pinnedContext?: PinnedContextItem[];
   /** The approved plan this run executes. */
   activePlan?: PlanArtifact;
+  /** What the person chose for a new chat before its first message (`Conversation.planFirst`), kept on the chat. */
+  keepPlanFirst?: boolean;
+  /** Someone is there to say yes, and wants a plan before a big job: the run holds its changes until they started one (core/plan-first.ts). */
+  planFirst?: boolean;
   hooks?: AgentHooks;
   /** The playbook revision this run follows (core/playbook-run.ts sets it): recorded on the run as `Run.playbook`. */
   playbook?: PlaybookRef;
@@ -2222,9 +2254,13 @@ export interface InvokeExtra {
   idempotencyKey?: string;
   /** A hook or a rule wants the person's yes for this very call: the host asks even where they allowed the action for good. */
   mustAsk?: true;
+  /** Mini's own read of what this call is about to replace, not one the model asked for (core/shared-work.ts). Never sent to the host. */
+  beforeWrite?: true;
 }
 
 export interface RunOptions {
+  /** What keeps helpers that work at once out of each other's way; made for the run a person started, handed down to its helpers. */
+  sharedWork?: import("./shared-work").SharedWork;
   /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
   labsStain?: boolean;
   /**

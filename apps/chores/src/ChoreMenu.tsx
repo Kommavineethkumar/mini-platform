@@ -3,7 +3,7 @@ import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { putOffTo, type ChoreRow, type PutOffBy } from "./core";
 import { dateText } from "./days";
 
-export type MenuAsk = "done-on" | "not-today" | PutOffBy | "put-off" | "put-back" | "ask-hand" | "help" | "edit" | "pause" | "share" | "delete";
+export type MenuAsk = "done-on" | "not-today" | PutOffBy | "put-off" | "put-back" | "ask-hand" | "help" | "note" | "edit" | "pause" | "share" | "delete";
 export interface MenuAt { x: number; y: number; row: ChoreRow; only?: "not-now" }
 
 const WIDTH = 230;
@@ -29,6 +29,7 @@ export function ChoreMenu({ at, today, doneToday, shareWith, shared, hand, onAsk
         {doneToday && <MenuItem icon="undo" onClick={ask("not-today")}>Not done today</MenuItem>}
         <MenuItem icon="check" onClick={ask("done-on")}>Done on another day…</MenuItem>
         {hand && <MenuItem icon="users" onClick={ask(hand)}>{hand === "help" ? "I’ll do it" : "Ask for a hand…"}</MenuItem>}
+        {shared && <MenuItem icon="note" onClick={ask("note")}>Note for next time…</MenuItem>}
         {waits}
         <MenuSep />
         <MenuItem icon="edit" onClick={ask("edit")}>Edit…</MenuItem>
