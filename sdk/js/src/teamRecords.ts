@@ -54,7 +54,14 @@ export interface TeamState {
   notice?: string;
   /** Changes to shared records the Portal did not keep: they are on this device until sent again or let go. */
   unsent: number;
+  /** How many shared records other people added or changed since this person was last here (`TeamRecords.news`). */
+  news: number;
+  /** Who else has the shared records open now, by name. */
+  here: string[];
 }
+
+/** One shared record that someone else added or changed. */
+export interface TeamChange { table: string; id: string; /** Their name, or "" when nothing here knows it. */ by: string; at: number; added: boolean; value: RecordValue }
 
 export interface TeamRecords {
   state(): TeamState;
@@ -74,6 +81,10 @@ export interface TeamRecords {
   me(): { id: string; name: string };
   /** Who uses the shared records and may change them, by name. Nobody while the records are private. */
   people(): { id: string; name: string }[];
+  /** The shared records other people added or changed since this person was last here, newest first. A removed one is not known. */
+  news(): TeamChange[];
+  /** This person has read what is new: it counts from here again. */
+  readNews(): Promise<void>;
   /** How many private records there are, over every table. */
   countMine(): Promise<number>;
   share(o: { copy: boolean }): Promise<void>;
@@ -105,6 +116,10 @@ export interface TeamRecordsOptions {
 const KEY_RE = /^[a-z0-9]{2,16}$/;
 const TABLE_RE = /^[a-z0-9][a-z0-9_-]{0,40}$/;
 const RETRY_MS = 30_000;
+/** Away for longer than this, and what changed meanwhile is new. Coming back sooner is the same visit. */
+const AWAY_MS = 30 * 60_000;
+/** The records have to be on screen this long to count as seen: an agent's look at them does not. */
+const SEEN_MS = 3000;
 /** What one room holds (crates/mini-portal/src/service/collab.rs `MAX_ROOM_ENTRIES`). */
 const ROOM_ROWS = 2000, ENTRY_BYTES = 64 * 1024, ROOM_BYTES = 4 * 1024 * 1024;
 const FULL = "There is no more room in this shared table. Remove records nobody needs.";
@@ -117,7 +132,12 @@ const NO_TEAM = "Open this app in a team workspace to share its records.";
 
 interface Sharing { on: boolean; by: { id: string; name: string }; at: number; /** Stopped, and the records were deleted. */ gone?: true }
 /** What this device remembers about the app in this workspace: enough to open the app offline as it was. */
-interface Remembered { choice?: { round: number; using: "mine" | "team" }; sharing?: Sharing | null; seq?: number; role?: CollabRole; canWrite?: boolean; canManage?: boolean; seen?: true; /** Shared records may be on this device. */ cached?: true; /** Who uses the shared records: their id and name. */ people?: Record<string, string>; /** The round this person shared with their own records, until those are on their way. */ copying?: number }
+interface Remembered { choice?: { round: number; using: "mine" | "team" }; sharing?: Sharing | null; seq?: number; role?: CollabRole; canWrite?: boolean; canManage?: boolean; seen?: true; /** Shared records may be on this device. */ cached?: true; /** Who uses the shared records: their id and name. */ people?: Record<string, string>; /** The round this person shared with their own records, until those are on their way. */ copying?: number; visit?: Visit }
+/**
+ * What this person has seen of the shared records, in one round of sharing. `since`: changes after it are new. `seen`: the last
+ * change that was on screen. Both are the Portal's times. `left`: when they were last on screen, by this device.
+ */
+interface Visit { round: number; since: number; seen: number; left: number }
 
 function readSharing(x: unknown): Sharing | null {
   if (!isRecord(x) || typeof x.on !== "boolean" || typeof x.at !== "number" || !isRecord(x.by)) return null;
@@ -325,23 +345,83 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     if (team && !known.cached) await amend(team, (k) => ({ ...k, cached: true }));
     const opened = new Map<string, CollabRoom<RecordValue, unknown>>();
     try {
-      await Promise.all(tables.map(async (t) => { opened.set(t, await createCollabRoom<RecordValue>(teamHost, roomName(t), { scope: "team", presenceMs: 0, maxEntryBytes: 64 * 1024, validate: (_id, v) => (isRecord(v) ? null : "a record is an object") })); }));
+      // Who has the app open is said once, in the room of its first table.
+      await Promise.all(tables.map(async (t, i) => { opened.set(t, await createCollabRoom<RecordValue>(teamHost, roomName(t), { scope: "team", ...(i ? { presenceMs: 0 } : {}), maxEntryBytes: 64 * 1024, validate: (_id, v) => (isRecord(v) ? null : "a record is an object") })); }));
     } catch (e) { for (const r of opened.values()) r.close(); throw e; }
     if (closed) { for (const r of opened.values()) r.close(); return opened; }
     for (const [t, room] of opened) {
-      room.subscribe("change", () => { if (using === "team") call(tableSubs.get(t) ?? []); });
+      room.subscribe("change", () => { if (using === "team") call(tableSubs.get(t) ?? []); look(); });
+      room.subscribe("presence", look);
       room.subscribe("conflict", () => { notice = CHANGED_FIRST; call(stateSubs); });
       room.subscribe("unsent", (e) => { notice = e.writes.length ? e.message : undefined; call(stateSubs); });
       room.subscribe("status", (e) => {
         if (e.status === "access-removed") void check();
         else if (e.status === "live" && offline) void check();
         else call(stateSubs);
+        look();
       });
       room.subscribe("access", () => { call(stateSubs); call(tableSubs.get(t) ?? []); });
     }
     rooms = opened;
+    look();
     return opened;
   }
+
+  // ---- what is new, and who is here
+
+  const nameOf = (id: string, value?: RecordValue): string => {
+    const found = known.people?.[id] ?? here().find((p) => p.id === id)?.name;
+    return found ?? (value && value.addedById === id && typeof value.addedBy === "string" ? value.addedBy.slice(0, 80) : "");
+  };
+  /** Everyone else in the first table's room, once each, also when they have the app open twice. */
+  const here = (): { id: string; name: string }[] => {
+    const room = using === "team" && tables[0] !== undefined ? rooms?.get(tables[0]) : undefined;
+    const by = new Map((room?.presence() ?? []).map((p) => [p.id, p.name.trim().slice(0, 80)]));
+    by.delete(team?.self?.id ?? "");
+    return [...by].filter(([, name]) => name).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  };
+  const news = (): TeamChange[] => {
+    const v = known.visit, self = team?.self?.id;
+    if (using !== "team" || !rooms || !v || v.round !== known.sharing?.at) return [];
+    const out: TeamChange[] = [];
+    for (const [table, room] of rooms) for (const e of room.entries()) {
+      if (e.at <= v.since || !e.by || e.by === self || e.pending) continue;
+      out.push({ table, id: e.id, by: nameOf(e.by, e.value), at: e.at, added: typeof e.value.createdAt === "number" && e.value.createdAt > v.since, value: e.value });
+    }
+    return out.sort((a, b) => b.at - a.at);
+  };
+  /** The time of the last change there is, or undefined while a table has not arrived. */
+  const last = (): number | undefined => {
+    if (!rooms || [...rooms.values()].some((r) => !live(r))) return undefined;
+    let at = 0;
+    for (const r of rooms.values()) for (const e of r.entries()) if (!e.pending && e.at > at) at = e.at;
+    return at;
+  };
+  let seeing: ReturnType<typeof setTimeout> | null = null, said = "", looking = false;
+  /** What is new and who is here is worked out once for a burst of changes, and told only when it is something else than before. */
+  function look() {
+    if (looking || closed) return;
+    looking = true;
+    queueMicrotask(() => {
+      looking = false;
+      if (closed) return;
+      const now = using === "team" ? JSON.stringify([news().map((n) => [n.id, n.at]), here()]) : "";
+      if (now !== said) { said = now; call(stateSubs); }
+      if (visible && using === "team" && !seeing) seeing = setTimeout(() => { seeing = null; void seen(); }, SEEN_MS);
+    });
+  }
+  /** What is on screen now has been seen. The first time there is nothing to compare with, so nothing is new. */
+  async function seen() {
+    const s = team, at = last(), round = known.sharing?.at;
+    if (closed || !visible || !s || using !== "team" || at === undefined || round === undefined) return;
+    await amend(s, (k) => {
+      const v = k.visit?.round === round ? k.visit : { round, since: at, seen: at, left: 0 };
+      return { ...k, visit: { ...v, seen: Math.max(v.seen, at), left: Date.now() } };
+    });
+    look();
+  }
+  /** The app is on screen again, or was opened: after a while away, what came since it was last on screen is what is new. */
+  const arrive = (k: Remembered): Remembered => (k.visit && Date.now() - k.visit.left > AWAY_MS ? { ...k, visit: { ...k.visit, since: Math.max(k.visit.since, k.visit.seen), left: Date.now() } } : k);
   function closeRooms() {
     const open = rooms;
     rooms = null;
@@ -403,7 +483,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     team = workspaceScope(s, s.role, s.capabilities.canWrite);
     try { const saved = await host.kv.get<Remembered>(memoryKey(team), workspace()); if (isRecord(saved)) known = saved as Remembered; } catch { /* nothing kept */ }
     narrow(team);
-    if (wanted()) using = "team";
+    if (wanted()) { using = "team"; if (arrive(known) !== known) await amend(team, arrive); }
   }
 
   const offs: (() => void)[] = [];
@@ -423,6 +503,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   const offVisible = host.onVisibility?.((v) => {
     visible = v;
     if (!v && retry) { clearTimeout(retry); retry = null; }
+    if (!v && seeing) { clearTimeout(seeing); seeing = null; }
+    const s = team;
+    if (s && using === "team") void (v ? amend(s, arrive).then(look) : amend(s, (k) => (k.visit ? { ...k, visit: { ...k.visit, left: Date.now() } } : k)));
     if (v && (offline || removed)) void check();
   });
   if (offVisible) offs.push(offVisible);
@@ -487,6 +570,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       kept: !!team && s?.on === false && !s.gone,
       ...(notice ? { notice } : {}),
       unsent: open.reduce((n, r) => n + r.unsent().length, 0),
+      news: news().length, here: here().map((p) => p.name),
     };
   };
   const needTeam = (): CollabScope => {
@@ -594,6 +678,14 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         await room.batch(ops.map((o) => (o.value ? { op: "set" as const, id: o.id, value: o.value, ...(o.base ? { base: o.base } : {}) } : { op: "del" as const, id: o.id })), { onApplied: saved });
       } catch (e) { throw plain(e); }
     },
+    news,
+    async readNews() {
+      const s = team, at = news()[0]?.at;
+      if (!s || at === undefined) return;
+      await amend(s, (k) => (k.visit ? { ...k, visit: { ...k.visit, since: Math.max(k.visit.since, at), seen: Math.max(k.visit.seen, at), left: Date.now() } } : k));
+      look();
+      call(stateSubs);
+    },
     onState(cb) { stateSubs.add(cb); return () => { stateSubs.delete(cb); }; },
     store,
     async countMine() { return (await Promise.all(tables.map((t) => mine(t).load()))).reduce((n, rows) => n + rows.length, 0); },
@@ -676,6 +768,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (closed) return;
       closed = true;
       if (retry) clearTimeout(retry);
+      if (seeing) clearTimeout(seeing);
       for (const off of offs) off();
       closeRooms();
       stateSubs.clear(); scopeSubs.clear();
