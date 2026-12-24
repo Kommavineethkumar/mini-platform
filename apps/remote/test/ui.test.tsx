@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import type { PairingStatus, RemoteCommand, RemoteSnapshot } from "../src/protocol";
+import type { PairingStatus, RemoteCommand, RemotePendingRequest, RemoteSnapshot } from "../src/protocol";
 import { REMOTE_BOOTSTRAP_META } from "../src/protocol";
 import { PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, deviceName } from "../src/model";
 import { digestItem, type SayDigest } from "../src/sayland";
@@ -297,6 +297,14 @@ describe("desktop Touch Bar and Control Deck", () => {
     await click(btn("Allow once"));
     expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq1", decision: "allow_once" }]);
     expect(host.textContent).not.toContain("Agent wants to empty the trash");
+  });
+
+  it("names the app that asks once, also one this device does not list", async () => {
+    const asks = (id: string, title: string): RemotePendingRequest => ({ id, kind: "action", appId: "dev.mini.notes", action: "notes.create.v1", summary: "Notes by Acme wants to create a note (Notes)", risk: "medium", actor: { kind: "app", appId: "com.acme.notes", name: "Notes by Acme" }, card: { title, what: { text: "Create a note", source: "mini" } }, createdAt: Date.now(), expiresAt: Date.now() + 120_000 });
+    m.state.snap = snapshot({ requests: [asks("rq1", "Create a note"), asks("rq2", "Create 'Plan'")] });
+    await mountDesktop();
+    expect([...host.querySelectorAll(".deck .req-title")].map((x) => x.textContent)).toEqual(["Notes by Acme wants to create a note (Notes)", "Create 'Plan'Notes by Acme"]);
+    expect(host.textContent).not.toContain("com.acme.notes");
   });
 
   it("answers an agent question with a choice or text", async () => {

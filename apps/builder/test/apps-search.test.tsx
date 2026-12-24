@@ -83,7 +83,7 @@ describe("New apps", () => {
 
 describe("Duplicate an app", () => {
   it("names the copy so it never clashes", async () => {
-    const { duplicateName } = await import("../src/ui/StartScreen");
+    const { duplicateName } = await import("../src/core/duplicateName");
     expect(duplicateName("Tally")).toBe("Tally copy");
     expect(duplicateName("Tally", ["Tally copy"])).toBe("Tally copy 2");
     expect(duplicateName("Tally copy", ["Tally copy", "tally copy 2"])).toBe("Tally copy 3");

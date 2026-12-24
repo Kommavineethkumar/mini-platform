@@ -69,7 +69,7 @@ afterEach(async () => { await act(async () => { render(null, root); }); document
 describe("a personal workspace", () => {
   it("shows nothing of teams", async () => {
     await mount(team.scope("owner", "personal"));
-    expect(document.querySelector("[role=tab]")).toBeNull();
+    expect(document.querySelector('[aria-label="Whose things"]')).toBeNull();
     expect(text()).toContain("What do you own, and where is it?");
   });
 });
@@ -483,6 +483,82 @@ describe("somebody else to look after it", () => {
     await press("More for Drill");
     await press("Look after it myself");
     expect(team.values()["i:1"].owner).toEqual(me);
+  });
+});
+
+describe("regular care", () => {
+  const care = (who: { id: string; name: string }, on: string, more = {}) => ({ kind: "care", ...who, what: "Clean the filter", every: "3m", on, ...more });
+  const mine = { kind: "item", name: "Air purifier", owner: me };
+  it("is written down by whoever looks after the thing, changed, and ended", async () => {
+    team.put("me", "i:1", mine);
+    await mount();
+    await press("Studio");
+    await press("Air purifier");
+    await press("More for Air purifier");
+    await press("Write down its regular care");
+    await press("Save");
+    expect(text()).toContain("Say what it needs");
+    await type("What it needs", "Clean the filter");
+    await type("Last done", "2026-12-01");
+    expect(text()).toContain("It comes up for you on 1 Mar.");
+    await press("Save");
+    expect(team.values()["r:1"]).toEqual(care(me, "2026-12-01"));
+    expect(text()).toContain("Clean the filter, every 3 monthsLast done 1 Dec. Next by 1 Mar.");
+    await press("Change its regular care");
+    await type("What it needs", "Wash the filter");
+    await press("Save");
+    expect(team.values()["r:1"]).toMatchObject({ what: "Wash the filter", on: "2026-12-01" });
+    await press("Change its regular care");
+    await press("It needs no regular care any more");
+    expect(team.values()).not.toHaveProperty("r:1");
+    // The newest notice is on top.
+    await does(() => buttons().find((b) => nameOf(b) === "Undo")?.click());
+    expect(team.values()["r:1"]).toMatchObject({ what: "Wash the filter" });
+    expect(shell.did).toEqual(["wrote down", "changed", "ended"].map((w) => `Air purifier: ${w} its regular care`).concat("Air purifier: undid that"));
+  });
+  it("waits at the top for whoever looks after it, and one press says that it is done", async () => {
+    team.put("me", "i:1", mine);
+    team.put("me", "r:1", care(me, "2026-09-03"));
+    await mount();
+    await press("Studio");
+    expect(rows("For you")).toEqual([expect.stringContaining("Clean the filter. Due since 3 Dec")]);
+    await press("Air purifier: Clean the filter, done today");
+    expect(team.values()["r:1"]).toEqual(care(me, "2026-12-24", { done: true }));
+    expect(rows("For you")).toEqual([]);
+    await press("Undo");
+    expect(team.values()["r:1"]).toEqual(care(me, "2026-09-03"));
+  });
+  it("is done by any teammate, who does not decide what it is", async () => {
+    team.put("u1", "i:1", { ...mine, owner: asha });
+    team.put("u1", "r:1", care(asha, "2026-09-03"));
+    await mount();
+    await press("Studio");
+    expect(rows("For you")).toEqual([]);
+    await press("Air purifier");
+    expect(text()).toContain("Clean the filter, every 3 months. Due since 3 Dec. Last done 3 Sep.");
+    expect(buttons().map(nameOf)).not.toContain("Change its regular care");
+    await press("Done today: Clean the filter");
+    expect(text()).toContain("Last done today, by you. Next by 24 Mar.");
+    expect(buttons().map(nameOf)).not.toContain("Done today: Clean the filter");
+  });
+  it("keeps what a teammate changed while it was typed over, and comes back with the thing", async () => {
+    team.put("me", "i:1", mine);
+    team.put("me", "r:1", care(me, "2026-12-01"));
+    await mount();
+    await press("Studio");
+    await press("Air purifier");
+    await press("Change its regular care");
+    await does(() => team.put("u1", "r:1", care(asha, "2026-12-24", { done: true })));
+    await type("What it needs", "Wash the filter");
+    await press("Save");
+    expect(text()).toContain("Someone changed this first");
+    expect(team.values()["r:1"]).toMatchObject({ what: "Clean the filter", name: "Asha" });
+    await press("Cancel");
+    await press("More for Air purifier");
+    await press("Stop sharing");
+    expect(Object.keys(team.values())).toEqual([]);
+    await press("Undo");
+    expect(team.values()).toMatchObject({ "i:1": mine, "r:1": { name: "Asha", done: true } });
   });
 });
 
