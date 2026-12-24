@@ -81,9 +81,9 @@ export interface LiveHooks {
   /** Shell integration: the folder (OSC 7), the title (OSC 0/2), a finished command (OSC 133 D), a bell. */
   onCwd?(cwd: string, id: string): void;
   onTitle?(title: string, id: string): void;
-  onCommandDone?(exitCode: number | null, id: string): void;
-  /** Shell integration: a command started running (OSC 133 C). */
-  onCommandStart?(id: string): void;
+  onCommandDone?(exitCode: number | null, id: string, readBack?: boolean): void;
+  /** Shell integration: a command started running (OSC 133 C). `readBack` for both: it was on the screen this window opened with, so it is not known when. */
+  onCommandStart?(id: string, readBack?: boolean): void;
   onBell?(id: string): void;
   /** A `path:line` link was activated (Cmd/Ctrl-click); `cwd` is the folder the shell was in. */
   onFileLink?(link: FileLink, cwd: string, id: string): void;
@@ -580,7 +580,7 @@ export class LiveSession {
         this.outStart?.dispose(); this.outEnd?.dispose();
         this.outStart = t.registerMarker(0) ?? null; this.outEnd = null;
         // A replayed screen (reattach) repeats old marks: they say nothing about when a command ran.
-        if (!this.settling) h.onCommandStart?.(this.id);
+        if (!this.settling) h.onCommandStart?.(this.id, this.last.late);
       }
       if (done && this.outStart && !this.outEnd) { this.outEnd = t.registerMarker(0) ?? null; this.outEndCol = t.buffer.active.cursorX; }
       if (m.kind === "promptStart") this.promptLine.prompt();
@@ -588,7 +588,7 @@ export class LiveSession {
       this.afterFail?.changed();
       this.afterPull?.changed();
       if (done) {
-        h.onCommandDone?.(done.exitCode, this.id);
+        h.onCommandDone?.(done.exitCode, this.id, this.last.late);
         if (this.settings.commandMarks && done.exitCode !== null && done.exitCode !== 0) this.flagFailure();
       }
       return true;
