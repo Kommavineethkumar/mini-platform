@@ -2,7 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
-import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
@@ -11,6 +11,7 @@ import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
+import { dateOf, datedTodos, dayOf, type DatedTodo } from "./todos/model";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -478,6 +479,9 @@ async function publishSidebar(ctx: WorkerCtx) {
   } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
 }
 
+/** The most dated to-dos one answer holds. */
+const DATED_MOST = 500;
+
 export default defineWorker<NotesActions>({
   async "notes.create.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
@@ -506,7 +510,7 @@ export default defineWorker<NotesActions>({
   },
 
   async "notes.list.v1"(input, ctx) {
-    const limit = clampLimit(input?.limit, 200, 500);
+    const limit = clampLimit(input?.limit, LISTED, 500);
     const by = ctx.settings?.sort === "title" ? "title" : "recent";
     const pinnedOnly = input?.pinned === true;
     const kind = optionalKind(input?.kind);
@@ -530,6 +534,21 @@ export default defineWorker<NotesActions>({
     if (!cur) throw new Error(`No note with id ${id}`);
     if (isTrashed(cur)) throw new Error("That note is in Trash, so it can't be read. Restore it first.");
     return { note: view(cur) };
+  },
+  /** Open to-dos that name a date, for Schedule to show on their day. The whole library, a window at a time; read only. */
+  async "notes.todos.dated.v1"(input, ctx) {
+    const day = (v: unknown, what: string): string => {
+      if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || dayOf(dateOf(v)) !== v) throw new Error(`"${what}" must be a day, like 2026-12-31`);
+      return v;
+    };
+    const from = day(input?.from, "from"), to = day(input?.to, "to");
+    const today = input?.today === undefined ? dayOf(new Date()) : day(input.today, "today");
+    const all: DatedTodo[] = [];
+    await eachWindow(manyReader(ctx), await opening(ctx), (rows) => {
+      all.push(...datedTodos(rows.map((row) => row.value).filter((n): n is Note => isNote(n) && !isTrashed(n) && typeof n.text === "string"), today, from, to));
+    });
+    all.sort((a, b) => a.due.localeCompare(b.due));
+    return { todos: all.slice(0, DATED_MOST), more: all.length > DATED_MOST };
   },
   async "notes.update.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");

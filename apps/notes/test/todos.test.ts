@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addDays, countTodos, dueOf, filterTodos, findTodo, groupTodos, plainWords, setTodo, todosIn, weekEnd } from "../src/todos/model";
+import worker from "../src/worker";
+import { fakeCtx } from "./fake-ctx";
+import { addDays, countTodos, datedTodos, dueOf, filterTodos, findTodo, groupTodos, openParam, openParamOf, plainWords, setTodo, todosIn, weekEnd, withoutDate } from "../src/todos/model";
 
 const TODAY = "2026-12-24"; // a Thursday
 const due = (s: string) => dueOf(s, TODAY);
@@ -79,5 +81,35 @@ describe("ticking a line of a note that may have changed", () => {
     expect(setTodo("Shop\n- [ ] Oat milk", todo, true)).toBeNull();
     expect(setTodo("Shop\n- [x] Milk", todo, true)).toBeNull();
     expect(setTodo("```\n- [ ] Milk\n```", todo, true)).toBeNull();
+  });
+});
+
+describe("dated to-dos, for the Schedule", () => {
+  const cut = (s: string) => withoutDate(s, due(s) ?? "", TODAY);
+  it("leaves out the date a line ends with, and nothing the words need", () => {
+    expect(cut("Send the photos 2026-12-20")).toBe("Send the photos");
+    expect(cut("Reply about the terms by 24 Dec")).toBe("Reply about the terms");
+    expect(cut("Pay the invoice (due Jan 5, 2027).")).toBe("Pay the invoice");
+    expect(cut("Pay the invoice, 3rd January")).toBe("Pay the invoice");
+    for (const s of ["Book the coach for 13 Jan", "Hold the room until 5 Jan", "12 Jan: call Ana", "2027-01-12", "Book by 28 Dec for 14 Feb"]) expect(cut(s), s).toBe(s);
+  });
+  it("answers open ones in the days asked for, each with what opens it", () => {
+    const text = "Offsite\n\n- [ ] Book it 28 Dec\n- [x] Done 28 Dec\n- [ ] No date\n- [ ] Too far 1 Mar 2027";
+    const got = datedTodos([{ id: "n_a", text }], TODAY, "2026-12-01", "2027-01-31");
+    expect(got).toEqual([{ id: "n_a:2", noteId: "n_a", note: "Offsite", text: "Book it", due: "2026-12-28", open: "2:Book it 28 Dec" }]);
+    expect(openParamOf(got[0]?.open)).toEqual({ line: 2, text: "Book it 28 Dec" });
+    expect(openParam({ line: 2, text: "a: b" })).toBe("2:a: b");
+    for (const v of [undefined, "", "x:y", "3:", 5]) expect(openParamOf(v)).toBeNull();
+  });
+  it("reads the whole library, not only the listed notes, earliest first, without Trash", async () => {
+    const { ctx } = fakeCtx();
+    const first = await worker["notes.create.v1"]({ text: "Oldest\n- [ ] Later 30 Dec\n- [ ] Sooner 26 Dec" }, ctx);
+    for (let i = 0; i < 230; i++) await worker["notes.create.v1"]({ text: `Page ${i}` }, ctx);
+    const gone = await worker["notes.create.v1"]({ text: "Gone\n- [ ] Not this 27 Dec" }, ctx);
+    await worker["notes.delete.v1"]({ id: gone.id }, ctx);
+    const got = await worker["notes.todos.dated.v1"]({ from: "2026-12-01", to: "2027-01-31", today: TODAY }, ctx);
+    expect(got.more).toBe(false);
+    expect(got.todos.map((t) => [t.noteId, t.text, t.due])).toEqual([[first.id, "Sooner", "2026-12-26"], [first.id, "Later", "2026-12-30"]]);
+    await expect(worker["notes.todos.dated.v1"]({ from: "2026-02-31", to: "2027-01-31" }, ctx)).rejects.toThrow(/"from" must be a day/);
   });
 });

@@ -192,11 +192,15 @@ describe("a thread's note older than the newest Notes lists (round seventy-five)
     expect(writes()).toBe(0);
   });
 
-  it("a row's own press does not read storage: an older note keeps its words there", async () => {
+  it("a row's own press opens an older note too, and says when one is in Trash or gone", async () => {
     await mount();
-    expect(await command("activate", { id: "n_older" })).toEqual({ opened: false });
+    expect(await command("activate", { id: "n_older" })).toEqual({ opened: true });
+    expect(ta()?.value).toBe(OLDER.text);
+    expect(await command("activate", { id: "n_oldbin" })).toEqual({ opened: false });
+    expect(host.textContent).toContain(KIN_OPEN_WORDS.trash);
+    expect(await command("activate", { id: "n_nowhere" })).toEqual({ opened: false });
     expect(host.textContent).toContain("That note no longer exists.");
-    expect(noteReads()).toEqual([]);
+    expect(writes()).toBe(0);
   });
 });
 

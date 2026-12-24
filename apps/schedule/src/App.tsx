@@ -252,12 +252,16 @@ export function App() {
   const ownsOverlayRoom = () => !!room && roomRef.current === room && roomContext.current === scheduleContext();
   const gathered = ownsOverlayRoom() ? overlayResult : null;
   // Polls and More menu reads share one freshness counter per source.
-  const overlayReads = useRef({ board: 0, focus: 0, capital: 0 });
+  const overlayReads = useRef({ board: 0, focus: 0, capital: 0, notes: 0 });
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const riverRef = useRef(river);
   // Schedule's other Labs switches (labs.ts), followed live with the River's.
   const [labs, setLabs] = useState(() => { try { return labsOf(mini.settings); } catch { return NO_LABS; } });
+  /** "To-dos from your notes" (Labs) is on: only then is Notes one of the apps asked, offered and shown. */
+  const noteTodosRef = useRef(labs.noteTodos);
+  noteTodosRef.current = labs.noteTodos;
+  const asked = (s: (typeof OVERLAY_SOURCES)[number]) => shownRef.current[s] && (s !== "notes" || noteTodosRef.current);
   const { clock: secondClock, dialog: clockDialog } = useSecondClock(labs.secondClock, now, hour12);
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
@@ -480,14 +484,14 @@ export function App() {
       const reads = overlayReads.current;
       for (const s of OVERLAY_SOURCES) reads[s]++;
       const started = { ...reads };
-      void gatherOverlays(client, shownRef.current).then((g) => {
+      void gatherOverlays(client, { ...shownRef.current, notes: asked("notes") }).then((g) => {
         if (!currentRoom()) return;
         setGathered((prev) => {
           if (!currentRoom()) return prev;
           const current = OVERLAY_SOURCES.filter((s) => reads[s] === started[s]);
           if (!current.length) return prev;
           const state = { ...(prev?.state ?? g.state) };
-          for (const s of current) state[s] = g.state[s] === "missing" || g.state[s] === "access-denied" || shownRef.current[s] ? g.state[s] : "off";
+          for (const s of current) state[s] = g.state[s] === "missing" || g.state[s] === "access-denied" || asked(s) ? g.state[s] : "off";
           return {
             items: OVERLAY_SOURCES.flatMap((s) =>
               (current.includes(s) ? g.items : prev?.items ?? []).filter((i) => i.source === s)),
@@ -501,11 +505,11 @@ export function App() {
     return () => { alive = false; stop(); };
   }, [shownLoaded, room]);
 
-  const offered = gathered ? OVERLAY_SOURCES.filter((s) => gathered.state[s] !== "missing" && gathered.state[s] !== "access-denied") : [];
+  const offered = gathered ? OVERLAY_SOURCES.filter((s) => (s !== "notes" || labs.noteTodos) && gathered.state[s] !== "missing" && gathered.state[s] !== "access-denied") : [];
 
   const readSource = (s: (typeof OVERLAY_SOURCES)[number], started: number) => {
-    const single: Shown = { board: false, focus: false, capital: false, [s]: true };
-    const current = () => ownsOverlayRoom() && overlayReads.current[s] === started && shownRef.current[s];
+    const single: Shown = { board: false, focus: false, capital: false, notes: false, [s]: true };
+    const current = () => ownsOverlayRoom() && overlayReads.current[s] === started && asked(s);
     void gatherOverlays({
       ...overlayClient,
       invoke: (action, input) => current() ? overlayClient.invoke(action, input) : Promise.reject(new Error("Schedule scope changed.")),
@@ -556,6 +560,14 @@ export function App() {
     readSource(s, started);
   };
 
+  // To-dos from your notes: asked for when the switch goes on, and again each time the schedule is back in view, since a tick or a
+  // new line in Notes a moment ago should show here now and not at the next refresh.
+  const readNotes = useRef(() => {});
+  readNotes.current = () => { if (shownLoaded && gathered && gathered.state.notes !== "missing" && gathered.state.notes !== "access-denied" && asked("notes")) readSource("notes", ++overlayReads.current.notes); };
+  const notesWaiting = labs.noteTodos && gathered?.state.notes === "off";
+  useEffect(() => { if (notesWaiting) readNotes.current(); }, [notesWaiting]);
+  useEffect(() => (labs.noteTodos ? mini.on("visibility", (v) => { if (v) readNotes.current(); }) : undefined), [labs.noteTodos]);
+
   // Another version of the app may have written something this one cannot read: it is left alone, not shown.
   const stored = useMemo<Stored[]>(() => {
     const valid = (e: { value: unknown }) => eventProblem(e.value) === null;
@@ -584,8 +596,8 @@ export function App() {
   const occurrences = useMemo(() => expandEvents(stored, { start: firstDay, end: addDays(days[days.length - 1]!, 1) }), [stored, days]);
   const shown = useMemo(() => (q ? occurrences.filter((o) => matches(o.value, q)) : occurrences), [occurrences, q]);
   const overlays = useMemo<OverlayItem[]>(
-    () => (gathered?.items ?? []).filter((i) => shownSources[i.source] && (!q || i.title.toLowerCase().includes(q))),
-    [gathered, shownSources, q],
+    () => (gathered?.items ?? []).filter((i) => shownSources[i.source] && (i.source !== "notes" || labs.noteTodos) && (!q || i.title.toLowerCase().includes(q))),
+    [gathered, shownSources, labs.noteTodos, q],
   );
   const todayStart = startOfDay(now);
   const todayOccurrences = useMemo(
