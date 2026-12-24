@@ -20,6 +20,7 @@ import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
+import { Panel, Rows } from "../moves";
 
 type Tab = "home" | "overview" | "updates" | "milestones" | "search" | "reviews" | "access";
 const TABS: readonly Tab[] = ["home", "overview", "updates", "milestones", "search", "reviews"];
@@ -68,6 +69,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
       </div>
       {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, { value: "reviews", label: "Reviews" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
+      <Panel shows={visibleTab}>
       {!isProject || visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
         : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
         : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
@@ -75,6 +77,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
         : visibleTab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
         : visibleTab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
         : <Milestones row={row} today={today} fromRoadmap={initialMilestone} onChanged={onChanged} />}
+      </Panel>
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
       {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
     </Sheet>
@@ -285,7 +288,7 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
       <Async res={visible} rows={3} isEmpty={(d) => d.length === 0}
         empty={<EmptyState icon="flag" title="No check-ins yet" sub="The latest check-in sets the project's health unless a manager set it directly." action={may ? <Button kind="primary" onClick={() => setWriting(true)}>Post the first check-in</Button> : undefined} />}>
         {(list) => (
-          <ul class="portal-list" aria-label={`Check-ins for ${row.name}`}>
+          <Rows keys={list.map((u) => u.id)} class="portal-list" aria-label={`Check-ins for ${row.name}`}>
             {list.map((u) => (
               <li key={u.id} class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
@@ -295,7 +298,7 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
                 {canDeleteUpdate(u, s.me.user.id, row) && <IconButton icon="trash" label={`Delete check-in from ${fmtTime(u.createdAt)}`} onClick={() => void remove(u)} />}
               </li>
             ))}
-          </ul>
+          </Rows>
         )}
       </Async>
       {writing && <CheckInDialog row={row} onClose={() => setWriting(false)} onPosted={async () => { setWriting(false); await res.reload(); await onChanged(); }} />}
@@ -478,9 +481,11 @@ function Milestones({ row, today, fromRoadmap, onChanged }: { row: ProjectRow; t
         onClick={() => setUnpinnedId(first ? linked.id : undefined)}>Selected milestone first</Button></div>}
       <Async res={res} rows={3} isEmpty={(d) => d.length === 0}
         empty={<EmptyState icon="flag" title="No milestones yet" sub={may ? "Add the checkpoints this project is working towards." : "A project manager adds milestones."} action={may ? <Button kind="primary" onClick={() => setEditing({})}>Add a milestone</Button> : undefined} />}>
-        {(list) => (
-          <ul class="portal-list" aria-label={`Milestones for ${row.name}`}>
-            {(first && linked ? [linked, ...sortMilestones(list.filter(m => m !== linked))] : sortMilestones(list)).map((m) => {
+        {(list) => {
+          const shown = first && linked ? [linked, ...sortMilestones(list.filter(m => m !== linked))] : sortMilestones(list);
+          return (
+          <Rows keys={shown.map((m) => m.id)} class="portal-list" aria-label={`Milestones for ${row.name}`}>
+            {shown.map((m) => {
               const late = milestoneOverdue(m, today);
               return (
                 <li key={m.id} class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
@@ -506,8 +511,9 @@ function Milestones({ row, today, fromRoadmap, onChanged }: { row: ProjectRow; t
                 </li>
               );
             })}
-          </ul>
-        )}
+          </Rows>
+          );
+        }}
       </Async>
       {editing && <MilestoneDialog row={row} m={editing.m} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await after(); }} />}
     </div>

@@ -15,6 +15,7 @@ import { buildFloor, floorOn, type Floor, type FloorAgent, type FloorPerson, typ
 import type { ComputePools } from "../compute";
 import type { TeamDryRun, TeamDryRunEvaluator } from "../floorDryRun";
 import { DROP_ATTR, DraftRuleTray, RoomDryRun } from "./FloorTray";
+import { Panel } from "../moves";
 import "./floor.css";
 
 interface MiniLike {
@@ -258,7 +259,7 @@ export function FloorOnHome() {
   const view: FloorView = chosen === "list" ? "list" : "plan";
   return (
     <Section title={`${s.org.name} at a glance`} right={<Segmented<FloorView> label="Show as" value={view} onChange={setView} items={[{ value: "plan", label: "Floor plan" }, { value: "list", label: "List" }]} />}>
-      <OrgAtAGlance view={view} />
+      <Panel shows={view}><OrgAtAGlance view={view} /></Panel>
     </Section>
   );
 }
