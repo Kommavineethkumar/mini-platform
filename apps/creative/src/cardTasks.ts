@@ -6,11 +6,15 @@
 // names it. A place that was taken and never finished is free again after a while; the Board is then asked whether that task was
 // made after all. Action items (Labs, actionItems.ts) go the same way; one sent before they did kept its own task, and that is its
 // card's task too.
+//
+// A card that was made from a Board task (cardSource.ts) has that task from the start: `tasksOf` reads it off the card, so nobody makes a
+// second one, and everything that asks for a card's task needs to know of no difference.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { actionId } from "./actionItems";
-import { cardTaskId, TASK_TITLE_MAX, type CardTask, type MadeCardTask } from "./cardTaskItems";
+import { sourceTask } from "./cardSource";
+import { cardTaskId, TASK_TITLE_MAX, type CardTask, type CardTaskHere, type MadeCardTask } from "./cardTaskItems";
 import type { Item, Person } from "./model";
 import { dayOf, dueLong, dueWords, isDay } from "./whoWhen";
 
@@ -42,12 +46,25 @@ export function sentOf(entries: readonly TaskEntry[]): Map<string, MadeCardTask>
     return text === undefined ? [] : [[card, { t: "task" as const, card, title: cardTaskWords(text, "").title || "Task", by: task.by, at: task.at, state: "made" as const, task: task.id }]];
   }));
 }
-/** Each card's task, by card, without places that were taken and never finished, and without cards that are gone. */
-export function tasksOf(entries: readonly TaskEntry[], now: number): Map<string, CardTask> {
-  const sent: Map<string, CardTask> = sentOf(entries), kept = entries.filter(isKept).filter((e) => !abandoned(e, now));
-  if (!kept.length) return sent;
-  const cards = new Set(entries.flatMap((e) => (e.value.t === "card" ? [e.id] : [])));
-  return new Map([...sent, ...kept.filter((e) => cards.has(e.value.card)).map((e) => [e.value.card, e.value] as const)]);
+/** Whoever put a card on the board without a name. Said nowhere: a task a card came from is not somebody's here (`takenWords`). */
+const NOBODY: Person = { id: "", name: "Someone" };
+/** Each card's task, by card, without places that were taken and never finished, and without cards that are gone: the one made from it,
+ *  else the one its action item was sent as, else the one the card was made from. */
+export function tasksOf(entries: readonly TaskEntry[], now: number): Map<string, CardTaskHere> {
+  const tasks = new Map<string, CardTaskHere>(), cards = new Set<string>();
+  for (const { id, value: c } of entries) {
+    if (c.t !== "card") continue;
+    cards.add(id);
+    const s = sourceTask(c);
+    if (s) tasks.set(id, { t: "task", card: id, title: s.title ?? cardTaskWords(c.text, "").title, by: c.by ?? NOBODY, at: c.at, state: "made", task: s.task, from: true });
+  }
+  for (const [card, task] of sentOf(entries)) tasks.set(card, task);
+  for (const e of entries) {
+    if (!isKept(e) || abandoned(e, now) || !cards.has(e.value.card)) continue;
+    const own = tasks.get(e.value.card), same = own?.state === "made" && e.value.state === "made" && own.task === e.value.task;
+    tasks.set(e.value.card, same ? { ...e.value, from: true } : e.value);
+  }
+  return tasks;
 }
 /** When the next taken place is free again; null when none is taken. */
 export function nextFree(entries: readonly TaskEntry[], now: number): number | null {
@@ -179,9 +196,9 @@ export async function makeCardTask(o: MakeCardTask): Promise<Outcome> {
   if (place.pending) { await room.remove(key).catch(() => {}); return refused(OFFLINE); }
   if (!o.current()) { await giveUp(); return { is: "gone" }; }
 
-  /** A task on the Board under these words that no other card here has. */
+  /** A task on the Board under these words that no other card here has, or was made from. */
   const find = (read: BoardRead | null, words: string, old?: BoardRead): string | undefined => {
-    const linked = new Set(room.entries().flatMap((e) => (e.id !== key && e.value.t === "task" && e.value.state === "made" ? [e.value.task] : sentAs(e) ?? [])));
+    const linked = new Set(room.entries().flatMap((e) => (e.value.t === "card" ? sourceTask(e.value)?.task ?? [] : e.id !== key && e.value.t === "task" && e.value.state === "made" ? e.value.task : sentAs(e) ?? [])));
     return [...(read?.tasks.values() ?? [])].find((t) => !t.done && sameWords(t.title, words) && !linked.has(t.id) && !old?.tasks.has(t.id))?.id;
   };
   // Someone's Mini closed in the middle of this: their task may be there.

@@ -135,6 +135,17 @@ describe("with the Board", () => {
   });
 });
 
+it("goes by the task a card was made from too, and brings it as the card's source, with no link", async () => {
+  const from = (id: string, text: string, task: string): Entry<Item> => ({ id, value: { ...card(id, text).value as Card, source: { app: "dev.mini.teamboard", title: text, back: { view: "main", params: { task } } } } });
+  put([from("a", "Book the venue", "t1"), from("b", "Ask for the budget", "t2")]);
+  const a = await open();
+  expect(a.line()).toBe(`Last time, on ${DAY}: 1 action still open, 1 done on the Board`);
+  await a.press("Bring it in");
+  expect([a.cards(), links()]).toEqual([[["Book the venue", "Priya · To do"]], []]);
+  await a.press("Undo");
+  expect(board.ids()).toEqual([]);
+});
+
 describe("without an answer", () => {
   const today = `Last time, on ${DAY}: 3 actions`;
   it("is as before when the Board is not installed or cannot be read, and the links still come", async () => {
@@ -198,6 +209,9 @@ describe("the rules", () => {
 
   it("never asks for more writes than go in one step, and every one of them is an entry the room takes", () => {
     expect([sinceThen(last(60), null).cards.length, sinceThen(last(60, "t1"), null).cards.length]).toEqual([40, 24]);
+    // A task that comes along as the card's source is no write of its own.
+    const from = last(60, "t1");
+    expect(sinceThen({ ...from, cards: from.cards.map((c) => ({ ...c, ...(c.task ? { task: { ...c.task, from: true as const } } : {}) })) }, null).cards.length).toBe(40);
     const ops = broughtOps([{ id: "l:1", card: CARDS[0]?.value as Card, task: made("t1") }, { id: "l:2", card: CARDS[1]?.value as Card }]);
     expect(ops.map((o) => [o.id, o.ifSeq, validItem(o.id, o.value)])).toEqual([["l:1", 0, null], ["task:l:1", 0, null], ["l:2", 0, null]]);
   });

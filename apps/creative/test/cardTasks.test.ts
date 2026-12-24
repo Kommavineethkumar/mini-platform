@@ -127,6 +127,37 @@ describe("making a task once", () => {
   });
 });
 
+describe("a card made from a Board task", () => {
+  const from = (task: string, over: object = {}): Item => ({ ...card, source: { app: "dev.mini.teamboard", title: "Fix login", back: { view: "main", params: { task } } }, ...over }) as Item;
+  const at = (id: string, value: Item): TaskEntry => ({ id, value, seq: 1, at: 1 });
+  const of = (...entries: TaskEntry[]) => [...tasksOf(entries, now)].map(([id, t]) => [id, t.state === "made" ? t.task : t.state, t.from === true]);
+
+  it("has that task from the start, unless one was made from it", () => {
+    expect(of(at("c1", from("t1")), at("c2", card))).toEqual([["c1", "t1", true]]);
+    // The one made from it wins, whichever the room names first.
+    const made = at(KEY, taken({ state: "made", task: "t2" }));
+    expect([of(at("c1", from("t1")), made), of(made, at("c1", from("t1")))]).toEqual([[["c1", "t2", false]], [["c1", "t2", false]]]);
+    expect(of(at("c1", from("t1")), at(KEY, taken({ state: "made", task: "t1" })))).toEqual([["c1", "t1", true]]);
+    // Someone is making one now; a place that was taken and never finished counts for nothing.
+    expect(of(at("c1", from("t1")), { ...at(KEY, taken()), at: now })).toEqual([["c1", "making", false]]);
+    expect(of(at("c1", from("t1")), at(KEY, taken()))).toEqual([["c1", "t1", true]]);
+    expect(of(made)).toEqual([]);
+  });
+
+  it("calls the task by its own name, else by the card's first line", () => {
+    const title = (source?: string) => tasksOf([at("c1", from("t1", { text: "Sign in\nOnly on Safari", source: { app: "dev.mini.teamboard", ...(source ? { title: source } : {}), back: { view: "main", params: { task: "t1" } } } }))], now).get("c1")?.title;
+    expect([title("Fix login"), title()]).toEqual(["Fix login", "Sign in"]);
+  });
+
+  it("is not taken for one that somebody started and lost", async () => {
+    await room().update(KEY, taken());
+    held.set("c2", at("c2", from("tsk_7")));
+    now += MAKING_MS;
+    read.mockResolvedValue(board({ id: "tsk_7", title: "Fix login" }));
+    expect(await make()).toEqual({ is: "made", task: "tsk_1", found: false });
+  });
+});
+
 it("keeps a card's task strictly, at its own place only", () => {
   const made = taken({ state: "made", task: "tsk_1" });
   expect([validItem(KEY, taken()), validItem(KEY, made)]).toEqual([null, null]);
