@@ -93,6 +93,11 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .ways-in { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
 .ways { display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .ways .by { font-size: var(--fs-sm); margin-inline-start: var(--sp-1); }
+/* Somebody asks if the card is still right: said under the answer, before how to remember it. */
+.check { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
+.check .do { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+.checked { font-size: var(--fs-sm); }
+.asked-card { display: grid; gap: var(--sp-1); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
 .answers-bar { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0 calc(var(--sp-4) + var(--bottom-inset)); background: var(--ground); }
 .reveal { display: flex; }
 .reveal .btn { flex: 1; min-height: 52px; font-size: var(--fs-title); }
@@ -111,7 +116,10 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .answer-word { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .answers .muted { font-size: var(--fs-sm); }
 /* A live round: the choices are the page's own, the line under them says how it stands. */
-.live-rounds { display: contents; }
+:is(.live-rounds, .own-rounds) { display: contents; }
+/* In the list of decks two at most: the next one shows when one of them is answered. */
+.own-rounds[data-list] > :nth-child(n + 3) { display: none; }
+.finish .pairs .had { grid-column: 1 / -1; font-size: var(--fs-sm); }
 .when { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .when > * { flex: 1 1 140px; }
 .review-top .presence-stack { flex: none; margin-inline-start: var(--sp-2); }

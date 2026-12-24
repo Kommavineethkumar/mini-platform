@@ -169,13 +169,25 @@ describe("Run Details individual Trace timing", () => {
     const calledTool = vi.spyOn(mini, "invoke"), calledModel = vi.spyOn(mini, "capStream");
     vi.spyOn(Date, "now").mockReturnValue(at + 30 * 60_000);
     await started(c, run("trace-without-end", id, { status, startedAt: at, endedAt, steps: [recorded, noEnd] }));
-    expect(timeCell("notes.list")).toBe("Duration unavailable · 3 in / 2 out");
-    expect(geometry("notes.list")).toBeUndefined();
-    expect(row("notes.list").querySelector(".lane")?.textContent).toContain("starts 4.0 s in");
-    expect(timeCell("notes.get")).toBe("1.0 s");
-    expect(geometry("notes.get")).toBeDefined();
+    expect(timeCell("List the briefs")).toBe("Duration unavailable · 3 in / 2 out");
+    expect(geometry("List the briefs")).toBeUndefined();
+    expect(row("List the briefs").querySelector(".lane")?.textContent).toContain("starts 4.0 s in");
+    expect(timeCell("Read the brief")).toBe("1.0 s");
+    expect(geometry("Read the brief")).toBeDefined();
     expect(calledTool).not.toHaveBeenCalled();
     expect(calledModel).not.toHaveBeenCalled();
+  });
+
+  it("names every row in words: the action's name, else the step's own title, never an id or a tool's name", async () => {
+    const { c, id } = await setup();
+    c.set({ actions: [{ id: "notes.get.v1", title: "Open a note" }] } as never);
+    const own = { kind: "tool", status: "ok", startedAt: at, endedAt: at + 10 } as const;
+    await started(c, run("trace-names", id, { startedAt: at, steps: [recorded, noEnd,
+      // An older run's record of the loop's own tool, and today's.
+      { ...own, id: "old", title: "todo" }, { ...own, id: "new", title: "Update the checklist" },
+      { ...own, id: "ask", action: "agent.ask_user.v1", virtual: "ask", title: "Which box?" }] }));
+    const names = [...root.querySelectorAll<HTMLElement>(".trace .lab")].map((x) => x.firstChild?.textContent);
+    expect(names).toEqual([expect.stringMatching(/^Open a note/i), "List the briefs", "Update the checklist", "Update the checklist", "Which box?"]);
   });
 
   it("keeps the measured archive bar stable as the wall clock advances", async () => {
@@ -185,10 +197,10 @@ describe("Run Details individual Trace timing", () => {
     const stored = run("trace-archive-bar", id, { startedAt: at, endedAt: undefined, steps: [recorded, noEnd] });
     const reads = vi.spyOn(c.store, "getRun");
     await started(c, stored);
-    const before = { geometry: geometry("notes.get"), time: timeCell("notes.get"), reads: reads.mock.calls.length };
+    const before = { geometry: geometry("Read the brief"), time: timeCell("Read the brief"), reads: reads.mock.calls.length };
     now.mockReturnValue(at + 60 * 60_000);
     await act(() => render(<RunView c={c} runId={stored.id} />, root));
-    expect({ geometry: geometry("notes.get"), time: timeCell("notes.get"), reads: reads.mock.calls.length }).toEqual(before);
+    expect({ geometry: geometry("Read the brief"), time: timeCell("Read the brief"), reads: reads.mock.calls.length }).toEqual(before);
     expect(before.geometry).toEqual({ left: "25%", width: "25%" });
     expect(calledTool).not.toHaveBeenCalled();
     expect(calledModel).not.toHaveBeenCalled();
@@ -202,10 +214,10 @@ describe("Run Details individual Trace timing", () => {
       status: "running", startedAt: at, endedAt: undefined,
       steps: [recorded, { ...noEnd, status: "running" }],
     }));
-    expect(timeCell("notes.list")).toBe("2.0 s · 3 in / 2 out");
-    expect(geometry("notes.list")).toBeDefined();
-    expect(timeCell("notes.get")).toBe("1.0 s");
-    expect(geometry("notes.get")).toBeDefined();
+    expect(timeCell("List the briefs")).toBe("2.0 s · 3 in / 2 out");
+    expect(geometry("List the briefs")).toBeDefined();
+    expect(timeCell("Read the brief")).toBe("1.0 s");
+    expect(geometry("Read the brief")).toBeDefined();
     expect(calledTool).not.toHaveBeenCalled();
     expect(calledModel).not.toHaveBeenCalled();
   });

@@ -6,6 +6,7 @@ import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconB
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, relativeTime, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
+import { copyText } from "./copyText";
 import { useFindInFile } from "./find/useFindInFile";
 import { useKinds } from "./kinds/useKinds";
 import { useAddFiles } from "./add/useAddFiles";
@@ -25,6 +26,7 @@ import { filesSaveFailureCard, UNVERIFIED_SAVE, type FilesSaveFailureCard } from
 import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason, noFolderView, type NoFolderReason, type NoFolderView } from "./noFolder";
 import { FOLDER_CAP, folderCameBack, folderTakenView, libraryTarget, nextTaken, storageTakenLine, type AccessWord } from "./accessTaken";
 import { tellMoved } from "./kinMoved";
+import { ProjectTray } from "./project/ProjectTray";
 import { comparisonShown } from "./comparisonShown";
 import { checkpointNameShown } from "./checkpointName";
 import { MoreMenu, roomFor, type MoreRow } from "./MoreMenu";
@@ -44,6 +46,7 @@ import { jsonNode } from "./previews/jsonTree";
 import { itemCount, kindWord } from "./previewWords";
 import { useAsk } from "./askfolder/useAsk";
 import { useFinder } from "./finder/useFinder";
+import { projectItem, useToProject } from "./toProject";
 import { useCompare } from "./compare/useCompare";
 import { useCopies } from "./copies/useCopies";
 import { NOTE_KEY, useFolderNote } from "./foldernote/useFolderNote";
@@ -51,6 +54,7 @@ import { labSwitchOn, useLabSwitch } from "./labSwitch";
 import { PageView } from "./previews/PageView";
 import { PicturesGrid } from "./previews/PicturesGrid";
 import { PictureView } from "./previews/PictureView";
+import { usePhotos } from "./photos/usePhotos";
 import { usePictureEdit } from "./pictureedit/usePictureEdit";
 import { PickBox, usePicking } from "./pick/usePicking";
 import { useShelf } from "./shelf/useShelf";
@@ -58,6 +62,7 @@ import { isShowFile, onShowFile, useRowInSight } from "./showFile";
 import { useNames } from "./inside/useNames";
 import { useSendReady } from "./sendready/useSendReady";
 import { usePapers } from "./papers/usePapers";
+import { usePdfPages } from "./pdfpages/usePdfPages";
 import { useKeepFolder } from "./keepfolder/useKeepFolder";
 import { useSpace } from "./space/useSpace";
 import { tidyAsked } from "./tidy/link";
@@ -131,20 +136,6 @@ export function rewindItems(rows: Checkpoint[], file: string | null, now = Date.
   const ts = Math.max(now, items[items.length - 1]!.ts + 1);
   items.push({ id: CURRENT_ID, label: file ? "Current file" : "Now", ts, summary: file ? `${basename(file)} as it is now` : "Your workspace as it is now" });
   return items;
-}
-
-/** Copy text; the sandbox may refuse the async clipboard, so fall back to the old way and report whether it worked. */
-async function copyText(text: string, current: () => boolean = () => true): Promise<boolean> {
-  if (!current()) return false;
-  try { await navigator.clipboard.writeText(text); return current(); } catch { /* try the old way */ }
-  if (!current()) return false;
-  const ta = document.createElement("textarea");
-  try {
-    ta.value = text; ta.setAttribute("readonly", ""); ta.className = "copy-buffer";
-    document.body.append(ta); ta.select();
-    return document.execCommand("copy");
-  } catch { return false; }
-  finally { ta.remove(); }
 }
 
 /** A storage call that may be missing (an older SDK, a test) or fail: the no-folder memory is a nicety, never a blocker. */
@@ -1012,6 +1003,13 @@ export function App() {
     // Found by the words in it: the file opens at them.
     if (searching && "snippet" in entry && entry.snippet) find.at(entry.path, query);
   };
+  /** A paper of the project's tray (project/): a folder is gone into, and a file opens as a found one does, with the list left where it is. */
+  const openPaper = (target: string, kind: "file" | "folder") => {
+    if (kind === "folder") { guard(() => enterFolder(target)); return; }
+    if (resumeOpenDraft(target, narrow)) return;
+    setAutoFile(null);
+    void openFile(target, false, narrow ? "preview" : undefined);
+  };
   const goBack = () => { void loadFolder(parent(path)); };
   const checkpointView = previewRequest.current;
   const reviewedCheckpointList = checkpointListRequest.current;
@@ -1300,7 +1298,14 @@ export function App() {
     folder: path, workspace: itemWorkspace, entries, available: itemsAvailable, run: runItem, made: (file) => showAdded([file]), undo: undoLast.pressed,
     openPdf: (file) => void openInReader(file, previewRequest.current, itemWorkspace),
   });
+  const toProject = useToProject(); // "Add to project…" (Labs: Projects)
+  const pdfPages = usePdfPages({ // Arrange PDF pages (Labs: pdfpages/)
+    workspace: itemWorkspace, available: itemsAvailable, run: runItem, undo: undoLast.pressed,
+    made: (file, folder) => { if (folder) { undoLast.did({ kind: "add", paths: [file] }); refreshShownFolder(); } else showAdded([file]); },
+    open: (file, folder) => { if (folder) guard(() => showItem(file, "dir")); else void openInReader(file, previewRequest.current, itemWorkspace); },
+  });
   const dragging = useDragMove({
+    item: (target) => projectItem({ path: target, kind: shown.find((entry) => entry.path === target)?.kind ?? "file" }),
     isFolder: (target) => shown.some((entry) => entry.path === target && entry.kind === "dir" && !("blocked" in entry && entry.blocked)),
     move: (target, folder) => {
       if (!itemsAvailable()) { mini.ui.toast("Files is still busy with another change. Try again in a moment."); return; }
@@ -1858,7 +1863,7 @@ export function App() {
     follow: (from, to) => followItem(from, to, true),
     // The open folder may have gone with the job (an Undo takes back the folder it made): then the one the view is on its way to is read.
     finished: () => { void loadFolder(leavingFor.current ?? pathRef.current, true, leavingFor.current === undefined); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
-    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks,
+    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks, project: toProject, pages: pdfPages.fromPicks,
   });
   const runOnHost = { send: (req: Parameters<typeof mini.intents.send>[0]) => mini.intents.send(req), failed: (text: string) => mini.ui.toastError(text) };
   const zips = useZip({ // Look inside a zip (Labs: zip/)
@@ -1875,7 +1880,7 @@ export function App() {
       return [
         [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...(entry.kind === "dir" ? [] : editorRow(entry.path)), terminalRow(entry.path, entry.kind), ...(entry.kind === "dir" ? [] : contactsRow(entry.path, () => entry.path === selectionRef.current && dirtyRef.current)), copyRow, ...runOnRows(entry.kind === "dir" ? "folder" : "file", entry.path, runOnHost)],
         [{ key: "rename", label: "Rename", icon: "edit", shortcut: "F2", disabled: busyNow, onSelect: () => { if (itemsAvailable()) openNameDialog("rename", entry.path); } },
-          ...(entry.kind === "dir" ? [] : [...sendReady.rows(entry.path, entry.kind), ...papers.fileRows(entry.path), ...shelf.rows(entry.path)]), ...zips.rows(entry),
+          ...(entry.kind === "dir" ? [] : [...sendReady.rows(entry.path, entry.kind), ...papers.fileRows(entry.path), ...pdfPages.fileRows(entry.path), ...shelf.rows(entry.path)]), ...zips.rows(entry), ...toProject([entry]),
           { key: "trash", label: "Move to Trash", icon: "trash", shortcut: isApplePlatform() ? formatShortcut("Mod+Backspace") : "Delete", disabled: busyNow, onSelect: () => trashItem(entry.path) }],
       ];
     },
@@ -1883,6 +1888,7 @@ export function App() {
   const copies = useCopies({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard }); // Clear out copies (Labs: copies/)
   const tidy = useTidy({ folder: path, entries, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard, send: runOnHost.send, list: () => listRef.current });
   openTidy.current = tidy.openFor;
+  const photos = usePhotos({ folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable, show: (target) => guard(() => showItem(target, "dir")) }); // Go through photos (Labs: photos/)
   const names = useNames({ folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable }); // Names from what is inside (Labs: inside/)
   const onListKey = (event: KeyboardEvent) => {
     if (picking.key(event, listKeyRow(event))) return;
@@ -2041,7 +2047,7 @@ export function App() {
     if (preview.kind === "pdf") {
       const request = previewRequest.current, workspace = openedWorkspace.current;
       return <EmptyPanel fill icon="file" title={basename(selection)} body={preview.summary} attrs={{ role: "group", "aria-label": "PDF document" }}
-        action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
+        action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }} secondary={pdfPages.button(selection)}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
     }
     if (tablesLab && isTableFile(selection, preview)) return <TableView key={previewRequest.current} path={selection} preview={preview} copy={copyText} />;
     const editPicture = preview.kind === "image" ? pictureEdit.edit(selection) : undefined;
@@ -2102,7 +2108,7 @@ export function App() {
   const inChanged = filter === "changed" && !searching;
   const sortRows: MoreRow[] = inChanged ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
-  const tools = [...finder.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows, ...zips.folderRows, ...keeping.rows];
+  const tools = [...photos.rows, ...finder.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows, ...zips.folderRows, ...keeping.rows];
   const trashRows: MoreRow[] = [...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
@@ -2110,6 +2116,7 @@ export function App() {
     { key: "duplicate-folder", label: "Duplicate folder", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(path) },
     { key: "copy-folder", label: "Copy folder to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", path) },
     { key: "move-folder", label: "Move folder to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", path) },
+    ...toProject([{ path, kind: "dir" }]),
     { key: "trash-folder", label: "Move folder to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(path) },
   ] : [];
   const folderConfirmed = renderedListing?.entries === entries && !renderedListing.partial && renderedListing.workspace === mini.context?.workspace;
@@ -2128,7 +2135,7 @@ export function App() {
     if (changed.gone) return { groups: [past], extra: [] };
     const copyName: MoreRow = { key: "copy-name", label: "Copy file name", icon: "copy", onSelect: () => void copyText(basename(file)) };
     const duplicate: MoreRow = { key: "duplicate-file", label: "Duplicate", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(file) };
-    const compare = [...comparing.rows(file), ...sendReady.rows(file), ...papers.fileRows(file), ...shelf.rows(file)], unsaved = () => dirtyRef.current;
+    const compare = [...comparing.rows(file), ...sendReady.rows(file), ...papers.fileRows(file), ...pdfPages.fileRows(file), ...shelf.rows(file)], unsaved = () => dirtyRef.current;
     // Where to go with the open file. Not for one left over from another workspace, or still being read.
     const go = foreign || !preview ? [] : [
       ...tablesRow(file),
@@ -2153,10 +2160,11 @@ export function App() {
       { key: "trash-file", label: "Move to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(file) },
     ]];
     // All of it while it fits; else the rarer ones wait behind "More…", the other way to copy too when "Send to…" is there.
-    const all = groups([copyName], [duplicate, copyTo]);
+    const project = foreign ? [] : toProject([{ path: file, kind: "file" }]);
+    const all = groups([copyName], [duplicate, copyTo, ...project]);
     const run = [...(foreign ? [] : contactsRow(file, unsaved)), ...runOnRows("file", file, runOnHost), ...toTaskRows("file", file, runOnHost)];
     if (roomFor(past.length, all, run.length > 0)) return { groups: [...all.slice(0, 1), past, ...all.slice(1)], extra: run };
-    return sendable ? { groups: groups([], []), extra: [...past, copyName, duplicate, copyTo, ...run] } : { groups: groups([], [copyTo]), extra: [...past, copyName, duplicate, ...run] };
+    return sendable ? { groups: groups([], []), extra: [...project, ...past, copyName, duplicate, copyTo, ...run] } : { groups: groups([], [copyTo]), extra: [...project, ...past, copyName, duplicate, ...run] };
   };
   const crumbs = <>{path && <IconButton icon="left" label="Go to parent folder" onClick={(e) => {
     // The button goes away at the workspace root; keep focus on the bar instead of dropping it to the page.
@@ -2231,6 +2239,7 @@ export function App() {
           onCompositionEnd={(e) => { composingSearch.current = false; setSearchComposing(false); setQuery(e.currentTarget.value); }}
           onKeyDown={onListKey} role="combobox" aria-autocomplete="list" aria-expanded={listDrawn} aria-controls={listDrawn ? `${listId}-list` : undefined} aria-activedescendant={!listDrawn || selectedIndex < 0 ? undefined : rowId(selectedIndex)} placeholder="Filter files…" aria-label="Filter and search workspace files" aria-keyshortcuts="/"/>{!query && <span class="search-key" title={`Press / or ${formatShortcut("Mod+P")} to filter files`} aria-hidden="true"><Kbd>/</Kbd></span>}</label>
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "changed", "pictures", "recent", "blocked"] as Filter[]).filter((f) => filter === f || (f === "changed" ? git.here.length > 0 : f === "pictures" ? hasPictures : f === "recent" ? recentCount > 0 || recentUnavailable : f === "blocked" ? blockedCount > 0 : true)).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}{f === "changed" && git.here.length > 0 && <span class="git-count">{git.here.length.toLocaleString("en-US")}</span>}</Chip>)}</div>
+        {!path && !searching && <ProjectTray workspace={mini.context?.workspace} home={folderConfirmed ? entries : undefined} selection={foreign ? null : selection} onOpen={openPaper} />}
         {(bannersOpen ? banners : banners.slice(0, 1)).map((b) => <Fragment key={b.key}>{b.node}</Fragment>)}
         {banners.length > 1 && <button type="button" class="banner-more" aria-expanded={bannersOpen} onClick={() => setBannersOpen((v) => !v)}>{bannersOpen ? "Show fewer" : `${banners.length - 1} more`}</button>}
         {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : !listDrawn ? <PicturesGrid entries={shown as FileEntry[]} selection={selection} listRef={listRef} onOpen={(entry) => { pointAtRow(); selectEntry(entry, narrow); }} /> : <div class={`file-list mini-scroll-fade${picking.active ? " picking" : ""}${tree.on ? " tree" : ""}`} id={`${listId}-list`} ref={listRef} role="listbox" {...tree.box} aria-multiselectable={picking.on || undefined} aria-label="Files and folders" aria-activedescendant={selectedIndex < 0 ? undefined : rowId(selectedIndex)} data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onContextMenu={rowMenu.onMenu} onKeyDown={(e) => { if (!rowMenu.onKey(e, listKeyRow(e))) onListKey(e); }}>
@@ -2269,7 +2278,7 @@ export function App() {
         {adding.progress && <p class="folder-summary" role="status">{adding.progress}</p>}
         {picking.foot(!listLoading && shown.length > 0 && (!searching || !!result?.rows) && <p class="folder-summary" data-mini-region="file-column/summary" data-mini-region-label="Folder summary">{searching ? matchSummary(shown.length) : inChanged ? changed.summary : folderSummary(shown)}</p>)}
         {searching && shelf.found(query)}
-        {!listLoading && !searching && filter === "all" && !picking.active && tidy.offer}
+        {!listLoading && !searching && filter === "all" && !picking.active && (photos.offer ?? tidy.offer)}
         {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
         {searching && result?.error && <div class="error-note">
           <p role="alert">{result.error}</p>
@@ -2319,7 +2328,7 @@ export function App() {
     {comparing.layer}{shelf.layer}{pictureEdit.layer}
     {changed.layer}
     {tidy.layer}
-    {names.layer}{papers.layer}
+    {photos.layer}{names.layer}{papers.layer}{pdfPages.layer}
     {sendReady.layer(picking.jobs)}
     {keeping.layer}
     {diskReview && <Dialog title="Compare with disk" sub="Read-only snapshot, up to 500 lines. Your draft and the version used for Save are unchanged." onClose={closeDiskReview} footer={<>

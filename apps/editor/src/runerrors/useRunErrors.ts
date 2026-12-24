@@ -13,6 +13,7 @@ import { loadedEditorCore } from "../editorCoreLazy";
 import { fsx } from "../files";
 import { lineNow } from "../gitchanges/model";
 import { useLabSwitch } from "../labSwitch";
+import { testResults } from "../testresults/results";
 import { aboutHere, askFiles, counted, type DeskRun, errorsIn, nextError, rootOf, runAsk, type RunError, whoseRun } from "./model";
 import type { RunCallbacks, RunMark } from "./runErrorsField";
 
@@ -92,19 +93,24 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
       const mine = ++turn;
       if (run) root.current = await rootOf(run, ((p) => mini.fs.stat(p)) as FolderStat, root.current).catch(() => null);
       if (dead || mine !== turn) return;
+      testResults.hear(run, root.current);
       const errors = run ? errorsIn(run, root.current) : [];
       const next = run && aboutHere(run, root.current, errors) ? { run, errors } : null;
       if (now.current.told?.run.id !== next?.run.id) { last.current = -1; going.current = null; }
       setKnown(next);
     };
     let heard: LastRun | null = null;
+    testResults.disk = (path) => {
+      const { d } = now.current, file = d.files.find((f) => f.path === path), text = d.saved(path);
+      return file && text && !file.draft && !file.external && !file.unavailable ? { text, mtime: ms(file.mtime) } : null;
+    };
     const offs = [
       c.on("status", (s) => setUp(s.state === "up")),
       c.on("state", (v) => { heard = parseLastRun(v); void hear(heard); }),
       // Another workspace is another folder: the same run may be about it, or not.
-      mini.on("context", () => { root.current = null; setKnown(null); void hear(heard); }),
+      mini.on("context", () => { testResults.clear(); root.current = null; setKnown(null); void hear(heard); }),
     ];
-    return () => { dead = true; for (const off of offs) off(); c.close(); link.current = null; setUp(false); setKnown(null); setSaid(null); };
+    return () => { dead = true; for (const off of offs) off(); c.close(); link.current = null; testResults.clear(); setUp(false); setKnown(null); setSaid(null); };
   }, [on]);
 
   // ---- the marks in the file in front

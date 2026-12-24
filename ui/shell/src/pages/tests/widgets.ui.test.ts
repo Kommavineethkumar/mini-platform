@@ -277,7 +277,7 @@ describe("the Widget Gallery", () => {
   it("asks to install an app that is not installed before it places its widget", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
-    expect(card("dev.test.weather/now").textContent).toContain("Install Weather to use");
+    expect(card("dev.test.weather/now").textContent).toContain("Adding this also installs Weather.");
     await act(async () => { must(button(card("dev.test.weather/now"), "Add to sidebar")).click(); });
     await settle();
     expect(document.body.textContent).toContain("Weather");

@@ -8,7 +8,8 @@ import { team, until } from "../../../tools/e2e/two-people";
 import type { Value } from "../src/teamSubs";
 
 const APP = "dev.mini.bills";
-const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ");
+/** A screen reader hears a comma where a dot is drawn. */
+const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ").replaceAll(" · , ", " · ");
 
 /** Bills' own page, on this person's `mini`. Every page has its own copy of the app. */
 async function openApp(mini: Mini) {

@@ -4,7 +4,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
-import { HOME_STARTERS, SURPRISES, type StarterPictureName, WORK_STARTERS, surprise } from "../core/examples";
+import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
 import { neverMade } from "../core/neverMade";
 import type { ProjectInfo } from "../core/persist";
 import { type AppMark, faceFrom } from "../core/appIcon";
@@ -20,6 +20,8 @@ import { useEnterSend } from "./useEnterSend";
 import { useFolds } from "./motion";
 import { useReplace } from "./useReplace";
 import { StarterPicture } from "./StarterPictures";
+import { READY, READY_CARDS } from "../core/ready";
+import { ReadyChoice, useReadyChoice } from "./ReadyChoice";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
 
 /** Whether the person has worked on this draft, so Start offers "Continue <name>": a saved project, or a blueprint they changed. */
@@ -85,8 +87,6 @@ export interface StartScreenProps {
   model: ModelStatus | null;
   onSend: (ask: string) => void;
   onContinue: () => void;
-  /** Makes the app in one of the pictures as it comes (core/readyMade.ts) and opens it: the first thing offered while there is no model. */
-  onReady?: (which: StarterPictureName) => void;
   /** Mini's "Connect a model" sheet (Settings › Models in an older Mini). Absent outside Mini, where the line has no action. */
   onChooseModel?: () => void;
   /** Builder's page in the Library, where its model grant lives. Absent outside Mini. */
@@ -114,8 +114,12 @@ export interface StartScreenProps {
   /** The order of "Your apps" and the apps pinned to its top, and a way to change them. Absent: they last while Start is open. */
   prefs?: StartPrefs;
   onPrefs?: (change: (now: StartPrefs) => StartPrefs) => void;
+  /** Opens a ready-made app as a new app of the person's own (core/ready). Absent: a starter only fills the box. */
+  onUseReady?: (id: string) => Promise<void>;
   /** The apps that teammates show while they make them (ui/TeamShelf.tsx), under "Your apps". */
   team?: ComponentChildren;
+  /** What the team already has that is like the words in the box (ui/TeamSame.tsx), right under it. */
+  same?: (text: string) => ComponentChildren;
   /** Opens the template picker (the studio's "What are you making?" sheet). */
   onTemplate?: () => void;
   /** A problem with the list (opening, renaming or deleting an app), in plain words. */
@@ -135,12 +139,12 @@ export interface StartScreenProps {
 }
 
 /** The pictures of what you can make, each a button. `titled`: pressing one puts its words in the box, and the title says which. */
-function StarterCards({ onPick, titled }: { onPick: (ex: (typeof WORK_STARTERS)[number]) => void; titled?: boolean }) {
+function StarterCards({ onPick, titled, aria }: { onPick: (ex: (typeof WORK_STARTERS)[number], from: HTMLElement) => void; titled?: boolean; aria?: (ex: (typeof WORK_STARTERS)[number]) => Record<string, unknown> }) {
   return (
     <ul class="bd-start-cards">
       {WORK_STARTERS.map((ex) => (
         <li key={ex.label}>
-          <button type="button" class="bd-start-card" data-picture={ex.picture} title={titled ? ex.text : undefined} onClick={() => onPick(ex)}
+          <button type="button" class="bd-start-card" data-picture={ex.picture} title={titled ? ex.text : undefined} onClick={(e) => onPick(ex, e.currentTarget)} {...aria?.(ex)}
             aria-labelledby={`bd-start-${ex.picture}`} aria-describedby={`bd-start-${ex.picture}-gives`}>
             <StarterPicture name={ex.picture} />
             <span class="bd-start-card-name"><span class="bd-start-card-icon"><Icon name={ex.icon} size={12} /></span><span id={`bd-start-${ex.picture}`}>{ex.label}</span></span>
@@ -186,6 +190,16 @@ export function StartScreen(p: StartScreenProps) {
   // An idea, Clear and "Make “…”" take the place of what is in the box; the person's own words can be put back.
   const { replace: fill, undo: putBack } = useReplace(text, setText, boxRef, (was) => !IDEAS.has(was.trim()));
 
+  // A starter that is a finished app asks which the person wants: that app, or its words in the box.
+  const choice = useReadyChoice(p.onUseReady, fill);
+  // With no model a press makes the ready-made app at once: there is nothing to choose. A second press waits for the first.
+  const making = useRef(false);
+  const useReady = (id: string) => {
+    if (making.current) return;
+    making.current = true;
+    void p.onUseReady?.(id).finally(() => { making.current = false; });
+  };
+
   // Your apps: a renamed app keeps the keyboard; a deleted one hands it to the app that took its place, or to the box above.
   // Watched from here, since the list itself goes with the last app.
   const start = useRef<HTMLElement>(null);
@@ -206,10 +220,13 @@ export function StartScreen(p: StartScreenProps) {
         )}
         {/* One of these at a time, the one that can cost the person their work first. */}
         {p.trouble}
-        {noModel && p.onReady && (
+        {noModel && p.onUseReady && (
           <section class="bd-start-ideas" aria-labelledby="bd-start-ready-h">
             <div class="bd-start-ideas-head"><h2 id="bd-start-ready-h" class="bd-start-cap muted small">Start with one that is ready to use</h2></div>
-            <StarterCards onPick={(ex) => p.onReady?.(ex.picture)} />
+            <StarterCards onPick={(ex) => useReady(READY_CARDS[ex.picture])} />
+            <ChipGroup class="bd-start-chips" label="More ready-made apps">
+              {READY.filter((r) => !(r.id in READY_CARDS)).map((r) => <Chip key={r.id} title={r.has.join(". ")} onClick={() => useReady(r.id)}>{r.name}</Chip>)}
+            </ChipGroup>
           </section>
         )}
         {!p.trouble && model?.access === "denied" && (
@@ -230,7 +247,7 @@ export function StartScreen(p: StartScreenProps) {
           </div>
         )}
         {p.origin && p.sketch}
-        {noModel && <p class="bd-start-model muted small">{p.onReady ? "Or describe your own. " : ""}Builder needs a model to write it.{onChooseModel && <>{" "}<LinkButton size="inline" onClick={onChooseModel}>Connect a model</LinkButton></>}</p>}
+        {noModel && <p class="bd-start-model muted small">{p.onUseReady ? "Or describe your own. " : ""}Builder needs a model to write it.{onChooseModel && <>{" "}<LinkButton size="inline" onClick={onChooseModel}>Connect a model</LinkButton></>}</p>}
         <div class="bd-start-box" ref={boxRef}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
@@ -241,21 +258,28 @@ export function StartScreen(p: StartScreenProps) {
             <Button kind={noModel ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
           </div>
         </div>
+        {p.same?.(text)}
         {/* An idea only fills the box, which needs a model: until there is one, its picture makes the ready-made app, above. */}
         {!noModel && <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
           <div class="bd-start-ideas-head">
-            <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">Or start from an idea</h2>
+            <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">{p.onUseReady ? "Or start with a ready-made app" : "Or start from an idea"}</h2>
             <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>
             <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={(e) => { fold((e.currentTarget as HTMLElement).closest<HTMLElement>(".bd-start-ideas"), moreIdeas, ".bd-start-chips"); setMoreIdeas(!moreIdeas); }}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
           </div>
-          <StarterCards titled onPick={(ex) => fill(ex.text)} />
+          <StarterCards titled={!p.onUseReady} aria={(ex) => choice.aria(READY_CARDS[ex.picture])} onPick={(ex, from) => choice.press(READY_CARDS[ex.picture], ex.text, from)} />
+          {choice.open && !choice.fromChip && <ReadyChoice {...choice.open} />}
           {moreIdeas && (
-            <ChipGroup class="bd-start-chips" label="Ideas for home">
-              {HOME_STARTERS.map((ex) => (
-                <Chip key={ex.label} title={ex.text} onClick={() => fill(ex.text)}>{ex.label}</Chip>
-              ))}
+            <ChipGroup class="bd-start-chips" label="More ideas">
+              {HOME_STARTERS.map((ex) => {
+                const ready = READY.find((r) => r.name === ex.label)?.id;
+                return (
+                  <Chip key={ex.label} title={ex.text} {...(p.onUseReady && ready ? { expanded: choice.open?.ready.id === ready } : {})}
+                    onClick={(e: MouseEvent) => choice.press(ready, ex.text, e.currentTarget as HTMLElement, true)}>{ex.label}</Chip>
+                );
+              })}
             </ChipGroup>
           )}
+          {choice.open && choice.fromChip && moreIdeas && <ReadyChoice {...choice.open} />}
         </section>}
         {resume && <Button class="bd-start-continue" onClick={onContinue}>Continue {recent}</Button>}
         {p.apps !== undefined && <YourApps {...p} onMakeFrom={(words) => {

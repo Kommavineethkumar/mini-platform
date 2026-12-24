@@ -32,6 +32,8 @@ export interface TeamPreviewProps {
   pointing: boolean;
   part: TeamPart | null;
   glow?: { path: string; key: number };
+  /** Other words to show in the place of a part's own. */
+  words?: { path: string; was: string; to: string };
   /** The version to compare this one with, and what it is called in "compared with …". */
   compare?: { open: Open; name: string };
   /** The parts that people commented on, and a press on the mark of one. */
@@ -43,7 +45,7 @@ export interface TeamPreviewProps {
   onPointOff: () => void;
 }
 
-export function TeamPreview({ open, theme, pointing, part, glow, compare, spots = [], onSpot, together, onPointed, onPointOff }: TeamPreviewProps) {
+export function TeamPreview({ open, theme, pointing, part, glow, words, compare, spots = [], onSpot, together, onPointed, onPointOff }: TeamPreviewProps) {
   const draft = useMemo(() => drawn(open, "team.preview"), [open]);
   const [step, setStep] = useState<"drawing" | "late" | null>(null);
   const [found, setFound] = useState<string>();
@@ -60,7 +62,7 @@ export function TeamPreview({ open, theme, pointing, part, glow, compare, spots 
       if (e.type === "point-off") { onPointOff(); return; }
       const toured = e.type === "toured" ? readToured(e) : null, got = e.type === "pointed" ? readPointed(e) : null;
       if (toured) setFound(whereWords(toured, `compared with ${name.current}`) ?? `Nothing that shows is different from ${name.current}.`);
-      if (got) onPointed({ label: pinLabel(got), path: got.path });
+      if (got) onPointed({ label: pinLabel(got), path: got.path, ...(got.words ? { words: got.words } : {}) });
     },
   });
   const { command } = p;
@@ -85,6 +87,8 @@ export function TeamPreview({ open, theme, pointing, part, glow, compare, spots 
   const [marked, setMarked] = useState(true), marks = marked ? spots.map((s) => s.path) : [];
   const sync = useCallback(() => { command("spots", { paths: marks }); command("point", { on: pointing }); command("pins", { paths: part ? [part.path] : [], plain: true }); }, [command, pointing, part?.path, marks.join("\n")]);
   useEffect(sync, [sync]);
+  const say = useCallback(() => { command("reword", { ...words }); }, [command, words?.path, words?.was, words?.to]);
+  useEffect(say, [say]);
   useEffect(() => { if (glow) light(glow.path); }, [glow?.key]);
   // The other version is drawn once, unseen, when someone asks; after that its parts are known.
   const parts = useRef<{ of: string; marks: Mark[] }>();
@@ -110,7 +114,7 @@ export function TeamPreview({ open, theme, pointing, part, glow, compare, spots 
     <>
       <div class="bd-team-frame" {...(pointing ? { "data-pointing": "" } : {})}>
         {step === "drawing" && compare && of && <Unseen key={of} open={compare.open} theme={colours.current} onMarks={(marks) => { parts.current = { of: `${of} ${colours.current}`, marks }; walk(marks); }} />}
-        <iframe ref={p.frame} title={`${open.app.name}, to try`} sandbox={TEAM_SANDBOX} srcDoc={p.doc} onLoad={() => { p.loaded(); colours.current = theme; sync(); people(); }} />
+        <iframe ref={p.frame} title={`${open.app.name}, to try`} sandbox={TEAM_SANDBOX} srcDoc={p.doc} onLoad={() => { p.loaded(); colours.current = theme; sync(); say(); people(); }} />
       </div>
       <div class="bd-team-under">
         <p class="muted small" role="status">{line}</p>

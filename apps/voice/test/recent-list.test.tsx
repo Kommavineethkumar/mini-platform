@@ -9,7 +9,7 @@ import { setOverlayHold, setOverlayReady } from "@mini/kit";
 import { emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
 import { COPIED_START, COPIED } from "../src/core/liveBits";
 import type { AskResult } from "../src/core/ownCalls";
-import { isKeptRow, RECENT_KEY, recentRows, type RecentTranscript } from "../src/core/recent";
+import { addRecent, dayOf, findRecent, isKeptRow, RECENT_KEY, recentRows, trimRecent, type RecentTranscript } from "../src/core/recent";
 import { initial, reduce, type Event } from "../src/core/session";
 import { DEFAULTS } from "../src/core/settings";
 import type { VoiceSettings } from "../src/core/types";
@@ -75,6 +75,60 @@ describe("what is kept, in the list", () => {
   });
 });
 
+describe("finding something said", () => {
+  const NOW = new Date(2026, 11, 24, 12).getTime(), H = 3_600_000;
+  const many = (n: number, gap = H) => Array.from({ length: n }, (_, i) => ({ id: `h${n - i}`, text: `Request ${n - i}`, at: NOW - i * gap, agent: "done", reply: i === 5 ? "The café is closed on Monday." : "Done." }));
+  const list = (history: ReturnType<typeof many>) => mount(<HistoryList s={{ ...emptyVoiceSession(), history }} call={async () => ({ spoken: true })} pill={() => null} onOpenAgent={() => {}} onCopy={async () => true} />);
+  const texts = (el: Element) => [...el.querySelectorAll("li .q")].map((x) => x.textContent);
+  const type = async (el: Element, v: string) => { const box = must(el.querySelector<HTMLInputElement>('[aria-label="Find something you said"]')); await act(async () => { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); await flush(); }); };
+
+  it("says the day as a person would, on this computer's calendar", () => {
+    const at = (d: number, h = 9) => new Date(2026, 11, d, h).getTime();
+    expect([dayOf(at(24, 0), NOW), dayOf(at(23, 23), NOW), dayOf(at(21), NOW, "en-GB"), dayOf(at(3), NOW, "en-GB"), dayOf(new Date(2025, 0, 5).getTime(), NOW, "en-GB")]).toEqual(["Today", "Yesterday", "Monday", "3 December", "5 January 2025"]);
+  });
+  it("looks through what was said and what was answered, whatever the case and the accents", () => {
+    const rows = [{ text: "Book the Café", reply: "" }, { text: "Call Sam", reply: "Sam is at the cafe on Monday" }, { text: "Milk", reply: "" }];
+    expect(findRecent(rows, "CAFE")).toHaveLength(2);
+    expect(findRecent(rows, "monday sam")).toEqual([rows[1]]);
+    expect(findRecent(rows, "  ")).toHaveLength(3);
+  });
+  it("offers a box only when there is more than fits, shows the first ones, and all of them on a press", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    try {
+      const el = await list(many(8));
+      expect(el.querySelector(".hist-find")).toBeNull();
+      expect(el.querySelector(".hist-day")).toBeNull();
+      await list(many(20));
+      expect(texts(el)).toHaveLength(8);
+      await act(async () => { must([...el.querySelectorAll("button")].find((b) => b.textContent === "Show 12 more")).click(); await flush(); });
+      expect(texts(el)).toHaveLength(20);
+      expect([...el.querySelectorAll(".hist-day")].map((x) => x.textContent)).toEqual(["Today", "Yesterday"]);
+    } finally { vi.useRealTimers(); }
+  });
+  it("finds a request by its answer, says when there is none, and Escape shows the list again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    try {
+      const el = await list(many(20));
+      await type(el, "cafe");
+      expect(texts(el)).toEqual(["Request 15"]);
+      expect(el.querySelector(".hist-day")?.textContent).toBe("Today");
+      await type(el, "zebra");
+      expect(el.textContent).toContain("Nothing here has “zebra”.");
+      const box = must(el.querySelector<HTMLInputElement>("input"));
+      await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await flush(); });
+      expect(texts(el)).toHaveLength(8);
+    } finally { vi.useRealTimers(); }
+  });
+  it("keeps as many as the person chose, and lets the older ones go when they choose fewer", async () => {
+    let list: RecentTranscript[] = [];
+    for (let i = 1; i <= 25; i++) list = addRecent(list, kept(`r${i}`, i), 20);
+    expect([list.length, list[0]?.text, list.at(-1)?.text]).toEqual([20, "r25", "r6"]);
+    const data = new Map<string, unknown>([[RECENT_KEY, list]]);
+    await trimRecent({ get: async (k: string) => data.get(k) as never, set: async (k, v) => { data.set(k, v); }, delete: async () => {} }, 5);
+    expect((data.get(RECENT_KEY) as RecentTranscript[]).map((e) => e.text)).toEqual(["r25", "r24", "r23", "r22", "r21"]);
+  });
+});
+
 describe("taking one out", () => {
   function rig(o: { settings?: Partial<VoiceSettings>; fail?: () => boolean } = {}) {
     const data = new Map<string, unknown>();
@@ -98,6 +152,16 @@ describe("taking one out", () => {
     const say = (text: string, at: number, keep = true) => { ctl.heardAt = at; dispatch({ type: "open", source: "t" }); dispatch({ type: "listening", engine: "server", mode: "toggle" }); dispatch({ type: "heard", text }); if (keep) host.platform.remember?.({ text, at, botId: "" }); };
     return { data, settings, host, dispatch, say, call: async (n: string, a?: unknown) => must(onCall)(n, a ?? null, { appId: "dev.mini.voice" }), rows: () => (published.at(-1)?.history ?? []).map((h) => h.text), stored: () => (data.get(RECENT_KEY) as RecentTranscript[] | undefined)?.map((e) => e.text) };
   }
+
+  it("sends every presenter the newest five and gives Voice's own view the ones before them, none with keeping off", async () => {
+    const r = rig();
+    for (let i = 1; i <= 9; i++) r.say(`Request ${i}`, i * 10, false);
+    expect(r.rows()).toHaveLength(5);
+    const earlier = async () => ((await r.call("earlier")) as { rows: { text: string }[] }).rows.map((x) => x.text);
+    expect(await earlier()).toEqual(["Request 4", "Request 3", "Request 2", "Request 1"]);
+    r.settings.keepRecent = false;
+    expect(await earlier()).toEqual([]);
+  });
 
   it("takes it out of the list and out of what is kept, and Undo puts both back in their place", async () => {
     const r = rig();

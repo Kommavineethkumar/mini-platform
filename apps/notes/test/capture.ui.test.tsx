@@ -6,12 +6,13 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 const sdk = vi.hoisted(() => ({
-  params: {} as unknown, listeners: new Map<string, (a: unknown) => void>(), collab: undefined as unknown,
+  params: {} as unknown, instance: "", kv: new Map<string, unknown>(), listeners: new Map<string, (a: unknown) => void>(), collab: undefined as unknown,
   call: vi.fn(async (_action: string, _input: Record<string, unknown>): Promise<unknown> => ({})), openView: vi.fn(), setTitle: vi.fn(), close: vi.fn(),
 }));
 vi.mock("@mini/sdk", async (original) => ({
   ...(await original<object>()), mini: {
-    context: { workspace: "local:ws_1" }, settings: {}, view: { id: "capture", get params() { return sdk.params; }, slot: "pane" },
+    context: { workspace: "local:ws_1" }, settings: {}, view: { id: "capture", get params() { return sdk.params; }, get instance() { return sdk.instance; }, slot: "pane" },
+    kv: { get: async (k: string) => structuredClone(sdk.kv.get(k)), set: async (k: string, v: unknown) => { sdk.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { sdk.kv.delete(k); } },
     get collab() { return sdk.collab; },
     call: sdk.call, typed: () => ({ call: sdk.call }), on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); return () => {}; },
     ui: { setTitle: sdk.setTitle, openView: sdk.openView, close: sdk.close },
@@ -39,7 +40,7 @@ const NOTES = [
 const host = document.createElement("div");
 document.body.append(host);
 beforeEach(() => {
-  vi.clearAllMocks(); sdk.listeners.clear(); sdk.params = PAGE; sdk.collab = undefined;
+  vi.clearAllMocks(); sdk.listeners.clear(); sdk.params = PAGE; sdk.collab = undefined; sdk.instance = ""; sdk.kv.clear();
   sdk.call.mockImplementation(async (action, input) => {
     if (action === "notes.list.v1") return { notes: NOTES };
     if (action === "notes.search.v1") return { notes: NOTES.filter((n) => n.text.toLowerCase().includes(String(input.query).toLowerCase())) };
@@ -99,7 +100,7 @@ describe("the sheet", () => {
     render(null, host);
     sdk.params = { intent: "share.text", data: { text: "just words" }, from: "dev.acme.pad" };
     await mount();
-    expect(onlyWay()).toBe("Clip");
+    expect(onlyWay()).toBe("All of it");
     expect(host.querySelector(".capture-from")).toBeNull();
   });
 
@@ -218,7 +219,44 @@ describe("the sheet", () => {
     expect(sdk.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_1" } });
     await click(button("Save"));
     expect(writes()[0]?.[1]).toMatchObject({ text: "Book the venue\n\nTask in To do\n\n- [ ] Ask for a quote", kind: "note", app: "Board", sourceTitle: "Book the venue" });
+    // The way back stays beside the note on this device, not in its text.
     expect(JSON.stringify(writes())).not.toContain("tsk_1");
+    expect(sdk.kv.get("way:n_new")).toEqual({ v: 1, list: [{ app: "dev.mini.teamboard", name: "Board", title: "Book the venue", view: "main", params: { task: "tsk_1" } }] });
+    await click(button("Undo"));
+    expect(sdk.kv.get("way:n_new")).toEqual({ v: 1, list: [] });
+  });
+
+  describe("a pane that starts again with what it was handed before", () => {
+    const again = async () => { render(null, host); await mount(); await tick(12); };
+    beforeEach(() => { sdk.instance = "p1"; });
+    it("does not offer what was saved as if it were new", async () => {
+      await mount(); await click(button("Save"));
+      expect(JSON.stringify([...sdk.kv])).not.toContain("ring buffer");
+      await again();
+      expect(host.textContent).toContain("This is in your notes already");
+      expect(button("Save")).toBeUndefined();
+      await click(button("Open note"));
+      expect(sdk.openView).toHaveBeenCalledExactlyOnceWith({ view: "main", params: { noteId: "n_new" } });
+      await click(button("Save it again"));
+      expect(button("Save")).toBeTruthy();
+      // Another pane, and other words in this one, are not touched by it.
+      sdk.instance = "p2"; await again();
+      expect(button("Save")).toBeTruthy();
+      sdk.instance = "p1"; sdk.params = { capture: { url: URL_A, title: "Another" } }; await again();
+      expect(button("Save")).toBeTruthy();
+    });
+    it("says a cancelled one was not saved, and offers one that was taken back or is still open", async () => {
+      await mount(); await click(button("Cancel")); await again();
+      expect(host.textContent).toContain("Nothing was saved");
+      await click(button("Back to the capture")); await again();
+      await click(button("Save")); await click(button("Undo")); await again();
+      expect(button("Save")).toBeTruthy();
+    });
+    it("takes the same thing sent anew while it is open", async () => {
+      await mount(); await click(button("Save")); await again();
+      await act(async () => { sdk.listeners.get("command")?.({ name: "view.params", args: PAGE }); }); await tick();
+      expect(button("Save")).toBeTruthy();
+    });
   });
 
   it("saves an Agent answer as a note that cites the chat, the whole of it or the part chosen", async () => {
@@ -238,7 +276,7 @@ describe("the sheet", () => {
     sdk.params = { capture: { title: "Said to Voice", text: "remind me about the ring buffer", app: "Voice", kind: "transcript", prefer: "page" } };
     await mount();
     expect(onlyWay()).toBe("Transcript");
-    expect(host.querySelector("blockquote.capture-preview")?.textContent).toBe("remind me about the ring buffer");
+    expect(host.querySelector(".capture-text .md")?.textContent).toBe("remind me about the ring buffer");
     await click(button("Save"));
     expect(writes()[0]?.[1]).toMatchObject({ text: "Said to Voice\n\nremind me about the ring buffer", kind: "transcript", app: "Voice" });
   });
@@ -255,7 +293,8 @@ describe("the sheet", () => {
     sdk.params = { intent: "share.text", data: { text: "fn wrap(i) { i % n }", title: "ring.rs", sourceTitle: "ring.rs", app: "Editor" }, from: "dev.mini.editor" };
     await mount();
     expect(host.querySelector(".capture-from")?.textContent).toBe("From the Editor");
-    expect(onlyWay()).toBe("Clip");
+    expect(onlyWay()).toBe("All of it");
+    expect(host.querySelector(".capture-text pre")?.textContent).toBe("fn wrap(i) { i % n }");
     expect(host.textContent).toContain("Where it came from is kept as the source.");
     expect(host.textContent).not.toContain("Private tabs");
     expect(host.textContent).not.toContain("page address");

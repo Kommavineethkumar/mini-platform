@@ -109,7 +109,7 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     expect(root.querySelector(".stain-item.washed")?.textContent).toContain("Washed by you: it is in your own message.");
     // still only a one-time yes in the shell's review; the step's stain is what the host is told
     expect(root.querySelector(".stain-note.clean")).toBeNull();
-    expect(byText("Review")).toBeTruthy();
+    expect(byText("Review to allow or deny")).toBeTruthy();
     expect(buttons().some((x) => /^Allow/.test(x.textContent ?? ""))).toBe(false);
     expect(b.state.runs.r1!.steps[0]!.stain).toEqual(stained().stain);
 

@@ -12,6 +12,7 @@ import { changedPlan, handedPlan, isItsDay, type PlanForm } from "./planCare";
 import { acknowledged, answered, answerId, keeperOf, mayTake, orphansOf, plansProblem, renewOf, repeatRows, seriesId, sorted, spentOf, type AnswerValue, type PlansValue, type Say, type SeriesValue } from "./repeatPlans";
 import { skipping, SKIPS_MAX, wallAt, zoneHere, type Repeat } from "./repeating";
 import { newTag, useTeamRoom } from "./useTeamRoom";
+import { useTellTimes } from "./useTellTimes";
 
 /** How long Undo brings a stopped plan back, and how long everyone's own answers to it are kept for that. */
 export const UNDO_MS = 5 * 60_000;
@@ -80,6 +81,8 @@ export function useFocusTogether(team: CollabScope | undefined): FocusTogether |
     document.addEventListener("visibilitychange", look);
     return () => { clearTimeout(timer); off(); document.removeEventListener("visibilitychange", look); };
   }, [change]);
+
+  useTellTimes(room && rs.status === "live" ? rs.entries : undefined, team, change);
 
   // Each entry of a plan that is over is asked away once while the room is open: a refusal is not tried round and round. So is
   // each one that is said again.

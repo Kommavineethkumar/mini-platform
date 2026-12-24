@@ -13,7 +13,8 @@ function useSnap(desk: Desk): Snap {
 }
 
 /** What the bar says, in one or two sentences. */
-export function barWords(b: Bar): string {
+export const barWords = (b: Bar): string => b.lost ? `${stateWords(b)} What you typed last reached nobody: ${b.aside ? "copy your words" : "save a copy"} to keep it.` : stateWords(b);
+function stateWords(b: Bar): string {
   switch (b.state) {
     case "ended": return b.mine ? `Editing ${b.name} together has stopped. Your file is as you see it.` : `${b.owner} stopped editing together. This is the text as it was.`;
     case "shut": return `You can no longer open what the team shares here. This is the text as it was.`;
@@ -59,12 +60,12 @@ export function TogetherBar({ desk }: { desk: Desk }) {
     </section>
   );
   return (
-    <section class="ed-tg-bar" aria-label="Edit together" data-tone={WARN.has(b.state) ? "warn" : undefined}>
+    <section class="ed-tg-bar" aria-label="Edit together" data-tone={b.lost || WARN.has(b.state) ? "warn" : undefined}>
       <People desk={desk} bar={b} />
       <span class="ed-tg-words" role="status">{barWords(b)}</span>
       <span class="ed-tg-acts">
-        {b.state === "aside" && <Button size="sm" kind="primary" onClick={() => void desk.copyAside(b.id, copyText)}>Copy my words</Button>}
-        {(!b.mine || b.state === "refused" || b.state === "long") && <Button size="sm" onClick={() => desk.saveCopy(b.id)}>Save a copy…</Button>}
+        {(b.state === "aside" || (b.lost && b.aside)) && <Button size="sm" kind="primary" onClick={() => void desk.copyAside(b.id, copyText)}>Copy my words</Button>}
+        {(!b.mine || b.state === "refused" || b.state === "long") && <Button size="sm" kind={b.lost && !b.aside ? "primary" : undefined} onClick={() => desk.saveCopy(b.id)}>Save a copy…</Button>}
         {b.mine ? <Button size="sm" title={b.ended ? undefined : "Stop for everyone. They keep the text they have now."} onClick={() => desk.stopFile(b.id)}>{b.ended ? "Close" : "Stop"}</Button>
           : <Button size="sm" kind="ghost" onClick={() => desk.leaveText(b.id)}>{b.ended ? "Close" : "Leave"}</Button>}
       </span>

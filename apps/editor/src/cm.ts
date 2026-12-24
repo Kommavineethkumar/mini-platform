@@ -8,6 +8,7 @@ import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActive
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
 import { codeSlot } from "./code/codeSlot";
+import { conflictsSlot } from "./conflicts/slot";
 import { guidesSlot } from "./guides/slot";
 import { type IndentCallbacks, indentCompartment, indentExtension, indentListener } from "./indent/indentField";
 import { editKeys } from "./keys/editKeys";
@@ -218,6 +219,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     codeSlot.of([]),
     runErrorsSlot.of([]),
     guidesSlot.of([]),
+    conflictsSlot.of([]),
     runSlot.of([]),
     runMarksSlot.of([]),
     namesSlot.of([]),

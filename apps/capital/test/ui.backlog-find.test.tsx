@@ -87,6 +87,16 @@ describe("Capital Backlog chip filters", () => {
   });
 });
 
+describe("Capital Backlog rows", () => {
+  it("says how long, how much energy and which category in words", async () => {
+    await act(() => render(view(), host));
+    const said = [...host.querySelectorAll("article .row-main p")].map(p => p.textContent);
+    expect(said).toHaveLength(3);
+    for (const line of said) expect(line).toMatch(/^(\d+ h ?)?(\d+ min)? · (Low|Medium|High) energy · \S/);
+    expect(host.querySelector('fieldset[aria-label="Energy filter"]')?.textContent).toMatch(/^Energy/);
+  });
+});
+
 describe("Capital Backlog New badge", () => {
   it("marks only rows added in the last day", async () => {
     const now = Date.parse("2026-01-03T12:00:00Z");
