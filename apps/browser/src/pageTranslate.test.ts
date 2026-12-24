@@ -205,6 +205,13 @@ describe("where it never works", () => {
     page({ wvId: "w2" }); await run(10);
     expect(now()).toBeUndefined();
   });
+  it("does not lose a page over one empty answer from the engine", async () => {
+    show("<p id=a>Marées</p>"); await startTranslate(T); await run(1500);
+    scripts.mockImplementationOnce(() => Promise.resolve(null)); await run(3000);
+    expect(now()?.begun).toBe(true);
+    await showTranslation(T, "original");
+    expect(at("a").textContent).toBe("Marées");
+  });
   it("puts nothing into another page when the answer comes late", async () => {
     show("<p id=a>Marées</p>"); let let_go = () => {};
     answer = (r) => new Promise((ok) => { let_go = () => ok(say(r)); });

@@ -50,14 +50,14 @@ The script listens for changes and ignores its own.
 
 - New words are translated like any others once they are near.
 - If the page writes its own words back over a passage, they stay.
-- A block the page makes anew again and again is left alone after three times, and so is a clock or a ticker.
+- A block the page makes anew several times in a few seconds is left alone, and so is a clock or a ticker.
 - A number that moves on in a translated sentence stays the page's own.
 
 The page's nodes are never removed, so a page drawn by React or Vue still finds them.
 
 ### Languages read from the right
 
-A translated block gets `lang`, and `dir` when the direction changed. Both go back with the original. Only the block turns, not the page around it, so a layout made for the other direction can look uneven.
+A translated block gets `lang`, and `dir` when the direction changed. Both go back with the original. Only the block turns, not the page around it or the order of a row of links, so a layout made for the other direction can look uneven.
 
 ## When it can't
 

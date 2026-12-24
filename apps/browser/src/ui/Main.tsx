@@ -1807,7 +1807,8 @@ export function Main() {
           {summary.hasPrivate && <MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem>}
         </Popup>
       )}
-      {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")} />}
+      {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")}
+        onTranslate={canTranslate && tab?.id === pageMenu.tabId ? () => void translateTab(pageMenu.tabId) : undefined} />}
       {agentStorageOpen && <AgentStorageView tab={tab} onClose={() => setAgentStorageOpen(false)} />}
       {menu?.kind === "engine" && tab && (
         <Popup label="How Mini browses" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>

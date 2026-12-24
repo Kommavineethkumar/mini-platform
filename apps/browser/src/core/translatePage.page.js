@@ -37,7 +37,11 @@
   /** The element a node is drawn by, and the way up, through shadow roots. (A link has a `host` of its own: never ask it.) */
   const elOf = (n) => n.nodeType === 11 ? n.host : n;
   const up = (n) => n.parentNode || (n.nodeType === 11 ? n.host : null);
-  const bump = (el) => { restless.set(el, (restless.get(el) || 0) + 1); };
+  // A few changes close together are a clock, or a page drawing itself over and over. A menu opened now and then is not.
+  const SOON = 8000;
+  const again = (map, k) => { const c = map.get(k), now = Date.now(); map.set(k, { n: c && now - c.at < SOON ? c.n + 1 : 1, at: now }); };
+  const often = (map, k, limit) => { const c = map.get(k); return !!c && c.n > limit && Date.now() - c.at < SOON; };
+  const bump = (el) => again(restless, el);
   const squash = (s) => s.replace(/[ \t\n\r\f]+/g, " ");
   const styleOf = (el) => window.getComputedStyle(el);
 
@@ -148,7 +152,7 @@
     }
     const p = { id: nextId++, parent: parent, block: block, alone: alone, text: r.text, lead: r.lead, tail: r.tail, marks: r.marks, boxes: r.boxes, state: "new", why: "", shown: false, tree: null };
     const back = putBack.get(parent);
-    if ((back?.has(p.text)) || (lost.get(p.text) || 0) > 2 || (restless.get(parent) || 0) > 3) p.state = "left";
+    if ((back?.has(p.text)) || often(lost, p.text, 2) || often(restless, parent, 3)) p.state = "left";
     else if (p.text.length > MAX_CHARS) { p.state = "kept"; p.why = "long"; }
     passages.set(p.id, p);
     p.boxes.forEach((b) => {
@@ -174,7 +178,7 @@
   function split(run) {
     const says = run.filter((n) => n.nodeType === 1 ? !NOTHING.test(n.localName) && SAID.test(n.textContent || "") : n.nodeType === 3 && SAID.test(n.data));
     if (says.length < 2 || !says.every((n) => n.nodeType === 1 && /^(?:a|button)$/.test(n.localName))) return [run];
-    return says.map((n) => [n]);
+    return says.map((n) => { const one = [n]; one.link = true; return one; });
   }
   /** Walk a block for passages, bounded. Elements that sit in the line with the words join the run; anything else ends it.
    *  `shallow`: only the block's own words, not the blocks inside it. */
@@ -217,7 +221,8 @@
       runs = runs.filter((r) => !r.every(blank));
       runs = Array.prototype.concat.apply([], runs.map(split));
       const only = el.nodeType === 1 && !blocks.length;
-      runs.forEach((r) => { addRun(r, el, only ? el : null, only && runs.length === 1); });
+      // In a row of links each turns by itself, so the row keeps its order.
+      runs.forEach((r) => { addRun(r, el, r.link ? r[0] : only ? el : null, only && runs.length === 1); });
       if (!shallow) for (let b = blocks.length - 1; b >= 0; b--) stack.push(blocks[b]);
     }
   }
@@ -421,7 +426,7 @@
   function sweep() {
     passages.forEach((p) => {
       if (p.parent.isConnected) return;
-      if (p.shown) { if (lost.size > 4000) lost.clear(); lost.set(p.text, (lost.get(p.text) || 0) + 1); }
+      if (p.shown) { if (lost.size > 4000) lost.clear(); again(lost, p.text); }
       drop(p);
     });
   }

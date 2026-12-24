@@ -59,7 +59,7 @@ interface Stored { quiet: TranslateLanguage[]; recent: TranslateLanguage[]; tip?
 const NOTHING_KEPT: Kept = { number: 0, lost: 0, long: 0 };
 
 /** What a tab's translation is working with. A new one for every start, so an answer to an old one is never used. */
-interface Work { key: string; wvId?: string; epoch: number; out: number; sent: number; limit: number; first: boolean; again: Set<number>; looks: number; still: number; stumbles: number; keptAt: number; looking: boolean; timer?: ReturnType<typeof setTimeout> }
+interface Work { key: string; wvId?: string; doc: string | null; epoch: number; out: number; sent: number; limit: number; first: boolean; again: Set<number>; looks: number; still: number; stumbles: number; keptAt: number; looking: boolean; timer?: ReturnType<typeof setTimeout> }
 const works = new Map<string, Work>();
 
 export interface TranslateDeps {
@@ -177,7 +177,7 @@ export async function startTranslate(tabId: string, opts: { to?: TranslateLangua
   await leave(tabId);
   if (!translateOn.peek() || !mayTranslate(tabOf(tabId))) return;
   const to = opts.to ?? targetLanguage();
-  const w: Work = { key: newKey(), wvId: pages.peek()[tabId]?.wvId, epoch: 0, out: 0, sent: 0, limit: PAGE_CHARS, first: true, again: new Set(), looks: 0, still: 0, stumbles: 0, keptAt: 0, looking: false };
+  const w: Work = { key: newKey(), wvId: pages.peek()[tabId]?.wvId, doc: docOf(tabId), epoch: 0, out: 0, sent: 0, limit: PAGE_CHARS, first: true, again: new Set(), looks: 0, still: 0, stumbles: 0, keptAt: 0, looking: false };
   works.set(tabId, w);
   if (translateOffer.peek()?.tabId === tabId) translateOffer.value = null;
   translations.value = { ...translations.peek(), [tabId]: { from: null, to, show: "translated", busy: true, begun: false, kept: NOTHING_KEPT, all: false, paused: false, tip: false } };
@@ -231,7 +231,11 @@ async function look(tabId: string): Promise<void> {
   finally { w.looking = false; }
   if (!holds(tabId, w)) return;
   const r = raw === undefined ? null : readTaken(raw, MAX_PASSAGE);
-  if (r === "gone") { forget(tabId); return; }
+  if (r === "gone") {
+    // An engine can answer nothing for a moment. Only a page that keeps saying so, or a new document, has really gone.
+    if (docOf(tabId) === w.doc && ++w.stumbles < 3) again(tabId, BEAT); else forget(tabId);
+    return;
+  }
   if (!r) {
     // A page showing a dialog, or busy: a few tries, then say so.
     if (++w.stumbles < 4) again(tabId, SLOW_BEAT); else patch(tabId, { busy: false, problem: CANT_READ });
@@ -340,10 +344,10 @@ export async function showTranslation(tabId: string, show: Translation["show"]):
   if (!w || !t || t.show === show) return;
   if (show === "original") w.epoch++;
   patch(tabId, { show, tip: false, ...(show === "original" ? { busy: false } : {}) });
-  const r = await ask(tabId, w, "show", show === "translated").catch(() => undefined);
+  await ask(tabId, w, "show", show === "translated").catch(() => undefined);
   if (!holds(tabId, w)) return;
-  if (r === null) { forget(tabId); return; }
-  if (show === "translated") { w.still = 0; void look(tabId); }
+  if (show === "translated") w.still = 0;
+  void look(tabId);
 }
 
 /** Take the script out of the page and forget the tab. The page shows its own words again. */

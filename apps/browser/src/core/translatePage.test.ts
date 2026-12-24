@@ -161,6 +161,12 @@ describe("putting the words in", () => {
     run(callScript(key, "show", false));
     expect(document.body.innerHTML).toBe(before);
   });
+  it("keeps a row of links in its order", () => {
+    show(`<p id="row"><a>Marées</a> | <a>Prix</a></p>`); install("ar", "rtl");
+    expect(take().items.map((p) => p.text)).toEqual(["Marées", "Prix"]);
+    apply([{ id: 1, text: "المد" }]);
+    expect([at("row").hasAttribute("dir"), at("row").querySelector("a")?.getAttribute("dir")]).toEqual([false, "rtl"]);
+  });
   it("counts what stayed in its own language and rings it on the page", () => {
     fixture("fr.html"); install();
     const t = take(), id = (s: string) => t.items.find((p) => p.text.startsWith(s))?.id;
@@ -209,6 +215,16 @@ describe("a page that changes", () => {
     }
     expect(at("whole").textContent).toBe("Tout est redessiné.");
     expect(take().items).toEqual([]);
+  });
+  it("translates a menu each time it is opened, however often, when that is now and then", async () => {
+    let t = Date.now(); vi.spyOn(Date, "now").mockImplementation(() => t);
+    for (let i = 0; i < 6; i++) {
+      t += 20_000;
+      const m = document.createElement("div"); m.textContent = "Première nouvelle"; document.body.append(m); await settle();
+      translate();
+      expect(m.textContent).toBe("First piece of news");
+      m.remove(); await settle(); take();
+    }
   });
   it("never throws when the page removes its own nodes, as React does", async () => {
     const p = at("count"), text = p.firstChild as Text;
