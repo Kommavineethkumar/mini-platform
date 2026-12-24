@@ -373,6 +373,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .trash-main { cursor: default; }
 .picker-where { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); min-width: 0; }
 .picker-where .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.picker-where:focus { outline: none; }
+.picker-new { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; border: 0; min-width: 0; }
+.picker-new .name-input { flex: 1; min-width: 0; width: auto; margin-top: 0; }
 .picker-list { display: flex; flex-direction: column; margin-top: var(--sp-15); max-height: 16rem; overflow: auto; }
 .picker-list .file-row { content-visibility: visible; flex: none; }
 

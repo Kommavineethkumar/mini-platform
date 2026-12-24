@@ -3,12 +3,20 @@
 // drawn or saved here. It has its own scroll area, both ways, with the names and the hours always in sight.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
-import { COLUMNS, columnsOf, named, newIn, openSaid, openTogether, peopleHere, togetherGoesBy, type Column } from "./everyonesDay";
+import type { SharedBusy } from "./busy";
+import { COLUMNS, busyOn, columnsOf, named, newIn, openSaid, openTogether, peopleHere, togetherGoesBy, type Column } from "./everyonesDay";
 import { DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, atMinute, clock, layoutDay, minuteOfDay, rangeLabel, startOfDay, statusOf, type Block, type Occurrence, type Person, type Span, type Stored } from "./model";
 import { planColumn, spanIn } from "./secondClock";
 import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
 import type { OnlyMeRead } from "./shareFree";
+import { samePerson } from "./freeTime";
+import { askSaid, askWords, type Turnout } from "./replies";
 import { HOUR_PX } from "./WeekGrid";
+
+/** What a column holds: an event, or time its person shares as busy. */
+type EventSlot = Occurrence["value"] & { occ: Occurrence };
+type Slot = EventSlot | Span;
+const isEvent = (b: Block<Slot>): b is Block<EventSlot> => "occ" in b.value;
 
 const HOURS = Array.from({ length: 23 }, (_, h) => h + 1);
 const px = (minutes: number) => (minutes / 60) * HOUR_PX;
@@ -26,18 +34,23 @@ export interface DayTogetherProps {
   /** Every event has been read. Until then no time is called open. */
   read: boolean;
   onlyMe: OnlyMeRead;
+  /** When people here are busy, as they share it, and whether that could not be loaded. */
+  shared: readonly SharedBusy[];
+  sharedMissing: boolean;
   offline: boolean;
   now: number;
   hour12: boolean;
   /** This person can add an event somewhere here. */
   canCreate: boolean;
   secondClock: SecondClock | undefined;
+  /** Who is coming to an event of a shared schedule. */
+  turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
   onOpen: (o: Occurrence) => void;
   /** Starts a new event at that time, with these people on it. */
   onCreate: (span: Span, people: Person[]) => void;
 }
 
-export function DayTogether({ day, stored, entries, faint, me, allMine, read, onlyMe, offline, now, hour12, canCreate, secondClock, onOpen, onCreate }: DayTogetherProps) {
+export function DayTogether({ day, stored, entries, faint, me, allMine, read, onlyMe, shared, sharedMissing, offline, now, hour12, canCreate, secondClock, turnout, onOpen, onCreate }: DayTogetherProps) {
   const [limit, setLimit] = useState(COLUMNS);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const box = useRef<HTMLElement>(null);
@@ -57,18 +70,36 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
     if (scroller.current) scroller.current.scrollTop = px(today ? Math.max(0, minuteOfDay(now) - 90) : 8 * 60);
   }, [day]);
 
-  const everyone = useMemo(() => peopleHere(stored, entries, me), [stored, entries, me.id, me.name]);
+  const busy = useMemo(() => busyOn(shared, day), [shared, day]);
+  const everyone = useMemo(() => peopleHere(stored, entries, me, busy), [stored, entries, busy, me.id, me.name]);
   const inSight = everyone.slice(0, limit - 1);
   const others = inSight.filter((p) => !left.has(p.id));
   const more = everyone.length - inSight.length;
   const leftOut = inSight.length - others.length;
-  const columns = columnsOf(entries, me, others, allMine);
+  const columns = columnsOf(entries, me, others, allMine, busy);
   const open = read ? openTogether(columns, day, now) : [];
   const zone = secondClock?.choice ?? null;
   const zoneHours = useMemo(() => (zone ? planColumn([day], zone.zone, hour12).gutter : null), [day, zone, hour12]);
   const names = others.map((p) => p.name);
 
-  const event = (b: Block<Occurrence["value"] & { occ: Occurrence }>, c: Column) => {
+  const sizeOf = (b: Block<Span>, height: number) => `${height < 40 ? "xs" : height < 72 ? "sm" : "md"}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`;
+  const placeOf = (b: Block<Span>, height: number) => ({ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` });
+  /** Time someone shares as busy. There is nothing behind it to open or move, so it is no button. */
+  const held = (b: Block<Span>, c: Column) => {
+    const time = rangeLabel(b.value.start, b.value.end, hour12);
+    const height = Math.max(px(b.to - b.from), 22);
+    return (
+      <li key={b.id} class={`ev together-busy together-held ${statusOf(b.value, now) === "past" ? "past" : ""} ${sizeOf(b, height)}`} style={placeOf(b, height)}>
+        <div class="ev-body" title={`Busy, ${time}`}>
+          <span class="ev-title"><span class="t">Busy</span></span>
+          <span class="ev-time">{time}</span>
+          {zone && <span class="sr-only">, {spanIn(b.value, zone, hour12)}</span>}
+          <span class="sr-only">, {c.me ? "from another computer of yours" : `on ${c.person.name}’s day`}</span>
+        </div>
+      </li>
+    );
+  };
+  const event = (b: Block<EventSlot>, c: Column) => {
     const { occ } = b.value;
     const v = occ.value;
     // An Only me event is only ever in this person's own column, and says no more than that they are busy.
@@ -76,13 +107,19 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
     const status = statusOf(v, now);
     const height = Math.max(px(b.to - b.from), 22);
     const time = rangeLabel(v.start, v.end, hour12);
+    const who = turnout?.(occ);
+    const answer = (c.me ? who?.mine : who?.people.find((p) => samePerson(p.person, c.person)))?.answer;
+    // Coming is what being on the event already says.
+    const said = answer === "no" ? "Can’t come" : answer === "maybe" ? "Maybe" : null;
+    const asks = c.me && !!who?.asks && status !== "past";
     return (
-      <li key={occ.id} class={`ev ${occ.private ? "together-busy" : v.kind} ${status} ${height < 40 ? "xs" : height < 72 ? "sm" : "md"}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}${faint(occ) ? " faint" : ""}`}
-        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}>
+      <li key={occ.id} class={`ev ${occ.private ? "together-busy" : v.kind} ${status} ${sizeOf(b, height)}${answer === "no" ? " cant" : ""}${faint(occ) ? " faint" : ""}`}
+        style={placeOf(b, height)}>
         <button type="button" class="ev-body" title={`${title}, ${time}`} onClick={() => onOpen(occ)}
-          aria-label={[title, occ.private ? "an Only me event" : KIND_LABEL[v.kind], time, status === "live" ? "happening now" : "", zone ? spanIn(v, zone, hour12) : "", c.me ? "on your day" : `on ${c.person.name}’s day`].filter(Boolean).join(", ")}>
-          <span class="ev-title"><Icon name={occ.private ? "lock" : KIND_ICON[v.kind]} size={12} /><span class="t">{title}</span></span>
-          <span class="ev-time">{time}</span>
+          aria-label={[title, occ.private ? "an Only me event" : KIND_LABEL[v.kind], time, status === "live" ? "happening now" : "", zone ? spanIn(v, zone, hour12) : "", said?.toLowerCase(), asks && who ? askSaid(who) : "", c.me ? "on your day" : `on ${c.person.name}’s day`].filter(Boolean).join(", ")}>
+          <span class="ev-title"><Icon name={occ.private ? "lock" : KIND_ICON[v.kind]} size={12} /><span class="t">{title}</span>
+            {asks && who && <span class="marks ask-mark" aria-hidden="true" title={askWords(who)}><Icon name="mail" size={11} /></span>}</span>
+          <span class="ev-time">{time}{said ? ` · ${said}` : ""}</span>
         </button>
       </li>
     );
@@ -93,7 +130,7 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
       <div class="together-line">
         <p>
           <span role="status">{read ? openSaid({ open: open.length, day, now, hour12 }) : "Reading the events…"}</span>{" "}
-          {everyone.length === 0 && read && "No event here names anyone else yet. "}{togetherGoesBy({ onlyMe, offline })}
+          {everyone.length === 0 && read && "No event here names anyone else yet. "}{togetherGoesBy({ onlyMe, offline, busy: { shared, missing: sharedMissing, people: others, me, now, day } })}
         </p>
         {leftOut > 0 && <Button size="sm" onClick={() => { refocus.current = 0; setLeft(new Set()); }}>Bring back {leftOut} left out</Button>}
         {more > 0 && <Button size="sm" onClick={() => { refocus.current = others.length; setLimit(limit + COLUMNS); }}>Show {Math.min(COLUMNS, more)} more</Button>}
@@ -137,8 +174,11 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
             )}
             {columns.map((c) => (
               <ul key={c.me ? "me" : c.person.id} class="col together-col" aria-label={c.me ? "You" : c.person.name}>
-                {layoutDay(c.events.map((occ) => ({ id: occ.id, value: { ...occ.value, occ } })), day).map((b) => event(b, c))}
-                {c.events.length === 0 && <li class="sr-only">{read ? "No events on this schedule this day" : "Reading the events"}</li>}
+                {layoutDay<Slot>([
+                  ...c.events.map((occ) => ({ id: occ.id, value: { ...occ.value, occ } })),
+                  ...c.busy.map((s) => ({ id: `busy:${s.start}`, value: s })),
+                ], day).map((b) => (isEvent(b) ? event(b, c) : held(b, c)))}
+                {c.events.length === 0 && c.busy.length === 0 && <li class="sr-only">{read ? "No events on this schedule this day" : "Reading the events"}</li>}
               </ul>
             ))}
             {today && <div class="now" style={{ top: px(minuteOfDay(now)) }} aria-hidden="true" />}

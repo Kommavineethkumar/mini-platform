@@ -22,6 +22,7 @@ import { TapeSection } from "./PrivacyTape";
 import { JournalSection } from "./PrivacyJournal";
 import { ClipboardSection } from "./PrivacyClipboard";
 import { ReceiptSection } from "./PrivacyReceipt";
+import { TeamSection } from "./PrivacyTeam";
 import { TouchSection } from "./PrivacyTouch";
 import { AGENT_STORAGE_NOT_DELETED, CLEAR_AGENT_STORAGE, CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, agentStorageOffered, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, noKeychain, unlockText } from "./privacyModel";
 
@@ -73,6 +74,7 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
       <RecoverySection s={s} reload={reload} />
       <LockSection s={s} reload={reload} />
       <GlanceSection />
+      <TeamSection />
       <TouchSection navigate={navigate} />
       <SettingGroup id="clear-history" title="Delete browsing data"><ClearHistory /></SettingGroup>
       <RetentionSection />

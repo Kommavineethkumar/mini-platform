@@ -21,6 +21,8 @@ export interface Triage<C extends MailItem> {
   waiting: Waiting[];
   /** Lines a bot could take, newest first. */
   could: CouldRow[];
+  /** When the reader last wrote there, as far as its last messages say. */
+  wroteAt: (id: string) => number;
   /** How many wait for someone else. */
   theirs: number;
   place: Put;
@@ -80,6 +82,7 @@ export function useTriage<C extends MailItem>({ on, convs, recents, names, me, s
   }, [last]);
   const turnOf = (id: string) => standings.get(id)?.turn ?? null;
   return {
+    wroteAt: (id) => (recents[id] ?? []).reduce((at, m) => (m.from === me ? Math.max(at, m.at) : at), 0),
     standings, turnOf, inside, away, waiting, could, place, setPlace,
     theirs: inside.filter((c) => turnOf(c.id) === "theirs").length,
     chipOf: (c) => {

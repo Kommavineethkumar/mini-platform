@@ -156,6 +156,26 @@ it("opens a split, and a new tab from the tab's menu, in the folder of the sessi
   await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledTimes(2));
 });
 
+it("fills the tab with the pane that has the keyboard, and shows every pane again", async () => {
+  fixture.sessions.splice(0, fixture.sessions.length, { id: "one", title: "one", status: "running" } as never);
+  fixture.spawn.mockImplementation(async () => { fixture.sessions.push({ id: "new", customName: "New", status: "running" }); return { id: "new" }; });
+  await start();
+  await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
+  expect(rows().some((r) => r.startsWith("Fill the tab"))).toBe(false); // one pane fills it already
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  await act(() => button("More").click());
+  await act(async () => { row("Split right").click(); });
+  await vi.waitFor(() => expect(root.querySelectorAll(".divider")).toHaveLength(1));
+  await act(() => fixture.panes.get("new")?.onContextMenu(10, 10));
+  await act(async () => { row("Fill the tab with this pane").click(); });
+  expect(root.querySelectorAll(".divider")).toHaveLength(0);
+  expect(root.querySelector(".tcount")?.textContent).toBe("1/2");
+  await act(() => fixture.panes.get("new")?.onContextMenu(10, 10));
+  await act(async () => { row("Show every pane").click(); });
+  expect(root.querySelectorAll(".divider")).toHaveLength(1);
+  expect(root.querySelector(".tcount")?.textContent).toBe("2");
+});
+
 it("names a tab after the folder its prompt is in, with the whole title in the tooltip", async () => {
   fixture.sessions.splice(0, fixture.sessions.length, { id: "one", title: "ana@laptop: ~/work/site", status: "running", cwd: "/home/ana/work/site" } as never);
   await start();

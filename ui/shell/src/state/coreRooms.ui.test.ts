@@ -7,7 +7,7 @@ const team = { kind: "project", key: "k", account: "acct_1", orgId: "acme", work
 
 describe("Mini's own team rooms", () => {
   it("names the room of the scope under Mini's own app id", () => {
-    const url = new URL(coreRoomPath(team, "people", "/presence")!, "http://x");
+    const url = new URL(coreRoomPath(team, "people", "/presence") ?? "", "http://x");
     expect(url.pathname).toBe("/api/v1/collab/project/acct_1%2Fprj_1/people/presence");
     expect(Object.fromEntries(url.searchParams)).toEqual({ account: "acct_1", org: "acme", app_id: "core" });
   });

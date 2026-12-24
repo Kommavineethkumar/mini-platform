@@ -248,6 +248,22 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-fail-why { overflow-wrap: anywhere; }
 .rc-fail-acts { display: flex; gap: var(--sp-2); margin-top: var(--sp-1); }
 
+/* Earlier runs in a recipe's sheet: one line a run, the open one's answer under it. */
+.er { margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
+.er > li { border-top: var(--bw) solid var(--hair); }
+.er > li:first-child { border-top: 0; }
+.er-open { width: 100%; min-height: var(--row); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-xs); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: default; }
+.er-open > svg { flex: none; color: var(--muted); }
+.er-open:hover { background: var(--hover); }
+.er-open:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); }
+.er-when { flex: 1; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.er-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-3) var(--sp-6); font-size: var(--fs-sm); line-height: var(--lh-loose); }
+.er-step { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+
+/* Skip runs: the choices, each with when the routine runs again, and the day field under its own choice. */
+.rc-skip { display: flex; flex-direction: column; gap: var(--sp-3); }
+.rc-skip-day { padding-left: var(--sp-6); }
+
 /* The event trigger picker: app events grouped by app, with a search (flow AGT-67). */
 .rc-evt, .rc-evt-app { border: 0; margin: 0; padding: 0; min-width: 0; }
 .rc-evt { display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -427,3 +443,20 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .ri-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .ri-intro { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ri-intro ul { margin: 0; padding-left: var(--sp-4); }
+
+/* What a run did, with its undo (ui/RunDid.tsx). */
+.rdid { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); outline: none; }
+.rdid-list, .rdid-read { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.rdid-read { padding-left: var(--sp-4); overflow-wrap: anywhere; }
+.rdid-list li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.rdid-icon { flex: none; align-self: flex-start; display: inline-flex; margin-top: var(--sp-05); color: var(--ok-ink); }
+.rdid-icon.undone { color: var(--muted); }
+.rdid-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rdid-what b { font-weight: var(--fw-medium); }
+.rdid-left { display: block; }
+.rdid-undo { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.rdid-plan { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.rdid-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rdid-fold { min-width: 0; }
+.rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
+.rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair); }
