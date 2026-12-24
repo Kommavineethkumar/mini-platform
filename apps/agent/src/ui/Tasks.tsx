@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { RunSummary } from "../core/types";
 import type { UsageTip } from "../core/usage-advice";
 import type { Controller, UiState } from "./controller";
+import { runStartedBy } from "./bot";
 import { inShell, openRunInPane } from "./common";
 import { firstControl, useKeepFocus } from "./keyFocus";
 import { runErrorShown, runTitleShown } from "./numbersShown";
@@ -226,7 +227,7 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
             {bot && <LinkButton label={`Open bot ${bot.title}`} disabled={chatStatus === "opening"} onClick={open}>{bot.title}</LinkButton>}
             {r.interactionMode && r.interactionMode !== "act" && <Pill kind="agent">{r.interactionMode === "plan" ? "Plan" : "Review"}</Pill>}
             {r.dryRun && <Pill kind="warn">Dry run</Pill>}
-            {r.triggerSource && <Pill kind="neutral" icon="zap">{r.triggerSource}</Pill>}
+            {r.triggerSource && <Pill kind="neutral" icon="zap">{runStartedBy(r, { convs: c.state.convs })}</Pill>}
           </div>
         )}
         <div class="s muted" style={{ overflowWrap: "anywhere" }}>

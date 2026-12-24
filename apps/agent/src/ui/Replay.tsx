@@ -16,6 +16,7 @@ import { pendingTell } from "../core/replay-tell";
 import { LEASH_BEFORE, leashHeadline, leashLedgerParams, leashOpenLabel, leashSub } from "../core/replay-leash";
 import { PEEK_WORDS } from "../core/replay-peek";
 import type { Controller } from "./controller";
+import { PathName } from "./PathName";
 import { inverseLine } from "./ReplayInverse";
 import { appsUndoneLine, stopLine } from "./ReplayToStep";
 import { undoOffered, undoState, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replayModel";
@@ -147,7 +148,7 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
                 const [label, kind] = OP[keeping ? "keep" : st.op] ?? [st.op, "neutral"];
                 // Round two hundred and thirty: a file's path and why it stays show a card or routing number masked; the
                 // rewind still keeps or restores the file by its real path.
-                const row = <span class="ag-replay-file"><Pill kind={kind}>{label}</Pill><span class="p">{shownMasked(st.path)}</span></span>;
+                const row = <span class="ag-replay-file"><Pill kind={kind}>{label}</Pill><PathName class="p" path={shownMasked(st.path)} /></span>;
                 const reason = st.reason ? shownMasked(st.reason) : st.reason;
                 if (st.op === "skip") return <li key={st.path} title={reason}>{row}{reason && <span class="muted">{reason}</span>}</li>;
                 return (

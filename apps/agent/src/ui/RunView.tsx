@@ -83,7 +83,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
   // A real table for assistive tech: each row wraps its cells (`display: contents` keeps the shared grid), and what the
   // bar shows (when, how long, how many tokens) is also there as text.
   return (
-    <div class="trace" role="table" aria-label="Trace" style={{ gridTemplateColumns: "minmax(110px, 180px) minmax(60px, 1fr) fit-content(45%)" }}>
+    <div class="trace" role="table" aria-label="Trace" style={{ gridTemplateColumns: "fit-content(180px) minmax(60px, 1fr) fit-content(45%)" }}>
       <div role="row" class="visually-hidden">
         <span role="columnheader">Step</span>
         <span role="columnheader">When</span>
