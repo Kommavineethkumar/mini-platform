@@ -40,7 +40,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Paste", keys: ["Mod+V"] },
       { label: "Duplicate; again to repeat the step", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
-      { label: "Type in a sticky note or text, or name a frame", keys: ["Enter"] },
+      { label: "Type in the selected shape, or name a frame", keys: ["Enter"] },
       { label: "While typing in a sticky note, start the next one", keys: ["Tab"] },
       { label: "Rename a row in Layers", keys: ["F2"] },
       { label: "Move a row up or down in Layers", keys: ["Alt+Up", "Alt+Down"] },
