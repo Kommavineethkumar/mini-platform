@@ -18,6 +18,7 @@ import type { RunUndone, StepMade, StepUndo } from "./runHints";
 import type { RunUndoInput, RunUndoOutput } from "./runUndo";
 import { type When, waitWords } from "./when";
 import type { Missed, RunAgain } from "./whenAgain";
+import { checkLength } from "./longList";
 import type { TextListInput, TextListOutput } from "./textList";
 import type { TextJoinInput, TextJoinOutput, TextLinesInput, TextLinesOutput } from "./textParts";
 import { type AfterRef, afterWords } from "./chainWords";
@@ -663,6 +664,7 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
     let v = typeof raw === "string" ? raw.trim() : raw === undefined || raw === null ? "" : String(raw);
     if (!v && i.default) v = i.default;
     if (!v && i.required) throw new Error(`${i.label} is required.`);
+    if (v && i.multiline && i.type === "path") checkLength(i.label, v);
     if (v && i.multiline && i.type !== "text") for (const line of v.split(/\r\n?|\n/)) if (line.trim()) resolveInputs({ inputs: [{ ...i, multiline: undefined }] } as unknown as Recipe, { [i.name]: line });
     if (v && i.type === "url" && !i.multiline && !/^https?:\/\/\S+$/i.test(v)) throw new Error(`${i.label} must be a web address (https://…).`);
     if (v && i.type === "choice" && i.options && !i.options.includes(v)) throw new Error(`${i.label} must be one of: ${i.options.join(", ")}.`);
