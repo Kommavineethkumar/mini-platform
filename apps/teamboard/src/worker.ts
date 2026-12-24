@@ -11,7 +11,8 @@ import { WORK_ROOM } from "./linkedWork";
 import { APP_ID, NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
 import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
-import { PLAN_LAB, boardLab } from "./labs";
+import { boardWithDigest } from "./digest";
+import { EVERYWHERE_LAB, PLAN_LAB, boardLab } from "./labs";
 import { blockedFacts } from "./triage";
 import { carry, listToday, mayPick, picksOn, parseKept, readCarry, todayKey, writeKept } from "./todayPicks";
 import type { ListedToday } from "./todayPicks";
@@ -196,7 +197,11 @@ const tell = async (ctx: WorkerCtx, events: ReturnType<typeof eventsOf>): Promis
   for (const [event, payload] of events) await tellRoutines(ctx, "dev.mini.teamboard", event, payload);
 };
 
-const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(workerStore(ctx), ctx.context as Ctx, Date.now, writerOf(ctx.actor)) : boardApi(capClient(ctx), ctx.context as Ctx));
+/** The personal board's store. With My tasks everywhere (Labs) on, a saved board's digest is right before the action answers. */
+const boardStore = (ctx: WorkerCtx): KvStore => (boardLab(ctx.settings, EVERYWHERE_LAB)
+  ? boardWithDigest(workerStore(ctx), (op, args) => ctx.cap("storage.person", op, args), ctx.context.workspace) : workerStore(ctx));
+
+const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(boardStore(ctx), ctx.context as Ctx, Date.now, writerOf(ctx.actor)) : boardApi(capClient(ctx), ctx.context as Ctx));
 
 /** The board of a project the caller names (an id from `teamboard.projects.list.v1`); the current board when none is named. Only organisations have projects. */
 function needIn(ctx: WorkerCtx, project: unknown): BoardApi {
@@ -237,7 +242,7 @@ function workRoomPath(ctx: Ctx): string {
 /** An import by action changes this device's board only: on a shared one, a person adds them in Board and watches it go. */
 function importBoard(ctx: WorkerCtx) {
   if (!isPersonal(ctx)) throw Object.assign(new Error("On a team’s board, import tasks in Board itself: open More, then Import tasks."), { code: "forbidden" });
-  return { store: workerStore(ctx), ws: ctx.context.workspace ?? "" };
+  return { store: boardStore(ctx), ws: ctx.context.workspace ?? "" };
 }
 
 /**
@@ -578,7 +583,7 @@ export default defineWorker<Actions>({
    */
   async "teamboard.personal.work.v1"(_input, ctx) {
     if (!isPersonal(ctx)) return { ran: 0, open: 0 };
-    const store = workerStore(ctx);
+    const store = boardStore(ctx);
     // a workspace whose board was never opened has no work (and is not given a board by looking)
     if (!(await store.get(personalKey(ctx.context.workspace)))) return { ran: 0, open: 0 };
     const board = personalBoard(store, ctx.context as Ctx);
