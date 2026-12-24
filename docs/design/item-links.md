@@ -74,10 +74,12 @@ action gave (`bills.add.v1` → `bill.id`) works as `id`: the agent does not hav
 | Bills | The person's own bills | |
 | Notes | Notes on this device; in a team's place also the team's, from this device's copy | |
 | Schedule | Events, also shared ones | Only me events, unless Chat may read them |
+| Trips | The person's own trips. While a trip is shared, its links say that it is gone, and work again after | |
+| Belongings, Chores, Cookbook | The person's own things, chores and dishes, not the team's | |
 
 ## Known limits
 
 - An item and what it is linked to must be in the same workspace or project.
-- The team's subscriptions in Bills, Board tasks and Canvas boards can't be linked yet: their workers can't name one by its key.
+- What a team shares in Bills, Trips, Belongings, Chores and Cookbook, Board tasks and Canvas boards can't be linked yet: their workers can't name one by its key.
 - Links do not go to another computer, and are not in a team's room.
 - An app that is not here keeps its links. They show again when it is back.
