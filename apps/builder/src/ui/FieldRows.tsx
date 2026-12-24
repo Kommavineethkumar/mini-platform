@@ -37,7 +37,8 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
     const at = place?.matches("span") ? place.querySelector<HTMLElement>("button") : place;
     next.current = null;
     if (at && at !== document.activeElement) at.focus();
-    at?.scrollIntoView?.({ block: "nearest" });
+    // How a field is worked out is seen whole, with its example.
+    (at?.closest(".bd-calc")?.closest("li") ?? at)?.scrollIntoView?.({ block: "nearest" });
   });
 
   const put = (id: string, to: (r: FieldRow) => FieldRow) => onChange(rows.map((r) => (r.id === id ? to(r) : r)));

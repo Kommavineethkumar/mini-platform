@@ -578,6 +578,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     if (v === null || v === undefined || v === "") return "";
     if (k === "date") return say.date(v);
     if (k === "datetime") return new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    if (k === "worked" && typeof v === "number" && !plain) return v.toLocaleString(undefined, { maximumFractionDigits: 20 });
     if (k === "link") return say.name(after(f)[0], v);
     if (k === "list") return v.join(", ");
     if (k === "file") return plain ? v.name : file(v);
