@@ -21,3 +21,6 @@ export function clipName(text: string): string {
 
 /** An address without its scheme and closing slash, for a row's title. */
 export const shortAddress = (url: string): string => url.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+
+/** A copy that lines up only in the mono face: code (brackets, statement ends, indented lines) or one unbroken token. */
+export const readsAsCode = (text: string): boolean => !/\s/.test(text.trim()) || /[{};]\s*$|=>|<\/|^(?: {2,}|\t+)\S/m.test(text);

@@ -143,7 +143,7 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       add(ctx.groupKey === "address" ? "What you typed is a web address, so opening it leads." : "Nothing in Mini matched what you typed, so the web is offered.");
       return out;
     case "agent":
-      add(query ? "Asking the agent is offered whenever you type, after what Mini found." : "Asking the agent is offered with what you selected.");
+      add(query && ctx.first ? "Nothing in Mini matched what you typed, so asking the agent comes first." : query ? "Asking the agent is offered whenever you type, after what Mini found." : "Asking the agent is offered with what you selected.");
       return out;
     case "verb":
       add("It does something with the words you typed, and is offered after what Mini found.");

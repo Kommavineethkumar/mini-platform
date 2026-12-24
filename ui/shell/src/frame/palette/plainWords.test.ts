@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clipName, plainWords, shortAddress, sizeWords } from "./plainWords";
+import { clipName, plainWords, readsAsCode, shortAddress, sizeWords } from "./plainWords";
 
 describe("plain words", () => {
   it("takes the code marks off, and leaves a lone mark alone", () => {
@@ -16,6 +16,11 @@ describe("plain words", () => {
     expect(clipName("hello@example.com")).toBe("Copied email address");
     expect(clipName(" \n ")).toBe("Copied blank space");
     expect(clipName("see https://example.com")).toBe("Copied text");
+  });
+  it("tells code from prose", () => {
+    expect(readsAsCode("function a() {\n  return 1;\n}")).toBe(true);
+    expect(readsAsCode("npm-token")).toBe(true);
+    expect(readsAsCode("Meeting notes; bring tea.\n\n- Ship it")).toBe(false);
   });
   it("shortens an address", () => expect(shortAddress("https://example.com/")).toBe("example.com"));
 });

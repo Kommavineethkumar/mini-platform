@@ -109,7 +109,7 @@ import { loadClipKeep, setKeepClipboard } from "../state/clipKeepStore";
 import { shellAppActions } from "../state/nativeAppMenu";
 import { isDesktop } from "../state/popWindows";
 import { LongText } from "./palette/LongText";
-import { clipName, plainWords, shortAddress, sizeWords } from "./palette/plainWords";
+import { clipName, plainWords, readsAsCode, shortAddress, sizeWords } from "./palette/plainWords";
 import "./palette.css";
 import "./palette/bar.css";
 import "./palette/call.css";
@@ -1823,7 +1823,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         const link = selectionUrl(entry.text);
         return (
           <>
-            {entry.text.trim() && <div class="mono-box">{entry.text}</div>}
+            {entry.text.trim() && <div class={`mono-box${readsAsCode(entry.text) ? "" : " pal-clip-prose"}`}>{entry.text}</div>}
             <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <Button kind="primary" size="sm" icon="copy" onClick={() => run(cur)}>Copy to clipboard</Button>
               {link && <Button size="sm" icon="globe" onClick={() => { close(); if (standalone) dispatchPalettePayload({ kind: "openUrl", url: link }); else openUrl(link); }}>Open link</Button>}
