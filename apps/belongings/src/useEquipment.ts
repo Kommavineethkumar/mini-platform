@@ -89,16 +89,22 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     return () => { for (const off of offs) off(); };
   }, [room]);
 
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
   async function run<R>(work: (r: NonNullable<typeof room>) => Promise<R>): Promise<R> {
     if (!room || !can) throw problem(viewOnly ? "Your access to this workspace is view only, so you can't change this." : "The team's list can't be changed just now. Try again when you are back online.", "conflict");
     awaited.current++;
-    try { return await work(room); } catch (e) { throw why(e); } finally { awaited.current--; }
+    // One after the other: what is on the page may still wait for its own answer, and the next change goes over that one.
+    const mine = turn.current.then(() => work(room));
+    turn.current = mine.catch(() => {});
+    try { return await mine; } catch (e) { throw why(e); } finally { awaited.current--; }
   }
+  /** The number of the version the person saw: a change of their own that has been answered since has another one than the page was drawn with. */
+  const seqOf = (r: NonNullable<typeof room>, row: Row): number => { const e = r.get(row.key); return e?.value.kind === "item" && sameItem(e.value, row.item) ? e.seq : row.seq; };
   /** Writes the thing over the version the person saw, and says how to put that one back. */
   const put = (row: Row, change: (item: Item) => Item): Promise<Back> => run(async (r) => {
     const next = change(row.item);
     if (sameItem(row.item, next)) return async () => {};
-    const { seq } = await r.update(row.key, next, { ifSeq: row.seq });
+    const { seq } = await r.update(row.key, next, { ifSeq: seqOf(r, row) });
     return () => run(async (q) => { await q.update(row.key, row.item, { ifSeq: seq }); });
   });
   const mine = (row: Row) => row.mine ?? row.asks.find((a) => a.id === me.id);
@@ -127,7 +133,7 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     },
     dueBack: (row, day) => { const now = room?.get(row.key); return put(now?.value.kind === "item" && now.value.holder?.id === row.item.holder?.id ? { ...row, item: now.value, seq: now.seq } : row, (item) => backBy(item, day)); },
     stop: (row) => run(async (r) => {
-      await r.remove(row.key, { ifSeq: row.seq });
+      await r.remove(row.key, { ifSeq: seqOf(r, row) });
       return () => run(async (q) => { await q.update(row.key, row.item, { ifSeq: q.get(row.key)?.seq ?? 0 }); });
     }),
     ask: (row, note) => run(async (r) => {
