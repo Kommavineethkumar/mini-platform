@@ -139,8 +139,7 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
             <h3>People</h3>
             {room.people.length === 0 ? <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nobody is listed on this board." />
               : <>
-                <p class="wb-sec-hint muted">{ahead?.notOpened ? "By name. Days show the tasks due. Open Schedule here once to also see who is away or busy."
-                  : ahead ? "By name. Days show time away, hours busy and tasks due. A blank day has nothing shared, so ask first."
+                <p class="wb-sec-hint muted">{ahead ? "By name. Days show time away, hours busy and tasks due. A blank day has nothing shared, so ask first."
                   : asking ? "By name. Days show the tasks due." : "By name. Days show the tasks due. Schedule could not say who is away or busy."}</p>
                 {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys of the days inside it */}
                 <div class="whr-people" onKeyDown={(e) => moveDays(e, days.length)}>

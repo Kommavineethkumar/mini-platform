@@ -28,7 +28,7 @@ export const daysAsked = (today: string): { from: string; to: string; limit: num
 export interface AwaySpan { from: string; to: string; cover: string }
 export interface PersonAhead { away: AwaySpan[]; busy: ReadonlyMap<string, readonly Span[]> }
 /** By user id. `until`: the first day whose meetings are not all known, when there were more than Schedule gives at once. */
-export interface Ahead { by: ReadonlyMap<string, PersonAhead>; until: string | null; /** Schedule has not been open here yet, so it has nothing of the others' to tell. */ notOpened: boolean }
+export interface Ahead { by: ReadonlyMap<string, PersonAhead>; until: string | null }
 
 const rec = (x: unknown): Record<string, unknown> => (typeof x === "object" && x !== null && !Array.isArray(x) ? x as Record<string, unknown> : {});
 const rows = (x: unknown): Record<string, unknown>[] => (Array.isArray(x) ? x.map(rec) : []);
@@ -91,7 +91,7 @@ export function readAhead(answer: unknown, people: readonly Pick<Person, "id" | 
     const two = off.some((s, i) => i > 0 && s.from <= (off[i - 1]?.to ?? ""));
     by.set(id, { away: two ? [] : off, busy: new Map([...(busy.get(id) ?? [])].map(([day, spans]) => [day, joined(spans)] as const)) });
   }
-  return { by, until: cut ?? null, notOpened: a.notOpened === true };
+  return { by, until: cut ?? null };
 }
 
 // ---------------------------------------------------------------- the days shown

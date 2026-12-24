@@ -291,12 +291,6 @@ describe("the list action in the worker", () => {
       expect((await run(harness({ context: teamContext, kv: with_(says("k1", "u2", "2024-02-08", "2024-02-08", { cover: kim })) }), days)).away).toEqual([{ person: "Sam", from: "2024-02-08", to: "2024-02-08", cover: "Kim" }]);
     });
 
-    it("says when Schedule has not been open here yet, so nobody takes a copy that is missing for nobody away", async () => {
-      expect((await run(harness({ context: teamContext, kv: { [`${teamPrefix("other")}/meta`]: { seq: 1 } } }), days)).notOpened).toBe(true);
-      expect(await run(harness({ context: teamContext, kv: { [`${teamPrefix()}/meta`]: { seq: 0 } } }), days)).not.toHaveProperty("notOpened");
-      expect(await run(harness({ context: { workspace: "local:home" }, kv: {} }), days)).not.toHaveProperty("notOpened");
-    });
-
     it("leaves out who no event names, what is under another person's id, what was deleted and what is malformed", async () => {
       const kv = with_(says("k1", "u9", "2024-02-05", "2024-02-06"), says("k2", "u2", "2024-02-05", "2024-02-06", {}, "u3"), says("k3", "u2", "2024-02-06", "2024-02-05"), [`${AWAY}/e/k4~u2`, { tomb: true, by: "u2", seq: 3 }] as never);
       expect(await run(harness({ context: teamContext, kv }), days)).not.toHaveProperty("away");

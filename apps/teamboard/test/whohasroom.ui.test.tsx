@@ -229,14 +229,6 @@ it("says that Schedule could not answer, and still shows the tasks due", async (
   expect(cells("Zoe")[0]?.getAttribute("aria-label")).toMatch(/: nothing due$/);
 });
 
-it("says to open Schedule here once when it has nothing of the team yet, rather than that nobody is away", async () => {
-  h.schedule = { events: [], truncated: false, notOpened: true };
-  await mount(); await openView();
-  await vi.waitFor(() => expect(view()?.textContent).toContain("Open Schedule here once to also see who is away or busy."));
-  expect(cells("Zoe")[0]?.getAttribute("aria-label")).toMatch(/: nothing due$/);
-  await press(cells("Zoe")[0]); expect(view()?.querySelector(".whr-open")?.textContent).toContain("Open Schedule here once to see meetings and busy time.");
-});
-
 it("counts what people have on the other boards the reader can open, on their days too, and opens one there", async () => {
   const far = (id: string, o: object = {}) => ({ ...task(id, "ana", { projectId: "prj_2", boardId: "b2", ...o }), columnName: "Doing", done: false, scope: { workspace: { id: "ws_1", name: "Team" }, project: { id: "prj_2", name: "Website" } } });
   others = () => [far("w1", { due: day(1) }), far("w2"), far("w3", { done: true })].map((t, i) => (i === 2 ? { ...t, done: true } : t));

@@ -107,12 +107,6 @@ export function awayRoom(keys: string[], c: WidgetContext): string | null {
   return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
 }
 
-/** Whether this is a team's schedule that this device has nothing of, not even an empty copy: Schedule has not been open there yet. */
-export function notOpened(keys: string[], c: WidgetContext): boolean {
-  const team = teamSchedule(c);
-  return team !== null && !keys.some((k) => k.startsWith(`${team}/`) || k.startsWith(`${team}-`));
-}
-
 /** The team room that holds the times kept free of meetings (kept.ts), when this device has a copy of it: also before the schedule has its first event. */
 export function keptRoom(keys: string[], c: WidgetContext): string | null {
   const team = teamSchedule(c), prefix = team && `${team}-kept`;
