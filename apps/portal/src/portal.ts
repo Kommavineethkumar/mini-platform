@@ -1,3 +1,5 @@
+import type { ConversationKind } from "@mini/types";
+import { parseFound, type Found } from "./foundMessages";
 import type { Mark, Marked } from "./marks";
 import type { rehearsalReviewProjection } from "./strategyRehearsal";
 import { handoffResult, type HandoffInbox, type RunHandoff, type RunHandoffAction } from "./runHandoffs";
@@ -488,7 +490,7 @@ export const workOrderHistory = {
           !Array.isArray(r.artifact.checklist) || !r.artifact.checklist.every(c => typeof c?.item === "string" && typeof c.done === "boolean") ||
           (r.artifact.evidenceGrantIds !== undefined && (!Array.isArray(r.artifact.evidenceGrantIds) ||
             !r.artifact.evidenceGrantIds.every(id => typeof id === "string")))) {
-        throw new Error("Portal did not return the selected delivery revision.");
+        throw new Error("Portal did not return the selected delivery version.");
       }
       if (r.artifact.fixturePublicationId !== undefined
         ? !validDeliveryFixtureEvidence(result.fixtureEvidence) || result.fixtureEvidence.publicationId !== r.artifact.fixturePublicationId
@@ -633,7 +635,7 @@ export async function compareRecommendations(account: string, left: Recommendati
     || !Array.isArray(result.sections) || !result.sections.every(section => section && typeof section.heading === "string"
       && ["same_text", "different_text", "left_only", "right_only"].includes(section.relation)
       && [section.left, section.right].every(body => body === null || typeof body === "string"))) {
-    throw new Error("Portal did not confirm both selected report revisions.");
+    throw new Error("Portal did not confirm both selected report versions.");
   }
   return result;
 }
@@ -648,7 +650,7 @@ export async function checkRecommendationEvidence(account: string, left: Recomme
   const exact = (side: ComparisonEvidenceSide, expected: RecommendationRef) => side?.workOrderId === expected.order.id
     && side.revision === expected.revision && ["none_declared", "grant_scoped", "unavailable"].includes(side.status);
   if (!result || result.binding !== binding || !exact(result.left, left) || !exact(result.right, right)) {
-    throw new Error("Portal did not confirm evidence status for both selected revisions.");
+    throw new Error("Portal did not confirm evidence status for both selected versions.");
   }
   return result;
 }
@@ -700,7 +702,7 @@ export async function readPublishedRecommendationSummary(account: string, orderI
   if (summary === null) return null;
   if (summary?.workOrderId !== orderId || summary.revision !== revision || !Number.isFinite(summary.publishedAt)
     || !["preferred", "not_preferred", "combine", "defer"].includes(summary.outcome)) {
-    throw new Error("Portal did not confirm a published summary for this work order and revision.");
+    throw new Error("Portal did not confirm a published summary for this work order and version.");
   }
   return { workOrderId: orderId, revision, outcome: summary.outcome, publishedAt: summary.publishedAt };
 }
@@ -2228,6 +2230,11 @@ function normAccess(r: any): { access: OrgAccess; canEdit: boolean } {
 }
 
 const marksOf = (raw: unknown): Mark[] => (Array.isArray(raw) ? raw : []).flatMap((m) => (typeof m?.emoji === "string" && Array.isArray(m.by) && m.by.length ? [{ emoji: m.emoji, by: m.by.map(String) }] : []));
+/** The messages that hold every word of `q`, newest first, of the conversations this person is in; `null` on a portal that cannot look. */
+export async function searchMessages(targetAccount: string, o: string, q: string, { kind, limit }: { kind?: ConversationKind | undefined; limit: number }): Promise<Found | null> {
+  const r = await orMissing(readForExplicitCheck<unknown>(targetAccount, `/orgs/${enc(o)}/conversations/search${qs({ q, kind, limit })}`));
+  return r ? parseFound(r) : null;
+}
 /** The marks on up to `limit` messages after `since`, asked now and never from the cache; `null` on a portal without them. */
 export const messageMarks = async (targetAccount: string, o: string, conversation: string, since: number, limit: number): Promise<{ canReact: boolean; canChange: boolean; reactions: Marked[] } | null> => {
   const r: any = await orMissing(readForExplicitCheck(targetAccount, `/orgs/${enc(o)}/conversations/${enc(conversation)}/reactions${qs({ since, limit })}`));

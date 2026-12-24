@@ -410,3 +410,41 @@ describe("told at once", () => {
     expect(shell.toasts).toHaveLength(1);
   });
 });
+describe("asking everyone whether they use it", () => {
+  it("asks from the page, says what came of it, and can be taken back", async () => {
+    team.put("me", "s:1", hosting);
+    await mount();
+    await press("Studio"); await press("Keep or cancel Hosting");
+    await press("Ask everyone if they use it");
+    expect(values()["q:1"]).toEqual({ kind: "question", by: me, on: "2026-12-24" });
+    expect(shell.did).toEqual(["Hosting: asked who uses it"]);
+    expect(text()).toContain("You asked everyone today. Nobody has answered yet.");
+    expect(has("Ask everyone if they use it")).toBe(false);
+    await does(() => { team.put("u1", "u:1~u1", { kind: "use", name: "Asha", uses: true }); });
+    expect(text()).toContain("You asked everyone today. 1 has answered.");
+    await press("Stop asking");
+    expect(values()["q:1"]).toBeUndefined();
+    const undo = buttons().find((b) => nameOf(b) === "Undo" && plain(b.closest("[role=status],[role=alert],li,.mini-toast")?.textContent).includes("No longer asked"));
+    await does(() => undo?.click());
+    expect(values()["q:1"]).toMatchObject({ by: me });
+  });
+  it("stands on top for who is asked, and goes back to its place with the answer", async () => {
+    team.put("u1", "s:2", mail); team.put("u1", "q:2", { kind: "question", by: asha, on: "2026-12-24" });
+    await mount();
+    expect(nameOf(button("Studio"))).toContain("1 for you");
+    await press("Studio");
+    expect(group("Do you use this?")).toContain("Asha asks");
+    expect(group("Running")).toBe("");
+    await press("I don't need Mailbox");
+    expect(values()["u:2~me"]).toEqual({ kind: "use", name: "Ben", uses: false });
+    expect(text()).not.toContain("Do you use this?");
+    expect(group("Running")).toContain("1 does not need it");
+  });
+  it("asks nothing of who may only look", async () => {
+    team.put("u1", "s:2", mail); team.put("u1", "q:2", { kind: "question", by: asha, on: "2026-12-24" });
+    await mount(team.scope("viewer"));
+    await press("Studio");
+    expect([text().includes("Do you use this?"), has("I use Mailbox")]).toEqual([false, false]);
+    expect(group("Running")).toContain("Mailbox");
+  });
+});

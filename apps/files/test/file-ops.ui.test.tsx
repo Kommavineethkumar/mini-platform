@@ -99,7 +99,7 @@ it("moves a file to Trash from its More menu and puts it back from Trash", async
   await settle();
   const sheet = modal("Trash") ?? document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Trash"]');
   expect(sheet?.textContent).toContain("README.md");
-  expect(sheet?.textContent).toContain("From the workspace folder");
+  expect(sheet?.textContent).toContain("from the workspace folder");
   await press(buttonIn(sheet, "Put back README.md"));
   await settle();
   expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
@@ -284,7 +284,7 @@ it("sorts by name, date and size, folders first, and remembers the choice", asyn
   expect(moreRow(root, "Sort by date")?.getAttribute("aria-current")).toBe("true");
 });
 
-it("sends a text file's words with Send to…, prose as written and code as a block, and offers it only for text", async () => {
+it("sends a text file's words with Send to…, prose as written and code as a block, and offers it for text and pictures only", async () => {
   sdk.send.mockReset().mockResolvedValue({ ok: true, handler: "x" });
   await mount({ "README.md": "# Trip\n\n- [ ] Book", "src.ts": "let a;", "photo.png": "\u0000\u0001", "empty.txt": "" });
   await enter("README.md");
@@ -302,7 +302,13 @@ it("sends a text file's words with Send to…, prose as written and code as a bl
   expect(sdk.send.mock.calls[1]?.[0].data.text).toBe("```ts\nlet a;\n```");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("More for src.ts");
   expect(sdk.toastError).not.toHaveBeenCalled();
-  for (const name of ["photo.png", "empty.txt"]) {
+  // A picture goes as a small copy (@mini/sdk/picture); one that cannot be read is said and not sent.
+  await enter("photo.png");
+  await opened("photo.png");
+  await press(moreRow(root, "Send to…"));
+  await vi.waitFor(() => expect(sdk.toastError).toHaveBeenCalledOnce());
+  expect(sdk.send).toHaveBeenCalledTimes(2);
+  for (const name of ["empty.txt"]) {
     await enter(name);
     await opened(name);
     expect(moreRow(root, "Send to…")).toBeNull();

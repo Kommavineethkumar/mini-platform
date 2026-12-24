@@ -98,7 +98,7 @@ export function useChanged(host: ChangedHost): Changed {
     } catch (e) { if (live.current) mini.ui.toastError(`Files could not hand the changes to the Agent. ${explain(e)}`); }
     finally { if (live.current) setHanding(false); }
   };
-  const rows: MoreRow[] = !git.on ? [] : !viewing ? [{ key: "git-changed", label: "Changed since last commit", icon: "history", onSelect: host.view }]
+  const rows: MoreRow[] = !git.on ? [] : !viewing ? [{ key: "git-changed", label: "Changed since last commit", icon: "branch", onSelect: host.view }]
     : here.length ? [
       { key: "git-copy", label: "Copy the list of changed files", icon: "copy", onSelect: copyList },
       { key: "git-ask", label: "Ask the Agent what changed here", icon: "agent", agent: true, disabled: handing, onSelect: () => void ask() },
@@ -115,7 +115,7 @@ export function useChanged(host: ChangedHost): Changed {
     line: () => covers ? line.current : undefined,
     history: (path) => {
       const c = changes.get(path);
-      return git.ready && c?.mark !== "new" && !c?.folder ? [{ key: "git-history", label: "History of this file", icon: "clock", onSelect: () => setHistory({ workspace, path, ...(c?.from ? { was: c.from } : {}) }) }] : [];
+      return git.ready && c?.mark !== "new" && !c?.folder ? [{ key: "git-history", label: "History of this file", icon: "history", onSelect: () => setHistory({ workspace, path, ...(c?.from ? { was: c.from } : {}) }) }] : [];
     },
     empty: !viewing ? null : why && !git.ready ? <EmptyPanel size="compact" fill icon={why.kind === "access" ? "lock" : why.kind === "failed" ? "warn" : "info"} title="No changes to show" body={why.words}
         action={why.kind === "access" ? { label: "Open in Library", onClick: host.library } : why.kind === "failed" ? { label: "Try again", icon: "refresh", onClick: git.refresh } : undefined} />

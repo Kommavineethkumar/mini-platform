@@ -105,7 +105,7 @@ function Row({ path, note, time, onOpen, onForget }: { path: string; note: strin
   return (
     <li>
       <button type="button" class="files-open" data-col="open" onClick={() => onOpen(path)} title={path}>
-        <Icon name="grid" size={15} />
+        <Icon name="grid" size={14} />
         <span class="files-name">{name}</span>
         <span class="files-folder">{folderOf(path)}</span>
         {note && <span class="files-note">{note}</span>}

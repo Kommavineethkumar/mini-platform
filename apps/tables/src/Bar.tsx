@@ -33,7 +33,7 @@ export function Bar(p: BarProps) {
               if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (p.words) p.onWords(""); else p.onFinding(false); if (!p.words) p.onLeaveFind(); }
               else if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); p.onLeaveFind(); }
             }} />
-          {p.words && <button type="button" class="find-x" aria-label="Clear the words" onClick={() => { p.onWords(""); p.findRef.current?.focus(); }}><Icon name="x" size={12} /></button>}
+          {p.words && <button type="button" class="find-x" aria-label="Clear the words" title="Clear the words" onClick={() => { p.onWords(""); p.findRef.current?.focus(); }}><Icon name="x" size={12} /></button>}
         </div>
         <span class="find-open"><IconButton icon="search" label="Find" shortcut="Mod+F" pressed={p.finding || !!p.words} onClick={() => p.onFinding(!(p.finding || p.words))} /></span>
       </>}
@@ -77,8 +77,8 @@ function MoreMenu({ desk, file, unsaved, onCopy, onClose, onHome, onUndo, onRedo
   return <>
     <IconButton icon="more" label="More" haspopup="menu" expanded={!!at} onClick={(e) => setAt(at ? undefined : atEnd(e.currentTarget as HTMLElement, MORE_W))} />
     {at && <Popover x={at.x} y={at.y} width={MORE_W} label="More" onClose={close}>
-      {back && <MenuItem icon="rotate-left" shortcut={formatShortcut("Mod+Z")} onClick={pick(onUndo)}>Undo</MenuItem>}
-      {again && <MenuItem icon="rotate-right" shortcut={formatShortcut("Mod+Shift+Z")} onClick={pick(onRedo)}>Redo</MenuItem>}
+      {back && <MenuItem icon="undo" shortcut={formatShortcut("Mod+Z")} onClick={pick(onUndo)}>Undo</MenuItem>}
+      {again && <MenuItem icon="redo" shortcut={formatShortcut("Mod+Shift+Z")} onClick={pick(onRedo)}>Redo</MenuItem>}
       {unsaved > 0 && !file.made && <MenuItem icon="history" onClick={pick(() => desk.leaveChanges())}>{unsaved === 1 ? "Take back the change" : `Take back all ${count(unsaved, "change")}`}</MenuItem>}
       {(back || again || (unsaved > 0 && !file.made)) && <MenuSep />}
       {ready && !file.made && <MenuItem icon="copy" onClick={pick(onCopy)}>Save a copy…</MenuItem>}

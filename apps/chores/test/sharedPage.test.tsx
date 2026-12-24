@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { awayId, doneId, factsId, handId, thanksId, turnId } from "../src/shared";
+import { awayId, doneId, factsId, handId, partsId, thanksId, turnId } from "../src/shared";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
 import { createTeam } from "./teamRoom";
@@ -182,6 +182,74 @@ describe("while the shared list is in front", () => {
   it("keeps who I am here, for the reminder that runs without the page", async () => {
     await mount();
     expect([...host.kv].filter(([k]) => k.startsWith("me:")).map(([, v]) => v)).toEqual([expect.objectContaining({ id: "me1", on: TODAY })]);
+  });
+});
+
+describe("a chore with parts", () => {
+  const kitchen = (more = {}) => bins({ name: "Clean the kitchen", parts: ["Counters", "Floor"], ...more });
+  const box = (label: string) => { const b = [...document.querySelectorAll<HTMLInputElement>(".ch-parts input")].find((i) => i.closest("label")?.textContent?.startsWith(label)); if (!b) throw new Error(`No part “${label}”`); return b; };
+  const flip = async (label: string) => { await act(async () => { box(label).click(); }); await settle(); };
+  const asha = (...parts: string[]) => put("asha", partsId("bins1", "asha"), { name: "Asha", round: "2026-12-10", parts });
+  const open = async (more = {}) => { await put("asha", factsId("bins1"), kitchen(more)); await mount(); await press("Clean the kitchen"); };
+  it("gets them when it is added, one on each line, and changes them later without losing what else it is", async () => {
+    await mount();
+    await press("Add shared chore"); await type("What needs doing", "Clean the kitchen"); await press("More details");
+    await type("Parts, one on each line", "Counters\n- Floor\n\nfloor");
+    await press("Add chore");
+    const id = ids()[0] ?? "", now = () => team.all("chores").find((e) => e.id === id)?.value;
+    expect(now()).toMatchObject({ name: "Clean the kitchen", parts: ["Counters", "Floor"] });
+    await press("More for Clean the kitchen"); await press("Edit");
+    await type("Notes", "Mop is in the hall"); await press("Save changes");
+    expect(now()).toMatchObject({ notes: "Mop is in the hall", parts: ["Counters", "Floor"] });
+    await press("More for Clean the kitchen"); await press("Edit");
+    await type("Parts, one on each line", ""); await press("Save changes");
+    expect(now()).toMatchObject({ notes: "Mop is in the hall" }); expect(now().parts).toBeUndefined();
+    await press("Undo");
+    expect(now().parts).toEqual(["Counters", "Floor"]);
+  });
+  it("keeps the form with what to put right when a part is too long", async () => {
+    await mount();
+    await press("Add shared chore"); await type("What needs doing", "Clean the kitchen"); await press("More details");
+    await type("Parts, one on each line", "x".repeat(61)); await press("Add chore");
+    expect(dialog()).toContain("A part can be 60 letters long at most."); expect(ids()).toEqual([]);
+  });
+  it("shows everyone how far it is, and lets each person untick only what they did", async () => {
+    await open(); await asha("Counters");
+    expect(row("bins1")).toContain("1 of 2 parts done");
+    expect([box("Counters").checked, box("Counters").disabled, box("Floor").checked, box("Floor").disabled]).toEqual([true, true, false, false]);
+    expect(dialog()).toContain("CountersAsha");
+    await put("asha", factsId("bins1"), kitchen({ parts: ["Counters", "Floor", "Bin"] }));
+    await flip("Floor");
+    expect(dialog()).toContain("FloorYou"); expect(row("bins1")).toContain("2 of 3 parts done");
+    expect(shell.did.mock.calls.map(([w]) => w)).toEqual(["did a part of it"]);
+    await flip("Floor");
+    expect(ids()).not.toContain(partsId("bins1", "me1")); expect(row("bins1")).toContain("1 of 3 parts done");
+  });
+  it("is done with the last part, by everyone who did one, and Undo takes that back", async () => {
+    await open(); await asha("Counters"); await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 1 });
+    await flip("Floor");
+    expect(dialog()).toContain("Ashalast did it today");
+    expect(text() + document.body.textContent).toContain("Marked done: Clean the kitchen");
+    expect(team.all("chores").find((e) => e.id === doneId("bins1", TODAY, "me1"))?.value).toEqual({ name: "Ben", with: [{ id: "asha", name: "Asha" }] });
+    expect(dialog()).toContain("You, with Asha"); expect(row("bins1")).toContain("last done today by Asha and you");
+    expect([box("Floor").checked, box("Floor").disabled]).toEqual([true, true]);
+    await press("Undo");
+    expect(ids()).not.toContain(doneId("bins1", TODAY, "me1")); expect([box("Counters").checked, box("Floor").checked]).toEqual([true, false]);
+    expect(row("bins1")).toContain("1 of 2 parts done");
+  });
+  it("counts whoever did a part when Done is pressed with some left, and says so when it was not saved", async () => {
+    await open(); await asha("Counters");
+    team.state.refuse = Object.assign(new Error("room says no"), { collabCode: "collab_offline" });
+    await flip("Floor");
+    expect(document.body.textContent).toContain("Mini cannot reach your team just now."); expect(ids()).not.toContain(partsId("bins1", "me1"));
+    team.state.refuse = undefined;
+    await press("Mark Clean the kitchen done");
+    expect(team.all("chores").find((e) => e.id === doneId("bins1", TODAY, "me1"))?.value.with).toEqual([{ id: "asha", name: "Asha" }]);
+  });
+  it("can only be looked at by a viewer", async () => {
+    team.say(team.scope({ role: "viewer" }));
+    await open(); await asha("Counters");
+    expect([box("Counters").disabled, box("Floor").disabled]).toEqual([true, true]); expect(dialog()).toContain("CountersAsha");
   });
 });
 

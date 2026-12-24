@@ -237,7 +237,7 @@ it("brings up a block that passed with its task still open, and moves or drops i
   const said = (id: string) => root.querySelector(`[data-event="${id}"]`)?.getAttribute("aria-label");
   expect(said("p1")).toContain("task not done");
   expect(said("gone")).toContain("task done");
-  expect(said("other")).not.toContain("task");
+  expect(said("other")).not.toMatch(/task (?:not )?done/);
   await press("Move Write the launch note to the next open time");
   expect(lab.mine.get("p1")?.value).toMatchObject({ start: on(7, 12), end: on(7, 13), ...forTask("t1") });
   expect(toasted()).toEqual(["Moved “Work on t1” to Wed 12 – 1 PM", "Undo"]);
@@ -415,7 +415,7 @@ it("says why there is nothing to list", async () => {
   await start();
   await press("More");
   await click([...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((x) => x.textContent === "Fit my tasks"), "the row in More");
-  expect(panel()?.textContent).toContain("Board is not installed here");
+  expect(panel()?.textContent).toContain("Board is not installed or is turned off");
   expect(button("Find times")).toBeUndefined();
 });
 

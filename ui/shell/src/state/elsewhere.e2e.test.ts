@@ -35,7 +35,7 @@ vi.mock("../api/client", async (orig) => {
   };
 });
 
-import { readElsewhere } from "./elsewhereStore";
+import { lookElsewhere, readElsewhere } from "./elsewhereStore";
 import { visibleFrames } from "./frames";
 import { contexts } from "./store";
 
@@ -84,5 +84,18 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("reads the same room in the person's oth
     ]);
     expect(JSON.stringify(answer)).not.toMatch(/Quiet|Not for Asha/);
     expect(JSON.stringify(await asha.call("GET", room(asha, "project", website)))).toBe(before);
+
+    // One real session there: Asha looks into it from her project, and a session nobody wrote in is empty, not made.
+    const path = (session: string) => room(asha, "project", website).replace("/sessions", `/s.${session}`);
+    await ben.call("POST", room(ben, "project", website, "/ops").replace("/sessions", "/s.web1"), { session: "e2e", ops: [
+      { op: "set", id: "c1", value: { t: "card", text: "Bigger search box", lane: "actions", by: { id: ben.id, name: "Ben" }, at: 1 } }, { op: "set", id: "c2", value: "Taken off" }] });
+    await ben.call("POST", room(ben, "project", website, "/ops").replace("/sessions", "/s.web1"), { session: "e2e", ops: [{ op: "del", id: "c2" }] });
+    const there = answer.places[0]?.context as Context, frame = { appId: APP, itemId: "i1", context: asha.context } as unknown as FrameCtx;
+    const was = JSON.stringify(await asha.call("GET", path("web1")));
+    expect(await lookElsewhere(frame, there, "s.web1")).toEqual({ ok: true, entries: [{ id: "c1", value: expect.objectContaining({ text: "Bigger search box" }) }] });
+    expect(JSON.stringify(await asha.call("GET", path("web1")))).toBe(was);
+    expect(await lookElsewhere(frame, there, "s.never")).toEqual({ ok: true, entries: [] });
+    expect(await lookElsewhere(frame, { ...there, workspace: `${asha.account}/${quiet}`, project: undefined }, "s.web1")).toEqual({ ok: false, reason: "refused" });
+    expect(await lookElsewhere({ ...frame, context: home } as FrameCtx, there, "s.web1")).toEqual({ ok: false, reason: "refused" });
   } finally { await t.end(); }
 }, 90_000);

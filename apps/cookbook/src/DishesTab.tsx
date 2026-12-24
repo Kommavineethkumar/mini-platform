@@ -25,7 +25,7 @@ const FACES = 3;
 export interface TeamActs { open: (d: TeamRow) => void; wish: (d: TeamRow, on: boolean) => void; plan?: (d: TeamRow) => void; keep: (d: TeamRow) => void; takeOff: (d: TeamRow) => void }
 export const teamMenu = (d: TeamRow, acts: TeamActs, mayWrite: boolean): MoreItem[] => [
   { label: "Save to your dishes", icon: "plus", onSelect: () => acts.keep(d) },
-  ...(mayWrite ? [{ label: "Take off the shared dishes", icon: "x" as const, onSelect: () => acts.takeOff(d) }] : []),
+  ...(mayWrite ? [{ label: "Take off the shared dishes", icon: "trash" as const, onSelect: () => acts.takeOff(d) }] : []),
 ];
 
 /** Who would like it, and when it comes. */
@@ -70,7 +70,7 @@ function TeamList({ rows, mayWrite, acts, onShare }: { rows: readonly TeamRow[];
     <>
       <header class="head">
         <h1>{query.trim() ? `${counted(found.length, "dish", "dishes")} found` : counted(rows.length, "dish", "dishes")}</h1>
-        {mayWrite && onShare && <Button kind="primary" icon="plus" onClick={onShare}>Share your dishes</Button>}
+        {mayWrite && onShare && <Button kind="primary" icon="share" onClick={onShare}>Share your dishes</Button>}
       </header>
       {(rows.length >= SEARCH_FROM || query) && <div class="finders" ref={search}><Field icon="search" type="search" ariaLabel="Search by name or ingredient" placeholder="Search by name or ingredient" value={query} onInput={setQuery} /></div>}
       {/* Nothing found is said by the panel below. */}
@@ -113,7 +113,7 @@ export function ShareDishesDialog({ dishes, one, shared, rows, desk, onDone, onC
   }
   const again = !!one && there.has(one.id);
   return (
-    <Dialog title={again ? `Share your newest ${one.name}` : one ? `Share ${one.name}` : "Share your dishes"} width={440} onClose={onClose}
+    <Dialog title={again ? `Share your newest ${one.name}` : one ? `Share ${one.name}` : "Share your dishes"} width={440} typed={[...chosen].sort()} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Sharing…" disabled={!shared.live} onClick={() => void go()}>{one || !chosen.size ? "Share" : `Share ${counted(chosen.size, "dish", "dishes")}`}</BusyButton></>}>
       <div class="fields">
         <p>{`Everyone in ${shared.place} sees ${one ? "this dish as it is now, with its" : "the dishes you choose as they are now, with their"} ingredients and steps.${again ? " It takes the place of the one you shared before." : ""}`}</p>

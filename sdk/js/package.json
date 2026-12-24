@@ -32,9 +32,17 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./picture": {
+      "types": "./src/picture.ts",
+      "default": "./src/picture.ts"
+    },
     "./sendTo": {
       "types": "./src/sendTo.ts",
       "default": "./src/sendTo.ts"
+    },
+    "./readAloud": {
+      "types": "./src/readAloud.ts",
+      "default": "./src/readAloud.ts"
     },
     "./sha256": {
       "types": "./src/sha256.ts",
