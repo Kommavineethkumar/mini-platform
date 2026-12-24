@@ -339,6 +339,15 @@ fn a_new_mini_version_is_one_notification_that_opens_about() {
 }
 
 #[test]
+fn failing_backups_are_one_notification_that_opens_their_row() {
+    let t = Tracker::default();
+    let c = t.backup_failed(&ev("backup.auto.failed", T0, json!({"reason": "folder_missing", "message": "The folder Backups is not there."}))).unwrap();
+    assert_eq!(c.route.view_open(), json!({"appId": "core", "viewId": "settings", "params": {"section": "privacy", "row": "backup-auto"}}));
+    assert_eq!(render(Level::Glance, &c, 1).1, "Automatic backups are not working");
+    assert_eq!(render(Level::Full, &c, 1).1, "Automatic backups are not working. The folder Backups is not there.");
+}
+
+#[test]
 fn high_and_urgent_activities_are_candidates_but_not_recordings() {
     let mut t = Tracker::default();
     assert!(t.activity(&start("a", "agent", "normal", T0), &names).is_empty());
