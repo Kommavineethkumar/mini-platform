@@ -86,7 +86,7 @@ export function PatternsView({weekly, sentences, hours}: {weekly: Weekly; senten
   const unused = shares.filter(s => s.hours === 0);
   const kpi = (r: string) => `kpi${on(r) ? " cw-lit" : ""}`;
   const numbers = <>
-    <p>{weekly.recommendation}</p>
+    {weekly.recommendation && <p>{weekly.recommendation}</p>}
     <dl class="kpis" aria-label="This week">
       <div class={kpi("closed")} data-ref="closed"><dt class="kpi-l">Closed hours</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.count}</dd>{prev !== null && <dd class={`pt-vs${weekly.count > prev ? " pt-up" : weekly.count < prev ? " pt-down" : ""}`}>{vsLastWeekLabel(weekly.count, prev)}</dd>}</div>
       <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.averageValue?.toFixed(1) ?? <><span aria-hidden="true">—</span><span class="sr-only">No value yet</span></>}</dd></div>

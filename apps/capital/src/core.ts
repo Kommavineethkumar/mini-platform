@@ -114,6 +114,9 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
   return { count, categoryCounts, averageValue: scored ? sum / scored : null, outputCount, interruptions, modes, timeBands, days, recommendation };
 }
 
+/** Whether that advice only names the most frequent category: it steps back when the person has said where they want their hours to go. */
+export const namesFrequent = (recommendation: string): boolean => recommendation.startsWith("Consider ");
+
 /** RFC 4180-style quoting; include every field in the original backup rows. */
 export function hoursCsv(hours: Row[]): string {
   const fieldSet = new Set<string>();

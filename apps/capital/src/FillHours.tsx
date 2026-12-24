@@ -1,15 +1,18 @@
 // Fill in hours from your day (Labs): one quiet line on Today, and the short list it opens. Nothing is added without the press at its end.
+import { mini } from "@mini/sdk";
 import { Button, Checkbox, IconButton, LinkButton, Segmented } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ActAll, categories, type Row } from "./core";
 import { clockAt, DAY, HOUR, minutesOf } from "./dayTime";
-import { type Edit, isTicked, lineWords, type Offer, offersFor, pressWords, toSave, YESTERDAY_UNTIL } from "./fillDay";
+import { type Edit, isTicked, LEFT_KEY, leftOf, lineWords, type Offer, offersFor, pressWords, toSave, YESTERDAY_UNTIL } from "./fillDay";
 import { focusSoon } from "./focusSoon";
 import { addDays } from "./planTimes";
-import { useDayTook, useLeftOut } from "./useDayTook";
+import { useDayTook } from "./useDayTook";
+import { useStored } from "./useStored";
 import "./fillHours.css";
 
 const VALUES = (["1", "2", "3", "4", "5"] as const).map(value => ({ value, label: value }));
+const packLeft = (keys: string[]) => ({ keys: keys.slice(-100) });
 type Value = "" | (typeof VALUES)[number]["value"];
 
 export function FillHours({ hours, today, now, actAll, quiet, open, setOpen, onDone }: {
@@ -21,7 +24,8 @@ export function FillHours({ hours, today, now, actAll, quiet, open, setOpen, onD
   onDone: () => HTMLElement | null;
 }) {
   const minutes = minutesOf(now), before = addDays(today, -1);
-  const { left, change } = useLeftOut(today);
+  // Today starts afresh in another workspace, so the one in front now stays the one this is kept for.
+  const { value: left, change } = useStored(LEFT_KEY, mini.context?.workspace, stored => leftOf(stored, today), packLeft);
   const [openDay, setOpenDay] = useState("");
   const morning = minutes < YESTERDAY_UNTIL || (open && openDay === before), hour = Math.floor(minutes / HOUR);
   const old = useDayTook(morning ? before : null, hour), fresh = useDayTook(today, hour);
@@ -39,7 +43,7 @@ export function FillHours({ hours, today, now, actAll, quiet, open, setOpen, onD
 
   const close = () => { setOpen(false); setChanging(""); focusSoon(() => line.current?.querySelector<HTMLElement>("button")); };
   const edit = (o: Offer, e: Edit) => setEdits(all => ({ ...all, [o.key]: { ...all[o.key], ...e } }));
-  const leave = (keys: string[]) => { if (keys.length) change(all => [...all.filter(k => !keys.includes(k)), ...keys]); setOut(keys); };
+  const leave = (keys: string[]) => { if (keys.length) void change(all => [...all.filter(k => !keys.includes(k)), ...keys]); setOut(keys); };
   const ticked = offers.filter(o => isTicked(o, edits[o.key]));
   const add = async () => {
     if (busy.current || ticked.length === 0) return;
@@ -57,7 +61,7 @@ export function FillHours({ hours, today, now, actAll, quiet, open, setOpen, onD
   const dayWord = yesterday ? "yesterday" : "today";
   if (!open || (offers.length === 0 && !read?.missed.length)) return offers.length || out.length ? <section ref={line} class="fill-line">
     {out.length > 0 && <p class="quiet" role="status">{out.length === 1 ? "1 hour was left out. " : `${out.length} hours were left out. `}
-      <LinkButton size="inline" onClick={() => { change(all => all.filter(k => !out.includes(k))); setOut([]); focusSoon(() => line.current?.querySelector<HTMLElement>("button")); }}>{out.length === 1 ? "Bring it back" : "Bring them back"}</LinkButton></p>}
+      <LinkButton size="inline" onClick={() => { void change(all => all.filter(k => !out.includes(k))); setOut([]); focusSoon(() => line.current?.querySelector<HTMLElement>("button")); }}>{out.length === 1 ? "Bring it back" : "Bring them back"}</LinkButton></p>}
     {offers.length > 0 && <><p>{lineWords(offers, dayWord)}</p><Button size="sm" onClick={() => { setOut([]); setOpenDay(day); setOpen(true); }}>Fill them in</Button></>}
   </section> : null;
   return <section ref={line} class="fill-hours" aria-labelledby="fill-h" onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); if (changing) setChanging(""); else close(); } }}>
