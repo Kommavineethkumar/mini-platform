@@ -69,7 +69,8 @@ export async function saveReceipt(p: UndoPlatform, r: ReceiptReview, rows: reado
     try {
       const { action, input } = rowCall(r, row, before.elsewhere !== undefined || !!o.again);
       const out = await call(p, action, input);
-      const made: SavedEntry = { row: row.id, app: row.app, title: titleOf(row), ...(idOf(out) ? { id: idOf(out)! } : {}), ...(undoOf(out) ? { undo: undoOf(out)! } : {}) };
+      const id = idOf(out), undo = undoOf(out);
+      const made: SavedEntry = { row: row.id, app: row.app, title: titleOf(row), ...(id ? { id } : {}), ...(undo ? { undo } : {}) };
       saved.push(made);
       await keep(p, r, o.now(), (e) => [...e.filter((x) => x.row !== row.id), made]);
       // An entry another app writes gets the category the person usually gives such words. Here they saw one and kept it.
