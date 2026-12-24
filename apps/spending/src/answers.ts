@@ -54,7 +54,8 @@ const limitedFor = (month: string, today: string): boolean => month >= monthOf(t
 
 export function monthOut(month: string, entries: readonly Entry[], before: readonly Entry[], book: Book, today: string, limit: number): MonthOut {
   const say = sayIn(book), total = sum(entries), running = month === monthOf(today);
-  const compared = before.length && entries.length && month <= monthOf(today) ? { now: soFar(entries, running, today), before: soFar(before, running, today) } : null;
+  // With nothing before to compare with, the sentence would only say the total again.
+  const both = before.length && entries.length && month <= monthOf(today) ? { now: soFar(entries, running, today), before: soFar(before, running, today) } : null, compared = both?.before ? both : null;
   const dec = (n: number): number => toDecimal(n, book.cash);
   return {
     month, currency: currencyOut(book), total: dec(total), count: entries.length, limit: book.limit === null ? null : dec(book.limit),
@@ -98,13 +99,14 @@ export function monthScreen(entries: readonly Entry[], book: Book, today: string
     id: `category:${c.id}`, title: c.name, subtitle: entriesWord(c.count), icon: "tag", tags: [{ text: say(c.total) }, ...(c.limit === null ? [] : [{ text: limitShort(c.total, c.limit, say) }])],
     actions: [{ do: "open", title: "Show these entries", icon: "list", view: "main", params: { month, category: c.name } }],
   }));
+  const hidden = new Set(book.categories.filter((c) => c.hidden).map((c) => c.id));
   const rows: LauncherItem[] = entries.slice(0, LAUNCHER_ENTRIES).map((e) => {
     const out = entryOut(e, book);
     return {
       id: e.id, title: nameOf(out), subtitle: `${dayTitle(e.date, today)} · ${out.category}`, icon: "note", tags: [{ text: say(signed(e)) }],
       actions: [
         { do: "open", title: "Open entry", icon: "edit", view: "main", params: { month, entry: e.id } },
-        { do: "run", title: "Add the same today", icon: "copy", action: "spending.add.v1", input: { amount: out.amount, what: e.what, category: out.category, ...(e.back ? { moneyBack: true } : {}) }, after: "refresh" },
+        { do: "run", title: "Add the same today", icon: "copy", action: "spending.add.v1", input: { amount: out.amount, what: e.what, ...(hidden.has(e.cat) ? {} : { category: out.category }), ...(e.back ? { moneyBack: true } : {}) }, after: "refresh" },
         { do: "run", title: "Delete entry", icon: "trash", tone: "danger", action: "spending.delete.v1", input: { id: e.id }, after: "refresh" },
       ],
     };
