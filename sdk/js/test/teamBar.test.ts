@@ -389,6 +389,9 @@ describe("comments on a record", () => {
     expect(document.activeElement).toBe(box());
     await press("Close"); await tick();
     expect(document.activeElement).toBe(own);
+    // Without a press the app cannot open them.
+    Object.defineProperty(navigator, "userActivation", { value: { isActive: false }, configurable: true });
+    try { talk?.("deals", "a"); await tick(); expect(document.activeElement).toBe(own); } finally { Reflect.deleteProperty(navigator, "userActivation"); }
     // From the line's own list, the way back is that list.
     await press("1 comment"); await press("Acme"); await press("Back");
     expect(bar()?.textContent).toContain("Acme");

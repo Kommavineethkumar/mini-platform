@@ -217,9 +217,13 @@ describe("host events in the shell store", () => {
     s.handleEvent(ev("toast", { appId: "dev.mini.platform", text: "Reminder: 5-minute timer is up", deliver: true }));
     s.handleEvent(ev("toast", { appId: "dev.t", text: "Reminder: not one of Mini's" }));
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(s.toasts.value.map((t) => [t.text, t.action, t.private])).toEqual([["Reminder: 5-minute timer is up", "Again in 10 min", true]]);
+    expect(s.toasts.value.map((t) => [t.text, t.action, t.private, t.source])).toEqual([["Reminder: 5-minute timer is up", "Again in 10 min", true, { app: "core" }]]);
     s.toasts.value[0]!.onAction!();
     expect(invoke).toHaveBeenCalledWith({ action: "platform.reminder.set.v1", input: { text: "10-minute timer is up", at: new Date(Date.now() + 600_000).toISOString() } });
+    const { second } = s.toasts.value[0]!;
+    expect(second?.label).toBe("In 1 hour");
+    second!.run();
+    expect(invoke).toHaveBeenLastCalledWith({ action: "platform.reminder.set.v1", input: { text: "1-hour timer is up", at: new Date(Date.now() + 3_600_000).toISOString() } });
     await vi.advanceTimersByTimeAsync(31_000);
     expect(s.toasts.value).toEqual([]);
     invoke.mockRestore();
