@@ -67,7 +67,7 @@ body .btn.primary:not(:disabled) { background: var(--ink-fill); color: var(--on-
 .omni-field.private { background: var(--private-wash); box-shadow: inset 0 0 0 1px var(--private); }
 .omni-field.agent { box-shadow: inset 0 0 0 1px var(--agent-line); }
 .omni-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: calc(12.5px * var(--text-scale)); color: var(--ink); padding: 0; height: 24px; }
-.omni-field input.idle { text-overflow: ellipsis; }
+.omni-field input.idle, .omni-field input:placeholder-shown { text-overflow: ellipsis; }
 .omni-field input::placeholder { color: var(--faint); }
 .omni-ind { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); flex: none; min-width: 24px; border: 0; background: transparent; padding: 0 var(--sp-1); color: var(--faint); height: 24px; border-radius: 5px; }
 button.omni-ind { color: var(--muted); }
@@ -155,7 +155,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .pn-say { display: block; text-wrap: pretty; }
 .pn-say + .pn-say { margin-top: var(--sp-15); }
 .pn-why { margin-top: var(--sp-25); font-size: var(--fs-sm); }
-.pn-why > summary { cursor: pointer; width: fit-content; margin-inline: auto; }
+.pn-why > summary { cursor: pointer; width: fit-content; margin-inline: auto; white-space: nowrap; }
 .pn-why > code { display: block; margin-top: var(--sp-1); overflow-wrap: anywhere; user-select: text; }
 .page-note.premended { padding: var(--sp-4); overflow: auto; }
 .page-note.premended > .mini-error-card { width: 100%; max-width: 520px; }
@@ -192,7 +192,10 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .agent-bar .ab-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .agent-bar b { font-weight: var(--fw-semibold); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agent-bar .sub { color: var(--muted); font-size: var(--fs-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-bar .err { flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 34%; height: 24px; padding: 0 var(--sp-2); border-radius: var(--r-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--danger-ink); background: color-mix(in srgb, var(--danger-ink) 9%, transparent); font-size: var(--fs-sm); }
+/* What is happening keeps its room: a long problem shortens first, its whole text in the title. */
+.agent-bar .ab-text { min-width: min(15em, 100%); }
+.agent-bar .err { flex: 0 1 auto; min-width: 0; max-width: 34%; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--danger-ink); background: color-mix(in srgb, var(--danger-ink) 9%, transparent); font-size: var(--fs-sm); }
+.agent-bar .err > svg { vertical-align: -2px; margin-right: var(--sp-1); }
 .agent-bar .ab-actions { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
 .agent-bar .ab-stop { color: var(--danger-ink); }
 
@@ -298,8 +301,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dll-kind { flex: none; min-width: 30px; height: 30px; padding: 0 var(--sp-05); border-radius: var(--c-tile-r, var(--r-sm)); background: var(--fill2); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .03em; }
 .dll-main { flex: 1; min-width: 0; }
 .dll-name { font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dll-sub { font-size: var(--fs-micro); color: var(--muted); display: flex; align-items: center; gap: var(--sp-05); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.dll-card.fresh .dll-sub svg { color: var(--ok-ink); flex: none; }
+.dll-sub { font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dll-card.fresh .dll-sub svg { color: var(--ok-ink); vertical-align: -1px; }
 /* Ask from where it asked (Labs): where a landed download came from, one quiet line that ends in an ellipsis when it is long. */
 .dll-from { display: block; }
 .dll-acts { flex: none; display: flex; align-items: center; }
@@ -348,10 +351,10 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .int-in > p, .int-in > div > p[role] { margin: 0; }
 /* What a page is doing, or what went wrong with it: a quiet line, and a soft card with its way out beside the words. */
 .int-in > p[role="status"]:not(.said) { color: var(--muted); font-size: var(--fs-sm); }
-.int-in > p[role="alert"], .bm-layout p[role="alert"], .int-in > div:has(> p[role="alert"]) { padding: var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--danger-wash); color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.bm-layout div > p[role="alert"] { margin: 0 0 var(--sp-2); }
+:where(.int-in > p, .bm-layout p, .tg-item p, section > p, .mini-dialog .db > p, .rl-note > p)[role="alert"],
+.int-in > div:has(> p[role="alert"]) { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--danger-wash); color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .int-in > div:has(> p[role="alert"]) { display: flex; align-items: center; gap: var(--sp-2) var(--sp-25); flex-wrap: wrap; }
-.int-in > div > p[role="alert"] { flex: 1 1 12rem; min-width: 0; }
+.int-in > div > p[role="alert"] { flex: 1 1 12rem; min-width: 0; padding: 0; background: none; }
 /* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
 .hist-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-25); align-items: center; }
 .hist-search { flex: 1 1 15rem; max-width: 320px; min-width: 0; }
@@ -710,6 +713,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .engine-progress small { color: var(--muted); }
 .engine-progress button { min-height: 24px; border: 0; border-radius: var(--c-btn-r, 5px); padding: var(--sp-1) var(--sp-15); background: var(--fill2); color: var(--ink); font: inherit; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .engine-progress button:hover:not(:disabled) { background: var(--sel-strong); }
+/* The kit's own small x beside them, not a third filled button. */
+.engine-progress .ib:not(:hover) { background: transparent; color: var(--muted); }
 .engine-progress button:disabled { opacity: var(--op-disabled); cursor: default; }
 .br-chip[draggable=true] { cursor: grab; }
 .br-chip[draggable=true]:active { cursor: grabbing; }
@@ -721,7 +726,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .br-bar .id-chip, .br-bar .eng-chip { min-width: 28px; justify-content: center; padding-inline: var(--sp-1); font-size: 0; }
   .agent-bar { flex-wrap: wrap; padding: var(--sp-2); gap: var(--sp-15) var(--sp-2); }
   .agent-bar .sub { white-space: normal; }
-  .agent-bar .err { max-width: 100%; }
+  .agent-bar .ab-text { flex-basis: calc(100% - var(--sp-10)); }
+  .agent-bar .err { max-width: 100%; margin-left: var(--sp-8); white-space: normal; }
   .agent-bar .ab-actions { flex-basis: 100%; justify-content: flex-end; }
   .omni-warn { display: none; }
   /* The question keeps the first line to itself; its answers sit under it at the end, not squeezed beside a thin column of words. */
@@ -762,7 +768,10 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 /* Drawn inside the list: the panel clips what sticks out of it, which cut the ring off at both sides. */
 .id-list:focus-visible { box-shadow: inset 0 0 0 var(--bw-strong) var(--focus-ring); border-radius: var(--r-md); }
 .id-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) 0; }
-.id-url { word-break: break-all; font-size: var(--fs-sm); }
+.id-url { overflow-wrap: anywhere; font-size: var(--fs-sm); }
+/* A dialog's own body sets the space between its parts; a paragraph's margin came on top of it. */
+.mini-dialog .db > p:first-child { margin-top: 0; }
+.mini-dialog .db > p:last-child { margin-bottom: 0; }
 @media (forced-colors: active) { .id-chip.id-project, .id-chip.id-missing { border: 1px solid CanvasText; box-shadow: none; } }
 
 

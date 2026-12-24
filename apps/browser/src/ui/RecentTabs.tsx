@@ -16,7 +16,7 @@ export function RecentTabs({ rows, index, onPick }: { rows: readonly Tab[]; inde
             onPointerDown={(e) => e.preventDefault()} onClick={() => onPick(t.id)}>
             <SiteTile url={t.url} title={t.title} size={20} />
             <span class="br-recent-title">{title}</span>
-            {host && host !== title ? <span class="br-recent-host">{host}</span> : null}
+            {host && host.toLowerCase() !== title.toLowerCase() ? <span class="br-recent-host">{host}</span> : null}
           </button>
         );
       })}
