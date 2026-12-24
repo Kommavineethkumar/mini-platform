@@ -83,7 +83,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.31.0",
+    "version": "1.32.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -104,7 +104,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.7.0",
+    "version": "1.8.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -137,7 +137,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -146,9 +146,10 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.13.0",
+    "version": "0.14.0",
     "permissions": {
       "actions.invoke": {},
+      "notify": {},
       "portal.api": {},
       "schedule": {},
       "shell.views": {},
