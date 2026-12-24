@@ -6,7 +6,7 @@ import { bestOf, type DatesOut } from "./dates";
 import { addDays, isDay } from "./days";
 import { dots, enterSaves, useSaving, useTicks } from "./parts";
 import { attempt, dates, moveRows, trips, under, type Desk } from "./shared";
-import { names } from "./Together";
+import { names } from "./people";
 import { Votes } from "./Wants";
 import type { TripOut } from "./worker";
 

@@ -20,6 +20,7 @@ import { ResultSheet, ShareResultButton, ShareResultDialog } from "./Results";
 import { Gallery, type GalleryHandle } from "./Gallery";
 import { GroupsButton } from "./GroupsButton";
 import { NoMatch } from "./NoMatch";
+import { RunsToTell } from "./Runners";
 import { SharedTab, TeamSheet, sharingNote } from "./Team";
 import { useSharedItem, useSharedOpen } from "./sharedItem";
 import { isResultKey } from "../teamResults";
@@ -433,6 +434,7 @@ export function App() {
               ) : cards(shown)}
             </>
           ) : (<>
+            {team?.phase === "open" && d.recipes && d.routines && !d.routineError && <RunsToTell team={team} recipes={d.recipes} routines={d.routines} />}
             {week.on && !!d.routines?.length && <RoutineViewSwitch week={week} />}
             {week.view === "week" && d.routines?.length ? (<>
               <Away away={away} actions={d.actions} refresh={d.refresh} button={(r) => ({ label: "Show in list", icon: "right", press: () => week.openInList(r.id) })} />
@@ -476,7 +478,7 @@ export function App() {
           onMake={() => setPanel({ kind: "edit", key: newDraftKey(), draft: starterFor(panel.thing), thing: panel.thing })} />
       )}
       {panel.kind === "shared" && team && d.recipes && (
-        <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} suggest={panel.suggest} team={team} discuss={discuss} recipes={d.recipes} routines={d.routines ?? []} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })}
+        <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} suggest={panel.suggest} team={team} discuss={discuss} recipes={d.recipes} routines={d.routineError ? null : d.routines} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })} onResult={openShared}
           onHeld={onHeld} onChanged={d.refresh} onSay={(text, back) => { undo.current = back ? () => undoSaid(back) : null; mini.ui.toast(text, back && UNDO); void d.refresh(); }}
           onAdded={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }}
           onUpdated={(r, back) => {
@@ -506,7 +508,7 @@ export function App() {
           onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "routine" && !looking && find(panel.recipeId) && (
-        <RoutineSheet key={panel.routineId ?? `new ${panel.at ?? ""}`} recipe={find(panel.recipeId)!} start={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs}
+        <RoutineSheet key={panel.routineId ?? `new ${panel.at ?? ""}`} recipe={find(panel.recipeId)!} start={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs} team={team}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} onDeleted={(id) => { undo.current = () => putBack("routine", id); }} />
       )}
       {team && sharingNow && <ShareResultDialog key={sharingNow.run.id} team={team} recipe={sharingNow.recipe} run={sharingNow.run} onDone={() => setSharing(null)} />}

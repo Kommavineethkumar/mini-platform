@@ -12,7 +12,7 @@ export const projectKey = (id: string) => `project:${id}`;
 /** Drafts shown, and drafts read from storage to describe them. */
 export const MAX_ROWS = 5;
 
-export interface ProjectRow { id: string; name: string; updatedAt: number }
+export interface ProjectRow { id: string; name: string; updatedAt: number; ask?: string }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -22,7 +22,7 @@ export function projectRows(raw: unknown): ProjectRow[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((p): p is ProjectRow => !!p && typeof p === "object" && typeof (p as ProjectRow).id === "string" && (p as ProjectRow).id !== "" && typeof (p as ProjectRow).name === "string" && typeof (p as ProjectRow).updatedAt === "number" && Number.isFinite((p as ProjectRow).updatedAt))
-    .map((p) => ({ id: p.id, name: p.name, updatedAt: p.updatedAt }))
+    .map((p) => ({ id: p.id, name: p.name, updatedAt: p.updatedAt, ...(typeof p.ask === "string" && p.ask ? { ask: p.ask } : {}) }))
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
@@ -30,7 +30,8 @@ export function projectRows(raw: unknown): ProjectRow[] {
 export function nextStep(raw: unknown): string {
   if (!raw || typeof raw !== "object") return "";
   const d = raw as Partial<Draft>;
-  if (!d.app) return typeof d.asked === "string" && d.asked.trim() && !d.visual ? "Ready: press Make it" : "Look it over, then add it";
+  const words = d.asked ?? d.wanted;
+  if (!d.app) return typeof words === "string" && words.trim() && !d.visual ? "Ready: press Make it" : "Look it over, then add it";
   const turns = Array.isArray(d.app.turns) ? d.app.turns : [], at = turns[d.app.head], last = turns[turns.length - 1];
   if (last?.status === "failed") return "Last change failed. Try again";
   if (last?.status === "stopped") return "Last change was stopped";
@@ -58,7 +59,7 @@ export function draftsWidget(rows: ProjectRow[], drafts: Record<string, unknown>
   if (!rows.length) return { kind: "empty", title: "Drafts", updatedAt: now, private: true, empty: { text: "No drafts yet. Say what you need and an app starts here." }, add: DESCRIBE, footer: { text: "Open Builder", open: home }, glance: { text: "No drafts", icon: "puzzle" } };
   const items = rows.slice(0, MAX_ROWS).map((r) => {
     const sub = nextStep(drafts[r.id]);
-    return { id: r.id, title: clip(r.name.trim() || "Untitled app", 60), ...(sub ? { subtitle: sub } : {}), icon: "puzzle", private: true as const, open: { ...home, params: { project: r.id } } };
+    return { id: r.id, title: clip(r.name.trim() || r.ask || "Untitled app", 60), ...(sub ? { subtitle: sub } : {}), icon: "puzzle", private: true as const, open: { ...home, params: { project: r.id } } };
   });
   const rest = rows.length - items.length;
   return {

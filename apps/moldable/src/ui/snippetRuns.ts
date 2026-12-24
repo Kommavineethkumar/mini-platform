@@ -1,5 +1,6 @@
 // Running notebook snippets: each snippet's last result, and running a whole page in order.
 import { useState } from "preact/hooks";
+import { isCode, pageMark, type PageRun, type Stopped } from "../core/pageRuns";
 import type { Session } from "../core/session";
 import type { Snippet } from "../core/notebook";
 import { useSignals } from "./hooks";
@@ -20,12 +21,14 @@ export function useSnippetRuns(session: Session) {
   const put = (id: string, run: SnippetRun) => setRuns((r) => ({ ...r, [id]: run }));
 
   // `origin` is the snippet id, so running a snippet again replaces only its own examples.
-  async function exec(s: Snippet): Promise<void> {
+  async function exec(s: Snippet): Promise<SnippetRun> {
     put(s.id, { source: s.source, state: "running" });
     const o = await session.run(s.source, { origin: s.id, signal: signal() });
-    put(s.id, o.result.ok
+    const run: SnippetRun = o.result.ok
       ? { source: s.source, state: "done", ms: o.ms, printed: o.printed, value: o.result.value }
-      : { source: s.source, state: "error", message: o.result.error.message, line: o.result.error.line, printed: o.printed });
+      : { source: s.source, state: "error", message: o.result.error.message, line: o.result.error.line, printed: o.printed };
+    put(s.id, run);
+    return run;
   }
 
   async function run(s: Snippet): Promise<void> {
@@ -33,9 +36,17 @@ export function useSnippetRuns(session: Session) {
     if (s.kind === "example") for (const e of session.examples.list()) if (e.origin === s.id) await session.examples.run(e.name);
   }
 
-  async function runPage(snippets: Snippet[]): Promise<void> {
-    for (const s of snippets) if (s.kind !== "text") await exec(s);
+  /** What came of it, counted. It stays on this device. */
+  async function runPage(snippets: Snippet[]): Promise<PageRun> {
+    const failed: Stopped[] = [];
+    for (const [i, s] of snippets.entries()) {
+      const run = isCode(s) && await exec(s);
+      if (run && run.state === "error") failed.push({ part: s.id, n: i + 1, error: run.message });
+    }
     await session.examples.runAll();
+    // Not those of a snippet that was deleted since it ran.
+    const examples = session.examples.list().filter((e) => snippets.some((s) => s.id === e.origin));
+    return { mark: pageMark(snippets), scripts: snippets.filter(isCode).length, failed, stopped: failed.length, examples: examples.length, passed: examples.filter((e) => e.status === "pass").length };
   }
 
   return { runs, run, runPage };

@@ -56,7 +56,7 @@ export function AppSettings(props: {
   focus?: { section: string; row?: string; at?: unknown; areas?: readonly string[] };
   /** Opened from a part that names rows of these settings: show only those rows until the person shows all (appPartFilter.ts). */
   part?: AppPartFilter;
-  /** Open the usual Uninstall confirmation once the removal review has loaded (Apps that grow's "Remove…"). A new value asks again. */
+  /** Open the usual Uninstall confirmation once the removal review has loaded (Apps that grow's "Uninstall…"). A new value asks again. */
   askUninstall?: unknown;
   /** Open one line in the Trust ledger (Settings): an agent's yes this page can't revoke with Undo. */
   openLedgerLine?: (lineId: string) => void;
@@ -128,7 +128,7 @@ export function AppSettings(props: {
   useEffect(() => {
     if (reviewedInstall && reviewedInstall !== installKey) setReviewedInstall(null);
   }, [reviewedInstall, installKey]);
-  // "Remove…" on a wilted tile: the same confirmation the Uninstall button opens, never an uninstall by itself.
+  // "Uninstall…" on a wilted tile: the same confirmation the Uninstall button opens, never an uninstall by itself.
   const asked = useRef<unknown>(undefined);
   useEffect(() => {
     const ask = props.askUninstall;

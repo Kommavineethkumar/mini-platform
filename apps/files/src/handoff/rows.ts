@@ -13,6 +13,12 @@ async function send(sent: Sent, lost: string, opened?: string): Promise<void> {
   } catch { mini.ui.toastError(lost); }
 }
 
+/** A command of a page's shell block at a prompt in its folder; `steps` keeps the next ones in the same terminal. False when it was not taken, which was said. */
+export async function putCommandIn(folder: string, command: string, steps: string): Promise<boolean> {
+  try { return (await mini.intents.send({ intent: "open.terminal", data: { ...terminalSend(folder, "dir").data, command, steps } })).ok; }
+  catch { mini.ui.toastError("Files could not put the command in Terminal. Try again."); return false; }
+}
+
 export const terminalRow = (path: string, kind: string): MoreRow => ({
   key: "open-terminal", label: "Open a terminal here", icon: "term",
   onSelect: () => void send(terminalSend(path, kind), "Files could not open a terminal here. Try again."),

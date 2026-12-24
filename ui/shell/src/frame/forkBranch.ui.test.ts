@@ -63,7 +63,7 @@ afterEach(() => {
 const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
 const key = (el: Element, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
 
-describe("Fork from here in Rewind the desk", () => {
+describe("Open as a new room in Rewind the desk", () => {
   it("is not there with the lab off", () => {
     rewindOpen.value = true;
     act(() => render(h(RewindDeskMount, {}), root));
@@ -74,19 +74,19 @@ describe("Fork from here in Rewind the desk", () => {
     labFork.value = true;
     rewindOpen.value = true;
     act(() => render(h(RewindDeskMount, {}), root));
-    const fork = must(button("Fork from here"));
+    const fork = must(button("Open as a new room"));
     expect(fork).toBeTruthy();
     // The scrubber opens one step back (the 2:30 PM moment); End is the desk now, which cannot be forked.
     const slider = must(root.querySelector('[role="slider"]'));
     key(slider, "End");
-    expect(must(button("Fork from here")).disabled).toBe(true);
-    expect(root.querySelector("#dt-fork-sub")?.textContent).toBe("Pick an earlier moment to fork from it.");
+    expect(must(button("Open as a new room")).disabled).toBe(true);
+    expect(root.querySelector("#dt-fork-sub")?.textContent).toBe("Pick an earlier moment to open it as a new room.");
     key(slider, "Home");
-    expect(must(button("Fork from here")).disabled).toBe(false);
+    expect(must(button("Open as a new room")).disabled).toBe(false);
     expect(root.querySelector("#dt-fork-sub")?.textContent).toContain("the desk you are on, which stays as it is");
-    act(() => { must(button("Fork from here")).click(); });
+    act(() => { must(button("Open as a new room")).click(); });
     expect(rewindOpen.value).toBe(false);
-    expect(currentRoom.value?.name).toBe("Fork of Research at 10:00 AM");
+    expect(currentRoom.value?.name).toBe("Copy of Research at 10:00 AM");
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["browser", "notes"]);
   });
 });
@@ -102,10 +102,10 @@ describe("a moment that was forked before", () => {
     vi.advanceTimersByTime(SAVE_DELAY + 100);
     rewindOpen.value = true;
     act(() => render(h(RewindDeskMount, {}), root));
-    expect(button("Open that fork")).toBeUndefined(); // the scrubber opens on another moment
+    expect(button("Open that copy")).toBeUndefined(); // the scrubber opens on another moment
     key(must(root.querySelector('[role="slider"]')), "Home");
-    expect(root.querySelector("#dt-fork-sub")?.textContent).toBe("You forked this moment before, as “Fork of Research at 10:00 AM”. Fork from here makes another one.");
-    act(() => { must(button("Open that fork")).click(); });
+    expect(root.querySelector("#dt-fork-sub")?.textContent).toBe("You opened this moment before, as “Copy of Research at 10:00 AM”. This makes another copy.");
+    act(() => { must(button("Open that copy")).click(); });
     expect(rewindOpen.value).toBe(false);
     expect(currentRoom.value?.id).toBe(first.id);
     expect(roomsState.value.rooms).toHaveLength(2);
@@ -119,20 +119,20 @@ describe("the branch in Rooms", () => {
     vi.advanceTimersByTime(SAVE_DELAY + 100);
     const fork = must(forkFromMoment("a"));
     act(() => render(h(ForkBranch, {}), root));
-    const branch = must(root.querySelector('[aria-label="Fork"]'));
+    const branch = must(root.querySelector('[aria-label="Copy of an earlier moment"]'));
     expect(branch).not.toBeNull();
     const caps = [...branch.querySelectorAll("figcaption")].map((f) => f.textContent);
-    expect(caps).toEqual(["Writenow, as you left it", "This forkas the desk was at 10:00 AM"]);
+    expect(caps).toEqual(["Writenow, as you left it", "This copyas the desk was at 10:00 AM"]);
     expect(branch.querySelectorAll(".rm-mini.small")).toHaveLength(2);
     expect(branch.querySelector(".fk-sum")?.textContent).toBe("1 of 3 panes put back as it was, pages at their address. 1 opens as it is now. 1 left empty. Nothing the Agent did was run again.");
     expect([...branch.querySelectorAll(".fk-notes li")].map((li) => li.textContent)).toEqual([
       "Notes opens as it is now, its current saved version, not as it was at 10:00 AM.",
       "Private then, or Mini was locked or Presenting, so nothing of this pane was kept. Left empty.",
     ]);
-    expect(forkLine(must(roomsState.value.rooms.find((r) => r.id === fork.id)))).toBe("Forked from Write as it was at 10:00 AM");
+    expect(forkLine(must(roomsState.value.rooms.find((r) => r.id === fork.id)))).toBe("Copied from Write as it was at 10:00 AM");
     expect(root.textContent).not.toMatch(/—|–/);
-    act(() => { must(button("Keep fork")).click(); });
-    expect(root.querySelector('[aria-label="Fork"]')).toBeNull();
+    act(() => { must(button("Keep this copy")).click(); });
+    expect(root.querySelector('[aria-label="Copy of an earlier moment"]')).toBeNull();
     expect(currentRoom.value?.fork?.kept).toBe(true);
   });
 
@@ -143,10 +143,10 @@ describe("the branch in Rooms", () => {
     const fork = must(forkFromMoment("a"));
     vi.advanceTimersByTime(SAVE_DELAY + 100);
     act(() => render(h(ForkBranch, {}), root));
-    act(() => { must(button("Close fork")).click(); });
+    act(() => { must(button("Close this copy")).click(); });
     expect(currentRoom.value?.id).toBe(write.id);
     expect(roomsState.value.rooms.some((r) => r.id === fork.id)).toBe(false);
-    expect(root.querySelector('[aria-label="Fork"]')).toBeNull();
+    expect(root.querySelector('[aria-label="Copy of an earlier moment"]')).toBeNull();
   });
 
   it("is not drawn with the lab off", () => {
@@ -154,7 +154,7 @@ describe("the branch in Rooms", () => {
     forkFromMoment("a");
     labFork.value = false;
     act(() => render(h(ForkBranch, {}), root));
-    expect(root.querySelector('[aria-label="Fork"]')).toBeNull();
+    expect(root.querySelector('[aria-label="Copy of an earlier moment"]')).toBeNull();
   });
 });
 

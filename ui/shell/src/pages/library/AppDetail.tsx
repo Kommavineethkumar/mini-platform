@@ -208,7 +208,7 @@ export function AppDetail(props: {
       {lab ? (
         <div data-testid="listing-touch" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
           {diff.length > 0 && <p class="muted" data-testid="listing-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
-          <CapabilityMap lines={mapLines} appName={e.name} compact title={update ? `What ${e.version} can touch` : "What it can touch"} />
+          <CapabilityMap lines={mapLines} appName={e.name} compact brief title={update ? `What ${e.version} can touch` : "What it can touch"} />
           {!blockedHere && (
             <div class="muted" data-testid="listing-touch-note" style={{ fontSize: textPx(12.5) }}>
               {e.installed

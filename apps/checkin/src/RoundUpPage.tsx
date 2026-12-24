@@ -38,8 +38,8 @@ function Page({ feed, shared, onClose }: { feed: Update[]; shared: boolean; onCl
     {!empty && <><Button onClick={() => void copy("markdown")}>Copy as Markdown</Button><Button kind="primary" onClick={() => void copy("text")}>Copy as text</Button></>}
   </>}>
     <div class="actions">
-      <Segmented label="Week" value={back} onChange={v => { setBack(v); setSaid(""); }} items={[...WEEKS]} />
-      {several && <Segmented label="Group by" value={by} onChange={v => { setBy(v); setSaid(""); }} items={[...GROUPS]} />}
+      <Segmented kind="choice" label="Week" value={back} onChange={v => { setBack(v); setSaid(""); }} items={[...WEEKS]} />
+      {several && <Segmented kind="choice" label="Group by" value={by} onChange={v => { setBy(v); setSaid(""); }} items={[...GROUPS]} />}
     </div>
     {empty ? <p class="muted roundup-p">No check-ins {back === "0" ? "this week yet" : "last week"}.</p> : <Body page={page} by={group} now={now} />}
   </Dialog>;

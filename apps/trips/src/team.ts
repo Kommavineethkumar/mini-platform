@@ -4,7 +4,7 @@
 // with the ideas that a person wants (`w.<user>`) and the dates that suit them (`c.<user>`), so two people who write at the same moment do not touch the same entry. A person's own packing list never goes there.
 // What a teammate's Mini wrote is read here as carefully as what was stored: anything may be missing, too long or made up. Pure.
 import {
-  AMOUNT_MAX, BOOKINGS_MAX, BRING_MAX, DATES_MAX, keptOf, LINE_MAX, NAME_MAX, NOTE_MAX, PACKING_MAX, PLAN_MAX, readContents, readTeammate, readTrip,
+  AMOUNT_MAX, BOOKINGS_MAX, BRING_MAX, DATES_MAX, FOR_MAX, keptOf, LINE_MAX, NAME_MAX, NOTE_MAX, PACKING_MAX, PLAN_MAX, readContents, readTeammate, readTrip,
   type Booking, type Bring, type Contents, type DateIdea, type PackItem, type PlanItem, type Teammate, type Trip, type TripTeam,
 } from "./core";
 
@@ -38,7 +38,7 @@ const bookingRow = (b: Booking): Obj => ({
   v: 1, type: b.type, title: b.title, at: [b.from ?? "", b.fromTime ?? "", b.to ?? "", b.toTime ?? ""], place: b.place ?? "", note: b.note ?? "",
   code: b.mine ? "" : (b.code ?? ""), phone: b.mine ? "" : (b.phone ?? ""), by: b.by ?? null, keeper: b.keeper ?? null,
   // Together in one list: "nobody yet" and a name are never put next to each other.
-  booked: b.open ? ["open"] : b.who ? ["by", b.who] : [],
+  booked: b.open ? ["open"] : b.who ? ["by", b.who] : [], for: b.for ?? [],
 });
 const bringRow = (b: Bring): Obj => ({ v: 1, name: b.name, amount: b.amount, by: b.by ?? null, brought: b.who ? [b.who, b.packed] : [] });
 const datesRow = (d: DateIdea): Obj => ({ v: 1, dates: [d.from, d.to], by: d.by ?? null });
@@ -60,7 +60,7 @@ function readPlan(id: string, v: unknown): PlanItem | null {
 function readBooked(id: string, v: unknown): Booking | null {
   if (!isObj(v)) return null;
   const [from, fromTime, to, toTime] = list(v.at), [how, who] = list(v.booked), code = line(v.code, NAME_MAX), phone = line(v.phone, NAME_MAX);
-  return readContents({ bookings: [{ ...bare(v), id, type: v.type, title: line(v.title, LINE_MAX), from, fromTime, to, toTime, place: line(v.place, LINE_MAX), code, phone, keeper: code || phone ? undefined : mate(v.keeper), open: how === "open", who: how === "by" ? mate(who) : undefined }] }).bookings[0] ?? null;
+  return readContents({ bookings: [{ ...bare(v), id, type: v.type, title: line(v.title, LINE_MAX), from, fromTime, to, toTime, place: line(v.place, LINE_MAX), code, phone, keeper: code || phone ? undefined : mate(v.keeper), open: how === "open", who: how === "by" ? mate(who) : undefined, for: list(v.for).slice(0, FOR_MAX).map(mate) }] }).bookings[0] ?? null;
 }
 function readBrought(id: string, v: unknown): Bring | null {
   if (!isObj(v)) return null;
@@ -159,7 +159,7 @@ export const rowsFor = ({ trip, contents }: Whole): { id: string; value: Obj }[]
  *  goes on their own packing list. Suggested dates were for the others to answer, so they go. */
 export function toOwn({ trip, contents }: Whole): Whole {
   const { team, ...head } = trip;
-  const own = <T extends PlanItem | Booking>(x: T): T => { const { by: _by, keeper: _keeper, mine: _mine, who: _who, open: _open, wants: _wants, ...rest } = x as Booking & PlanItem; return rest as unknown as T; };
+  const own = <T extends PlanItem | Booking>(x: T): T => { const { by: _by, keeper: _keeper, mine: _mine, who: _who, open: _open, for: _for, wants: _wants, ...rest } = x as Booking & PlanItem; return rest as unknown as T; };
   const pack = (c: Pick<Contents, "packing" | "bring">): PackItem[] => { const kept = keptOf(c.bring, team?.self.id), has = new Set(kept.map((k) => k.id)); return [...c.packing.filter((p) => !has.has(p.id)), ...kept].slice(0, PACKING_MAX); };
   return { trip: head, contents: { ...contents, plan: contents.plan.map(own), bookings: contents.bookings.map(own), packing: pack(contents), bring: [], dates: [], removed: contents.removed.map((r) => ({ ...r, plan: r.plan.map(own), bookings: r.bookings.map(own), packing: pack(r), bring: [], dates: [] })) } };
 }
@@ -189,7 +189,7 @@ export function reads(id: string, value: unknown): string | null {
 }
 /** What a change to a trip comes to, entry by entry of its room. */
 export function changesFrom(before: Whole, after: Whole): Change[] {
-  const out: Change[] = [], put = (id: string, a: Obj | null, b: Obj | null): void => { if (say(a) !== say(b)) out.push({ id, was: say(a), value: b, ...(a && b && (["booked", "brought"].some((k) => say({ k: a[k] }) !== say({ k: b[k] }))) ? { claims: true as const } : {}) }); };
+  const out: Change[] = [], put = (id: string, a: Obj | null, b: Obj | null): void => { if (say(a) !== say(b)) out.push({ id, was: say(a), value: b, ...(a && b && (["booked", "brought", "for"].some((k) => say({ k: a[k] }) !== say({ k: b[k] }))) ? { claims: true as const } : {}) }); };
   put("t", headRow(before.trip), headRow(after.trip));
   const each = (kind: "p." | "b." | "k." | "d.", a: readonly Part[], b: readonly Part[]): void => {
     const had = new Map(a.map((x) => [x.id, x])), has = new Set(b.map((x) => x.id));

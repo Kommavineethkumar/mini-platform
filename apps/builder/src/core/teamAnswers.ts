@@ -20,10 +20,12 @@ export function answerLines(answers: readonly TeamAnswer[], version: string): { 
   });
 }
 
-/** Who answered for a version before this one and has not since: "Ben said version 2 looks good." At most the newest two. */
-export function olderAnswers(answers: readonly TeamAnswer[], version: string): string[] {
+/** Who answered for a version before this one and has not since: "Ben said version 2 looks good." At most the newest two. `number` is what
+ *  this version is called: after Undo, an earlier one can have had the same number. */
+export function olderAnswers(answers: readonly TeamAnswer[], version: string, number?: number): string[] {
+  const which = (a: TeamAnswer) => `${a.number === number ? "an earlier " : ""}version ${a.number}`;
   return answers.filter((a) => a.version !== version).sort((a, b) => b.at - a.at).slice(0, 2)
-    .map((a) => (a.good ? `${a.by} said version ${a.number} looks good.` : `${a.by} wanted changes in version ${a.number}.`));
+    .map((a) => (a.good ? `${a.by} said ${which(a)} looks good.` : `${a.by} wanted changes in ${which(a)}.`));
 }
 
 /** The one line for the person about to publish or share a version, or undefined when nobody has said anything about it. */
