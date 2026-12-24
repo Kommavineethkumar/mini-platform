@@ -244,3 +244,16 @@ it("offers nothing to look for or to mark while only pages are saved, and all of
   await press("More");
   expect(rows()).toEqual(["Look for new posts", "Mark all as read", "Words to watch or leave out", "Bring sites from another reader", "Take your sites with you", "Keyboard shortcuts"]);
 });
+
+it("asks nobody to pick from an empty list", async () => {
+  await start({ width: 1400, change: (s) => { s.saved = []; } });
+  const cover = () => document.querySelector(".front .cover-sub")?.textContent;
+  await press("Saved");
+  expect(cover()).toBe("What you save opens here, with or without a connection.");
+  await press("Sites");
+  expect(cover()).toBe("Pick one to see all of its posts.");
+  stop();
+  await start({ width: 1400, change: (s) => { s.sites = []; s.posts = []; } });
+  await press("Sites");
+  expect(cover()).toBe("The posts of each site you follow open here.");
+});

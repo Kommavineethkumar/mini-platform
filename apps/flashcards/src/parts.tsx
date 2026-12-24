@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 export const Words = ({ children, lines, class: extra }: { children: string; lines?: boolean; class?: string }) => <span dir="auto" class={["words", lines && "lines", extra].filter(Boolean).join(" ")}>{children}</span>;
 
 /** Facts with a dot between them. The dot is only drawn: a screen reader hears a comma. */
-export const Dots = ({ facts }: { facts: readonly ComponentChildren[] }) => <>{facts.map((f, i) => <Fragment key={i}>{i > 0 && <><span aria-hidden="true"> · </span><span class="sr-only">, </span></>}{f}</Fragment>)}</>;
+export const Dots = ({ facts }: { facts: readonly ComponentChildren[] }) => <>{facts.map((f, i) => <Fragment key={i}>{i > 0 && <><span aria-hidden="true"><span class="dot"> ·</span> </span><span class="sr-only">, </span></>}{f}</Fragment>)}</>;
 
 export interface MoreItem { label: string; icon?: IconName; shortcut?: string; onSelect: () => void; danger?: boolean; /** Begins a group of its own. */ apart?: boolean }
 const MENU_WIDTH = 230;

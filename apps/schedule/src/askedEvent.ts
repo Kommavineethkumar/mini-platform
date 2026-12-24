@@ -51,10 +51,10 @@ const NO_ROOM_UNDO = "Your Only me events are not available right now, so nothin
 const QUEUED = "It will finish saving when Mini is back online.";
 const REMINDERS_OFF = "Turn on Remind me before my events in Schedule's settings to get a card.";
 
-const NOT_FROM = "Say which app the event is for, what the thing is called there, and the view and ids that open it.";
+export const NOT_FROM = "Say which app the event is for, what the thing is called there, and the view and ids that open it.";
 
 /** The thing in another app an ask says the event is for: undefined when it says nothing, null when it cannot be used. */
-function askedFrom(input: Record<string, unknown>): Origin | null | undefined {
+export function askedFrom(input: Record<string, unknown>): Origin | null | undefined {
   if (input.from === undefined || input.from === null) return undefined;
   if (!isRecord(input.from)) return null;
   const { app, title, view, params } = input.from, from = readOrigin({ app, title, back: { view, params } });
@@ -65,7 +65,7 @@ function askedFrom(input: Record<string, unknown>): Origin | null | undefined {
 /** An app says so of its own things alone. The person, and an assistant at work for them, may name any. */
 export function fromRefused(input: unknown, actor: Asker | undefined): string | null {
   const from = isRecord(input) && isRecord(input.from) ? appId(input.from.app) : null;
-  return from && actor?.kind === "app" && actor.appId !== from ? "An app can only add events for its own things." : null;
+  return from && actor?.kind === "app" && actor.appId !== from ? "An app can only say that an event is for its own things." : null;
 }
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);

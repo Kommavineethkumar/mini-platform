@@ -34,6 +34,17 @@ Those need no AI service. Other sentences, such as `tickets go on sale`, need yo
 
 When Mini can't read a page, its row says why and what to do. That is never told as a change.
 
+## Pages you sign in to
+
+Mini checks pages as a visitor. For an order, a booking or an application in your account, open the page, choose `Watch this page…`, then `Use my sign-in…`. `Allow and watch` is your yes for that site.
+
+- **Where it reads:** only your own open tab, on this computer. Close the tab, and Mini waits until you open the page again.
+- **What it looks for:** words in quotes, or anything new. No AI service reads these pages.
+- **`Refresh the tab every hour`:** off unless you tick it. It works while the tab is behind another one, for a day after you last looked.
+- **What it keeps:** none of the page's words, so it tells you that something changed, not what.
+
+Mini never does this for mail, banks, payments or health pages, in private tabs, or for a team. If the site signs you out, the row says so, and Mini goes on once you are back. `Stop watching` takes your yes back and forgets the page. These pages are in `Watched pages`, under `With your sign-in`.
+
 ## When Mini tells you
 
 - **Daily summary:** one notice at 9:00 AM with every page that changed. A day without changes has none.
@@ -99,7 +110,7 @@ Mini has to be open on the computer of someone who is told, or nobody looks. A t
 
 ## What it can't do
 
-- **Pages behind a sign-in:** Mini looks as a visitor who isn't signed in, so it can't watch your account, your mail or your bank. `When it changes` has the same limit. Private tabs are never watched.
+- **Pages behind a sign-in, with the tab closed:** Mini looks as a visitor who isn't signed in. It reads a page of your account only [in your own open tab](#pages-you-sign-in-to). `When it changes` looks as a visitor too. Private tabs are never watched.
 - **Checks for people:** Mini doesn't get past "prove you are human".
 - **Between two looks:** something that comes and goes in between is missed. Mini looks every 15 minutes at the most.
 - **While Mini is closed or the computer sleeps:** nothing is checked. Mini looks again when it is back.
