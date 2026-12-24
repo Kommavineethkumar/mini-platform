@@ -14,6 +14,7 @@ The week of your workspace or project, shared with your team: meetings, brainsto
 | [Find open times on my schedule](#find-open-times-on-my-schedule) | The next open times of a length in the person's working hours (weekdays, 8 AM to 6 PM, local time), soonest first, at most one before noon and one after it each day. | Reads |
 | [Read your working hours](#read-your-working-hours) | The hours the person works on some days, without lunch, for Focus, Capital, Board and the Dashboard to offer them their own time on this device. | Reads |
 | [List the pages your events link to](#list-the-pages-your-events-link-to) | For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. | Reads |
+| [Name events for a link](#name-events-for-a-link) | For links between items of different apps: what the events with these keys are called and when they are, or which events a few words find. | Reads |
 | [List events made from an app's own things](#list-events-made-from-an-apps-own-things) | The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. | Reads |
 | [List private events with someone](#list-private-events-with-someone) | The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. | Reads |
 | [Read your day](#read-your-day) | The person's events for a few days with their titles, for Focus, Capital, Check-ins and the Dashboard to show on this device. | Reads |
@@ -405,6 +406,37 @@ It takes nothing.
 | --- | --- | --- |
 | `items` | list of objects |  |
 | `more` | boolean |  |
+
+## Name events for a link
+
+`schedule.linked.items.v1`
+
+For links between items of different apps: what the events with these keys are called and when they are, or which events a few words find. An event only the person can see is left out unless they let Chat read those. Only Mini's own linking asks this. To find out more, use schedule.event.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("schedule.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## List events made from an app's own things
 

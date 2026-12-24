@@ -52,7 +52,7 @@ describe("Running page words", () => {
     expect(summaryLine(l)).toBe("1 of 3 are on, 1 needs a look.");
     expect(summaryLine({ ...l, items: [] })).toBe("Nothing here works in the background yet.");
     expect(pauseBanner(l, NOW)).toBeUndefined();
-    expect(pauseBanner({ ...l, pausedUntil: NOW + 3_600_000 }, NOW)).toMatch(/^All background work is paused until \d\d:\d\d\./);
+    expect(pauseBanner({ ...l, pausedUntil: NOW + 3_600_000 }, NOW)).toMatch(/^All background work is paused until \d{1,2}:\d\d(?:\s[AP]M)?\./);
     expect(pauseBanner({ ...l, pausedUntil: NOW - 1 }, NOW)).toBeUndefined();
   });
 });

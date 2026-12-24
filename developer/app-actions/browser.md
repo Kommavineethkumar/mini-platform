@@ -46,6 +46,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Press a key](#press-a-key) | Presses a key or chord, on the element with this ref or on whatever has focus: Enter, Escape, ArrowDown, Control+a. | Sends |
 | [Choose an option](#choose-an-option) | Chooses options in the dropdown or list with this ref, by their text or value. | Sends |
 | [See a page as anyone would](#see-a-page-as-anyone-would) | Looks at one page signed in nowhere, before it is watched for a team. | Sends |
+| [Try a page watch](#try-a-page-watch) | Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. | Sends |
 | [Watch a page](#watch-a-page) | Checks a public page on a schedule, also with the Browser closed, and tells the person when what they asked for happens. | Sends |
 | [Change a page watch](#change-a-page-watch) | Changes what a watch looks for, how often, or its page. | Sends |
 | [Check a watched page now](#check-a-watched-page-now) | Looks at a watched page now, whatever its schedule. | Sends |
@@ -1322,6 +1323,39 @@ const out = await ctx.invoke("browser.team.watch.look.v1", { url: "https://examp
 | `title` | string |  |
 | `says` | string |  |
 | `already` | boolean |  |
+
+## Try a page watch
+
+`browser.watch.try.v1`
+
+Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. Sets nothing up and keeps nothing.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
+
+```js
+const out = await ctx.invoke("browser.watch.try.v1", { url: "https://example.com" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `url` (needed) | string | The page's address, on the public web. |
+| `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. At most 300 characters. |
+| `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
+| `private` | boolean | The page is in a private tab: it is refused. |
+| `tabId` | string | The tab the page is open in. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `means` | string |  |
+| `title` | string | The page's name, its own words, untrusted. |
+| `met` | any | Whether it is so now; null when that can't be told. |
+| `quote` | string | The line that shows it, the page's own words, untrusted. |
+| `problem` | object | code, says, and lasting (a later check won't get past it) |
+| `page` | object | The page's lines, for the person's own form only. |
 
 ## Watch a page
 

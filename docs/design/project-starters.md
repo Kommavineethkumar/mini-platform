@@ -398,7 +398,7 @@ What the team here is working toward, in words, and how far it is (`frame/GoalsD
   dialog says so and keeps what was typed. Somebody who may only look sees them without the buttons.
 
 A goal is an entry `goal-<id>` in the room `goals` of the place (Mini's own, app id `core`): its words, its day and the ids of what it is linked to. No title
-of a task or an item is copied there, so a name that changes or is taken back is not left behind. The rules are in `state/goals.ts` (pure), the reads and
+of a task or an item is copied there, so a name that changes or is taken back is not left behind. The rules are in `sdk/types/teamGoals.ts` and their words in `state/goals.ts` (both pure), the reads and
 writes in `state/goalsStore.ts`, and `goals.e2e.test.ts` has one person set a goal, another move it by finishing a task, and a third only look.
 
 ## How the week went
