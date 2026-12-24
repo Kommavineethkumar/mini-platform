@@ -148,7 +148,7 @@ describe("focus when what had it goes away", () => {
     const more = named(root, "More for Session 2")!;
     await act(() => { more.focus(); });
     await click(more);
-    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === "Remove from this list")!);
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === "Remove from this list") as HTMLElement);
     await act(() => render(<Home room={room} state={state([1, 3])} error={null} now={now} onOpen={() => {}} />, root));
     await flush();
     expect(document.activeElement).toBe(root.querySelector('[data-session="s3"] .session-open'));

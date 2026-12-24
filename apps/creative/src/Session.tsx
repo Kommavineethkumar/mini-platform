@@ -2541,7 +2541,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (outOf.length > 0) track(r.batch(outOf.map((e) => ({ op: "del" as const, id: e.id })))).catch(failed(STACK_FAILED));
   }, [offerUndo, dropUndo, patchCard, track, failed]);
   /** Whether cards can be put in order by hand now: not while they go by votes or only some of them show. */
-  const canSort = room !== null && !rs.readOnly && room.capabilities.canArrange && !byVotes && !found;
+  const canSort = room !== null && !rs.readOnly && room.capabilities?.canArrange === true && !byVotes && !found;
   const sortNow = useRef(false);
   sortNow.current = canSort;
   const votesOrder = useRef(false);
