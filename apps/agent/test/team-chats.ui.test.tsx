@@ -190,6 +190,49 @@ describe("going on with a teammate's chat", () => {
   });
 });
 
+describe("whether a shared chat is being worked on", () => {
+  const opens = async () => { await pickMore("Shared chats"); await until(() => names().length === 1); await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); }); await until(() => pane()?.querySelectorAll(".tc-turn").length === 4); };
+  const toggle = () => pane()?.querySelector<HTMLButtonElement>("[role=switch]");
+  const works = async (c: Controller, running: boolean) => { await act(async () => { const live = c.state.sessions.c1; (c as unknown as { set(p: object): void }).set({ sessions: { ...c.state.sessions, c1: { ...(live ?? { queue: [] }), running } } }); }); };
+
+  it("is shown only once Amy turned it on, says no words of the chat, and stops when she turns it off", async () => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await works(amy.c, true);
+    await new Promise((r) => setTimeout(r, 1400));
+    expect(team.names()).not.toContain("chat-now");
+    await works(amy.c, false);
+
+    await ben.hide();
+    await opens();
+    await until(() => toggle()?.disabled === false);
+    expect(toggle()?.getAttribute("aria-checked")).toBe("false");
+    await act(async () => { toggle()?.click(); });
+    await until(() => toggle()?.getAttribute("aria-checked") === "true");
+    await works(amy.c, true);
+    await until(() => team.held("chat-now").length === 1);
+    const held = team.held("chat-now")[0]?.value as Record<string, unknown>;
+    expect(Object.keys(held).sort()).toEqual(["at", "by", "id", "is", "v"]);
+    expect(held.is).toBe("working");
+
+    await ben.show();
+    await amy.hide();
+    await opens();
+    await until(() => document.querySelector(".tc-row")?.textContent?.includes("Working"));
+    expect(document.querySelector(".tc-head")?.textContent).toContain("1 working now");
+    expect(pane()?.textContent).toContain("Amy's agent is working on this chat now");
+    expect(toggle()).toBeNull();
+    await ben.hide();
+
+    await works(amy.c, false);
+    await amy.show();
+    await opens();
+    await until(() => toggle()?.disabled === false);
+    await act(async () => { toggle()?.click(); });
+    await until(() => team.held("chat-now").length === 0);
+  });
+});
+
 describe("suggesting a message", () => {
   const box = () => document.querySelector<HTMLTextAreaElement>("#ag-input");
   const opens = async () => { await pickMore("Shared chats"); await until(() => names().length === 1); await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); }); await until(() => pane()?.querySelectorAll(".tc-turn").length === 4); };
