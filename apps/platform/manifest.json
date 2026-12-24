@@ -2658,7 +2658,7 @@
               "morning",
               "next"
             ],
-            "description": "hour: an hour from now; evening: the next 6 PM; morning: tomorrow at 9 AM; next: skip this one."
+            "description": "hour: an hour from now; evening: this evening, 6 PM unless the person set another time; morning: tomorrow morning, 9 AM unless they set another time; next: skip this one."
           }
         },
         "required": [
@@ -9507,6 +9507,22 @@
           "free": true
         }
       }
+    }
+  ],
+  "settings": [
+    {
+      "key": "reminderEvening",
+      "type": "string",
+      "title": "This evening means",
+      "description": "When a reminder comes that you put off until this evening. On a 24-hour clock, from noon on, like 18:00.",
+      "default": "18:00"
+    },
+    {
+      "key": "reminderMorning",
+      "type": "string",
+      "title": "Tomorrow morning means",
+      "description": "When a reminder comes that you put off until tomorrow morning. On a 24-hour clock, before noon, like 09:00.",
+      "default": "09:00"
     }
   ],
   "capabilities": [

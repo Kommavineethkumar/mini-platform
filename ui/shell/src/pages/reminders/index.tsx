@@ -31,7 +31,8 @@ const failed = (e: unknown) => toast(explain(e), { icon: "warn" });
 export function RemindersPage(props: PageProps) {
   const apps = useApps();
   const app = apps.data?.find((a) => a.id === REMINDERS_APP);
-  if (app?.enabled) return <RemindersList at={typeof props.params?.sub === "string" ? props.params.sub : ""} asked={props.params?.at} />;
+  if (app?.enabled) return <RemindersList at={typeof props.params?.sub === "string" ? props.params.sub : ""} asked={props.params?.at}
+    onTimes={() => props.navigate("library", { appId: REMINDERS_APP, section: "settings", row: "reminderEvening", at: Date.now() })} />;
   return <Page><Body max={720}>
     <PageHead icon="bell" title="Reminders" />
     {!apps.data ? <Loading rows={3} />
@@ -41,7 +42,7 @@ export function RemindersPage(props: PageProps) {
 }
 
 /** `at`: the reminder this page was opened at, from the launcher; `asked`: when, so the same one can be asked for again. */
-function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
+function RemindersList({ at = "", asked, onTimes }: { at?: string; asked?: unknown; onTimes: () => void }) {
   const list = useLoad(() => call(REMINDER_LIST, {}).then((out) => ({ all: readReminders(out), came: readCame(out) })), [], { cacheKey: "reminders2" });
   const all = list.data?.all ?? [], came = list.data?.came ?? [];
   const ticking = all.some((r) => counting(r, Date.now()));
@@ -160,6 +161,8 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
                 </section>
               ))}
               <p class="muted rem-count">{plural(all.length, "reminder")}. One-time reminders also count down in the top bar in their last hour.</p>
+              {/* What putting one off means: two settings of the app that keeps them, in the Library. */}
+              <div><Button kind="ghost" size="sm" onClick={onTimes}>Evening and morning times</Button></div>
             </div>}
       </Body>
     </Page>

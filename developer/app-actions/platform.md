@@ -1577,6 +1577,7 @@ const out = await ctx.invoke("platform.reminder.set.v1", { text: "Call the plumb
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `id` | string |  |
 | `text` | string |  |
 | `when` | string |  |
@@ -1774,7 +1775,7 @@ const out = await ctx.invoke("platform.reminder.move.v1", { id: "<its id>", to: 
 | Field | Type | What it is |
 | --- | --- | --- |
 | `id` (needed) | string | At most 40 characters. |
-| `to` (needed) | "hour", "evening", "morning", "next" | hour: an hour from now; evening: the next 6 PM; morning: tomorrow at 9 AM; next: skip this one. |
+| `to` (needed) | "hour", "evening", "morning", "next" | hour: an hour from now; evening: this evening, 6 PM unless the person set another time; morning: tomorrow morning, 9 AM unless they set another time; next: skip this one. |
 
 **What comes back**
 

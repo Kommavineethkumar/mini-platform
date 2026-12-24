@@ -4,7 +4,7 @@ import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherC
 import { STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems, type TeamQuestion } from "./team";
-import type { Came, Watch } from "./reminderKeep";
+import { laterTimes, type Came, type Watch } from "./reminderKeep";
 import { addReminder, beforeEvening, changeReminder, changeTimer, doneReminder, fireReminder, moveReminder, remindersOf, removeReminder, restoreReminder, setWatch, startTimer, waitingOf, watchOf, type Reminder, type SetInput } from "./reminders";
 import { remindersWidget } from "./remindersWidget";
 import { timersWidget } from "./timersWidget";
@@ -293,8 +293,8 @@ export default defineWorker<Actions>({
     return { reminders, ...(came.length ? { came } : {}), ...(stopwatch ? { stopwatch } : {}) };
   },
   async "platform.widget.reminders.v1"(_input, ctx) {
-    const now = Date.now();
-    return remindersWidget(await remindersOf(ctx), await waitingOf(ctx), now, beforeEvening(now));
+    const now = Date.now(), times = laterTimes(ctx.settings);
+    return remindersWidget(await remindersOf(ctx), await waitingOf(ctx), now, beforeEvening(now, times), times);
   },
   async "platform.widget.timers.v1"(_input, ctx) {
     return timersWidget(await remindersOf(ctx), await waitingOf(ctx), await watchOf(ctx));

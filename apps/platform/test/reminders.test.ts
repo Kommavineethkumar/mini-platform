@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { minutesAhead, nextInDays, nextOnDays, wallAt } from "@mini/types/reminderDays";
-import { goingTimer, laterAt, longerTimer, moved, nextOf, onward, passed, pausedTimer, readKept, turnWatch, watched, type Kept } from "../src/reminderKeep";
+import { goingTimer, laterAt, laterTimes, longerTimer, moved, nextOf, onward, passed, pausedTimer, readKept, turnWatch, watched, type Kept } from "../src/reminderKeep";
 import { addReminder, changeTimer, doneReminder, fireReminder, moveReminder, remindersOf, removeReminder, restoreReminder, setReminder, setWatch, startTimer, waitingOf } from "../src/reminders";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -36,6 +36,14 @@ describe("across a clock change and midnight", () => {
     expect([laterAt("evening", late, BERLIN), laterAt("morning", late, BERLIN), laterAt("morning", small, BERLIN)].map((t) => clock(t))).toEqual(["12-25 18:00", "12-25 9:00", "12-26 9:00"]);
     expect(clock(laterAt("morning", at("2026-10-24T20:00:00+02:00"), BERLIN))).toBe("10-25 9:00");
     expect(laterAt("hour", late, BERLIN)).toBe(late + HOUR);
+  });
+  it("the person's own two times count, and one that is no evening or no morning leaves the usual one", () => {
+    const noon = at("2026-12-24T12:00:00+01:00"), mine = laterTimes({ reminderEvening: "20:30", reminderMorning: "7:15" });
+    expect([laterAt("evening", noon, BERLIN, mine), laterAt("morning", noon, BERLIN, mine)].map((t) => clock(t))).toEqual(["12-24 20:30", "12-25 7:15"]);
+    const usual = { evening: 18 * 60, morning: 9 * 60 };
+    expect(laterTimes({ reminderEvening: "18:00", reminderMorning: "09:00" })).toEqual(usual);
+    for (const [e, m] of [[undefined, undefined], ["", ""], ["late", "soon"], ["25:00", "9:75"], [20, null], ["06:00", "21:00"]]) expect(laterTimes({ reminderEvening: e, reminderMorning: m })).toEqual(usual);
+    expect(laterTimes(undefined)).toEqual(usual);
   });
 });
 
@@ -168,6 +176,13 @@ describe("through the actions", () => {
     expect([(await waitingOf(h.ctx)).length, await list()]).toEqual([1, []]);
     vi.setSystemTime(Date.now() + 13 * HOUR);
     expect(await waitingOf(h.ctx)).toEqual([]);
+  });
+
+  it("put off, it comes at the time the person set for this evening or tomorrow morning", async () => {
+    await setReminder(h.ctx, { id: "mum", text: "Call mum", at: "2026-12-24T12:00Z" });
+    const ctx = Object.assign(h.ctx, { settings: { reminderEvening: "20:30", reminderMorning: "07:15" } });
+    expect((await moveReminder(ctx, { id: "mum", to: "evening" })).next.at).toBe(Date.UTC(2026, 11, 24, 20, 30));
+    expect((await moveReminder(ctx, { id: "mum", to: "morning" })).next.at).toBe(Date.UTC(2026, 11, 25, 7, 15));
   });
 
   it("a habit never waits; a weekly one does, and put off it comes once more without losing its next", async () => {
