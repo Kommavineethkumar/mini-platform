@@ -956,8 +956,8 @@ describe("Share group with the team (tab action, used by the group header menu)"
     expect(row("b")).toBeUndefined();
   });
 
-  it("asks about the group, and changes nothing by itself", () => {
-    expect(planCommand(trip(), "sidebar.action", { id: "b", action: SHARE_GROUP_ACTION }, env)).toEqual({ actions: [], effects: [{ kind: "shareGroup", id: "b", groupId: "g1" }] });
+  it("brings the tab forward and asks about the group, and changes nothing by itself", () => {
+    expect(planCommand(trip(), "sidebar.action", { id: "b", action: SHARE_GROUP_ACTION }, env)).toEqual({ actions: [], effects: [{ kind: "activate", id: "b" }, { kind: "shareGroup", id: "b", groupId: "g1" }] });
     expect(() => planCommand(trip(), "sidebar.action", { id: "a", action: SHARE_GROUP_ACTION }, env)).toThrowError(expect.objectContaining({ code: "conflict" }));
   });
 });

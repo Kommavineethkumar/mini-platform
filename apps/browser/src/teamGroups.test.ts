@@ -66,9 +66,9 @@ const trip = async () => act(async () => {
   await open("h", { group: "gtrip", url: "mini://history", title: "History" });
   await wait();
 });
-const bens = async (pages: [string, string][]) => act(async () => {
-  for (const [id, site] of pages) write("u_ben", `t:gben1:${id}`, { v: 1, url: `https://${site}.example/`, title: `Page ${id}`, at: seq + 1, by: people.ben });
-  if (!entries.has("g:gben1")) write("u_ben", "g:gben1", { v: 1, name: "Ferries", at: Date.now() - 1_000, by: people.ben } satisfies TeamGroup);
+const bens = async (pages: [string, string][], group = "gben1") => act(async () => {
+  for (const [id, site] of pages) write("u_ben", `t:${group}:${id}`, { v: 1, url: `https://${site}.example/`, title: `Page ${id}`, at: seq + 1, by: people.ben });
+  if (!entries.has(`g:${group}`)) write("u_ben", `g:${group}`, { v: 1, name: "Ferries", at: Date.now() - 1_000, by: people.ben } satisfies TeamGroup);
   await wait();
 });
 const share = async (id = "a") => act(async () => { await need(handlers.get("sidebar.action"))({ id, action: "shareGroup" } as never, {} as never); await wait(); });
@@ -182,9 +182,9 @@ describe("a teammate's group", () => {
   });
 
   it("is told once on the new tab page, until the list was looked at", async () => {
-    await bens([["pg01", "one"]]);
+    await bens([["pg01", "one"]], "gnews1");
     await act(async () => { await open("n", { url: "mini://newtab" }); await wait(); });
-    expect(root.querySelector(".tp-new, .later-new, .start")?.textContent ?? root.textContent).toContain("Ben shared the tab group “Ferries”");
+    expect(root.textContent).toContain("Ben shared the tab group “Ferries”");
     await act(async () => { need([...root.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.includes("Ben shared the tab group"))).click(); await wait(); });
     expect(root.querySelector(".tg-item")).not.toBeNull();
     await act(async () => { await open("n2", { url: "mini://newtab" }); await wait(); });
