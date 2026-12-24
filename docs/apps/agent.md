@@ -39,6 +39,16 @@ The match is `src/core/whereFrom.ts` (pure; figures as in `src/core/figures.ts`,
 
 The code of the rest is `apps/agent/src/core/sources.ts`, `src/ui/AnswerSources.tsx`, `src/ui/notesFromChat.ts` and `src/ui/noteMentions.ts`; the tests are `test/sources.test.ts`, `test/answer-sources.test.tsx`, `test/note-mentions.test.tsx` and `test/research-report.test.tsx`.
 
+## What a run made, one press away
+
+Under a finished answer, `Made or changed` shows a chip for each thing the run made or changed in an app: a task, a note, an event, a file, an app draft, a recipe, a dish. The chip has the app's own icon and the thing's title (`Call the plumber`); its tooltip says where it opens (`Open in Board`), and a press opens that very thing. Four chips, then `+N more` shows the rest in place. The side panel has the same chips over its cards. A step you open has an `Open in Board` button too.
+
+- **What is on it.** Only what really happened, read from the run's own steps and its sub-agents': nothing that failed, was denied, was only simulated, or whose effect is not known, and nothing the run deleted again. A task made and then changed is one chip, under its newest title. A file is one chip whichever app wrote it; in the side panel, a file the `files changed` card names has no chip as well.
+- **What is left out.** A thing whose app is not installed or is switched off, an app whose view cannot open the thing itself, and an answer too long to be kept whole in the step (a very long note), since its id is then not on record.
+- **A chat tied to another project.** The thing is there, so opening it takes you to that workspace and project, as opening a task from Focus does.
+
+The code is `apps/agent/src/core/madeThings.ts` (which action opens where) and `src/ui/MadeRow.tsx`; the tests are `test/made-things.test.ts` and `test/made-row.test.tsx`.
+
 ## Adding a skill from a file
 
 Drop a `SKILL.md`, the folder it is in, or a package (`.skill` or `.zip`) on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.
