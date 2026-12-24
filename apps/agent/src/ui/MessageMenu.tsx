@@ -22,7 +22,8 @@ import { lazyModule } from "./lazy";
 import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
 import { SEND_TO } from "@mini/sdk/sendTo";
-import { replySelection, sendAnswer } from "./sendTo";
+import { answerRequest, questionOf, replySelection, sendAnswer } from "./sendTo";
+import { WORDS_EVENT, type WordsAsk } from "./selectionWords";
 import type { WhereAsk } from "./WhereFrom";
 import { READABLE, WHERE_EVENT, pickedIn, type Picked } from "./whereFromAsk";
 import { hasReads } from "./whereFromReads";
@@ -175,6 +176,18 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     row.addEventListener(WHERE_EVENT, show);
     return () => row.removeEventListener(WHERE_EVENT, show);
   }, [readable]);
+  // "Send to…" on the shell's card beside the selection sends what "Send to…" in this menu would (selectionWords.ts).
+  const wordsAsked = useRef<(ask: WordsAsk) => void>();
+  wordsAsked.current = notes && text.trim() ? (ask) => {
+    const part = replySelection(button.current?.closest("[data-item]")), conv = c.state.conv?.id === notes.id ? c.state.conv : undefined;
+    if (part) ask.request = answerRequest(notes, itemId, text, part, questionOf(conv, itemId), sources);
+  } : undefined;
+  useEffect(() => {
+    const row = button.current?.closest<HTMLElement>("[data-item]");
+    const tell = (e: Event) => wordsAsked.current?.((e as CustomEvent<WordsAsk>).detail);
+    row?.addEventListener(WORDS_EVENT, tell);
+    return () => row?.removeEventListener(WORDS_EVENT, tell);
+  }, []);
   // A right-click on the message opens the same menu where the pointer is; on selected words, a link or a picture it does not.
   const pointed = useRef<(e: MouseEvent) => void>();
   pointed.current = (e) => {

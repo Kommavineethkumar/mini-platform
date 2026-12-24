@@ -1553,6 +1553,8 @@ CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, reci
 "# },
     // What somebody gave their teammates, for the inbox's "Waiting on others".
     Migration { name: "tasks_given", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS tasks_org_giver_created ON tasks(org_id, assigned_by, created_at DESC, id) WHERE assigned_by IS NOT NULL;" },
+    // Marks on a message (docs/design/collaboration-framework.md § Answering with one press).
+    Migration { name: "message_reactions", hooks: &[], sql: "CREATE TABLE IF NOT EXISTS message_reactions(message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, emoji TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(message_id, emoji, user_id)) WITHOUT ROWID;" },
 ];
 
 fn listing_people_column(c: &Connection) -> MiniResult<()> {
@@ -8132,6 +8134,25 @@ impl SqliteTx<'_> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| format!("SELECT {MESSAGE_COLS} FROM messages WHERE id = ?1"));
         self.one(sql, params![id], message_row)
+    }
+    /// `(message, seq, emoji, user)` of the marks on the messages after `after` up to `to`, by message, each kind in the
+    /// order it first appeared and its people in the order they marked.
+    pub fn message_marks(&mut self, conversation: &str, after: i64, to: i64) -> MiniResult<Vec<(String, i64, String, String)>> {
+        self.many(
+            "SELECT m.id, m.seq, r.emoji, r.user_id FROM messages m JOIN message_reactions r ON r.message_id = m.id \
+             WHERE m.conversation_id = ?1 AND m.seq > ?2 AND m.seq <= ?3 ORDER BY m.seq, r.at, r.emoji, r.user_id",
+            params![conversation, after, to],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+    }
+    /// Puts a person's mark on a message or takes it off; whether that changed anything.
+    pub fn message_mark_set(&mut self, message: &str, user: &str, emoji: &str, on: bool, at: i64) -> MiniResult<bool> {
+        let n = if on {
+            self.exec("INSERT OR IGNORE INTO message_reactions(message_id, user_id, emoji, at) VALUES(?1, ?2, ?3, ?4)", params![message, user, emoji, at])?
+        } else {
+            self.exec("DELETE FROM message_reactions WHERE message_id = ?1 AND user_id = ?2 AND emoji = ?3", params![message, user, emoji])?
+        };
+        Ok(n > 0)
     }
     pub fn message_by_client_id(&mut self, conversation: &str, sender: &str, client_id: &str) -> MiniResult<Option<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();

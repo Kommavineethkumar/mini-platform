@@ -63,12 +63,20 @@ export function commentIn(v: unknown): HandoverComment | null {
   return { id: str(v.id), author: { id: id.slice(id.lastIndexOf("/") + 1), name: str(a.name) || "Someone" }, from: str(v.from) || null, body: str(v.body), createdAt: Number(v.createdAt) || 0, thread: t && { parentId: str(t.parentId) || null } };
 }
 
-/** Which answers a row offers. `take` is "I have this", for something that was given to the reader; `back` gives a task to whoever wants it back. */
-export interface Answers { reply: boolean; take: boolean; back: boolean }
+/** Which answers a row offers. `take` is "I have this", for something that was given to the reader; `back` gives a task to whoever wants it back; `nod` is a thumbs up on what was written, in these words. */
+export interface Answers { reply: boolean; take: boolean; back: boolean; nod?: Nod }
+export type Nod = "Thanks" | "Got it";
+/** What a nod leaves on the comment. The writer sees it there, and nobody is notified. */
+export const NOD = "👍";
 export const NO_ANSWERS: Answers = { reply: false, take: false, back: false };
 export function answersFor(n: OrgNotification, me: string | undefined): Answers {
   if (!me) return NO_ANSWERS;
-  if (n.kind === "message" || n.kind === "task") { const back = askedOf(n, me)?.asks === "return"; return { reply: true, take: back || handedOver(n, me) !== null, back }; }
+  if (n.kind === "message" || n.kind === "task") {
+    const asked = askedOf(n, me)?.asks, came = outcomeOf(n, me)?.came, take = asked === "return" || handedOver(n, me) !== null;
+    // Only a task's comments take a thumbs up, and only words that ask nothing more need no other answer.
+    const nod = n.kind !== "task" || asked || take || came === "taken" || came === "returned" ? undefined : came === "finished" ? "Thanks" as const : "Got it" as const;
+    return { reply: true, take, back: asked === "return", ...(nod ? { nod } : {}) };
+  }
   const holder = n.kind === "task_assigned" ? addressParts(n.assignee) : null;
   const mine = holder?.kind === "user" && holder.id === me;
   return { reply: mine, take: mine, back: false };

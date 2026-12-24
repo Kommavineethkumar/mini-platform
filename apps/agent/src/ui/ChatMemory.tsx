@@ -49,16 +49,21 @@ function FillList({ rows, exact }: { rows: readonly FillRow[]; exact?: boolean }
 
 const SUMMARIZE = "Summarize older messages";
 
-/** The meter's popover: how full, what fills it, and the one thing to do about it. */
-export function MemoryPop({ c, s, onClose }: { c: Controller; s: UiState; onClose: () => void }) {
+/**
+ * The meter's popover: how full, what fills it, and the one thing to do about it. `inPlace`: the side panel has no details
+ * beside it, so they open here instead.
+ */
+export function MemoryPop({ c, s, inPlace, onClose }: { c: Controller; s: UiState; inPlace?: boolean; onClose: () => void }) {
+  const [all, setAll] = useState(false);
   const m = c.contextMeter();
   const ways = useWays(c, s);
   if (!m || !s.conv) return null;
+  if (all) return <div class="mem-pop"><MemorySection c={c} s={s} /></div>;
   const rows = fillRows(m.breakdown ?? fillOf(s.conv));
   const top = rows.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 3);
   const pct = Math.min(100, Math.round(m.ratio * 100));
   const more = waysLine(ways);
-  const details = () => { onClose(); c.toggleInspector(true, "context"); };
+  const details = () => { if (inPlace) { setAll(true); return; } onClose(); c.toggleInspector(true, "context"); };
   return (
     <div class="mem-pop">
       <div>
@@ -70,7 +75,7 @@ export function MemoryPop({ c, s, onClose }: { c: Controller; s: UiState; onClos
       {more && <button type="button" class="mrow" onClick={details}><span class="l"><Icon name="wand" size={13} />{more}</span></button>}
       <div class="mem-acts">
         <Button size="sm" kind={m.near ? "primary" : undefined} disabled={s.session.running || s.compacting} onClick={() => { onClose(); void c.compact(); }}>{SUMMARIZE}</Button>
-        {typeof c.toggleInspector === "function" && <Button size="sm" kind="ghost" onClick={details}>See details</Button>}
+        <Button size="sm" kind="ghost" onClick={details}>See details</Button>
       </div>
     </div>
   );

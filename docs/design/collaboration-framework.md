@@ -171,6 +171,15 @@ Added 2026-12-24. "Reply" beside a message in Portal's Messages answers that one
 - The portal tells the author of the answered message, in a channel too, as it already did for `replyTo`.
 - A notice, a message still being sent and a conversation someone may only read have no "Reply".
 
+### Answering with one press
+
+Added 2026-12-24. "React" beside a message in Portal's Messages puts one of five marks on it: Agree, Love it, Celebrate, Looking or Done, the same five as on a task's comments (`apps/portal/src/sections/MessageMarks.tsx` and `apps/portal/src/useMarks.ts`; the portal's side is in `crates/mini-portal/src/service/message_marks.rs`).
+
+- The marks stand under the message with how many put each, and who did in the tooltip. Pressing one adds yours or takes it back.
+- A mark tells nobody, moves no read mark and does not bring the conversation up. It is for what would otherwise be a message to everyone that says "ok".
+- A mark is seen as it is made. The event names the message only; the marks are read with the messages' own permission, so an app without it learns nothing of them.
+- There are none where someone in the conversation is on another portal or in another organisation, since they would not see them, and none to put where someone may only read. A portal from before them shows no "React".
+
 ### Work from a message
 
 Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task, an event or a note of it, with the way back (`apps/portal/src/sections/FromMessage.tsx`; the rules are in `apps/portal/src/fromMessage.ts`).
@@ -212,6 +221,7 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **What was said around it** is above the box while a reply is written: up to three lines before the words answered and two after, or a task's last three comments. It is what was read to say who hears the answer, so nothing more is asked of the Portal. Lines from the Portal itself are left out.
 - **I have this** shows for a task given to the reader and for a task or an item handed over to them. It says so in the task's comments or the item's discussion, to whoever gave it. The task is read first: one that has moved on to somebody else says who has it, and nothing is sent.
 - **Give back** and **I still have this** show when a teammate wants a task back. Giving back assigns the task to them and leaves "Giving this back." on it, so Team Board says the same; the Portal refuses when the task went to somebody else in the meantime. "I still have this" is the same answer as on the board, and settles the row.
+- **Got it**, or **Thanks** when a teammate finished what the reader handed over, answers a task's comment without writing: it leaves a thumbs up on the comment and notifies nobody. It is not offered where the row asks for something else (a look, the task back), nor in a conversation, which has no reactions.
 - **Nothing is sent twice.** A message keeps one `clientId` for the same words. A task's comment has none, so after a lost answer the task is read for it before it is sent again.
 - **Closing the box keeps the words** while the window is open. Escape closes the box and then the inbox. When something newer about the same work arrives, the row stays on what is being answered, and the newer one is still unread afterwards.
 - **Reviews are not answered here.** Approving needs the work in view, so the row opens it.
