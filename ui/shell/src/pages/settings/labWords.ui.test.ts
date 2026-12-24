@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // The words of a lab name the keys of the keyboard in front of the person, once each.
 import { describe, expect, it } from "vitest";
 import { labShort } from "../../state/labShort";
