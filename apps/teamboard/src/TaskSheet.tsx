@@ -26,13 +26,16 @@ import { coveragePending } from "./coveragePending";
 import { onTaskChanges } from "./taskRefresh";
 import { StepsList, StepsStart, useSteps } from "./StepsList";
 import { keepBreaks, onlySteps } from "./steps";
-import { CommentWriters, TaskPeople, useSayWriting } from "./presence";
+import { CommentWriters, NotesTaken, TaskPeople, useSayWriting } from "./presence";
 import { onThisBoard, openRecipesFor, useRecipesHere } from "./recipeThis";
 import { TaskProposals } from "./TaskProposals";
 import { usePlanTime } from "./PlanTime";
+import { FromNotes } from "./FromNotes";
+import { useFocusTask } from "./FocusOnTask";
 import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
 import { useHandOver } from "./HandOver";
+import { useHowGoing } from "./AskProgress";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
 import { NewBelow, NewLine, useNewLine, type NewComments } from "./NewComments";
 import { ViaPill } from "./ViaPill";
@@ -51,10 +54,12 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWork = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, linkedWork = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** Which comments are new to this person (NewComments.tsx). */
   reads?: NewComments | undefined;
+  /** The task's comments as this sheet read them, so that the board need not (AskProgress.tsx). */
+  onHeard?: ((taskId: string, rows: readonly Comment[]) => void) | undefined;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
   /** What was added to this task from other apps (WorkLinks.tsx). */
@@ -90,6 +95,8 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
   onOpenTask?: (id: string) => void;
   /** Makes a copy of the task as it is saved, and opens it. */
   onDuplicate?: (t: Task) => void;
+  /** Tasks that come round (Labs): how often this one does, in words, and the box to set it. */
+  comesRound?: { words: string; onOpen: () => void } | undefined;
   /** Passive teammate following may change the task only when no draft or active operation would be lost. */
   blockFollowing?: { current: (() => boolean) | null };
   /** Close from outside the sheet, as its own Close does: a draft is asked about first. */
@@ -475,6 +482,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
   const planning = usePlanTime({ task, due: displayedDue, today, done: task.column === boardDoneColumn(data.board) });
+  const focusing = useFocusTask({ task, done: task.column === boardDoneColumn(data.board), shared: !data.board.personal });
   // Notes that are nothing but steps would say every line twice, so their box folds away. It stays as it is once the person is in it.
   const [notesAs, setNotesAs] = useState<"box" | "fold" | null>(null);
   const folded = notesAs === "fold" || (notesAs === null && onlySteps(displayedNotes.notes));
@@ -502,7 +510,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
     steps.finishField();
     // A step that is still being saved goes first, so this save starts from what the board has then.
     if (steps.busy()) { steps.whenIdle(() => saveNow.current(force)); return; }
-    if (!sheet.open || !draftReviewed() || currentDiscard.current || !dirty || invalid || savingTask.current || hand.pending() || reviewDraft || showProposals) return;
+    if (!sheet.open || !draftReviewed() || currentDiscard.current || !dirty || invalid || savingTask.current || hand.pending() || how.busy() || reviewDraft || showProposals) return;
     if (completingReview) {
       if (!unsavedCompletionEdits && doneColumn !== undefined) onReviewCompletion?.(doneColumn);
       return;
@@ -600,21 +608,27 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
     onAsk: (id) => { chooseReply(id); requestAnimationFrame(() => { const box = document.getElementById(COMMENT_BOX); box?.focus(); box?.scrollIntoView?.({ block: "nearest" }); }); },
     onCheck: () => setCommentRefresh((n) => n + 1),
   });
-  handWords.current = hand.words;
+  const how = useHowGoing({
+    task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, handing: patch.assignee !== undefined, dating: patch.due !== undefined, onSaved,
+    onRows: (rows, sent) => { for (const c of rows) addToList(c); if (sent) onCommented(task.id); },
+    onCheck: () => setCommentRefresh((n) => n + 1),
+  });
+  handWords.current = () => hand.words() || how.words();
+  useEffect(() => { if (comments) onHeard?.(task.id, comments); }, [comments]);
   const news = useNewLine({ reads, task, comments, meId, end: listEnd, busy: () => dirty || !!commentDraft.current.text.trim() });
   useLayoutEffect(() => {
     if (!blockFollowing) return;
     const blocked = () => !sheet.open || dirty || !draftReviewed() ||
       !!commentDraft.current.text.trim() || composingComment.current || steps.busy() || steps.adding || !!steps.field.current || heldReportEdited() || decisionDraftDirty.current ||
-      savingTask.current || postingComment.current || hand.pending() || words.pending() || decisionInFlight.current || sendingDelete.current ||
+      savingTask.current || postingComment.current || hand.pending() || how.busy() || !!how.words() || words.pending() || decisionInFlight.current || sendingDelete.current ||
       !!currentDiscard.current || !!reviewDraft || showProposals || !!held || !!deletionHere;
     blockFollowing.current = blocked;
     return () => { if (blockFollowing.current === blocked) blockFollowing.current = null; };
   });
   const requestLeave = (then: () => void) => {
     steps.finishField();
-    if (!sheet.open || savingTask.current || postingComment.current || hand.busy() || reviewDraft || showProposals || currentDiscard.current) return;
-    const unsentComment = composingComment.current || !!commentDraft.current.text.trim() || !!hand.words() || hand.unsent;
+    if (!sheet.open || savingTask.current || postingComment.current || hand.busy() || how.busy() || reviewDraft || showProposals || currentDiscard.current) return;
+    const unsentComment = composingComment.current || !!commentDraft.current.text.trim() || !!handWords.current() || hand.unsent;
     // A step taken up just now saves by itself, so it is nothing to ask about.
     if (unsentComment || heldReportEdited() || decisionDraftDirty.current || ((dirty || !draftReviewed(true)) && canEdit)) setDiscard({ then }); else then();
   };
@@ -903,6 +917,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
           }}>Draft proposal with Agent</MenuItem>}
           {compareProposals && <MenuItem icon="layers" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
           {canEdit && onDuplicate && <MenuItem icon="plus" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); requestLeave(() => onDuplicate(task)); }}>Duplicate task</MenuItem>}
+          {canEdit && comesRound && <MenuItem icon="refresh" sub={comesRound.words} disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); comesRound.onOpen(); }}>Comes round…</MenuItem>}
           {task.column !== boardDoneColumn(data.board) && <MenuItem icon="clock" onClick={() => { closeSheetMenu(); void passOn({ intent: "focus.start", data: taskFocus(task) }); }}>Start a focus block</MenuItem>}
           <MenuItem icon="send" sub={dirty ? "As last saved" : undefined} onClick={() => { closeSheetMenu(); void passOn({ intent: "share.text", choose: true, data: taskShare(task, data.board, today) }); }}>Send to…</MenuItem>
           {bringUp.can && <MenuItem icon="users" onClick={() => {
@@ -922,7 +937,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
             onInput={(e) => editDraft(() => setTitle(oneLine(e.currentTarget.value)))}
             onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", oneLine(e.currentTarget.value))} />
         </span>}
-        sub={<span class="sheet-sub">{kind && <AssigneeMark task={task} size={16} />} {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
+        sub={<span class="sheet-sub">{kind && <AssigneeMark task={task} size={16} />} {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}<TaskPeople room={presenceRoom} taskId={task.id} meId={meId} /></span>}
         footer={
           discard ? (
             <><span class="grow muted" role="alert">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
@@ -944,10 +959,11 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:el.id===COMMENT_BOX?null:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>{ writing.stop(); presenceRoom?.setPresence({editing:null}); }}>
           {linked}
           {hand.top}
+          {how.top}
           <FinishedNote task={task} data={data} comments={comments} />
           <ReadyNote task={task} data={data} comments={comments} />
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
-          <TaskPeople room={presenceRoom} taskId={task.id} meId={meId} />
+          <NotesTaken room={presenceRoom} taskId={task.id} meId={meId} />
           {(task.labels.length > 0 || blockedByServer(task)) && (
             <div class="t-labels">
               <BlockedPill task={task} />
@@ -1003,6 +1019,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
                 <Button size="sm" disabled={saving} onClick={() => editDraft(() => setBotReadAttempt(botReadAttempt + 1))}>Retry team bots</Button>
               </div>}
               {assignee === NEW_AGENT && <input class="inp" aria-label="Agent name" placeholder="Agent name, e.g. Release agent" value={agentName} maxLength={60} ref={focusOnMount} disabled={!canEdit || saving} onInput={(e) => editDraft(() => setAgentName(e.currentTarget.value))} />}
+              {how.beside}
               {hand.button}
             </div>
             {task.work && (
@@ -1046,6 +1063,10 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
               {planning.beside}
             </div>
             {planning.line}
+            {(focusing.button || focusing.said) && <>
+              <span class="k">Focus</span>
+              <div class="focus-row">{focusing.button}{focusing.said && <span class="muted">{focusing.said}</span>}</div>
+            </>}
             <span class="k">Created by</span>
             <span class="v">{task.createdBy.name}{task.via ? <> <ViaPill via={task.via} /></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
             <details class="set-disc kv-more" open={moreDetailsOpen || undefined}>
@@ -1113,6 +1134,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
               ? <Disclosure class="notes-fold" title="Edit as text" open={notesAs === "fold"} onToggle={foldNotes}>{notesBox}</Disclosure>
               : <><label class="lbl" for="ts-notes">Notes</label>{notesBox}</>}
             <NoteLinks notes={displayedNotes.notes} />
+            <FromNotes task={task} />
           </div>
 
           {linkedWork}

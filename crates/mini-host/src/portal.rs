@@ -3227,13 +3227,14 @@ pub async fn poll_org_events(
     Ok(out)
 }
 
-/// First-party apps that follow the org live (Team Board, Portal, Dashboard). An app token only receives events tagged with its own id
+/// First-party apps that follow the org live (Team Board, Portal, Dashboard, Check-ins). An app token only receives events tagged with its own id
 /// (ws.rs `visible`), so each installed one gets its own tagged copy of the `portal.*` events; the shell gets the untagged one (and, being
 /// the shell, sees the copies too: it should use the event that has no `app_id`).
 pub const LIVE_APPS: &[&str] = &[
     "dev.mini.teamboard",
     "dev.mini.portal",
     "dev.mini.dashboard",
+    "dev.mini.checkin",
 ];
 
 fn live_apps(state: &S) -> Vec<String> {

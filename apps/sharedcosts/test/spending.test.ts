@@ -64,6 +64,13 @@ describe("one share", () => {
     await undo(gone.undo);
     expect([await spending.rows(), await marked()]).toEqual([["2026-12-20 Dinner 300"], ["Dinner"]]);
   });
+  it("stays out when the person had taken it out before the cost was deleted", async () => {
+    await turn(true);
+    const { entry: { id } } = await cost("Dinner", 1200);
+    await spending.run("spending.delete.v1", { id: (await spending.entries())[0]?.id });
+    await undo((await run("sharedcosts.entry.delete.v1", { id })).undo);
+    expect(await spending.rows()).toEqual([]);
+  });
   it("is left alone once the person changed it there", async () => {
     const { entry: { id } } = await cost("Dinner", 1200);
     await put(id);

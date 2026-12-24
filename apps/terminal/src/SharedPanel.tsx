@@ -9,7 +9,7 @@ import { ending } from "./cmdLog";
 import { linesLeftOut, runLine, runWord, shareTitle } from "./commandShare";
 import { doneWord, stepsWord } from "./runbook";
 import type { TeamRunbook } from "./runbookRoom";
-import { newsAt, type TeamShare } from "./shareRoom";
+import { latest, newsAt, type TeamShare } from "./shareRoom";
 import { SidePanel, since } from "./SidePanel";
 import { Suggestions, type SuggestActs } from "./Suggestions";
 import "./teamShare.css";
@@ -50,6 +50,7 @@ export interface SharedPanelProps {
   onRead(s: TeamShare): void;
   onOpenBook(b: TeamRunbook): void;
   onNewBook(): void;
+  onBookOfCommands(): void;
   onShareLast(): void;
   onRetry(): void;
   onClose(): void;
@@ -58,11 +59,10 @@ export interface SharedPanelProps {
 export function SharedPanel(p: SharedPanelProps) {
   const now = useNow(), list = useRef<HTMLUListElement>(null), bookList = useRef<HTMLUListElement>(null), body = useRef<HTMLDivElement>(null);
   useKeepFocus(body); // a row can go while the keyboard is on it
-  const [before] = useState(p.lookedAt);
   const [at, setAt] = useState(p.from);
-  useListMotion(list, p.shares.map((s) => s.key));
-  useListMotion(bookList, p.books.map((b) => b.key));
-  const all = [...p.books, ...p.shares];
+  const shares = latest(p.shares), books = latest(p.books), all = [...books, ...shares];
+  useListMotion(list, shares.map((s) => s.key));
+  useListMotion(bookList, books.map((b) => b.key));
   const tabRow = all.some((s) => s.key === at) ? at : all[0]?.key;
   const shut = isShut(p.state);
 
@@ -74,37 +74,38 @@ export function SharedPanel(p: SharedPanelProps) {
       <ListRow data-prow="" tabIndex={s.key === tabRow ? 0 : -1} onFocus={() => setAt(s.key)} onClick={() => p.onRead(s)} aria-haspopup="dialog" tip={s.command || undefined}
         lead={<span data-kind={end?.kind}><Icon name={end?.icon ?? "doc"} size={14} /></span>}
         title={<code class="cmd">{shareTitle(s)}</code>} sub={<>
-          {[s.by, when, s.run ? runWord(s.run) : "Text", n > 0 && !worked && `${n} ${n === 1 ? "suggestion" : "suggestions"}`].filter(Boolean).join(" · ")}
+          <bdi>{s.by}</bdi>{["", when, s.run ? runWord(s.run) : "Text", ...(n > 0 && !worked ? [`${n} ${n === 1 ? "suggestion" : "suggestions"}`] : [])].join(" · ")}
           {/* What helped stands in the list, for whoever has the same error. */}
           {worked && <span class="shareworked"><span class="sr-only">. </span>Worked: <code class="cmd">{worked.command}</code></span>}
         </>}
-        trail={newsAt(s) > before && <span class="sharenew"><span class="sr-only">, </span>New</span>} />
+        trail={newsAt(s) > p.lookedAt && <span class="sharenew"><span class="sr-only">, </span>New</span>} />
     );
   };
 
   const bookRow = (b: TeamRunbook) => (
     <ListRow data-prow="" tabIndex={b.key === tabRow ? 0 : -1} onFocus={() => setAt(b.key)} onClick={() => p.onOpenBook(b)}
-      lead={<Icon name="list" size={14} />} title={b.title} sub={[b.by, b.waiting ? "not sent yet" : b.done ? doneWord(b.done, b.steps.length) : stepsWord(b.steps.length)].join(" · ")}
-      trail={!b.mine && b.got > before && <span class="sharenew"><span class="sr-only">, </span>{b.at > before ? "New" : "Changed"}</span>} />
+      lead={<Icon name="list" size={14} />} title={b.title} sub={<><bdi>{b.by}</bdi> · {b.waiting ? "not sent yet" : b.done ? doneWord(b.done, b.steps.length) : stepsWord(b.steps.length)}</>}
+      trail={!b.mine && b.got > p.lookedAt && <span class="sharenew"><span class="sr-only">, </span>{b.at > p.lookedAt ? "New" : "Changed"}</span>} />
   );
-  const both = p.books.length > 0 && p.shares.length > 0;
 
   return (
     <SidePanel title="Shared by your team" over={p.over} focus={p.focus} onClose={p.onClose} note={all.length ? String(all.length) : undefined}
       bar={p.state === "offline" && <div class="spanel-bar sharebar" role="status"><Icon name="cloudoff" size={14} />You are offline, so the latest may be missing.</div>}
       footer={p.canShare && all.length > 0 && !shut && <>
+        <Button size="sm" icon="list" onClick={p.onBookOfCommands}>Make a runbook from commands…</Button>
         <Button size="sm" icon="plus" onClick={p.onNewBook}>New runbook…</Button>
         <Button size="sm" icon="share" onClick={p.onShareLast}>Share the last command…</Button>
       </>}>
       <div ref={body}>{all.length > 0 && !shut && p.state !== "failed" ? <>
-          {p.books.length > 0 && <h3 class="spanel-group">Runbooks</h3>}
-          {p.books.length > 0 && <ul class="spanel-rows" ref={bookList}>{p.books.map((b) => <li key={b.key} data-flip-key={b.key}>{bookRow(b)}</li>)}</ul>}
-          {both && <h3 class="spanel-group">Commands</h3>}
-          {p.shares.length > 0 && <ul class="spanel-rows" ref={list}>{p.shares.map((s) => <li key={s.key} data-flip-key={s.key}>{row(s)}</li>)}</ul>}
+          {books.length > 0 && <h3 class="spanel-group">Runbooks</h3>}
+          {books.length > 0 && <ul class="spanel-rows" ref={bookList}>{books.map((b) => <li key={b.key} data-flip-key={b.key}>{bookRow(b)}</li>)}</ul>}
+          {books.length > 0 && shares.length > 0 && <h3 class="spanel-group">Commands</h3>}
+          {shares.length > 0 && <ul class="spanel-rows" ref={list}>{shares.map((s) => <li key={s.key} data-flip-key={s.key}>{row(s)}</li>)}</ul>}
+          {all.length < p.books.length + p.shares.length && <p class="spanel-none">Older ones are not listed.</p>}
         </>
         : notHere(p.state, p.onRetry) ?? <EmptyPanel icon="users" size="compact" title="Nothing shared yet"
             body={p.canShare ? "Share a command and what it printed, or write down the steps of a task, and your team finds it here. They see only what you send." : "When someone shares a command or a runbook, you find it here."}
-            {...(p.canShare ? { action: { label: "Share the last command…", onClick: p.onShareLast }, secondary: { label: "New runbook…", onClick: p.onNewBook } } : {})} />}</div>
+            {...(p.canShare ? { action: { label: "Share the last command…", onClick: p.onShareLast }, secondary: { label: "New runbook…", onClick: p.onNewBook }, actions: <Button size="sm" onClick={p.onBookOfCommands}>Make a runbook from commands…</Button> } : {})} />}</div>
     </SidePanel>
   );
 }

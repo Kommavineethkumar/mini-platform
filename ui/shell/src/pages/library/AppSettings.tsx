@@ -365,31 +365,10 @@ export function AppSettings(props: {
         {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
         {m.background && a.enabled && <TurnOnBackground appId={a.id} />}
 
-        {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
-        {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
-        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
+        {/* First what a person comes here to change, then what the app can reach. What it looks like and is made of comes last. */}
+        {formDefs.length > 0 && settingsSection(formDefs)}
 
-        <div data-app-section="surfaces"><SurfacePicker appId={a.id} toast={props.toast} /></div>
-        {/* Add-on performance warning (labs.addonperf): this app's add-ons, their open frames and switches, and the warning at three. */}
-        <HostAddOns hostId={a.id} hostName={m.name} openApp={props.openApp} toast={props.toast} onChanged={() => { void app.reload(); }} />
-
-        <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>
-          <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
-            <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
-              control={policy.locked ? <Locked text={POLICY_OPTIONS.find((o) => o.value === policy.value)?.label ?? policy.value} />
-                : <Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} />} />
-          </div>
-          <ErrorNote error={updatePolicy.error} />
-          {/* A past failure that stands until the next update: page content (a note), not news read out on every visit. */}
-          {rich.updateError && <Banner tone="danger" role="note">The last update did not work: {rich.updateError.message}</Banner>}
-          <div data-testid="update-history">
-            <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
-            {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
-              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
-          </div>
-        </Section></div>
-
-        <div data-app-section="granted"><Section title="Granted" sub="Revoking takes effect immediately.">
+        <div data-app-section="granted"><Section title="Granted" sub="What it can reach now. Taking something back works at once.">
           {labTouch.value && (
             <div class="card lib-touch" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
               {trialNote && <UpdateTrialNote note={trialNote} />}
@@ -425,7 +404,28 @@ export function AppSettings(props: {
             ]} />
         </Section></div>
 
-        {formDefs.length > 0 && settingsSection(formDefs)}
+        <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>
+          <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
+            <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
+              control={policy.locked ? <Locked text={POLICY_OPTIONS.find((o) => o.value === policy.value)?.label ?? policy.value} />
+                : <Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} />} />
+          </div>
+          <ErrorNote error={updatePolicy.error} />
+          {/* A past failure that stands until the next update: page content (a note), not news read out on every visit. */}
+          {rich.updateError && <Banner tone="danger" role="note">The last update did not work: {rich.updateError.message}</Banner>}
+          <div data-testid="update-history">
+            <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
+            {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
+              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
+          </div>
+        </Section></div>
+
+        <div data-app-section="surfaces"><SurfacePicker appId={a.id} toast={props.toast} /></div>
+        {/* Add-on performance warning (labs.addonperf): this app's add-ons, their open frames and switches, and the warning at three. */}
+        <HostAddOns hostId={a.id} hostName={m.name} openApp={props.openApp} toast={props.toast} onChanged={() => { void app.reload(); }} />
+        {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
+        {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
+        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
 
         {/* Action ids are technical: the list sits behind one press, each action's title first and its id under it. */}
         <MoreOptions summary="Technical details" name="actions"><Section title="Actions it exports" sub="What people, agents and the CLI can call.">
@@ -741,7 +741,7 @@ function UndrawnLedger(props: { appId: string; appName: string; areas: readonly 
   return <>
     <p class="muted">{said}</p>
     {restorable.length > 0 && <Button size="sm" disabled={busy} onClick={() => { void restore(); }}>{busy ? "Restoring…" : UNDRAWN_RESTORE_BUTTON}</Button>}
-    <Button size="sm" kind={restorable.length ? "ghost" : undefined} onClick={() => props.open({ app: props.appId, areas: [...props.areas], at: Date.now() })}>Open the Trust ledger</Button>
+    <Button size="sm" kind={restorable.length ? "ghost" : undefined} onClick={() => props.open({ app: props.appId, areas: [...props.areas], at: Date.now() })}>See what you've allowed</Button>
     {stopped && <div class="app-areas-stopped"><ErrorNote error={stopped.text} /></div>}
   </>;
 }

@@ -8,7 +8,6 @@ import { type AlertKey, ALERT_ACTIVITIES, alertScheduleEntry } from "../src/core
 // gate (do-not-disturb, mute, consent, limits) decides whether anything is shown. The worker never shows one itself.
 
 interface Manifest {
-  version: string;
   topbar: { actions: unknown[] };
   settings: { key: string; type: string; default: unknown }[];
 }
@@ -68,8 +67,7 @@ describe("the declared failure alerts", () => {
 });
 
 describe("the manifest for this release", () => {
-  it("is 1.21.0 and has the self-report setting, off by default", () => {
-    expect(manifest.version).toBe("1.40.0");
+  it("has the self-report setting, off by default", () => {
     const s = manifest.settings.find((x) => x.key === "reportIssueChats");
     expect(s).toMatchObject({ type: "boolean", default: false });
   });

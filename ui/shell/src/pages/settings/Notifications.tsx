@@ -11,6 +11,7 @@ import { AppIcon, ErrorState } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import "./notifications.css";
 import { AgentSound } from "./AgentSound";
+import { InboxBell } from "./InboxBell";
 import { LongList } from "./LongList";
 import type { ListFilter } from "./longListModel";
 import { switchApps, switchBack, switchedLine, toChange } from "./notificationsBulk";
@@ -129,6 +130,7 @@ export function Notifications(props: PageProps) {
         </SettingGroup>
       )}
       </>}
+      <InboxBell />
       <AgentSound />
       <TopbarAlerts toast={props.toast} />
       <ErrorNote error={act.error ?? (info ? load.error : undefined)} />

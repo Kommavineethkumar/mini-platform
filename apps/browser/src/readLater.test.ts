@@ -296,8 +296,8 @@ describe("where it is offered", () => {
     const at = rows();
     expect(at.indexOf("Read later")).toBe(at.indexOf("Bookmarks") + 1);
     expect(at).toContain("Read page later");
-    // The zoom strip is a row of its own small buttons; the rows with words keep to about ten.
-    expect(at.filter((l) => l && !["Zoom out", "Zoom in", "", "100%"].includes(l)).length).toBeLessThanOrEqual(10);
+    // The zoom strip is a row of its own small buttons; the rows with words keep to about ten, and "Send to…" (every app's way out) is one more.
+    expect(at.filter((l) => l && !["Zoom out", "Zoom in", "", "100%"].includes(l)).length).toBeLessThanOrEqual(11);
     await press("Read page later");
     expect((await stored())?.items).toHaveLength(1);
     await more();

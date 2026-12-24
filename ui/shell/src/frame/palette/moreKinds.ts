@@ -1,10 +1,10 @@
 // How the launcher shows the kinds of state/crossSources.ts (events, PDFs, notebook pages, Capital, terminal sessions,
-// routines): the icon on a row, and what Return does in the detail beside the list. Pure.
+// routines) and of state/liveSessions.ts (Creative's sessions): the icon on a row, and what Return does in the detail beside the list. Pure.
 import type { MoreKind } from "../../state/crossSources";
 import type { PaletteKind } from "../../state/rank";
 
-export const MORE_ICON: Readonly<Record<MoreKind, string>> = { event: "cal", document: "reader", notebook: "book", capital: "chart", session: "term", routine: "clock" };
-export const MORE_KINDS = Object.keys(MORE_ICON) as MoreKind[];
+export const MORE_ICON: Readonly<Record<MoreKind | "live", string>> = { event: "cal", document: "reader", notebook: "book", capital: "chart", session: "term", routine: "clock", live: "users" };
+export const MORE_KINDS = Object.keys(MORE_ICON) as (keyof typeof MORE_ICON)[];
 
 const OPENS: Partial<Record<PaletteKind, string>> = {
   event: "Opens this event in Schedule.",
@@ -14,5 +14,6 @@ const OPENS: Partial<Record<PaletteKind, string>> = {
   session: "Goes to this terminal session.",
   routine: "Shows this routine in Recipes.",
   folder: "Opens this folder in Files.",
-} satisfies Record<MoreKind | "folder", string>;
+  live: "Opens this session in Creative.",
+} satisfies Record<keyof typeof MORE_ICON | "folder", string>;
 export const opensWords = (kind: PaletteKind): string | undefined => OPENS[kind];

@@ -4,13 +4,14 @@
 //
 // It says no more than Terminal shows: a command that was not kept has no text here either, and what looks like a secret is
 // covered whether or not the person covers it on screen, because it leaves this app.
-import { fitLastRun, type LastRun, type LastRunState, type RunFile } from "@mini/sdk/last-run";
+import { fitLastRun, type LastRun, type LastRunState, type RunFile, type RunTests } from "@mini/sdk/last-run";
 import { afterCommand, type Runs } from "./afterFail";
 import { shortCommand, type CmdEntry } from "./cmdLog";
 import type { LastCommand } from "./lastCommand";
 import { findProblems, worthReading, type Found } from "./problems";
 import { maskedText } from "./secretCover";
 import { READ_ROWS } from "./sessionLog";
+import { TestTries, type TestTry } from "./testTries";
 
 export interface RunSession { last: Pick<LastCommand, "entry" | "lines" | "tail"> }
 
@@ -53,9 +54,20 @@ const listed = (f: Found): RunFile[] => f.files.map((file) => ({
   problems: file.problems.map((p) => ({ line: p.line, ...(p.col ? { column: p.col } : {}), words: maskedText(p.message).replace(/\p{Cc}+/gu, " "), ...(p.kind === "warning" ? { warning: true as const } : {}) })),
 }));
 
+/** What the Editor marks beside its tests. A test whose file is not known by its full path is left out, and then no file counts as whole. */
+export function toldTests(t: TestTry | null): RunTests | null {
+  const words = (s: string) => maskedText(s).replace(/\p{Cc}+/gu, " ");
+  if (t?.passed) return { failed: 0, whole: [], list: t.passed.flatMap((x) => (x.path === null ? [] : [{ name: words(x.titles.join(" > ")), path: x.path, passed: true as const }])) };
+  if (!t?.run) return null;
+  const list = t.run.tests.flatMap((x) => (x.path === null || x.kind === "file" ? [] : [{ name: words(x.titles.join(" > ")), path: x.path, ...(x.line ? { line: x.line } : {}), ...(x.why ? { words: words(x.why) } : {}) }]));
+  return { failed: t.run.failed, list, whole: t.run.missing || t.run.tests.some((x) => x.path === null) ? [] : t.run.whole };
+}
+
 export class LastRuns {
   private current: Current | null = null;
   private readonly runs: Runs = new Map();
+  /** The failed tests of each session, until they pass. */
+  private readonly tests = new Map<string, TestTries>();
   private readonly seen = new Map<string, number>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   /** The watch cycle read last in a session, and when the one now running began (null once it is done). */
@@ -92,7 +104,7 @@ export class LastRuns {
     if (!e?.running) return;
     this.cycles.delete(id);
     this.printed(id); // its first words may have come along with its start
-    if (c && !c.run.running && c.key !== null && c.key === keyOf(e)) this.patch({ running: true, watching: undefined });
+    if (c && !c.run.running && ((c.key !== null && c.key === keyOf(e)) || (c.session === id && this.tests.get(id)?.about(e)))) this.patch({ running: true, watching: undefined });
   }
 
   /** ... and ended. */
@@ -102,23 +114,27 @@ export class LastRuns {
     this.seen.set(id, e.n);
     this.cycles.delete(id);
     if (e.startedAt === null || e.endedAt === null) return; // a screen that was replayed is not news
-    const key = keyOf(e), c = this.current, same = !!c && key !== null && c.key === key;
+    const key = keyOf(e), c = this.current, tries = this.tests.get(id) ?? new TestTries();
+    this.tests.set(id, tries);
+    // Only the failed tests of it again is the same run going on.
+    const about = !!c && c.session === id && tries.about(e), same = about || (!!c && key !== null && c.key === key);
     const stopped = e.exit === null || e.exit === 130 || e.exit === 143;
     if (stopped || (e.exit !== 0 && !worthReading(e.command, e.exit))) {
       // The watch ended, or the try was stopped: what it said before stays said.
       if (same && tell && (c.run.running || c.run.watching)) this.patch({ running: false, watching: undefined });
       return;
     }
-    const lines = e.exit === 0 ? null : s.last.lines(e)?.lines ?? null;
+    const said = e.exit === 0 && !about ? null : s.last.lines(e)?.lines ?? null, lines = e.exit === 0 ? null : said;
+    const tests = toldTests(said && tries.ended(e, said));
     const found = lines && findProblems(lines, { command: e.command, cwd: e.cwd });
-    this.take(id, e, { exit: e.exit ?? 1, found, endedAt: e.endedAt, took: e.endedAt - e.startedAt, tell });
+    this.take(id, e, { exit: e.exit ?? 1, found, endedAt: e.endedAt, took: e.endedAt - e.startedAt, tell, same, tests });
   }
 
-  private take(id: string, e: CmdEntry, r: { exit: number; found: Found | null; endedAt: number; took: number; tell: boolean; watching?: true }): void {
-    const { exit, found } = r, key = keyOf(e), c = this.current, same = !!c && key !== null && c.key === key;
+  private take(id: string, e: CmdEntry, r: { exit: number; found: Found | null; endedAt: number; took: number; tell: boolean; watching?: true; same?: boolean; tests?: RunTests | null }): void {
+    const { exit, found } = r, key = keyOf(e), c = this.current, same = r.same ?? (!!c && key !== null && c.key === key);
     const said = afterCommand(this.runs, { key, exit, errors: found && !found.more ? found.errors : null });
     // A command that passes, or names no place, is worth a word only when it is the one the Editor knows about.
-    if (!same && !(exit !== 0 && found?.total)) return;
+    if (!same && !(exit !== 0 && (found?.total || r.tests))) return;
     const command = e.command === null ? null : maskedText(shortCommand(e));
     this.current = {
       session: id, entry: e, key,
@@ -126,7 +142,7 @@ export class LastRuns {
         id: `${this.born}-${++this.count}`, command, folder: e.cwd, endedAt: r.endedAt, took: Math.max(0, r.took), exit,
         errors: found?.errors ?? 0, warnings: found?.warnings ?? 0, ...(found?.more ? { more: true as const } : {}), files: found ? listed(found) : [],
         left: said?.kind === "failed" ? said.left : null, tries: said?.kind === "fixed" ? said.tries : (key !== null && this.runs.get(key)?.tries) || 1,
-        running: false, ...(r.watching ? { watching: true as const } : {}),
+        running: false, ...(r.watching ? { watching: true as const } : {}), ...(r.tests ? { tests: r.tests } : {}),
       },
     };
     if (r.tell) this.tell();

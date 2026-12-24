@@ -29,13 +29,15 @@ export interface UndoMove {
 export interface UndoDue { kind: "due"; id: string; title: string; from: string | null; to: string; expires: number }
 /** A task deleted from the personal board, as it was: kept only while the bar shows, never stored. */
 export interface UndoDelete { kind: "delete"; id: string; title: string; deleted: DeletedTask; /** Where it came from (useArrivals.ts), put back with it. */ from?: Origin | undefined; expires: number }
+/** Tasks added in one press, from a list or from what another app sent. `updatedAt`: as they were made; one changed since stays. */
+export interface UndoAdded { kind: "added"; id: string; title: string; to: string; made: { id: string; updatedAt: number }[]; expires: number }
 /** A project set up on the personal board (projectPlan.ts). `id` is its milestone. */
 export interface UndoProject { kind: "project"; id: string; title: string; made: ProjectMade; expires: number }
 /** What the undo bar can take back. */
-export type UndoStep = UndoMove | UndoDue | UndoDelete | UndoProject;
+export type UndoStep = UndoMove | UndoDue | UndoDelete | UndoProject | UndoAdded;
 
 /** How long the bar for a step stays. */
-export const undoFor = (u: UndoStep): number => (u.kind === "delete" || u.kind === "project" ? UNDO_DELETE_MS : UNDO_MS);
+export const undoFor = (u: UndoStep): number => (u.kind === "delete" || u.kind === "project" || u.kind === "added" ? UNDO_DELETE_MS : UNDO_MS);
 
 /** Plan the undo of moving `id` to `column` at `index` (default the end), before the move is made. Null when it would change nothing. */
 export function planUndo(tasks: Task[], columns: Column[], id: string, column: string, index: number | undefined, now: number): UndoMove | null {
@@ -60,6 +62,7 @@ export function undoLive<U extends UndoStep>(u: U | null, now: number): u is U {
 /** "Moved to Review", or "Reordered in Review" when the card stayed in its column. */
 export function undoMessage(u: UndoStep): string {
   if (u.kind === "delete") return "Deleted";
+  if (u.kind === "added") return addedWords(u);
   if (u.kind === "project") return `Added ${u.made.added.length} tasks`;
   if (u.kind === "due") return `Due ${shortDay(u.to)}`;
   return u.fromColumn === u.toColumn ? `Reordered in ${u.toName}` : `Moved to ${u.toName}`;
@@ -70,7 +73,23 @@ export function moveAnnouncement(u: UndoMove): string {
   return `Moved ${u.title} to ${u.toName}, position ${u.toIndex + 1} of ${u.toCount}`;
 }
 
-export function undoAnnouncement(u: UndoStep): string {
+const tasks = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"}`;
+/** "5 tasks added to To do", and "Added to To do" for one, whose title stands beside it. */
+export const addedWords = (u: Pick<UndoAdded, "made" | "to">): string => (u.made.length === 1 ? `Added to ${u.to}` : `${tasks(u.made.length)} added to ${u.to}`);
+
+/** Which of the tasks just added may go again: one that somebody changed, opened or commented on since is theirs now. */
+export function addedLeft(u: UndoAdded, now: readonly Pick<Task, "id" | "updatedAt" | "commentCount">[], open: string | null): { go: string[]; stay: number } {
+  const made = new Map(u.made.map((m) => [m.id, m.updatedAt])), there = now.filter((t) => made.has(t.id));
+  const go = there.filter((t) => t.id !== open && !t.commentCount && t.updatedAt === made.get(t.id)).map((t) => t.id);
+  return { go, stay: there.length - go.length };
+}
+/** What Undo did, in words. */
+export function addedBack(gone: number, stay: number): string {
+  const kept = `${stay === 1 ? "one was" : `${stay} were`} changed since and ${stay === 1 ? "stays" : "stay"}`;
+  return gone ? `${tasks(gone)} taken back${stay ? `; ${kept}` : ""}` : stay === 1 ? "This task was changed since, so it stays" : `Nothing was taken back: ${kept}`;
+}
+
+export function undoAnnouncement(u: Exclude<UndoStep, UndoAdded>): string {
   if (u.kind === "delete") return `${u.title} is back on the board`;
   if (u.kind === "project") return `${u.title} is off the board again`;
   if (u.kind === "due") return `Date change undone. ${u.title} is ${u.from ? `due ${shortDay(u.from)}` : "without a date"} again`;

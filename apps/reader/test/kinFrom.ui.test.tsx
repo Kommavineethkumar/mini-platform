@@ -258,7 +258,7 @@ it.each(["current page", "other page", "outside stage"])(
       expect(String(selection)).toBe(page.textContent);
       await press("Copy citation");
       expect(writeText).toHaveBeenCalledExactlyOnceWith(location === "current page"
-        ? "[paper, p. 1] “Section 1 of the paper”" : "[paper, p. 1]");
+        ? "“Section 1 of the paper”\npaper (p. 1). (n.d.)." : "paper. (n.d.).");
     } finally {
       selection.removeAllRanges();
       page.remove();
@@ -362,7 +362,7 @@ it.each(["idle", "idle with outside focus", "another PDF", "another workspace"] 
 );
 
 // Where a note saved from the Reader came from: "Save … to Notes" opens Notes' capture sheet naming the workspace PDF and the
-// page on screen, "Save PDF to Notes" offers the document itself, and "Notes about this PDF" opens Notes' panel for it.
+// page on screen, "Save PDF to Notes" offers the document itself, and "Where you used this PDF" opens Notes' panel for it.
 it("Save page to Notes hands Notes' capture sheet the page with the PDF's path and page", async () => {
   await open("papers/paper.pdf");
   await press("Save page to Notes");
@@ -371,10 +371,10 @@ it("Save page to Notes hands Notes' capture sheet the page with the PDF's path a
   expect(fx.toasts).toEqual([]);
 });
 
-it("Save PDF to Notes and Notes about this PDF open Notes' own views for the open document", async () => {
+it("Save PDF to Notes and Where you used this PDF open Notes' own views for the open document", async () => {
   await open("papers/paper.pdf");
   await press("Save PDF to Notes");
-  await press("Notes about this PDF");
+  await press("Where you used this PDF");
   expect(fx.opened).toEqual([
     { app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "paper", path: "papers/paper.pdf", page: 1, app: "Reader", prefer: "bookmark" } } },
     { app: "dev.mini.notes", view: "about", slot: "sidebar-panel", params: { path: "papers/paper.pdf", page: 1, title: "paper" } },

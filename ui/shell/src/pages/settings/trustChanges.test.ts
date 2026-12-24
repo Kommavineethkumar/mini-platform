@@ -56,12 +56,12 @@ describe("changedElsewhereText", () => {
   const before = read(host("rule:a"), host("rule:b", { action: "mail.*" }), host("rule:c", { action: "files.*" }));
   it("names one or two changes by their sentence", () => {
     const after = read(host("rule:a", { status: "revoked", revokedAt: NOW }), host("rule:b", { action: "mail.*" }), host("rule:c", { action: "files.*" }));
-    expect(changedElsewhereText(ledgerChanges(before, after))).toBe("Struck elsewhere: Let the agent do anything in Notes.");
+    expect(changedElsewhereText(ledgerChanges(before, after))).toBe("Removed elsewhere: Let the agent do anything in Notes.");
     const two = read(host("rule:a"), host("rule:b", { action: "mail.*", expiresAt: NOW - 1, status: "ended" }), host("rule:c", { action: "files.*" }), host("req:t", { action: "canvas.*", source: "task" }));
     expect(changedElsewhereText(ledgerChanges(before, two)))
       .toBe("Ended: Let the agent do anything in Mail. It asks again. Added elsewhere: Let the agent do anything in Canvas.");
     expect(changedElsewhereText(ledgerChanges(before, read(host("rule:a"), host("rule:b", { action: "mail.*" })))))
-      .toBe("No longer in the ledger: Let the agent do anything in Files.");
+      .toBe("No longer in the list: Let the agent do anything in Files.");
   });
 
   it(`counts them by kind past ${CHANGES_NAMED_MAX}`, () => {
@@ -69,7 +69,7 @@ describe("changedElsewhereText", () => {
       host("rule:a", { status: "revoked", revokedAt: NOW }), host("rule:c", { action: "files.*" }),
       host("rule:n", { action: "photos.*" }), host("rule:m", { action: "music.*" }),
     );
-    expect(changedElsewhereText(ledgerChanges(before, after))).toBe("4 lines changed while the ledger was open: 2 added, 1 struck, 1 removed.");
+    expect(changedElsewhereText(ledgerChanges(before, after))).toBe("4 permissions changed while this list was open: 2 added, 1 removed, 1 gone from the list.");
   });
 
   it("says nothing for no change", () => {

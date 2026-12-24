@@ -7,7 +7,7 @@ body { overflow: hidden; background: var(--ground); }
   background: var(--ground); color: var(--ink);
 }
 /* On the body, not on .br: some dialogs are drawn outside it, and their main button looks like every other one. */
-body .btn.primary:not(:disabled) { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
+body .btn.primary:not(:disabled) { background: var(--fill-sheen), var(--ink-fill); color: var(--on-ink); box-shadow: var(--fill-shadow); }
 
 /* Toolbar: crisp 38px bar, 28px controls, 7px-radius URL input */
 .br-bar { height: 38px; flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-2); background: var(--ground); border-bottom: 1px solid var(--hair); position: relative; }
@@ -39,7 +39,7 @@ body .btn.primary:not(:disabled) { background: var(--ink-fill); color: var(--on-
 @media (forced-colors: active) { .br-tabs-row > .br-strip[data-more-x][data-more-x] { -webkit-mask-image: none; mask-image: none; } }
 .br-chip { height: 24px; max-width: 190px; min-width: 72px; display: inline-flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-1) 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-sm)); background: transparent; font-size: var(--fs-sm); flex: none; color: var(--muted); position: relative; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .br-chip:hover { background: var(--hover); color: var(--ink); }
-.br-chip[aria-selected="true"] { background: var(--ground); box-shadow: 0 0 0 1px var(--hair); color: var(--ink); font-weight: var(--fw-medium); }
+.br-chip[aria-selected="true"] { background: var(--ground); box-shadow: var(--pill-shadow); color: var(--ink); font-weight: var(--fw-medium); }
 .br-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .br-chip.private { color: var(--private); }
 .br-chip-g { width: 6px; height: 6px; border-radius: var(--r-round); flex: none; }
@@ -61,9 +61,9 @@ body .btn.primary:not(:disabled) { background: var(--ink-fill); color: var(--on-
 
 /* Omnibox */
 .omni { position: relative; flex: 1; min-width: 0; margin: 0 var(--sp-1); }
-.omni-field { height: 28px; border-radius: var(--c-field-r, 7px); background: var(--fill); box-shadow: var(--c-field-sh, inset 0 0 0 1px var(--hair)); display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-2) 0 var(--sp-1); color: var(--muted); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.omni-field:hover { background: var(--fill2); box-shadow: var(--c-field-hov-sh, inset 0 0 0 1px var(--hair2)); }
-.omni-field.focused, .omni-field:focus-within { background: var(--ground); box-shadow: 0 0 0 1px var(--hair3), 0 0 0 3px var(--hover); }
+.omni-field { height: 28px; border-radius: var(--c-field-r, 7px); background: var(--fill); box-shadow: var(--c-field-sh, var(--field-ring)); display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-2) 0 var(--sp-1); color: var(--muted); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.omni-field:hover { background: var(--fill2); box-shadow: var(--c-field-hov-sh, var(--field-ring)); }
+.omni-field.focused, .omni-field:focus-within { background: var(--ground); box-shadow: 0 0 0 1px var(--field-line), 0 0 0 3px var(--hover); }
 .omni-field.private { background: var(--private-wash); box-shadow: inset 0 0 0 1px var(--private); }
 .omni-field.agent { box-shadow: inset 0 0 0 1px var(--agent-line); }
 .omni-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: calc(12.5px * var(--text-scale)); color: var(--ink); padding: 0; height: 24px; }
@@ -79,8 +79,9 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .omni-site { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; max-width: 45%; height: 20px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--sel); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: pointer; }
 .omni-site span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .omni-site:hover { background: var(--press); }
-.sug { position: absolute; left: 0; right: 0; top: 32px; z-index: 36; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); border: 1px solid var(--hair2); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: 5px; min-width: min(320px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
-.sug.muted { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); }
+.sug { position: absolute; left: 0; right: 0; top: 32px; z-index: 36; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); border: 0; box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: 6px; min-width: min(320px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
+@media (forced-colors: active) { .sug { border: 1px solid CanvasText; } }
+.sug.muted { padding: calc(var(--sp-2) + 1px) calc(var(--sp-3) + 1px); font-size: var(--fs-sm); }
 .sug-foot { display: flex; gap: var(--sp-35); padding: var(--sp-15) var(--sp-2) 3px; margin-top: var(--sp-1); border-top: 1px solid var(--hair); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); flex-wrap: wrap; }
 .sug-foot span { display: inline-flex; gap: 5px; align-items: center; }
 /* Labs, Look again: "2 changes since Tue" on a row whose page holds changes not looked at yet. */
@@ -197,8 +198,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 
 .find-bar { flex: none; height: 34px; display: flex; align-items: center; gap: var(--sp-1); margin: 0; padding: 0 var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); color: var(--muted); }
 .find-bar .ib { width: 24px; height: 24px; border-radius: var(--c-btn-r, 5px); }
-.find-inp { width: 220px; max-width: 40%; height: 24px; border: 0; outline: 0; border-radius: var(--c-field-r, var(--r-sm)); background: var(--fill); box-shadow: var(--c-field-sh, inset 0 0 0 1px var(--hair)); font-size: calc(12.5px * var(--text-scale)); color: var(--ink); padding: 0 var(--sp-2); }
-.find-inp:focus { background: var(--ground); box-shadow: 0 0 0 var(--bw) var(--hair3), 0 0 0 var(--sp-1) var(--hover); }
+.find-inp { width: 220px; max-width: 40%; height: 24px; border: 0; outline: 0; border-radius: var(--c-field-r, var(--r-sm)); background: var(--fill); box-shadow: var(--c-field-sh, var(--field-ring)); font-size: calc(12.5px * var(--text-scale)); color: var(--ink); padding: 0 var(--sp-2); }
+.find-inp:focus { background: var(--ground); box-shadow: 0 0 0 var(--bw) var(--field-line), 0 0 0 var(--sp-1) var(--hover); }
 .find-count { font-size: var(--fs-sm); padding-left: var(--sp-1); white-space: nowrap; }
 .find-count.none { color: var(--warn-ink); }
 .find-msg { font-size: var(--fs-sm); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -273,6 +274,10 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dl-file { width: 30px; height: 30px; flex: none; border-radius: var(--c-tile-r, 7px); background: var(--fill2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .dl-main { flex: 1; min-width: 0; }
 .dl-name { font-size: var(--fs-body); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+/* A long name keeps its ending: only the first part gives way. */
+.dl-name-long { display: flex; }
+.dl-name-long > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: pre; min-width: 0; }
+.dl-name-long > :last-child { flex: none; white-space: pre; }
 .dl-sub { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 /* One line for the site, however long its name: the rest of it is in the title. */
 .dl-from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -375,7 +380,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 /* Clear browsing data: one card, with its groups further apart than the choices in them. */
 /* A page's own buttons beside its heading: in a narrow pane they drop under it together, never one alone. */
 .head-acts { display: flex; align-items: center; gap: var(--sp-15); }
-.clear-data { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); }
+.clear-data { display: flex; flex-direction: column; gap: var(--sp-3); padding: calc(var(--sp-4) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--card-shadow); }
+@media (forced-colors: active) { .clear-data { border: 1px solid CanvasText; } }
 .clear-data-title { margin: 0 0 calc(-1 * var(--sp-2)); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .clear-data-group { width: 100%; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .clear-data > :empty { display: none; }
@@ -419,8 +425,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 
 /* Quick-access tiles: compact 8px-radius on --raised with 1px hairline and monochrome initial badge */
 .qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: var(--sp-2); }
-.qtile { border: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-tile-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-tile-sh, 0 0 0 1px var(--hair)); display: flex; flex-direction: row; align-items: center; gap: 9px; font-size: var(--fs-body); min-width: 0; color: var(--ink); text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.qtile:hover { background: var(--hover); box-shadow: var(--c-tile-sh, 0 0 0 1px var(--hair2)); }
+.qtile { border: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-tile-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-tile-sh, var(--card-shadow)); display: flex; flex-direction: row; align-items: center; gap: 9px; font-size: var(--fs-body); min-width: 0; color: var(--ink); text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.qtile:hover { background: color-mix(in srgb, var(--ink) 3%, var(--raised)); box-shadow: var(--c-tile-sh, var(--card-lift)); }
 .qtile:focus-visible, .starter-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .qtile .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .qtile span.n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-medium); letter-spacing: -0.006em; }
@@ -576,21 +582,21 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-mark { align-self: center; color: var(--faint); display: inline-flex; margin-bottom: var(--sp-2); }
 .start.private .start-mark { color: var(--private); }
 .start-field { position: relative; }
-.start-search { display: flex; align-items: center; gap: var(--sp-2); height: 48px; padding: 0 var(--sp-2) 0 var(--sp-4); border-radius: var(--r-2xl); background: var(--fill2); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
-/* The field is focused as the page opens, so its focused look is the one people see: a soft fill and a faint line, not a boxed input. */
-.start-search:hover { background: var(--press); }
-.start-search:focus-within { background: var(--fill2); box-shadow: 0 0 0 1px var(--hair); }
-.start-search.private { box-shadow: 0 0 0 1px var(--private); }
-.start-search.private:focus-within { box-shadow: 0 0 0 1px var(--private); }
+.start-search { display: flex; align-items: center; gap: var(--sp-2); height: 48px; padding: 0 var(--sp-2) 0 var(--sp-4); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--field-ring), var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+/* The field is focused as the page opens, so its focused look is the one people see: a raised card, lifted, with a faint line, not a boxed input. */
+.start-search:hover { box-shadow: var(--field-ring), var(--card-lift); }
+.start-search:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--focus-ring), var(--card-lift); }
+.start-search.private { box-shadow: 0 0 0 1px var(--private), var(--card-shadow); }
+.start-search.private:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--private), var(--card-lift); }
 .start-search-ic { color: var(--muted); display: inline-flex; flex: none; }
 .start-search input { flex: 1; min-width: 0; height: 36px; min-height: var(--hit-sm); border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-lead); }
 .start-search input::placeholder { color: var(--faint); }
-.start-go { width: var(--hit); height: var(--hit); flex: none; border: 0; border-radius: var(--r-round); background: var(--ink); color: var(--on-ink); display: inline-grid; place-items: center; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
+.start-go { width: var(--hit); height: var(--hit); flex: none; border: 0; border-radius: var(--r-round); background: var(--fill-sheen), var(--ink); color: var(--on-ink); box-shadow: var(--fill-shadow); display: inline-grid; place-items: center; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
 .start-go:disabled { opacity: 0; pointer-events: none; }
 .start-scope-chip { flex: none; height: var(--hit); border: 0; border-radius: var(--r-md); padding: 0 var(--sp-2) 0 var(--sp-25); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: var(--sp-1); cursor: pointer; }
 .start-scope-chip:hover { background: var(--fill2); color: var(--ink); }
 .start-scope-chip:focus-visible, .start-scope:focus-visible, .start-link:focus-visible, .start-tiles .qtile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.start-scopes { position: absolute; right: 0; top: calc(100% + 6px); z-index: 2; min-width: 168px; padding: var(--sp-1); display: flex; flex-direction: column; border-radius: var(--r-lg); background: var(--raised); box-shadow: 0 0 0 1px var(--hair2), 0 8px 24px rgba(0, 0, 0, .12); }
+.start-scopes { position: absolute; right: 0; top: calc(100% + 6px); z-index: 2; min-width: 168px; padding: var(--sp-1); display: flex; flex-direction: column; border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--pop-shadow); }
 .start-scope { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; padding: var(--sp-15) var(--sp-25); border-radius: var(--r-sm); cursor: pointer; }
 .start-scope:hover { background: var(--fill2); }
 .start-scope-list { display: flex; flex-direction: column; max-height: min(320px, 50vh); overflow-y: auto; }
@@ -616,9 +622,6 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 @container (max-width: 559px) { .start-widgets-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .start-widgets-row > :nth-child(n+4) { display: none; } }
 @container (max-width: 419px) { .start-widgets-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .start-widgets-row > :nth-child(n+3) { display: none; } }
 .start-tile { min-width: 0; }
-/* Tiles sit on the page as soft fills, not outlined cards; a skin's own tile shadow still applies. */
-.start-tile.qtile { background: var(--fill); box-shadow: var(--c-tile-sh, none); }
-.start-tile.qtile:hover { background: var(--fill2); box-shadow: var(--c-tile-sh, none); }
 .start-tile .tx { align-self: stretch; }
 .start-import { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
 .start-import .btn { color: var(--muted); }
@@ -1044,14 +1047,16 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 /* The part being chosen stays clear and everything around it dims (the layer clips the spread at the page's edge). */
 .region-rect { position: absolute; border: 2px dashed var(--accent); background: transparent; box-shadow: 0 0 0 100vmax var(--scrim-dark); /* style-ok: the spread is the dim around the part, not a shadow */ border-radius: var(--r-xs); pointer-events: none; }
 .region-rect.picked { border-style: solid; }
-.region-card { position: absolute; width: 292px; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--ground); box-shadow: var(--pop-shadow); border: 1px solid var(--hair); cursor: default; }
+.region-card { position: absolute; width: 292px; padding: calc(var(--sp-2) + 1px) calc(var(--sp-25) + 1px); border-radius: var(--r-md); background: var(--ground); box-shadow: var(--pop-shadow); border: 0; cursor: default; }
+@media (forced-colors: active) { .region-card { border: 1px solid CanvasText; } }
 .region-title { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .region-acts { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
 .region-hint { margin: var(--sp-2) 0 0; font-size: var(--fs-meta); line-height: var(--lh); }
 .region-notice { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); color: var(--ink); }
 
 /* Ctrl+Tab's list of recent tabs (useRecentTabs.ts): centred over the page area, the row that would open highlighted. */
-.br-recent { position: absolute; left: 50%; top: 20%; transform: translateX(-50%); z-index: 40; /* style-ok: above the page area and the toasts */ display: flex; flex-direction: column; gap: var(--sp-05); width: min(420px, calc(100% - 24px)); padding: var(--sp-15); border-radius: var(--r-lg); background: var(--pop); border: 1px solid var(--hair2); box-shadow: var(--pop-shadow); }
+.br-recent { position: absolute; left: 50%; top: 20%; transform: translateX(-50%); z-index: 40; /* style-ok: above the page area and the toasts */ display: flex; flex-direction: column; gap: var(--sp-05); width: min(420px, calc(100% - 24px)); padding: calc(var(--sp-15) + 1px); border-radius: var(--r-lg); background: var(--pop); border: 0; box-shadow: var(--pop-shadow); }
+@media (forced-colors: active) { .br-recent { border: 1px solid CanvasText; } }
 .br-recent-row { border: 0; background: transparent; width: 100%; text-align: start; font: inherit; display: flex; align-items: center; gap: var(--sp-25); min-height: 36px; padding: 0 var(--sp-25); border-radius: var(--r-md); color: var(--ink); font-size: var(--fs-body); cursor: default; }
 .br-recent-row[aria-selected="true"] { background: var(--fill2); box-shadow: 0 0 0 1px var(--hair); font-weight: var(--fw-medium); }
 .br-recent-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1089,7 +1094,8 @@ p.err { color: var(--danger-ink); }
 .start-closed-chip .site-badge img { width: var(--sp-35); height: var(--sp-35); }
 /* Downloads: a pill search ("/" focuses it) and kind chips with counts. */
 .dl-filter { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-2) var(--sp-2); }
-.dl-search { width: 100%; height: 28px; padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.dl-search { width: 100%; height: 28px; padding: 0 calc(var(--sp-25) + 1px); border: 0; border-radius: var(--r-pill); background: var(--fill2); box-shadow: var(--field-ring); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+@media (forced-colors: active) { .dl-search { border: 1px solid CanvasText; } }
 .dl-find { position: relative; display: block; }
 .dl-key { position: absolute; right: var(--sp-25); top: 50%; transform: translateY(-50%); pointer-events: none; }
 /* Placeholder words in the pages' own fields: the ink every other field uses, not the engine's pale default. */
