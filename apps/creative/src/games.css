@@ -110,8 +110,10 @@
 .creative-app .lead-place { display: inline-grid; place-items: center; width: var(--sp-4); height: var(--sp-4); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 22%, var(--raised)); font-weight: var(--fw-semibold); }
 
 /* The bracket. */
-.creative-app .game-bracket { margin: 0; list-style: none; display: flex; gap: var(--sp-3); overflow-x: auto; padding-bottom: var(--sp-1); font-size: var(--fs-meta); }
-.creative-app .bracket-round { display: flex; flex-direction: column; justify-content: space-around; gap: var(--sp-2); min-width: calc(var(--sp-12) * 3); }
+.creative-app .game-bracket { margin: 0; list-style: none; display: flex; gap: var(--sp-3); overflow-x: auto; padding: 0 0 var(--sp-1); font-size: var(--fs-meta); }
+/* Each round stands beside the last with its name on the one line over them all; the matches spread out below it. */
+.creative-app .bracket-round { position: relative; flex: 1 1 0; display: flex; flex-direction: column; justify-content: space-around; gap: var(--sp-2); min-width: calc(var(--sp-12) * 3); max-width: calc(var(--sp-12) * 5); padding-top: var(--sp-5); }
+.creative-app .bracket-round > .bracket-name { position: absolute; top: 0; left: 0; }
 .creative-app .bracket-name { text-transform: uppercase; letter-spacing: .06em; font-size: var(--fs-micro, var(--fs-meta)); }
 .creative-app .bracket-slot {
   display: flex; flex-direction: column; border-radius: var(--r-sm); background: var(--raised2, var(--raised)); overflow: hidden;
