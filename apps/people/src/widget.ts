@@ -16,10 +16,10 @@ const WEEK_MS = 7 * 86_400_000;
 /** The hours that suit people on their own clock, the same as in "A time that suits everyone" (core/zones.ts). */
 const goodTime = (t: There): boolean => t.minute >= 9 * 60 && t.minute < 18 * 60;
 
-/** "14:20 there, a good time to call", "23:10 there, it is night". */
+/** "14:20 there, good to call", "23:10 there, it is night". */
 export function callWords(t: There): string {
   const time = t.ahead ? `${timeWords(t, false)} there` : "Same time as you";
-  return `${time}, ${goodTime(t) ? "a good time to call" : t.night ? "it is night" : t.minute < 12 * 60 ? "it is early" : "it is evening"}`;
+  return `${time}, ${goodTime(t) ? "good to call" : t.night ? "it is night" : t.minute < 12 * 60 ? "it is early" : "it is evening"}`;
 }
 
 const star = (id: string, on: boolean): WidgetAction => ({
@@ -39,7 +39,7 @@ export function yourPeople(people: readonly Contact[], count: number, mine: stri
   const others = people.filter((p) => p.id !== mine), many = count - (people.length - others.length);
   const base = {
     title: "Your people", updatedAt: now, private: true,
-    add: { id: "people.add.v1", label: "Add a person", field: "name", placeholder: "Their name", done: "Added to People" },
+    add: { id: "people.add.v1", label: "Add a person", field: "name", done: "Added to People" },
   } satisfies Partial<WidgetData>;
   if (!others.length) return { ...base, kind: "empty", empty: { text: "Nobody in People yet. Type a name to add the first one." } };
 

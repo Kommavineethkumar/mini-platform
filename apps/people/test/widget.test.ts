@@ -28,7 +28,7 @@ describe("Your people", () => {
       contact(id(5), "Someone else", old),
     ]);
     expect(d.items?.map((i) => [i.title, i.subtitle])).toEqual([
-      ["Asha Rao", "14:20 there, a good time to call"], ["Zoe", "Same time as you, it is early"], ["Ben", "Designer, Kite"], ["Mira Okafor", "03:50 there, it is night"],
+      ["Asha Rao", "14:20 there, good to call"], ["Zoe", "Same time as you, it is early"], ["Ben", "Designer, Kite"], ["Mira Okafor", "03:50 there, it is night"],
     ]);
     expect([d.value, d.unit, d.glance?.text]).toEqual([1, "good to call", "1 good to call now"]);
     expect(d.items?.[0]).toMatchObject({ open: { params: { person: id(2) } }, more: [{ id: "people.star.v1", input: { id: id(2), starred: false } }] });
@@ -36,7 +36,7 @@ describe("Your people", () => {
 
   it("says the evening, and a day that is not today", () => {
     const at = (minute: number, day = 0, ahead = 60) => callWords({ minute, ahead, day, night: minute >= 1320 || minute < 420 });
-    expect([at(9 * 60), at(18 * 60), at(17 * 60 + 59), at(60, 1)]).toEqual(["09:00 there, a good time to call", "18:00 there, it is evening", "17:59 there, a good time to call", "01:00 tomorrow there, it is night"]);
+    expect([at(9 * 60), at(18 * 60), at(17 * 60 + 59), at(60, 1)]).toEqual(["09:00 there, good to call", "18:00 there, it is evening", "17:59 there, good to call", "01:00 tomorrow there, it is night"]);
   });
 
   it("offers a star on who was added lately, and never lists the person's own card", () => {

@@ -707,7 +707,7 @@
           {
             "id": "c_aaaaaaaaaaaaaaaa",
             "title": "Asha Rao",
-            "subtitle": "14:20 there, a good time to call",
+            "subtitle": "14:20 there, good to call",
             "icon": "star",
             "tint": "ok",
             "private": true,
@@ -741,7 +741,7 @@
           {
             "id": "c_bbbbbbbbbbbbbbbb",
             "title": "Tomas Lind",
-            "subtitle": "09:50 there, a good time to call",
+            "subtitle": "09:50 there, good to call",
             "icon": "star",
             "tint": "ok",
             "private": true,
@@ -841,7 +841,6 @@
           "id": "people.add.v1",
           "label": "Add a person",
           "field": "name",
-          "placeholder": "Their name",
           "done": "Added to People"
         }
       }
