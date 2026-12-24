@@ -28,12 +28,12 @@ function TableLook({ table, name }: { table: SeedTable; name: string }) {
   return (
     // The first rows are a look, so a wide table scrolls here and the page never does.
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take the keyboard to be read by it
-    <div class="bd-seed-scroll" role="region" aria-label={`The first rows of ${name}`} tabIndex={0}>
+    <section class="bd-seed-scroll" aria-label={`The first rows of ${name}`} tabIndex={0}>
       <table class="bd-seed-table">
         <thead><tr>{table.columns.map((c, i) => <th key={`${i}-${c.name}`} scope="col">{c.type && COLUMN_ICON[c.type] && <Icon name={COLUMN_ICON[c.type] as string} size={11} />}<span>{c.name}</span></th>)}</tr></thead>
         <tbody>{table.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} class={table.columns[j]?.type === "number" ? "num" : undefined} title={v}>{v}</td>)}</tr>)}</tbody>
       </table>
-    </div>
+    </section>
   );
 }
 

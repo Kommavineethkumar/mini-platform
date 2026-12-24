@@ -1,10 +1,10 @@
 /* Make an app from this (Labs; SeedCard.tsx): what another app handed over, resting against Start's box. Kit tokens only. It moves with
    opacity and a small drop, once; with reduced motion, or in a hidden frame, nothing moves. */
-.bd-start-col > .bd-seed { width: calc(100% - var(--sp-6)); max-width: calc(640px - var(--sp-6)); }
 .bd-seed {
   display: flex; flex-direction: column; min-width: 0; margin-bottom: calc(-1 * var(--sp-4) - var(--sp-2)); padding: var(--sp-2) var(--sp-2) var(--sp-4);
   border-radius: var(--r-3xl) var(--r-3xl) 0 0; background: var(--raised); box-shadow: var(--card-shadow);
 }
+.bd-start-col > .bd-seed { width: calc(100% - var(--sp-6)); max-width: calc(640px - var(--sp-6)); }
 /* The box lies on the card's lower edge, so the two read as one thing: this, and what to make of it. */
 .bd-seed + .bd-start-box { position: relative; }
 .bd-seed-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding-left: var(--sp-1); }
