@@ -286,4 +286,13 @@ describe("the Library", () => {
     draw([{ id: "net.fetch", onUndo: () => {} }]); await settle();
     expect(at().className).toBe("cmap-undo-btn");
   });
+
+  it("a permission revoked with no undo leaves the keyboard on its tile", async () => {
+    const pane = document.createElement("section"); pane.className = "pane"; pane.tabIndex = -1; document.body.appendChild(pane); pane.appendChild(root);
+    const draw = (lines: object[], recent?: object[]) => act(() => { render(h(CapabilityMap, { appName: "One", lines, recent, onRevoke: () => {} } as never), root); });
+    draw([{ id: "net.fetch", state: "lit" }]); await settle(1);
+    pane.focus();
+    draw([], [{ id: "net.fetch", note: "no undo here" }]); await settle();
+    expect(at().getAttribute("data-cap")).toBe("net.fetch");
+  });
 });
