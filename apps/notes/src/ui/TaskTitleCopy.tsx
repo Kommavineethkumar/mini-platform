@@ -93,7 +93,7 @@ export function TaskTitleCopy({ source, readSource }: { source?: TaskTitleSource
     ) : <>
       <p>From the saved note revision you’re viewing. Copy one title to paste into Team Board.</p>
       {items.length > MAX_CHOICES && <p>Showing the first {MAX_CHOICES} titles that fit on Team Board.</p>}
-      <select ref={chooser} aria-label="Unchecked item" style={{ maxWidth: "100%" }} value={line ?? ""} disabled={!!working} onChange={event => {
+      <select ref={chooser} class="inp" aria-label="Unchecked item" style={{ maxWidth: "100%" }} value={line ?? ""} disabled={!!working} onChange={event => {
         if (busy.current || !current(visible)) return;
         const value = Number(event.currentTarget.value);
         chosen.current = visible.items.some(item => item.line === value) ? value : undefined;
