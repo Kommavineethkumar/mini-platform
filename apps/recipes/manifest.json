@@ -360,6 +360,10 @@
                 "type": "string",
                 "maxLength": 200,
                 "description": "What this run is for, by name"
+              },
+              "again": {
+                "type": "boolean",
+                "description": "The person said to run this thing again, though its last run may have finished"
               }
             },
             "required": [
@@ -1458,9 +1462,105 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.routines.pause.v1",
+      "title": "Pause all routines",
+      "description": "Pauses every routine at once: nothing starts by itself, on its schedule or because something happened, until recipes.routines.resume.v1 or until a time you give, when it ends by itself. No routine is changed, times that pass meanwhile are not made up for, and the person's Run now still works. Used again while they are paused, it changes when the pause ends.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "until": {
+            "type": "number",
+            "description": "When routines run again by themselves, in milliseconds, at most a year ahead. Leave it out to pause until they are turned back on"
+          },
+          "expected": {
+            "type": "string",
+            "description": "For an undo: the pause as the change left it. The action refuses if it has changed since."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "object",
+            "description": "Since when they are paused, and until when if a time was given (milliseconds)",
+            "properties": {
+              "since": {
+                "type": "number"
+              },
+              "until": {
+                "type": "number"
+              }
+            }
+          },
+          "on": {
+            "type": "number",
+            "description": "How many routines are on and wait for the end of the pause"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.routines.resume.v1",
+      "title": "Turn all routines back on",
+      "description": "Ends the pause of all routines now. Only the ones that were on run again: one that was switched off by itself, by the person or after failed runs, stays off. A pause the person made can only be ended by the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expected": {
+            "type": "string",
+            "description": "For an undo: the pause as the change left it. The action refuses if it has changed since."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "number",
+            "description": "How many routines are on"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.routine.list.v1",
       "title": "List routines",
-      "description": "The routines, with their schedule, next run, whether the host paused them and why, and recent history.",
+      "description": "The routines, with their schedule, next run, whether the host paused them and why, and recent history. While all routines are paused, paused says since and until when.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1472,6 +1572,18 @@
             "type": "array",
             "items": {
               "type": "object"
+            }
+          },
+          "paused": {
+            "type": "object",
+            "description": "Only while all routines are paused (recipes.routines.pause.v1): since when, and until when if a time was given",
+            "properties": {
+              "since": {
+                "type": "number"
+              },
+              "until": {
+                "type": "number"
+              }
             }
           }
         },

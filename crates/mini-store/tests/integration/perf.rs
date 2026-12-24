@@ -132,6 +132,7 @@ fn store_throughput() {
                 app: None,
                 profile: None,
             },
+            workspace: None,
         })
         .unwrap();
     }

@@ -3,6 +3,7 @@
 // The room "shopping" holds small entries, so that people shopping at the same time do not write over each other:
 //   l:<line>   one thing to buy, with the parts it is made of; fields merge
 //   g:<line>   "I got it"
+//   w:<line>   "I'll get it", while it is still to buy: only ever said for oneself, and whoever says it last gets it
 // Ticking never touches the thing itself, so it cannot fail because someone corrected the amount in the same moment, and who got
 // it is the `by` the Portal recorded. Everything else is worked out by the same rules as a person's own list (shopping.ts):
 // a change is made on a `Shopping` read from the room, and what differs afterwards is what is written.
@@ -10,7 +11,7 @@ import { groupsOf, isLeft, type ItemOut, type Line, linesOf, listText, type Part
 import type { ListOut } from "./worker";
 
 export const ROOM = "shopping";
-/** With one "got it" each this stays well under the 2,000 entries a room holds. */
+/** With a "got it" and an "I'll get it" each this stays well under the 2,000 entries a room holds. */
 export const SHARED_MAX = 300;
 export const PARTS_MAX = 40;
 const TEXT_MAX = 500, NAME_MAX = 200;
@@ -19,17 +20,20 @@ export interface Person { id: string; name: string }
 export type LineValue = Pick<Line, "name" | "group" | "parts" | "at">;
 /** `name` is empty when a tick was put back by Undo: whoever pressed that did not get it. */
 export interface GotValue { name: string }
-export type SharedValue = LineValue | GotValue;
+export type GetsValue = GotValue;
+export type SharedValue = LineValue | GotValue | GetsValue;
 export interface SharedEntry { id: string; value: SharedValue; by: string; at: number }
 export type SharedOp = { op: "set"; id: string; value: SharedValue; base?: SharedValue } | { op: "del"; id: string };
 
 export const lineKey = (line: string): string => `l:${line}`;
 export const gotKey = (line: string): string => `g:${line}`;
+export const getsKey = (line: string): string => `w:${line}`;
 
-const KEY = /^([lg]):([A-Za-z0-9_-]{1,60})$/;
-export function keyOf(id: string): { kind: "l" | "g"; line: string } | null {
+type Kind = "l" | "g" | "w";
+const KEY = /^([lgw]):([A-Za-z0-9_-]{1,60})$/;
+export function keyOf(id: string): { kind: Kind; line: string } | null {
   const m = KEY.exec(id);
-  return m ? { kind: m[1] as "l" | "g", line: m[2] as string } : null;
+  return m ? { kind: m[1] as Kind, line: m[2] as string } : null;
 }
 
 // Control characters, and those that turn the text after them about.
@@ -44,39 +48,47 @@ const readLine = (id: string, value: unknown): Line | undefined => (typeof value
 export function entryProblem(id: string, value: unknown): string | null {
   const key = keyOf(id);
   if (!key) return "id";
-  if (key.kind === "g") { const name = (value as GotValue | null)?.name; return typeof name === "string" && name.length <= NAME_MAX ? null : "name"; }
+  if (key.kind !== "l") { const name = (value as GotValue | null)?.name; return typeof name === "string" && name.length <= NAME_MAX ? null : "name"; }
   const l = readLine(key.line, value), parts = (value as LineValue | null)?.parts;
   if (!l || l.name.length > THING_MAX) return "name";
   return Array.isArray(parts) && parts.length > 0 && parts.length <= PARTS_MAX && l.parts.length === parts.length && l.parts.every((p) => p.text.length <= TEXT_MAX && (p.free ?? "").length <= TEXT_MAX && (p.dish ?? "").length <= TEXT_MAX && (p.who?.name ?? "").length <= NAME_MAX) ? null : "parts";
 }
 
-export interface SharedList { shopping: Shopping; /** Who got a thing, by its line. */ got: Record<string, Person> }
+export interface SharedList { shopping: Shopping; /** Who got a thing, by its line. */ got: Record<string, Person>; /** Who said they would, of what is still to buy. */ gets: Record<string, Person> }
 
 export function readShared(entries: readonly SharedEntry[]): SharedList {
-  const shopping: Shopping = { lines: {}, meals: {}, groups: {} }, got: SharedList["got"] = {}, ticks = new Map<string, SharedEntry>();
+  const shopping: Shopping = { lines: {}, meals: {}, groups: {} }, got: SharedList["got"] = {}, gets: SharedList["gets"] = {}, ticks = new Map<string, SharedEntry>(), claims = new Map<string, SharedEntry>();
   for (const e of entries) {
     const key = keyOf(e.id);
     if (key?.kind === "g") ticks.set(key.line, e);
+    if (key?.kind === "w") claims.set(key.line, e);
     const line = key?.kind === "l" ? readLine(key.line, e.value) : undefined;
     if (line) shopping.lines[line.id] = line;
   }
   for (const l of linesOf(shopping)) {
     const e = ticks.get(l.id), name = (e?.value as GotValue | undefined)?.name;
-    if (!e) continue;
+    if (!e) {
+      const w = claims.get(l.id), who = (w?.value as GetsValue | undefined)?.name;
+      if (w && who) gets[l.id] = { id: w.by, name: cleanName(who) };
+      continue;
+    }
     shopping.lines[l.id] = { ...l, ticked: e.at };
     if (name) got[l.id] = { id: e.by, name: cleanName(name) };
   }
-  return { shopping, got };
+  return { shopping, got, gets };
 }
 
 /** The list as the page draws it, with who got what. */
-export function sharedOut({ shopping, got }: SharedList, me: string, today: string): ListOut {
+export function sharedOut({ shopping, got, gets }: SharedList, me: string, today: string): ListOut {
   // "added by you" is only true of one's own.
   const said: Shopping = { ...shopping, lines: Object.fromEntries(linesOf(shopping).map((l) => [l.id, { ...l, parts: l.parts.map((p) => (p.who ? { ...p, who: p.who.id === me ? { id: me, name: "you" } : { id: p.who.id, name: cleanName(p.who.name) } } : p)) }])) };
-  const groups = groupsOf(said, today).map((g) => ({ ...g, items: g.items.map((i): ItemOut => { const who = got[i.id]; return who ? { ...i, got: who.id === me ? "You got it" : `${who.name} got it` } : i; }) }));
+  const groups = groupsOf(said, today).map((g) => ({ ...g, items: g.items.map((i): ItemOut => { const who = got[i.id], will = gets[i.id]; return who ? { ...i, got: who.id === me ? "You got it" : `${who.name} got it` } : will ? { ...i, gets: will.id === me ? "You get it" : `${will.name} gets it`, mine: will.id === me } : i; }) }));
   const all = linesOf(shopping), left = all.filter(isLeft).length;
   return { groups, left, ticked: all.length - left, text: listText(groups) };
 }
+
+/** "You get 3 of them", or nothing when it is none. */
+export const youGet = (yours: number, left: number): string => (!yours ? "" : yours < left ? `You get ${yours} of them` : left === 1 ? "You get it" : "You get all of them");
 
 /** Whether two values say the same. The order of the fields says nothing: the Portal gives them back in its own. */
 export function same(a: unknown, b: unknown): boolean {

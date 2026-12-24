@@ -7,6 +7,7 @@ import { type ScheduleForm, deviceTzOffset, deviceZone, effectiveZone, localPart
 import { onceOver } from "../once";
 import { dayField } from "../skip";
 import type { ScheduleKind, useScheduleFields } from "./scheduleFields";
+import { usePaused } from "./PauseAll";
 
 const MORE: { value: CalendarKind; label: string }[] = [
   { value: "monthly", label: "Every month" },
@@ -97,8 +98,12 @@ function WeekdayOfMonth({ on, onChange }: { on: Extract<MonthOn, { by: "weekday"
 function NextDates({ form, tz, routine }: { form: ScheduleForm; tz: number; routine?: { enabled?: boolean; schedule: ScheduleForm; tzOffsetMinutes?: number; skipUntil?: number } }) {
   const now = Date.now();
   const words = JSON.stringify(form);
-  const next = useMemo(() => nextRuns(form, tz, runsFrom({ skipUntil: form.kind === "once" ? undefined : routine?.skipUntil }, now), 3), [words, tz]);
+  const paused = usePaused(); // all routines: a date before that is over is no run
+  const next = useMemo(() => nextRuns(form, tz, runsFrom({ skipUntil: form.kind === "once" ? undefined : routine?.skipUntil, ...(paused ? { held: paused } : {}) }, now), 3), [words, tz, paused]);
   const again = routine?.enabled === false && onceOver({ schedule: routine.schedule, tzOffsetMinutes: routine.tzOffsetMinutes ?? tz }, now);
+  if (!next.length && !again && paused && form.kind === "once" && nextRuns(form, tz, now, 1).length) {
+    return <div class="rc-next rc-sub" role="status">{paused.until === undefined ? "It will not run if its day comes while routines are paused." : "Routines are paused on that day, so it will not run. Choose a later one."}</div>;
+  }
   if (!next.length) return again ? <div class="rc-next rc-sub" role="status">Its day has gone by. Choose a later one to run it again.</div> : null;
   const zone = effectiveZone(form);
   const dates = next.map((t) => { const p = zone ? zonedParts(t, zone) : localParts(t, tz); return dayWords(p); });
