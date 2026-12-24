@@ -1,8 +1,9 @@
-import { useRef } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { MenuItem, MenuSep } from "@mini/kit";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
 import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
+import { FOLLOW_SITE_LABEL, articleMenuOpened, canFollow, followSite } from "../articles";
 import { tabs } from "../state";
 import { siteKey, tabGetsLayout } from "../siteLayout";
 import { editSite, revertSite, siteEditCount } from "../siteLayoutLive";
@@ -39,6 +40,8 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
  */
 export function PageActions({ tabId, selection: given, source, at, part = "all", onTranslate, onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; part?: "daily" | "rest" | "all"; onTranslate?(): void; onDone(): boolean | void }) {
   const used = useRef(false);
+  useEffect(() => { void articleMenuOpened(tabId); }, [tabId]);
+  const follow = canFollow(tabs.value.tabs.find((t) => t.id === tabId));
   // With Reader open the words are the ones selected there, not in the page behind it; read once, as the menu opens.
   const inReader = useRef(given === undefined ? readerSelectedText() : undefined);
   const selection = given ?? inReader.current;
@@ -68,6 +71,7 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
     {part === "all" && askPage}
     {onTranslate && part === "rest" && <MenuItem icon="globe" onClick={() => { if (claim()) onTranslate(); }}>Translate page</MenuItem>}
     <MenuItem icon="file" onClick={() => run("notePage")}>Save page to Notes</MenuItem>
+    {follow && <MenuItem icon="plus" onClick={() => { if (claim()) void followSite(tabId, reviewed); }}>{FOLLOW_SITE_LABEL}</MenuItem>}
     <MenuItem icon="play" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>
     <MenuItem icon="note" onClick={() => { if (claim()) openKeptAbout(tabId); }}>{KEPT_ABOUT_LABEL}</MenuItem>
     {selectionRows && <>
