@@ -2246,25 +2246,23 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: VOICE_APP, key: "labsNarrateSteps" },
   },
   // Flow LIB-10: Probation and rollback (portal.html, FLOWS.md LIB-10; SHELL-IDEAS-BUILT.md "Library health"). Core, because the
-  // page is the shell's Library (pages/library/ProbationNotes.tsx). The probation note itself is on for everyone. Off by default:
-  // the host has no request for a rollback the person asks for, so Roll back reports the new version as failing to start
-  // (POST /apps/{id}/started with ok false), and the update history and activity log then record it as a failed start.
+  // page is the shell's Library (pages/library/ProbationNotes.tsx). The probation note itself is on for everyone; Roll back is
+  // off by default. It asks the host for the version before (POST /apps/{id}/rollback), which records it as the person's choice.
   {
     id: "librollback",
     name: "Roll back a new version",
-    sentence: "While a new version of an app is on its 24-hour probation, its note in Library › Installed has Roll back. Pressing it, and confirming, puts the version before it back with the access it had. Mini records this as the new version failing to start, because that is the only way back it has for now. Nothing is sent anywhere.",
+    sentence: "While a new version of an app is on its 24-hour probation, its note in Library › Installed has Roll back. Pressing it, and confirming, puts the version before it back with the access it had. The app's update history and the activity log say you rolled it back, and Mini won't install that version again unless you ask. Nothing is sent anywhere.",
     where: "Library › Installed: the note \"Updated, trying it out\"",
     switch: { kind: "core", key: "labs.librollback" },
     place: "library",
   },
   // Flow SET-34: typed fields in an app's settings (settings.html#flow=SET-34; SHELL-IDEAS-BUILT.md "Settings forms"). Core, because
-  // the form is the shell's (pages/library/AppSettings.tsx). Off by default: the host's manifest schema does not yet accept a
-  // setting of type json, and it keeps no min or max on a setting, so until it does nothing reaches this form to draw; the form
-  // side is ready for when it does.
+  // the form is the shell's (pages/library/AppSettings.tsx). Off by default. The host checks a saved JSON
+  // value's size and a number's range either way (CONTRACT.md § 2 "Settings"); off, a JSON setting is named but not edited here.
   {
     id: "typedfields",
     name: "JSON and number ranges in app settings",
-    sentence: "In an app's settings, a setting the app declares as JSON gets a JSON box that says what is wrong with the text before you save, and a number with a lowest and highest value says its range, like 2 to 60, and is checked against it. It needs apps, and a Mini host, that declare such settings. Nothing is sent anywhere.",
+    sentence: "In an app's settings, a setting the app declares as JSON gets a JSON box that says what is wrong with the text before you save, and a number with a lowest and highest value says its range, like 2 to 60, and is checked against it. Only apps that declare such settings change. Nothing is sent anywhere.",
     where: "Library › an app › Settings",
     switch: { kind: "core", key: "labs.typedfields" },
     place: "library",
