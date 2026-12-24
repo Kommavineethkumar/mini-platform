@@ -47,6 +47,7 @@ import { PickBox, usePicking } from "./pick/usePicking";
 import { useShelf } from "./shelf/useShelf";
 import { isShowFile, onShowFile, useRowInSight } from "./showFile";
 import { useNames } from "./inside/useNames";
+import { useKeepFolder } from "./keepfolder/useKeepFolder";
 import { useSpace } from "./space/useSpace";
 import { tidyAsked } from "./tidy/link";
 import { useTidy } from "./tidy/useTidy";
@@ -1102,6 +1103,14 @@ export function App() {
     else if (!many) refreshShownFolder();
     if (!many) searchAgain();
   };
+  /** Several files changed on disk at once (keepfolder/): the open one is read again, or let go of with its folder. Edits in it stay. */
+  const diskChanged = (back: readonly string[], gone: readonly string[]) => {
+    const file = selectionRef.current, within = (at: string | null, all: readonly string[]) => all.find((p) => at !== null && (at === p || at.startsWith(`${p}/`)));
+    const left = (file !== null && holdsDraft(file) ? undefined : within(file, gone)) ?? within(pathRef.current, gone);
+    if (left !== undefined) { followItem(left, null); return; }
+    if (file !== null && !holdsDraft(file) && within(file, back)) void openFile(file, true);
+    refreshShownFolder(); searchAgain();
+  };
   const duplicateItem = (target: string) => {
     if (!itemsAvailable()) return;
     const draft = holdsDraft(target);
@@ -1211,7 +1220,7 @@ export function App() {
   const undoLast = useUndoLast({
     workspace: itemWorkspace, available: itemsAvailable, run: runItem,
     moved: (from, to) => { tellMoved(from, to); followItem(from, to, true); void loadBookmarks(true); },
-    gone: (item) => followItem(item, null), holdsDraft,
+    gone: (item) => followItem(item, null), holdsDraft, changed: (back, gone) => diskChanged(back, gone),
     done: (change, item) => {
       // The folder on screen is read again, unless the undo is already taking the view to another place.
       if (folderListing.current !== "foreground") void loadFolder(pathRef.current, true, true);
@@ -1219,6 +1228,7 @@ export function App() {
     },
   });
   undoPressed.current = undoLast.pressed;
+  const keeping = useKeepFolder({ folder: path, workspace: itemWorkspace, selection, available: itemsAvailable, run: runItem, holdsDraft, guard, did: undoLast.did, changed: diskChanged }); // Keep a folder as it is now (Labs: keepfolder/)
   const adding = useAddFiles({
     folder: path, available: itemsAvailable, run: runItem, isFolder: (target) => shown.some((entry) => entry.path === target && entry.kind === "dir" && !("blocked" in entry && entry.blocked)),
     added: (files, words) => {
@@ -1992,7 +2002,7 @@ export function App() {
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   const sortRows: MoreRow[] = SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
-  const tools = [...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows];
+  const tools = [...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows, ...keeping.rows];
   const trashRows: MoreRow[] = [...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
@@ -2194,6 +2204,7 @@ export function App() {
     {copies.layer}
     {comparing.layer}{shelf.layer}
     {tidy.layer}
+    {keeping.layer}
     {names.layer}
     {diskReview && <Dialog title="Compare with disk" sub="Read-only snapshot, up to 500 lines. Your draft and the version used for Save are unchanged." onClose={closeDiskReview} footer={<>
       {"retry" in diskReview && <Button onClick={() => {

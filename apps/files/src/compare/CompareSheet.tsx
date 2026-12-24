@@ -52,9 +52,9 @@ function cut<T>(parts: readonly Stretch<T>[], open: ReadonlySet<number>, limit: 
   return { parts: out, more };
 }
 
-interface Views { at: number; open: ReadonlySet<number>; onOpen: (from: number) => void; limit: number; onMore: () => void }
+export interface Views { at: number; open: ReadonlySet<number>; onOpen: (from: number) => void; limit: number; onMore: () => void }
 
-function TextDiff({ rows, call, at, open, onOpen, limit, onMore }: { rows: Row[]; call: Call } & Views) {
+export function TextDiff({ rows, call, at, open, onOpen, limit, onMore }: { rows: Row[]; call: Call } & Views) {
   const all = useMemo(() => stretches(rows, (row) => row.kind === "same"), [rows]);
   const { parts, more } = cut(all, open, limit);
   return <div class="cmp-text">
@@ -90,7 +90,7 @@ function TableDiffView({ diff, call, at, open, onOpen, limit, onMore }: { diff: 
   </table>;
 }
 
-function Picture({ side }: { side: Side }) {
+export function Picture({ side }: { side: Side }) {
   const [state, undrawable] = usePicture(side.path, side.size);
   const [dims, setDims] = useState<{ w: number; h: number }>();
   return <figure class="cmp-pic">
