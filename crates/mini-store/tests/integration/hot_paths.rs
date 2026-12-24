@@ -308,6 +308,21 @@ fn an_import_replaces_cached_values() {
     assert!(s.kv_core_revision() > revision);
 }
 
+/// A retention delete removes rows by age, without naming their keys: a value read before it must not outlive it.
+#[test]
+fn a_retention_delete_drops_cached_values() {
+    const NS: &str = "app:dev.test.chat:ws";
+    let (_d, s) = open();
+    for key in ["conv:old", "memory"] {
+        s.kv_set(NS, key, &json!(key)).unwrap();
+        assert_eq!(s.kv_get(NS, key).unwrap(), Some(json!(key)));
+    }
+    let later = mini_contract::now_ms() + 60_000;
+    assert_eq!(s.kv_delete_older("dev.test.chat", "conv:", later).unwrap(), 1);
+    assert_eq!(s.kv_get(NS, "conv:old").unwrap(), None);
+    assert_eq!(s.kv_get(NS, "memory").unwrap(), Some(json!("memory")));
+}
+
 #[test]
 fn sealed_values_round_trip_through_the_wiping_open() {
     let dir = tempfile::tempdir().unwrap();
