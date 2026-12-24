@@ -1469,6 +1469,13 @@
       "title": "Labs: Tables that are easy to fill in",
       "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLiveWindow",
+      "type": "boolean",
+      "title": "Labs: Live windows",
+      "description": "A Creative session's link on a line of its own in a note's preview becomes a small window on the session: its lanes filling up, new cards arriving as people write them, who is there, and Hop in to open it beside the note. Creative's Live windows switch must be on too. The note's text never changes. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
@@ -1479,6 +1486,11 @@
   "consumes": [
     {
       "id": "kept.items",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "work.glance.creative",
       "range": "^1.0.0",
       "optional": true
     }

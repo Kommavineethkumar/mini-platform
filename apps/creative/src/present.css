@@ -1,0 +1,129 @@
+/* Present a board (Labs, present.ts and Present.tsx). The show sits over the board, which stays softly visible behind it.
+   Durations come from the kit's motion tokens, so Mini's own Reduce Motion setting and the system's both reach them; the
+   springs that carry a stop in and out are the kit's too, and stand still under reduced motion. */
+
+/* ---------------------------------------------------------------- the path sheet */
+
+.show-sheet .show-path { display: grid; gap: var(--sp-05); max-height: min(52vh, 420px); margin: var(--sp-3) 0 0; padding: 0; overflow: auto; list-style: none; }
+.show-sheet .show-path-row { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); padding: 0 var(--sp-1) 0 var(--sp-15); border-radius: var(--r-sm); background: var(--wash); }
+.show-sheet .show-path-n { min-width: 2ch; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: end; }
+.show-sheet .show-path-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.show-sheet .show-path-empty, .show-sheet .show-path-note { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- the stage */
+
+.creative-app .show-layer {
+  position: fixed; inset: 0; z-index: 39; /* style-ok: just under the kit's dialogs, so a sheet opened over the show still shows */
+  display: grid; grid-template-rows: auto 1fr auto; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4);
+  background: color-mix(in oklab, var(--ground) 78%, transparent);
+  backdrop-filter: blur(14px) saturate(1.1); -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  animation: show-veil-in var(--dur-enter) var(--ease) both;
+  outline: none;
+}
+.creative-app .show-top { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); }
+.creative-app .show-live { display: inline-flex; align-items: center; gap: var(--sp-1); font-weight: var(--fw-semibold); }
+.creative-app .show-live-dot, .creative-app .show-rejoin-dot { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); animation: show-breathe var(--dur-loop-slow) var(--ease-in-out) infinite; }
+.creative-app .show-count { font-variant-numeric: tabular-nums; }
+.creative-app .show-asides { display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-sm); }
+
+/* The stage glows warmer as the room answers the stop on it. */
+.creative-app .show-stage { --warm: 0; position: relative; display: grid; place-items: center; min-height: 0; isolation: isolate; }
+.creative-app .show-stage::before {
+  content: ""; position: absolute; inset: 8% 12%; z-index: -1; /* style-ok: the glow sits under the stop on its own stage */
+  border-radius: var(--r-round);
+  background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) calc(var(--warm) * 34%), transparent), transparent);
+  opacity: calc(.25 + var(--warm) * .75);
+  transition: opacity var(--dur-slow) var(--ease), background var(--dur-slow) var(--ease);
+}
+.creative-app .show-stop { grid-area: 1 / 1; display: grid; justify-items: center; width: min(100%, 960px); max-height: 100%; overflow: auto; will-change: transform, opacity; transform-origin: 50% 50%; }
+.creative-app .show-stop.leaving { --dir: 1; pointer-events: none; animation: show-out var(--dur-exit) var(--ease-exit, ease-out) both; }
+@keyframes show-out { to { opacity: 0; transform: translateX(calc(var(--dir) * -56px)) scale(.97); } }
+@keyframes show-veil-in { from { opacity: 0; } }
+@keyframes show-breathe { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .55; transform: scale(.8); } }
+
+/* Cards on stage */
+.creative-app .show-card { display: grid; gap: var(--sp-15); box-sizing: border-box; padding: var(--sp-35) var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); box-shadow: var(--pop-shadow); color: var(--ink); }
+.creative-app .show-card .show-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh-tight); }
+.creative-app .show-card.small .show-text { font-size: var(--fs-body); }
+.creative-app .show-card.big { width: min(100%, 720px); padding: var(--sp-6) var(--sp-8); }
+.creative-app .show-card.big.short .show-text { font-size: calc(var(--fs-title) * 1.6); font-weight: var(--fw-semibold); letter-spacing: var(--track-title, normal); }
+.creative-app .show-card.big.medium .show-text { font-size: calc(var(--fs-title) * 1.15); font-weight: var(--fw-semibold); }
+.creative-app .show-card.big.long .show-text { font-size: var(--fs-lead); }
+.creative-app .show-meta { font-size: var(--fs-sm); }
+.creative-app .show-yours { justify-self: start; display: inline-flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill, var(--accent)); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); animation: show-pop var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+@keyframes show-pop { 0% { opacity: 0; transform: scale(.6); } 60% { opacity: 1; transform: scale(1.08); } 100% { transform: scale(1); } }
+
+/* A stack fans out from its top card: the cards that say the same thing, side by side. */
+.creative-app .show-stack, .creative-app .show-lane { display: grid; justify-items: center; gap: var(--sp-3); width: 100%; }
+.creative-app .show-stack-name, .creative-app .show-lane-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); text-align: center; }
+.creative-app .show-fan { display: flex; justify-content: center; padding: var(--sp-2) var(--sp-6); }
+.creative-app .show-fan .show-card {
+  --i: 0; --n: 1; width: min(30vw, 260px); margin-inline: calc(var(--sp-4) * -1);
+  transform: rotate(calc((var(--i) - (var(--n) - 1) / 2) * 3deg)) translateY(calc(var(--i) * 2px));
+  animation: show-fan-in var(--dur-slow) var(--ease-pop, var(--ease)) both; animation-delay: calc(var(--i) * var(--t-stagger, 40ms)); /* style-ok: the kit's stagger step, with a fallback where it is missing */
+}
+.creative-app .show-fan .show-card:first-child { z-index: 1; } /* style-ok: the stack's top card stays in front */
+@keyframes show-fan-in { from { opacity: 0; transform: rotate(0) translateY(16px) scale(.92); } }
+
+/* A lane: its cards in a grid, rising in one after another. */
+.creative-app .show-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-2); width: 100%; }
+.creative-app .show-grid .show-card { --i: 0; padding: var(--sp-25) var(--sp-3); animation: show-rise-in var(--dur-slow) var(--ease) both; animation-delay: calc(var(--i) * var(--t-stagger, 40ms)); } /* style-ok: the kit's stagger step, with a fallback where it is missing */
+@keyframes show-rise-in { from { opacity: 0; transform: translateY(12px); } }
+.creative-app .show-gone { font-size: var(--fs-lead); }
+
+/* The room's reactions rise over the stage in each person's own colour. */
+.creative-app .show-air { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.creative-app .show-rise { position: absolute; bottom: 4%; font-size: var(--fs-title); filter: drop-shadow(0 2px 6px color-mix(in oklab, var(--peer, var(--accent)) 45%, transparent)); animation: show-rise calc(var(--dur-loop) * 1.4) var(--ease-exit, ease-out) both; } /* style-ok: a soft glow in the person's own colour under the mark */
+@keyframes show-rise { 0% { opacity: 0; transform: translateY(0) scale(.6); } 12% { opacity: 1; transform: translateY(-10px) scale(1.15); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-46vh) scale(.95); } }
+
+/* ---------------------------------------------------------------- the foot: the path, then the host's controls or the reactions */
+
+.creative-app .show-foot { display: grid; justify-items: center; gap: var(--sp-2); }
+.creative-app .show-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.creative-app .show-dots > li { display: flex; }
+.creative-app .show-dot {
+  --heat: 0; display: block; width: 8px; height: 8px; padding: 0; border: 0; border-radius: var(--r-pill);
+  background: color-mix(in oklab, var(--accent) calc(var(--heat) * 100%), var(--hair3));
+  transition: width var(--dur-base) var(--ease), background var(--dur-base) var(--ease);
+}
+.creative-app button.show-dot { cursor: pointer; }
+.creative-app button.show-dot::after { content: ""; position: absolute; inset: -8px -2px; } /* a larger target than the dot */
+.creative-app button.show-dot { position: relative; }
+.creative-app .show-dot.past { background: color-mix(in oklab, var(--accent) calc(30% + var(--heat) * 70%), var(--hair3)); }
+.creative-app .show-dot.now { width: 24px; background: var(--accent); }
+.creative-app .show-controls { display: flex; align-items: center; gap: var(--sp-2); }
+.creative-app .show-next { max-width: 38ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.creative-app .show-react { display: flex; gap: var(--sp-1); min-inline-size: 0; margin: 0; border: 0; padding: var(--sp-05); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pop-shadow); }
+.creative-app .show-react-btn { display: grid; place-items: center; min-width: var(--hit); min-height: var(--hit); padding: 0; border: 0; border-radius: var(--r-pill); background: transparent; font-size: var(--fs-lead); cursor: pointer; transition: transform var(--t-press, var(--dur-fast)) var(--ease); }
+.creative-app .show-react-btn:hover { background: var(--fill2); transform: translateY(-2px) scale(1.12); }
+.creative-app .show-react-btn:active { transform: scale(.92); }
+
+/* ---------------------------------------------------------------- exploring on your own, and the end */
+
+.creative-app .show-rejoin, .creative-app .show-finale {
+  position: fixed; left: 50%; bottom: var(--sp-5); z-index: 39; /* style-ok: just under the kit's dialogs, like the show */
+  translate: -50% 0; display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-pill);
+  background: var(--raised); box-shadow: var(--pop-shadow); animation: show-chip-in var(--dur-enter) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .show-rejoin-words { font-size: var(--fs-sm); white-space: nowrap; }
+@keyframes show-chip-in { from { opacity: 0; transform: translateY(16px) scale(.94); } }
+.creative-app .show-finale { display: grid; justify-items: start; gap: var(--sp-15); min-width: min(90vw, 360px); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-lg); }
+.creative-app .show-finale h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-app .show-finale ol { display: grid; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; width: 100%; }
+.creative-app .show-finale li { display: flex; gap: var(--sp-2); justify-content: space-between; }
+.creative-app .show-finale-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.creative-app .show-finale-n { flex: none; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* The card or lane the show is on, marked on the board behind it, so stepping out lands where the show is. */
+.creative-app .show-here { outline: 2px solid var(--accent); outline-offset: 3px; transition: outline-color var(--dur-base) var(--ease); }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .show-layer, .creative-app .show-stop.leaving, .creative-app .show-fan .show-card, .creative-app .show-grid .show-card,
+  .creative-app .show-yours, .creative-app .show-rise, .creative-app .show-rejoin, .creative-app .show-finale, .creative-app .show-live-dot, .creative-app .show-rejoin-dot { animation: none; }
+}
+:root[data-motion="reduced"] .creative-app :is(.show-layer, .show-stop.leaving, .show-fan .show-card, .show-grid .show-card, .show-yours, .show-rise, .show-rejoin, .show-finale, .show-live-dot, .show-rejoin-dot) { animation: none; }
+@media (forced-colors: active) {
+  .creative-app .show-dot { forced-color-adjust: none; background: CanvasText; }
+  .creative-app .show-dot.now { background: Highlight; }
+}

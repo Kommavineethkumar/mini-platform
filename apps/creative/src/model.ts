@@ -10,6 +10,7 @@ import { breakoutPlaceProblem, breakoutProblem, joinProblem, type Breakout, type
 import { LOOK_ID, lookProblem, type SessionLook } from "./looks";
 import { inkIdProblem, inkProblem, type Ink } from "./ink";
 import { GUIDE_ID, guideProblem, type Guide } from "./guide";
+import { inviteOf } from "./lobby";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 import { isTogetherKind, togetherIdProblem, togetherProblem, type TogetherItem } from "./together";
 import { PLAN_ID, planProblem, type Plan } from "./hostPlan";
@@ -26,6 +27,8 @@ import { decideIdProblem, decideProblem, isDecideKind, type DecideItem } from ".
 import { ANON_NAME, anonCardProblem, NAMES_ID, namesProblem, type NamesEntry } from "./namesOff";
 import { buildProblem, gameEntryProblem, gameProblem, pickProblem, type Build, type Game, type Pick as GamePick } from "./games";
 import { stickerProblem, type Sticker } from "./stickers";
+import { SHOW_ID, showProblem, type Show } from "./showItems";
+import { answerAt, answerProblem, WARMUP_ID, warmupProblem, type WarmAnswer, type Warmup } from "./warmup";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -276,7 +279,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -359,6 +362,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "game") return gameProblem(x);
   if (x.t === "pick") return pickProblem(x);
   if (x.t === "build") return buildProblem(x);
+  // Present a board (Labs; present.ts): the show's path, the stop that is on, and who moved it last.
+  if (x.t === "show") return showProblem(x);
   // Session helper (Labs; helperItems.ts): the helper being in the session, and its notes. Both name the person they came from.
   if (x.t === "helper") return helperProblem(x);
   if (x.t === "helpnote") return noteProblem(x);
@@ -391,6 +396,9 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "names") return namesProblem(x);
   // Stickers and stamps (Labs; stickers.ts): one person's sticker on one card, where it sits.
   if (x.t === "sticker") return stickerProblem(x);
+  // Warm-ups (Labs; warmup.ts): the warm-up itself, and each person's answer to it.
+  if (x.t === "warmup") return warmupProblem(x);
+  if (x.t === "warm") return answerProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -494,6 +502,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // Game modes (Labs): the game, its picks and its builds each live under ids of their own.
   const game = gameEntryProblem(id, value);
   if (game !== null) return game;
+  // The show lives under its own id, and that id holds nothing else.
+  if (((value as { t?: unknown }).t === "show") !== (id === SHOW_ID)) return id === SHOW_ID ? "This place holds the show." : "The show has its own place in a session.";
   // The helper lives under its own id, and its notes under theirs.
   if (((value as { t?: unknown }).t === "helper") !== (id === HELPER_ID)) return id === HELPER_ID ? "This place holds the session helper." : "The session helper has its own place in a session.";
   if (((value as { t?: unknown }).t === "helpnote") !== id.startsWith(NOTE_PREFIX)) return id.startsWith(NOTE_PREFIX) ? "This place holds a note from the session helper." : "A note from the session helper has its own place in a session.";
@@ -541,6 +551,9 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (link && id !== linkId((value as CardLink).from, (value as CardLink).to)) return "A link has its own place in a session.";
   // Whether names are off lives under its own id, and that id holds nothing else.
   if (((value as { t?: unknown }).t === "names") !== (id === NAMES_ID)) return id === NAMES_ID ? "This place says whether names are off." : "Whether names are off has its own place in a session.";
+  // A warm-up lives under its own id, and that id holds nothing else; an answer only under its warm-up's key and its person.
+  if (((value as { t?: unknown }).t === "warmup") !== (id === WARMUP_ID)) return id === WARMUP_ID ? "This place holds the warm-up." : "The warm-up has its own place in a session.";
+  if ((value as { t?: unknown }).t === "warm" && !answerAt(id, value as WarmAnswer)) return "An answer is kept under the person who gave it.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -552,7 +565,16 @@ export const validItem = (id: string, value: unknown): string | null => validEnt
 
 // ---------------------------------------------------------------- opening a session
 
-export interface Opening { session: string; title: string; kind: Kind; starts?: number; ends?: number }
+export interface Opening {
+  session: string; title: string; kind: Kind; starts?: number; ends?: number;
+  /** From Schedule: who hosts the event, and who it invited (the waiting room, lobby.ts). Never written to the list. */
+  host?: Person; invited?: Person[];
+}
+
+/** What the session list keeps of an opening: everything but the session's id and the people Schedule named. */
+export function listedFields(o: Opening): Omit<Opening, "session" | "host" | "invited"> {
+  return { title: o.title, kind: o.kind, ...(o.starts !== undefined && o.ends !== undefined ? { starts: o.starts, ends: o.ends } : {}) };
+}
 
 /**
  * What another app asked Creative to open (Schedule's "Join in Mini"), or null when the request cannot be read.
@@ -564,6 +586,9 @@ export function parseParams(params: unknown): Opening | null {
   const title = typeof params.title === "string" ? params.title.trim().slice(0, LIMITS.title) : "";
   const out: Opening = { session: params.session, title: title || "Untitled session", kind: isKind(params.kind) ? params.kind : "meeting" };
   if (isTime(params.starts) && isTime(params.ends) && params.ends > params.starts) { out.starts = params.starts; out.ends = params.ends; }
+  const invite = inviteOf(params);
+  if (invite.host) out.host = invite.host;
+  if (invite.invited?.length) out.invited = invite.invited;
   return out;
 }
 

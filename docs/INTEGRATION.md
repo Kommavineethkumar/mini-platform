@@ -292,6 +292,20 @@ anything a veil hides, or cards Builder wrote. Creative reads its own stored roo
 last answer. No provider, `down`, an error or a timeout all read as nothing new. `ui/shell/src/state/workCardsMixed.test.ts` runs
 the real broker with the real provider helper and parser.
 
+## `work.glance`: a frame link for a live window on a session
+
+Status: v1.0, 2026-12, part of Live windows (Labs, off by default). The full rules are in
+[design/live-windows.md](design/live-windows.md); the shapes and parsers are `@mini/sdk` `workGlance.ts`. Creative provides
+`work.glance.creative` (feature `watch`) only while its `labsLiveWindow` switch is on; Notes consumes it, `optional`. `glance`
+takes exactly `{ session }` (`parseGlanceAsk`) and answers a `WorkGlance`: `{ session, title, kind, lanes: [{ title, count }],
+latest: [{ id, text, lane }], last?, here?: { count, hues }, at }`, at most 8 lanes, the newest 5 cards, words 140 and titles
+120 characters, at most 3 hues (`fitWorkGlance`, `parseWorkGlance`, which never throw). `watch` takes exactly `{ sessions }`,
+at most 4 (`parseWatchAsk`), answers `{ ok }`, and keeps those rooms open for 45 seconds; renew it every 20 seconds. The state
+Creative publishes is `{ v: 1, glances }` (`glanceState`, `parseGlanceState`, which drops a bad glance and keeps the rest),
+within 8 KB. Each card `id` is an opaque hash (`cardIdOf`); never names, votes, reactions, drafts, stacks or cards an app
+wrote. Rooms opened to read have presence off; `here` comes only from a session screen open on that device. Only a session
+listed in the workspace answers. No provider or `down` reads as "Open Creative to watch it live", over the last window kept.
+
 ## `work.together`: a frame link for building an app together
 
 Status: v1.1, 2026-12 (1.1 added the `credit` feature), part of "Build an app together" (Labs, off by default). The full rules

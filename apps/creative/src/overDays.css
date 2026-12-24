@@ -1,0 +1,137 @@
+/* Sessions over days (Labs; OverDaysStrip.tsx): the strip above a board that runs over days. It folds down from the header,
+   the parts of the session fill like a long fuse, a part that opens while you watch lights up once, and the day arc keeps
+   moving on its own: faces glide along it as the hours pass, so the session feels lived in even when nobody else is. A
+   note you leave flies to the face of whoever is likely next. Under reduced motion everything simply appears. */
+.creative-app .days {
+  flex: none; display: grid; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25) var(--sp-25);
+  border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm);
+  transform-origin: top center; animation: days-in var(--dur-enter) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .days.folded { gap: var(--sp-15); padding-block-end: var(--sp-2); }
+.creative-app .days-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.creative-app .days-icon { display: grid; flex: none; place-items: center; width: var(--sp-5); height: var(--sp-5); border-radius: var(--r-round); background: var(--k-wash, var(--sunken)); color: var(--k-ink, var(--ink)); }
+.creative-app .days-lead { flex: 0 1 auto; min-width: 0; margin: 0; line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.creative-app .days-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .days-head .grow { flex: 1 1 0; }
+
+/* The four parts: one line, each part as long as its share of the time, filled as far as the session has gone. */
+.creative-app .days-path { display: flex; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.creative-app .days-part { display: grid; flex: var(--w, 1) 1 0; gap: var(--sp-05); min-width: 0; }
+.creative-app .days-bar { position: relative; height: var(--sp-1); overflow: hidden; border-radius: var(--r-pill); background: var(--sunken, var(--hair)); }
+.creative-app .days-fill {
+  position: absolute; inset: 0; border-radius: inherit; background: var(--k, var(--accent));
+  transform: scaleX(var(--fill, 0)); transform-origin: left center; transition: transform var(--dur-slow) var(--ease);
+}
+.creative-app .days-part.later .days-fill { opacity: 0; }
+.creative-app .days-part.past .days-fill { opacity: .55; }
+.creative-app .days-name { overflow: hidden; color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh-flat); text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .days-part.now .days-name { color: var(--k-ink, var(--ink)); font-weight: var(--fw-semibold); }
+.creative-app .days-part.now .days-bar { outline: 1px solid color-mix(in oklab, var(--k, var(--accent)) 40%, transparent); }
+.creative-app .days-part.opened .days-bar { animation: days-open var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .days-part.opened .days-name { animation: creative-pop var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .days.done .days-fill { opacity: .55; }
+
+/* Coming back: one line on who came by and what opened, which folds away on its own. */
+.creative-app .days-back {
+  display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2);
+  border-radius: var(--r-md); background: var(--k-wash, var(--sunken)); color: var(--k-ink, var(--ink));
+  animation: days-in var(--dur-enter) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .days-back > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+
+/* The world: the day arc on one side, who is next and the notes on the other. */
+.creative-app .days-world { display: grid; grid-template-columns: minmax(12rem, 1.2fr) minmax(12rem, 1fr); align-items: center; gap: var(--sp-3); }
+.creative-app .days-side { display: grid; align-content: center; justify-items: start; gap: var(--sp-1); min-width: 0; }
+.creative-app .days-next { margin: 0; color: var(--ink); line-height: var(--lh-tight); }
+
+.creative-app .days-arc { position: relative; height: calc(var(--sp-6) * 2.25); margin-inline: var(--sp-2); }
+.creative-app .days-sky {
+  position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--k, var(--accent)) 10%, transparent) 30%, color-mix(in oklab, var(--k, var(--accent)) 14%, transparent) 50%, color-mix(in oklab, var(--k, var(--accent)) 10%, transparent) 70%, transparent);
+  border-radius: var(--r-md);
+}
+.creative-app .days-horizon { stroke: var(--hair); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+.creative-app .days-curve { fill: none; stroke: color-mix(in oklab, var(--k, var(--accent)) 45%, var(--hair)); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.creative-app .days-sun { position: absolute; top: calc(8 / 60 * 100% - var(--sp-15)); left: 50%; color: var(--k-ink, var(--muted)); transform: translate(-50%, -100%); opacity: .7; }
+
+/* A face rides the arc at its hour: x across the day, y from the curve (the box is 60 tall, the curve 22 either side of 30). */
+.creative-app .days-face {
+  --at-x: calc(var(--x, 0) * 100%); --at-y: calc((30 - var(--y, 0) * 22) / 60 * 100%);
+  position: absolute; left: var(--at-x); top: var(--at-y);
+  box-sizing: border-box; display: inline-grid; place-items: center; min-width: var(--sp-5); height: var(--sp-5); padding-inline: var(--sp-05);
+  border: 1.5px solid var(--raised); border-radius: var(--r-round); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent));
+  font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat); white-space: nowrap;
+  transform: translate(-50%, -50%); cursor: default;
+  transition: left var(--dur-slow) var(--ease), top var(--dur-slow) var(--ease), opacity var(--dur-base) var(--ease);
+  animation: days-face-in var(--dur-enter) var(--ease-pop, var(--ease)) both; animation-delay: calc(var(--i, 0) * var(--t-stagger, var(--dur-fast)));
+}
+.creative-app .days-face.asleep { opacity: .55; filter: saturate(.6); }
+.creative-app .days-face.here { outline: 1.5px solid var(--peer, var(--accent)); outline-offset: 2px; }
+.creative-app .days-face.me { background: var(--ink); color: var(--raised); }
+.creative-app .days-face.here:not(.me)::after {
+  content: ""; position: absolute; inset: -4px; border-radius: inherit; border: 1.5px solid var(--peer, var(--accent));
+  animation: days-breathe var(--dur-loop-slow, var(--dur-loop)) var(--ease-in-out, ease-in-out) infinite; pointer-events: none;
+}
+.creative-app .days-zz { position: absolute; top: calc(var(--sp-1) * -1); inset-inline-end: calc(var(--sp-1) * -1); display: grid; place-items: center; width: var(--sp-25); height: var(--sp-25); border-radius: var(--r-round); background: var(--raised); color: var(--muted); }
+
+/* The note's flight: from the note button's side to the face of whoever is likely next. */
+.creative-app .days-plane {
+  position: absolute; left: calc(var(--x, 0) * 100%); top: calc((30 - var(--y, 0) * 22) / 60 * 100%);
+  color: var(--k, var(--accent)); pointer-events: none; animation: days-fly calc(var(--dur-slow) * 3) var(--ease-pop, var(--ease)) both;
+}
+
+.creative-app .days-note { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--sp-1); margin: 0; min-width: 0; line-height: var(--lh-tight); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .days-note-face { display: inline-grid; flex: none; align-self: center; place-items: center; width: var(--sp-4); height: var(--sp-4); border-radius: var(--r-round); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent)); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
+.creative-app .days-note-text { min-width: 0; overflow-wrap: anywhere; }
+.creative-app .days-note-by { font-size: var(--fs-micro); }
+.creative-app .days-write { display: flex; align-items: center; gap: var(--sp-1); width: 100%; }
+.creative-app .days-write .inp { flex: 1 1 auto; min-width: 0; }
+.creative-app .days-problem { margin: 0; color: var(--danger-ink, var(--danger)); font-size: var(--fs-sm); }
+
+/* The plan's dialog: three lengths to pick from, and the times each part would end. */
+.days-lengths { display: flex; gap: var(--sp-1); min-width: 0; margin: 0 0 var(--sp-25); padding: 0; border: 0; }
+.days-length {
+  flex: 1 1 0; padding: var(--sp-15) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); color: var(--ink);
+  font: inherit; cursor: pointer; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.days-length:hover { background: var(--sunken, var(--raised)); }
+.days-length.on { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 10%, var(--raised)); font-weight: var(--fw-semibold); }
+.days-length:active { transform: scale(.97); }
+.days-plan { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.days-plan li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15); border-radius: var(--r-sm); }
+.days-plan li.now { background: color-mix(in oklab, var(--accent) 10%, transparent); }
+.days-plan li.past { opacity: .6; }
+
+/* On the list of sessions: the part that is on and what comes next, beside the session's other details. */
+.creative-app .days-line { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--k-ink, var(--ink)); font-size: var(--fs-micro); }
+.creative-app .days-line-now { font-weight: var(--fw-semibold); white-space: nowrap; }
+.creative-app .days-line-next { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 40rem) {
+  .creative-app .days-world { grid-template-columns: 1fr; }
+  .creative-app .days-hint { display: none; }
+}
+
+@keyframes days-in { from { opacity: 0; transform: translateY(-6px) scaleY(.96); } to { opacity: 1; transform: none; } }
+@keyframes days-face-in { from { opacity: 0; transform: translate(-50%, -30%) scale(.5); } to { opacity: 1; transform: translate(-50%, -50%); } }
+@keyframes days-open { 0% { transform: scaleY(1); } 40% { transform: scaleY(2.2); } 100% { transform: scaleY(1); } }
+@keyframes days-breathe { 0%, 100% { opacity: .9; transform: scale(1); } 50% { opacity: 0; transform: scale(1.35); } }
+@keyframes days-fly {
+  from { opacity: 0; transform: translate(calc(100% * 8), 220%) rotate(-20deg) scale(.6); }
+  20% { opacity: 1; }
+  85% { opacity: 1; transform: translate(-50%, -140%) rotate(0deg) scale(1); }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(.4); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app :is(.days, .days-back, .days-face, .days-note, .days-face.here::after, .days-part.opened .days-bar, .days-part.opened .days-name) { animation: none; }
+  .creative-app :is(.days-face, .days-fill) { transition: none; }
+}
+:root[data-motion="reduced"] .creative-app :is(.days, .days-back, .days-face, .days-note, .days-bar, .days-name) { animation: none; }
+:root[data-motion="reduced"] .creative-app .days-face::after { animation: none; }
+:root[data-motion="reduced"] .creative-app :is(.days-face, .days-fill) { transition: none; }
+@media (forced-colors: active) {
+  .creative-app .days, .creative-app .days-back { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .creative-app .days-fill, .creative-app .days-face { background: Highlight; color: HighlightText; }
+  .creative-app .days-bar { outline: 1px solid CanvasText; }
+}

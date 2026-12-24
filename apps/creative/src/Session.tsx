@@ -18,6 +18,8 @@ import {
   spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, VOTE_STACK_MAX, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardFind, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
+import { LateIn, Lobby, type LobbyRoom } from "./WaitingRoom";
+import { lobbyLab } from "./lobby";
 import { COMMAND_SHORTCUTS, COPY_KEYS, DELETE_KEYS, keyLabel, KEYS, laneOfKey, SESSION_SHORTCUTS } from "./shortcuts";
 import { CardMedia } from "./CardMedia";
 import { mediaLab, type CardMedia as CardMediaValue } from "./media";
@@ -34,6 +36,7 @@ import { INK_KEY } from "./ink";
 import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
 import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
 import { OccasionLights, useOccasion, useOccasionsLab } from "./OccasionLights";
+import { HeardChip, useHeardLab } from "./HeardRing";
 import { deviceZone, localDay, occasionMomentsOf } from "./occasions";
 import type { Moment } from "./play";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
@@ -85,10 +88,13 @@ import { anonCard, anonPlaceholder, NAMES_ID, NAMES_OFF_SAID, NAMES_ON_SAID, nam
 import { AddMask, CardWriter, NamesPill, useMineAnon, useNamesLab } from "./NamesMask";
 import { GameStage, useGamesLab } from "./GameStage";
 import { gameOf } from "./games";
+import { DraftStrip, EchoLine, RevealCount, useDraftPeople, useEchoes, useMyDraft, useRevealLab, WritingGhost } from "./RevealTogether";
+import { allDone, COUNT_MS, endSoon, finisherOf, writingByLane } from "./reveal";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { ActionItemsContext, ActionItemsLayer, ActionItemsRecap, ActionStamp, useActionItems, useActionItemsHere, useActionItemsLab } from "./ActionStamps";
 import { actionItemsText, type ActionView } from "./actionItems";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
+import { useRoomTempo } from "./motion";
 import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
 import { BuildAlong, useAlongLab } from "./BuildAlong";
 import { ALONG_ID, type Along } from "./along";
@@ -104,18 +110,26 @@ import { LookField, LookPicker, LookShift, lookIdOf, useLooksLab, useSessionLook
 import { DARK_LOOKS, LOOK_ID, LOOK_NAME, lookOf, newLook, type LookId } from "./looks";
 import { CardStickers, StickerPick, StickerSheet } from "./StickerSheet";
 import { newSticker, peelText, putText, stampsText, stickerId, stickersLab, stickersOf as cardStickersOf, type StickerKind, type StickerView } from "./stickers";
+import { PathSheet, PresentLayer, usePresentLab } from "./PresentShow";
+import { endShow, moveTo, PRESENT_LABEL, SHOW_FAILED, SHOW_ID, showOf, startShow, viewOf, type Show, type Stop } from "./present";
+import { answerId, answersOf, endOf as warmEndOf, finishedWarm, GAME_HINT, GAME_ICON, GAME_NAME, GAMES, LATE_MS, landedWarm, newWarmup, nextDeal, overText as warmOverText, RESULT_LANE, RESULT_MS, resultCard, resultCardId, startedText, warmKey, warmupOf, WARMUP_ID, type Game, type Warmup } from "./warmup";
+import { useLiveWaiting, useWarmLive, useWarmupLab, WarmDeal, WarmOffer, WarmPanel, type WarmGive } from "./WarmPanel";
 
 import { KudosLayer, useKudosSwitch, type KudosOpener } from "./KudosLayer";
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CatchMeUp } from "./CatchMeUpPanel";
 import { WRAP_UP_BUTTON, WrapUp } from "./WrapUpDialog";
 import { wrapUpLab, wrapUpShownKey } from "./wrapUp";
+import { openOverDays, SessionOverDays, useOverDaysLab } from "./OverDaysStrip";
+import type { VoteGate } from "./overDays";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
 import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
 import { SessionPour, usePourSwitch } from "./SessionPour";
 import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
 import { togetherLab } from "./together";
 import { cardIdOf } from "./cardsLink";
+import { COPY_LIVE_WINDOW, LIVE_WINDOW_COPIED, LIVE_WINDOW_NOT_COPIED, useLiveWindowLab } from "./glanceLink";
+import { inviteLink, invitePlaceOf } from "./invite";
 import { calmPresence, keepOffBoard, rawRoom, sameMapOr } from "./calmPresence";
 import { PLAY_KEY, SAY_KEY } from "./play";
 import { HostNotesDialog, useHostNotesLab, useSeenWhileHosting } from "./HostNotesDialog";
@@ -189,6 +203,9 @@ const NAMES_FAILED = "Names were not turned on or off";
 const SIGN_FAILED = "Your name was not put on the card";
 /** Session templates (Labs): moving the session on to its next step failed. */
 const GUIDE_FAILED = "The step was not changed";
+const WARM_FAILED = "The warm-up was not changed";
+const WARM_ANSWER_FAILED = "Your answer did not go through";
+const WARM_LAND_FAILED = "The warm-up's result did not go on the board";
 /** Writing round (Labs): no card turning over. */
 const NO_TURN: ReadonlyMap<string, number> = new Map();
 const NO_TICKS: readonly number[] = [];
@@ -990,6 +1007,8 @@ interface LaneProps {
   /** Writing round (Labs): the lane's face-down pile while a round is on, and the cards turning over once it ends. */
   pile?: Pile;
   turning?: ReadonlyMap<string, number>;
+  /** Reveal together (Labs): how many other people are writing in this lane right now. */
+  writingCount?: number;
   /** The session plan's step calls this lane now (Labs, hostPlan.ts): its floor is lit. */
   called?: boolean;
   view: LaneView; laneOptions: LaneOption[]; laneKeys?: LaneOption[]; readonly: boolean; /** Keep the room calm (Labs): this lane is locked, or the whole board is paused. */ lock?: LaneLock; spot: string | null; canShow: boolean; act: CardActions;
@@ -1074,7 +1093,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, readonly: viewOnly, lock, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, coins = false, revealing = false, most, hues, marks, pulse, reacts, stuck, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, unsent, session, every, writing, called = false, namesOff = false, mineAnon }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, readonly: viewOnly, lock, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, coins = false, revealing = false, most, hues, marks, pulse, reacts, stuck, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, unsent, session, every, writing, called = false, namesOff = false, mineAnon, writingCount }: LaneProps) {
   // Keep the room calm (Labs): a lane the host locked takes no new cards and no changes from anyone else, but its cards
   // can still be voted on and reacted to. The host's own board stays open.
   const shut = lock !== undefined && !lock.free;
@@ -1330,6 +1349,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
       <InkGhosts lane={lane.id} />
       {pile && <FacePile pile={pile} />}
       {writing && writing.length > 0 && <WritingLine writers={writing} />}
+      {writingCount ? <WritingGhost n={writingCount} /> : null}
       {!readonly && about && <AboutDraftChip about={about.about} onRemove={() => { onAboutClear?.(); field()?.focus(); }} />}
       {!readonly && (
         <form ref={form} class={`lane-add${namesOff ? " names-off" : ""}`} onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
@@ -1458,7 +1478,11 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
 }
 
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
-const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, readonly = false }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; readonly?: boolean }) {
+const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, readonly = false, lobby = null, onScreen = null }: {
+  live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; readonly?: boolean;
+  /** Waiting room (Labs): the room to read presence from, or null when the switch is off (WaitingRoom.tsx). */
+  lobby?: LobbyRoom | null; onScreen?: string | null;
+}) {
   const snap = useLiveSession(live);
   // While a start is in flight the button says "Starting…" with the kit spinner and takes no second press. The two
   // labels share one slot (the unseen one is ::after), so the button keeps its width, and the new one fades in.
@@ -1481,11 +1505,13 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
   return (
     <>
       <LiveBar session={live} kindLabels={KIND_LABEL} showEnded onPeople={onPeople} />
+      {lobby && <LateIn live={live} onScreen={onScreen} />}
+      {lobby && <Lobby live={live} room={lobby} opening={opening} readonly={readonly} onStart={onStart} />}
       {running && opening.starts !== undefined && opening.ends !== undefined && (
         <SessionTime starts={opening.starts} ends={opening.ends} />
       )}
       {/* After the end, someone who cannot start again already reads that in the bar's ended row. */}
-      {snap.phase !== "live" && (snap.phase === "idle" || snap.canStart) && (
+      {snap.phase !== "live" && (snap.phase === "idle" || snap.canStart) && !(lobby && snap.phase === "idle") && (
         <section class={eased.current ? "start start-in" : "start"} aria-label="Start the session">
           <div>
             <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
@@ -2237,6 +2263,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const saveWord = useRef(saveState);
   saveWord.current = saveState;
   const peers = useMemo(() => sessionPeople(rs.peers), [rs.peers]);
+  useRoomTempo(peers.length + 1);
   const [live, setLive] = useState<LiveSession | null>(null);
   const [, repaintSpotlight] = useState(0);
   const [order, setOrder] = useState<Order>(() => keptOrder(opening.session));
@@ -2265,6 +2292,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Pour (Labs): Creative's own `labsPour` setting; on, the hovering Add menu sits at the top of the board (SessionPour.tsx).
   const pourOn = usePourSwitch();
   useEffect(() => { try { return mini.on("settings", (s) => setDoorway(doorwayLab(s))); } catch { return undefined; } }, []);
+  // Waiting room (Labs): Creative's own `labsLobby` setting, followed live (WaitingRoom.tsx).
+  const [lobbyOn, setLobbyOn] = useState(() => { try { return lobbyLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setLobbyOn(lobbyLab(s))); } catch { return undefined; } }, []);
   // Light up (Labs): Creative's own `labsLightUp` setting, followed live. Dimming the cards without votes is this
   // screen's view only; nobody else's board changes.
   const [lightUp, setLightUp] = useState(() => { try { return lightUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -2315,6 +2345,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Weigh up a choice (Labs, DecideSpace.tsx): pros and cons, an impact and effort square, and a decided moment with a record.
   const decideOn = useDecideLab();
   const [decideAsk, setDecideAsk] = useState(0);
+  const overDaysOn = useOverDaysLab();
+  // Sessions over days (Labs): before the Vote part nobody votes yet, and the counts stay hidden until wrapping up starts.
+  const [daysGate, setDaysGate] = useState<VoteGate | null>(null);
   // Playful sessions (Labs, PlayLayer.tsx): reactions from where people are, combos, a chorus, and waves.
   const playOn = usePlayLab();
   // Play sounds (playSound.ts): off unless turned on in More, kept on this device.
@@ -2407,6 +2440,31 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Saving the session as a template (Session templates, Labs): its cards as they stand when the sheet opens.
   const [saveOpen, setSaveOpen] = useState(false);
   const saveCards = useMemo(() => (saveOpen ? rs.entries.flatMap((e) => (e.value.t === "card" ? [{ lane: e.value.lane, text: e.value.text }] : [])) : []), [saveOpen, rs.entries]);
+  // Warm-ups (Labs, warmup.ts): Creative's own `labsWarmups` setting, followed live. One warm-up at a time, live for
+  // everyone, its answers one entry per person; when it is over its result goes on the board as a card.
+  const warmLabOn = useWarmupLab();
+  const warm = useMemo(() => (warmLabOn ? warmupOf(rs.entries) : null), [warmLabOn, rs.entries]);
+  const warmAnswers = useMemo(() => answersOf(rs.entries, warm), [rs.entries, warm]);
+  const warmLive = useWarmLive(warm, warmAnswers);
+  // When it ends: Pass the pen can end before its time, with its last turn.
+  const warmEnd = warm === null ? 0 : warmEndOf(warm, warmAnswers);
+  // The game whoever runs the session is dealing, before anyone else sees it; and the result this person put away.
+  const [warmDealing, setWarmDealing] = useState<Game | null>(null);
+  // Where the dealt prompts start: the first, or after the one just played for Play again.
+  const [dealFrom, setDealFrom] = useState(0);
+  const [warmClosed, setWarmClosed] = useState<string | null>(null);
+  // An empty board offers a warm-up once someone else is here; Not now puts the offer away for this visit.
+  const [warmOfferOff, setWarmOfferOff] = useState(false);
+  // A planned session that has not started: people gather for it, and the offer passes the wait (even with cards up).
+  const warmWaiting = useLiveWaiting(warmLabOn ? live : null, opening.starts !== undefined);
+  // An over warm-up's result stays above the board for a while, then goes by itself.
+  const [, warmTick] = useState(0);
+  const warmShown = warm !== null && warmClosed !== warm.key && (warmLive || Date.now() < warmEnd + RESULT_MS);
+  useEffect(() => {
+    if (!warm || warmLive || !warmShown) return;
+    const t = setTimeout(() => warmTick((n) => n + 1), Math.max(0, warmEnd + RESULT_MS - Date.now()) + 20);
+    return () => clearTimeout(t);
+  }, [warm, warmEnd, warmLive, warmShown]);
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
@@ -2418,11 +2476,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Cards and lanes that did not change keep their objects, so a vote or a new card re-renders only what it touched.
   // How the session votes (a limit each, counts hidden until shown), set by whoever runs it.
   const rules = useMemo(() => rulesOf(rs.entries), [rs.entries]);
-  const veiled = rules.hidden;
+  const veiled = rules.hidden || daysGate?.veil === true;
   // While the votes are hidden, the cards keep the order they were written in: an order by votes would give the counts away.
   const byVotes = order === "votes" && !veiled;
   // Occasions (Labs, OccasionLights.tsx): today's occasion on this device, and the group moments it adds to the moment line.
   const occasionsOn = useOccasionsLab();
+  // Everyone heard (Labs, HeardRing.tsx): the host's private ring of who is being heard, while the session runs.
+  const heardOn = useHeardLab();
   const occasion = useOccasion(occasionsOn && room !== null, hereIds.length);
   const laneIds = useMemo(() => LANES[kind].map((l) => l.id), [kind]);
   const occasionMoments = useMemo(() => (occasionsOn
@@ -2565,7 +2625,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   callNow.current = agreeLabOn && !rewinding && canRun;
   const left = rs.readOnly ? null : votesLeft(board, rules);
   const used = votesUsed(board);
-  const spent = left === 0 ? spentText(rules.votes) : undefined;
+  const spent = daysGate?.hold ?? (left === 0 ? spentText(rules.votes) : undefined);
   // Several votes on a card (Labs): only with a vote limit, where a vote spent on one card is one fewer for another.
   const coinsOn = coinsLabOn && rules.votes > 0;
   // Light up: the brightest card sets the scale, and faces take the colour their person has in the header. While the
@@ -2755,8 +2815,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const togetherOn = useTogetherLab() && kind === "build";
   const togetherHere = useRef(togetherOn);
   togetherHere.current = togetherOn;
-  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, kind, coins: coinsOn });
-  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, kind, coins: coinsOn };
+  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, kind, coins: coinsOn, hold: daysGate?.hold });
+  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, kind, coins: coinsOn, hold: daysGate?.hold };
   const copyRequest = useRef(0);
   useLayoutEffect(() => {
     // A room can lose and regain access without being replaced. An old copy must stay retired.
@@ -2858,8 +2918,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     canKudos(c) { const by = c.card.by; return kudosOpen.current !== null && !!by && by.id !== ctxRef.current.me.id; },
     kudos(c) { const by = c.card.by; if (by) kudosOpen.current?.({ card: c.id, text: c.card.text, to: by }); },
     vote(c, say) {
-      const { room: r, entries, me: self, left: before, rules: now } = ctxRef.current;
+      const { room: r, entries, me: self, left: before, rules: now, hold } = ctxRef.current;
       if (!r) return;
+      if (!c.mine && hold) {
+        setSaid("");
+        setTimeout(() => setSaid(hold), 0);
+        return;
+      }
       if (!c.mine && before === 0) {
         setNudge((n) => n + 1);
         setSaid("");
@@ -3318,6 +3383,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const saveRecapNow = useRef<() => boolean>(() => false);
   saveRecapNow.current = () => room !== null && canCopy() && saveText(recapFileName(opening.title), summaryText());
   const onRecapSave = useCallback(() => saveRecapNow.current(), []);
+  // Live windows (Labs): the session's link, to paste in a note, where it becomes a small window on the session as it fills.
+  const liveWindowOn = useLiveWindowLab();
+  const liveWindowLink = liveWindowOn ? inviteLink(opening.session, invitePlaceOf(mini.context)) : null;
+  const copyLiveWindow = async () => {
+    if (!liveWindowLink || !room) return;
+    const session = opening.session;
+    const ok = await copyText(liveWindowLink, () => ctxRef.current.room === room && ctxRef.current.session === session);
+    if (ctxRef.current.room !== room) return;
+    dropUndo();
+    setNotice(ok ? { text: LIVE_WINDOW_COPIED, tone: "ok" } : { text: LIVE_WINDOW_NOT_COPIED, tone: "error" });
+  };
   const copy = async () => {
     const ok = await copyRecap();
     if (ok === null) return;
@@ -3419,6 +3495,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     add: (lane, text, media) => add(lane, text, undefined, media),
     say: (text) => setNotice({ tone: "ok", text }),
   });
+  // Reveal together (Labs, reveal.ts): it adds to the Writing round. While a round is on, everyone sees who is writing, in
+  // which lane and who is done (never a word); every ending runs a shared "3, 2, 1"; and cards from different people that
+  // say the same thing light up together once they have turned over.
+  const revealOn = useRevealLab() && roundLabOn;
+  const draftRound = revealOn && roundLive ? round : null;
+  const { mine: myDraft, done: imDone, setDone: setImDone } = useMyDraft(live, lanesRef, draftRound);
+  const drafters = useDraftPeople(room, me, myDraft, draftRound);
+  const writingIn = useMemo(() => writingByLane(drafters), [drafters]);
+  const echoes = useEchoes(revealOn, round, roundLive, rs.entries);
   // Dragging a card near the top or bottom of a lane's list scrolls it that way, a little faster nearer the edge, and
   // stops with the drop. Under reduced motion lists do not scroll on their own.
   useEffect(() => {
@@ -3872,7 +3957,92 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const herePeople = useMemo(() => peers.flatMap((p) => (p.id && p.name ? [{ id: p.id, name: p.name }] : [])), [peers]);
   const actionItems = useActionItems({ on: actionsOn && room !== null, room, entries: rs.entries, cards, me, here: herePeople, hues, title: opening.title, kind, readonly: rs.readOnly, ended });
   actionsNow.current = actionItems?.actions ?? [];
-  const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
+  // Present a board (Labs, present.ts): the host picks a path through the board and walks the room through it. The show is
+  // one entry of the room, written whole at each move; each stop is also put on screen, so people with the lab off see it.
+  const presentOn = usePresentLab();
+  const show = useMemo(() => (presentOn ? showOf(rs.entries) : null), [presentOn, rs.entries]);
+  const [pathOpen, setPathOpen] = useState(false);
+  const saveShow = useCallback((next: Show, spotOn: string | null) => {
+    const { room: r, live: lv } = ctxRef.current;
+    if (!r) return;
+    track(r.update(SHOW_ID, next)).then(() => retried(SHOW_ID, SHOW_FAILED), failed(SHOW_FAILED, SHOW_ID));
+    host(lv?.spotlight(spotOn));
+  }, [failed, retried, track, host]);
+  const startPresenting = (stops: Stop[]) => {
+    setPathOpen(false);
+    const first = stops[0];
+    const v = first ? viewOf(first, board, stacks, stackNames) : null;
+    saveShow(startShow(stops, ctxRef.current.me, Date.now()), v?.spot ?? null);
+  };
+  // Warm-ups (Labs): the warm-up is one entry, written whole; each answer is its person's own entry, so nobody's answer
+  // can overwrite another's. The result card has an id of its own warm-up, so landing it twice writes one card.
+  const setWarm = useCallback((next: Warmup) => {
+    const { room: r } = ctxRef.current;
+    if (!r) return;
+    track(r.update(WARMUP_ID, next)).then(() => retried(WARMUP_ID, WARM_FAILED), failed(WARM_FAILED, WARMUP_ID));
+  }, [failed, retried, track]);
+  // Everyone else here now, by name: an idea sprint's goal is sized to them, and Pass the pen goes round them.
+  const warmHere = useMemo(() => peers.filter((p) => p.id && p.id !== me.id).map((p) => ({ id: p.id, name: p.name })), [peers, me.id]);
+  const warmOfferPeople = useMemo(() => [...new Map(peers.filter((p) => p.id && p.id !== me.id).map((p) => [p.id, { id: p.id, name: p.name, hue: p.hue }])).values()], [peers, me.id]);
+  const startWarm = useCallback((game: Game, ask: string, options: string[]) => {
+    setWarmDealing(null);
+    setWarm(newWarmup(game, ask, options, ctxRef.current.me, Date.now(), warmKey(Math.random(), Math.random()), warmHere));
+  }, [setWarm, warmHere]);
+  const finishWarm = useCallback(() => { if (warm) setWarm(finishedWarm(warm, ctxRef.current.me, Date.now())); }, [warm, setWarm]);
+  const answerWarm = useCallback((a: WarmGive) => {
+    const { room: r, me: self } = ctxRef.current;
+    if (!r || !warm) return;
+    // A line of Pass the pen is kept under its turn, so each line its writer gives is an entry of its own.
+    const id = answerId(warm.key, self.id, "n" in a ? a.n : undefined);
+    track(r.update(id, { t: "warm", key: warm.key, ...a, by: self, at: Date.now() }))
+      .then(() => retried(id, WARM_ANSWER_FAILED), failed(WARM_ANSWER_FAILED, id));
+  }, [warm, failed, retried, track]);
+  const landWarm = useCallback(() => {
+    const { room: r, me: self } = ctxRef.current;
+    if (!r || !warm || warm.landed) return;
+    const now = Date.now();
+    track(r.batch([
+      { op: "set" as const, id: resultCardId(warm.key), value: resultCard(warm, warmAnswers, kind, self, now) },
+      { op: "set" as const, id: WARMUP_ID, value: landedWarm(warm, now) },
+    ])).then(() => retried(WARMUP_ID, WARM_LAND_FAILED), failed(WARM_LAND_FAILED, WARMUP_ID));
+  }, [warm, warmAnswers, kind, failed, retried, track]);
+  // The result goes on the board by itself a moment after the warm-up ends, so a late answer still counts: by whoever
+  // started it, or, if they have gone, a little later by whoever runs the session now.
+  const landNow = useRef(landWarm);
+  landNow.current = landWarm;
+  const warmOver = warm !== null && !warmLive && Date.now() >= warmEnd;
+  useEffect(() => {
+    if (!ready || !warm || !warmOver || warm.landed || rs.readOnly || Date.now() > warmEnd + RESULT_MS) return;
+    const starter = warm.by.id === me.id;
+    if (!starter && !canRun) return;
+    const t = setTimeout(() => landNow.current(), Math.max(0, warmEnd + (starter ? LATE_MS : LATE_MS * 3) - Date.now()));
+    return () => clearTimeout(t);
+  }, [ready, warm, warmEnd, warmOver, rs.readOnly, me.id, canRun]);
+  // A warm-up starting or ending is said once to everyone. One already on or over when the board loaded is not news.
+  const heardWarm = useRef<{ key: string; live: boolean } | null>(null);
+  useEffect(() => {
+    if (!ready || !warmLabOn) { heardWarm.current = null; return; }
+    // A session with no warm-up yet: the first one to start is news.
+    if (!warm) { heardWarm.current ??= { key: "", live: false }; return; }
+    const before = heardWarm.current;
+    heardWarm.current = { key: warm.key, live: warmLive };
+    if (!before || (before.key === warm.key && before.live === warmLive)) return;
+    if (before.key !== warm.key && !warmLive) return;
+    const text = warmLive ? startedText(warm) : warmOverText(warm, warmAnswers);
+    setSaid("");
+    const t = setTimeout(() => setSaid(text), 0);
+    return () => clearTimeout(t);
+  }, [warm?.key, warmLive, ready, warmLabOn]);
+  const finishRound = useCallback(() => {
+    if (round) setRound(revealOn ? endSoon(round, ctxRef.current.me, Date.now()) : finished(round, ctxRef.current.me, Date.now()));
+  }, [round, setRound, revealOn]);
+  // Reveal together: when everyone here is done, one window (see finisherOf) ends the round on the shared count.
+  const everyoneDone = revealOn && roundLive && allDone(drafters);
+  useEffect(() => {
+    if (!everyoneDone || !round || !canRun || finisherOf(drafters, round) !== me.id) return;
+    if (round.ends - Date.now() <= COUNT_MS + 250) return;
+    setRound(endSoon(round, ctxRef.current.me, Date.now()));
+  }, [everyoneDone, round, canRun, me.id]);
   // Rewind: opens at the start of the session, so Play or the arrow keys walk it forward from the first card.
   const openRewind = () => {
     const now = Date.now();
@@ -3989,23 +4159,31 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!rules.hidden && motionLevel() === "full") setRevealing(true);
     return () => clearTimeout(t);
   }, [rules, ready]);
+  // Sessions over days: when wrapping up starts and the plan lets the counts go, they come in the same way.
+  const daysVeiled = useRef(false);
+  useEffect(() => {
+    const was = daysVeiled.current;
+    daysVeiled.current = daysGate?.veil === true;
+    if (was && !daysVeiled.current && !rules.hidden && motionLevel() === "full") setRevealing(true);
+  }, [daysGate, rules.hidden]);
   useEffect(() => {
     if (!revealing) return;
     const t = setTimeout(() => setRevealing(false), REVEAL_MS);
     return () => clearTimeout(t);
   }, [revealing]);
   // The voting choices replace the menu rows. Returning from them keeps the keyboard on the Voting row.
-  const [menuView, setMenuView] = useState<"main" | "voting" | "round">("main");
+  const [menuView, setMenuView] = useState<"main" | "voting" | "round" | "warmup">("main");
   const votingRow = useRef<HTMLSpanElement>(null);
   const roundRow = useRef<HTMLSpanElement>(null);
+  const warmRow = useRef<HTMLSpanElement>(null);
   const menuSwitched = useRef(false);
   useLayoutEffect(() => {
     if (!menuSwitched.current || !menu) return;
     menuSwitched.current = false;
-    const returned = menuView === "main" ? (roundRow.current ?? votingRow.current)?.closest<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') : null;
+    const returned = menuView === "main" ? (warmRow.current ?? roundRow.current ?? votingRow.current)?.closest<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') : null;
     (returned ?? document.querySelector<HTMLElement>('[role="menu"][aria-label="Session options"] button[role="menuitem"]:not(:disabled)'))?.focus();
   }, [menuView, menu]);
-  const showMenuView = (v: "main" | "voting" | "round") => () => { menuSwitched.current = true; setMenuView(v); };
+  const showMenuView = (v: "main" | "voting" | "round" | "warmup") => () => { menuSwitched.current = true; setMenuView(v); };
   // The keyboard shortcuts: `?` anywhere outside a field, or More. From the menu the sheet opens once the menu has handed
   // the keyboard back to More, so closing the sheet returns it there.
   const [keysOpen, setKeysOpen] = useState(false);
@@ -4193,6 +4371,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <ScreenPeek session={opening.session} kind={kind} entries={rs.entries} onPart={aboutOpen ? startAbout : undefined} />
         </div>
         <span class="grow" />
+        {room && heardOn && live && running && canShow && (
+          <HeardChip live={live} session={opening.session} entries={rs.entries} peers={peers} me={me} wave={playOn}
+            onRound={canRun && roundLabOn && !roundLive ? () => startRound(ROUND_MINUTES[0]) : undefined} />
+        )}
         {room && namesOff && <NamesPill canRun={canRun} people={hereIds.length} onTurnOn={() => setNames(false)} />}
         {room && activityOn && <ActivityLine activity={activity} hues={hues} onShowCard={showCard} hasCard={hasCard} />}
         {room && kudosOn && <KudosLayer room={room} entries={rs.entries} me={me} peers={peers} session={opening.session} title={opening.title} readonly={rs.readOnly} opener={kudosOpen} />}
@@ -4222,6 +4404,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           ))}
         </Popover>
       )}
+      {menu && menuView === "warmup" && (
+        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
+          <MenuItem icon="left" onClick={showMenuView("main")}>Back</MenuItem>
+          <MenuSep />
+          {GAMES.map((g) => (
+            // Pass the pen needs someone to pass it to.
+            g === "pen" && warmHere.length === 0
+              ? <MenuItem key={g} icon={GAME_ICON[g]} sub="Needs someone else here" disabled>{GAME_NAME[g]}</MenuItem>
+              : <MenuItem key={g} icon={GAME_ICON[g]} sub={GAME_HINT[g]} onClick={() => { setMenu(null); setDealFrom(0); setWarmDealing(g); }}>{GAME_NAME[g]}</MenuItem>
+          ))}
+        </Popover>
+      )}
       {menu && menuView === "main" && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
           {/* The actions people reach for most come first, then the order of the cards as one checked pair. A row
@@ -4229,8 +4423,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {copyable && <MenuItem icon="copy" onClick={() => { setMenu(null); void copy(); }}>Copy summary</MenuItem>}
           {linksOn && board.cards > 1 && <MenuItem icon="map" check={mapOpen} onClick={() => { setMenu(null); setMapOpen(!mapOpen); }}>{SHOW_MAP}</MenuItem>}
           {copyable && <MenuItem icon="note" onClick={() => { setMenu(null); void putOnBoard(); }}>Put on a board</MenuItem>}
+          {liveWindowLink && <MenuItem icon="link" onClick={() => { setMenu(null); void copyLiveWindow(); }}>{COPY_LIVE_WINDOW}</MenuItem>}
           {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
-          {canRun && veiled && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
+          {canRun && rules.hidden && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
           {toBuild.length > 0 && <MenuItem icon="wand" onClick={() => { setMenu(null); void fanOutToBuilder(); }}>{fanOutLabel(toBuild.length)}</MenuItem>}
           {live && playOn && peers.some((p) => p.id !== me.id) && (
             <MenuItem icon="hand" onClick={() => { setMenu(null); sendWave(live, null); }}>Wave at everyone</MenuItem>
@@ -4259,6 +4454,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             <MenuItem icon={namesOff ? "user" : "eyeoff"} onClick={() => { setMenu(null); setNames(!namesOff); }}>{namesOff ? TURN_ON : TURN_OFF}</MenuItem>
           )}
           {canRun && gamesOn && <MenuItem icon="zap" onClick={() => { setMenu(null); setGameSheet(true); }}>Play a game</MenuItem>}
+          {presentOn && canShow && board.cards > 0 && !show?.on && <MenuItem icon="play" onClick={() => { setMenu(null); setPathOpen(true); }}>{PRESENT_LABEL}</MenuItem>}
+          {canRun && overDaysOn && <MenuItem icon="sunmoon" onClick={() => { setMenu(null); setTimeout(openOverDays, 0); }}>Run over days</MenuItem>}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           {templatesOn && <MenuItem icon="layers" onClick={() => { setMenu(null); setSaveOpen(true); }}>{SAVE_TITLE}</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
@@ -4275,6 +4472,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {commandsOn && <MenuItem icon="search" shortcut="K" onClick={() => { setMenu(null); setTimeout(() => setCommandsAsked((n) => n + 1), 0); }}>{COMMANDS_TITLE}</MenuItem>}
           {calm.canCalm && live && <MenuItem icon="shield" onClick={() => { setMenu(null); setCalmOpen(true); }}>Keep the room calm</MenuItem>}
           {stickerOn && !rs.readOnly && <MenuItem icon="star" check={sheetOpen} onClick={() => { setMenu(null); setSheetOpen(!sheetOpen); }}>Sticker sheet</MenuItem>}
+          {canRun && warmLabOn && (warmLive
+            ? <MenuItem icon="check" onClick={() => { setMenu(null); finishWarm(); }}>Finish the warm-up</MenuItem>
+            : <MenuItem icon="zap" onClick={showMenuView("warmup")}><span ref={warmRow}>Warm up</span></MenuItem>)}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {/* Tips while you learn (Labs, SessionTips.tsx): only once they were turned off. */}
           {tipsOn && tipMemory.off && <MenuItem icon="info" onClick={() => { setMenu(null); showTipsAgain(); }}>{TIPS_AGAIN_LABEL}</MenuItem>}
@@ -4338,7 +4538,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
       {live && (
         <>
-          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} readonly={rs.readOnly} />
+          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} readonly={rs.readOnly}
+            lobby={lobbyOn ? room : null} onScreen={stageView ? oneLine(stageView.text) : null} />
           {planLabOn && room && !loading && !rs.readOnly && <HostPlan live={live} plan={plan} kind={kind} me={me} write={setPlan} />}
           {leadLabOn && room && !loading && <LeadControls live={live} lead={lead} me={me} write={setLead} board={lanesRef} showCard={leadShowCard} cardText={cardText} />}
           {floorLabOn && room && !loading && <FloorControls live={live} floor={floor} me={me} write={setFloor} />}
@@ -4376,6 +4577,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         />
       )}
       {room && !loading && <CalmBand state={calm} me={me.id} />}
+      {/* Sessions over days (Labs, overDays.ts): the parts on a clock, everyone's hour of the day, notes for whoever's next. */}
+      {room && !loading && (
+        <SessionOverDays session={opening.session} me={me} peers={peers} canRun={canRun} readonly={rs.readOnly} onGate={setDaysGate} />
+      )}
       {room && !loading && roundLive && round && (
         <RoundBar round={round} count={roundTally} canRun={canRun} onFinish={finishRound} />
       )}
@@ -4400,6 +4605,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <GameStage room={room} game={game} entries={rs.entries} board={board} me={me} peers={peers} here={hereIds} canRun={canRun}
           readOnly={rs.readOnly} veiled={veiled} chooser={gameSheet} onChooser={setGameSheet} track={track} failed={failed} said={setSaid} />
       )}
+      {room && !loading && warmLabOn && warmDealing && canRun && !warmLive && (
+        <WarmDeal key={`${warmDealing}-${dealFrom}`} game={warmDealing} kind={kind} from={dealFrom} onStart={(ask, options) => startWarm(warmDealing, ask, options)} onCancel={() => setWarmDealing(null)} />
+      )}
+      {room && !loading && warmLabOn && canRun && !rs.readOnly && warm === null && !warmDealing && !warmOfferOff && (cards.size === 0 || warmWaiting) && warmHere.length > 0 && (
+        <WarmOffer people={warmOfferPeople} waiting={warmWaiting} onPick={(g) => { setDealFrom(0); setWarmDealing(g); }} onDismiss={() => setWarmOfferOff(true)} />
+      )}
+      {room && !loading && warm && warmShown && (
+        <WarmPanel key={warm.key} warm={warm} answers={warmAnswers} me={me.id} kind={kind} canRun={canRun} readonly={rs.readOnly}
+          onAnswer={answerWarm} onIdea={(text) => add(RESULT_LANE[kind], text)} onFinish={finishWarm} onLand={landWarm} onClose={() => setWarmClosed(warm.key)}
+          onAgain={() => { setDealFrom(nextDeal(warm.game, kind, warm.ask)); setWarmDealing(warm.game); }} />
+      )}
+      {room && !loading && draftRound && <DraftStrip people={drafters} done={imDone} onDone={setImDone} />}
+      {room && !loading && <EchoLine echoes={echoes} me={me.name} host={lanesRef} />}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} coins={coinsOn} />
       )}
@@ -4456,7 +4674,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 every={found ? lanesShown.lanes[i]?.cards : undefined}
                 stacks={found ? undefined : stacks} stackNames={stackNames} sealed={agreeLabOn ? agreement.sealed : undefined} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} coins={coinsOn} revealing={revealing}
-                pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined} writing={writers.lanes.get(l.lane.id)} called={running && l.lane.id === calledId}
+                pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined} writing={writers.lanes.get(l.lane.id)} called={running && l.lane.id === calledId} writingCount={writingIn.get(l.lane.id)}
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
                 namesOff={namesOff} mineAnon={mineAnon}
               />
@@ -4473,6 +4691,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {live && <ReactionFloatM live={live} floats={!playOn} />}
             {!loading && <SessionPins session={opening.session} lanesRef={lanesRef} me={me} peers={peers} readonly={rs.readOnly} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
+            {draftRound && <RevealCount round={draftRound} />}
             {room && !loading && occasion && <OccasionLights occasion={occasion} here={hereIds} hues={hereHues} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
             {sortOn && room && !loading && (
@@ -4513,6 +4732,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             </aside>
           )}
         </div>
+      )}
+      {presentOn && pathOpen && canShow && (
+        <PathSheet board={board} stacks={stacks} names={stackNames} veiled={veiled} saved={show?.stops ?? null} onStart={startPresenting} onClose={() => setPathOpen(false)} />
+      )}
+      {presentOn && live && show && room && !loading && (
+        <PresentLayer live={live} room={signalRoom} show={show} board={board} stacks={stacks} names={stackNames} me={me} lanesRef={lanesRef}
+          onMove={(step, spotOn) => saveShow(moveTo(show, step, ctxRef.current.me, Date.now()), spotOn)}
+          onEnd={() => saveShow(endShow(show, ctxRef.current.me, Date.now()), null)} />
       )}
       {room && !loading && tickets.length > 0 && (
         <ParkLot tickets={tickets} lanes={LANES[kind]} canWrite={!rs.readOnly && !rewinding} ends={opening.ends} onBack={bringBack} onSurprise={surprise} opened={parkedAt} />

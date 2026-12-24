@@ -6,12 +6,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini, type WorkOutline, type WorkScreen } from "@mini/sdk";
 import { keepTrail, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
-import { listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
+import { listedFields, listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
 import { StartOffer } from "./StartOffer";
 import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab, useServeSessionHere, useStopsHere } from "./trail";
 import { useServeSessionFeedback } from "./feedbackLink";
 import { useServeSessionCards } from "./cardsLink";
+import { useLiveWindowLab, useServeSessionGlance } from "./glanceLink";
 import { arrivalOutline, arrivalScreen, keepArrivalOutline } from "./sessionInStep";
 import { arrivalSketch, keepSketch } from "./sketchSession";
 import { arrivalSketchKey, keepSketchReviewIn, listedMadeOf, listReviewOn, reviewSessionHere, reviewSketchOf } from "./reviewFollows";
@@ -29,6 +30,7 @@ import { HERE_KEY, WELCOME_SETTING } from "./liveNow";
 import { useRemixLab, type RemixHooks, type RemixStart } from "./RemixLine";
 import { writeRemixCards } from "./remix";
 import { CalmAway, type Away } from "./CalmRoom";
+import { useFrameHidden, useLiveDoor, useLiveDoorLab } from "./LiveDoorBand";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
 import type { TemplateSeed } from "./welcome";
@@ -218,7 +220,8 @@ export function App() {
     setSent(null);
     const have = room.get(sent.opening.session)?.value;
     if (list.readOnly || sameSession(have, sent.opening)) return;
-    const { session, ...rest } = sent.opening;
+    const { session } = sent.opening;
+    const rest = listedFields(sent.opening);
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
     // The talk and the review travel with the board (talkAgain.ts, reviewFollows.ts): a listing's keys and app stay with it.
     const talk = talkKeyOf(have), review = reviewSketchOf(have), made = listedMadeOf(have);
@@ -341,6 +344,14 @@ export function App() {
   useEffect(() => keepSessionListing((s) => index.room?.get(s)?.value), [index.room]);
   // New cards from the session (Labs, Trail; cardsLink.ts): a board made from a session asks for the cards added since.
   useServeSessionCards(trailOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
+  // Live sessions at the top of Mini (Labs): while Creative is out of sight, the sessions on now wait as one entry in Mini's top band.
+  const liveDoorOn = useLiveDoorLab(), frameAway = useFrameHidden();
+  const doorScope = index.room?.scope.key ?? null;
+  useLiveDoor({ on: liveDoorOn, entries: list.entries, ready: !!index.room && list.status !== "loading", scope: doorScope, me: index.room?.scope.self?.id,
+    inSession: open && open.scope === doorScope ? open.opening.session : null, hidden: frameAway });
+  // Live windows (Labs): a session's link pasted in a note becomes a small window on it, served from here while the lab is on.
+  const liveWindowOn = useLiveWindowLab();
+  useServeSessionGlance(liveWindowOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);
   const offerSheet = offer && (!offer.talk || offer.talk.checked) && (!offer.sketchKey || !!offer.talk || offer.reviewChecked) && (
     <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
@@ -379,7 +390,8 @@ export function App() {
   const rename = useCallback(async (next: string, base: string) => {
     const room = index.room;
     if (!room || !open || room.scope.key !== open.scope || mini.collab.scope().key !== open.scope) throw new Error("This session is not in the list of this workspace any more.");
-    const { session, ...rest } = open.opening;
+    const { session } = open.opening;
+    const rest = listedFields(open.opening);
     const have = room.get(session)?.value;
     // Against the title the edit started from, as a card edit is: a rename someone else made meanwhile is not overwritten.
     if (have) return room.patch(session, { title: next }, { ...have, title: base });

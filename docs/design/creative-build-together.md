@@ -75,6 +75,49 @@ A build session in Creative (the To build, Building and Done lanes) can make one
 Stop: the bench person, and only they, can press **Stop** on the stage while Builder builds; Builder stops that turn and the
 stage says "Stopped. Nothing changed", like Watch it work.
 
+## How it moves
+
+The person this is for watches the band more than they press it, so every moment is meant to feel physical and calm: springs,
+not timed fades; transform and opacity only (the few exceptions are named below); nothing flashy. A moment plays only for a
+change that happens while the band is on screen. What is already there when it opens is simply drawn. Each moment is decided
+once, when its cause changes (`useMoment` in BuildTogether.tsx), and marked on the element it moves (`data-tg-move`, or a
+class), so a redraw neither replays it nor drops it. The rules and timings are in `togetherMotion.ts`, with unit tests, and the
+springs are the kit's own (`SPRINGS`), so this feels like the rest of Mini.
+
+- **The wheel turns.** The ring glides along the row from the old steerer's face to the new one on the kit's glide spring,
+  measured where each face is drawn (a FLIP). A face joining or leaving on the way only bends its path, and the faces slide to
+  their new places (the kit's `useFlip`). The new steerer's avatar gives a tiny lift, a spring nudge of 3 px that comes back by
+  itself. On their own screen their line opens in with a gentle slide and says "Your turn to steer, Jun".
+- **The bench.** Taking it, the faces and "Builds on Ana's Builder" settle in from a few pixels left, a little small. Leaving,
+  a still picture of them folds out softly over their place while the invitation settles in beside it.
+- **Sending.** The steerer's words travel to the stage. The ask line starts drawn over the Up next words (or the chosen card, or
+  the words they wrote) and glides into place on the glide spring. It moves its real self, so while the line it left closes
+  above it, it still lands exactly in place. If either end is off screen, or on everyone else's screen, the ask arrives softly
+  instead. A new ask cancels a flight still in the air.
+- **The bench sheet** rises from the band's foot on the glide spring (a touch of overshoot). Once answered, it backs away down as
+  its slot closes.
+- **The steps.** One light sits under the ticket in progress and glides to the next as Builder moves on, its place and width on
+  a spring. A ticket ticked while you watch draws its check, short stroke first.
+- **The doing line.** Only a change of words moves it, never a publish that repeats them (spacing aside). The old line lifts away
+  as the new one rises into its place, one cross-fade with a 5 px shift.
+- **The sketch.** New parts glow in and gone parts fold away. Each opens or closes its own row, so the sketch grows and shrinks
+  rather than jumping. Many parts at once arrive 40 ms apart, the whole stagger capped at 320 ms. A pin on a new part pops in
+  once its part has landed. Two marks on one part play together instead of one silencing the other: a new part being changed
+  glows in, then breathes, and a new part a built turn was about glows in, then rings.
+- **How a turn ends** gets one quiet moment, played only when it ends while you watch. Built: a soft ring out from the words,
+  in Built's colour. Stopped: a quiet ring that closes in and goes. Failed: the words give one small sideways nudge.
+- **The band's height.** The steerer's line, the stage and the bench sheet each sit in a slot. A slot opens to its height as its
+  part arrives and closes under a still picture as it goes, taking the band's gap in and out with it. The board below eases
+  instead of jumping, as with Creative's notices. These slots, the sketch's rows and the check's stroke are the only things
+  here that animate anything other than transform and opacity. They follow Creative's own pattern for a slot that opens.
+- **Reduced motion**, Mini's Reduced or Off and the system's setting alike, plays none of this. No moment is decided and no mark
+  is set. The ring and the light are simply at their places, parts simply appear and gone ones are not drawn, nothing leaves a
+  picture, and the finish moment is simply there. Every rule in together.css has both reduced forms. A test holds this, as the
+  kit's own motion scan does for the kit.
+
+The shared motion tokens of Creative's motion stream (`--cr-*`, PR 545) were not on main when this was written. The band uses
+the kit's tokens and springs only, so adopting those tokens later is a change of values, not of structure.
+
 ## How it travels
 
 - **Creative ↔ Builder, on the bench person's device only:** the frame link `work.together.builder` (`@mini/sdk`
@@ -114,4 +157,4 @@ one canvas at once. Mini goes further in three ways:
 - What goes to Builder for the credit is first names only, and only from the bench person's press: never ids, never who
   voted for which card.
 - With reduced motion, the finish moment is simply there, still, and settles the same way; the ring jumps, parts appear without glowing in and the pointer does not glide; pins simply appear, the
-  part being changed keeps a still ring, and a built part's ring stays still instead of spreading out.
+  part being changed keeps a still ring, and a built part's ring stays still instead of spreading out (see How it moves).

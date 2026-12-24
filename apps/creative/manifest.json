@@ -40,6 +40,10 @@
       "reason": "List your sessions in Mini's sidebar, so you can go from one to another"
     },
     {
+      "id": "notify",
+      "reason": "Show the sessions on now at the top of Mini while Creative is out of sight, with Join, when Live sessions at the top of Mini is on in Labs"
+    },
+    {
       "id": "actions.invoke",
       "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Read only.",
       "actions": [
@@ -504,6 +508,69 @@
       "title": "Labs: Tips while you learn",
       "description": "Short tips for someone new to Creative, one at a time and only when it fits: the first time you can add a card, move one, vote, react in a live session, put a card on everyone's screen or pile similar cards. Each tip sits beside the real control with a small moving picture of the move, goes as soon as you do it, and is shown once. Don't show tips turns them all off, and More › Show tips again brings them back. Remembered on this device. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLiveDoor",
+      "type": "boolean",
+      "title": "Labs: Live sessions at the top of Mini",
+      "description": "While Creative is open but out of sight, the sessions on now wait as one calm entry at the top of Mini with Join, or Back to a session you stepped out of. Sessions that start together arrive together, one that ends says so for a moment, and nobody else sees it. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPresent",
+      "type": "boolean",
+      "title": "Labs: Present a board",
+      "description": "Whoever runs a live Creative session can present the board to the room, one stop at a time: pick a path (every card, one stop per lane, or the cards with the most votes), move stops up or down or leave them out, and press Start presenting. Each stop flies out of its place on the board into the middle of everyone's window, and Next and Back (or the arrow keys) slide the next one in, while the board behind moves to it. Everyone else can react with 1 to 5, and reactions rise over the stop in each person's colour; the show ends on the stops the room reacted to most. Whoever wrote the card on stage sees a quiet Your card is up. Explore on my own steps out to look around the board, and Rejoin flies back in. Each stop is also put on screen for people with this switch off. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReveal",
+      "type": "boolean",
+      "title": "Labs: Reveal together",
+      "description": "Adds to the writing round. While a round is on, everyone sees who is writing, in which lane, and who is done, but never a word; anyone can say I'm done, and when everyone here is done the round ends itself. Every ending counts down 3, 2, 1 on every screen at once before the cards turn over, and cards from different people that say the same thing light up together for a few seconds. Needs Writing round on too. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsOverDays",
+      "type": "boolean",
+      "title": "Labs: Sessions over days",
+      "description": "Sessions over days in Creative: whoever runs a session can run it over a day, three days or a week (More › Run over days) for people in different time zones. The session moves through four parts on its own clock (add cards, sort and react, vote, wrap up), and everyone sees the times in their own time. A strip above the board shows the part that is on and until when, and a day arc with everyone who has been here at their hour of the day, gliding along it as the hours pass, so you can see who is likely awake. Leave a short note for whoever comes next, and coming back you see who came by and what opened since you were last here. To do this the session keeps, for each person who opens it, when they were last there and their clock's offset from UTC (not their place or time zone name). Whoever runs it can move to the next part early or stop. Under reduced motion nothing moves. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsMotion",
+      "type": "boolean",
+      "title": "Labs: Lively motion in Creative",
+      "description": "Lively motion in Creative: everything that moves in a session moves with one feel. Each moment a live room has gets one curve sampled from a real spring: new cards, pins, faces and tickets land with a soft bounce; lanes make room without bouncing; things that go leave quickly; a card picked up comes to your hand at once and one put down settles with a small bounce like paper on a table; a nudge or a mention wiggles; and the room's celebrations spring up bigger. A busy room moves a little quicker, so it never wobbles all at once. Reactions float for exactly as long as they last. Under reduced motion it all becomes gentle fades and the view cuts instead of gliding; with motion off nothing moves. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWarmups",
+      "type": "boolean",
+      "title": "Labs: Warm-ups",
+      "description": "Quick games to start a Creative session: whoever runs it picks This or that, Quick poll, One word, Idea sprint or Pass the pen from More › Warm up. A prompt for the session's kind is dealt and ready (Shuffle deals another, every word can be changed), and Start begins it for everyone at once. Everyone answers in a panel above the board and watches the room answer as it happens: a knot on a rope leans to the side most people pick, poll bars grow, a word said again grows in the cloud, an idea sprint's meter fills towards a goal for the room as ideas land on the board, and in Pass the pen each person adds a line and the pen moves to the next face. When the time is up, or when it is finished early, the result goes on the board as one card. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLobby",
+      "type": "boolean",
+      "title": "Labs: Waiting room for live sessions",
+      "description": "A live session opens on a waiting room until someone starts it: a round table where the people here sit, the host is marked, and the people the event invited wait on an outer ring until they come in. In the middle, a countdown to the start time with a ring that closes over the last quarter of an hour. Press someone's face to wave at them; say you're ready and a check shows on your seat. When the host starts, everyone gathers to the middle and the room opens into the board. Someone who opens a session that is already running gets one line saying who started it and when, who is here and what is on screen. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsHeard",
+      "type": "boolean",
+      "title": "Labs: Everyone heard",
+      "description": "Everyone heard in a live Creative session you run: a small ring beside the people that only you see, one dot per person here in their colour and in the order they came in. A dot fills in when its person adds a card (it blooms as it does), keeps a small centre while they join in only with votes, reactions or stacks, and stays open while they are quiet; someone who just came in shows faint for two minutes and is never called quiet, and the session's first two minutes say nothing. Whoever is writing most of the cards wears a soft halo. Open the ring for a few calm sentences and gentle ways to bring people in: Give everyone 2 minutes (everyone sees the live timer Everyone adds one card, naming nobody), Wave at someone quieter (with Playful sessions on; only they see it), or Start a writing round (with Writing round on). Hide for this session puts it away. It works from the board on your device, stores and sends nothing, ranks nobody, and stays hidden while names are off on the board. Under reduced motion nothing blooms or glows. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLiveWindow",
+      "type": "boolean",
+      "title": "Labs: Live windows",
+      "description": "A session's More menu gets Copy a live window. Paste the link on a line of its own in a note and it becomes a small window on the session: its lanes filling up, new cards arriving as people write them, who is there, and Hop in. Nothing about who wrote a card or how people voted leaves the session. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
@@ -534,6 +601,13 @@
     {
       "id": "work.cards.creative",
       "version": "1.0.0"
+    },
+    {
+      "id": "work.glance.creative",
+      "version": "1.0.0",
+      "features": [
+        "watch"
+      ]
     }
   ],
   "consumes": [
