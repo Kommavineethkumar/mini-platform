@@ -230,7 +230,7 @@ function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: ap
     {r.pilots.map((p) => <div key={p.workspaceId} style={{ marginBottom: "var(--sp-3)" }}>
       <strong>{p.name || p.workspaceId}</strong>: {p.check ? (p.check.ok ? "Passed" : "Failed") : "No report"}
       {p.check && <> · {ago(p.check.at)} by {p.check.by}{p.check.note ? ` · ${p.check.note}` : ""}</>}
-      {active && canReport && <div><Button size="sm" disabled={busy} onClick={() => report(p.workspaceId, true)}>Report pass</Button>{" "}<Button size="sm" disabled={busy} onClick={() => report(p.workspaceId, false)}>Report failure</Button></div>}
+      {active && canReport && <div class="pt-rollout-line"><Button size="sm" disabled={busy} onClick={() => report(p.workspaceId, true)}>Report pass</Button><Button size="sm" disabled={busy} onClick={() => report(p.workspaceId, false)}>Report failure</Button></div>}
     </div>)}
     {(active && canReport || canManage && availableActions(r).length > 0) && <div
       onCompositionStart={() => { if (!inFlight.current) composingNote.current = true; }}
@@ -240,7 +240,7 @@ function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: ap
       }}>
       <TextArea label="Note for next report or action (optional)" value={note} disabled={busy} onInput={next => { if (!inFlight.current) editNote(next); }} />
     </div>}
-    {canManage && <div>{availableActions(r).map((a) => <Button key={a} disabled={busy} onClick={() => act(a)}>{labels[a]}</Button>)}</div>}
+    {canManage && availableActions(r).length > 0 && <div class="pt-rollout-line">{availableActions(r).map((a) => <Button key={a} disabled={busy} onClick={() => act(a)}>{labels[a]}</Button>)}</div>}
     <details><summary>Stage history</summary>{r.history.map((h, i) => <div key={i}>{h.stage} · {ago(h.at)} by {h.by}{h.note ? ` · ${h.note}` : ""}</div>)}</details>
   </Section>;
 }

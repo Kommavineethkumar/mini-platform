@@ -357,12 +357,15 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
               <li key={r.id} style={{ padding: "var(--sp-3) 0", listStyle: "none" }}>
                 <h3>{r.subject.id}</h3>
                 <p>{r.fromVersion ? `Previous: ${r.fromVersion} · ` : "No previous version · "}Target: {r.toVersion}</p>
-                <Pill kind="neutral">{Object.hasOwn(STAGE, r.stage) ? STAGE[r.stage] : "Unknown stage"}</Pill>
+                <div class="pt-rollout-line">
+                  <Pill kind="neutral">{Object.hasOwn(STAGE, r.stage) ? STAGE[r.stage] : "Unknown stage"}</Pill>
+                  {r.stage === "pilot" && (hasFreshList
+                    ? <Pill kind={r.readyToPromote ? "ok" : "warn"}>{r.readyToPromote ? "Ready for promotion" : "Promotion blocked"}</Pill>
+                    : <Pill kind="neutral">{res.loading ? "Checking promotion readiness…" : "Promotion readiness unverified"}</Pill>)}
+                </div>
                 {r.portalRequirement && <p>Required Portal workflow: {PORTAL_WORKFLOW.get(r.portalRequirement) ?? "Unrecognized feature"}</p>}
-                {r.stage === "pilot" && (hasFreshList ? <>
-                  <Pill kind={r.readyToPromote ? "ok" : "warn"}>{r.readyToPromote ? "Ready for promotion" : "Promotion blocked"}</Pill>
-                  <GateCard rollout={r} />
-                </> : <Pill kind="neutral">{res.loading ? "Checking promotion readiness…" : "Promotion readiness unverified"}</Pill>)}
+                {r.stage === "pilot" && hasFreshList && <GateCard rollout={r} />}
+                <div class="pt-rollout-line">
                 {(r.stage === "pilot" || r.stage === "paused") && (
                   <Button size="sm" disabled={busy || !hasFreshList || !active()} onClick={() => { if (active()) choose(r); }}>{r.stage === "pilot" ? "Pause pilot…" : "Resume pilot…"}</Button>
                 )}
@@ -371,6 +374,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                     if (active() && !sending.current && hasFreshList && !blocked(r)) reviewPromotion(r);
                   }}>Review promotion…</Button>
                 )}
+                </div>
                 {active() && supportsAttempt(r) && attempts.filter(row => row.rolloutId === r.id).map(marker =>
                   <div key={marker.attemptId}>
                     <p role="status">{unknown && sameAttempt(unknown, marker)
