@@ -72,7 +72,12 @@ describe("what is not listed", () => {
     ["password", ["Save to agent storage", "Read the page"]],
   ])("%s", (q, never) => { const got = titles(q); for (const t of never) expect(got).not.toContain(t); });
 
-  it.each([["wifi"], ["invoice"], ["sam"], ["music"], ["weather"], ["xqzt"], ["12345"]])("%s names nothing here", (q) => {
+  it("words that a newer app is about lead to it: wifi to QR codes, invoice to Invoices", () => {
+    expect(titles("wifi")).toContain("QR codes");
+    expect(titles("invoice")[0]).toBe("Invoices");
+  });
+
+  it.each([["sam"], ["music"], ["weather"], ["xqzt"], ["12345"]])("%s names nothing here", (q) => {
     expect(shown(q).length).toBeLessThanOrEqual(6);
     expect(shown(q).every((i) => i.kind === "action" || i.kind === "view" || i.kind === "setting")).toBe(true);
   });
