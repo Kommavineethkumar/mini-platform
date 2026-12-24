@@ -10,8 +10,9 @@ import { parseSharedItem } from "@mini/types/sharedItem";
 import { HostError } from "../api/client";
 import { awayNews } from "./awayHanded";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom } from "./coreRooms";
-import { activeTeamScope, closeDiscussions, discussionSheet, eventIn } from "./itemDiscussions";
+import { activeTeamScope, closeDiscussions, discussionSheet, eventIn, indexOf } from "./itemDiscussions";
 import { missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
+import { yours } from "./itemYours";
 import { CORE } from "./layout";
 import { showOpen } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
@@ -100,7 +101,8 @@ const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.t
 
 /** Up to where the person has seen the room, as of now. The sheet holds on to the one it was opened with. */
 export const seenIn = (scope: CollabScope): number => markIn(marks.value[placeOf(scope)], activityOf(scope)?.head ?? 0);
-export const changesIn = (scope: CollabScope, mark: number): ChangedItem[] => changedItems(entriesOf(activityOf(scope)), scope.self?.id, mark);
+const isYours = (scope: CollabScope) => (id: string): boolean => yours(scope, id, indexOf(scope)?.entries.get(id));
+export const changesIn = (scope: CollabScope, mark: number): ChangedItem[] => changedItems(entriesOf(activityOf(scope)), scope.self?.id, mark, isYours(scope));
 /** A teammate changed something here, at any time the room still tells of. */
 export const changedByOthers = (scope: CollabScope): boolean => entriesOf(activityOf(scope)).some((e) => e.by.id !== scope.self?.id);
 
@@ -114,7 +116,7 @@ export function lookedAt(scope: CollabScope, head: number, live: boolean): void 
 export function activityNews(shown: (appId: string, key: string) => boolean): string | null {
   if (awayNews.value) return awayNews.value;
   const scope = activeTeamScope.value, room = scope && activityOf(scope);
-  return scope?.self && room ? newsLine(entriesOf(room), scope.self.id, seenIn(scope), (e) => shown(e.app, e.key)) : null;
+  return scope?.self && room ? newsLine(entriesOf(room), scope.self.id, seenIn(scope), (e) => shown(e.app, e.key), isYours(scope)) : null;
 }
 
 // ---------------------------------------------------------------- telling the team

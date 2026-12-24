@@ -11,7 +11,7 @@ import { parseAddress, type Message } from "@mini/types";
 import { api } from "../api/client";
 import { itemLinkParts } from "@mini/types/itemLink";
 import { announce } from "../state/announce";
-import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, type DiscussionSheet } from "../state/itemDiscussions";
+import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, yoursIn, type DiscussionSheet } from "../state/itemDiscussions";
 import { listRows, unreadIn, withWords, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, resolvedWords } from "../state/itemDiscussionsLogic";
 import { parseQuestion } from "../state/itemQuestionLogic";
 import { askDraft, followPicks, keepAsk } from "../state/itemQuestions";
@@ -27,6 +27,7 @@ import { ItemLinkChip } from "./ItemLinkChip";
 import { CommentMenu, DecidedRows, Decisions, TaskForm, TaskMade } from "./ItemOutcomes";
 import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
 import { StatusHint } from "./StatusHint";
+import { TellMe } from "./TellMe";
 import { coverFor } from "../state/teamStatus";
 import "./itemDiscussion.css";
 
@@ -130,6 +131,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
           {canWrite && !hand && <Button size="sm" icon="users" onClick={() => { setTask(null); setAsking(false); setHand(true); }}>Hand to a teammate…</Button>}
           {canWrite && entry?.with && (entry.with.to.id === me || entry.with.by.id === me) && <Button size="sm" disabled={busy} onClick={() => void act("done")} label={entry.with.to.id === me ? "Done, it is no longer with you" : `Take back from ${entry.with.to.name}`}>{entry.with.to.id === me ? "Done" : "Take back"}</Button>}
           {canWrite && t.conversation && entry && <Button size="sm" disabled={busy} onClick={() => void act(entry.resolved ? "reopen" : "resolve")}>{entry.resolved ? "Reopen" : "Resolve"}</Button>}
+          {t?.status === "ready" && <TellMe item={item} />}
           {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" onClick={() => { openItemOf(item, item.scope); }}>{`Open in ${app}`}</Button>}
         </div>
       </Head>
@@ -446,12 +448,13 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
 const ROWS_SHOWN = 30;
 
 function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list" }>; titleId: string; title: string }) {
-  const [filter, setFilter] = useState<ListFilter | "decided">("open");
+  const [filter, setFilter] = useState<ListFilter | "yours" | "decided">("open");
   const [all, setAll] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useScrollEdges(box);
   const index = indexOf(s.scope), me = s.scope.self?.id;
-  const rows = index && filter !== "decided" ? listRows(index.entries.values(), filter, me) : [];
+  const yours = yoursIn(s.scope);
+  const rows = !index || filter === "decided" ? [] : filter === "yours" ? yours.rows : listRows(index.entries.values(), filter, me);
   const decided = index ? [...index.entries.values()].filter((e) => e.decided?.length) : [];
   const total = filter === "decided" ? decided.length : rows.length;
   const now = Date.now();
@@ -464,7 +467,7 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
   return (
     <>
       <Head titleId={titleId} title={title} sub={place}>
-        <div class="idisc-acts"><Segmented kind="choice" label="Show" value={filter} onChange={(v) => { setFilter(v); setAll(false); }} items={[{ value: "open", label: "Open" }, { value: "resolved", label: "Resolved" }, ...(decided.length || filter === "decided" ? [{ value: "decided" as const, label: "Decisions" }] : [])]} /></div>
+        <div class="idisc-acts"><Segmented kind="choice" label="Show" value={filter} onChange={(v) => { setFilter(v); setAll(false); }} items={[{ value: "open", label: "Open" }, ...(yours.rows.length || filter === "yours" ? [{ value: "yours" as const, label: <Yours fresh={yours.fresh} /> }] : []), { value: "resolved", label: "Resolved" }, ...(decided.length || filter === "decided" ? [{ value: "decided" as const, label: "Decisions" }] : [])]} /></div>
       </Head>
       <div class="db idisc-list" ref={box}>
         {!index || (index.status === "loading" && !rows.length && !decided.length) ? <StatePanel kind="loading" title="Loading discussions" rows={4} />
@@ -473,7 +476,8 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
             : <StatePanel kind="offline" title="You are offline" message="The discussions show again when Mini is connected." action={{ label: "Try again", onClick: again }} />
             : filter === "decided" ? decided.length ? <DecidedRows entries={decided} max={all ? undefined : ROWS_SHOWN} me={me} now={now} appName={appName} onOpen={openRow} />
               : <Empty icon="check" title="No decisions" sub="Choose Mark as decided on a comment, and it is kept here with its item." />
-            : !rows.length ? (filter === "open"
+            : !rows.length ? filter === "yours" ? <Empty icon="bell" title="Nothing here is yours now" sub="What you comment on, what is handed to you, and what you choose Tell me what is new for shows here." />
+              : (filter === "open"
               ? <Empty icon="chat" title="No open discussions" sub={`Open something in ${place} and choose Discuss from its View options menu.`} />
               : <Empty icon="check" title="Nothing resolved yet" sub="Discussions you or a teammate resolve are kept here." />)
               : <ul class="team-list">{rows.slice(0, all ? undefined : ROWS_SHOWN).map((e) => <Row key={e.id} e={e} unread={unreadIn(e, readSeq(s.scope, e.conversation), me)} me={me} now={now} onOpen={() => openRow(e)} />)}</ul>}
@@ -481,6 +485,11 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
       </div>
     </>
   );
+}
+
+/** The choice's name, with how many of them have comments not read yet. */
+function Yours({ fresh }: { fresh: number }) {
+  return <>Yours{fresh > 0 && <><span class="idisc-fresh" aria-hidden="true">{fresh}</span><span class="sr-only">{`, ${fresh} with new comments`}</span></>}</>;
 }
 
 function Row({ e, unread, me, now, onOpen }: { e: DiscussionEntry; unread: number; me: string | undefined; now: number; onOpen: () => void }) {

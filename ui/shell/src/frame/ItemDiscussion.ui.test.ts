@@ -5,16 +5,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
+import { api } from "../api/client";
 import { sharedAsked, sharedForgot, sharedInfoOf, sharedInfos, sharedSaid, sharedViews } from "../state/sharedItems";
 import { discussionSheet, openDiscussion, openDiscussionList, resetDiscussionsForTests, wireDiscussions } from "../state/itemDiscussions";
 import { inboxItems, openInboxItem } from "../state/inbox";
+import { mutes } from "../state/inboxMutes";
 import { toItems } from "../state/inboxLogic";
 import { apps, contexts, eventTaps, focusedId, layout, toasts } from "../state/store";
 import { askId, askValue, pickId, pickValue } from "../state/itemQuestionLogic";
 import { resetQuestionsForTests } from "../state/itemQuestions";
 import { resetStatusForTests, wireStatus } from "../state/teamStatus";
 import { DiscussionButton } from "./DiscussionButton";
-import { COPY_LINK, DISCUSS, HAND_OVER, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
+import { COPY_LINK, DISCUSS, DISCUSSION_PALETTE_COMMANDS, HAND_OVER, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
 import { ItemDiscussion } from "./ItemDiscussion";
 
 const CANVAS = "dev.mini.canvas";
@@ -156,7 +158,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => { render(null, root); });
-  root.remove(); sharedForgot("p"); sharedInfos.value = new Map(); sharedAsked.value = null; inboxItems.value = [];
+  root.remove(); sharedForgot("p"); sharedInfos.value = new Map(); sharedAsked.value = null; inboxItems.value = []; mutes.value = [];
   await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); resetQuestionsForTests(); contexts.value = null; });
   // A test's index belongs to its Portal.
   await flush();
@@ -980,6 +982,86 @@ describe("the list", () => {
     await act(async () => { openDiscussionList(); }); await flush();
     expect(sheet().querySelectorAll(".idisc-list .mini-lr")).toHaveLength(0);
     expect(sheet().textContent).toContain("No open discussions");
+  });
+});
+
+describe("what is yours", () => {
+  const tell = () => must(button("Tell me what is new", sheet()));
+  const radios = () => [...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+  const titles = () => [...sheet().querySelectorAll(".idisc-list .mini-lr-title")].map((x) => x.textContent);
+  const list = async () => { await act(async () => { openDiscussionList(); }); await flush(); };
+  const hears = async (data: object) => { await act(async () => { emit("portal.collab.ops", { target: { kind: "collab", id: "core/items" }, data }); }); await flush(); };
+  const said1 = () => DISCUSSION_PALETTE_COMMANDS[0].sub;
+
+  it("is an item one asks to hear about: it has a choice of its own, a count, and a line in the command bar", async () => {
+    talk("b", ["x"], "Budget"); const c = talk("launch", ["Hi"]);
+    await show(); await list();
+    expect(radios().map((r) => r.textContent)).toEqual(["Open", "Resolved"]);
+    await open();
+    expect(tell().getAttribute("aria-pressed")).toBe("false");
+    await click(tell());
+    expect(tell().getAttribute("aria-pressed")).toBe("true");
+    await list();
+    expect(said1()).toBe("What your team is talking about here, and what was decided");
+    // Somebody writes, and names nobody.
+    say(c, "user:u_priya", "Moved to Friday");
+    await hears(note("launch", { conversation: c.id, count: 2, lastSeq: 2 }));
+    expect(radios()[1].textContent).toBe("Yours1, 1 with new comments");
+    expect(said1()).toBe("1 of yours has new comments");
+    await click(radios()[1]);
+    expect(titles()).toEqual(["Launch plan"]);
+    // Nothing of it went to the Portal.
+    expect(portal.log.filter((l) => /^(PUT|DELETE)|mute|follow/.test(l))).toEqual([]);
+    await open(); await click(tell()); await list();
+    expect(radios().map((r) => r.textContent)).toEqual(["Open", "Resolved"]);
+  });
+
+  it("comes by itself with a comment, and stays off once it was put off", async () => {
+    const c = talk("launch", ["Hi"]);
+    await show(); await open();
+    await type(box(), "On it"); await click(button("Send", sheet()));
+    expect(tell().getAttribute("aria-pressed")).toBe("true");
+    // It holds when a teammate has the last word.
+    say(c, "user:u_priya", "Thanks"); await hears(note("launch", { conversation: c.id, count: 3, lastSeq: 3 }));
+    expect(tell().getAttribute("aria-pressed")).toBe("true");
+    await click(tell());
+    await type(box(), "One more thing"); await click(button("Send", sheet()));
+    expect(tell().getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("learns of a comment written on another computer when the discussion is opened", async () => {
+    const c = talk("launch", ["Hi"]);
+    say(c, "user:u_me", "Hello"); say(c, "user:u_priya", "Good"); note("launch", { conversation: c.id, count: 3, lastSeq: 3 });
+    await show(); await open();
+    expect(tell().getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("is what is with somebody, for as long as it is", async () => {
+    const c = talk("launch", ["Hi"]), at = { conversation: c.id, with: { to: "u_me", toName: "Sara", by: "u_priya", byName: "Priya", at: 1 } };
+    note("launch", at);
+    await show(); await open();
+    expect(tell().getAttribute("aria-pressed")).toBe("true");
+    await hears(note("launch", { conversation: c.id }));
+    expect(tell().getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("gives way to a mute in the inbox", async () => {
+    const c = talk("launch", ["Hi"]);
+    await show(); await open(); await click(tell());
+    await act(async () => { mutes.value = [{ account: "acc", org: "org", kind: "conversation", id: c.id, title: "Launch plan", at: 1 }]; });
+    expect(tell().getAttribute("aria-pressed")).toBe("false");
+    // Asking again ends the mute.
+    const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
+    await click(tell());
+    expect(save).toHaveBeenCalledWith({ "inbox.mutes": [] });
+    save.mockRestore();
+    expect([mutes.value, tell().getAttribute("aria-pressed")]).toEqual([[], "true"]);
+  });
+
+  it("is not offered while the discussion cannot be read", async () => {
+    portal.offline = true;
+    await show(); await open();
+    expect(button("Tell me what is new", sheet())).toBeUndefined();
   });
 });
 

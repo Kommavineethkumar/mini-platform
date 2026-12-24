@@ -1,7 +1,7 @@
 // Shared items in the command bar: "Discuss <title>", "Hand <title> to a teammate…" and "Copy link to <title>" for the pane in front
 // when it shows something its team can open too, and "Discussions" for the list of the workspace's. commands.ts lists these with the
 // other rows of the moment and hands the first three names to `runDiscussionCommand`. Run by name when they do not apply, they do nothing.
-import { activeTeamScope, openDiscussion, openDiscussionList } from "../state/itemDiscussions";
+import { activeTeamScope, openDiscussion, openDiscussionList, yoursIn } from "../state/itemDiscussions";
 import { copyItemLink, linkOf } from "../state/itemLinks";
 import { sharedInfoOf, sharedViews, type SharedView } from "../state/sharedItems";
 import { focused, paletteOpen } from "../state/store";
@@ -31,8 +31,13 @@ type Row = { name: string; title: string; sub: string; keywords: string[]; icon:
 /** Always a command, so a person can give it a key of their own in Settings. */
 export const DISCUSSION_COMMANDS: Record<string, () => void> = { openDiscussions: openDiscussionList };
 export const DISCUSSION_PALETTE_COMMANDS: Row[] = [{
-  name: "openDiscussions", title: "Discussions", sub: "What your team is talking about here, and what was decided",
-  keywords: ["discussions", "comments", "threads", "talk", "team", "unread", "handed", "with me", "decisions", "decided", "agreed"], icon: "chat", available: () => hasDiscussions.value,
+  name: "openDiscussions", title: "Discussions",
+  // What waits in "Yours" is said here, and nowhere louder.
+  get sub() {
+    const scope = activeTeamScope.value, n = scope ? yoursIn(scope).fresh : 0;
+    return n ? `${n} of yours ${n === 1 ? "has" : "have"} new comments` : "What your team is talking about here, and what was decided";
+  },
+  keywords: ["discussions", "comments", "threads", "talk", "team", "unread", "handed", "with me", "decisions", "decided", "agreed", "yours", "tell me", "new comments"], icon: "chat", available: () => hasDiscussions.value,
 }];
 
 export function discussionPaletteCommands(): Row[] {

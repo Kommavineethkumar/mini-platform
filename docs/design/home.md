@@ -43,6 +43,9 @@ for them has a card for it above all of these, and no suggestion waits for that 
   read, and a look away of under five minutes is the same look. "Show more" says how many there are, so those count as seen with
   the rest. A new message, or another notification about the same task, is news again. Pressing a row clears it at once. Without
   a mark, news goes back a week. The person's own messages, bots and team layout are never news to them.
+* **Their own come first.** Of the discussions with new messages, those of items the person wrote in, was handed or asked to hear about
+  stand before the others, and the last line names one of them ("What is yours" in
+  [collaboration-framework.md](collaboration-framework.md)).
 * **A teammate is live, not news.** Someone at a shared item is shown for as long as they are there, first, and in at most two of
   the four places while there is other news. The row goes there, so a teammate with nothing shared open has no row.
 * **What changed is one line, never a list.** It counts items, leaves out what the rows above it show ("4 other things"), and is not
