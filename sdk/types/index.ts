@@ -1119,6 +1119,10 @@ export type BridgeMessage =
   // The view moved to another slot (the iframe is not reloaded) / the app token was renewed (24 h lifetime): use it for later calls and WebSockets.
   | { mini: 1; type: "slot"; slot: Slot }
   | { mini: 1; type: "token"; token: string }
+  // app → shell: the host refused this view's token (401 with `detail.reason: "token_refused"`), as after a night asleep. The shell asks the
+  // host for a new one, sends it as `token`, and then answers whether it did. The SDK sends it. An older shell does not answer.
+  | { mini: 1; type: "token.refused"; id: string }
+  | { mini: 1; type: "token.refused.result"; re: string; ok: boolean }
   // The shell sidebar was shown or hidden (`visible: false` also in a narrow window where it is a sheet).
   | { mini: 1; type: "sidebar"; visible: boolean }
   // Settings › General › Motion; `@mini/kit` applies it to the frame.

@@ -74,7 +74,7 @@ Mini runs other people's code next to a person's data. These are not optional.
 
 * Tokens are **random 32-byte values** and are **stored hashed** wherever they persist (`docs/AGENTS.md`); a token you can read back from a database is a bug.
 * **The actor comes from the token, never from the body or a header the caller controls.** The one header that changes the actor, `x-mini-as-agent`, is honoured only on the CLI token (`mini call --as-agent`) and makes the caller an external agent, which is a downgrade, never an upgrade.
-* App tokens last **24 hours** and are renewed by the shell about an hour before expiry. Do not lengthen them; do not log them.
+* App tokens last **24 hours** and are renewed by the shell about an hour before expiry, by the clock on the wall: a timer stands still while the computer sleeps (`ui/shell/src/frame/frameToken.ts`). Do not lengthen them; do not log them.
 * `runtime.json` is mode `0600`. Tokens are never in a URL except where a protocol forces it (a WebSocket upgrade's `?token=`), and then the host strips it before forwarding.
 * **Never log a token, a secret, a cookie or the contents of a person's files.** Log ids, counts and codes.
 

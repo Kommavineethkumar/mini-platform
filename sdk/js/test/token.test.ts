@@ -1,7 +1,8 @@
 // A view that stays open past the 24 h app token lifetime keeps host access (CONTRACT § 5 `token` and `slot`;
 // docs/PUNCHLIST.md PL-1). The shell pushes a fresh token an hour before the old one expires.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeWS, INIT, makeFetch, makeShell, readyMini, tick } from "./harness";
+import { HostClient } from "../src/http";
 import { createMini } from "../src/mini";
 
 const OLD = INIT.token;
@@ -188,5 +189,81 @@ describe("sidebar", () => {
     shell.send({ type: "sidebar", visible: true });
     await tick();
     expect(seen).toEqual([false, true]);
+  });
+});
+
+// The computer slept past the token's end (a weekend with the lid closed): the shell's timer stood still, so the first call after is
+// refused. The host says so before it does anything (`detail.reason: "token_refused"`), and the call goes again, once, with a new token.
+describe("a token that ended while the computer slept", () => {
+  const REFUSED = { status: 401, json: { error: { code: "unauthenticated", message: "Sign-in token missing or no longer valid.", detail: { reason: "token_refused" } } } };
+  /** A shell that answers `token.refused`; `give` is the token it finds, or null when the host has none for this view. */
+  async function asleep(give: string | null, handler: Parameters<typeof makeFetch>[0]) {
+    const r = await readyMini(handler);
+    const asked: string[] = [];
+    r.shell.bridge.parent = ((parent) => ({ postMessage(m: unknown) {
+      parent.postMessage(m, "*");
+      const d = m as { type?: string; id?: string };
+      if (d.type !== "token.refused") return;
+      asked.push(JSON.stringify(d));
+      if (give) r.shell.send({ type: "token", token: give });
+      r.shell.send({ type: "token.refused.result", re: d.id, ok: !!give });
+    } }))(r.shell.bridge.parent!);
+    return { ...r, asked };
+  }
+  const onlyNew = (c: { headers: Record<string, string> }) => (auth(c) === `Bearer ${NEW}` ? { json: { value: { present: true, value: 1 } } } : REFUSED);
+
+  it("sends what was refused once more with a new token, a write included, and asks for one token however many calls were refused", async () => {
+    const { mini, calls, asked } = await asleep(NEW, onlyNew);
+    await Promise.all([mini.cap("storage.kv", "set", { key: "a", value: 1 }), mini.request("GET", "/api/v1/status"), mini.hostFetch("/api/v1/status")]);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).not.toContain(OLD);
+    expect(calls.map(auth)).toEqual([OLD, OLD, OLD, NEW, NEW, NEW].map((t) => `Bearer ${t}`));
+    expect(calls[3]).toMatchObject({ method: "POST", body: { key: "a", value: 1 } });
+    expect(calls.some((c) => c.url.includes(OLD) || c.url.includes(NEW))).toBe(false);
+  });
+
+  it("does the same for an action, whose answer is read whatever its status", async () => {
+    const { mini, calls } = await asleep(NEW, (c) => (auth(c) === `Bearer ${NEW}` ? { json: { status: "ok", output: 7 } } : REFUSED));
+    expect(await mini.invoke("x.y.v1", {})).toMatchObject({ status: "ok", output: 7 });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("tries once only: a new token that is refused too is the answer", async () => {
+    const { mini, calls, asked } = await asleep(NEW, () => REFUSED);
+    await expect(mini.cap("storage.kv", "get", { key: "a" })).rejects.toMatchObject({ code: "unauthenticated", status: 401 });
+    expect([calls.length, asked.length]).toEqual([2, 1]);
+  });
+
+  it("fails as it did when there is no new token (the app was turned off, or removed)", async () => {
+    const { mini, calls } = await asleep(null, () => REFUSED);
+    await expect(mini.cap("storage.kv", "get", { key: "a" })).rejects.toMatchObject({ code: "unauthenticated" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("never sends again what was refused for another reason: a portal's 401 can come after work was done", async () => {
+    for (const detail of [undefined, { reason: "signed_out" }]) {
+      const { mini, calls, asked } = await asleep(NEW, () => ({ status: 401, json: { error: { code: "unauthenticated", message: "Sign in to this portal again.", detail } } }));
+      await expect(mini.portal.request("acct_1", "POST", "/orgs", { name: "x" })).rejects.toMatchObject({ code: "unauthenticated" });
+      expect([calls.length, asked.length]).toEqual([1, 0]);
+    }
+  });
+
+  it("does not send a stream again, which the first try used up", async () => {
+    const send = vi.fn(async () => new Response(JSON.stringify(REFUSED.json), { status: 401 })), renew = vi.fn(async () => {});
+    const client = new HostClient("http://127.0.0.1:7410", OLD, send, undefined, renew);
+    const body = new ReadableStream({ start(c) { c.close(); } });
+    expect((await client.fetch("/api/v1/x", { method: "POST", body })).status).toBe(401);
+    expect([send.mock.calls.length, renew.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  it("uses the token that came while the call was on its way, without asking", async () => {
+    const { mini, shell, calls, asked } = await asleep(NEW, async (c) => {
+      if (auth(c) === `Bearer ${NEW}`) return { json: { ok: 1 } };
+      shell.send({ type: "token", token: NEW });
+      await tick();
+      return REFUSED;
+    });
+    expect(await mini.request("GET", "/api/v1/status")).toEqual({ ok: 1 });
+    expect([calls.length, asked.length]).toEqual([2, 0]);
   });
 });

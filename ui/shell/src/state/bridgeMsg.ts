@@ -75,6 +75,8 @@ export type AppMessage =
   | { type: "phone.show"; pad: PhonePad | null }
   /** This view marks the team's words, and one was pressed (state/teamWordsStore.ts). */
   | { type: "words.want" }
+  /** The host refused this view's token (it is over: the computer slept). Answered with `token.refused.result {re, ok}` (frame/frameToken.ts). */
+  | { type: "token.refused"; id: string }
   | { type: "words.open"; word: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow"; beside?: true }
@@ -421,6 +423,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return into || d.into === null ? { type: "pages.into", into } : null;
     }
     case "words.want": return { type: "words.want" };
+    case "token.refused": return id ? { type: "token.refused", id } : null; // nothing else is read: the shell knows which token it gave
     case "words.open": return typeof d.word === "string" && d.word.trim() && d.word.length <= 200 ? { type: "words.open", word: d.word } : null;
     case "phone.show": {
       const pad = d.pad === null ? null : parsePhonePad(d.pad);

@@ -44,6 +44,11 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const workspace = mini.context?.workspace;
   const account = mini.context?.account;
   const host = o.hostUrl.replace(/\/+$/, "");
+  // A chat stays open for days and the token does not: the SDK holds the one that counts now, and asks again when the host says one is
+  // over (a night asleep). The token this view started with is only for a surrounding without the SDK's own fetch.
+  const send = (path: string, init: RequestInit = {}): Promise<Response> => typeof mini.hostFetch === "function"
+    ? mini.hostFetch(path, init)
+    : fetch(`${host}${path}`, { ...init, headers: { Authorization: `Bearer ${o.token}`, ...(init.headers as Record<string, string> | undefined) } });
   const runs = new Map<string, Run>();
   const platform: AgentPlatform = {
     asyncChildren: true,
@@ -142,10 +147,10 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       const key = { ...(extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {}), ...(extra?.mustAsk ? { mustAsk: true } : {}) };
       // A chat scoped to a project runs its calls in that project's context. Only the HTTP route takes a context.
       if (context?.workspace || context?.project) {
-        const r = await fetch(`${host}/api/v1/actions/invoke`, {
+        const r = await send("/api/v1/actions/invoke", {
           method: "POST",
           signal,
-          headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } }),
         });
         const data = (await r.json().catch(() => null)) as Record<string, unknown> | null;
@@ -173,10 +178,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     async waitRequest(id, signal): Promise<WaitResult> {
       if (signal?.aborted) return { status: "pending" };
       try {
-        const r = await fetch(`${host}/api/v1/requests/${encodeURIComponent(id)}/wait?timeoutMs=${WAIT_SLICE_MS}`, {
-          headers: { Authorization: `Bearer ${o.token}` },
-          signal,
-        });
+        const r = await send(`/api/v1/requests/${encodeURIComponent(id)}/wait?timeoutMs=${WAIT_SLICE_MS}`, { signal });
         if (!r.ok) {
           // The host answers 404 both for a request that does not exist and for one this caller may not see
           // (`may_see_request`), so it proves neither denial nor expiry: someone may still approve it and the action run.

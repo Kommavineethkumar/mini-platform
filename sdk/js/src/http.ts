@@ -1,7 +1,7 @@
 import type { MiniError } from "@mini/types";
 import { MiniApiError } from "./errors";
 import { isRecord } from "./protocol";
-import { RelayRpc } from "./relayRpc";
+import { RelayRpc, type RelayJsonResult } from "./relayRpc";
 import { wireJson } from "./wireJson";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -11,7 +11,13 @@ export class HostClient {
   readonly hostUrl: string;
   private tok: string;
   private relay: RelayRpc;
-  constructor(hostUrl: string, token: string, private f: FetchLike, private instance?: string) {
+  /** One ask for a new token at a time, however many calls were refused together. */
+  private asking: Promise<unknown> | null = null;
+  /**
+   * `renew` asks whoever gave the token for a new one, and settles once it was set (`setToken`) or there is none. Without it (outside
+   * the shell) a refused call simply fails.
+   */
+  constructor(hostUrl: string, token: string, private f: FetchLike, private instance?: string, private renew?: () => Promise<unknown>) {
     this.hostUrl = hostUrl.replace(/\/+$/, "");
     this.tok = token;
     this.relay = new RelayRpc(this.hostUrl, token, instance);
@@ -44,6 +50,18 @@ export class HostClient {
     };
   }
 
+  /**
+   * A new token to send a refused call again with, or null. `used` is the token it was sent with. Only for a call the host refused
+   * for that token (`refusedToken`): the host says so before it reads anything else of the call, so nothing was done yet and sending
+   * it once more cannot do it twice, a write included.
+   */
+  private async renewed(used: string): Promise<string | null> {
+    if (this.tok !== used) return this.tok; // the shell already sent a new one while the call was on its way
+    if (!this.renew) return null;
+    try { await (this.asking ??= this.renew().finally(() => { this.asking = null; })); } catch { return null; }
+    return this.tok !== used ? this.tok : null;
+  }
+
   /** Low-level request: returns the Response even for non-2xx (the caller decides). Network failures become MiniApiError. */
   async raw(method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<Response> {
     const headers = this.baseHeaders(init.headers);
@@ -59,7 +77,18 @@ export class HostClient {
     return this.send(path, { ...init, headers });
   }
 
-  private async send(path: string, init: RequestInit): Promise<Response> {
+  private async send(path: string, init: RequestInit & { headers: Record<string, string> }): Promise<Response> {
+    const used = this.tok;
+    const r = await this.sendOnce(path, init);
+    // A stream was read by the first try and cannot be sent again; a caller's own `Authorization` is not ours to change.
+    if (r.status !== 401 || isStream(init.body) || init.headers.Authorization !== `Bearer ${used}`) return r;
+    if (!refusedToken(await r.clone().json().catch(() => null))) return r;
+    const token = await this.renewed(used);
+    // Once: a second refusal is the answer.
+    return token ? this.sendOnce(path, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } }) : r;
+  }
+
+  private async sendOnce(path: string, init: RequestInit): Promise<Response> {
     if (!isHostPath(path)) throw new MiniApiError("invalid_input", `"${String(path).slice(0, 60)}" is not a host path: use a path that starts with "/", such as "/api/v1/status".`);
     try {
       return await this.f(this.url(path), init);
@@ -72,9 +101,16 @@ export class HostClient {
     }
   }
 
+  /** Over Relay's socket where there is one, else `raw`, which looks after a refused token itself. */
+  private async json(method: string, path: string, body?: unknown, init?: RequestInit): Promise<RelayJsonResult> {
+    const used = this.tok, go = () => this.relay.requestJson(method, path, body, init, () => this.raw(method, path, body, init));
+    const r = await go();
+    return r.kind === "json" && r.status === 401 && refusedToken(r.body) && (await this.renewed(used)) ? go() : r;
+  }
+
   /** JSON request. Throws MiniApiError for any non-2xx response. */
   async request<T = unknown>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
-    const r = await this.relay.requestJson(method, path, body, init, () => this.raw(method, path, body, init));
+    const r = await this.json(method, path, body, init);
     if (r.kind === "json") {
       if (!r.ok) throw errorFrom(r.status, "", r.body, null);
       return r.body as T;
@@ -84,7 +120,7 @@ export class HostClient {
 
   /** JSON request returning status + parsed body even for non-2xx responses (used by `invoke` for 200/202/403). */
   async requestJsonStatus(method: string, path: string, body?: unknown, init?: RequestInit): Promise<{ status: number; statusText: string; data: unknown }> {
-    const r = await this.relay.requestJson(method, path, body, init, () => this.raw(method, path, body, init));
+    const r = await this.json(method, path, body, init);
     if (r.kind === "json") {
       return { status: r.status, statusText: "", data: r.body };
     }
@@ -94,6 +130,12 @@ export class HostClient {
     return { status: r.response.status, statusText: r.response.statusText, data };
   }
 }
+
+/** The host's 401 for the call's own token, said before it did anything (`detail.reason`, CONTRACT § 8). Another 401, a portal's say, is not one. */
+const refusedToken = (body: unknown): boolean =>
+  isRecord(body) && isRecord(body.error) && body.error.code === "unauthenticated" && isRecord(body.error.detail) && body.error.detail.reason === "token_refused";
+
+const isStream = (b: unknown): boolean => typeof ReadableStream !== "undefined" && b instanceof ReadableStream;
 
 /** A path on the host: starts with one `/` (not `//`, which a URL parser reads as another host). */
 export const isHostPath = (p: unknown): p is string => typeof p === "string" && p.startsWith("/") && !p.startsWith("//") && !p.includes("\\");
