@@ -105,7 +105,7 @@ import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { type EventFacts, DOWNLOAD_EVENT, whyWords } from "./when";
-import { appFacts, askedBy, contextOf, eventNameOf, eventValues, fileContext, fileFacts, hideEvent, onSchedule, startsOn, usesEvent } from "./whenFire";
+import { appFacts, askedBy, contextOf, eventNameOf, eventValues, fileContext, fileFacts, filesRan, hideEvent, onSchedule, startsOn, usesEvent, usesOneFile } from "./whenFire";
 import { whenHost } from "./whenHost";
 import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
@@ -503,6 +503,35 @@ interface Firing {
   by?: Creator;
   /** The host started it for an event, so a failed run throws and the host counts it, as with a scheduled one. */
   told?: boolean;
+  /** One of several runs for files that arrived together: the person is told once, for all of them. */
+  quiet?: boolean;
+}
+
+/** Left over, when files are gone through one by one, for the last run's record and the message about all of them. */
+const LAST_FILE_MS = 30_000;
+
+/**
+ * Files arrived. A routine that works on "the file that arrived" runs once for each, one after the other, with a line of its
+ * own in the history; any other runs once for all of them. The answer names every file its runs made, which is how the host
+ * knows not to start it again for those (docs/design/recipes-when.md).
+ */
+async function fireForFiles(ctx: WorkerCtx, routine: Routine, facts: EventFacts): Promise<RunRecord & { runs?: RunRecord[] }> {
+  const files = facts.files ?? [];
+  if (files.length < 2 || !usesOneFile(routine.inputs)) return fireRoutine(ctx, routine.id, { event: { facts, context: fileContext(facts) }, told: true });
+  const started = Date.now();
+  const runs: RunRecord[] = [];
+  for (const file of files) {
+    if (runs.length && ctx.deadlineAt !== undefined && Date.now() + LAST_FILE_MS > ctx.deadlineAt) break;
+    if (runs.length && !(await kv.get<Routine>(ctx, KEY.routine + routine.id))?.enabled) break; // switched off meanwhile, by the person or for failing
+    const one: EventFacts = { ...facts, name: file.name, path: file.path, files: [file], count: 1 };
+    runs.push(await fireRoutine(ctx, routine.id, { event: { facts: one, context: fileContext(one) }, quiet: true }));
+  }
+  const total = Math.max(facts.count ?? 0, files.length);
+  const all = filesRan(runs, total);
+  const rec: RunRecord = { ...(runs.at(-1) as RunRecord), ...all, at: started, durationMs: Date.now() - started };
+  await notify(ctx, routine.notify, rec, routine.label);
+  if (all.status === "error") throw Object.assign(new Error(all.summary), { code: "upstream_error", detail: { routine: routine.id } });
+  return { ...rec, runs };
 }
 
 /**
@@ -630,7 +659,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
   // A note routine's runs show in the note's Recent runs too, beside the ones the person ran from the note.
   if (routine.note) await remember(ctx, KEY.noteRuns + routine.note.noteId, out).catch((e: unknown) => ctx.log("note run not kept", errText(e)));
   if (!isHeartbeat(routine)) await publishSidebar(ctx);
-  if (!held && (!comparison || comparison.changed)) await notify(ctx, routine.notify, out, routine.label);
+  if (!held && !f.quiet && (!comparison || comparison.changed)) await notify(ctx, routine.notify, out, routine.label);
   if (!manual) selfPaused = (await afterScheduledFire(ctx, id, out, { reregister: !deferredRetry, held, slot })) || selfPaused;
   if (event && routine.when) selfPaused = (await afterEvent(ctx, id, out)) || selfPaused;
   if ((!manual || f.told) && !selfPaused && !held && out.status !== "skipped" && runFailed(out)) {
@@ -1116,7 +1145,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     const own = recipe.inputs.some((i) => i.name === "event");
     const named = ev ? steps.map((s) => (s.label ? { ...s, label: hideEvent(s.label, own) } : s)) : steps;
     const notes = named.filter((s) => s.status === "ok").map((s) => `- ${s.label ?? s.action}: ${typeof s.output === "string" ? s.output : JSON.stringify(s.output)}`.slice(0, 4000)).concat(missingNotes(named));
-    const asked = ev ? `${render(hideEvent(recipe.prompt, own), { ...ev.prompt, inputs: ev.prompt, ...dateVars(started, o.tz), steps: done }).trim()}\n\n${eventContextBlock(ev.context)}` : render(recipe.prompt, vars);
+    const asked = ev ? `${render(hideEvent(recipe.prompt, own), { ...templateVars(ev.prompt, started, o.tz), steps: done }).trim()}\n\n${eventContextBlock(ev.context)}` : render(recipe.prompt, vars);
     const prompt = composePrompt(recipe, asked, notes);
     out.prompt = prompt;
     if (o.headless) {
@@ -1494,7 +1523,7 @@ export default defineWorker<RecipesActions>({
         const facts = fileFacts(input.event, Date.now());
         if (routine.when?.on !== "file") return none("It no longer waits for a file.");
         if (typeof facts === "string") return none(facts);
-        return fireRoutine(ctx, id, { event: { facts, context: fileContext(facts) }, told: true });
+        return fireForFiles(ctx, routine, facts);
       } else if (routine.when?.on === "meeting") {
         return (await waiting.wake(ctx, routine, input.calendarRefresh === true)) ?? none("No event is about to start.");
       }

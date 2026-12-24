@@ -148,6 +148,18 @@ describe("a file arrives in a folder", () => {
     // steps only: the agent is not asked about an event nobody wrote a prompt for
     expect(f.invoked.some((i) => i.action === "agent.ask.v1")).toBe(false);
   });
+  it("runs once for each of the files that arrived together, tells the person once, and names them all to the host", async () => {
+    const f = setup([routine(FILE)]);
+    const files = ["a.pdf", "b.pdf", "c.pdf"].map((name) => ({ name, path: `Money/Invoices/${name}`, size: 1 }));
+    const rec = await worker["recipes.routine.fire.v1"]({ routineId: "rt_1", event: arrived("x", { files, count: 3 }) }, f.ctx);
+    expect(f.made().map((t) => t.split(" | ")[1])).toEqual(["a.pdf", "b.pdf", "c.pdf"]);
+    expect(rec).toMatchObject({ status: "ok", summary: "Done for all 3 files.", runs: [{ why: { path: "Money/Invoices/a.pdf" } }, {}, {}] });
+    expect(f.runs().map((r) => r.why?.path)).toEqual(["Money/Invoices/c.pdf", "Money/Invoices/b.pdf", "Money/Invoices/a.pdf"]);
+    // one that uses the list, or none of them, runs once for all
+    const g = setup([routine(FILE, { inputs: { path: "fixed.pdf" } })]);
+    await worker["recipes.routine.fire.v1"]({ routineId: "rt_1", event: arrived("x", { files, count: 3 }) }, g.ctx);
+    expect(g.made()).toHaveLength(1);
+  });
   it("still checks the input's type: a path that climbs out of the workspace runs nothing, and the host counts it", async () => {
     const f = setup([routine(FILE)]);
     await expect(worker["recipes.routine.fire.v1"]({ routineId: "rt_1", event: arrived("x", { files: [{ name: "x", path: "../../etc/passwd" }] }) }, f.ctx)).rejects.toThrow("must be a path inside the workspace");

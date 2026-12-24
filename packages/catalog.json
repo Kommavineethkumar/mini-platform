@@ -10809,14 +10809,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.25.0",
-    "sha256": "2ec82f3cd475da0e33e712f381ac9272b4eca29156b368e1ec72250e90bfd524",
-    "size": 1389680,
+    "version": "1.25.1",
+    "sha256": "e618439f557ad576d558c63dd687da744239caebe1ed28a4409ed3a4410e0e2b",
+    "size": 1463853,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.25.0",
+      "version": "1.25.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12990,7 +12990,7 @@
         {
           "id": "browser.tabs.export.v1",
           "title": "Export tabs and bookmarks as Markdown",
-          "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Tabs that belong to a project are listed under the project's name. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much.",
+          "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Tabs that belong to a project are listed under the project's name. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much. `text` is the open tabs alone.",
           "input": {
             "type": "object",
             "properties": {}
@@ -13012,6 +13012,14 @@
               },
               "cut": {
                 "type": "number"
+              },
+              "count": {
+                "type": "number",
+                "description": "how many open tabs are listed"
+              },
+              "text": {
+                "type": "string",
+                "description": "the open tabs as Markdown links, by group"
               }
             }
           },
@@ -13320,7 +13328,7 @@
         {
           "id": "browser.history.search.v1",
           "title": "Search history",
-          "description": "Searches pages visited (private tabs are never recorded). Newest first. Give since and/or until (time in milliseconds) to look only at a window of time.",
+          "description": "Searches pages visited (private tabs are never recorded). Newest first. Give since and/or until (time in milliseconds) to look only at a window of time. `text` lists the pages found by day, each address once, without search results and sign-in pages.",
           "input": {
             "type": "object",
             "properties": {
@@ -13346,6 +13354,14 @@
                 "items": {
                   "type": "object"
                 }
+              },
+              "count": {
+                "type": "number",
+                "description": "how many entries are returned"
+              },
+              "text": {
+                "type": "string",
+                "description": "the pages as Markdown links, by day; empty when there are none to list"
               }
             }
           },
@@ -13389,10 +13405,25 @@
         {
           "id": "browser.bookmarks.list.v1",
           "title": "List bookmarks",
-          "description": "Lists bookmarks and their folders. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
+          "description": "Lists bookmarks and their folders, all of them or only the newest, those added since a time or those in one folder. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
           "input": {
             "type": "object",
-            "properties": {}
+            "properties": {
+              "sinceMs": {
+                "type": "number",
+                "description": "Only bookmarks added at or after this time, in milliseconds."
+              },
+              "folder": {
+                "type": "string",
+                "description": "Only bookmarks in the folder with this name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5000,
+                "description": "At most this many, the newest ones."
+              }
+            }
           },
           "output": {
             "type": "object",
@@ -13402,6 +13433,13 @@
               },
               "bookmarks": {
                 "type": "array"
+              },
+              "count": {
+                "type": "number"
+              },
+              "text": {
+                "type": "string",
+                "description": "the bookmarks as Markdown links, by folder; empty when there are none"
               }
             }
           },
@@ -14699,7 +14737,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
+          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, tell Recipes a download finished when a routine of yours waits for one, keep a picture of a page in Files when you ask, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
         },
         {
           "id": "host.webview",
@@ -14946,6 +14984,13 @@
           "type": "boolean",
           "title": "Labs: Practice copy",
           "description": "Build an action for a website, like creating a ticket, on a copy of the page's fields and buttons. Nothing you do on the copy reaches the site, and you say how the site might answer to see how it would go. Save it as a recipe when it does what you want. Private tabs are never read, and what you typed into the page is left out. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsMarkup",
+          "type": "boolean",
+          "title": "Labs: Mark up a page",
+          "description": "Take a picture of a page, what shows or all of it, and point at things with numbered arrows and boxes. What you say about each one stays text beside the picture. Cover what others should not see, then hand it to the Agent, a note, a task or Files. What is under a cover is never sent, and private tabs are never pictured. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -38740,14 +38785,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.11.0",
-    "sha256": "3a77c16cb1242821ec08d2f68e877ab078df2d167efb6ef0189e5193be1e3cbc",
-    "size": 306986,
+    "version": "1.12.0",
+    "sha256": "350eb0eec7748f49b9674e88e31365d96507427ebb3ef0f26ba89465b018d0e9",
+    "size": 343939,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39015,6 +39060,10 @@
               "calendarRefresh": {
                 "type": "boolean",
                 "description": "Set by the host when it needs more future dates. Refreshes the schedule without running the routine."
+              },
+              "event": {
+                "type": "object",
+                "description": "Set by the host when files arrived in the folder the routine watches: which ones, by name, path and size. Taken only from the host."
               }
             },
             "required": [
@@ -39788,7 +39837,7 @@
         {
           "id": "recipes.trigger.event.v1",
           "title": "Trigger routines for an event",
-          "description": "Runs enabled routines subscribed to an event, subject to their cooldown.",
+          "description": "Runs the enabled routines that wait for an event, subject to their cooldown. What the event carries is kept as data, never as instructions.",
           "input": {
             "type": "object",
             "properties": {
@@ -39817,6 +39866,57 @@
           "sideEffect": "local",
           "handler": "worker",
           "timeoutMs": 600000
+        },
+        {
+          "id": "recipes.events.wanted.v1",
+          "title": "List the events routines wait for",
+          "description": "The names of the events that routines which are on wait for, like browser.download.finished. An app asks this first, so it tells Recipes only what somebody asked for.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "events"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.routine.arm.v1",
+          "title": "Register a routine again",
+          "description": "Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it reads Schedule again for the routines that start before an event. Recipes and Mini call it themselves.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "armed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "armed"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
         },
         {
           "id": "recipes.note.run.v1",
@@ -40255,6 +40355,14 @@
           "reason": "Run your routines on time."
         },
         {
+          "id": "host.fs",
+          "roots": [
+            "${workspace}"
+          ],
+          "mode": "r",
+          "reason": "Notice when a file arrives in a folder you chose, in this workspace. Only names, sizes and times are read."
+        },
+        {
           "id": "shell.sidebar",
           "create": "New recipe",
           "reason": "Show your running and recently run recipes, and the ones you have not saved yet, in Mini's sidebar",
@@ -40314,6 +40422,13 @@
           "type": "boolean",
           "title": "Labs: Ideas from what you repeat",
           "description": "Recipes looks at the names of the actions you did yourself in the last two weeks, on this device, and offers up to three you repeat as a recipe to look at. It never uses what an agent or a routine did, and saves or runs nothing by itself. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsWhen",
+          "type": "boolean",
+          "title": "Labs: Start a recipe when something happens",
+          "description": "A routine can start when a file arrives in a folder, an event on your Schedule is about to start, a download finishes or something happens in an app, instead of at a time. It works while Mini is open, and every run says why it started. Turned off, the routines you made keep working. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],

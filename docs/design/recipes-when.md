@@ -57,7 +57,8 @@ and doing it again changes nothing. If that fails, the view puts back what was t
 * A file counts when it is new by name, is not hidden, is not a half-written one (`.part`, `.crdownload`, `.download`, `.tmp`, `~$…`)
   and its size has not changed for 2 s. A rename from a half-written name counts as arriving. A change to a file already there
   does not. Folders do not.
-* Files that arrive together start **one** run. Files that arrive while it runs wait and start one run after it.
+* Files that arrive together make **one** call. Recipes runs a routine that works on "the file that arrived" once for each of
+  them, one after the other, and any other routine once for all of them. Files that arrive while it runs wait and start one run after it.
 * Loops: a file that the run itself made (its path or name is in the run's answer) does not start another. More than 12 starts in
   10 minutes switches the entry off with a reason, "It started 12 times in 10 minutes, so Mini paused it. It may be starting itself."
 * "Pause background work" holds files that arrive, and one run starts when it ends. Files that arrive while Mini is closed do not

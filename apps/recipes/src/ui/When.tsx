@@ -206,7 +206,7 @@ function EventInput({ on, name, recipe, values, onChange, onComposition }: Input
 /** What it does not do, said before it is saved. */
 export function whenNote(on: On, values: Readonly<Record<string, string>>): string {
   switch (on) {
-    case "file": return `Works while Mini is open. Files that arrive while Mini is closed do not start it.${Object.values(values).some((v) => filledBy(v)) ? " Files that arrive together start it once, with the first of them." : ""}`;
+    case "file": return `Works while Mini is open. Files that arrive while Mini is closed do not start it.${Object.values(values).some((v) => filledBy(v)) ? " Files that arrive together start it once for each." : ""}`;
     case "meeting": return "Works while Mini is open. Mini looks at your Schedule every 10 minutes, so an event added just before it starts can be missed.";
     case "download": return "Works while Mini is open. Never for private tabs.";
     case "app": return "Works while Mini is open.";

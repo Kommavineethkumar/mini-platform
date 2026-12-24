@@ -32,6 +32,7 @@ import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
 import { startWindowMemory } from "./windowMemory";
 import { startPdfLinks } from "./pdfLinks";
+import { startTellingRecipes } from "./tellRecipes";
 import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
 import { watchPremended } from "./premended";
@@ -140,6 +141,7 @@ async function start() {
     startDuplicate();
     startWindowMemory();
     startPdfLinks();
+    startTellingRecipes();
     startLoginOffer();
     startLoginSave();
   } catch (e) {

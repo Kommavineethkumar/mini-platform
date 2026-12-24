@@ -4,7 +4,7 @@
 //
 // Everything in an event is somebody else's words. A step gets the real value, because it needs the real file; the agent's
 // prompt gets `[path: see event_context]`, and the value itself only inside the quoted block (core.ts `eventContextBlock`).
-import type { Creator, EventContext, Recipe, Routine } from "./core";
+import type { Creator, EventContext, Recipe, Routine, RunRecord } from "./core";
 import { appInfo, describeSchedule, resolveInputs } from "./core";
 import { DOWNLOAD_EVENT, type EventFacts, type EventFile, FILE_EVENT, FLOOD_MS, FLOOD_STARTS, MEETING_EVENT, type RunWhy, type When, filledBy, fits } from "./when";
 
@@ -93,6 +93,17 @@ function fieldText(facts: EventFacts, path: string): string {
 
 /** Does any input take its value from what happened? */
 export const usesEvent = (inputs: Readonly<Record<string, string>> | undefined): boolean => Object.values(inputs ?? {}).some((v) => typeof v === "string" && readsEvent(v));
+
+/** Does any input take one file's own name, path or size, so that several files need a run each? */
+export const usesOneFile = (inputs: Readonly<Record<string, string>> | undefined): boolean =>
+  Object.values(inputs ?? {}).some((v) => typeof v === "string" && [...v.matchAll(FROM_EVENT)].some((m) => m[1] === "path" || m[1] === "name"));
+
+/** One line for the runs of files that arrived together: how many went well, and how many were not reached. */
+export function filesRan(runs: readonly Pick<RunRecord, "status">[], total: number): Pick<RunRecord, "status" | "summary"> {
+  const good = runs.filter((r) => r.status === "ok").length, left = total - runs.length;
+  const summary = `${good === total ? `Done for all ${total} files` : `Done for ${good} of ${total} files`}${left > 0 ? `; ${left} ${left === 1 ? "was" : "were"} not reached` : ""}.`;
+  return { status: good === total ? "ok" : good ? "partial" : runs.some((r) => r.status === "error") ? "error" : "partial", summary };
+}
 
 /** What the agent reads in place of a value from the event. */
 export const seeEvent = (field: string): string => `[${field}: see event_context]`;
