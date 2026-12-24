@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.46.0",
+    "version": "1.47.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -392,7 +392,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.19.0",
+    "version": "1.20.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -420,7 +420,8 @@
           "tail",
           "date",
           "uname",
-          "which"
+          "which",
+          "mini"
         ],
         "roots": [
           "${workspace}"
@@ -516,7 +517,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.9.1",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
