@@ -27,7 +27,7 @@ function privateStores(seed: Record<string, RecordRow[]> = {}) {
 function office() {
   const rooms = new Map<string, ReturnType<typeof fakePortal>>();
   const people: { host: ReturnType<typeof fakeCollabHost>; id: string }[] = [];
-  const state = { up: true, wait: null as Promise<void> | null, removed: new Set<string>(), refuse: null as null | ((room: string, op: unknown) => { code: string; current?: unknown } | null) };
+  const state = { up: true, wait: null as Promise<void> | null, removed: new Set<string>(), refuse: null as null | ((room: string, op: { op: string; id: string; value?: unknown }) => { code: string; current?: unknown } | null) };
   const roomOf = (path: string) => {
     const name = decodeURIComponent(path.split("?")[0]?.split("/")[6] ?? "");
     let r = rooms.get(name);
