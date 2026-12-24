@@ -67,6 +67,11 @@ short planning turn when the app has a stored brief. The planner is given that b
 (CHANGE / DATA / DOES / DONE WHEN, under 150 words), which is sent under the change and kept on the turn, so it is
 part of the stored brief from then on. Small changes, and apps with no stored brief, skip it.
 
+A short change is planned too when it reaches records already saved: it changes several at once ("tick several and change
+them"), or it renames or takes out something the app keeps, which the app's own tables, fields and choice words say
+("rename phones to mobile"). The same words about a button, a heading or a colour stay small. To rename a word of a choice
+field, the planner and the editor are told to keep the old word last in its list and rewrite the saved records once.
+
 ## Examples by use case
 
 The build request carries one worked page structure for the brief's STYLE layout (`look.ts` `frameFor`) and the kit's
@@ -91,6 +96,17 @@ would not fit.
 
 Every extra turn is bounded (one each, with its own reply cap) and can fail safely: the build goes on with what it
 had. A Stop or a refusal from the host ends the turn as on any request.
+
+## How large an app may be, and a reply that is cut off
+
+The planner and the builder are both told that the file stays well under 90 KB (`FILE_LIMIT_KB`): about what a reply of
+28,000 tokens holds, and a little under the 96 KB the checks refuse. A model that is not told learns it only from the cut.
+
+A writing reply that stops before its end is gone on with (`goOn` in `engine.ts`), at most twice: the model gets what it
+wrote and is asked for the exact next character, and `joinReply` (`format.ts`) puts the parts together, taking lines said
+again once and a complete file that starts over as the reply. A reply counts as cut off by its own text, or when the host
+says the model ran out of room. It is not tried for a small-memory model, or when the prompt's budget, the model's window or
+what the file may still hold leaves no room. Only then is a new app asked for once more, whole and shorter, as before.
 
 ## When it is skipped
 
