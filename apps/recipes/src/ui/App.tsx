@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, midLine, runFailure } from "../core";
 import { eventPast, fillFor, needsEvent } from "../events";
-import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain } from "./api";
+import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain, openLibrary } from "./api";
 import { Detail } from "./Detail";
 import { type DeletedItem, UNDO } from "../recentlyDeleted";
 import { newDraftKey, openAnother, useDrafts } from "./drafts";
@@ -34,9 +34,11 @@ import { nextRunOf, skipping } from "../skip";
 import { RecentlyDeleted, putBackLine } from "./RecentlyDeleted";
 import { searchRecipes } from "../gallery";
 import { inWords, lastRunWords, startWords } from "../routineWords";
+import { fixStep, plainWhy } from "../whyFailed";
 import { canUndo } from "../runDid";
 import { RoutineOffers } from "./RoutineOffers";
 import { SkipRuns } from "./SkipRuns";
+import { type RoutineStart, readInputs, readRoutineStart } from "../offer";
 import { withIntentThing } from "./intentThing";
 
 type Tab = "recipes" | "routines" | "shared";
@@ -53,11 +55,12 @@ type Panel =
   | { kind: "choose" }
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
   | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing }
-  | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string> }
+  /** `start`: what a link filled in (../offer.ts); `at` tells one such link from the next. */
+  | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number }
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 
 /** What another app (Bot Studio, the Portal, the Agent's run view) hands over when it opens Recipes. */
-type Params = { inputs?: Record<string, string>; recipeId?: string; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** "Run a recipe on this" (../forThing.ts): the thing on screen in another app. */ forThing?: unknown };
+type Params = { inputs?: Record<string, string>; recipeId?: string; /** With `recipeId`: its new-routine sheet, filled in (../offer.ts). Nothing is saved until the person presses Save. */ routine?: unknown; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** "Run a recipe on this" (../forThing.ts): the thing on screen in another app. */ forThing?: unknown };
 type BotPreset = { chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 const botPreset = (p: Params & { conversationId: string }): BotPreset => ({
   chat: p.conversationId, bot: p.bot, label: p.label, prompt: p.prompt, schedule: p.schedule,
@@ -77,7 +80,7 @@ export function App() {
   useSettle(tabPanel, tab, SETTLE_SM);
   const [q, setQ] = useState("");
   const [headMenu, setHeadMenu] = useState<{ x: number; y: number } | null>(null);
-  const [panel, setPanel] = useState<Panel>(() => params.recipeId ? { kind: "detail", id: params.recipeId, inputs: params.inputs } : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : pickFor(params) ?? { kind: "none" });
+  const [panel, setPanel] = useState<Panel>(() => params.recipeId ? opened(params.recipeId, params) : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : pickFor(params) ?? { kind: "none" });
   // Another workspace, or access that ended: a shared recipe does not stay on screen.
   const teamGone = !team || team.phase === "failed";
   useEffect(() => { setPanel((p) => (p.kind === "shared" ? { kind: "none" } : p)); }, [teamGone, team?.id]);
@@ -179,7 +182,7 @@ export function App() {
       const a = withIntentThing(args.params ?? args);
       if (c?.name === "view.params" && a.draft) { void drafts.open(a.draft).then((there) => { if (!there) draftGone(); }).catch(draftGone); return; }
       const picking = c?.name === "view.params" && !a.recipeId ? pickFor(a) : null;
-      if (c?.name === "view.params" && held.current && (picking || a.edit === "new" || (a.recipeId && (a.inputs || !showsRecipe(panelNow.current, a.recipeId))))) { openAnother(a); return; }
+      if (c?.name === "view.params" && held.current && (picking || a.edit === "new" || (a.recipeId && (a.inputs || a.routine || !showsRecipe(panelNow.current, a.recipeId))))) { openAnother(a); return; }
       if (picking) { void refresh.current(); setAsking(false); setTab("recipes"); setPanel(picking); return; }
       if (c?.name === "view.params" && a.edit === "new") newRecipe();
       if (c?.name === "view.params" && a.conversationId) {
@@ -193,7 +196,7 @@ export function App() {
       if (c?.name === "view.params" && a.recipeId) {
         // "Open in Recipes" right after the Agent saved it: the list this view holds may not have it yet.
         void refresh.current();
-        setPanel({ kind: "detail", id: a.recipeId, inputs: a.inputs });
+        setPanel(opened(a.recipeId, a));
       } else if (c?.name === "view.params" && a.inputs) {
         setPanel((current) => current.kind === "detail" ? { ...current, inputs: a.inputs } : current);
       }
@@ -391,7 +394,7 @@ export function App() {
       {panel.kind === "pick" && (
         <PickRecipe thing={panel.thing} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
           onPick={(r) => setPanel(onThing(r, panel.thing))}
-          onMake={() => { const draft = starterFor(panel.thing); if (draft) setPanel({ kind: "edit", key: newDraftKey(), draft, thing: panel.thing }); }} />
+          onMake={() => setPanel({ kind: "edit", key: newDraftKey(), draft: starterFor(panel.thing), thing: panel.thing })} />
       )}
       {panel.kind === "shared" && team && d.recipes && (
         <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} team={team} recipes={d.recipes} routines={d.routines ?? []} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })}
@@ -416,7 +419,7 @@ export function App() {
           onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "routine" && find(panel.recipeId) && (
-        <RoutineSheet key={panel.routineId ?? "new"} recipe={find(panel.recipeId)!} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs}
+        <RoutineSheet key={panel.routineId ?? `new ${panel.at ?? ""}`} recipe={find(panel.recipeId)!} start={panel.start} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} onDeleted={(id) => { undo.current = () => putBack("routine", id); }} />
       )}
       {showDeleted && <RecentlyDeleted onClose={() => setShowDeleted(false)} onPutBack={() => void d.refresh()} />}
@@ -431,6 +434,12 @@ function pickFor(p: Params): Panel | null {
 }
 /** A recipe's sheet with the thing in the input that takes it. */
 const onThing = (r: Recipe, thing: ForThing): Panel => ({ kind: "detail", id: r.id, inputs: inputsWith(r, thing), names: { [thing.value]: thing.title } });
+
+/** What a link to a recipe opens: its new-routine sheet when it says when, else the recipe. Filled in with what fits, and no more than that. */
+function opened(recipeId: string, p: Params): Panel {
+  const inputs = readInputs(p.inputs), start = readRoutineStart(p.routine);
+  return start ? { kind: "routine", recipeId, inputs, start, at: Date.now() } : { kind: "detail", id: recipeId, inputs };
+}
 
 /** Is this recipe already open to run? */
 const showsRecipe = (panel: Panel, recipeId: string) => panel.kind === "detail" && panel.id === recipeId;
@@ -536,6 +545,10 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
         const runs = r.host?.runs ?? r.history.length;
         const createdBy = r.createdBy === "agent" ? "Created by the agent" : r.createdBy?.startsWith("app:") ? `Created by ${appInfo(r.createdBy.slice(4)).name}` : "";
         const failed = runFailure(last);
+        // it ran by itself with nobody there, so its row says why it stopped and offers the one step that puts it right
+        const why = failed && plainWhy(failed.reason);
+        const fix = failed && editable ? fixStep(failed, recipe) : null;
+        const doFix = () => { if (fix?.kind === "open") mini.ui.openView({ app: fix.app, view: "main" }); else if (fix?.kind === "library") openLibrary(fix.q); else if (fix) onEdit(r); };
         const runLabel = failed ? "Run again" : "Run now";
         const did = menu?.id === r.id && last ? changedOf(last, actions) : null;
         // it takes an answer from what happens, so there is nothing to run it with by hand
@@ -581,16 +594,24 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                 <MenuItem icon="trash" danger disabled={busy === r.id || mutating} onClick={() => { if (running.current.has(r.id) || toggling.current.has(r.id)) return; setMenu(null); setAsking(r); }}>Delete…</MenuItem>
               </Popover>
             )}
+            {failed && !expanded && (
+              <div class="rc-row-fix">
+                <span>{why}</span>
+                {fix ? <Button size="sm" icon={FIX_ICON[fix.kind]} label={`${fix.label}, for ${r.label}`} onClick={doFix}>{fix.label}</Button>
+                  : !waits && <Button size="sm" icon="refresh" label={`Run ${r.label} again`} onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : "Run again"}</Button>}
+              </div>
+            )}
             {expanded && failed && (
               <section class="rc-fail mini-settle-sm" aria-label={`Why ${r.label} did not finish`}>
                 <div class="rc-fail-t">{failed.step ? `Step ${failed.step} ${failed.denied ? "was not allowed" : "failed"}: ${failed.label}` : "The run did not finish"}</div>
-                <div class="rc-fail-why">{failed.reason}</div>
+                <div class="rc-fail-why">{why}</div>
                 {failed.action && failed.action !== failed.label && (
                   <details class="rc-more"><summary>Technical details</summary><code class="rc-mono">{failed.action}</code></details>
                 )}
                 <div class="rc-fail-acts">
+                  {fix && fix.kind !== "edit" && <Button size="sm" icon={FIX_ICON[fix.kind]} onClick={doFix}>{fix.label}</Button>}
                   {!waits && <Button size="sm" icon="refresh" onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : "Run again"}</Button>}
-                  <Button size="sm" icon={note ? "note" : "edit"} onClick={() => onEdit(r)} disabled={!editable}>{hb ? "Edit" : note ? "Open the note" : recipe?.inputs.length ? "Edit inputs" : "Edit"}</Button>
+                  <Button size="sm" icon={note ? "note" : "edit"} onClick={() => onEdit(r)} disabled={!editable}>{hb ? "Edit" : note ? "Open the note" : fix?.kind === "edit" ? fix.label : recipe?.inputs.length ? "Edit inputs" : "Edit"}</Button>
                 </div>
               </section>
             )}
@@ -642,6 +663,8 @@ function lastLine(run: RunRecord): string {
   const when = ago(run.at, Math.max(Date.now(), run.at)), how = lastRunWords(run);
   return `Last run ${/^(Just now|Yesterday)$/.test(when) ? when.toLowerCase() : when}${how ? `, ${how}` : ""}`;
 }
+
+const FIX_ICON = { open: "popout", library: "search", edit: "edit" } as const;
 
 const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;

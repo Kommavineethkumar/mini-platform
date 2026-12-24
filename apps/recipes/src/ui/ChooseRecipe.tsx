@@ -4,6 +4,8 @@ import { Button, Empty, Field, Icon, Sheet, Skeleton } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import type { Recipe } from "../core";
 import { searchRecipes } from "../gallery";
+import { watchesPage } from "../watchPage";
+import { useLab } from "./useLab";
 import { AppTiles, type CatalogueStatus } from "./parts";
 
 /** From this many on there is a search. */
@@ -15,10 +17,13 @@ export function choices(recipes: readonly Recipe[], q = ""): Recipe[] {
   return [...fits.filter((r) => !r.builtin), ...fits.filter((r) => r.builtin)];
 }
 
-export function ChooseRecipe({ recipes, installed, catalogue, onPick, onMessage, onMake, onClose }: {
+export function ChooseRecipe({ recipes: all, installed, catalogue, onPick, onMessage, onMake, onClose }: {
   recipes: Recipe[] | null; installed: Set<string>; catalogue?: CatalogueStatus;
   onPick: (r: Recipe) => void; /** "Continue a chat on a schedule". */ onMessage: () => void; onMake: () => void; onClose: () => void;
 }) {
+  // Checking a page at set times is still being tried out, as on the recipe itself (Detail.tsx).
+  const watching = useLab("labsPageWatch");
+  const recipes = all && !watching ? all.filter((r) => !watchesPage(r)) : all;
   const [q, setQ] = useState("");
   const search = useRef<HTMLDivElement>(null);
   // The button that clears the search goes away with it: typing goes on in the field.

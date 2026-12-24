@@ -221,7 +221,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 <!-- sdk:begin mini.net -->
 | Member | What it does |
 | --- | --- |
-| `mini.net.fetch(url: string, init?: NetInit): Promise<NetResponse>` | `fetch` through the host (`net.fetch` capability, host allowlist enforced by the host). |
+| `mini.net.fetch(url: string, init?: NetInit): Promise<NetResponse>` | `fetch` through the host (`net.fetch` capability, host allowlist enforced by the host). `init` also takes `followRedirects`, `timeoutMs`, `attach` and `ownCertificate`; the answer has `url`, `elapsedMs`, `size` and `redirects`. |
 <!-- sdk:end -->
 
 ## mini.model

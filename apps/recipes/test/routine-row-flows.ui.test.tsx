@@ -473,3 +473,19 @@ describe("a routine's row in words", () => {
     } finally { await v.close(); }
   });
 });
+it("a closed row says why its last run stopped and offers the one step that puts it right", async () => {
+  const closed = rec({ id: "run2", status: "error", summary: "Failed", steps: [{ action: "browser.navigate.v1", label: "Open page", status: "denied", error: "Browser did not answer within 30 s. Is its view open?", ms: 4 }] });
+  const v = await open([row("rt_a", "Plant shop page", [closed]), row("rt_b", "Vendors", [failedRun]), row("rt_c", "Fine", [rec()])]);
+  const openView = vi.fn();
+  (mini.ui as unknown as { openView: unknown }).openView = openView;
+  const lines = () => [...v.root.querySelectorAll(".rc-row-fix")];
+  expect(lines().map((l) => l.querySelector("span")?.textContent)).toEqual(["Browser was not open, so it could not do this.", "Folder not found: ~/Finance/2026-12"]);
+  await click(byText("Open Browser", v.root));
+  expect(openView).toHaveBeenCalledWith({ app: "dev.mini.browser", view: "main" });
+  expect(byLabel("Run Vendors again", v.root)).toBeTruthy();
+  // The open row says it in full, once.
+  await click(byLabel("Show history of Plant shop page", v.root));
+  expect(lines()).toHaveLength(1);
+  expect(v.root.querySelector(".rc-fail-why")?.textContent).toBe("Browser was not open, so it could not do this.");
+  await v.close();
+});

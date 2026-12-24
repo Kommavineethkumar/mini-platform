@@ -69,6 +69,19 @@ describe("trips", () => {
     expect(t.outside).toEqual([]);
     expect(t.days[6]?.entries[0]?.text).toBe("Uffizi");
   });
+  it("moves the plan along with the first day when asked, and back", async () => {
+    const { trip } = await run("trips.add.v1", { name: "Oslo", from: "2027-06-01", to: "2027-06-03" });
+    await run("trips.plan.add.v1", { trip: trip.id, text: "09:30 ferry", day: "2027-06-02" }); await run("trips.plan.add.v1", { trip: trip.id, text: "A sauna" });
+    await run("trips.booking.add.v1", { trip: trip.id, title: "Hotel Fjord", from: "2027-06-01" });
+    const before = await run("trips.get.v1", { trip: trip.id });
+    const { undo } = await run("trips.update.v1", { trip: trip.id, from: "2027-06-29", to: "2027-07-01", movePlan: true });
+    const after = await run("trips.get.v1", { trip: trip.id });
+    expect(after.days.map((d: { entries: unknown[] }) => d.entries.length)).toEqual([0, 1, 0]);
+    expect(after.days[1].day).toBe("2027-06-30");
+    expect(after.outside.map((e: { text: string }) => e.text)).toEqual(["Hotel Fjord"]); expect(after.ideas).toHaveLength(1);
+    await host.run(worker, undo.action, undo.input);
+    expect(await run("trips.get.v1", { trip: trip.id })).toEqual(before);
+  });
   it("changes only the trip that is named", async () => {
     await add();
     await expect(run("trips.update.v1", { name: "X" } as never)).rejects.toThrow("Say which trip");
@@ -335,4 +348,31 @@ it("serves a person with years of trips quickly, reading only what it shows", as
   const before = host.calls.length;
   await run("trips.widget.next.v1", {});
   expect(host.calls.length - before).toBeLessThanOrEqual(2);
+});
+
+describe("the next trip as text", () => {
+  it("is quiet without a trip ahead", async () => {
+    await add("Old", { from: "2026-05-01", to: "2026-05-02" });
+    expect(await run("trips.next.v1", {})).toEqual({ count: 0, text: "", plan: "", packing: "", toPack: 0 });
+  });
+  it("gives the plan from today on and what is still to pack, and nothing of a booking that only the person should see", async () => {
+    await add("Lisbon", { from: "2027-08-01", to: "2027-08-03" });
+    await add();
+    await run("trips.booking.add.v1", { trip: "Tuscany", ...hotel });
+    await run("trips.plan.add.v1", { trip: "Tuscany", text: "9:30 train to Pisa", day: "2027-05-15" });
+    await run("trips.plan.add.v1", { trip: "Tuscany", text: "Gelato" });
+    await run("trips.packing.add.v1", { trip: "Tuscany", items: ["3 socks", "Passport"] });
+    await run("trips.packing.tick.v1", { trip: "Tuscany", item: "Passport" });
+    const r = await run("trips.next.v1", {});
+    expect(r).toMatchObject({ count: 1, trip: { name: "Tuscany", from: "2027-05-14", to: "2027-05-21" }, daysLeft: 16, toPack: 1, text: "Tuscany, in 9 days, 14 to 21 May. 1 of 2 packed." });
+    expect(r.plan).toBe("### Fri 14 May\n\n- 15:00 Hotel Giotto (check in)\n\n### Sat 15 May\n\n- 09:30 Train to Pisa\n\n### Mon 17 May\n\n- 11:00 Hotel Giotto (check out)\n\n### Ideas\n\n- Gelato");
+    expect(r.packing).toBe("### Clothes\n\n- [ ] 3 Socks");
+    for (const secret of [hotel.code, hotel.place, hotel.phone, hotel.note]) expect(JSON.stringify(r)).not.toContain(secret);
+  });
+  it("has no days to count for a trip without dates", async () => {
+    await add("Grandma", { from: undefined, to: undefined, when: "Some time in May" });
+    const r = await run("trips.next.v1", {});
+    expect(r.text).toBe("Grandma, some time in May.");
+    expect("daysLeft" in r).toBe(false);
+  });
 });

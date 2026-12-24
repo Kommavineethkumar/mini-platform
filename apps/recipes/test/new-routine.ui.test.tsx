@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import { BUILTIN, type Recipe } from "../src/core";
+import { watchesPage } from "../src/watchPage";
 import { App } from "../src/ui/App";
 import { ChooseRecipe, choices } from "../src/ui/ChooseRecipe";
 import { api } from "../src/ui/api";
@@ -70,7 +71,9 @@ it("says when nothing matches, and Clear search goes back to typing", async () =
   await type("zebra");
   expect(sheet("Choose what to run")?.textContent).toContain("No recipe mentions “zebra”.");
   await press("Clear search");
-  expect(rows()).toHaveLength(BUILTIN.length + 1);
+  // Every recipe but the page watches: checking a page by itself is behind its switch in Labs.
+  expect(rows()).toHaveLength(BUILTIN.filter((r) => !watchesPage(r)).length + 1);
+  expect(rows()).not.toContain("Watch a web page");
   expect(document.activeElement?.tagName).toBe("INPUT");
 });
 
