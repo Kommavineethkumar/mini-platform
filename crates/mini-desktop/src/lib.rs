@@ -109,6 +109,7 @@ mod app;
 mod second_launch;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod unsaved;
+mod way_out;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use app::{run, run_with, Ready};
 

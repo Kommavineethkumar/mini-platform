@@ -186,6 +186,7 @@ import { bindCreator, bindUndoer, createAsked, NOT_YOURS, undoAsked, type Create
 import { beforeStore, bindChanger, changeAsked, putBackAsked, removeAsked, type Changer } from "./askedChange";
 import { aboutSaid, aboutThing, TERMINAL_APP, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
+import { useLastLive } from "./lastLive";
 import { localeHour12, localeWeekStart } from "./locale";
 
 type Room = CollabRoom<ScheduleEvent, never>;
@@ -725,6 +726,7 @@ export function App() {
       })
       .catch(() => { /* not remembered: every event here then counts as taking their time */ });
   }, [selfId, scopeKey, rs.readOnly]);
+  useLastLive(room && room.scope.kind !== "personal" ? room.scope.key : null, rs.status === "live");
 
   // "Now" moves: the line, what is live, and what is next are read from it. Paused while hidden.
   useEffect(() => mini.activeInterval(() => setNow(Date.now()), 30_000, { resume: "always" }), []);

@@ -97,6 +97,7 @@ const out = await ctx.invoke("schedule.events.list.v1", {});
 | `incomplete` | boolean |  |
 | `private` | boolean |  |
 | `unopened` | boolean | true when the team's schedule was never opened on this computer, so what the team shares is not known: say that, not that nobody is away or busy. |
+| `asOf` | string | local time, YYYY-MM-DDTHH:mm, when what the team shares was last brought up to date on this computer. Only there when that was a day ago or more: say from which day it is. |
 | `own` | boolean | true when only the named person's events were given. |
 | `count` | number | how many events are listed. |
 | `text` | string | the same events in words, by day, to show or save. |

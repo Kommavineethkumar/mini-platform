@@ -369,6 +369,10 @@
             "type": "boolean",
             "description": "true when the team's schedule was never opened on this computer, so what the team shares is not known: say that, not that nobody is away or busy"
           },
+          "asOf": {
+            "type": "string",
+            "description": "local time, YYYY-MM-DDTHH:mm, when what the team shares was last brought up to date on this computer. Only there when that was a day ago or more: say from which day it is"
+          },
           "own": {
             "type": "boolean",
             "description": "true when only the named person's events were given"
