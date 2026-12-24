@@ -43,7 +43,8 @@ export function SnoozeForm({ from, canRepeat, now, onSnooze, onClose, onBack }: 
         <DateField label={repeats ? "Starts" : "Date"} value={draft.date} min={dateValue(t)} onInput={(date) => change({ date, monthDay: undefined })} required invalid={!!err && err.why !== "days"} />
         <TimeField label="Time" value={draft.time} step={60} onInput={(time) => change({ time })} required invalid={!!err && err.why !== "days"} />
       </div>
-      {canRepeat && <Select<RepeatKind> label="Repeat" value={draft.kind} options={repeatOptions(draft.date, draft.monthDay)} onChange={(kind) => change({ kind, ...(kind === "month" ? {} : { monthDay: undefined }) })} />}
+      {/* The kit's own list: the system's takes the window's focus on Linux, and the picker would close under it. */}
+      {canRepeat && <Select<RepeatKind> popup label="Repeat" value={draft.kind} options={repeatOptions(draft.date, draft.monthDay)} onChange={(kind) => change({ kind, ...(kind === "month" ? {} : { monthDay: undefined }) })} />}
       {draft.kind === "days" && (
         <div class="snz-days" role="group" aria-label="Days">
           {WEEK.map(([day, name]) => (
