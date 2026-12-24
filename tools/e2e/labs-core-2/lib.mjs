@@ -65,9 +65,9 @@ export async function installForMe(page) {
 
 export async function openLabs(page) {
   await openLabsTab(page);
-  await page.getByRole("switch", { name: "Stain", exact: true }).waitFor();
+  await page.getByRole("switch", { name: "Warn before web text is sent", exact: true }).waitFor();
   // The switches are drawn off and disabled until the saved settings arrive; reading one sooner reads nothing.
-  await page.waitForFunction(() => { const s = document.querySelector('[role=switch][aria-label="Tide"]'); return !!s && !s.disabled; });
+  await page.waitForFunction(() => { const s = document.querySelector('[role=switch][aria-label="Notices that wait while you read"]'); return !!s && !s.disabled; });
 }
 
 export const labSwitch = (page, name) => page.getByRole("switch", { name, exact: true });
