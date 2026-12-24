@@ -10,6 +10,7 @@ import { CLOCK_KEY, cityOf, readCities, withCity, withoutCity, worldClock, type 
 import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { answerQuestion, askQuestion, closeQuestion, teamQuestions, type TeamQuestions } from "./teamQuestion";
+import { sendMessage, teamMessages, type TeamMessages } from "./teamMessages";
 import { askAbout, teamWaiting, type Waiting } from "./teamWaiting";
 import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
@@ -22,7 +23,9 @@ type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
 type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[] };
 
+type ProgramInput = { command: string; args?: string[]; cwd?: string; timeoutMs?: number };
 type Ran = { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean };
+type ProgramOutput = Ran & { putBack?: string[]; note?: string };
 type Process = { code: number | null; stdout?: string; stderr?: string; timedOut?: boolean; truncated?: { stdout?: boolean; stderr?: boolean } };
 const ran = (r: Process): Ran => {
   const out = clip(r.stdout ?? ""), err = clip(r.stderr ?? "");
@@ -32,7 +35,9 @@ const ran = (r: Process): Ran => {
 export type Actions = {
   "platform.guide.v1": { input: { capability?: string }; output: { capabilities: CapabilityGuide[] } };
   "platform.web.fetch.v1": { input: { method?: string; url: string; headers?: Record<string, string>; body?: string }; output: { status: number; headers: Json; body: string; truncated: boolean; binary: boolean } };
-  "platform.command.run.v1": { input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number }; output: { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean } };
+  "platform.command.run.v1": { input: ProgramInput; output: ProgramOutput };
+  "platform.command.online.v1": { input: ProgramInput; output: ProgramOutput };
+  "platform.command.outside.v1": { input: ProgramInput; output: ProgramOutput };
   "platform.project.new.v1": { input: { name: string; title?: string; stack: string }; output: { folder: string; files: string; readme: string } };
   "platform.project.run.v1": { input: { folder: string; command: string; args?: string[]; timeoutMs?: number }; output: Ran };
   "platform.project.packages.v1": { input: { folder: string; packages?: string[] }; output: Ran };
@@ -77,6 +82,8 @@ export type Actions = {
   "platform.team.questions.v1": { input: { show?: string; limit?: number }; output: TeamQuestions };
   "platform.team.question.ask.v1": { input: ItemInput & { text: string; answers: string[]; several?: boolean }; output: { asked: true; seq: number; note?: string } };
   "platform.team.question.answer.v1": { input: ItemInput & { seq: number; text: string; pick: string[] }; output: { changed: boolean; question: TeamQuestion; note?: string } };
+  "platform.team.messages.v1": { input: { with?: string; conversation?: string; limit?: number; before?: number }; output: TeamMessages };
+  "platform.team.message.send.v1": { input: { to: string; conversation?: string; text: string; mention?: string[] }; output: { sent: true; to: string; conversation: string; seq: number } };
   "platform.team.waiting.v1": { input: { person?: string; limit?: number }; output: Waiting };
   "platform.team.task.ask.v1": { input: { task: string; title: string; to: string; text: string }; output: { asked: true; to: string } };
   "platform.team.question.close.v1": { input: ItemInput & { seq: number; text: string }; output: { changed: boolean; question: TeamQuestion; note?: string } };
@@ -122,6 +129,11 @@ const citiesOf = async (ctx: WorkerCtx): Promise<City[]> => readCities((await ct
 /** In the window, and as the computer's own notification when Mini is not in front: a reminder nobody sees is no reminder. */
 const tell = (ctx: WorkerCtx, words: string) => ctx.cap("notify", "toast", { text: `Reminder: ${words}`, deliver: true });
 
+async function program(ctx: WorkerCtx, op: "runClosed" | "runOnline" | "run", input: ProgramInput): Promise<ProgramOutput> {
+  const r = await ctx.cap<Process & { putBack?: string[]; note?: string }>("host.process", op, commandRun(input));
+  return { ...ran(r), ...(r.putBack?.length ? { putBack: r.putBack, ...(r.note ? { note: r.note } : {}) } : {}) };
+}
+
 export default defineWorker<Actions>({
   async "platform.guide.v1"(input) {
     if (input.capability == null || input.capability === "") return { capabilities: Object.values(CAPABILITY_GUIDE) };
@@ -136,11 +148,10 @@ export default defineWorker<Actions>({
     return { status: r.status, headers: r.headers ?? {}, body: body.text, truncated: body.truncated, binary: r.body == null && r.bodyBase64 != null };
   },
 
-  async "platform.command.run.v1"(input, ctx) {
-    const r = await ctx.cap<{ code: number | null; stdout?: string; stderr?: string; timedOut?: boolean; truncated?: { stdout?: boolean; stderr?: boolean } }>("host.process", "run", commandRun(input));
-    const out = clip(r.stdout ?? ""), err = clip(r.stderr ?? "");
-    return { code: r.code ?? null, stdout: out.text, stderr: err.text, timedOut: r.timedOut === true, truncated: out.truncated || err.truncated || r.truncated?.stdout === true || r.truncated?.stderr === true };
-  },
+  // One action for each reach, so a yes to the narrow one never covers a wider one.
+  "platform.command.run.v1": (input, ctx) => program(ctx, "runClosed", input),
+  "platform.command.online.v1": (input, ctx) => program(ctx, "runOnline", input),
+  "platform.command.outside.v1": (input, ctx) => program(ctx, "run", input),
 
   // An app (docs/design/advanced-apps.md) as a folder of files, built the way a coding agent works.
   async "platform.project.new.v1"(input, ctx) {
@@ -350,6 +361,8 @@ export default defineWorker<Actions>({
   "platform.team.questions.v1": (input, ctx) => teamQuestions(ctx, input),
   "platform.team.question.ask.v1": (input, ctx) => askQuestion(ctx, input),
   "platform.team.question.answer.v1": (input, ctx) => answerQuestion(ctx, input),
+  "platform.team.messages.v1": (input, ctx) => teamMessages(ctx, input),
+  "platform.team.message.send.v1": (input, ctx) => sendMessage(ctx, input),
   "platform.team.waiting.v1": (input, ctx) => teamWaiting(ctx, input),
   "platform.team.task.ask.v1": (input, ctx) => askAbout(ctx, input),
   "platform.team.question.close.v1": (input, ctx) => closeQuestion(ctx, input),

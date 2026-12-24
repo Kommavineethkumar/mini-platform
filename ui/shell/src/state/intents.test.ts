@@ -93,6 +93,7 @@ describe("links from other apps (flow BRW-24)", () => {
     expect(choiceNoun("share.url", { url: "https://a.example" })).toBe("links");
     expect(choiceNoun("recipe.run", { kind: "file" })).toBe("recipes");
     expect(intentVerb("recipe.run")).toBe("Run a recipe on this");
+    expect(choiceNoun("builder.suggest", {})).toBe("changes to apps");
     expect(intentVerb("task.link")).toBe("Add to a task");
     expect(noAppWords("task.link", {})).toBe("No app here keeps links on tasks yet. Get one in the Library.");
   });

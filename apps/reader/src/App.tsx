@@ -56,6 +56,7 @@ import { usePageFind } from "./view/usePageFind";
 import { lazyPanel } from "./lazyPanel";
 import { AloudRow, ReadAloud, useReadAloud, type AloudApi } from "./aloud/useReadAloud";
 import { chapterTimes } from "./labs/chapterTime";
+import { aloudFrom, chapterHere, type AloudChapter } from "./voiceHandoff";
 import { FieldLight } from "./labs/FieldLight";
 import { useReaderLabs } from "./labs/useReaderLabs";
 import { usePaperTag } from "./paper/usePaperTag";
@@ -1514,6 +1515,14 @@ export function App() {
       if (session.doc === doc) await sendTo(mini, req);
     } catch { mini.ui.toastError("This page could not be made into a picture. Try again."); }
   };
+  // Voice reads the chapter, or on from here, beside the pages (voiceHandoff.ts). The Reader's own voice (Labs) has its row instead.
+  const aloudChapter = useMemo(() => (popover === "more" && !aloud.on ? chapterHere(model, s.outline, wordsLeft, s.page) : null), [popover, aloud.on, model, s.outline, wordsLeft, s.page]);
+  const readInVoice = (chapter: AloudChapter | null) => {
+    if (!model || !currentMenuPage()) return;
+    const view = aloudFrom({ model, doc: { title: s.title, path: s.path }, page: chapter ? s.page : passage?.from ?? s.page, chapter, selected: passage?.text });
+    setPopover("");
+    if (view) mini.ui.openView(view); else setNotice("There are no words to read aloud here.");
+  };
   // The same, for "Send to…" on the shell's card beside the selection.
   const selectedPassage = useRef(passageNow); selectedPassage.current = passageNow;
   useEffect(() => answerSelection(mini, () => selectedPassage.current(selectedPages(scroller.current))), []);
@@ -1903,6 +1912,8 @@ export function App() {
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
+          {aloudChapter && <button type="button" role="menuitem" onClick={() => readInVoice(aloudChapter)}><Icon name="speaker" size={14} />Read this chapter aloud</button>}
+          {!aloud.on && !s.textless && <button type="button" role="menuitem" disabled={!model || model.partial} onClick={() => readInVoice(null)}><Icon name="speaker" size={14} />Read aloud from {passage ? "the selection" : s.page > 1 ? "this page" : "the start"}</button>}
           {passage && model && <button type="button" role="menuitem" onClick={sendPassage}><Icon name="send" size={14} />{SEND_TO}</button>}
           {bookmarks.can && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("bookmark")} onClick={() => { setPopover(""); void bookmarks.toggle(); }}><Icon name="bookmark" size={14} />{bookmarked ? "Remove bookmark" : "Bookmark this page"}</button>}
           <button type="button" role="menuitem" disabled={!model && !s.textless} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>

@@ -695,7 +695,7 @@ export function describeUpgrade(from: PlaybookRevision, to: PlaybookRevision): s
   const changes = diffPlaybookRevisions(from, to);
   const span = from.revision === to.revision ? `r${to.revision}` : `r${from.revision} → r${to.revision}`;
   if (!changes.length) return [`${span}: no change to the method.`];
-  return [to.note ? `${span}: ${to.note}` : span, ...changes.map((c) => `${c.kind} ${c.area.replace("_", " ")} ${c.id}: ${c.detail}`)];
+  return [to.note ? `${span}: ${to.note}` : span, ...changes.map((c) => `${c.kind} ${c.area.replace("_", " ")}${c.id === c.area ? "" : ` ${c.id}`}: ${c.detail}`)];
 }
 
 export interface PlaybookReview {
