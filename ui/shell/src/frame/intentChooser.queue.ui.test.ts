@@ -24,6 +24,7 @@ const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
 });
 beforeEach(() => {
   delivered.length = 0;
+  localStorage.clear(); // the app used last would lead the next test's list
   reply.mockClear();
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
@@ -39,6 +40,8 @@ afterEach(() => {
 const key = (name: string, opts: KeyboardEventInit = {}) => act(async () => {
   (document.activeElement ?? document).dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...opts }));
 });
+/** The keyboard is in the chooser's one field, and the row it is on is told by its id. */
+const active = () => { const f = document.activeElement; return f?.getAttribute("role") === "combobox" ? root.querySelector(`#${f.getAttribute("aria-activedescendant")}`) : null; };
 const send = (id: string, title: string) => onIntentSend(origin, { id, intent: "share.url", choose: true, data: { title, url: `https://fixture.invalid/${id}` } });
 
 it("Escape cancels only the first share; the queued share starts with fresh choice and focus", async () => {
@@ -48,7 +51,7 @@ it("Escape cancels only the first share; the queued share starts with fresh choi
   // Let the fixture GET complete and enter the chooser queue before settling the first dialog.
   await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
   await key("ArrowDown");
-  expect(document.activeElement?.textContent).toContain("Send to Agent");
+  expect(active()?.textContent).toContain("Send to Agent");
   const remember = root.querySelector<HTMLButtonElement>('[role="switch"]');
   if (!remember) throw new Error("Missing switch");
   act(() => { remember.click(); });
@@ -58,7 +61,7 @@ it("Escape cancels only the first share; the queued share starts with fresh choi
   await first;
   await vi.waitFor(() => expect(root.textContent).toContain("Second reference"));
   expect(root.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
-  expect(document.activeElement).toBe(root.querySelector("#ic-0"));
+  expect(active()).toBe(root.querySelector("#ic-0"));
   expect(reply.mock.calls).toEqual([[expect.objectContaining({ type: "intent.result", re: "first", status: "cancelled" }), "*"]]);
   expect(delivered).toEqual([]);
 
@@ -80,7 +83,7 @@ it("two successive approvals deliver each exact request once", async () => {
   await first;
   await vi.waitFor(() => {
     expect(root.textContent).toContain("Second reference");
-    expect(document.activeElement).toBe(root.querySelector("#ic-0"));
+    expect(active()).toBe(root.querySelector("#ic-0"));
   });
   await key("2", { ctrlKey: true });
   await vi.waitFor(() => expect(reply.mock.calls).toHaveLength(2), { timeout: 500 });
@@ -93,7 +96,7 @@ it("two successive approvals deliver each exact request once", async () => {
 
 
 it.each([["ArrowDown", 1], ["ArrowUp", 2]] as const)(
-  "moves %s from the focused app, not a different hovered app", async (direction, expected) => {
+  "moves %s from the app the keyboard is on, not a different hovered app", async (direction, expected) => {
     fetchMock.mockImplementationOnce(async (_url, init) => {
       expect(init.method).toBe("GET");
       return { ok: true, json: async () => ({ handlers: [...handlers, {
@@ -106,13 +109,13 @@ it.each([["ArrowDown", 1], ["ArrowUp", 2]] as const)(
     try {
       await vi.waitFor(() => {
         expect(row(0)).not.toBeNull();
-        expect(document.activeElement).toBe(row(0));
+        expect(active()).toBe(row(0));
       });
       await act(() => { row(1)?.dispatchEvent(new MouseEvent("mouseenter")); });
-      expect(row(1)?.getAttribute("aria-selected")).toBe("true");
-      expect(document.activeElement).toBe(row(0));
+      expect(row(0)?.getAttribute("aria-selected")).toBe("true");
+      expect(active()).toBe(row(0));
       await key(direction);
-      expect(document.activeElement).toBe(row(expected));
+      expect(active()).toBe(row(expected));
       expect(row(expected)?.getAttribute("aria-selected")).toBe("true");
       expect(delivered).toEqual([]);
     } finally {

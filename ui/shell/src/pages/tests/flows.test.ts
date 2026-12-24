@@ -7,7 +7,7 @@ import {
   flowOf, isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
   settledCount, sortFirstParty, stepInfo, workspacePlan,
 } from "../onboarding/logic";
-import { framesOf, layoutSummary, slotWord, tilesOf } from "../map/logic";
+import { framesOf, layoutSummary, pictureOf, slotWord, tilesOf } from "../map/logic";
 
 const e = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: "", category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 
@@ -216,6 +216,15 @@ describe("map", () => {
     expect(layoutSummary(undefined, [])).toMatch(/No layout/);
     expect(layoutSummary({ mode: "1", panes: [] }, [])).toMatch(/Empty/);
     expect(tilesOf(undefined, {})).toEqual([]);
+  });
+  it("draws a workspace as it stands on screen: panes in their widths, the dock under the first, the side panel on the left", () => {
+    const layout: Layout = { mode: "2", panes: [{ id: "a", appId: "dev.mini.browser", viewId: "main", slot: "pane", size: 3 }, { id: "b", appId: "dev.mini.agent", viewId: "chat", slot: "pane", size: 1 }], dock: { appId: "dev.mini.terminal", viewId: "main" }, sidebarPanel: null };
+    const draw = (l: Layout | undefined) => pictureOf(l, tilesOf(l, {})).map((b) => [b.tile.appId.split(".").at(-1), ...[b.x, b.y, b.w, b.h].map((n) => Math.round(n * 100))]);
+    expect(draw(layout)).toEqual([["browser", 0, 0, 75, 74], ["agent", 75, 0, 25, 100], ["terminal", 0, 74, 75, 26]]);
+    expect(draw({ ...layout, dock: { ...layout.dock!, span: "all" } as Layout["dock"], sidebarPanel: { appId: "dev.mini.notes", viewId: "main" } }))
+      .toEqual([["browser", 24, 0, 57, 74], ["agent", 81, 0, 19, 74], ["notes", 0, 0, 24, 100], ["terminal", 24, 74, 76, 26]]);
+    expect(draw({ mode: "1", panes: [], dock: null, sidebarPanel: null })).toEqual([]);
+    expect(draw(undefined)).toEqual([]);
   });
   it("names this computer and Mini's own pages in plain words, never by an id", () => {
     const tree = { local: [{ id: "w1", name: "Personal" }], accounts: [], active: { workspace: "w1" } } as unknown as Parameters<typeof framesOf>[0];

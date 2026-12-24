@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { columnsOf, named, newIn, openSaid, openTogether, peopleHere, togetherGoesBy } from "../src/everyonesDay";
+import { busyOn, columnsOf, named, newIn, openSaid, openTogether, peopleHere, togetherGoesBy } from "../src/everyonesDay";
 import { MINUTE, addDays, expandEvents, startOfDay, type Person, type ScheduleEvent } from "../src/model";
 
 const me = { id: "u1", name: "Rico" }, asha = { id: "u2", name: "Asha" }, ben = { id: "u3", name: "Ben" }, zed = { id: "u4", name: "Zed" };
@@ -78,4 +78,18 @@ it("says why there is no mark, and what an empty column means", () => {
   expect(togetherGoesBy({ onlyMe: "counted", offline: false })).toBe("Only events on this schedule count. Other calendars are not visible here.");
   expect(togetherGoesBy({ onlyMe: "missing", offline: true })).toMatch(/not counted\. You are offline/);
   expect(named(["Asha", "Ben", "Zed"])).toBe("Asha, Ben and Zed");
+});
+
+it("counts the busy times people share, in their own column and in the times that are open", () => {
+  const share = (person: Person, ...s: [number, number][]) => ({ person, spans: s.map(([start, end]) => ({ start, end })), to: on(28, 0), at: on(7, 0) });
+  const list = [ev("a", { start: on(1, 9), end: on(1, 10), attendees: [asha, ben] })];
+  const shared = busyOn([share(ben, [on(7, 9), on(7, 12)], [on(8, 9), on(8, 10)]), share(asha, [on(8, 9), on(8, 10)]), share(zed, [on(7, 13), on(7, 14)])], on(7, 0));
+  expect(shared.map((b) => b.person.name)).toEqual(["Ben", "Zed"]);
+  // Busy that day comes first; someone no event names has no column of their own.
+  expect(names(peopleHere(list, [], me, shared))).toEqual(["Ben", "Asha"]);
+  const columns = columnsOf([], me, [ben, asha], false, shared);
+  expect(columns.map((c) => spans(c.busy))).toEqual([[], [[on(7, 9), on(7, 12)]], []]);
+  expect(spans(openTogether(columns, on(7, 0), on(6, 9)))).toEqual([[on(7, 8), on(7, 9)], [on(7, 12), on(7, 18)]]);
+  expect(togetherGoesBy({ onlyMe: "counted", offline: false, busy: { shared, missing: false, people: [ben, asha], me, now: on(7, 9), day: on(7, 0) } }))
+    .toBe("Only events on this schedule and the busy times Ben shares count. Other calendars are not visible here.");
 });
