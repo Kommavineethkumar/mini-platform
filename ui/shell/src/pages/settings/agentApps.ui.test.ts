@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { denialWords, readDenial } from "../common/denial";
 import { AgentApps, AgentUseSection } from "./AgentApps";
-import { agentApps, stillReaches } from "./agentAppsModel";
+import { agentApps, keptUse, reachesByOthers, stillReaches } from "./agentAppsModel";
 import { searchSettings } from "./search";
 
 const action = (app: string, appName: string, agentUse?: "read" | "off") => ({ id: `${app}.list.v1`, appId: `dev.mini.${app}`, appName, ...(agentUse ? { agentUse } : {}) });
@@ -51,11 +51,23 @@ describe("apps agents may use", () => {
   });
 
   it("offers the same choice on the app's own page, and nothing for an app agents can do nothing in", async () => {
-    await mount(h(AgentUseSection, { appId: "dev.mini.notes" }), [action("notes", "Notes", "read"), action("bills", "Bills")]);
+    const all = vi.spyOn(api, "actions"), kept = vi.spyOn(api, "coreSettings").mockResolvedValue({ "agent.apps": { "dev.mini.notes": "read" } });
+    const show = async (id: string, name: string, actions: unknown[]) => { act(() => render(h(AgentUseSection, { app: { id, name, actions } }), root)); await settle(); };
+    await show("dev.mini.notes", "Notes", [{}]);
     expect(picks().map(label)).toEqual(["What agents may do with Notes"]);
+    expect(root.textContent).toContain("Can only read");
     act(() => render(null, root));
-    await mount(h(AgentUseSection, { appId: "dev.mini.theme" }), [action("notes", "Notes")]);
+    await show("dev.mini.theme", "Theme", []);
     expect(root.textContent).toBe("");
+    expect(kept).toHaveBeenCalledTimes(1);
+    expect(all).not.toHaveBeenCalled();
+  });
+
+  it("reads one app's choice as the host does", () => {
+    const settings = { "agent.apps": { a: "read", b: "off", c: "later" } };
+    expect(["a", "b", "c", "d", "toString"].map((id) => keptUse(settings, id))).toEqual(["read", "off", "off", "all", "all"]);
+    expect(keptUse({}, "a")).toBe("all");
+    expect(reachesByOthers({ id: "dev.mini.editor", name: "Editor", use: "read" })).toContain("still change your files");
   });
 
   it("is found by the words a person would try", () => {

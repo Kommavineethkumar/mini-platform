@@ -39,3 +39,12 @@ export function stillReaches(app: AgentApp, all: readonly AgentApp[]): string | 
   const names = open.length === 1 ? open[0] : `${open.slice(0, -1).join(", ")} and ${open.at(-1)}`;
   return `Agents can still ${app.use === "off" ? "reach" : "change"} your files with ${names}.`;
 }
+/** The same on an app's own page, where the others are not read. */
+export const reachesByOthers = (app: AgentApp): string | undefined =>
+  app.use === "all" || !FILE_APPS.includes(app.id) ? undefined : `Agents may still ${app.use === "off" ? "reach" : "change"} your files with other apps. Settings › Agent lists them.`;
+
+/** One app's choice out of Mini's settings (`agent.apps`). A word this Mini does not know closes the app, as in the host. */
+export function keptUse(settings: Record<string, unknown> | undefined, id: string): AgentUse {
+  const all = settings?.["agent.apps"], use = all !== null && typeof all === "object" && Object.hasOwn(all, id) ? (all as Record<string, unknown>)[id] : undefined;
+  return use === undefined ? "all" : use === "read" ? "read" : "off";
+}

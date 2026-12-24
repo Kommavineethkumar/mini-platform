@@ -42,7 +42,8 @@ describe("the line under a run", () => {
     expect(line([step("agent.coming.list.v1", { output: "cut short" })])).toBe("");
   });
 
-  it("claims a change only when the app confirmed it", () => {
+  it("claims a change only when the app confirmed it, and it was not put back", () => {
+    expect(line([change("notes.append.v1", { takenBack: true }), change("teamboard.task.create.v1")])).toBe("Changed Board");
     expect(line([change("notes.append.v1", { status: "error" })])).toBe("");
     expect(line([change("notes.append.v1", { status: "stopped" })])).toBe("May have changed Notes");
     expect(line([change("notes.append.v1", { unsettled: true })])).toBe("May have changed Notes");

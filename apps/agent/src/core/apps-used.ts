@@ -80,6 +80,8 @@ export function appsUsed(run: UsedRun, runs: Readonly<Record<string, UsedRun | u
       for (const name of many.answered(out)) add(useOf(idOf.get(name) ?? name, name).read, many.title);
       return;
     }
+    // A change that was put back (one of several, core/together.ts) changed nothing: its card says so.
+    if (s.takenBack) return;
     // The loop's own tools and the Agent's memory are not apps.
     if (s.kind !== "tool" || s.virtual || isUpkeepStep(s) || !s.action?.includes(".") || s.blocked) return;
     if (s.status === "running" || s.status === "waiting") return;
