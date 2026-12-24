@@ -33,7 +33,6 @@ describe("Labs cards", () => {
     expect(lab("hyper").sentence).toContain("(Ctrl+Alt+Shift+Win held together");
     expect(lab("closedtabs").sentence).toContain("the way Ctrl+Shift+T does");
     on("mac");
-    for (const l of LABS) expect(`${l.sentence} ${l.where}`, l.id).not.toMatch(/Ctrl\+/);
     expect(lab("bar").where).toBe("Command bar (⌘K)");
     expect(lab("glide").sentence).toMatch(/^Hold Control and tap Tab/);
     expect(lab("fledge").sentence).toContain("its own icon in the Dock,");

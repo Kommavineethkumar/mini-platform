@@ -178,7 +178,9 @@ describe("SRC-18: nothing matches", () => {
     vi.stubGlobal("open", open);
     await mount();
     await type("zzqx flurble");
-    expect(root.querySelector(".pal-nomatch")?.textContent).toBe('Nothing in Mini matches "zzqx flurble".');
+    // The other apps are still being asked: nothing is said to be missing yet.
+    expect(root.querySelector(".pal-nomatch")?.textContent).toBe('Looking for "zzqx flurble" in your apps…');
+    await vi.waitFor(() => expect(root.querySelector(".pal-nomatch")?.textContent).toBe('Nothing in Mini matches "zzqx flurble".'));
     expect(sections().slice(0, 2)).toEqual(["Agent", "Web"]);
     expect(rows().slice(0, 2)).toEqual(['Ask the agent: "zzqx flurble"', 'Search the web for "zzqx flurble"']);
     await arrowTo('Search the web for "zzqx flurble"');
@@ -581,4 +583,12 @@ describe("SRC-05: open an app from the launcher strip", () => {
     await flush();
     expect(shellStageMode.value).toBe("full-shell");
   });
+});
+
+it("a typed web address leads with a row that opens it", async () => {
+  await mount();
+  await type("https://example.com/plans/");
+  expect(sections()[0]).toBe("Address");
+  expect(rows()[0]).toBe("Open example.com/plans");
+  expect(root.querySelector(".pal-nomatch")).toBeNull();
 });

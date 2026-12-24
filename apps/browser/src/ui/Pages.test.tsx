@@ -2929,7 +2929,7 @@ it.each([
     await act(async () => { await S.loadHostHistory(); });
     expect(root.textContent).toContain("No history yet");
     expect(btn("Retry history")).toBeUndefined();
-    expect(historySubtitle()).toBe("0 pages");
+    expect(historySubtitle()).toBeUndefined();
     expect(request.mock.calls).toEqual(Array.from({ length: 4 }, () => ["GET", readHistoryRoute, undefined, { cache: "no-store" }]));
     expect(onOpen).not.toHaveBeenCalled();
   } finally {

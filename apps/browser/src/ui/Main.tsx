@@ -164,6 +164,9 @@ const readerRewrite = (tab: Tab | null | undefined, reader: ReaderState | undefi
   settings.value.labsRewrite && tab && !tab.private && reader?.state === "ready" && !internalPage(tab.url)
     ? rewriteFor(tab.id, reader.article) : undefined;
 
+/** Said about one page, so it goes when that page does. */
+const NOT_ARTICLE = "This page doesn't look like an article, so there's nothing to simplify.";
+
 type FindView = "page" | "opening" | "reader" | "typeset" | "rewrite";
 function findViewOf(reader: ReaderState | undefined, rewriteFront: boolean, typeset?: boolean): FindView {
   if (!reader) return "page";
@@ -403,6 +406,7 @@ export function Main() {
   useLayoutEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
 
   const tab = activeTab.value;
+  useEffect(() => setNote((n) => (n === NOT_ARTICLE ? null : n)), [tab?.id, tab?.url]);
   const startEntry = ownsStartDraft(tab, owners.peek()) ? startDrafts.current.get(tab.id) : undefined;
   const savedStart = startEntry && startEntry.profile === tab?.profile && startEntry.openedAt === tab?.openedAt ? startEntry : undefined;
   const startScopeAtRender = bookmarkReviewScope();
@@ -982,7 +986,7 @@ export function Main() {
       if (!isReadable(article)) {
         setReader(t.id, null);
         // A background result can settle its own Reader request, not the notice on the tab in front.
-        if (activeTab.peek()?.id === t.id) setNote("This page doesn't look like an article, so there's nothing to simplify.");
+        if (activeTab.peek()?.id === t.id) setNote(NOT_ARTICLE);
         return;
       }
       setReader(t.id, { state: "ready", article, source: request.source, position: { top: 0 } });
@@ -995,12 +999,12 @@ export function Main() {
 
   function openFind() {
     if (!web || !findIsCurrent()) return;
-    if (findView === "opening" || (findView === "typeset" && !readerFinder.peek())) {
+    if (findView === "opening" || (findInReader && !readerFinder.peek())) {
       quietToast("Reader is still opening. Try Find again when it’s ready.");
       return;
     }
-    if (findView === "reader" || findView === "rewrite") {
-      quietToast("Find in page isn’t available in this Reader view. Leave Reader mode to search the original page.");
+    if (findView === "rewrite") {
+      quietToast("Find doesn’t search a rewritten article. Go back to the original to use it.");
       return;
     }
     setFind((f) => ({ ...f, open: true }));
@@ -1011,6 +1015,7 @@ export function Main() {
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const findPage = findDocument(tab, info);
   const findView = findViewOf(rd, rewriteFront, settings.value.labsTypeset);
+  const findInReader = findView === "reader" || findView === "typeset"; // both views bring their own finder
   const findTarget = useRef({ id: tab?.id, page: findPage, view: findView });
   const showFind = find.open && findTarget.current.page === findPage && findTarget.current.view === findView;
   function findIsCurrent() {
@@ -1027,14 +1032,14 @@ export function Main() {
   }
   async function runFind(text: string, backwards = false, fresh = false) {
     if (findComposing.current || !tab || !findIsCurrent()) return;
-    const local = findView === "typeset" ? readerFinder.peek() : null;
+    const local = findInReader ? readerFinder.peek() : null;
     if (findView !== "page" && !local) return;
     fresh = fresh || findTimer.current !== null;
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = null;
     const seq = ++findSeq.current;
     try {
-      // Typeset Reader (Labs): with the typeset article in front, find searches the article and lands on its page.
+      // With the Reader in front, find searches the article shown, not the page behind it.
       const r = local ? local(text, backwards) : await findIn(tab.id, text, backwards);
       if (seq !== findSeq.current || !findIsCurrent()) return;
       // A match can pull focus into the page. Restore Find there, not over another focused Browser control.
@@ -1082,8 +1087,8 @@ export function Main() {
     const from = document.activeElement;
     clearFind();
     if (!tab || !findIsCurrent()) return;
-    if (findView !== "page" && findView !== "typeset") return;
-    if (findView === "typeset") readerFinder.peek()?.("", false);
+    if (findView !== "page" && !findInReader) return;
+    if (findInReader) readerFinder.peek()?.("", false);
     void findIn(tab.id, "").catch(() => {});
     if (from && from !== document.body && !from.closest(".find-bar")) return;
     const closed = findSeq.current;
@@ -1534,9 +1539,9 @@ export function Main() {
               if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void runFind(e.currentTarget.value, e.shiftKey); }
               else if (e.key === "Escape") { e.stopPropagation(); closeFind(); }
             }} />
-          <span class={`num muted find-count${find.text && !find.count && !find.pending && !find.composing && !find.msg ? " none" : ""}`} aria-live="polite">{find.msg || find.composing ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <IconButton icon="up" label="Previous match" onClick={() => stepFind(true)} disabled={!find.count} />
           <IconButton icon="down" label="Next match" onClick={() => stepFind()} disabled={!find.count} />
+          <span class={`num muted find-count${find.text && !find.count && !find.pending && !find.composing && !find.msg ? " none" : ""}`} aria-live="polite">{find.msg || find.composing ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <span class={find.msg ? "muted find-msg" : "sr-only"} role="alert">{find.msg ?? ""}</span>
           <span style={{ flex: 1 }} />
           <IconButton icon="x" label="Close find" onClick={closeFind} />
@@ -1725,7 +1730,7 @@ export function Main() {
             <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
             <MenuItem icon="reader" shortcut={formatShortcut("Mod+Shift+R")} disabled={!web} onClick={() => { setMenu(null); void toggleReader(); }}>{rd ? "Leave reader mode" : "Reader mode"}</MenuItem>
             {/* One print entry, shown only where the page's engine says it can (printPage.ts): the built-in engine opens the print dialog, an engine pack saves a PDF. Hidden, not greyed, everywhere else. */}
-            {canSavePdf(engInfo, tab, info) && <MenuItem icon="download" shortcut={formatShortcut("Mod+P")} onClick={() => { setMenu(null); runCommand("browser.savePdf"); }}>{printLabel(engInfo)}</MenuItem>}
+            {canSavePdf(engInfo, tab, info) && <MenuItem icon="doc" shortcut={formatShortcut("Mod+P")} onClick={() => { setMenu(null); runCommand("browser.savePdf"); }}>{printLabel(engInfo)}</MenuItem>}
             <MenuItem icon="user" shortcut={formatShortcut("Mod+Alt+P")} onClick={() => openAtBar("identity", ".br-bar .id-chip", 300)}>Profile…</MenuItem>
             {engineRowInMore && <MenuItem icon="cpu" onClick={() => openAtBar("engine", ".br-bar .eng-chip", 320)}>How Mini browses…</MenuItem>}
             {!standalone && <>
@@ -1746,8 +1751,8 @@ export function Main() {
               }
               window.open(source.url, "_blank", "noopener");
             }}>Open in system browser</MenuItem>
-            {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="popout" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
-            {tab && !standalone && canPointOut && <MenuItem icon="send" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
+            {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
+            {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
             {tab && !standalone && canPractice && <MenuItem icon="wand" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
             {tab && canLassoRegion(tab) && <MenuItem icon="window" onClick={() => { setMenu(null); void startRegionLasso(tab.id); }}>Select part of the page…</MenuItem>}
             {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
@@ -1755,7 +1760,7 @@ export function Main() {
               <MenuItem icon="code" shortcut={formatShortcut("Mod+Alt+I")} onClick={() => { setMenu(null); runCommand("browser.inspect"); }}>Developer tools</MenuItem>
               <MenuItem icon="cursor" shortcut={formatShortcut("Mod+Shift+C")} onClick={() => { setMenu(null); runCommand("browser.inspectPick"); }}>Inspect element…</MenuItem>
             </>}
-            {agentStorageSite && <MenuItem icon="agent" onClick={() => runCommand("browser.agentStorage")}>Agent storage</MenuItem>}
+            {agentStorageSite && <MenuItem icon="db" onClick={() => runCommand("browser.agentStorage")}>Agent storage</MenuItem>}
             {tab && !tab.agent && !tab.private && (
               <>
                 <MenuSep />
@@ -1777,7 +1782,7 @@ export function Main() {
       {agentStorageOpen && <AgentStorageView tab={tab} onClose={() => setAgentStorageOpen(false)} />}
       {menu?.kind === "engine" && tab && (
         <Popup label="How Mini browses" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
-          <div class="sec-title">{badge?.title}</div>
+          {badge?.title && <div class="sec-title">{badge.title}</div>}
           <EngineItems tab={tab} onDone={() => setMenu(null)} />
         </Popup>
       )}
@@ -1801,8 +1806,8 @@ export function Main() {
       {menu?.kind === "cuts" && tab && <CutQuick tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onMore={() => setMenu({ kind: "site", x: menu.x, y: menu.y })} />}
       {menu?.kind === "reader" && openedReaderMenu && currentReaderMenu(openedReaderMenu) && (
         <Popup label="Reader settings" role="dialog" x={menu.x} y={menu.y} width={280} onClose={closeReaderSettings}>
-          <fieldset aria-label="Reader appearance" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            <legend class="cap">Reader appearance</legend>
+          <fieldset class="rd-panel" aria-label="Reader appearance">
+            <legend>Reader appearance</legend>
             <ReaderControls prefs={prefs} typeset={settings.value.labsTypeset}
               onChange={(p) => { if (currentReaderMenu(openedReaderMenu)) setPrefs(p); }}
               onRewrite={settings.value.labsRewrite && tab && !tab.private ? () => {
@@ -1974,11 +1979,11 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
     <Popup label="Site information" x={x} y={y} width={300} onClose={onClose}>
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", padding: "var(--sp-2) var(--sp-2) var(--sp-25)" }}>
         <SiteTile url={tab.url} title={tab.title} size={24} />
-        <div style={{ minWidth: 0 }}><div style={{ fontWeight: "var(--fw-semibold)", overflow: "hidden", textOverflow: "ellipsis" }}>{host}</div>
-          <div style={{ fontSize: "var(--fs-sm)", color: sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}>{status}</div></div>
+        <div style={{ minWidth: 0 }}><div class="site-host">{host}</div>
+          <div class="site-state" style={{ color: sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}><Icon name={sec === "secure" ? "lock" : sec === "insecure" ? "warn" : sec === "local" ? "laptop" : "info"} size={12} />{status}</div></div>
       </div>
       <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-25) var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Third-party cookies {settings.value.blockThirdPartyCookies ? "blocked" : "allowed"}. Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Cookies from other sites are {settings.value.blockThirdPartyCookies ? "blocked" : "allowed"}. Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
       {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} address={tab.url} loading={loading} storageTab={tab} />}
       <AgentStorageSection tab={tab} onOpen={() => setStorageOpen(true)} />

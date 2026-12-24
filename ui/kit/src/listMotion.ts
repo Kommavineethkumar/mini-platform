@@ -11,6 +11,7 @@ import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
 import { leaveRow } from "./exit";
+import { land, play, toMs } from "./flight";
 import { motionLevel } from "./motion";
 import { SETTLE_SM, settle } from "./settle";
 
@@ -31,9 +32,6 @@ export interface ListMotionOptions {
 }
 
 interface Row { el: HTMLElement; parent: HTMLElement | null; x: number; y: number; w: number; h: number }
-
-/** The motion each row is in now, so a second change can carry on from where the row is drawn. */
-const moving = new WeakMap<HTMLElement, () => void>();
 
 /** Pure: the keys that kept their order relative to each other (a longest increasing run); the others overtook them. */
 export function keptOrder(before: readonly string[], after: readonly string[]): Set<string> {
@@ -66,13 +64,6 @@ function measure(root: HTMLElement, selector: string, keys: readonly string[]): 
   return out;
 }
 
-function toMs(raw: string, fallback: number): number {
-  const m = /^([\d.]+)(ms|s)$/.exec(raw.trim());
-  if (!m) return fallback;
-  const n = Number(m[1]) * (m[2] === "s" ? 1000 : 1);
-  return Number.isFinite(n) ? n : fallback;
-}
-
 /** The colour behind `el`: the nearest solid fill. Null where that is not a plain colour (glass, a picture). */
 function ground(el: HTMLElement): string | null {
   for (let n: HTMLElement | null = el.parentElement; n; n = n.parentElement) {
@@ -103,24 +94,6 @@ function lift(el: HTMLElement): () => void {
     if (el.isConnected) void getComputedStyle(el).backgroundColor;
     el.style.transition = was.transition;
   };
-}
-
-function play(el: HTMLElement, frames: Keyframe[], opts: KeyframeAnimationOptions, undo?: () => void): void {
-  let anim: Animation;
-  try { anim = el.animate(frames, opts); } catch { undo?.(); return; }
-  let timer = 0;
-  const done = () => {
-    if (moving.get(el) !== stop) return;
-    clearTimeout(timer);
-    moving.delete(el);
-    undo?.();
-  };
-  const stop = () => { done(); try { anim.cancel(); } catch { /* already gone */ } };
-  moving.set(el, stop);
-  anim.onfinish = done;
-  anim.oncancel = done;
-  // A hidden window sends no animation events; timers still fire.
-  timer = setTimeout(done, Number(opts.duration) + Number(opts.delay ?? 0) + 120) as unknown as number;
 }
 
 function run(root: HTMLElement, before: Map<string, Row>, after: Map<string, Row>, swapped: boolean): void {
@@ -193,7 +166,7 @@ export function useListMotion(container: RefObject<HTMLElement | null>, keys: re
     const was = before.current, root = container.current;
     before.current = null;
     if (!was || !root) return;
-    for (const { el } of was.values()) moving.get(el)?.();
+    for (const { el } of was.values()) land(el);
     run(root, was, measure(root, selector, keys), swapped);
   }, [sig]);
 }
