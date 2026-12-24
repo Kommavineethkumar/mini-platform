@@ -15966,14 +15966,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.9.1",
+    "version": "0.10.0",
     "sha256": "3cb73e23658206ac94501fd6599a683aaae5331e477d6ca403cc244196f8331a",
     "size": 805660,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.9.1",
+      "version": "0.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17478,7 +17478,7 @@
           "key": "labsLineUp",
           "type": "boolean",
           "title": "Labs: Line up",
-          "description": "Tidy a loose selection into a neat grid in one step: select notes or shapes and choose Line up in the Arrange menu or press Alt+G. The note that follows switches to colour columns or, while a dot vote's votes are shown, most dots first, and Put back returns them. Each is one undo step. Off by default; also in Settings › Labs.",
+          "description": "After you tidy up a selection (Tidy up in the Arrange menu, or Alt+G), a small note switches it to colour columns or, while a dot vote's votes are shown, most dots first, and Put back returns everything. Each is one undo step. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -17519,9 +17519,9 @@
         {
           "key": "labsGaps",
           "type": "boolean",
-          "title": "Labs: Even gaps",
-          "description": "While you move a shape among others in a row or a column, it also snaps where the space beside it matches a space already there: halfway between two neighbours, or one more step along an evenly spaced row. The equal spaces are marked with their size while you hold it. Off by default; also in Settings › Labs.",
-          "default": false
+          "title": "Distances while moving",
+          "description": "While you move a shape, see how far it is from the nearest shapes. In a row or a column it also settles where the spaces are equal, and marks them. Also in Settings › Labs, as Even gaps.",
+          "default": true
         },
         {
           "key": "labsTallies",
@@ -23230,14 +23230,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "sha256": "a2419680c2306c444647660dde53a9c211b0426b0565d4d6c502a3bf732fa731",
     "size": 389923,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -38669,14 +38669,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "sha256": "026f4965ee7dda4800a7e60e1a58c1a50fe81458a087f0f4fb75dc7270606c98",
     "size": 1468985,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
