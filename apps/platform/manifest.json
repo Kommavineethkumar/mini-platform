@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -158,8 +158,214 @@
     },
     {
       "id": "platform.command.run.v1",
-      "title": "Run a program",
-      "description": "Runs one program from a fixed list with arguments, in the workspace folder, and returns its exit code and output. Use it for a one-off command whose result you need: a test run, a build, a version check. There is no shell: no pipes, no && and no redirects, so pass each argument separately. A timeout is a normal result. For a command the person should watch or that keeps running (a dev server), use Terminal; to read or change files, use Files; for git status, diff, log and commit, use the git tools.",
+      "title": "Run a program in this workspace",
+      "description": "Runs one program from a fixed list with arguments, in the workspace folder, and returns its exit code and output. Use it for a one-off command whose result you need: a test run, a build, a version check. The program is held in: it reads and changes files in the workspace folder only, has no internet, and cannot reach other programs or the person's other files. The project's .git and tool settings (.mini, .vscode and the like) are read-only to it, and its home folder is its own. If it has to download something (npm install), use platform.command.online.v1. There is no shell: no pipes, no && and no redirects, so pass each argument separately. A timeout is a normal result. For a command the person should watch or that keeps running (a dev server), use Terminal; to read or change files, use Files; for git status, diff, log and commit, use the git tools.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "git",
+              "node",
+              "npm",
+              "pnpm",
+              "python3",
+              "cargo",
+              "make",
+              "ls",
+              "cat",
+              "grep",
+              "rg",
+              "wc",
+              "head",
+              "tail",
+              "date",
+              "uname",
+              "which"
+            ],
+            "description": "The program to run."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 8000
+            },
+            "maxItems": 200,
+            "description": "Arguments, one per item."
+          },
+          "cwd": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "A folder inside the workspace to run in. Leave out for the workspace folder."
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600000,
+            "description": "Stop the program after this many milliseconds."
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "putBack": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files other programs act on by themselves (git hooks, Mini's hooks) that it changed. Mini stopped it and put them back."
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "stdout",
+          "stderr",
+          "timedOut"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "timeoutMs": 600000,
+      "preview": {
+        "kind": "text",
+        "template": "Runs “{command}” in this workspace's folder only, with no internet"
+      }
+    },
+    {
+      "id": "platform.command.online.v1",
+      "title": "Run a program with the internet",
+      "description": "The same as platform.command.run.v1, and the program may also reach web addresses. Use it only when the command has to download or call something (npm install, cargo fetch); the person is told that it can send out what it reads in the workspace folder.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "git",
+              "node",
+              "npm",
+              "pnpm",
+              "python3",
+              "cargo",
+              "make",
+              "ls",
+              "cat",
+              "grep",
+              "rg",
+              "wc",
+              "head",
+              "tail",
+              "date",
+              "uname",
+              "which"
+            ],
+            "description": "The program to run."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 8000
+            },
+            "maxItems": 200,
+            "description": "Arguments, one per item."
+          },
+          "cwd": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "A folder inside the workspace to run in. Leave out for the workspace folder."
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600000,
+            "description": "Stop the program after this many milliseconds."
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "putBack": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files other programs act on by themselves (git hooks, Mini's hooks) that it changed. Mini stopped it and put them back."
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "stdout",
+          "stderr",
+          "timedOut"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "timeoutMs": 600000,
+      "preview": {
+        "kind": "text",
+        "template": "Runs “{command}” in this workspace's folder with the internet. It could send out what it reads there"
+      }
+    },
+    {
+      "id": "platform.command.outside.v1",
+      "title": "Run a program with full access to this computer",
+      "description": "Runs a program from the same list with nothing held back: everything the person's own account can reach, the internet, other programs and .git included. Use it only when platform.command.run.v1 and platform.command.online.v1 cannot do the job, or say that this computer cannot hold a command in, and tell the person why.",
       "input": {
         "type": "object",
         "properties": {
@@ -243,7 +449,11 @@
       },
       "sideEffect": "destructive",
       "handler": "worker",
-      "timeoutMs": 600000
+      "timeoutMs": 600000,
+      "preview": {
+        "kind": "text",
+        "template": "Runs “{command}” with full access: all your files, other programs and the internet"
+      }
     },
     {
       "id": "platform.project.new.v1",
@@ -5730,7 +5940,7 @@
       "roots": [
         "${workspace}"
       ],
-      "reason": "Run a program from this fixed list in your workspace folder when an agent asks, with no shell, bounded output and a timeout"
+      "reason": "Run a program from this fixed list in your workspace folder when an agent asks, with no shell, bounded output and a timeout. It is kept to that folder, with no internet, unless you say yes to more"
     },
     {
       "id": "host.git",

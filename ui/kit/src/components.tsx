@@ -944,6 +944,9 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // Asked as the overlay goes: whether what it was opened from is still the place to go back to.
   const mayRestore = useRef(o.mayRestore);
   mayRestore.current = o.mayRestore;
+  // Escape is answered by what the overlay was last drawn with: its first `onClose` knows nothing of what was typed since.
+  const latest = useRef(o);
+  latest.current = o;
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
@@ -981,8 +984,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       if (e.key === "Escape" && o.onEscape) {
         if (e.isComposing || e.keyCode === 229) return;
         // Only the layer on top, the one opened last, closes: the one under it stays for the next Escape.
-        if (topEscapeScope() !== me || o.canEscape?.() === false) return;
-        e.stopPropagation(); e.preventDefault(); o.onEscape(); return;
+        if (topEscapeScope() !== me || latest.current.canEscape?.() === false) return;
+        e.stopPropagation(); e.preventDefault(); latest.current.onEscape?.(); return;
       }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
         const items = [...el.querySelectorAll<HTMLElement>(stop)];
