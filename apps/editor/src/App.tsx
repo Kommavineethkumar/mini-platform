@@ -37,6 +37,8 @@ import { pathWithLine, useNeighbours } from "./handOff";
 import { PathRows } from "./PathRows";
 import { ChangeCount, ChangesCard } from "./changes/ChangesCard";
 import { useChanges } from "./changes/useChanges";
+import { useGitChanges } from "./gitchanges/useGitChanges";
+import { type ChangedFile, lineNow, nextFile } from "./gitchanges/model";
 import { countSelection, linesLabel, selectionLabel, type SelectionCount } from "./counts";
 import { autosaveOn, wrapLinesOn } from "./settings";
 import { AUTOSAVE_PAUSE_MS, Autosaver, autosaveHold } from "./autosave";
@@ -82,6 +84,9 @@ const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffVie
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
 const LazyQuickOpen = lazyModule(() => import("./QuickOpen").then((m) => m.QuickOpen));
 const LazyReviewPanel = lazyModule(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
+/** Changes since your last commit (Labs, ./gitchanges): the panel, and the file against that commit under Diff. */
+const LazyChangedFiles = lazyModule(() => import("./gitchanges/ChangedFiles").then((m) => m.ChangedFiles));
+const LazyCommitDiff = lazyModule(() => import("./gitchanges/CommitDiff").then((m) => m.CommitDiff));
 /** Write beside the preview (Labs, ./beside): loads the first time Both shows. */
 const LazyBesidePane = lazyModule(() => import("./beside/BesidePane").then((m) => m.BesidePane));
 /** Keep a second file in view (Labs, ./twofiles): loads the first time a file is kept beside. */
@@ -230,7 +235,8 @@ export function App() {
   const [compact, setCompact] = useState(false);
   const [showTree, setShowTree] = useState(true);
   const [mode, setMode] = useState<Mode>("edit");
-  const [diffBase, setDiffBase] = useState<"saved" | "checkpoint">("saved");
+  const [diffAgainst, setDiffBase] = useState<"saved" | "checkpoint" | "commit">("saved");
+  const [commitRows, setCommitRows] = useState<DiffRow[]>([]);
   const [checkpoint, setCheckpoint] = useState<CheckpointDiff | null>(null);
   const [checkpointAttempt, setCheckpointAttempt] = useState(0);
   const retriedCheckpoint = useRef<CheckpointDiff>();
@@ -297,9 +303,6 @@ export function App() {
   /** Tables as a grid (Labs): the grid edits the same document, so what is being typed in it goes in before the document is read. */
   const grid = useGridMode();
   const gridLink = grid.link;
-  /** See what you changed (Labs, ./changes): the text each open file started from, and the marks where it differs now. */
-  const textShows = useRef(false);
-  const changes = useChanges(view, activeRef, active, textShows);
   /** Say what is wrong in this file (Labs, ./problems): for the kinds of file it can be sure of, the one in front. */
   const problems = useProblems(view, activeRef, active, tabs.find((t) => t.path === active && t.kind === "text")?.name);
   /** Living seams (labs): this frame's session ids for files, so a copy's place names its file without its path (seams.ts). */
@@ -331,6 +334,12 @@ export function App() {
   const setTaken = useCallback((next: string[]) => { takenRef.current = next; paintTaken(next); }, []);
   const folderGone = taken.includes(FOLDER_CAP);
   const folderTaken = (): boolean => takenRef.current.includes(FOLDER_CAP);
+  /** See what you changed (Labs, ./changes): the text each open file started from, and the marks where it differs now. */
+  const textShows = useRef(false);
+  /** Changes since your last commit (Labs, ./gitchanges): what git says of the folder, only read, and the texts the marks count from. */
+  const frontFile = tabs.find((t) => t.path === active && t.kind === "text" && !t.draft && !t.unavailable)?.path ?? null;
+  const git = useGitChanges({ front: frontFile, files: tabs, taken: folderGone, other: quick || find !== null || parts !== null || lines.open, onShow: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); lines.close(); } });
+  const changes = useChanges(view, activeRef, active, textShows, git.bases);
   /**
    * Counts each time the folder was taken back or put back. A read begun under one count (Quick Open's index, Find in Files, a
    * pinned file's check) is dropped when it lands under another, so an answer sent before the word never shows after it.
@@ -2110,6 +2119,7 @@ export function App() {
   onWatched.current = (listingMoved) => {
     if (listingMoved) reloadTree(false);
     void checkExternal();
+    void git.refresh();
   };
   useEffect(() => {
     let timer: number | undefined, listingMoved = false;
@@ -2184,6 +2194,8 @@ export function App() {
   const shown: Shown = plain === "edit" && grid.shows(tab) ? "table" : plain;
   if (shown === "table") modeRef.current = "table";
   const showEditor = isText && shown === "edit";
+  /** The last commit is a choice only where there is one. */
+  const diffBase = diffAgainst === "commit" && (!git.ready || !frontFile) ? "saved" : diffAgainst;
   const picked = view.current?.state.selection.main;
   const runnable = showEditor && (moreMenu || addOnMenu) ? rowsNow(addOnRows, !!picked && picked.to > picked.from) : [];
   const both = showEditor && isMd && beside.offered && beside.chosen && !two.second; // two sides at most: the kept file, or the page
@@ -2271,6 +2283,17 @@ export function App() {
     return () => { reading = false; };
   }, [shown, diffBase, active, tab?.mtime, checkpointAttempt]);
 
+  /** Open a file that changed since the last commit, at its first change; a new folder opens in Files. */
+  const openChanged = async (f: ChangedFile) => {
+    git.close();
+    if (f.kind === "folder") { mini.ui.openView({ app: "dev.mini.files", view: "main", params: { path: f.path.replace(/\/$/, "") } }); return; }
+    const seq = contextSeq.current, pick = picks.current, line = await git.placeOf(f);
+    if (!live(seq) || pick !== picks.current) return; // something else was opened meanwhile
+    const now = stateOf(f.path)?.doc, disk = saved.current.get(f.path);
+    await openFile(f.path, line ? { line: now && disk && !now.eq(disk) ? lineNow(disk.toString(), now.toString(), line) : line } : undefined).catch(() => {});
+  };
+  const nextChanged = git.ready && frontFile ? nextFile(git.files, frontFile) : undefined;
+
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
   const hints = useMemo(() => folderHints(tabs.filter((t) => !t.draft).map((t) => t.path)), [tabs]);
@@ -2281,7 +2304,7 @@ export function App() {
   const closingDir = closingTab && !closingTab.draft ? dirname(closingTab.path) : "";
   const crumbs = tab ? (tab.draft ? [tab.name] : tab.path.split("/")) : [];
   const cp = checkpoint && tab && checkpoint.path === tab.path ? checkpoint : null;
-  const diffRows = diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
+  const diffRows = diffBase === "commit" ? commitRows : diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
   // Round two hundred and eighty-seven: the checkpoint's added lines, what a write through Files brought in, are drawn with a
   // card or routing number masked (`checkpointShown`); the +/− counts are of the rows as Files gave them.
   const cpRows = cp && "rows" in cp ? cp.rows : undefined;
@@ -2494,13 +2517,13 @@ export function App() {
           {tab && shown === "diff" && (
             <div class="ed-pane">
               <div class="pane-bar">
-                <Segmented label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }]} value={diffBase} onChange={setDiffBase} />
-                <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
+                <Segmented label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }, ...(git.ready && frontFile ? [{ value: "commit" as const, label: "Last commit" }] : [])]} value={diffBase} onChange={setDiffBase} />
+                <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "commit" ? `Last commit → saved file${dirtyTab ? ", without your unsaved edits" : ""}` : diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
                 <span class="grow" />
                 {diffRows.length > 0 && <span class="num"><span class="add">+{stats.added}</span> <span class="del">−{stats.removed}</span></span>}
               </div>
               <div class="pane-body">
-                {diffBase === "saved" ? (
+                {diffBase === "commit" ? <LazyCommitDiff git={git} path={tab.path} from={git.files.find((f) => f.path === tab.path)?.from} name={tab.name} stamp={tab.mtime} onRows={setCommitRows} /> : diffBase === "saved" ? (
                   unsaved.length ? <LazyDiffView rows={unsaved} label={`Unsaved changes in ${tab.name}`} /> : <div class="center"><Empty icon="check" title="No unsaved changes" sub={`${tab.name} matches the saved file.`} /></div>
                 ) : !cp || "loading" in cp ? <div class="center"><Spinner color="var(--muted)" /></div>
                   : "error" in cp ? <div class="center"><Empty icon="warn" title="Can't compare with a checkpoint" sub={`Checkpoints are kept by the Files app. ${cp.error}`}
@@ -2527,6 +2550,7 @@ export function App() {
 
           {dryRun && <BarDryRunView run={dryRun} />}
           {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} held={viewsHeld} onLibrary={openLibrary} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          {git.shown && <LazyChangedFiles git={git} front={active} unsaved={dirtyPaths.size > 0} onLibrary={openLibrary} onOpen={(f) => void openChanged(f)} />}
           {find !== null && <LazyFindInFiles initial={find} memory={findPlace} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
@@ -2538,7 +2562,7 @@ export function App() {
         </div>
       </main>
 
-      {showEditor && <ChangesCard changes={changes} />}
+      {showEditor && <ChangesCard changes={changes} next={nextChanged && { name: basename(nextChanged.path), path: nextChanged.path, go: () => void openChanged(nextChanged) }} />}
       {askMenu && (
         <Popover x={askMenu.x} y={askMenu.y} width={Math.min(330, window.innerWidth - 16)} label="Ask Agent" onClose={() => setAskMenu(null)}>
           <MenuItem icon="info" agent shortcut={formatShortcut("Mod+Shift+E")} sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
@@ -2550,6 +2574,7 @@ export function App() {
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={248} label="More" onClose={() => setMoreMenu(null)}>
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
+          {git.offered && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed since last commit</MenuItem>}
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
           {partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
           {showEditor && view.current && <MenuItem check={!!loadedEditorCore()?.tabLeaves(view.current)} shortcut={formatShortcut(isApplePlatform() ? "Shift+Alt+M" : "Ctrl+M")}
@@ -2560,7 +2585,7 @@ export function App() {
           {showEditor && changes.on && changes.count.now() > 0 && <>
             <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>
             <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>
-            <MenuItem onClick={() => { setMoreMenu(null); changes.beginHere(); }}>Start again from here</MenuItem>
+            {!changes.fromCommit() && <MenuItem onClick={() => { setMoreMenu(null); changes.beginHere(); }}>Start again from here</MenuItem>}
           </>}
           {two.on && tab && two.path !== tab.path && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.keep(tab.path); view.current?.focus(); }}>Keep this file beside</MenuItem>}
           {two.path && (!two.wide || two.path === tab?.path) && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.close(); }}>Close {two.name} beside</MenuItem>}
