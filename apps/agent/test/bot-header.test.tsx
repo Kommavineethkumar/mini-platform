@@ -49,6 +49,20 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+describe("calling a bot", () => {
+  it("offers Call beside the name only with a Voice that can, and rings that bot", async () => {
+    const calls: unknown[][] = [];
+    const { c, mini, id } = await setup();
+    await act(() => render(<BotHeader c={c} s={c.state} conv={c.state.conv!} onEdit={() => {}} />, root));
+    expect(root.querySelector('button[aria-label="Call Scout"]')).toBeNull();
+    await act(() => render(null, root));
+    (mini as { link?: unknown }).link = { consume: () => ({ status: { state: "up", peer: { features: ["calls"] } }, on: () => () => {}, call: async (...a: unknown[]) => { calls.push(a); }, close() {} }) };
+    await act(() => render(<BotHeader c={c} s={c.state} conv={c.state.conv!} onEdit={() => {}} />, root));
+    await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label="Call Scout"]')!.click(); });
+    expect(calls).toEqual([["start", { source: "agent", call: { id, title: "Scout", kind: "bot" } }]]);
+  });
+});
+
 /** A controller with two bots: Relay, then Scout (the open chat). */
 async function setup() {
   const s = stub();
