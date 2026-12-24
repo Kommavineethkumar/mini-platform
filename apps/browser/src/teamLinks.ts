@@ -2,15 +2,14 @@
 // in core/teamLinks.ts, the room in teamPages.ts, the dialog in ui/TeamLinkDialog.tsx, the list in ui/TeamLinks.tsx.
 //
 // A name opens one page for everybody, so a name that is taken is pointed elsewhere only when the person was shown where it leads now.
-import { effect, signal } from "@preact/signals";
 import type { CollabOp } from "@mini/sdk";
 import { TEAM_LINKS_MAX, linkId, linkName, linkWords, type TeamLink, type TeamLinkRow } from "./core/teamLinks";
 import { teamOffer, type Offer, type Refusal } from "./core/teamPages";
 import { mini } from "./mini";
-import { TEAM_CLOSED, said, teamHere, teamLinks, teamPagesStatus, teamWhy } from "./teamPages";
+import { TEAM_CLOSED, askOfTeam, said, teamHere, teamLinks, teamWhy } from "./teamPages";
 
 /** What the dialog is about: a page, and the link being changed when there is one. */
-export const teamLinkAsk = signal<{ offer: Offer; row?: TeamLinkRow } | null>(null);
+export const teamLinkAsk = askOfTeam<{ offer: Offer; row?: TeamLinkRow }>();
 
 const REFUSED: Record<Refusal, string> = {
   private: "Pages in private tabs are not shared.",
@@ -49,6 +48,3 @@ export async function removeTeamLink(id: string): Promise<string | null> {
   if (!at.room.get(id)) return null;
   try { await at.room.remove(id); return null; } catch (e) { return teamWhy(e, "The link was not removed."); }
 }
-
-/** What was asked in one workspace is not saved in another. */
-export const startTeamLinks = (): (() => void) => effect(() => { if (teamPagesStatus.value !== "ready") teamLinkAsk.value = null; });

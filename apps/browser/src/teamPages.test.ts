@@ -561,6 +561,14 @@ describe("a note on a whole site", () => {
     expect(toast).toHaveBeenLastCalledWith("Sites in private tabs are not shared.");
   });
 
+  it.each([["note", "menu:siteNote"], ["page", "menu:teamPage"]])("leaves no dialog about a %s open over another workspace", async (_what, press) => {
+    await item(press);
+    expect(dialog()).not.toBeNull();
+    await toScope(scopeOf("member", { key: "w:acc/org/other", workspaceId: "other", label: { workspace: "Studio" } }));
+    expect(dialog()).toBeNull();
+    expect(entries.size).toBe(0);
+  });
+
   it("is on the Team side of Read later, where the writer changes it and others ask before removing it", async () => {
     await add("s:note1");
     await item("menu:siteNote");
