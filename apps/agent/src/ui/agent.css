@@ -1444,6 +1444,12 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .sub-card .sub-steps { margin: 0; padding-left: 0; border-left: 0; gap: 0; }
 /* What an answer is plainly for (AnswerNext.tsx): two small buttons with the answer, their marks under its first letter. */
 .ag-next { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); }
+/* Labs: a widget put under an answer (LiveCard.tsx): as wide as a form in the chat, not as the text. */
+.ag-live { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 460px; padding: var(--sp-3); }
+.ag-live-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
+.ag-live-head > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-live-head > .muted { flex: none; margin-inline-end: auto; font-size: var(--fs-meta); }
+.ag-live-foot { display: flex; justify-content: flex-end; }
 /* Under an answer's icons the line about its run belongs to them: near them, not a whole turn's gap below. */
 .msg-actions + .run-foot { margin-top: calc(-1 * var(--sp-25)); }
 .run-foot { display: flex; align-items: center; gap: var(--sp-05) var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }

@@ -33,6 +33,7 @@ import { planActions } from "./planActions";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { useAskAbout } from "./AskAbout";
 import { AnswerNext } from "./AnswerNext";
+import { useLiveCards } from "./liveCards";
 import { MessageMenu } from "./MessageMenu";
 import { waitingSkills } from "../core/skillChoices";
 import { keepSteps } from "./keepSteps";
@@ -1135,6 +1136,7 @@ export function Chat({ c }: { c: Controller }) {
   useEffect(() => setCompare((cur) => (cur && cur.convId !== convId ? null : cur)), [convId]);
   useEffect(() => { if (settingsOf && settingsOf !== convId) setStudio(null); }, [convId]);
   const conv = s.conv;
+  const underAnswer = useLiveCards(c, conv); // Labs: an app's own widget under an answer about it
   // Kept answers are in the chat list: asking for them from ⌘K opens it.
   useEffect(() => { if (s.chatFilter === "kept") setShowList(true); }, [s.chatFilter]);
   // A kept answer that was opened: its chat is on screen now, so the thread goes to it, after the thread has gone to its end.
@@ -1430,6 +1432,7 @@ export function Chat({ c }: { c: Controller }) {
                     } : {})}
                     {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} keepSteps={() => keepSteps(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
+                    {!conv.mailOf && !scrubbing && underAnswer(s.runs[it.runId], i === conv.items.length - 1 && !s.session.running, conv.items[i - 1]?.kind === "user" ? (conv.items[i - 1] as { text: string }).text : "")}
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running}
                       {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} />}
                     <UseAnswer c={c} s={s} runIds={[it.runId]} />
