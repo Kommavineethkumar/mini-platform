@@ -14,7 +14,7 @@ import type { PageProps } from "../common/shell";
 import { PROVIDER_KINDS, ROUTING_TASKS, assistantSteps, assistantSub, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type AssistantStep, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { AcpRegistry } from "./AcpRegistry";
 import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
-import { HARNESS_LINES, RUNTIME_PRESETS, protocolOf, type RuntimePreset } from "./harnessLogic";
+import { HARNESS_LINES, RUNTIME_PRESETS, ownDetails, protocolOf, technicalError, type RuntimePreset } from "./harnessLogic";
 import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { SettingsNone } from "./SettingsNone";
 import { QuotaMeters } from "./QuotaMeters";
@@ -277,6 +277,8 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [command, setCommand] = useState("");
+  // The preset picked, kept while its command is edited, so the field being typed in never moves.
+  const [picked, setPicked] = useState<RuntimePreset>();
   const [args, setArgs] = useState<string[]>([]);
   const [profileKey, setProfileKey] = useState<string>();
   const [profilePath, setProfilePath] = useState("");
@@ -319,6 +321,9 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
     return () => { mounted.current = false; stop(); };
   }, []);
   const applyPreset = (p: RuntimePreset) => {
+    setPicked(p);
+    // Its own name is a good start; one the person typed stays.
+    if (!name.trim() || name === picked?.label) setName(p.label);
     setCommand(p.command);
     setArgs([...p.args]);
     setProfileKey(p.profile);
@@ -328,7 +333,6 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
     if (!preset) return;
     action.setError(undefined);
     applyPreset(preset);
-    if (!name.trim()) setName(preset.label);
     setAdding(true);
     onPresetOpened?.();
   }, [preset]);
@@ -358,6 +362,7 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
     const row = await action.run(() => api.registerAcp({ name: name.trim(), command: command.trim(), args, profile: profileKey && profilePath.trim() ? [profileKey, profilePath.trim()] : undefined }));
     if (!row) return;
     setAdding(false);
+    setPicked(undefined);
     setName("");
     setCommand("");
     setArgs([]);
@@ -365,6 +370,18 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
     setProfilePath("");
     await registrations.reload();
   };
+
+  const technical = <>
+    <Field label="Executable" value={command} onInput={setCommand} placeholder="hermes" mono />
+    {args.map((arg, i) => <Field key={i} label={`Argument ${i + 1}`} value={arg} mono
+      onInput={(value) => setArgs((current) => current.map((item, index) => index === i ? value : item))} />)}
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
+      <Button size="sm" disabled={args.length >= 32} onClick={() => setArgs((current) => [...current, ""])}>Add argument</Button>
+      {args.length > 0 && <Button size="sm" kind="ghost" onClick={() => setArgs((current) => current.slice(0, -1))}>Remove last argument</Button>}
+    </div>
+    {profileKey && <Field label="Account profile directory" value={profilePath} onInput={setProfilePath} mono
+      hint="Optional absolute path. Use a different profile directory for each account." />}
+  </>;
 
   return <SettingGroup boxRef={list} id="acp" title="Other assistants" sub="Assistants installed on this computer that Mini can start and use (agent providers).">
     <Setting id="add-acp" title="Add an assistant" sub="Add one that is installed on this computer, or find more in the ACP Registry." control={<>
@@ -423,20 +440,17 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       <Button onClick={() => setAdding(false)} disabled={action.busy}>Cancel</Button>
       <Button kind="primary" onClick={add} disabled={action.busy || !name.trim() || !command.trim()}>{action.busy ? "Adding…" : "Add"}</Button>
     </>}>
-      <Select label="Provider preset" value={RUNTIME_PRESETS.find((preset) => preset.command === command)?.label ?? ""} options={[{ value: "", label: "Choose a preset or enter a command" },
+      <Select label="Provider preset" value={picked?.label ?? ""} options={[{ value: "", label: "Choose a preset or enter a command" },
         ...RUNTIME_PRESETS.map((preset) => ({ value: preset.label, label: preset.label }))]} onChange={(value) => {
         const chosen = RUNTIME_PRESETS.find((item) => item.label === value);
         if (chosen) applyPreset(chosen);
+        else setPicked(undefined);
       }} />
       {command.trim() && <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{HARNESS_LINES[protocolOf(command.trim(), args)]}</p>}
-      {profileKey && <Field label="Account profile directory" value={profilePath} onInput={setProfilePath} mono
-        hint="Optional absolute path. Use a different profile directory for each account." />}
       <Field label="Account name" value={name} onInput={setName} placeholder="Hermes personal" />
-      <Field label="Executable" value={command} onInput={setCommand} placeholder="hermes" mono />
-      {args.map((arg, i) => <Field key={i} label={`Argument ${i + 1}`} value={arg} mono
-        onInput={(value) => setArgs((current) => current.map((item, index) => index === i ? value : item))} />)}
-      <Button size="sm" disabled={args.length >= 32} onClick={() => setArgs((current) => [...current, ""])}>Add argument</Button>
-      {args.length > 0 && <Button size="sm" kind="ghost" onClick={() => setArgs((current) => current.slice(0, -1))}>Remove last argument</Button>}
+      {/* A preset fills these in, so they wait under "More details" unless the person changed one or one is wrong. */}
+      {picked ? <MoreOptions key={picked.label} name="assistant-details" summary="More details · how Mini starts it"
+        open={ownDetails(picked, { command, args, profilePath }) || technicalError(action.error)}><div class="set-disc-form">{technical}</div></MoreOptions> : technical}
       <ErrorNote error={action.error} />
     </Dialog>}
   </SettingGroup>;
