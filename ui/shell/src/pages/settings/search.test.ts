@@ -171,6 +171,7 @@ const ROW_ALIASES: Record<string, string[]> = {
   engine: [],
   // Stands in for the whole group where Agent is not installed.
   models: ["agent-harness-missing"],
+  relay: ["relay-pair-joined"], // there for a minute after a device pairs; "pair" finds the card it is in
   diagnostics: [],
   agents: [],
   about: [],
