@@ -6,9 +6,12 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { HostError, api, type ModelProvider } from "../../api/client";
 import { must } from "../../testSupport";
+import { openUrl } from "../../state/openUrl";
 import { ProviderDialog } from "./Models";
 import type { ProviderForm } from "./modelsLogic";
 import { checkService, connectedText, pickModels } from "./serviceCheck";
+
+vi.mock("../../state/openUrl", async (orig) => ({ ...await orig<typeof import("../../state/openUrl")>(), openUrl: vi.fn(() => true) }));
 
 const no = (message: string) => new HostError(400, { code: "invalid_input", message });
 const REFUSED = "The provider rejected this account's credentials.", OFFLINE = "Could not reach the provider's model catalog.", EMPTY = "The provider returned no models for this account.";
@@ -47,16 +50,16 @@ describe("asking the service", () => {
 
 describe("the dialog", () => {
   let root: HTMLElement;
-  const saved = vi.fn();
+  const saved = vi.fn(), closed = vi.fn();
   const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === name);
   const press = (name: string) => act(async () => { must(button(name), name).click(); });
   const type = (el: HTMLInputElement, v: string) => act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
   const key = () => must(document.querySelector<HTMLInputElement>('input[type="password"]'), "the key");
   const more = () => must(document.querySelector<HTMLDetailsElement>('details[data-more="provider-more"]'), "More details");
   beforeEach(() => {
-    saved.mockClear();
+    saved.mockClear(); closed.mockClear(); vi.mocked(openUrl).mockClear();
     root = document.createElement("div"); document.body.appendChild(root);
-    act(() => render(h(ProviderDialog, { onClose: vi.fn(), onSaved: saved }), root));
+    act(() => render(h(ProviderDialog, { onClose: closed, onSaved: saved }), root));
   });
   afterEach(() => { act(() => render(null, root)); root.remove(); });
 
@@ -105,5 +108,16 @@ describe("the dialog", () => {
     await press("Connect anyway");
     await vi.waitFor(() => expect(more().open).toBe(true));
     expect(more().textContent).toContain("Name at least one model.");
+  });
+
+  it("takes the person to the page where the service makes keys, for each service that has one", async () => {
+    const pick = (name: string) => act(() => { must([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent?.includes(name))).click(); });
+    await press("Get a key from Anthropic");
+    expect(openUrl).toHaveBeenLastCalledWith("https://console.anthropic.com/settings/keys");
+    expect(closed).toHaveBeenCalledTimes(1);
+    pick("OpenAI");
+    await press("Get a key from OpenAI");
+    expect(openUrl).toHaveBeenLastCalledWith("https://platform.openai.com/api-keys");
+    for (const none of ["Ollama", "OpenAI-compatible"]) { pick(none); expect(document.body.textContent).not.toContain("Get a key"); }
   });
 });
