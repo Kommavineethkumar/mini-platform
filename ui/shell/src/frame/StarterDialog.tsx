@@ -7,7 +7,7 @@ import type { CollabScope } from "@mini/types";
 import { AppIcon } from "../pages/common/ui";
 import { announce } from "../state/announce";
 import { appById, toast } from "../state/store";
-import { closeStarters, openShape, placeName, placeWord, readStarted, starterAppHere, starterOffer, starterSheet, undoStarter, type Started } from "../state/starters";
+import { canKeepSet, closeStarters, openShape, placeName, placeWord, readStarted, starterAppHere, starterOffer, starterSheet, undoStarter, type Started } from "../state/starters";
 import { putSetBack, removeSet, savedSets } from "../state/savedSets";
 import type { SavedSet } from "../state/shapeOf";
 import { STARTER_APPS, STARTER_KINDS } from "../state/starterApps";
@@ -83,7 +83,7 @@ function Starter({ scope }: { scope: CollabScope }) {
         <legend class="lbl">Set</legend>
         {STARTER_SETS.map((s) => <Radio key={s.id} name="starter-set" checked={s.id === setId} onChange={() => choose(s.id, s.name)} label={s.name} sub={s.blurb} disabled={busy} />)}
         {ours.map(({ set: s, by }) => <Radio key={s.id} name="starter-set" checked={s.id === setId} onChange={() => choose(s.id, s.name)} label={s.name} sub={`${s.blurb}. Saved by ${by.id === scope.self?.id ? "you" : by.name}`} disabled={busy} />)}
-        {(own || starterOffer.value?.key !== scope.key) && (
+        {canKeepSet.value && (own || starterOffer.value?.key !== scope.key) && (
           <div class="starter-own">
             {own && <Button size="sm" kind="ghost" onClick={() => void takeOut(own)}>Take out this set</Button>}
             {starterOffer.value?.key !== scope.key && <Button size="sm" kind="ghost" onClick={() => { closeStarters(); openShape(scope); }}>Save this {placeWord(scope)} as a set…</Button>}

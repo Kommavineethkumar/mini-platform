@@ -14,7 +14,7 @@ vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (
     if (mocks.empty.has(action) && action === "focus.digest.list.v1") return { digests: [] };
     if (action === "teamboard.tasks.list.v1") return { board: { columns: [{ id: "todo" }, { id: "doing" }, { id: "done" }] }, tasks: [
       { id: "t1", title: "Board shipped", columnId: "done", column: "Done", updatedAt: Date.now() }, { id: "t2", title: "Board next", column: "doing" }, { id: "t3", title: "Board stuck", column: "todo", blocked: true }] };
-    if (action === "schedule.events.list.v1") return { events: mocks.day ? [{ title: "Design review", start: "2020-01-06T09:00", end: "2099-01-06T10:00" }, { title: "Therapy", start: "2020-01-06T09:00", end: "2099-01-06T10:00", busy: true }] : [], now: "", truncated: false };
+    if (action === "schedule.day.v1") return { events: mocks.day ? [{ title: "Design review", start: "2020-01-06T09:00", end: "2099-01-06T10:00" }, { title: "Therapy", start: "2020-01-06T09:00", end: "2099-01-06T10:00", busy: true }] : [], now: "", truncated: false };
     if (mocks.day && action === "notes.todos.ticked.v1") return { todos: [{ noteId: "n1", note: "Note plan", text: "Book the room" }] };
     if (action === "agent.runs.list.v1") return { runs: [{ id: "r1", title: "Agent refactor", status: "done", endedAt: Date.now() }] };
     if (action === "focus.digest.list.v1") return { digests: [{ id: "f1", title: "Focus deep work", startedAt: "", completedAt: "", plannedMin: 25, focusedMin: 24, summary: "" }] };
