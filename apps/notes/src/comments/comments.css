@@ -31,9 +31,12 @@
 .notes .nc-change { line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
 .notes .nc-change del { padding: 0 1px; border-radius: var(--r-xs); background: var(--danger-wash); color: var(--danger-ink); text-decoration: line-through; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .notes .nc-change ins { padding: 0 1px; border-radius: var(--r-xs); background: var(--ok-wash); color: var(--ok-ink); text-decoration: underline; text-underline-offset: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+/* A word taken out and the one in its place stand apart. */
+.notes .nc-change del + ins { margin-left: var(--sp-05); }
 .notes .nc-label { display: block; margin: var(--sp-2) 0 var(--sp-1); font-weight: var(--fw-medium); }
 .notes .nc-write > .nc-label:first-child { margin-top: 0; }
-.notes .nc-write > .nc-note:empty { display: none; }
+/* What is said of the new wording comes and goes; the field under it stays where it is. */
+.notes .nc-says { min-height: 1.45em; }
 .notes .nc-why { width: 100%; box-sizing: border-box; }
 .notes .nc-peek { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--ink2); line-height: 1.45; }
 .notes .nc-peek b { font-weight: var(--fw-medium); color: var(--ink); }

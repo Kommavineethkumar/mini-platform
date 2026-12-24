@@ -212,6 +212,44 @@ describe("declining", () => {
   });
 });
 
+describe("the card, once somebody decided", () => {
+  const listed = (p: Person) => [...(panel(p)?.querySelectorAll(".nc-list .nc-head") ?? [])].map((h) => h.querySelector(".nc-more")?.textContent ?? "");
+  const lists = (p: Person) => [...(panel(p)?.querySelectorAll<HTMLElement>(".nc-body button") ?? [])].filter((b) => /^(Open|Resolved) \d+$/.test(b.textContent ?? "")).map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-checked") === "true" || b.getAttribute("aria-selected") === "true" ? " (shown)" : ""}`);
+
+  it("whoever decides stays with the open ones, and the closed cards say how each ended", async () => {
+    const { asha, priya } = await two();
+    team.beside(COMMENTS_ROOM).clock = Date.now();
+    await suggest(asha, "the red balloon", "the blue kite"); await suggest(asha, "Friday", "Monday"); await suggest(asha, "bread and cheese", "plums");
+    await priya.press("3 suggestions");
+    const first = async () => priya.do(() => panel(priya)?.querySelector<HTMLElement>(".nc-list .nc-head")?.click());
+    await first(); await priya.press("Decline"); await settled();
+    expect(lists(priya)).toEqual(["Open 2 (shown)", "Resolved 1"]);
+    await first(); await priya.press("Accept"); await settled();
+    expect(lists(priya)).toEqual(["Open 1 (shown)", "Resolved 2"]);
+    await priya.press("Resolved 2", panel(priya) ?? undefined);
+    expect(listed(priya)).toEqual(["Declined", "Accepted"]);
+    await first();
+    expect(card(priya).textContent).toContain("Declined by you, just now");
+    // To the others it has a name.
+    await asha.press("Resolved 2", panel(asha) ?? undefined); await asha.do(() => panel(asha)?.querySelector<HTMLElement>(".nc-list .nc-head")?.click());
+    expect(card(asha).textContent).toContain("Declined by Priya, just now");
+  });
+
+  it("Reply, Decline and Accept are on one row, and typing changes neither their words nor their place", async () => {
+    const { asha, priya } = await two();
+    await suggest(asha, "the red balloon", "the blue kite");
+    await look(priya);
+    const row = () => [...card(priya).querySelectorAll(".nc-acts")].map((r) => [...r.querySelectorAll("button")].map((b) => b.textContent));
+    const was = row();
+    expect(was).toEqual([["Reply", "Decline", "Accept"]]);
+    await priya.write("Your reply", "Lovely");
+    expect(row()).toEqual(was);
+    // What a press does then is said in its name.
+    expect(buttons(priya)).toEqual(["Reply", "Reply and decline", "Reply and accept"]);
+    expect(card(priya).querySelector("textarea")?.placeholder).toContain("sends it too");
+  });
+});
+
 describe("who may do what", () => {
   it("a viewer sees it and is offered neither to suggest nor to decide", async () => {
     const { asha, priya } = await two("viewer");
