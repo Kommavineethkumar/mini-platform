@@ -67566,14 +67566,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.27.0",
+    "version": "1.28.0",
     "sha256": "9d8a31dd41e6e4538482931a1a964b31284176a4c1f31336677dd11f35d5cdb6",
     "size": 535081,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.27.0",
+      "version": "1.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -67990,22 +67990,117 @@
           "output": {
             "type": "object",
             "properties": {
-              "status": {
+              "id": {
+                "type": "string",
+                "description": "the run's id"
+              },
+              "recipeId": {
                 "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "handoff: the Agent part waits in handoff",
+                "enum": [
+                  "ok",
+                  "partial",
+                  "error",
+                  "handoff",
+                  "skipped"
+                ]
               },
               "summary": {
-                "type": "string"
+                "type": "string",
+                "description": "what happened, in a line"
               },
               "steps": {
-                "type": "array"
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "the step in words"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "error",
+                        "skipped",
+                        "denied"
+                      ]
+                    },
+                    "output": {
+                      "description": "what the action answered"
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "why it failed"
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "what happened, when status does not say"
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "status"
+                  ]
+                }
               },
-              "prompt": {
-                "type": "string"
+              "at": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "durationMs": {
+                "type": "number"
+              },
+              "via": {
+                "type": "string",
+                "enum": [
+                  "schedule",
+                  "manual",
+                  "agent"
+                ]
               },
               "text": {
+                "type": "string",
+                "description": "the agent's answer, with headless"
+              },
+              "prompt": {
+                "type": "string",
+                "description": "what the agent is asked"
+              },
+              "error": {
                 "type": "string"
+              },
+              "handoff": {
+                "type": "object",
+                "description": "The view that takes the Agent part over: mini.ui.openView takes it",
+                "properties": {
+                  "app": {
+                    "type": "string"
+                  },
+                  "view": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object"
+                  }
+                }
               }
-            }
+            },
+            "required": [
+              "id",
+              "recipeId",
+              "status",
+              "summary",
+              "steps",
+              "at"
+            ]
           },
           "sideEffect": "local",
           "preview": {
@@ -70117,7 +70212,8 @@
           "refreshSec": 60,
           "placements": [
             "sidebar",
-            "topbar"
+            "topbar",
+            "dashboard"
           ],
           "privacy": "private",
           "options": [
@@ -70131,7 +70227,8 @@
                   "label": "None yet"
                 }
               ],
-              "from": "recipes.widget.recipes.v1"
+              "from": "recipes.widget.recipes.v1",
+              "title": true
             }
           ],
           "preview": {
@@ -72870,14 +72967,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.18.0",
+    "version": "0.19.0",
     "sha256": "4f416ced8859eac05e404a2d468eb2f8585855558acc6ea70f55f61fbea48381",
     "size": 375167,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -82301,14 +82398,14 @@
   },
   {
     "packageId": "dev.mini.sysmon",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "sha256": "a1c7d61cd4e042708ea3f9a656da8fb4c09e2f8127a054cc88e1df9291e884fc",
     "size": 259484,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
       "name": "System Monitor",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -82773,14 +82870,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.9.0",
-    "sha256": "2586df0a1371928f257fd13b47b62ca30d96a07d15d5c5ce602cc11d28f4cca7",
-    "size": 457762,
+    "version": "0.10.0",
+    "sha256": "a48a738823656888d0dc5794b28a55bbf9c0b2dd8e3020bf9b66b27d6c00b6f5",
+    "size": 499159,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.9.0",
+      "version": "0.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
