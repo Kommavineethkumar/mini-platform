@@ -1,10 +1,10 @@
 // A skill handed over as a package: a `.skill` file, or any `.zip`, with a `SKILL.md` somewhere in it. It can come from anyone,
-// so it is read as a hostile file (core/zipRead.ts): only its `SKILL.md` entries are unpacked, in memory, each held to the size a
+// so it is read as a hostile file (@mini/filetext/zip): only its `SKILL.md` entries are unpacked, in memory, each held to the size a
 // skill may have whatever its header claims. Nothing in it is ever written to disk, listed or run; the text goes through the
 // same reading (core/skillFile.ts) and the same review as a dropped `SKILL.md`.
 import { SKILL_FILE_BYTES, SKILL_FILE_WORDS, nameFromPath, readSkillText, type SkillFileResult } from "./skillFile";
 import { skillName } from "./skillDraft";
-import { ZipError, crc32, unzipEntry, zipIndex, type ZipCap, type ZipEntry, type ZipFault } from "./zipRead";
+import { ZipError, crc32, unzipEntry, zipIndex, type ZipCap, type ZipEntry, type ZipFault } from "@mini/filetext/zip";
 
 export const SKILL_PACKAGE_BYTES = 10 * 1024 * 1024;
 const MAX_ENTRIES = 2000;

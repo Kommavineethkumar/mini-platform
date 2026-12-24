@@ -1,7 +1,7 @@
 // Real zip bytes for the skill package tests: local headers, a central directory and the end record, stored or deflated with
 // node:zlib. Each entry can lie the way a hostile file does.
 import { deflateRawSync } from "node:zlib";
-import { crc32 } from "../src/core/zipRead";
+import { crc32 } from "@mini/filetext/zip";
 
 export interface ZipPart {
   name: string;

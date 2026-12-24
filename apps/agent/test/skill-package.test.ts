@@ -1,9 +1,9 @@
-// A skill in a package (core/skillPackage.ts, core/zipRead.ts): real zip bytes, honest and hostile. What must not happen matters
+// A skill in a package (core/skillPackage.ts, @mini/filetext/zip): real zip bytes, honest and hostile. What must not happen matters
 // most: nothing but a `SKILL.md` is unpacked, no claim in a header is believed, and every refusal is said in plain words.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SKILL_FILE_BYTES, SKILL_FILE_WORDS } from "../src/core/skillFile";
 import { SKILL_PACKAGE_BYTES, SKILL_PACKAGE_SKILLS, SKILL_PACKAGE_WORDS, readSkillPackage, skillPackageFault } from "../src/core/skillPackage";
-import * as zip from "../src/core/zipRead";
+import * as zip from "@mini/filetext/zip";
 import { readFoundSkill, takeSkillDrop } from "../src/ui/skillDrop";
 import { zipBytes, zipFile, type ZipPart } from "./zipBytes";
 

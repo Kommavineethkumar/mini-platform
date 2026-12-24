@@ -1,5 +1,5 @@
-// Read a zip in the window, as a hostile file: Word, Excel and PowerPoint files (ui/officeText.ts) and skill packages
-// (core/skillPackage.ts). Only the central directory is read up front; an entry is unpacked when it is asked for, and nothing is
+// Read a zip in the window, as a hostile file: Word, Excel and PowerPoint files (office.ts) and the Agent's skill packages
+// (apps/agent/src/core/skillPackage.ts). Only the central directory is read up front; an entry is unpacked when it is asked for, and nothing is
 // ever written anywhere. No zip64, multi-disk or password-protected files. What a header says about a size is never trusted: the
 // cap is held on the bytes as they come out. It throws `ZipError` with a reason, and each caller says it in its own words.
 

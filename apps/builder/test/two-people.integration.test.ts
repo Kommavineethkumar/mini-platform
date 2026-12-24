@@ -39,6 +39,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     const second = await until("version 2 at Vic's", () => vic.list().find((a) => a.number === 2));
     expect(second.changed).toBe("A bigger title");
     expect((await vic.page(second)).html).toContain(body(2));
+    await asha.setDone(said.id, true, 2);
+    await until("which version answers it, at Vic's", () => vic.comments(first.key).find((c) => c.id === said.id)?.doneIn === 2);
     expect(vic.canWrite()).toBe(false);
     await expect(vic.say(second, "Hello")).rejects.toThrow();
     await expect(vic.answer(second, true)).rejects.toThrow();

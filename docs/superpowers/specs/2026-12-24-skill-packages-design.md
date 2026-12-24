@@ -15,7 +15,7 @@ skills, Mini lists them and the person picks one to read; **Back** returns to th
 | A separate way to install a package? | No. It ends in the same review and the same save. | One place where a skill is read before it is kept. |
 | The other files in it | Not added, and the review says so. | Mini skills are instructions only (CONTRACT § 3.9); a dropped folder already works this way. |
 | Several skills | A list with a name and a description each. One is read and saved at a time. A skill that cannot be added says why and has no button. | Each skill is read by a person before it is saved. Saving all at once would skip that. |
-| Which reader? | The Agent's own one for Word, Excel and PowerPoint files, moved to `core/zipRead.ts` and used by both. | It already treated a file as hostile. No new dependency, and no second reader in the app. |
+| Which reader? | Mini's own one for Word, Excel and PowerPoint files, now `@mini/filetext/zip` and used by both. | It already treated a file as hostile. No new dependency, and no second reader in the app. |
 | What is unpacked? | Only `SKILL.md` entries, in memory. Nothing is written to disk. | A package can come from anyone. A path in it then has nothing to act on. |
 | Sizes | 10 MB for the package, 2,000 files, 40 skills, 64 KB for each skill. The 64 KB is counted on the bytes as they come out, and the packed bytes are fed 4 KB at a time. | A zip bomb lies about its size, and an engine may unpack all it is given at once. |
 | Names with `..`, an absolute path, a drive, a backslash or a control character | The whole package is refused. | A sound package has none, so the rest is not to be trusted either. A few old Windows tools do write backslashes; unpacking the package and dropping the folder still works. |
