@@ -37,6 +37,8 @@ export interface Shared {
   /** Changes the fields given, and leaves the others as they are now. `c` is the chore as the person saw it when they began: a field that somebody else changed since is not written over. */
   edit(c: SharedChore, fields: SharedFields): Promise<Back>;
   putOff(c: SharedChore, by: PutOffBy | { to: string } | null): Promise<Back>;
+  /** Due for nobody until someone turns it on again. */
+  pause(c: SharedChore, yes: boolean): Promise<Back>;
   done(c: SharedChore, day?: string, note?: string): Promise<Back>;
   /** Ticks or unticks a part this person did. With the last part the chore is done: only then there is something to take back. */
   tick(c: SharedChore, part: string, yes: boolean): Promise<Back | undefined>;
@@ -160,6 +162,11 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       const to = by && (typeof by === "string" ? putOffTo(c.row, by, today) : parseLater(c.chore, by.to, today));
       const back = await change(c.chore.id, ({ putOff: _was, ...f }) => (to ? { ...f, putOff: { to, from: c.round || null } } : f));
       told(c.chore.id, to ? "put it off" : "put it back on its usual day", to ? "put a chore off" : "put a chore back on its usual day");
+      return back;
+    },
+    pause: async (c, yes) => {
+      const back = await change(c.chore.id, ({ paused: _p, pausedBy: _b, ...f }) => (yes ? { ...f, paused: true, pausedBy: { ...me, day: today } } : f));
+      told(c.chore.id, yes ? "paused it" : "turned it on again", yes ? "paused a chore" : "turned a chore on again");
       return back;
     },
     done: async (c, day = today, words = "") => {

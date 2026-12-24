@@ -72,13 +72,19 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
       } catch (e) { hold(row.id); throw e; }
     });
   }
+  const pause = async (c: SharedChore, yes: boolean) => say(yes ? `Paused for everyone: ${c.chore.name}` : `On again: ${c.chore.name}`, yes ? "It is not due for anybody until someone turns it on again." : undefined, await shared.pause(c, yes));
+  function resume(row: ChoreRow) {
+    const c = find(row.id);
+    if (c) void attempt(() => pause(c, false));
+  }
   function ask(what: MenuAsk, row: ChoreRow) {
     hold(row.id);
     const c = find(row.id);
-    if (!c || what === "pause" || what === "share") return;
+    if (!c || what === "share") return;
     if (what === "edit") { setDialog({ kind: what, id: row.id, was: c }); return; }
     if (what === "done-on" || what === "put-off" || what === "ask-hand" || what === "note") { setDialog({ kind: what, id: row.id }); return; }
     void attempt(async () => {
+      if (what === "pause") { await pause(c, row.status !== "paused"); return; }
       if (what === "help") { say(helping(c), undefined, await shared.help(c, true)); return; }
       if (what === "on-it" || what === "not-on-it") { say(what === "on-it" ? `You are on it: ${row.name}` : `You are not on it after all: ${row.name}`, undefined, await shared.onIt(c, what === "on-it")); return; }
       if (what === "delete") {
@@ -145,7 +151,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
   const stuck = shared.offline ? "You are offline. What you change is sent when you are back." : list && !mayWrite ? "You can look at these chores but not change them." : "";
   const absent = !stuck && shared.takesTurns ? away : undefined;
   const notice = !absent ? stuck : absent.from > today ? `You are away from ${dateText(absent.from, today)} until ${dateText(absent.until, today)}. Your turns go to the others.` : `You are away until ${dateText(absent.until, today)}. Your turns go to the others.`;
-  const page = open && <SharedPage key={open.chore.id} c={open} shared={shared} today={today} onDone={() => done(listed(open, me.id, today))} onDoneOn={() => setDialog({ kind: "done-on", id: open.chore.id })} onAskHand={() => setDialog({ kind: "ask-hand", id: open.chore.id })} onNote={() => setDialog({ kind: "note", id: open.chore.id })} onOnIt={(what) => ask(what, open.row)} onMenu={openMenu} onEntry={(entry) => setDialog({ kind: "entry", id: open.chore.id, entry })} onTell={tell} onTick={(part, yes) => tick(open, part, yes)} />;
+  const page = open && <SharedPage key={open.chore.id} c={open} shared={shared} today={today} onDone={() => done(listed(open, me.id, today))} onDoneOn={() => setDialog({ kind: "done-on", id: open.chore.id })} onAskHand={() => setDialog({ kind: "ask-hand", id: open.chore.id })} onNote={() => setDialog({ kind: "note", id: open.chore.id })} onOnIt={(what) => ask(what, open.row)} onResume={() => resume(open.row)} onMenu={openMenu} onEntry={(entry) => setDialog({ kind: "entry", id: open.chore.id, entry })} onTell={tell} onTick={(part, yes) => tick(open, part, yes)} />;
   return (
     <Frame wide={wide} view={list ? (rows.length ? "list" : "empty") : undefined} open={open?.chore} page={page} onClose={() => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); }} rest={<>
       {menu && <ChoreMenu at={menu} today={today} doneToday={!!find(menu.row.id)?.history.some((h) => h.mine && h.day === today)} shared hand={handFor(find(menu.row.id), me.id)} onIt={onItFor(find(menu.row.id), me.id)} onAsk={ask} onClose={() => setMenu(null)} />}
@@ -179,7 +185,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
               {mayWrite && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add chore</Button>}
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 230, y: r.bottom + 4 }); }} />
             </Summary>
-            <FilteredList rows={rows} added={added} places={places} above={due ? "" : after} held={held} openId={wide ? openId : null} look={!mayWrite} onOpen={(r) => setOpenId(r.id)} onDone={done} onResume={() => {}} onMenu={openMenu} />
+            <FilteredList rows={rows} added={added} places={places} above={due ? "" : after} held={held} openId={wide ? openId : null} look={!mayWrite} onOpen={(r) => setOpenId(r.id)} onDone={done} onResume={resume} onMenu={openMenu} />
           </>}
         </>}
     </Frame>

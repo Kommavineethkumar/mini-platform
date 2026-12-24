@@ -7,13 +7,13 @@ import { menuAt, type MenuAt } from "./ChoreMenu";
 import { capital, dateText, fullDate } from "./days";
 import { useSettled } from "./motion";
 import { useRowStops } from "./rowStops";
-import { doneWhen, helping, mayThank, namesText, onItFor, turnText, type SharedChore, type SharedDone } from "./shared";
+import { doneWhen, helping, mayThank, namesText, onItFor, pausedText, turnText, type SharedChore, type SharedDone } from "./shared";
 import type { Back, Shared } from "./useShared";
 
 const SHOWN = 12;
 
-export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNote, onOnIt, onMenu, onEntry, onTell, onTick }: {
-  c: SharedChore; shared: Shared; today: string; onDone: () => void; onDoneOn: () => void; onAskHand: () => void; onNote: () => void; onOnIt: (what: "on-it" | "not-on-it") => void; onMenu: (at: MenuAt) => void; onEntry: (e: SharedDone) => void;
+export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNote, onOnIt, onMenu, onEntry, onResume, onTell, onTick }: {
+  c: SharedChore; shared: Shared; today: string; onDone: () => void; onDoneOn: () => void; onAskHand: () => void; onNote: () => void; onOnIt: (what: "on-it" | "not-on-it") => void; onMenu: (at: MenuAt) => void; onEntry: (e: SharedDone) => void; onResume: () => void;
   /** Makes a change and says it with a way back. */
   onTell: (text: string, work: () => Promise<Back>) => void;
   onTick: (part: string, yes: boolean) => void;
@@ -31,24 +31,25 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
     ["Really done", row.usually ? `Usually ${row.usually}` : ""],
     ["Place", row.place ?? ""],
   ].filter(([, v]) => v);
+  const paused = row.status === "paused", when = paused ? pausedText(c, me.id, today) : capital(row.when);
   const iAsk = asks?.by.id === me.id, iHelp = !!helps && mine, word = asks?.note ?? helps?.note;
   const whose = on || asks || helps ? turnText(c, me.id) : !turn || line.length < 2 ? "" : mine ? (passedBy ? `Your turn, passed on by ${passedBy.name}` : "Your turn") : `${turn.name}'s turn${passedBy ? `, passed on by ${passedBy.id === me.id ? "you" : passedBy.name}` : ""}`;
   // For one that is not due for long the menu has it, so the ways to look back stay on the page.
   const onIt = row.status === "later" && !on ? undefined : onItFor(c, me.id);
   const state = useRef<HTMLParagraphElement>(null), takers = useRef<HTMLOListElement>(null), times = useRef<HTMLElement>(null);
   const shown = all ? c.history : c.history.slice(0, SHOWN), keyOf = (h: SharedDone) => `${h.day}:${h.by?.id ?? ""}`;
-  useSettled(state, `${row.when} ${whose}`);
+  useSettled(state, `${when} ${whose}`);
   useListMotion(takers, line.map((p) => p.id));
   useRowStops(times);
   useListMotion(times, shown.map(keyOf));
   return (
     <div ref={page} class="ch-page">
-      <p ref={state} class="ch-state">{capital(row.when)}{whose && <span class="muted"> · {whose}</span>}</p>
+      <p ref={state} class="ch-state">{when}{whose && <span class="muted"> · {whose}</span>}</p>
       {mayWrite && <div class="ch-acts">
-        <Button icon={doneByMe ? "check" : undefined} disabled={doneByMe} onClick={onDone}>{doneByMe ? "Done today" : row.doneToday ? "I did it too" : "Done"}</Button>
+        {paused ? <Button onClick={onResume}>Turn on again</Button> : <Button icon={doneByMe ? "check" : undefined} disabled={doneByMe} onClick={onDone}>{doneByMe ? "Done today" : row.doneToday ? "I did it too" : "Done"}</Button>}
         {/* Whoever just did it is the one who knows what the next person should. */}
         {doneByMe ? <Button haspopup="dialog" onClick={onNote}>{c.notes.some((n) => n.by.id === me.id) ? "Edit note" : "Leave a note"}</Button> : onIt ? <Button onClick={() => onOnIt(onIt)}>{onIt === "on-it" ? "I’m on it" : "I’m not on it"}</Button> : <Button haspopup="dialog" onClick={onDoneOn}>Done on another day</Button>}
-        <Button haspopup="menu" onClick={(e) => onMenu(menuAt(e, row, "not-now"))}>Not now</Button>
+        {!paused && <Button haspopup="menu" onClick={(e) => onMenu(menuAt(e, row, "not-now"))}>Not now</Button>}
         <IconButton icon="more" label={`More for ${name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>}
       {row.due && (on ?? turn)?.id === me.id && <AsideTime host={mini} date={{ id: `team:${row.id}`, title: row.name, day: row.due < today ? today : row.due, open: { view: "main", params: { shared: row.id } } }} />}
@@ -71,7 +72,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         <ul class="ch-parts" role="list">{c.parts.map((p) => { const mineToo = p.by.some((x) => x.id === me.id); return (
           // Done today, all of it is: the boxes stay ticked until the next time begins. What someone else did is theirs to untick.
-          <li key={p.name}><Checkbox checked={row.doneToday || p.by.length > 0} disabled={!mayWrite || row.doneToday || (p.by.length > 0 && !mineToo)} label={p.name} sub={p.by.length && !row.doneToday ? capital(namesText(p.by, me.id)) : undefined} onChange={(yes) => onTick(p.name, yes)} /></li>
+          <li key={p.name}><Checkbox checked={row.doneToday || p.by.length > 0} disabled={!mayWrite || paused || row.doneToday || (p.by.length > 0 && !mineToo)} label={p.name} sub={p.by.length && !row.doneToday ? capital(namesText(p.by, me.id)) : undefined} onChange={(yes) => onTick(p.name, yes)} /></li>
         ); })}</ul>
       </section>}
       <section>
