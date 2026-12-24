@@ -11,6 +11,7 @@ import { FOLLOW_KEY, FOLLOW_MAX_MS, FOLLOW_MS } from "../../state/followCard";
 import { labSiteCards } from "../../state/labSignals";
 import { sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
+import { apps } from "../../state/store";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => ({ ok: true })), sidebarQuery: vi.fn(async () => null) }));
 import { sidebarCommand, sidebarQuery } from "./commands";
@@ -30,6 +31,7 @@ const env = { command: vi.fn() } as unknown as RouteEnv;
 
 beforeEach(async () => {
   vi.useFakeTimers(); vi.setSystemTime(1_700_000_000_000);
+  apps.value = [{ id: "dev.mini.browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [], views: [{ id: "main" }] } }] as never;
   activityState.value = emptyActivities(); labSiteCards.value = true; sidebarEntries.value = [tab()];
   vi.mocked(sidebarQuery).mockReset().mockResolvedValue(live("On the way")); vi.mocked(sidebarCommand).mockClear();
 });
