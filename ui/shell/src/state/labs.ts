@@ -92,6 +92,7 @@ export type LabId =
   | "boardfind"
   | "listnotes"
   | "speakernotes"
+  | "boardtime"
   | "porthole"
   | "leash"
   | "desktop"
@@ -385,6 +386,7 @@ export type LabId =
   | "filefinder"
   | "focusgoal"
   | "pagewatch"
+  | "recipewhen"
   | "sessionnote"
   | "comparesources"
   | "recipeshere"
@@ -1035,6 +1037,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Write what to say over each slide, and read it while you present, with the next slide and your pace beside it.",
     where: "Canvas, presenting",
     switch: { kind: "app", app: CANVAS_APP, key: "labsSpeakerNotes" },
+  },
+  {
+    id: "boardtime",
+    name: "Time on the board",
+    sentence: "Set time aside on your Schedule for a sticky note, a shape or a frame, and see under it when that is.",
+    where: "Canvas, right-click a sticky note: Plan time",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsBoardTime" },
   },
   // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
   {
@@ -2635,6 +2644,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Make “Watch a web page” a routine: it opens the page at the times you choose and tells you what changed. Browser has to be open. Not yet seen in Mini's own window.",
     where: "Recipes, Watch a web page: Make it a routine",
     switch: { kind: "app", app: RECIPES_APP, key: "labsPageWatch" },
+  },
+  {
+    id: "recipewhen",
+    name: "Start a recipe from a file, an event or a download",
+    sentence: "Besides what happens in an app, a routine can start when a file arrives in a folder, before an event on your Schedule or when a download finishes. Try it first to see what would have started it. Every run says why it started, and it works while Mini is open.",
+    where: "Recipes, a routine: When",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsWhen" },
   },
   // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
   {

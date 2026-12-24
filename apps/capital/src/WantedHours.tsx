@@ -1,6 +1,6 @@
 // Where you want your hours to go (Labs): on 7-day patterns, this week's hours beside the ones wanted, and the small form that sets them.
 import { Button, LinkButton, NumberField } from "@mini/kit";
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { categories, type Row } from "./core";
 import { focusSoon } from "./focusSoon";
 import { cleanTargets, differenceWords, TARGET_MAX, type Targets, totalOf, usualHours, weekNow, wentWords } from "./hourTargets";
@@ -10,12 +10,13 @@ import "./wantedHours.css";
 const hoursWord = (n: number) => `${n} ${n === 1 ? "hour" : "hours"}`;
 const dayWords = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 
-export function WantedHours({ targets, hours, today, now, onSave }: { targets: Targets; hours: Row[]; today: string; now: Date; onSave: (targets: Targets) => Promise<boolean> }) {
+export function WantedHours({ targets, hours, today, now, onSave, onEditing }: { targets: Targets; hours: Row[]; today: string; now: Date; onSave: (targets: Targets) => Promise<boolean>; /** The form opened or closed. */ onEditing?: (on: boolean) => void }) {
   const start = firstWeekday();
   const week = useMemo(() => weekNow(targets, hours, today, now, start), [targets, hours, today, now, start]);
   const [editing, setEditing] = useState(false);
   // The last change of what is wanted, with its way back, until this page closes.
   const [before, setBefore] = useState<Targets | null>(null), [problem, setProblem] = useState(false);
+  useEffect(() => { onEditing?.(editing); return () => onEditing?.(false); }, [editing]);
   const card = useRef<HTMLElement>(null);
   const change = () => { setEditing(true); setBefore(null); focusSoon(() => card.current?.querySelector<HTMLElement>("input")); };
   const back = () => focusSoon(() => card.current?.querySelector<HTMLElement>("[data-ht-set] button"));

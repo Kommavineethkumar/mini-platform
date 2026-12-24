@@ -23,8 +23,8 @@ import { Timeline } from "./Timeline";
 import { IntentionChips, NowCard, TodaySoFar, useMinute } from "./TodayGlance";
 import { dayOf } from "./todayGlanceModel";
 import { useStartFocus } from "./useStartFocus";
-import { firstWeekday, slotOn, weekOf } from "./weekPlan";
-import { WeekView } from "./WeekView";
+import { firstWeekday, slotOn, weekName, weekOf, weekRange } from "./weekPlan";
+import { WeekNav, WeekView } from "./WeekView";
 import "./today.css";
 const label=(text:string, element:preact.ComponentChildren)=><label>{text}{element}</label>;
 /** The menu of the row an edit was opened from. */
@@ -36,12 +36,15 @@ export function TodayView({dryMark = null, span = "day", setSpan = () => {}, clo
  const now = new Date(useMinute()), day = dayOf(now);
  const [mode,setMode]=useState("human"), [selected,setSelected]=useState(""), [editing,setEditing]=useState(""), [planning,setPlanning]=useState(false), [filling,setFilling]=useState(false), [reminders,setReminders]=useState(false);
  const tomorrow = dayAfter(day);
+ // The week on show: this one, or so many weeks before or after it.
+ const [ahead,setAhead]=useState(0);
+ const week = span === "week" ? weekOf(hours, addDays(day, 7 * ahead), firstWeekday()) : [];
  // The day as the other apps know it (day/): today and tomorrow for the lists (the days ahead for the week), and the form's own day when it is another one.
  const lookedAt = useLookedAt(), boardTasks = useBoardTasks(lookedAt), near = useDayEvents(day, span === "week" ? addDays(day, 6) : tomorrow, lookedAt);
  // The date and start time follow the plan (the next hour with nothing on it, tomorrow's when today has none left) until the person picks them.
  const [pickedDate,setPickedDate]=useState<string | null>(null), [pickedTime,setPickedTime]=useState<string | null>(null);
  const date = pickedDate ?? (freeTime(hours, day, now) ? day : tomorrow);
- const far = useDayEvents(date === day || date === tomorrow ? "" : date, date, lookedAt), events = [...near, ...far];
+ const far = useDayEvents(date === day || date === tomorrow ? "" : date, date, lookedAt), later = useDayEvents(ahead > 0 ? week[0]?.date ?? "" : "", week[6]?.date ?? "", lookedAt), events = [...near, ...far, ...later];
  // A day that Schedule fills to its end still gets a time, with the line under it that says what is there.
  const time = pickedTime ?? freeTime(hours, date, now, { events }) ?? freeTime(hours, date, now) ?? "09:00";
  const way = inTheWay({ date, time, hours, events }), wayOut = way ? freeTime(hours, date, now, { events, from: time }) : null;
@@ -108,25 +111,26 @@ export function TodayView({dryMark = null, span = "day", setSpan = () => {}, clo
    ...(old ? [] : [{label:"Remove from plan", danger:true, onSelect:()=>void remove(h)}]),
   ];
  };
- const week = span === "week" ? weekOf(hours, day, firstWeekday()) : [];
  const moveTo = async (h: Row, to: string) => {
   const at = h.date === to ? null : slotOn(hours, h, to, now, events);
   if (!at) return;
-  if (await act("hour.restore",{hour:{...h,date:to,startTime:at},expectedUpdatedAt:h.updatedAt},`Moved “${String(h.intention)}” to ${dayInWords(to, day)} at ${clockWord(at)}`)) { setEditing(""); requestAnimationFrame(()=>menuOf(h)?.focus()); /* The hour is still here, on another day: the keyboard goes with it. */ }
+  if (await act("hour.restore",{hour:{...h,date:to,startTime:at},expectedUpdatedAt:h.updatedAt},`Moved “${String(h.intention)}” to ${dayInWords(to, day)} at ${clockWord(at)}`)) { setEditing(""); requestAnimationFrame(()=>(menuOf(h) ?? document.querySelector<HTMLElement>(".week-nav button"))?.focus()); /* The keyboard goes with the hour to its new day, or to the arrows when that day is in another week. */ }
  };
- /** What an open hour's menu offers in the week: the days still to come that have room, and tomorrow when that is next week. */
+ /** What an open hour's menu offers in a week: the days of it still to come that have room, today and tomorrow when they are in another one, and the same day a week on. */
  const weekItems = (h: Row): MoreItem[] => {
   const days = week.map(d=>d.date);
   return [
    ...(String(h.date) <= day ? [{label:"Close out", onSelect:()=>setSelected(h.id)}] : []),
    ...(movable(h) ? [{label:"Edit", onSelect:()=>setEditing(h.id)}] : []),
-   ...(movable(h) ? [...new Set([...days, dayAfter(day)])].filter(d=>d !== h.date && slotOn(hours, h, d, now, events)).map(d=>({label:`Move to ${dayInWords(d, day)}`, onSelect:()=>void moveTo(h, d)})) : []),
+   ...(movable(h) ? [...new Set([day, tomorrow, ...days, addDays(String(h.date), 7)])].sort().filter(d=>d !== h.date && slotOn(hours, h, d, now, events)).map(d=>({label:`Move to ${dayInWords(d, day)}`, onSelect:()=>void moveTo(h, d)})) : []),
    {label:"Remove from plan", danger:true, onSelect:()=>void remove(h)},
   ];
  };
+ const thisWeek = () => { setEditing(""); setAhead(0); };
+ const turnWeek = (weeks: number) => { setEditing(""); setAhead(at=>at + weeks); };
  const openInWeek = (id: string) => { const last = editing; setEditing(id); if (!id) focusSoon(()=>[...document.querySelectorAll<HTMLElement>("article[data-row]")].find(r=>r.dataset.row === last)?.querySelector<HTMLElement>("button")); };
  const planOn = (date: string) => { setPlanning(false); setPlanned(""); setPickedDate(date); setPickedTime(null); requestAnimationFrame(()=>document.getElementById("intention")?.focus()); };
- const spanSwitch = <span class="view-switch"><Segmented kind="choice" label="Show the day or the week" items={SPANS} value={span} onChange={v=>{setEditing("");setSpan(v);}}/></span>;
+ const spanSwitch = <span class="view-switch"><Segmented kind="choice" label="Show the day or the week" items={SPANS} value={span} onChange={v=>{thisWeek();setSpan(v);}}/></span>;
  const planAt = (gap: Gap) => { setPlanning(false); setPlanned(""); setPickedDate(null); setPickedTime(toTime(gap.start)); requestAnimationFrame(()=>document.getElementById("intention")?.focus()); };
  // One main button at a time: an hour being closed out or edited has it first, then the list that fills the day in, then the plan.
  const answering = closing !== undefined || hours.some(h=>h.id === editing), quiet = answering || (fill && filling);
@@ -158,8 +162,9 @@ export function TodayView({dryMark = null, span = "day", setSpan = () => {}, clo
    {pickedDate === null && date !== day && <p class="taken-note">No free hour is left today, so this one is for tomorrow.</p>}
   </section>}
   {fill && <FillHours hours={hours} today={day} now={now} actAll={actAll} quiet={answering} open={filling} setOpen={setFilling} onDone={nextPlace}/>}
-  {span === "week" ? <section><div class="card-head"><h2>This week</h2>{spanSwitch}</div>
+  {span === "week" ? <section><div class="card-head"><WeekNav days={week} today={day} ahead={ahead} turn={turnWeek} onBack={thisWeek}/>{spanSwitch}</div>
    <p role="status" class={notice ? undefined : "sr-only"}>{notice}</p>
+   <p role="status" class="sr-only">{ahead !== 0 && `${weekName(ahead)}, ${weekRange(week, day)}`}</p>
    <WeekView days={week} today={day} open={editing} onOpen={openInWeek} edit={h=>h.status !== "completed" && movable(h) && edit(h)} items={weekItems} canMove={(h,d)=>d !== h.date && slotOn(hours, h, d, now, events) !== null} onMove={(h,d)=>void moveTo(h, d)} onPlan={planOn}/></section> :
   <section><div class="card-head"><h2>Timeline{todays.length > 0 && <span class="timeline-count" aria-label={`${todays.length} planned today`}>{todays.length}</span>}</h2>{spanSwitch}</div>
    <TodaySoFar hours={hours}/>
