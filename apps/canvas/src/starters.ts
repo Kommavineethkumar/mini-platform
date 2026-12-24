@@ -100,6 +100,34 @@ export function starterSize(id: StarterId): number {
   return parts.length + links.length;
 }
 
+/** The space kept between a layout and what is already on the board. */
+export const STARTER_GAP = 64;
+
+/** How much room a layout takes. */
+export function starterRoom(id: StarterId): { w: number; h: number } {
+  const { parts } = LAYOUTS[id](), top = parts.filter((p) => p.in === undefined);
+  const x0 = Math.min(...top.map((p) => p.x)), y0 = Math.min(...top.map((p) => p.y));
+  return { w: Math.max(...top.map((p) => p.x + p.w)) - x0, h: Math.max(...top.map((p) => p.y + p.h)) - y0 };
+}
+
+/**
+ * Where the middle of something `w` by `h` goes so it covers none of `taken`: at `at` when that is clear, else beside
+ * what is in the way, on the side nearest to `at` (right first when two are as near).
+ */
+export function clearMiddle(at: { x: number; y: number }, { w, h }: { w: number; h: number }, taken: readonly Rect[]): { x: number; y: number } {
+  const hits = (c: { x: number; y: number }) => taken.some((r) =>
+    c.x - w / 2 < r.x + r.w + STARTER_GAP && c.x + w / 2 > r.x - STARTER_GAP && c.y - h / 2 < r.y + r.h + STARTER_GAP && c.y + h / 2 > r.y - STARTER_GAP);
+  if (!hits(at)) return at;
+  const x0 = Math.min(...taken.map((r) => r.x)), y0 = Math.min(...taken.map((r) => r.y));
+  const x1 = Math.max(...taken.map((r) => r.x + r.w)), y1 = Math.max(...taken.map((r) => r.y + r.h));
+  const sides = [
+    { x: x1 + STARTER_GAP + w / 2, y: at.y }, { x: at.x, y: y1 + STARTER_GAP + h / 2 },
+    { x: x0 - STARTER_GAP - w / 2, y: at.y }, { x: at.x, y: y0 - STARTER_GAP - h / 2 },
+  ];
+  const far = (c: { x: number; y: number }) => Math.hypot(c.x - at.x, c.y - at.y);
+  return sides.reduce((best, c) => (far(c) < far(best) ? c : best));
+}
+
 /**
  * The create ops that put a layout on the board, centred on `anchor`, in front of everything at the top level. Frames
  * come before what they hold, and a shape inside a frame is placed relative to it, as anywhere else on the board.

@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { hintText } from "./CommandMenu";
 import type { ToolEntry } from "./kinds";
+import { ToolIcon } from "./toolIcons";
 import { TIDY_ITEMS, needsFor, type TidyAction } from "./Tidy";
 
 type At = { x: number; y: number } | null;
@@ -30,7 +31,7 @@ export function ShapePicker({ tool, shapes, onPick }: { tool: string; shapes: re
       {at && (
         <Popover x={at.x} y={at.y} width={220} onClose={close} label="Shapes">
           {shapes.map((s) => (
-            <MenuItem key={s.value} check={tool === s.value} selected={tool === s.value} shortcut={s.key.toUpperCase()} onClick={() => { close(); onPick(s.value); }}>{s.label}</MenuItem>
+            <MenuItem key={s.value} check={tool === s.value} selected={tool === s.value} shortcut={s.key.toUpperCase()} onClick={() => { close(); onPick(s.value); }}><span class="shape-pick"><ToolIcon tool={s.value} />{s.label}</span></MenuItem>
           ))}
         </Popover>
       )}
@@ -142,7 +143,7 @@ export function ZoomMenu(p: ZoomMenuProps) {
         <Icon name="down" size={12} />
       </Button>
       {at && (
-        <Popover x={at.x} y={at.y} width={220} onClose={close} label="Zoom">
+        <Popover x={at.x} y={at.y} width={260} onClose={close} label="Zoom">
           <MenuItem icon="map" shortcut={hintText("Shift+1")} onClick={run(p.onFit)}>Zoom to fit</MenuItem>
           <MenuItem icon="search" shortcut={hintText("Shift+0")} check={pct === 100} onClick={run(p.onActual)}>Zoom to 100%</MenuItem>
           {p.selection && <MenuItem icon="eye" shortcut={hintText("Shift+2")} onClick={run(p.onSelection)}>Zoom to selection</MenuItem>}
