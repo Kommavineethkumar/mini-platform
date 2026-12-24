@@ -5,8 +5,8 @@
 import { decodeText, fromBase64 } from "../../../articles/src/core/bytes";
 import { overLimit, BACKGROUND_LIMITS } from "../core/backgroundLimits";
 import { retryAfterMs } from "./core/cadence";
-import { readingProblem, statusProblem, worthOpening } from "./core/health";
-import { READ_SCRIPT, readAnswer, readHtml } from "./core/page";
+import { errorProblem, readingProblem, statusProblem, worthOpening } from "./core/health";
+import { checkIn, READ_SCRIPT, readAnswer, readHtml } from "./core/page";
 import type { ProblemCode, Reading, Via } from "./core/types";
 
 export interface LoadCtx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any> }
@@ -25,15 +25,11 @@ async function fetched(ctx: LoadCtx, url: string): Promise<Loaded> {
   try {
     a = await ctx.cap("net.fetch", "request", { method: "GET", url, headers: { accept: ACCEPT, "cache-control": "no-cache" }, timeoutMs: FETCH_MS });
   } catch (e) {
-    const { code, message } = e as { code?: string; message?: string };
-    if (code === "capability_not_granted" || code === "capability_not_declared") return { ok: false, problem: "empty", bytes: 0 };
-    if (code === "forbidden") return { ok: false, problem: "not_public", bytes: 0 };
-    if (/larger than/.test(message ?? "")) return { ok: false, problem: "too_large", bytes: 0 };
-    if (code === "timeout" || code === "upstream_error" || code === "invalid_input") return { ok: false, problem: "offline", bytes: 0 };
-    throw e; // a rule of the person's, or a bug: not something about the site
+    return { ok: false, problem: errorProblem(e as { code?: string; message?: string; detail?: { reason?: string } }), bytes: 0 };
   }
   const headers = a.headers ?? {}, bytes = typeof a.size === "number" ? a.size : (a.body ?? a.bodyBase64 ?? "").length;
   const bad = statusProblem(a.status);
+  if (bad && (bad === "refused" || bad === "sign_in" || bad === "slow_down" || bad === "site_error") && checkIn((a.body ?? "").slice(0, HTML_MAX))) return { ok: false, problem: "human_check", bytes };
   if (bad) return { ok: false, problem: bad, bytes, ...(bad === "slow_down" || bad === "site_error" ? { retryAfter: retryAfterMs(headers["retry-after"], Date.now()) } : {}) };
   const kind = (headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
   if (kind && !/^text\/(html|plain|xml|markdown|csv)$|^application\/(xhtml\+xml|xml|json|ld\+json)$|\+(xml|json)$/.test(kind)) return { ok: false, problem: "not_a_page", bytes };
@@ -54,10 +50,11 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
     id = String((await wv("create", { url, bounds: { x: 0, y: 0, w: 1280, h: 1600 }, visible: false, private: true, holdDownloads: true }))?.id ?? "");
   } catch { return null; }
   if (!id) return null;
-  let last: ReturnType<typeof readAnswer> = null, bytes = 0;
+  let last: ReturnType<typeof readAnswer> = null, bytes = 0, cut: ReturnType<typeof overLimit>;
   try {
     await wv("setMuted", { id, muted: true }).catch(() => {}); // not every engine can, and a hidden page rarely plays
     let quiet = 0, readyAt = 0;
+    const still = (looks: number) => quiet >= looks;
     for (;;) {
       await wait(POLL_MS);
       const now = Date.now(), over = overLimit({ startedAt, bytes }, now, allowed);
@@ -69,13 +66,15 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
         if (r.ready && !readyAt) readyAt = now;
       }
       // Loaded, and its text has held still for a second; or it had its time to draw itself.
-      if (readyAt && (quiet >= 2 || now - readyAt >= BACKGROUND_LIMITS.settleMs)) break;
-      if (over) break;
+      if (readyAt && (still(2) || now - readyAt >= BACKGROUND_LIMITS.settleMs)) break;
+      // Closed before it was done. Text that has long held still is the page's, however long the rest of it takes; else it is half a page.
+      if (over) { if (!still(over === "data" ? 2 : 20)) cut = over; break; }
     }
   } finally {
     await wv("close", { id }).catch(() => {});
   }
-  if (!last) return { ok: false, problem: "offline", bytes };
+  if (cut) return { ok: false, problem: cut === "data" ? "too_large" : "slow", bytes };
+  if (!last) return { ok: false, problem: "mini_error", bytes };
   const { ready: _r, size: _s, bytes: _b, ...reading } = last;
   return { ok: true, reading, bytes };
 }
