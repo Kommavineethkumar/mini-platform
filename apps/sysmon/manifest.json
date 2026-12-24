@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.sysmon",
   "name": "System Monitor",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "How much memory, processor and disk space Mini itself uses: a sidebar and Dashboard widget and a Diagnostics page in Settings that you can copy for support. It only ever looks at Mini, never at your other programs.",
   "icon": "icon.svg",
@@ -28,6 +28,28 @@
       "description": "A plain-text report for support: versions, operating system, the process groups and the size of Mini's folders. It holds no addresses, no file names and no personal data.",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object", "properties": { "report": { "type": "string" } }, "required": ["report"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "sysmon.check.v1",
+      "title": "Check what Mini takes up",
+      "description": "Says whether Mini takes more disk space, memory or room for caches than the limits you give, in words and as a count to test. Only Mini is measured: free disk space, free memory and the battery are not known here, so a limit for one of those is answered with \"could not be checked\" and is never counted.",
+      "input": { "type": "object", "properties": {
+        "diskGb": { "type": "number", "description": "Most disk space Mini may take, in GB. Default 10." },
+        "memoryPercent": { "type": "number", "description": "Most of this computer's memory Mini may take, in percent. Default 50." },
+        "cachesGb": { "type": "number", "description": "Most room for caches Mini can clear, in GB. Default 2." },
+        "diskFreeGb": { "type": "number", "description": "Not measured: comes back in notChecked." },
+        "memoryFreePercent": { "type": "number", "description": "Not measured: comes back in notChecked." },
+        "batteryPercent": { "type": "number", "description": "Not measured: comes back in notChecked." }
+      } },
+      "output": { "type": "object", "properties": {
+        "ok": { "type": "boolean", "description": "Mini was measured and is within every limit" },
+        "over": { "type": "array", "items": { "type": "object", "properties": { "what": { "type": "string", "enum": ["disk", "memory", "caches"] }, "text": { "type": "string" } } } },
+        "count": { "type": "number", "description": "how many limits Mini is over" },
+        "notChecked": { "type": "array", "items": { "type": "string" } },
+        "text": { "type": "string" }
+      }, "required": ["ok", "over", "count", "notChecked", "text"] },
       "sideEffect": "none",
       "handler": "worker"
     },

@@ -120,21 +120,33 @@ function flyPane(el: HTMLElement, dx: number, dy: number, rotate: number, scale:
   el.addEventListener("transitioncancel", onEnd);
   document.addEventListener("visibilitychange", onHide);
   const ms = quick ? tokenMs(el, "--dur-slow", QUICK_FALLBACK_MS) : tokenMs(el);
-  timer = window.setTimeout(finish, ms + 150);
+  // (A page that is gone by then has no styles left to clear.)
+  timer = window.setTimeout(() => { if (typeof document !== "undefined") finish(); }, ms + 150);
   // The frame over the pane follows it for the whole flight, not only for the layer's usual short follow.
   followFrameLayer(ms + 120);
   return true;
 }
 
+/** The opacity a pane (or empty column) starts from when it takes the place of what stood there: with nothing under it, a start from 0 is a blank stage for a frame or two. */
+export const TAKE_OPACITY = 0.5;
+
 /**
- * A pane that just opened grows into its place from just under full size, fading in. `asked`: the app that opened it asked
+ * A pane that just opened grows into its place from just under full size, fading in: from nothing where it opened a new
+ * column, from `TAKE_OPACITY` where it `took` the place of another pane (a switch, a close, another workspace). `asked`: the app that opened it asked
  * for a visible arrival (frame/glowOpen.ts), so it also moves when the person has only used an app's frame so far, which
  * this window never hears of.
  */
-export function arrivePane(el: HTMLElement, asked = false): boolean {
+export function arrivePane(el: HTMLElement, asked = false, took = false): boolean {
   // The Agent side column glides in from the window's edge instead (sideGlide.ts).
   if (!(asked || paneMotionOn()) || holdsNativePage(el) || el.hasAttribute("data-side-col")) return false;
-  return settlePane(el, { scale: tokenScale(el), opacity: 0 });
+  return settlePane(el, { scale: tokenScale(el), opacity: took && !asked ? TAKE_OPACITY : 0 });
+}
+
+/** What a stage showed: how many columns it had and which views stood in them and in the dock. */
+export interface StageShape { mode: number; dock: boolean; ids: readonly string[] }
+/** Pure: a pane (or empty column) that mounts as the stage goes from `was` to `now` takes a place that was already there, unless the stage was cut up anew around a pane that stayed. */
+export function takesPlace(was: StageShape, now: StageShape): boolean {
+  return (was.mode === now.mode && was.dock === now.dock) || !was.ids.some((id) => now.ids.includes(id));
 }
 
 /** How far (px) a pane brought on screen by a swipe or an arrow step comes in from the side it was swiped from. */

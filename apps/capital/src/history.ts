@@ -1,8 +1,6 @@
 // History list helpers: search, category counts, day grouping and the week summary for "History & backup".
 import type { Row } from "./core";
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** The local calendar date of `now` as YYYY-MM-DD. */
 export function isoDay(now: Date): string {
@@ -15,7 +13,7 @@ function parseDay(day: string): Date | null {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
 }
 
-/** "Today", "Yesterday", or a short date such as "Mon 14 Dec" (with the year when it is not this year). */
+/** "Today", "Yesterday", "Tomorrow", or a short date as this device writes one, "Mon, Dec 14" (with the year when it is not this year). */
 export function dayLabel(day: string, today: string): string {
   const d = parseDay(day);
   const t = parseDay(today);
@@ -23,8 +21,8 @@ export function dayLabel(day: string, today: string): string {
   const diff = Math.round((t.getTime() - d.getTime()) / 86_400_000);
   if (diff === 0) return "Today";
   if (diff === 1) return "Yesterday";
-  const base = `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
-  return d.getFullYear() === t.getFullYear() ? base : `${base} ${d.getFullYear()}`;
+  if (diff === -1) return "Tomorrow";
+  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() === t.getFullYear() ? {} : { year: "numeric" }) });
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");

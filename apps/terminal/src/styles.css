@@ -194,6 +194,13 @@ body { overflow: hidden; }
 .term .pane-term.boot { visibility: hidden; }
 .term .pane-term.hidden { display: none; }
 
+/* What opens over the terminal by a press or a shortcut grows in from its top edge, takes keys from its first frame, and is gone at once
+   when it closes: only a picture of it fades (exit.ts). The bar stands in its corner, the lists are centred by a transform. */
+.term :is(.findbar, .histpick) { animation: mini-menu-in var(--dur-overlay) var(--ease-settle); transform-origin: top right; --exit: on; --exit-y: calc(var(--motion-shift) * -1); }
+.term .histpick { animation-name: mini-pop; transform-origin: top center; --exit-scale: .98; }
+:root[data-motion="reduced"] .term :is(.findbar, .histpick) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term :is(.findbar, .histpick) { animation-name: mini-fade; } }
+
 /* Find bar */
 .term .findbar {
   position: absolute;

@@ -164,7 +164,7 @@ describe("export in the middle of a burst of typing", () => {
     await type(editor(), `${editor().value}\n// first`);
     await type(editor(), `${editor().value}\n// second`); // inside the burst: the list has not caught up yet
     await click("Ship");
-    await vi.waitFor(() => expect(root?.querySelector(".ship")).toBeTruthy());
+    await vi.waitFor(() => expect(root?.querySelector(".ship")).toBeTruthy(), { timeout: 5000 }); // loaded when first opened
     const write = Array.from(root?.querySelectorAll(".ship button") ?? []).find((b) => b.textContent?.includes("Write to workspace"));
     if (!(write instanceof HTMLElement)) throw new Error("no write button");
     await act(async () => { write.click(); });

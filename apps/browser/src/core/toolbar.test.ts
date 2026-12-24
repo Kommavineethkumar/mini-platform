@@ -104,6 +104,8 @@ describe("toolbarMenu, Lasso a region (BRW-22)", () => {
   it("offers Lasso a region only for a page the person may picture", () => {
     expect(toolbarMenu({ ...base, lassoRegion: true }).some((m) => m.id === "menu:lassoRegion")).toBe(true);
     expect(toolbarMenu(base).some((m) => m.id === "menu:lassoRegion")).toBe(false);
+    expect(toolbarMenu({ ...base, markPage: true }).find((m) => m.id === "menu:markPage")).toMatchObject({ label: "Take a picture of this page…" });
+    expect(toolbarMenu(base).some((m) => m.id === "menu:markPage")).toBe(false);
     expect(toolbarMenu({ ...base, lassoRegion: true, web: false }).some((m) => m.id === "menu:lassoRegion")).toBe(false);
   });
 });

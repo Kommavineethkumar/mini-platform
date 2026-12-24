@@ -81,10 +81,11 @@ export function usePicking(host: PickHost): Picking {
     start(chooser.verb === "Move" ? "move" : "copy", chooser.items.map(({ path }) => ({ path })), folder);
   };
   const rename = (plans: NamePlan[]) => {
-    if (!renaming || renaming.scope !== scope) { setRenaming(undefined); return; }
+    if (!renaming || renaming.scope !== scope) { setRenaming(undefined); return undefined; }
     // Deepest first (search results, the tree): a name inside a picked folder is given before that folder's own changes its path.
     const depth = (plan: NamePlan) => plan.path.split("/").length;
     start("rename", [...plans].sort((a, b) => depth(b) - depth(a)).map((plan) => ({ path: plan.path, name: plan.next })));
+    return undefined;
   };
   const copyNames = () => {
     const names = picks.picked.map((row) => leafName(row.path));

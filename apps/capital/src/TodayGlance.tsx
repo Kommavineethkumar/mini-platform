@@ -6,8 +6,8 @@ import "./today-glance.css";
 
 const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
 
-/** The hour in progress: what it is for, and how much of it is left, refreshed each minute. */
-export function NowCard({ hours }: { hours: Row[] }) {
+/** The time now, read again each minute. */
+export function useMinute(): number {
   const [now, setNow] = useState(Date.now());
   // No timer while the shell has this frame parked; showing it again reads the clock at once.
   useEffect(() => {
@@ -16,11 +16,18 @@ export function NowCard({ hours }: { hours: Row[] }) {
     const id = setInterval(tick, 60000);
     return () => clearInterval(id);
   }, []);
+  return now;
+}
+
+/** The hour in progress: what it is for, and how much of it is left, refreshed each minute. */
+export function NowCard({ hours, onClose }: { hours: Row[]; onClose?: (hour: Row) => void }) {
+  const now = useMinute();
   const live = currentHour(hours, now);
   if (!live) return null;
   const left = `${minutes(live.remaining)} left`;
   return <section class="now-card" aria-label="Current hour">
-    <p class="now-head"><span class="now-label">Now</span><strong>{String(live.hour.intention)}</strong></p>
+    <p class="now-head"><span class="now-label">Now</span><strong>{String(live.hour.intention)}</strong>
+      {onClose && <button type="button" class="now-close" aria-label={`Close out ${String(live.hour.intention)} now`} onClick={() => onClose(live.hour)}>Close out</button>}</p>
     <progress max={60} value={live.elapsed} aria-label="Time used this hour" aria-valuetext={`${minutes(live.elapsed)} in, ${left}`} />
     <p class="now-meta quiet"><span>{minutes(live.elapsed)} in</span><span>{left}</span></p>
   </section>;

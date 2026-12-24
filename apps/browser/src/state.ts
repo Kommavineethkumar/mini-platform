@@ -1,8 +1,8 @@
 // App state: signals backed by storage.kv, shared between the Browser's views (main, sidebar) through kv polling.
 import { computed, signal } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, restoreBookmark, restoreFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
-import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
+import { addBookmark, addFolder, editBookmark, emptyBookmarks, removeBookmark, removeFolder, restoreBookmark, restoreFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
+import { historyScope, historyTitle, historyUrlKey, historyWindow, lastTitle, ownTitle, recordVisit, restoreEntries, updateTitle } from "./core/history";
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
@@ -63,6 +63,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsExtHole === "boolean") s.labsExtHole = raw.labsExtHole;
   if (typeof raw.labsDesignPick === "boolean") s.labsDesignPick = raw.labsDesignPick;
   if (typeof raw.labsPractice === "boolean") s.labsPractice = raw.labsPractice;
+  if (typeof raw.labsMarkup === "boolean") s.labsMarkup = raw.labsMarkup;
   if (typeof raw.labsFrameRefused === "boolean") s.labsFrameRefused = raw.labsFrameRefused;
   return s;
 }
@@ -532,7 +533,9 @@ async function mirrorToHost(visits: PendingVisit[], titles: PendingTitle[]) {
   const posted: HistoryEntry[] = [];
   for (const v of visits) {
     try {
-      const title = latestTitle.size ? latestTitle.get(historyScope(v) + v.url) ?? v.title : v.title;
+      const said = latestTitle.size ? latestTitle.get(historyScope(v) + v.url) ?? v.title : v.title;
+      // History shows the host's row for this visit, so a page with no title yet keeps its last good name there too.
+      const title = ownTitle(said, v.url) || lastTitle(history.peek(), v.url, v) || said;
       const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title }));
       if (workspace !== mini.context?.workspace) return;
       if (r?.recorded && r.entry) posted.push(fromHost(r.entry));
@@ -787,7 +790,7 @@ export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
     throw new Error("Bookmarks kept changing while saving.");
   });
 }
-export const bm = { add: addBookmark, remove: removeBookmark, restore: restoreBookmark, addFolder, removeFolder, restoreFolder, move: moveBookmark, rename: renameBookmark, renameFolder };
+export const bm = { add: addBookmark, remove: removeBookmark, restore: restoreBookmark, addFolder, removeFolder, restoreFolder, move: moveBookmark, rename: renameBookmark, edit: editBookmark, renameFolder };
 
 // ---------------------------------------------------------------- boot
 

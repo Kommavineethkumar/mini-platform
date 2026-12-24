@@ -21,7 +21,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Browser to Agent** (`ask.agent`): `prompt` (string); `attachments[]`, each `{ kind: "page", title, url, text }`. `text` is the page's visible text up to 4000 characters, or the person's selection. Nothing else: no profile, engine, cookie, history, tab id or webview id.
 
-**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`), `send`, `source`; `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
+**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`, and `from`, where the words came from, read with `parseSource`), `send`, `source`; `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
 
 **Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`.
 
@@ -37,6 +37,10 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Browser to Notes** ("Kept about this page"): `params = { url, title }`, nothing else. Notes reads them as untrusted text (`apps/notes/src/about/match.ts` `aboutSubject`): only the known fields, cut to size, and `url` must be http(s).
 
+**Any app to Recipes** ("Run a recipe on this"): `params.forThing = { kind, title, id | url | path }`, `kind` one of `note` and `event` and `task` (with `id`), `page` (with `url`, http or https), `file` and `folder` (with `path`, inside the workspace). Recipes reads only these fields (`apps/recipes/src/forThing.ts` `readForThing`), cuts the title to 200 characters, drops what is malformed or of another kind, and offers the recipes with an input of that type. Nothing runs until the person presses Run.
+
+**Notes to Browser and Reader** (a quote's source, on the person's press; `apps/notes/src/sources/open.ts`): the view `sourceView` builds ([sources.md](sources.md)), nothing else. To the Browser `params = { url, quote? }`, and `kinFrom` (the note's own row id) while Kin is on and the note has a row; to the Reader `params = { path, page?, quote? }`. `quote` is at most 600 characters of the quote above the source line, never other text of the note. The installed apps are asked first: without the Browser the page opens as a plain link, without the Reader the note says so. "Copy sources" puts titles, page addresses and PDF file names on the clipboard, never a PDF's folders. Tests: `apps/notes/test/sources.test.ts`, `sources.ui.test.tsx`.
+
 **Browser research packet** (to a Portal project): `type`, `version`, `title`, `revision`, `entries[]` of `{ url, title, note?, excerpt? ... }`; private pages are left out and only named in a left-out list by site.
 
 ## Private state
@@ -50,7 +54,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 | Exit (file:line) | What is sent | To whom | How a private tab is excluded | Test |
 |---|---|---|---|---|
-| `integrations.ts:14` `sharePageAction` (Ask Agent, Notes, Editor, Voice, Recipe: `:16`, `:26`, `:28`, `:29`) | URL, title, selection, page text (to Notes: `{capture: {url, title, selection \| text, textCut?, app, prefer}, kinFrom?, kinPage?}`, up to 20,000 characters of page text, shown in Notes' "Save to Notes" sheet and saved only when the person presses Save there) | the chosen app, `ask.agent`, Notes' `capture` view (`openView`), `dev.mini.editor`, Voice, Recipes | refuses before reading the page (`:14`), toast | `integrations.private.test.ts` |
+| `integrations.ts:14` `sharePageAction` (Ask Agent, Notes, Editor, Voice, Recipe: `:16`, `:26`, `:28`, `:29`) | URL, title, selection, page text (to Recipes: URL and title only, see "Run a recipe on this" below; to Notes: `{capture: {url, title, selection \| text, textCut?, app, prefer}, kinFrom?, kinPage?}`, up to 20,000 characters of page text, shown in Notes' "Save to Notes" sheet and saved only when the person presses Save there) | the chosen app, `ask.agent`, Notes' `capture` view (`openView`), `dev.mini.editor`, Voice, Recipes | refuses before reading the page (`:14`), toast | `integrations.private.test.ts` |
 | `core/share.ts:6` `shareData` and `ui/Main.tsx:375-378` `sharePage` (`share.url`) | URL, title, 2000-char Reader excerpt | the app the person picks in the chooser | `shareData` returns null for a private tab (`:8`); `sharePage` toasts | `core/share.test.ts` |
 | `core/share.ts:41` `teammateShare` (menu item in `ui/Main.tsx`) | link and excerpt | a teammate, through the Portal | returns null for a private tab | `core/share.test.ts` |
 | `core/share.ts:19` `askParams` and `ui/Main.tsx:383-386` (Reader's ask) | Reader article (URL, title, text) | `dev.mini.agent` | returns null for a private tab; toast | `core/share.test.ts` |
@@ -62,15 +66,86 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | `core/history.ts:15` `recordVisit` and `worker.ts:122` `browser.history.search.v1` | visited addresses | the host's history, other apps by the action | `opts.private` is never recorded | `core/history.test.ts` |
 | `walkthroughRoom.ts:91` `share` and `ui/Walkthrough.tsx:198` | step URL, title, highlight | the teammates in the room | the highlight is skipped for a private tab; the room opens steps in a non-private identity (`:56`) | `walkthroughRoom.test.ts`, `ui/Walkthrough.test.tsx` |
 | `keptAbout.ts` `openKeptAbout` ("Kept about this page" in the page menu and the "…" menu, `ui/PageActions.tsx`) | URL (no fragment; no query when it looks like it carries a secret) and title, as view params | `dev.mini.notes`, view `about` in the sidebar panel | refuses before the address or title is read, same toast; `keptAboutParams` returns null for a private tab | `keptAbout.private.test.ts` |
-| `worker.ts` `browser.kept.list.v1` and `browser.kept.about.v1` (`kept.items` v1, rows built in `core/kept.ts`) | stored bookmarks: title (else the host), the host as the Bookmarks page shows it, folder name, date added, and the address in `open.params.url`; with Labs' Gathered highlights on, highlighted pages: title, the first highlight's text (list) or each highlight's text (about), how many. Never history, open tabs, a reader's note beside a highlight or where a page came from | any app or agent that calls the action (Notes' shelf and "Kept about this"); highlight rows only to the person and Notes (`dev.mini.notes`), never to an agent run, a guest agent or another app | the worker never reads private tabs (`KV.private`); a bookmark saved from a private tab is marked `private` (`ui/Main.tsx` `saveBookmark`, `core/bookmarks.ts`) and left out; a private tab never keeps a highlight (`highlights.ts`); only plain http(s) addresses without user info leave, re-checked for `open` | `worker.kept.test.ts`, `core/kept.test.ts` |
+| `worker.ts` `browser.kept.list.v1` and `browser.kept.about.v1` (`kept.items` v1, rows built in `core/kept.ts`) | stored bookmarks: title (else the host), the host as the Bookmarks page shows it, folder name, date added, and the address in `open.params.url`; with Labs' Gathered highlights on, highlighted pages: title, the first highlight's text (list) or each highlight's text (about), how many, and the same words cut to 300 characters in `open.params.quote`, so the row opens at the passage. Never history, open tabs, a reader's note beside a highlight or where a page came from | any app or agent that calls the action (Notes' shelf and "Kept about this"); highlight rows only to the person and Notes (`dev.mini.notes`), never to an agent run, a guest agent or another app | the worker never reads private tabs (`KV.private`); a bookmark saved from a private tab is marked `private` (`ui/Main.tsx` `saveBookmark`, `core/bookmarks.ts`) and left out; a private tab never keeps a highlight (`highlights.ts`); only plain http(s) addresses without user info leave, re-checked for `open` | `worker.kept.test.ts`, `core/kept.test.ts` |
+| Reader mode's selection: the SDK's own report of text selected in the Browser's document (`readerSelection.ts` `selectionOrigin`, through `mini.ui.selectionFrom`) | the selected text and, for words in Reader's article, the tab's URL and title, the same fields the live page's report carries (`lasso.ts` `buildReport`) | the shell's selection card, and what the person sends from it (Ask, Save to Notes, a cable) | while a private tab is in front the report is `{ text: "", private: true }` for anything selected here: Reader, the address, the find field (before this, Reader's words on a private tab were reported) | `readerSelection.test.ts`, `sdk/js/test/selection-from.test.ts` |
+| "Save table to Notes" under a table in Reader mode (`ui/ReaderTableActions.tsx`, through `highlightsToNotes`) | `{ capture: { url, title, selection, quoted: true, kind: "clip", app, prefer }, kinFrom?, kinPage? }`, `selection` the table as Markdown (whole rows, up to 20,000 characters), `url` without session or campaign fields; saved only when the person presses Save in Notes' sheet | `dev.mini.notes`, view `capture` | the button is not shown, and `highlightsToNotes` refuses | `ui/ReaderSource.ui.test.tsx` |
+| The right-click menu on words selected in Reader mode (`ui/ReaderSelectionMenu.tsx`) | "Ask the agent about the selection" and "Save selection to Notes" are `sharePageAction` as above, with Reader's words | the Agent, Notes | neither row is shown, and `sharePageAction` refuses | `ui/ReaderSource.ui.test.tsx`, `integrations.private.test.ts` |
+| Opening a finished PDF in Reader (`core/downloads.ts` `downloadOpenData`, intent `open.file`) | `{ path, mime, kinFrom?, source? }`, `source` exactly `{ kind: "page", url }`: the file's own address, else the page it was found on, through `sourceUrl` (no user name, session or campaign field, fragment) | the app the person opens PDFs with | neither `kinFrom` nor `source` for a private download | `core/downloads.test.ts` |
+
+"Copy with source", "Copy link to this passage", "Copy table" and the Highlights rail's copies put the page's title and cleaned address on the
+clipboard. That is the person's own copy, not a hand-off, so a private tab offers it too.
+
+### Coming in: a page at a passage
+
+Another app opens the Browser's main view with `{ url, quote? }` (`sourceView` in `sdk/js/src/source.ts`). `viewHandoff.ts` shows the tab
+already on that page (matched by `sourceKey`, never a private, agent or snoozed tab) or opens one, and `passageOpen.ts` finds the words once the
+page has loaded, selects them and lights their paragraph. When the words are gone the page stays and one line says so. A quote beside anything but
+an http(s) page is ignored. Nothing goes back to the app that asked (`passageOpen.test.ts`, `viewHandoff.passage.test.ts`).
 
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
+
+### What the Reader sends out
+
+A PDF picked from the computer, or a review revision, has no path in the workspace: it is named by its title and page in the
+text, has no source to open, and keeps no excerpts.
+
+| Exit (file) | What is sent | To whom | What stays | Test |
+|---|---|---|---|---|
+| `apps/reader/src/App.tsx` `sendToAgent` ("Ask the Agent about this page" / "selection") | a first question, and one attachment: the title and page (both, for a selection over two pages), up to 12,000 characters of the selection or the page, and for a workspace PDF `from { kind: "document", path, page, title, quote? }` (`notesHandoff.ts` `passageSource`, through `parseSource`) | the app the person picks for `ask.agent` | the file, other pages, the review | `passages.ui.test.tsx`, `selectionPages.test.ts` |
+| `notesHandoff.ts` `shareText`, `documentCapture`, `keptAboutView` | the selection or page text, title, path and page (the first page of a selection over two) | Notes' "Save to Notes" sheet, or its "Kept about this" panel | as above | `notesHandoff.test.ts` |
+| `study/share.ts` `notesCapture` ("Send to Notes" in Study) | the chosen excerpts: their words, the person's own words, chapter and PDF titles, and a source line (path and page) under each | Notes' "Save to Notes" sheet; saved only on Save there | colours, positions, review history, excerpts not chosen | `study-share.test.ts`, `passages.ui.test.tsx` |
+| `study/share.ts` `agentAsk` ("Ask the Agent about these") | the same words, at most 6 attachments of 38,000 characters, one for each PDF with its `from`; past 6 PDFs the last holds the rest | `ask.agent`; a draft the person sends | as above | `study-share.test.ts` |
+| `study/share.ts` `excerptsMarkdown`, `excerptMarkdown` (Copy) | the words with the PDF's title and page | the clipboard | the file's path | `study-share.test.ts` |
+| `worker.ts` `reader.kept.list.v1`, `reader.kept.about.v1` (`kept.ts`, `keptExcerpts.ts`) | recent PDFs; with `labsStudy` on, excerpts: the passage, the person's own words, PDF title, page, and `{ path, page, quote }` to open it | the Notes app acting for the person; never an agent run, another app or a guest | pins, spots, everything else the PDF says; with the switch off excerpts are not read | `kept.test.ts`, `study-library.test.ts` |
+
+## What the Agent sends out with a source
+
+| Exit (file) | What is sent | To whom | How a private tab is excluded | Test |
+|---|---|---|---|---|
+| `apps/agent/src/ui/notesFromChat.ts` `saveToNotesView` (Save to Notes on an answer or a report) | `{ capture: { title, text, textCut?, selection?, quoted?, app, prefer }, kinFrom }`: the answer, or the part selected, then `## Sources` with the title and address (no session fields) of each page read, the path and page of each PDF and the title of each note; at most 20 | Notes' `capture` view, saved only when the person presses Save there | `keptSources` sends no source from a run that used a private tab or ran Incognito; an attached tab has no address unless the Browser's tab list, which never names a private tab, names it | `apps/agent/test/sources.test.ts`, `answer-sources.test.tsx`, `note-mentions.test.tsx` |
+| `apps/agent/src/ui/AnswerSources.tsx` `openSource`, `Chat.tsx` `SentChip` | `sourceView(ref)`: the page's address, a PDF's path, page and quote, or a note's or chat's id | the Browser, the Reader, Notes or the Agent, on the person's press | the same `from`; nothing is built for a private tab | `apps/agent/test/answer-sources.test.tsx` |
+
+## Put on a board from research apps
+
+The Browser, the Reader, Notes and the Agent put notes on a board with the same hand-off Creative and Builder use
+(`mini.ui.openView({ app: "dev.mini.canvas", view: "main", params: { handoff } })`), and each note may say where it came from
+([sources](sources.md)). `apps/canvas/src/handoff.ts` `readBoardArrival` reads exactly these keys and drops every other:
+
+```ts
+handoff: {
+  v: 1,
+  id: string,        // 8 to 40 of a-z and 0-9, new for each press; Canvas puts an id down once
+  at: number,        // Date.now(); older than 10 minutes is refused, in words
+  from: "browser" | "reader" | "notes" | "agent",
+  title: string,     // one line, 120 characters; required
+  about?: string,    // under the title, 600 characters
+  groups: {          // 1 to 8; a group with no items draws nothing
+    title: string,   // 80 characters
+    items: (string | { text: string, from?: SourceRef })[]   // at most 40 a group and 150 in all, 600 characters each
+  }[]
+}
+```
+
+`from` is read with `parseSource`: one that does not read is no source, never a refusal. An item that is neither a string nor
+`{ text }` refuses the whole hand-off, as before. It lands as Creative's does: a heading, a frame per group and a sticky per item, one
+step of Undo, selected and in view, with the notice "From Browser: <title>". A view-only board says so and takes nothing. On a board
+other people can open, a `document`, `note` or `chat` stays on this device and only a `page` goes on the sticky. The sender leaves
+private tabs out before it builds anything.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/useShapeSources.tsx`, `App.tsx` (`sourceView`) | the button under a selected shape; command menu, "Open where this came from" | the SDK's `sourceView`: `{ url, quote? }`, `{ path, page?, quote? }`, `{ noteId }` or `{ conversationId }` | the Browser, Reader, Notes or Agent | a shared board's non-page source is never offered (`sourceOf`) | `apps/canvas/test/shapeSource.test.ts`, `shapeSource.ui.test.tsx` |
+| `apps/canvas/src/boardWords.ts` `notesParams`, `App.tsx` `sendWords` | Export, "Save to Notes" (selection, frame or whole board); command menu | `{ capture: { title, text, app: "Canvas", prefer: "page" } }`, `text` Markdown of at most 90,000 characters with a source line under what has one | Notes' `capture` view, saved only when the person presses Save there | who wrote what, comments, votes a session hides, shapes' and the board's ids, a note's or chat's id | `apps/canvas/test/boardWords.test.ts`, `shapeSource.ui.test.tsx` |
+| `apps/canvas/src/boardWords.ts` `agentParams`, `App.tsx` `sendWords` | More, "Ask the Agent about this" (with a selection only); command menu | `{ source: "canvas", attachments[] }`: first `{ kind: "text", title, text }`, the same Markdown of at most 30,000 characters; then at most five `{ kind: "page" \| "file" \| "text", title, text, url?, from }`, `from` a `SourceRef` | the Agent's `panel` view; nothing is sent to a model until the person sends | as above; no question is filled in | as above |
 
 ### Run a recipe on this
 
 | Exit (file:line) | What is sent | To whom | What is left out | Test |
 |---|---|---|---|---|
 | Notes `apps/notes/src/runs/recipeThis.ts` `useRecipeThis` ("Run a recipe on this…" in an open note's More menu) | `params.forThing`, exactly `{ kind: "note", id, title }`, the title cut to 200 characters | `dev.mini.recipes`, view `main`; offered only while Recipes is installed and on | the note's text, tags, kind and where it came from never travel: Recipes reads the note by its id when the person runs something, under their rules. Not offered on a recipe or notebook note (each has its own Run) or on a note in a team's space (its id is not one Recipes can read) | `apps/notes/test/recipeThis.ui.test.tsx` |
+| Browser `apps/browser/src/recipeThis.ts` `forPage`, through `sharePageAction` ("Run a recipe on this page…" in the page menus) | `params.forThing`, exactly `{ kind: "page", url, title }`, the title cut to 200 characters | `dev.mini.recipes`, view `main` | the page's text and selection are never read; the tab's own state never travels; a private tab is refused before its address is read, with the same toast as every other hand-off. A Recipes from before `forThing` opens on its list | `integrations.test.ts`, `integrations.private.test.ts` |
+| Files `apps/files/src/runOn.ts` `runOnRows` ("Run a recipe on this…" in a file's More menu, "Run a recipe on this folder…" in the folder's) | the `recipe.run` intent (CONTRACT § 3.8), exactly `{ kind: "file" \| "folder", path, title }`, `path` in the `${workspace}/…` form. Files has no `shell.views`, so it cannot open Recipes itself: Mini shows its chooser, with what goes and who gets it, before anything is handed over | the app the person picks; Recipes declares it (view `main`) and turns it into the same `forThing` (`apps/recipes/src/ui/intentThing.ts`, which takes only a path inside the workspace) | what is in the file or folder never travels. Not offered on a file Files keeps closed (keys and other credentials) | `apps/files/test/runOn.ui.test.tsx`, `apps/recipes/test/intentThing.test.ts` |
+| Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
 
 ## Canvas, Creative and Builder
 
@@ -94,6 +169,8 @@ Builder fills its prompt box and waits for Make it; Creative offers a sheet and 
 |---|---|---|---|---|---|
 | `apps/creative/src/handoff.ts` `toCanvas`, `Session.tsx` `putOnBoard` | session More; recap foot | `v, id, at, from: "creative", title, about, groups[{ title, items[] }], back` - a group per lane, a note per card: label word, text, and "N votes" only when votes show; most votes first only when votes show; at most 40 a lane, 150 in all | Canvas (`readBoardArrival`, `arrivalOps`) | who wrote or voted, ids of people, `mine`; while votes are hidden no count and the written order (`veil` and the `veiled` flag both) | `apps/creative/test/handoff.test.ts`, `handoff-ui.test.tsx`; `apps/canvas/test/handoff.test.ts`, `handoff.ui.test.tsx` |
 | `apps/creative/src/handoff.ts` `toBuilder` with `sessionPrefill` or `cardPrefill`, `Session.tsx` `makeApp` | session More; recap foot; a card's More | `v, id, at, from: "creative", title, prefill, back` - `prefill` is a sentence and the cards as an outline, the lanes that say what to build first (Decided, To build, To change, Actions), at most 40 lines and 2000 characters | Builder (`readPromptArrival`) | as above | `apps/creative/test/handoff.test.ts`, `handoff-ui.test.tsx`; `apps/builder/test/handoff.test.tsx` |
+| `apps/creative/src/recapNote.ts` `toNotes` with `recapNote`, `Session.tsx` `makeNote` (Make a note) | recap foot | not a `handoff`: Notes' own capture params, `capture: { title, text, textCut?, app: "Creative", prefer: "page" }` and `kinFrom` (the session's id, its row in Mini's sidebar, which Mini stamps as Creative's) - `text` the recap as Markdown, at most 100,000 characters, cut at the end of a row with a line that says so | Notes, view `capture` ("Save to Notes"), which saves nothing before the person presses Save | who wrote or voted, ids of people; while votes are hidden no count, no order made from them and no reactions | `apps/creative/test/recap-note.test.tsx`; `apps/notes/test` (the capture sheet) |
+| `apps/creative/src/addToTask.ts` `toTask`, `Session.tsx` `addToTask` (Add to a task…) | session More; recap foot | `params.addWork`, exactly `v, id, at, from: "creative", title, back` - `title` one line of at most 120, `back` exactly `{ session, title, kind }`; Creative opens a session its list already has as the list has it now, so a kept link never puts back an old title or takes its times off | Board, view `main`, which asks which task keeps the link and writes nothing before that | names, ids of people, cards, votes, counts, how many are here | `apps/creative/test/add-to-task.test.tsx` |
 | `apps/canvas/src/handoff.ts` `toBuilder` (`selectionOutline`, `builderPrefill`), `App.tsx` `sendSelection` | More (with a selection only); command menu | `v, id, at, from: "canvas", title, prefill, screen?, back?` - a name (the one selected frame's, else a leading title text, else "Ideas from the board") and the words of the selected shapes in reading order, without the heading of a board that arrived from another app (its "From Creative · <day>" line and what it was) or a vote count on a note's last line; with `labsTrail` on and one frame of texts and boxes selected, `screen` is its parts in page order, at most 40 `{ k, t }`, words cut to 60, and the prompt lists them in that order (`apps/canvas/src/sketchToApp.ts`; Builder, its lab on, reads it with `readWorkScreen`) | Builder | other shapes, comments, people's cursors, the board's id unless it is a copy (`board` in `back`, as links do) | `apps/canvas/test/handoff.test.ts`, `handoff.ui.test.tsx`; `apps/builder/test/handoff.test.tsx` |
 | `apps/canvas/src/handoff.ts` `toCreative`, `App.tsx` `sendSelection` | More (with a selection only); command menu | `v, id, at, from: "canvas", title, kind: "brainstorm", cards[], back?` - at most 30 cards of 500 characters | Creative (`readSessionArrival`, `StartOffer.tsx`) | as above | as above; `apps/creative/test/handoff.test.ts`, `handoff-ui.test.tsx` |
 | the same `toCreative` for one frame drawn as a screen (Review a sketch before it's built, Labs, `labsTrail`) | the same entry points, with Canvas's lab on and one frame of texts and boxes selected (`selectionScreen`) | `v, id, at, from: "canvas", title, kind: "review", cards: [], screen, back?` - `screen` the frame's parts in page order, at most 40 `{ k, t }`, words cut to 60, as Make an app from this sends them; Creative (its lab on) reads it only from Canvas and only for a review (`apps/creative/src/sketchSession.ts` `arrivalSketch`, `readWorkScreen`; a bad screen is no screen), and keeps `{ t: "sketch", from: "canvas", title, screen, at }` under `sketch` in the session's room for the sketch in its header (`ScreenPeek.tsx`, "Sketched on the board") | Creative | as above; no cards are sent with a sketch | `apps/canvas/test/sketchToReview.test.tsx`; `apps/creative/test/sketchSession.test.tsx` |
@@ -286,6 +363,30 @@ text before Post. An app that is not installed is not listed; one that does not 
 | Notes to Check-ins: `notes.todos.dated.v1` | words, date and note title of open to-dos dated today or before | the check-in form under Today, unpicked | later dates, to-dos without a date, Trash | `apps/checkin/test/your-day.test.ts` |
 | Focus to Check-ins: `focus.digest.list.v1` | title and minutes, blocks of one title added up | the check-in form under Done, unpicked | categories, links and summaries; blocks finished before the last check-in | `apps/checkin/test/your-day.test.ts` |
 | Check-ins to Board: `teamboard.task.create.v1` (`apps/checkin/src/BlockerLines.tsx`, on the person's press) | the blocker's line as `title`, the lines written under it as `notes` | the board of the same workspace or project; which one and who sees it is said beside the button | nothing else of the check-in, no assignee; once per line (kept task id under a fingerprint of the words, a task with that title, and the host's retry key); Undo on a personal board only while the task is unchanged | `apps/checkin/test/blocker-lines.ui.test.tsx`, `blocker-tasks.test.ts` |
+## Linked work on a Board task
+
+**Add to a task…** (Board's icon, `kanban`) is the same menu entry in Notes, Canvas and Creative. It opens Board with the thing
+under one key, `addWork`; Board asks which task it belongs to, and the task then shows it under **Linked work**, with a way to
+open it again. Nothing is written until the person presses a task or makes a new one. A sender checks first that Board is
+installed and on, as for the hand-offs above, and so does Board before it opens a link.
+
+| Exit | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| Notes, Canvas, Creative: "Add to a task…" | `params.addWork`, exactly `v: 1, id, at, from, title, back` - `id` 16 random letters and digits, `from` one of `"notes"`, `"canvas"`, `"creative"`, `title` one line of at most 120, `back` the view params that open it: Notes `{ noteId }`, Canvas `{ go?, board? }` (`{}` is the whole shared board), Creative `{ session, title, kind }` | Board, view `main` | body text, cards, votes, names and ids of people | each sender's own; `apps/teamboard/test/linked-work.test.ts`, `linked-work.ui.test.tsx` |
+| Board: "Open" on a link (`apps/teamboard/src/linkedWork.ts` `openWork`) | that `back`, as it came | the app it came from, view `main` | the task and the board | the same two |
+
+Board reads it strictly (`readAddWork`): an unknown version, app, `back` key or shape, a title that is not one line, and what was
+sent more than 10 minutes ago or offered before are refused in plain words that name the app to try again from. The last 20 ids
+offered are kept on the device (`mini.teamboard.addwork.v1`), so a layout that comes back does not ask again.
+
+A link is one entry, `{ t: "work", v: 1, task, from, title, back, at }`, in Board's own room `board.work`, in the same scope as the
+board: shared with the team for a shared board, on this device for a personal one. Tasks in the portal do not change. The key is
+`w:<task>:<hash>`, the hash made from what the link points to (the note, the session whatever its title, or the shapes in any
+order and their board), so the same thing is one link however often and by whomever it is added; an entry whose key does not fit
+its value is ignored. A task holds 20 links and a room 2,000 entries, and both limits are said in words. People who can only view
+the board see and open links but cannot add or remove them. The links of a deleted task are never shown; they go with the task
+when it is deleted here, and otherwise when someone who can write opens the board a day or more later and the portal confirms
+that the task is gone. A task moved to another project's board leaves its links behind.
 
 ## What the script drives, and what stood in
 
@@ -298,4 +399,6 @@ An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the i
 | Exit (file) | Entry points | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|---|
 | `sdk/js/src/shared.ts` `show`, read in `ui/shell/src/state/sharedItems.ts` `sharedViews` | the item on show, each time it changes | the item's key and title (120 characters each), the app and the view: no content, no view params | the people of the workspace or project the view works in | a view in a personal workspace or a personal copy is not listed; the app says `null` for a private item | `sharedItems.ui.test.ts`, `shared.test.ts` |
+| the heartbeat of "Who is here": `ui/shell/src/state/peopleHere.ts`, built by `peopleHereLogic.ts` `liveOf` | the pane in front, on a change and every 20 s while the window is visible | the app's id and since when; the item's key, title and view when the app shared one | the people of the workspace or project the pane works in (Portal room `core/people`, not stored) | nothing without a team place; no app for Mini's own pages, Vault, Capital, an app installed for one person, or a personal copy; only "online" with "Show teammates what I have open" off | `peopleHereLogic.test.ts`, `peopleHere.ui.test.ts` |
 | the way back: `sharedItems.ts` `openShared` | a teammate's item, opened from Mini's own lists | `{ sharedItem: key }` and nothing beside it | an app of this workspace | never a teammate's view params, address or app outside the workspace | `sharedItems.ui.test.ts` |
+| the item's discussion: `ui/shell/src/state/itemThread.ts` `sendComment`, `handOver`; `itemDiscussions.ts` `changeEntry` | Send, Hand over, Resolve, Done in the discussion sheet (from a pane's View options, its comment count, the command bar, the app's own button, the inbox) | what the person typed, the people they mentioned, and the item's key and title in the index of discussions | the people of the item's workspace or project, and a notification to those mentioned | nothing from the item itself; nothing before a button is pressed; a draft stays in the window | `ItemDiscussion.ui.test.ts`, `itemDiscussionsLogic.test.ts` |
