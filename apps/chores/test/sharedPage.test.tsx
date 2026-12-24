@@ -138,6 +138,19 @@ describe("while the shared list is in front", () => {
     await send("params", { side: "shared" });
     expect(text()).toContain("Take out the bins");
   });
+  it("opens the shared chore that the widget or the launcher names, in a new window too", async () => {
+    await put("asha", factsId("bins1"), bins());
+    shell.view.params = { shared: "bins1" };
+    await mount("Yours");
+    expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Take out the bins");
+    await press("Close"); await press("Yours");
+    await send("params", { shared: "bins1" });
+    expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Take out the bins");
+    await press("Close");
+    await send("params", { shared: "gone1" });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.textContent).toContain("That chore is not on the shared list any more.");
+  });
   it("keeps who I am here, for the reminder that runs without the page", async () => {
     await mount();
     expect([...host.kv].filter(([k]) => k.startsWith("me:")).map(([, v]) => v)).toEqual([expect.objectContaining({ id: "me1", on: TODAY })]);
