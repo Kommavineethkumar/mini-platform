@@ -1469,6 +1469,8 @@ Reads one window of a declared program as text and presses a control or sets a f
 
 **How a keyed call went.** `actions.invoke/outcome {idempotencyKey, task?}` answers it to the same caller without sending the call again: `{state: "not_started"}`; `{state: "running", action, startedAt}`; `{state: "done", outcome: "ok"|"error", errorCode?, action, startedAt}`; or `{state: "unknown", action, startedAt}` when it was started and nothing says how it ended. `not_started` is certain only while the receipt would still be kept (7 days). An older host answers `not_found` for the op, which says nothing about the call.
 
+**Taking a request back.** `actions.invoke/withdraw {request}` closes a request the calling app put up and no longer needs an answer to, and answers `{status}`: `expired` when nobody had answered, so that it never runs, or the answer it already has. Another app's request is `not_found`.
+
 **A yes and an updated app.** An approval that was not used yet, and a yes for the task, cover an action only while its `sideEffect` is the one the person was shown.
 
 Actor comes from the token: shell token → `user`; app token → `app:<id>`; agent run token (minted by the Agent app's worker per run) → `agent:<run>` acting for the user; external agent token → `external:<agentId>`; CLI token → `user` unless `--as-agent`.

@@ -239,3 +239,22 @@ async fn an_app_the_person_closed_to_agents_is_never_on_a_list_or_run_from_one()
     assert_eq!(e.detail.unwrap()["change"], 2);
     assert!(fx.host.state.store.request_list(Some(RequestStatus::Pending), 50).unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn the_app_takes_back_its_own_unanswered_request_and_no_other() {
+    let fx = fixture();
+    let l = list(&fx, json!([change("trips.add.v1", lisbon()), change("bills.add.v1", rent())])).await;
+    let id = l["request"].as_str().unwrap().to_string();
+    let take = |app: &'static str, id: String| {
+        let state = fx.host.state.clone();
+        async move { caps::call(&state, Actor::App { app_id: app.into() }, app.into(), None, "actions.invoke", "withdraw", json!({ "request": id })).await }
+    };
+    assert!(take("dev.test.bills", id.clone()).await.is_err(), "another app's request");
+    assert_eq!(fx.host.state.store.request_get(&id).unwrap().unwrap().status, RequestStatus::Pending);
+    match take(AGENT_APP, id.clone()).await.unwrap() { CapOutput::Json(v) => assert_eq!(v, json!({ "status": "expired" })), _ => panic!() }
+    assert!(fx.host.state.store.request_list(Some(RequestStatus::Pending), 50).unwrap().is_empty());
+    // One that was answered first stays as it was answered.
+    let l = list(&fx, json!([change("trips.add.v1", lisbon()), change("bills.add.v1", rent())])).await;
+    yes(&fx, &l);
+    match take(AGENT_APP, l["request"].as_str().unwrap().into()).await.unwrap() { CapOutput::Json(v) => assert_eq!(v, json!({ "status": "allowed" })), _ => panic!() }
+}

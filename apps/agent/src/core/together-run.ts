@@ -1,6 +1,8 @@
 // One `change_together` call, from the list to its end (core/together.ts has the rules): plan the order, ask once, make the changes one
 // by one through the loop's own `execTool` (so every rule, wall and question a single call meets still holds), and put back what was
 // made when one can't be.
+import { afterCut } from "./after-restart";
+import { invokeKey } from "./invoke-key";
 import { byThePerson, type UndoPlatform } from "./going-back";
 import {
   changeCallId, keptChange, notAllMade, parseTogether, planTogether, putGroupBack, saysNotDone, takesFrom, withValues,
@@ -277,6 +279,32 @@ async function answered(g: GroupRun, step: Step, request: string, expiresAt: num
   return w;
 }
 
+/** What became of the change Mini was closed in: the host knows, by the call's own key, and a question nobody answered is taken back. */
+async function settleCut(g: GroupRun, c: TogetherChange, child: Step, callId: string): Promise<void> {
+  const withdrawn = !!child.request && REQUEST_WITHDRAWN.has((await g.p.cancelRequest?.(child.request).catch(() => undefined))?.status);
+  const key = invokeKey(g.run.id, 0, callId);
+  const ask = async () => afterCut(key ? await g.p.callOutcome?.(g.run.id, key).catch(() => undefined) : undefined, { dispatchedAt: child.startedAt, action: c.action }, g.now());
+  let went = withdrawn ? { is: "not_started" as const } : await ask();
+  for (let tries = 0; went.is === "running" && tries < 15 && !g.signal?.aborted; tries++) { await new Promise((r) => setTimeout(r, 2_000)); went = await ask(); }
+  if (went.is === "not_started") {
+    c.state = "not-made";
+    c.reason = child.error = child.request ? UNANSWERED : "Mini was closed before it.";
+    child.status = "error";
+  } else if (went.is === "failed") {
+    c.state = "failed";
+    c.reason = child.error = "It failed before Mini was closed.";
+    child.status = "error";
+  } else if (went.is === "done") {
+    // Its answer is lost, and with it the app's way back, unless Mini kept a copy of what it changed.
+    c.state = "made";
+    c.stepId = child.id;
+    c.copies = g.recorder.list.filter((f) => f.action === c.action && f.at >= child.startedAt).flatMap(snapshotRefs);
+    child.status = "ok";
+    child.summary = "Done before Mini closed";
+    delete child.error;
+  } else c.state = "unknown";
+}
+
 /** The app was closed while a group was being made: put back what was, instead of leaving half of it or making it twice. */
 async function cutShort(g: GroupRun, step: Step): Promise<string> {
   const together = step.together as Together;
@@ -287,12 +315,8 @@ async function cutShort(g: GroupRun, step: Step): Promise<string> {
       c.state = "made";
       c.stepId = child.id;
       c.copies = g.recorder.list.filter((f) => f.action === c.action && f.at >= child.startedAt).flatMap(snapshotRefs);
-    } else if (c.state === "making" && child?.request && REQUEST_WITHDRAWN.has((await g.p.cancelRequest?.(child.request).catch(() => undefined))?.status)) {
-      // It had not been answered, and now never will be: it was not made.
-      c.state = "not-made";
-      c.reason = child.error = UNANSWERED;
-      child.status = "error";
-    } else if (c.state === "making") c.state = child ? "unknown" : "not-made";
+    } else if (c.state === "making" && child) await settleCut(g, c, child, changeCallId(step.id, i + 1));
+    else if (c.state === "making") c.state = "not-made";
     else if (c.state === "waiting") c.state = "not-made";
   }
   if (together.changes.some((c) => c.state === "made" || c.state === "unknown")) await takeBack(g, step, (i) => keptChange(g.p.store, together.changes[i]!, g.run.steps, g.recorder.list));

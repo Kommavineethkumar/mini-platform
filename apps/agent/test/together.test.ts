@@ -267,6 +267,25 @@ it("puts half a group back, once, when Mini was closed in the middle of it", asy
   expect(states(listOf(r.run).together)).toEqual(["back", "unknown"]);
 });
 
+it.each([
+  ["not made", { state: "not_started" }, ["back", "not-made"], "none"],
+  ["made, though its answer is lost", { state: "done", outcome: "ok" }, ["back", "made"], "partly"],
+  ["failed", { state: "done", outcome: "error" }, ["back", "failed"], "none"],
+])("asks Mini what became of the change it was closed in: %s", async (_what, outcome, want, status) => {
+  const { p, invoke } = setup([TRIP, BILL]);
+  p.invokeImpl = (a, i) => (a === "bills.add.v1" ? new Promise<never>(() => {}) : invoke(a, i));
+  void runTurn(p, { text: "plan Lisbon", options: opts({ durable: true } as never) }).catch(() => undefined);
+  await vi.waitFor(() => expect(did(p)).toContain("bills.add.v1"));
+  const q = new FakePlatform({ actions: ACTIONS, script: [[text("Put back."), done()]], invoke }), keys: string[] = [];
+  q.store = Object.create(p.store) as typeof p.store;
+  q.answerWith(() => { throw new Error("It asked what to do"); });
+  (q as { callOutcome?: unknown }).callOutcome = async (_task: string, key: string) => { keys.push(key); return outcome; };
+  const [found] = await findInterruptedRuns(new AgentStore(q.store), Date.now() + OWNER_TIMEOUT_MS + 1);
+  const r = await resumeRun(q, found!.id), step = listOf(r.run);
+  expect(keys).toEqual([(p.invocations.at(-1) as unknown as { extra?: { idempotencyKey?: string } }).extra?.idempotencyKey ?? `${found!.id}:0:${step.id}:2`]);
+  expect([states(step.together), step.together!.status]).toEqual([want, status]);
+});
+
 it("knows that one which still waited for a yes was not made, when Mini was closed there", async () => {
   const { p, kept, invoke } = setup([TRIP, MAIL]);
   p.invokeImpl = (a, i) => (a === "mail.send.v1" ? ({ status: "pending", invocation: "", request: "req_mail", expiresAt: 9e12 } as InvokeResponse) : invoke(a, i));
@@ -275,7 +294,7 @@ it("knows that one which still waited for a yes was not made, when Mini was clos
   void runTurn(p, { text: "plan Lisbon", options: opts({ durable: true } as never) }).catch(() => undefined);
   await vi.waitFor(() => expect(waits).toBe(true));
   const q = new FakePlatform({ actions: ACTIONS, script: [[text("Put back."), done()]], invoke }), cancelled: string[] = [];
-  q.store = p.store;
+  q.store = Object.create(p.store) as typeof p.store;
   q.answerWith(() => { throw new Error("It asked what to do"); });
   (q as { cancelRequest?: unknown }).cancelRequest = async (id: string) => { cancelled.push(id); return { status: "cancelled" }; };
   const [found] = await findInterruptedRuns(new AgentStore(q.store), Date.now() + OWNER_TIMEOUT_MS + 1);
