@@ -64,7 +64,7 @@ export function LookOver({ it, n, mark, keep, reply, children }: {
       {!asks && !back && <span class="pt-need-due">Your answer tells {holder.name}.</span>}
       {!asks && a.notice && <span class="pt-answer-notice" role="alert">{a.notice}</span>}
     </>,
-    actions: <Actions at={at}>
+    actions: <Actions at={at} wide>
       {asks ? null : a.phase === "unclear" ? <Button size="sm" onClick={check}>Check again</Button> : <>
         <Button size="sm" busy={a.phase === "sending"} disabled={a.phase !== "idle"} onClick={good}>{a.phase === "sending" ? "Sending…" : "Looks good"}</Button>
         <Button size="sm" kind="ghost" disabled={a.phase !== "idle"} onClick={open}>Not finished yet…</Button>

@@ -119,7 +119,7 @@ export function useLookOver({ task, data, comments, meId, api, isOpen, locked, o
     shown = (
       <section class="ho-card" aria-label="Your answer was not sent">
         <p class="ho-words" role="alert"><b class="ho-title">{a.notice}</b></p>
-        {a.text.trim() && <p class="ho-words lo-words"><span class="muted">What you wrote</span> {a.text}</p>}
+        {a.text.trim() && <p class="ho-words lo-words"><span class="muted">What you wrote</span>{a.text}</p>}
         <div class="ho-acts"><Button size="sm" onClick={drop}>Dismiss</Button></div>
       </section>
     );

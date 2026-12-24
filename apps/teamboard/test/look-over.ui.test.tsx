@@ -154,7 +154,7 @@ describe("whoever gave the task", () => {
     await press("Not finished yet");
     expect(w.writes).toEqual([["PATCH", "doing"]]);
     expect(card()).toContain("Cy has this task now, so nothing was sent.");
-    expect(card()).toContain("What you wrote The caption");
+    expect(card()).toContain("What you wroteThe caption");
   });
 
   it("is asked nothing without a finished note, on an open task, or where they may only read", async () => {
