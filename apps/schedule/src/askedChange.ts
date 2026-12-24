@@ -92,10 +92,13 @@ export async function addedWayBack(answer: CreateAnswer, store: BeforeStore): Pr
   return it ? { ...answer, ...await wayBack(store, { ...it, added: true }, "Take it off your schedule") } : answer;
 }
 
+/** The Agent's app: the person's Undo in a chat comes from it, for what the assistant did there. */
+const AGENT_APP = "dev.mini.agent";
+
 /** Puts an event back as it was before an ask changed it or took it off, only while nothing changed it since. Null when no such ask is known. */
 export async function putBackAsked(input: unknown, app: string | null, room: ChangeRoom | null, store: BeforeStore): Promise<UndoAnswer | null> {
   const { id, version } = isRecord(input) ? input : { id: undefined, version: undefined };
-  const all = await store.read(), before = all.find((b) => b.id === id && b.version === version && (app === null || itsOwn(b.value, app)));
+  const all = await store.read(), before = all.find((b) => b.id === id && b.version === version && (app === null || app === AGENT_APP || itsOwn(b.value, app)));
   if (!before) return null;
   if (!room) return { removed: false, message: NO_ROOM };
   const now = room.entries().find((e) => e.id === before.id);

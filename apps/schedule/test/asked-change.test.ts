@@ -165,6 +165,12 @@ describe("taking back what an assistant added", () => {
     expect(r.value("new1")).toBeUndefined();
     expect(await putBackAsked(made.undo!.input, null, r, s)).toBeNull();
   });
+  it("takes it off for the person's Undo in a chat, which the Agent's app asks for, and for no other app", async () => {
+    const r = room({}), s = store(), made = await add(r, s);
+    expect(await putBackAsked(made.undo!.input, "dev.mini.notes", r, s)).toBeNull();
+    expect(await putBackAsked(made.undo!.input, "dev.mini.agent", r, s)).toEqual({ removed: true });
+    expect(r.value("new1")).toBeUndefined();
+  });
   it("leaves it once the person has changed it", async () => {
     const r = room({}), s = store(), made = await add(r, s);
     await r.update("new1", { ...r.value("new1")!, title: "Dentist, bring the card" });
