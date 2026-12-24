@@ -811,6 +811,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 
   // What teammates did here since you last looked waits for its turn too, and only while no note under the toolbar needs reading
   // and no panel is open whose message box it could lie over.
+  // On a phone Layers and the other panel are sheets in one place: the one asked for last lies on top.
+  const side = feedbackOpen ? "comments" : chatOpen ? "chat" : workshopOpen ? "workshop" : reviewOpen ? "inspect" : p.outcomes?.open ? "outcomes" : "";
+  const sheets = useRef({ layers: false, side: "", front: "side" });
+  if (layersOpen && !sheets.current.layers) sheets.current.front = "layers";
+  else if (side && side !== sheets.current.side) sheets.current.front = "side";
+  sheets.current.layers = layersOpen;
+  sheets.current.side = side;
   const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || p.outcomes?.open || (narrow && layersOpen);
   const boardSince = p.boardSince && !covered && (p.boardSince.going || notes.length === 0) ? { ...p.boardSince, cls: "toast-wrap" } : null;
   const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since ?? (p.copies?.line ? { ...p.copies.line, cls: "toast-wrap" } : null), unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
@@ -1047,7 +1054,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           )}
         </div>
       )}
-      <div class="main">
+      <div class="main" data-front={sheets.current.front}>
         <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={room && rs.status === "loading" ? "true" : undefined}>
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="application" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
             aria-describedby={!unavailable && boardHint ? BOARD_HINT_ID : undefined}

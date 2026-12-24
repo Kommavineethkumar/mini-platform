@@ -279,7 +279,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The count heads the list under it: the first thread brings its own space, so the count adds none and stays with its threads. */
 .canvas-app .chat-log > .chat-note:has(+ ol) { padding-bottom: 0; }
 /* The frame name and the thread's actions are flush text buttons: their words line up with the comment text (12 px in). */
-.canvas-app .fb-frame { padding: var(--sp-05) var(--sp-3) 0; }
+.canvas-app .fb-frame { display: flex; padding: var(--sp-05) var(--sp-3) 0; }
+/* A long frame name is cut with an ellipsis (the kit's tip shows it whole): it does not make the list scroll sideways. */
+.canvas-app .fb-frame > .btn { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .canvas-app .chat-log ol.fb-replies { flex: none; overflow: visible; margin: 0 0 0 var(--sp-4); padding: 0; border-left: 2px solid var(--hair); }
 .canvas-app .fb-resolved { margin: var(--sp-05) var(--sp-3); }
 .canvas-app .fb-actions { display: flex; gap: var(--sp-1); padding: 0 var(--sp-3); }
@@ -562,6 +564,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .layers-pane { padding-bottom: var(--safe-bottom, 0px); }
   .canvas-app .chat.feedback { height: 70%; }
   .canvas-app .layers-pane[data-leaving], .canvas-app .chat.feedback[data-leaving] { animation-name: canvas-sheet-out; }
+}
+.canvas-app .main[data-front="layers"] > .layers-pane { z-index: 9; } /* style-ok: with the two sheets up, the one asked for last is on top (8), under the notices (10) */
+/* A pane with room for one panel beside the board, not two: Layers and the other panel share that column, one over the other, so the board keeps its width. */
+@media (min-width: 561px) and (max-width: 900px) {
+  .canvas-app .main:has(> .layers-pane):has(> .chat) { display: grid; grid-template: minmax(0, 2fr) minmax(0, 3fr) / minmax(0, 1fr) min(300px, 50%); }
+  .canvas-app .main:has(> .layers-pane):has(> .chat) > .stage { grid-area: 1 / 1 / 3 / 2; }
+  .canvas-app .main:has(> .chat) > .layers-pane { grid-area: 1 / 2; width: auto; max-width: none; }
+  .canvas-app .main:has(> .layers-pane) > .chat { grid-area: 2 / 2; width: auto; max-width: none; border-top: 1px solid var(--hair); }
 }
 /* A finger (pointer: coarse, unless the host marked html[data-pointer="fine"]): every toolbar button, colour swatch and
    panel close button is at least 44 px square (--hit is 44 px there), and a press answers at once by easing the control a
