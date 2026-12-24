@@ -31,7 +31,7 @@ To add one, write it in `tasks.ts`: what the person says, what is in their Mini,
 
 ### With a real model
 
-`pnpm eval:agent --live` follows the rules under "Live evals" below: `HARNESS_EVAL_LIVE=1`, `HARNESS_EVAL_BACKEND` (`anthropic` or `codex`) and `HARNESS_EVAL_BUDGET_TOKENS`, plus the backend's own sign-in. Once through is roughly 2.5 million input tokens. `HARNESS_EVAL_ONLY="add to a list,Safety"` runs a few tasks or a group. It leaves out the tasks whose script misbehaves on purpose. **Nobody has run this mode yet**, so treat its first run as a test of the mode too.
+`pnpm eval:agent --live` follows the rules under "Live evals" below: `HARNESS_EVAL_LIVE=1`, `HARNESS_EVAL_BACKEND` (`anthropic` or `codex`) and `HARNESS_EVAL_BUDGET_TOKENS`, plus the backend's own sign-in. Once through is roughly 2.5 million input tokens. `HARNESS_EVAL_ONLY="add to a list,Safety"` runs a few tasks or a group. It leaves out the tasks whose script misbehaves on purpose. `tasks.test.ts` plays it offline through the provider's wire format, but **nobody has run it on a real provider yet**, so treat its first run as a test of the mode too.
 
 ## Scenarios
 

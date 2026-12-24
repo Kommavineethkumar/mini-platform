@@ -290,6 +290,19 @@ it("Got it leaves one thumbs up on the comment and writes nothing", async () => 
   expect(row("n1").classList.contains("unread")).toBe(false);
 });
 
+it("Got it on a message is a mark on it, and says so where the Portal keeps none", async () => {
+  const was = portal;
+  portal = () => { throw new HostError(404, { code: "not_found", message: "No." } as never); };
+  await show(said("n1", "@{user:u} we meet at 3", 10));
+  const got = async () => { act(() => must(button(row("n1"), "Got it")).click()); await settle(); };
+  await got();
+  expect(row("n1").textContent).toContain("Reply instead.");
+  portal = was; calls = [];
+  await got();
+  expect(calls.filter((c) => c.method === "POST" && !c.path.endsWith("/read"))).toEqual([{ method: "POST", path: "orgs/org_1/conversations/cv_1/messages/ms_1/reactions", body: { emoji: "👍", on: true } }]);
+  expect(answerAt(inboxItems.value[0].key).done).toBe("Got it");
+});
+
 it("a comment whose answer was lost is looked for before it is written again", async () => {
   await show(given("n1", 10));
   const works = portal;
