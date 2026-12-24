@@ -400,7 +400,8 @@
       "preview": {
         "kind": "list",
         "title": "mini-platform",
-        "subtitle": "4 files changed today",
+        "value": 3,
+        "subtitle": "changed today",
         "items": [
           {
             "id": "src/App.tsx",
@@ -469,7 +470,7 @@
           }
         },
         "glance": {
-          "text": "4 changed today",
+          "text": "3 changed today",
           "icon": "code"
         }
       }
@@ -497,6 +498,8 @@
       "preview": {
         "kind": "list",
         "title": "Recent files",
+        "value": 3,
+        "subtitle": "recent files",
         "items": [
           {
             "id": "src/App.tsx",
