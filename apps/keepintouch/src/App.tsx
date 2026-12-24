@@ -178,7 +178,7 @@ export function App() {
     : dialog.kind === "another-day" ? <TalkDialog name={dialog.row.name} today={today} onSave={(v) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, ...v }))} onClose={() => setDialog(null)} />
     : dialog.kind === "entry" ? entryDialog(dialog.row, dialog.entry)
     : dialog.kind === "import" ? <ImportDialog names={new Set(names.map(fold))} circles={circles.map((c) => c.name)} today={today} onAdd={addAll} onClose={() => setDialog(null)} />
-    : dialog.kind === "plan" ? <PlanDialog name={dialog.row.name} today={today} onClose={() => setDialog(null)} onSave={async (v) => { const more = await addToSchedule({ title: `Talk to ${dialog.row.name}`, ...v }); setDialog(null); say(`Added to Schedule: ${dateText(v.date, today)}, ${clock(v.time)}`, more); }} />
+    : dialog.kind === "plan" ? <PlanDialog name={dialog.row.name} today={today} onClose={() => setDialog(null)} onSave={async (v) => { await addToSchedule({ title: `Talk to ${dialog.row.name}`, ...v }); setDialog(null); say(`Added to Schedule: ${dateText(v.date, today)}, ${clock(v.time)}`); }} />
     : dialog.kind === "remind" ? <RemindDialog was={reminder} onClose={() => setDialog(null)} onSave={async (next) => { await setReminder(next); setDialog(null); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
     : <DeletedDialog onRestore={async (id) => { await keep.call("keepintouch.person.restore.v1", { id }); await reload(); }} onClose={() => setDialog(null)} />
   );

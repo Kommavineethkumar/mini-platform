@@ -16,10 +16,9 @@ export function useSchedule(): boolean {
   return here;
 }
 
-export interface Planned { title: string; date: string; time: string; minutes: number; notes?: string }
-/** Adds an Only me event. Mini opens Schedule for it. Answers with what else Schedule has to say; a refusal is thrown in its own words. */
-export async function addToSchedule(event: Planned): Promise<string | undefined> {
+export interface Planned { title: string; date: string; time: string; minutes: number }
+/** Adds an Only me event. Schedule does it out of sight; a refusal is thrown in its own words. */
+export async function addToSchedule(event: Planned): Promise<void> {
   const r = await mini.call<{ created?: boolean; message?: string } | null>(ADD, event);
   if (r?.created !== true) throw new Error(r?.message || "Schedule did not add it. Try again.");
-  return r.message?.replace(/^Added\.\s*/, "") || undefined;
 }

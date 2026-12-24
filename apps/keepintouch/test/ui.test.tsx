@@ -351,13 +351,13 @@ describe("a time to talk, in Schedule", () => {
       await act(async () => { render(null, root); });
     }
   });
-  it("adds half an hour called after the person, and says what Schedule says", async () => {
-    shell.apps = schedule; answer({ created: true, message: "Added. Turn on Remind me before my events in Schedule's settings to get a card." });
+  it("adds half an hour called after the person", async () => {
+    shell.apps = schedule; answer({ created: true });
     await mount(); await press("More for Ravi"); await press("Plan a time to talk");
     await type("Day", "2026-12-28"); await type("Time", "19:15"); await press("Add to Schedule");
     expect(asked).toEqual([{ action: "schedule.event.create.v1", input: { title: "Talk to Ravi", date: "2026-12-28", time: "19:15", minutes: 30 } }]);
     expect(dialog()).toBeNull();
-    expect(text()).toMatch(/Added to Schedule: 28 Dec, .*Turn on Remind me before my events/);
+    expect(text()).toMatch(/Added to Schedule: 28 Dec, /);
   });
   it("keeps what was picked and says why when Schedule does not add it", async () => {
     shell.apps = schedule; answer({ created: false, message: "That time has already passed." });

@@ -109,8 +109,8 @@ export function DeletedTrips({ deleted, onRestore, onClose }: { deleted: TripLis
 
 const howLong = (minutes: number): string => { const h = Math.floor(minutes / 60), m = minutes % 60; return [h ? plural(h, "hour") : "", m ? plural(m, "minute") : ""].filter(Boolean).join(" "); };
 /** One plan item or booking, to put in the person's own Schedule. */
-export function ToSchedule({ event, onAdded, onClose }: { event: TripEvent; onAdded: (more?: string) => void; onClose: () => void }) {
-  const { busy, error, save } = useSaving(async () => { onAdded(await addToSchedule(event)); });
+export function ToSchedule({ event, onAdded, onClose }: { event: TripEvent; onAdded: () => void; onClose: () => void }) {
+  const { busy, error, save } = useSaving(async () => { await addToSchedule(event); onAdded(); });
   return (
     <Dialog title="Add to Schedule" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={save}>Add to Schedule</BusyButton></>}>
       <div class="tr-form">

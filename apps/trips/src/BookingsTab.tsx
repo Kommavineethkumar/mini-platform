@@ -81,7 +81,7 @@ export function BookingsTab({ data, desk, show, onShown }: { data: TripOut; desk
         {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}
         <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(menu.booking); }}>Delete</MenuItem>
       </Popover>}
-      {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={(more) => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`, undefined, more); }} />}
+      {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
       {open?.kind === "add" && <BookingForm trip={trip} onSave={save()} onClose={() => setOpen(null)} />}
       {open?.kind === "paste" && <PasteBooking trip={trip} onSave={save()} onClose={() => setOpen(null)} />}
       {open?.kind === "edit" && <BookingForm trip={trip} booking={open.booking} onSave={save(open.booking.id)} onClose={() => setOpen(null)} />}

@@ -423,7 +423,7 @@ describe("text from another app", () => {
   it("asks for the trip first when none is coming up", async () => {
     await mount(); await hand({ text: MAIL });
     expect(dialog()?.textContent).toContain("Add the one this text is for");
-    await type("Name", "Tuscany"); await type("First day", "2027-05-14"); await save();
+    await type("Name", "Tuscany"); await type("First day", "2027-04-14"); await save();
     expect(picked("Trip")).toContain("Tuscany");
     await press("Cancel");
     expect(dialog()).toBeNull();

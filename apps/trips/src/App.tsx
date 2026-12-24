@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, type StackToast } from "@mini/kit";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PasteBooking } from "./BookingForm";
+import type { TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { attempt, explain, trips, under, useTrips, type Desk, type Place, type Tab } from "./shared";
@@ -23,7 +24,7 @@ export function App() {
   const [adding, setAdding] = useState<{ name?: string } | null>(null);
   const [deleted, setDeleted] = useState(false);
   /** Text another app sent, for a booking, and which of them it is. */
-  const [arrived, setArrived] = useState<{ text: string; n: number } | null>(null);
+  const [arrived, setArrived] = useState<{ text: string; n: number; /** Added for it just now. */ to?: TripRow } | null>(null);
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
@@ -70,7 +71,7 @@ export function App() {
     if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] button`)?.focus());
   }, [place?.trip]);
 
-  const free = list?.trips.filter((t) => t.status !== "past") ?? [], [near] = free;
+  const into = arrived?.to ?? list?.trips.find((t) => t.status !== "past");
   const open = (id: string, tab: Tab = "plan") => setPlace({ trip: id, tab });
   const waiting = !list || (place && !trip);
   return (
@@ -93,15 +94,15 @@ export function App() {
         desk.tell(`Added: ${r.trip.name}`, r.undo);
       }} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
-      {arrived && list && (near
-        ? <PasteBooking key={arrived.n} trip={near} trips={list.trips} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {
+      {arrived && list && (into
+        ? <PasteBooking key={arrived.n} trip={into} trips={list.trips} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {
           const r = await trips.call("trips.booking.add.v1", { trip: to.id, ...v });
           settled({ trip: to.id, tab: "bookings" });
           open(to.id, "bookings");
           await reload();
           desk.tell(`Added to ${to.name}: ${r.booking.title}`, r.undo, r.booking.when);
         }} />
-        : <TripForm key={arrived.n} sub="No trip is coming up. Add the one this text is for, and the text comes next." onClose={() => settled({})} onSave={async (v) => { await trips.call("trips.add.v1", v); await reload(); }} />)}
+        : <TripForm key={arrived.n} sub="No trip is coming up. Add the one this text is for, and the text comes next." onClose={() => settled({})} onSave={async (v) => { const { trip: to } = await trips.call("trips.add.v1", v); await reload(); setArrived({ ...arrived, to }); }} />)}
       {deleted && list && <DeletedTrips deleted={list.deleted} onClose={() => setDeleted(false)} onRestore={(id) => attempt(desk, async () => {
         const r = await trips.call("trips.restore.v1", { id });
         setDeleted(false);

@@ -256,8 +256,7 @@ describe("the morning reminder", () => {
     await press("More"); await press("Remind me in the morning");
     expect(dialog()?.textContent).toContain("Only while Mini is open.");
     await toggle();
-    await type("Time", "07:30");
-    await press("Save");
+    await key(await type("Time", "07:30"), "Enter");
     expect(dialog()).toBeNull();
     expect(plan.entries.get("morning")?.spec.at).toBe("07:30");
     expect(shell.settings).toEqual({ remind: true, remindAt: "07:30" });
