@@ -28,7 +28,7 @@
 /* The names stay while the rest goes by. */
 .ft-table :is(thead, tbody) tr > :first-child { position: sticky; left: 0; z-index: 1; /* style-ok: over the cells of this table only */ background: var(--sheet); box-shadow: inset -1px 0 0 var(--hair-0); /* style-ok: hairline */ }
 .ft-table thead tr > :first-child { z-index: 3; /* style-ok: the corner over both */ }
-.ft-table thead tr > :first-child button { padding-inline-start: 48px; }
+.ft-table thead tr > :first-child button { padding-inline-start: calc(var(--sp-10) + var(--sp-2)); }
 .ft-table tbody th > div { display: flex; align-items: center; gap: var(--sp-1); width: 15rem; padding-inline-start: var(--sp-4); }
 .ft-file { flex: 1; min-width: 0; }
 .ft-table tbody button { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-height: 34px; padding: var(--sp-1) var(--sp-3); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: inherit; cursor: default; }
@@ -50,7 +50,7 @@
 .ft-table tr.out { color: var(--muted); }
 .ft-table tr.out td button { color: var(--muted); text-decoration: line-through; }
 .ft-table tfoot tr > :is(th, td) { position: sticky; bottom: 0; z-index: 2; /* style-ok: over the rows of this table only */ padding: var(--sp-2) var(--sp-3); border: 0; background: linear-gradient(var(--fill), var(--fill)), var(--sheet); box-shadow: inset 0 1px 0 var(--hair2); /* style-ok: hairline */ font-weight: var(--fw-semibold); vertical-align: top; }
-.ft-table tfoot tr > th { left: 0; z-index: 3; /* style-ok: the corner over both */ padding-inline-start: 48px; }
+.ft-table tfoot tr > th { left: 0; z-index: 3; /* style-ok: the corner over both */ padding-inline-start: calc(var(--sp-10) + var(--sp-2)); }
 .ft-table tfoot :is(th, td) > * { display: block; }
 .ft-table tfoot small { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .ft-table .mini-skel { display: block; width: 4.5rem; height: .6rem; }
@@ -113,7 +113,7 @@
 /* Narrow: the file covers the table, and an arrow leads back. */
 @container (max-width: 760px) {
   .ft-table tbody th > div { width: 11rem; padding-inline-start: var(--sp-3); }
-  .ft-table thead tr > :first-child button, .ft-table tfoot tr > th { padding-inline-start: 44px; }
+  .ft-table thead tr > :first-child button, .ft-table tfoot tr > th { padding-inline-start: calc(var(--sp-10) + var(--sp-1)); }
   .ft-scroll { scroll-padding-left: 12rem; }
   .ft-bar { padding-inline: var(--sp-3); }
   .ft-notice { margin-inline: var(--sp-3); }
