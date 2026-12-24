@@ -34,6 +34,8 @@ const world = vi.hoisted(() => ({
   readMark: null as (() => Promise<void>) | null,
   createGate: null as Promise<void> | null,
   liveMessages: null as import("@mini/sdk").MiniMessages | null,
+  /** Answers "Rename"; it gets the channel and the words. */
+  onRename: null as null | ((id: string, title: string) => Promise<string>),
   /** Answers a read of who is on a project or workspace. */
   onPlace: null as null | ((kind: string, id: string) => Promise<Awaited<ReturnType<typeof import("./portal").scopeMembers>>>),
 }));
@@ -48,6 +50,7 @@ vi.mock("./portal", async (orig) => ({
     ...(world.equalNames ? [{ userId: "dana-first", name: "Dana", email: "dana.first@acme.test" },
       { userId: "dana-second", name: "Dana", email: "dana.second@acme.test" }] : []),
   ],
+  renameChannel: async (_account: string, _org: string, id: string, title: string) => world.onRename!(id, title),
   scopeMembers: async (kind: string, id: string) => (world.onPlace ?? (async () => []))(kind, id),
   orgFederation: async () => ({ portal: { enabled: world.outside, host: "acme.example" }, policy: { enabled: world.outside, allow: world.outside ? ["*"] : [], deny: [] }, canEdit: false }),
 }));
@@ -136,7 +139,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 function reset() {
   world.similarNames = false;
   world.equalNames = false;
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.nextPreview = null; world.readMark = null; world.createGate = null; world.liveMessages = null; world.onPlace = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.nextPreview = null; world.readMark = null; world.createGate = null; world.liveMessages = null; world.onPlace = null; world.onRename = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -1480,6 +1483,70 @@ describe("members and links", () => {
     await act(async () => button(/^Add to channel$/).click());
     await settle();
     expect(world.calls).toContainEqual(["members", "c1", { add: ["user:cal"] }]);
+  });
+
+  const heading = () => root.querySelector(".msg-thread-title h2")!.textContent;
+  const field = () => document.querySelector<HTMLInputElement>("[role=dialog] input")!;
+
+  it("renames a channel for whoever started it, keeping the words when it could not be done", async () => {
+    const asked: unknown[] = [];
+    await mount();
+    await open(/^Channel: design/);
+    await act(async () => button(/^Rename channel$/).click());
+    expect(field().value).toBe("design");
+    world.onRename = async () => { throw { code: "forbidden", message: "Only the person who started this channel or an org admin can rename it." }; };
+    await type(field(), "  posters ");
+    await act(async () => button(/^Rename$/).click());
+    await settle();
+    expect(document.querySelector("[role=dialog] [role=alert]")!.textContent).toContain("only the person who started this channel");
+    expect(heading()).toBe("# design");
+    world.onRename = async (id, title) => { asked.push([id, title]); world.convs.find((c) => c.id === id)!.title = title; return title; };
+    await key(field(), "Enter");
+    await settle();
+    expect(asked).toEqual([["c1", "posters"]]);
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(heading()).toBe("# posters");
+    expect(button(/^Channel: posters/)).toBeTruthy();
+  });
+
+  it("asks for a title, refuses one Mini keeps, and asks nothing of the portal for the same one", async () => {
+    world.onRename = async () => { throw new Error("not asked"); };
+    await mount();
+    await open(/^Channel: design/);
+    await act(async () => button(/^Rename channel$/).click());
+    const said = () => document.querySelector("[role=dialog] [role=alert]")?.textContent;
+    await type(field(), " ");
+    await act(async () => button(/^Rename$/).click());
+    expect(said()).toBe("Give the channel a title.");
+    await type(field(), "comments:dev.mini.canvas:x");
+    await act(async () => button(/^Rename$/).click());
+    expect(said()).toContain("for its own discussions");
+    await type(field(), "design");
+    await act(async () => button(/^Rename$/).click());
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
+
+  it("offers it to nobody else, nor for a channel joined by its name or a direct message", async () => {
+    world.convs.find((c) => c.id === "c1")!.createdBy = "bea";
+    await mount();
+    await open(/^Channel: design/);
+    expect(button(/^Rename channel$/)).toBeUndefined();
+    world.convs.find((c) => c.id === "c1")!.createdBy = "amy";
+    (world.convs.find((c) => c.id === "c1") as { open?: boolean }).open = true;
+    await open(/^Direct message: Bea Lund/);
+    expect(button(/^Rename channel$/)).toBeUndefined();
+    await open(/^Channel: design/);
+    expect(button(/^Rename channel$/)).toBeUndefined();
+  });
+
+  it("shows a name somebody else gave in the open conversation and its row", async () => {
+    await mount();
+    await open(/^Channel: design/);
+    world.convs.find((c) => c.id === "c1")!.title = "posters";
+    await act(async () => { emitPortal("portal.event", { account: "acct", orgId: "org1", action: "conversation.renamed", targetId: "c1", detail: { conversation: "c1" } }); await new Promise((r) => setTimeout(r, 450)); });
+    await settle();
+    expect(heading()).toBe("# posters");
+    expect(button(/^Channel: posters/)).toBeTruthy();
   });
 
   const on = (...ids: string[]) => ids.map((userId) => ({ userId, name: { amy: "Amy", bea: "Bea Lund", cal: "Cal" }[userId]!, email: `${userId}@acme.test`, role: "member" }));
