@@ -809,6 +809,12 @@
       "optional": true
     }
   ],
+  "provides": [
+    {
+      "id": "editor.front",
+      "version": "1.0.0"
+    }
+  ],
   "roles": [
     "desktop",
     "server"
