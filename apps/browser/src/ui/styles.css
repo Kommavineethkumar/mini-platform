@@ -215,6 +215,8 @@ b, strong { font-weight: var(--fw-semibold); }
 .prompt-bar { flex: none; min-height: 38px; display: flex; align-items: center; gap: var(--sp-25); margin: 0; padding: 5px var(--sp-25) 5px var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); font-size: var(--fs-body); }
 .prompt-ic { display: flex; color: var(--muted); }
 .prompt-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* How long the answer lasts, on its own line under the question. */
+.prompt-lasts { display: block; font-size: var(--fs-sm); }
 .perm-row { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); padding: var(--sp-05) 0; }
 .perm-row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prompt-rem { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }

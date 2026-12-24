@@ -35,7 +35,7 @@ let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   Object.values(wv).forEach((f) => f.mockClear()); cap.mockReset().mockResolvedValue({}); vaultList.mockReset().mockResolvedValue([]); vaultStatus.mockReset().mockResolvedValue(undefined); kvSet.mockClear(); toast.mockClear(); toastError.mockClear(); store.clear();
-  Live.prompts.value = []; Live.sitePerms.value = {};
+  Live.prompts.value = []; Live.sitePerms.value = {}; Live.toasts.value = [];
 });
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
 
@@ -91,12 +91,35 @@ describe("permission", () => {
     await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab("https://www.other.example/today") }));
     expect(root.textContent).not.toContain("a part of this page");
   });
+  const lasts = () => root.querySelector(".prompt-lasts")?.textContent;
+  const said = () => Live.toasts.value.map((t) => t.text);
+  it("says how long the answer lasts before it is given, and what was answered after", async () => {
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
+    expect(lasts()).toBe("Kept until you change it in Site information.");
+    await click("Allow");
+    expect(said()).toEqual(["Allowed: maps.example can know your location. Kept until you change it in Site information."]);
+    Live.toasts.value = [];
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
+    await act(() => { (root.querySelector('input[type="checkbox"]') as HTMLInputElement).click(); });
+    expect(lasts()).toBe("This time only. The site can ask again.");
+    await click("Block");
+    expect(said()).toEqual(["Blocked: maps.example can’t know your location. This time only. The site can ask again."]);
+  });
+  it("in a private tab says this time only; for another site's part, whose Site information keeps the answer", async () => {
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: true }));
+    expect(lasts()).toBe("This time only. The site can ask again.");
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false, tab: { id: "t1", url: "https://news.test/" } }));
+    expect(lasts()).toBe("Kept until you change it in Site information on maps.example.");
+  });
   it("when the engine cannot take the answer, the person is told", async () => {
     wv.answerPermission.mockRejectedValueOnce(new Error("The question expired."));
     await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
     await click("Allow");
     expect(toastError).toHaveBeenCalledWith(expect.stringContaining("The page didn't get your answer."));
     expect(toast).not.toHaveBeenCalled();
+    expect(said()).toEqual([]);
   });
 });
 
@@ -277,8 +300,10 @@ describe("a prompt an agent run handed to the person", () => {
     await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false }));
     expect(root.textContent).toContain("Book the flight is waiting for your answer");
     expect(root.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(root.querySelector(".prompt-lasts")?.textContent).toBe("A yes is for this task only.");
     await click("Allow");
     expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r9", true);
+    expect(Live.toasts.value.map((t) => t.text)).toEqual(["Allowed: maps.example can use your camera. For this task only."]);
     expect(Live.sitePerms.value).toEqual({});
     expect(Live.permitFor("t1", "https://maps.example", "camera")).toBe(true);
     Live.clearPermits();

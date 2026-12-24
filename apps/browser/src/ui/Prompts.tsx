@@ -7,7 +7,7 @@ import { MiniApiError } from "@mini/sdk";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { agentNoesOf, askWhereOn, downloadFroms, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
 import { agentNoNote } from "../core/agentNo";
-import { askTitle, askedInside } from "../core/askAnswer";
+import { answeredLine, askTitle, askedInside, lastsLine } from "../core/askAnswer";
 import { popupFromLine, popupOpenedLine, popupsOpenedFrom, popupViaLine } from "../core/askPopup";
 import { downloadFromLine, downloadsStartedFrom } from "../core/askDownload";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
@@ -20,7 +20,7 @@ import { authFromLines } from "../core/askAuth";
 import { PAGE_LOOP_BUTTON, PAGE_LOOP_LINE, dialogFromLine } from "../core/askDialog";
 import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
-import { askedFromOf, grantFor, prompts, rememberAnswer, settlePrompt } from "../live";
+import { askedFromOf, grantFor, prompts, quietToast, rememberAnswer, settlePrompt } from "../live";
 import { wv, type AnchorArgs } from "../webview";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
@@ -55,6 +55,9 @@ export function PermissionBar(props: { prompt: PermissionPrompt; extra: number; 
   return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} privateTab={props.privateTab} profile={props.profile} evalPage={props.evalPage} anchorPage={props.anchorPage} /> : <PermissionBarClassic {...props} />;
 }
 
+/** The line after an answer names the site and where to change it: a little longer on screen than other lines. */
+const ANSWERED_MS = 6000;
+
 function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember = !privateTab, tab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean; tab?: TaskTab }) {
   const [remember, setRemember] = useState(true);
   // A part of the page from another site asks in its own name: the page the person is on is named beside it.
@@ -62,6 +65,7 @@ function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember 
   // A permission an agent run handed over is the person's yes for that task only: it is never remembered for the site.
   const forRun = !!prompt.waiting;
   if (forRun) canRemember = false;
+  const lasting = { run: forRun, remember: remember && canRemember };
   const answer = async (allow: boolean) => {
     settlePrompt(prompt.requestId, allow ? "allowed" : "blocked");
     // The Browser keeps the answers itself (site info lists them and can take them back), so the engine is not asked to remember.
@@ -69,12 +73,13 @@ function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember 
     if (remember && canRemember) for (const p of permissionsOfKey(permissionKey(prompt))) rememberAnswer(prompt.origin, p, allow ? "allow" : "deny", profile);
     // If the engine has already given up on the question (its time limit), the yes still holds for the task when the page asks again.
     if (forRun && allow) grantFor(prompt.tabId, prompt.origin, prompt.permission);
-    await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
+    // What was answered is said only once the page has it.
+    await wv.answerPermission(prompt.wvId, prompt.requestId, allow).then(() => { quietToast(answeredLine(prompt, allow, lasting, tab?.url), undefined, ANSWERED_MS); }, failed("The page didn't get your answer."));
   };
   return (
     <div class="prompt-bar" role="alertdialog" aria-label={askTitle(prompt, tab?.url)}>
       <span class="prompt-ic"><Icon name="shield" size={15} /></span>
-      <span class="prompt-t"><b>{originLabel(prompt.origin)}</b>{inside && <>, a part of this page on <b>{inside}</b>,</>} wants to {permissionsPhrase(prompt)}{waitingLine(prompt)}{extra > 0 && <span class="muted"> · {extra} more waiting</span>}</span>
+      <span class="prompt-t"><b>{originLabel(prompt.origin)}</b>{inside && <>, a part of this page on <b>{inside}</b>,</>} wants to {permissionsPhrase(prompt)}{waitingLine(prompt)}{extra > 0 && <span class="muted"> · {extra} more waiting</span>}<span class="prompt-lasts muted">{lastsLine(prompt, lasting, tab?.url)}</span></span>
       {canRemember && <div class="prompt-rem"><Checkbox checked={remember} onChange={setRemember} label="Remember for this site" /></div>}
       <Button size="sm" onClick={() => void answer(false)}>Block</Button>
       <Button size="sm" kind="primary" onClick={() => void answer(true)}>Allow</Button>
