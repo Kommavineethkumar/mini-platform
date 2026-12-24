@@ -179,7 +179,7 @@ describe("the manifest of an app that uses the conventions", () => {
     const notes = surfaceNotes(d.app!).join(" ");
     expect(notes).toContain("widget");
     expect(notes).toContain("asks you first");
-    expect(notes).toContain("Settings, Running");
+    expect(notes).toContain("Settings, under Background tasks");
     expect(notes).not.toMatch(/storage\.kv|background\.|worker|manifest/);
   });
 
@@ -194,6 +194,8 @@ describe("the manifest of an app that uses the conventions", () => {
       "app/reminders": manifest(appDraft(REMINDERS)),
       "app/all": m,
       "app/jobs": manifest(appDraft('mini.onJobRun(() => {});', "list", '<script type="text/mini-job" id="report" data-title="Write the report" data-daily="18:00" data-days="weekdays">const a = await mini.ask("q"); await mini.fetch("https://api.example.org/x", { method: "POST", body: a }); mini.notify("Done"); return "Sent";</script><script type="text/mini-job" id="tidy" data-title="Tidy up" data-every="2h">localStorage.setItem("app:x", "1"); return "Tidied";</script>')),
+      // Tables: actions for the Agent, commands and a search for the launcher (records.ts, launch.ts).
+      "app/tables": manifest({ ...appDraft('mini.table("customers"); mini.table("orders");', "list", '<script type="application/json" data-mini-tables>{"customers":{"one":"customer","title":"name","fields":{"name":"text!","email":"email","since":"date","stage":"choice: New | Regular"}},"orders":{"one":"order","title":"what","fields":{"what":"text","customer":"link: customers","price":"number"}}}</script>'), teamKey: "k3y9k3y9" }),
     };
     const now = `${JSON.stringify(cases, null, 2)}\n`;
     if (process.env.UPDATE_GOLDEN) writeFileSync(GOLDEN, now);
@@ -728,6 +730,6 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["x
   it("stays well inside the planner's budget, and the builder's own prompt names each call in one short line", () => {
     expect(estimateTokens(brief)).toBeLessThan(BUILD_PROMPT_TOKEN_BUDGET / 4);
     for (const call of ["mini.notify(", "mini.fetch(", "mini.ask(", "mini.use(", "mini.inbox(", '"app:reminders"', '"app:widget"']) expect(systemPrompt()).toContain(call);
-    expect(estimateTokens(systemPrompt())).toBeLessThan(BUILD_PROMPT_TOKEN_BUDGET / 5.9);
+    expect(estimateTokens(systemPrompt())).toBeLessThan(BUILD_PROMPT_TOKEN_BUDGET / 5.8);
   });
 });

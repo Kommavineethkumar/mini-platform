@@ -282,6 +282,68 @@ html:is([data-motion="reduced"], [data-motion="off"]) .ts-run :is(.ts-tape i, .t
 .ts-page-say > span:not(.sr-only) { display: block; color: var(--muted); font-size: var(--fs-sm); }
 .ts-below:not([data-side]) > .ts-sheet > .ts-keeps { border-bottom: var(--bw) solid var(--hair); }
 
+/* ---- other ways to run (Labs) */
+.ts-ways { display: flex; flex-wrap: wrap; gap: var(--sp-05); margin: calc(-1 * var(--sp-2)) 0 0 calc(-1 * var(--sp-3)); }
+.ts-ways svg { flex: none; color: var(--faint); }
+.ts-by-itself { margin-top: var(--sp-05); }
+.ts-tape[data-many] > span:first-child { gap: 1px; }
+.ts-tape[data-many] i { min-width: 0; border-radius: 0; }
+.ts-tip { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1); }
+.ts-tip svg { flex: none; align-self: center; color: var(--muted); }
+
+/* A run with a table: the row's own words stay in sight while the requests scroll past them. */
+.ts-grid-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+.ts-grid-box { box-sizing: border-box; width: 100%; overflow: auto; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
+.ts-grid-part > .ts-grid-box { max-height: max(420px, 62dvh); /* style-ok: two hundred rows scroll in their own place, under a heading that stays */ }
+.ts-grid-box:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ts-grid, .ts-peek { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-body); text-align: left; }
+.ts-grid :is(th, td), .ts-peek :is(th, td) { padding: 0 var(--sp-3); border-bottom: var(--bw) solid var(--hair); font-weight: var(--fw-regular, 400); }
+.ts-grid tbody tr:last-child > *, .ts-peek tbody tr:last-child > * { border-bottom: 0; }
+.ts-grid thead th, .ts-peek thead th { height: var(--hit-lg); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
+.ts-grid thead th { position: sticky; top: 0; z-index: 1; /* style-ok: the fixed heading over the rows, inside the table */ background: var(--raised); }
+.ts-grid thead th > .ell { display: block; max-width: 22ch; }
+.ts-grid tr > :first-child { position: sticky; left: 0; z-index: 1; /* style-ok: the fixed first column over the cells */ background: var(--raised); border-right: var(--bw) solid var(--hair); }
+.ts-grid thead tr > :first-child { z-index: 2; /* style-ok: the corner over both */ }
+.ts-grid tbody th { width: 30%; min-width: 150px; max-width: 320px; }
+.ts-grid tbody th > * { display: inline-flex; vertical-align: middle; }
+.ts-grid-n { width: 3ch; justify-content: flex-end; margin-right: var(--sp-3); color: var(--faint); font-size: var(--fs-sm); }
+.ts-grid-who { flex-direction: column; max-width: calc(100% - 3ch - var(--sp-4)); padding: var(--sp-15) 0; line-height: var(--lh-tight); }
+.ts-grid-who > .ell { display: block; max-width: 100%; }
+.ts-grid-who > .ell + .ell { margin-top: var(--sp-05); color: var(--ink2); font-size: var(--fs-sm); }
+.ts-cell { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); margin-left: calc(-1 * var(--sp-2)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); white-space: nowrap; }
+button.ts-cell { color: var(--ink); font-weight: var(--fw-medium); }
+.ts-grid td[data-tone="bad"] button.ts-cell { background: var(--danger-wash); color: var(--danger-ink); }
+button.ts-cell:hover { box-shadow: inset 0 0 0 1px currentColor; }
+.ts-cell .muted { font-weight: var(--fw-regular, 400); color: inherit; }
+.ts-peek td { height: var(--row); max-width: 200px; }
+.ts-peek td > .ell { display: block; }
+.ts-peek td[data-empty] { color: var(--faint); }
+.ts-open .ts-grid-box { flex: none; box-shadow: inset 0 0 0 1px var(--hair); background: transparent; }
+.ts-inrow { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); padding: 0 var(--sp-1); border-radius: var(--r-lg); background: var(--fill); color: var(--ink2); font-size: var(--fs-sm); }
+.ts-inrow > .ell { flex: 1; min-width: 0; }
+.ts-inrow b { margin-right: var(--sp-1); color: var(--ink); font-weight: var(--fw-medium); }
+
+/* Two servers compared. A difference is not a failure: it has a mark of its own, and no red. */
+.ts-back-run { margin: calc(-1 * var(--sp-2)) 0 calc(-1 * var(--sp-3)) calc(-1 * var(--sp-2)); }
+.ts-two { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
+.ts-two > :not(svg) { flex: 0 1 240px; min-width: 0; }
+.ts-open > .ts-two > * { flex: 1 1 180px; }
+.ts-two > svg { flex: none; margin-bottom: var(--sp-25); color: var(--faint); }
+.ts-mark-differs { width: 20px; height: 20px; background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1; }
+.ts-cmp[data-state="differs"] .ts-step-word { color: var(--warn-ink); font-weight: var(--fw-medium); }
+.ts-cmp .ts-step-facts > :first-child { font-family: var(--mono); font-size: var(--fs-micro); align-self: center; }
+.ts-steps[data-dim] { opacity: var(--op-dim); }
+.ts-diffs, .ts-cmp-note { margin-left: calc(var(--sp-4) + var(--sp-5) + var(--sp-3)); margin-right: var(--sp-4); }
+.ts-cmp .ts-diffs, .ts-cmp .ts-cmp-note { padding-bottom: var(--sp-3); }
+.ts-cmp-note { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
+.ts-cmp-note code { color: var(--ink2); }
+.ts-diffs { display: flex; flex-direction: column; }
+.ts-diff { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--row); }
+.ts-diff > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ts-diff code { padding: 1px var(--sp-1); border-radius: var(--r-xs); background: var(--fill); font-size: var(--fs-sm); }
+.ts-diff .btn { flex: none; color: var(--muted); }
+.ts-diff .btn:hover { color: var(--ink); }
+
 /* ---- values and files */
 .ts-values, .ts-open { display: flex; flex-direction: column; gap: var(--sp-4); }
 .ts-values > .btn { align-self: flex-start; }
@@ -289,6 +351,7 @@ html:is([data-motion="reduced"], [data-motion="off"]) .ts-run :is(.ts-tape i, .t
 .ts-carried li { display: flex; gap: var(--sp-3); min-height: var(--row); align-items: center; }
 .ts-carried li span { min-width: 0; color: var(--muted); }
 .ts-left ul { margin-top: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-1); }
+.ts-left li > svg { flex: none; }
 .ts-left li { display: flex; align-items: center; gap: var(--sp-2); color: var(--ink2); }
 .ts-open-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); }
 .ts-look { border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--hair); }
@@ -325,3 +388,10 @@ html:is([data-motion="reduced"], [data-motion="off"]) .ts-run :is(.ts-tape i, .t
 .ts[data-narrow] .ts-ask .ts-method { flex: 1; }
 .ts[data-narrow] :is(.ts-step-facts > :not(.ts-step-word), .ts-step-page) { display: none; }
 .ts[data-narrow] .ts-verdict { padding-inline: var(--sp-3); }
+.ts[data-narrow] .ts-cmp .ts-step-facts > :first-child { display: none; }
+.ts[data-narrow] .ts-diff { flex-wrap: wrap; gap: 0; padding-bottom: var(--sp-1); }
+.ts[data-narrow] .ts-diff > span { flex-basis: 100%; }
+.ts[data-narrow] .ts-diff .btn { margin-left: calc(-1 * var(--sp-2)); }
+.ts[data-narrow] :is(.ts-diffs, .ts-cmp-note) { margin-inline: var(--sp-4); }
+.ts[data-narrow] .ts-two > svg { display: none; }
+.ts[data-narrow] .ts-two > :not(svg) { flex: 1 1 120px; }

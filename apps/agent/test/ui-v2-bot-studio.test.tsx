@@ -508,7 +508,7 @@ describe("agent.css", () => {
   it("styles every v2 class, and keeps the rules older tests rely on", () => {
     const classes = [
       "ag-workspace", "ag-topbar", "ag-topbar-badges", "ag-filter-bar", "ag-status-dot", "ag-fork-badge", "ag-branch-bar", "ag-turn-actions",
-      "ag-inspector", "ag-inspector-sheet", "ag-inspector-body", "ag-ctx-breakdown", "ag-ctx-bar", "ag-ctx-legend", "ag-pin-list", "ag-rule-list", "ag-checkpoint-list",
+      "ag-inspector", "ag-inspector-sheet", "ag-inspector-body", "ag-ctx-breakdown", "mem-bar", "mem-parts", "mem-ways", "ag-pin-list", "ag-rule-list", "ag-checkpoint-list",
       "ag-plus-menu", "ag-queue-tray", "ag-queue-chip", "ag-mention-menu", "ag-slash-group",
       "ag-palette-backdrop", "ag-palette", "ag-palette-input", "ag-palette-list", "ag-palette-item", "ag-shortcuts-grid",
       "md-table-wrap", "md-quote", "md-hr", "md-task", "md-lang", "md-code-head", "diff-card", "diff-head", "diff-table", "diff-add", "diff-del", "diff-hunk",

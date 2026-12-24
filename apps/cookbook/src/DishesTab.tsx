@@ -1,18 +1,18 @@
 // The Dishes tab. In a team workspace there are two cookbooks: the person's own, and one that everyone there adds dishes to. One's
 // own dishes stay on this device until they are shared, and a shared one is a copy: one's own keeps its notes and its tags.
-import { mini } from "@mini/sdk";
 import { Avatar, BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, ListRow, Skeleton, useAutoChunk, useListMotion, Waiting } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { aboutRow } from "./answers";
 import { type Desk, words } from "./api";
 import { type DishRow, findDishes } from "./dish";
 import { useScrolledOn } from "./motion";
-import { More, type MoreItem, Words } from "./parts";
+import { Dots, More, type MoreItem, Words } from "./parts";
 import type { Side } from "./PlanDialog";
 import { counted } from "./sentences";
 import { SideSwitch } from "./SideSwitch";
 import type { TeamRow } from "./teamDishes";
+import { useOnShow } from "./told";
 import type { TeamDishes } from "./useTeamDishes";
 
 /** From this many dishes on, there is a search box. */
@@ -42,7 +42,7 @@ export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShar
 }) {
   const onShared = !!shared && side === "shared", ready = onShared && !!shared.dishes;
   // Mini draws who else has it open around the shared dishes. Nothing of one's own has a name for anyone else.
-  useEffect(() => { mini.shared?.show(ready ? { key: "dishes", title: "Dishes" } : null); return () => mini.shared?.show(null); }, [ready]);
+  useOnShow("dishes", ready ? "Dishes" : null);
   const note = onShared ? notice(shared) : "";
   return (
     <>
@@ -68,16 +68,18 @@ function TeamList({ rows, mayWrite, acts, onShare }: { rows: readonly TeamRow[];
   return (
     <>
       <header class="head">
-        <h1 aria-live="polite">{query.trim() ? `${counted(found.length, "dish", "dishes")} found` : counted(rows.length, "dish", "dishes")}</h1>
+        <h1>{query.trim() ? `${counted(found.length, "dish", "dishes")} found` : counted(rows.length, "dish", "dishes")}</h1>
         {mayWrite && onShare && <Button kind="primary" icon="plus" onClick={onShare}>Share your dishes</Button>}
       </header>
       {(rows.length >= SEARCH_FROM || query) && <div class="finders" ref={search}><Field icon="search" type="search" ariaLabel="Search by name or ingredient" placeholder="Search by name or ingredient" value={query} onInput={setQuery} /></div>}
+      {/* Nothing found is said by the panel below. */}
+      <p class="sr-only" role="status">{query.trim() && found.length > 0 ? `${counted(found.length, "dish", "dishes")} found` : ""}</p>
       {found.length === 0 && <EmptyPanel size="compact" announce title="No dish has all of these" secondary={{ label: "Show all dishes", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul ref={list} class="rows" role="list" aria-label="Shared dishes">
         {found.slice(0, chunk.shown).map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<>{`${aboutRow(d)} · From ${d.from}`}<Wished row={d} /></>} data-dish={d.id} onClick={() => acts.open(d)}
+            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots text={`${aboutRow(d)} · From ${d.from}`} /><Wished row={d} /></>} data-dish={d.id} onClick={() => acts.open(d)}
               actions={<>
                 {mayWrite && <WishButton row={d} acts={acts} />}
                 <More label={`More for ${d.name}`} items={[...(acts.plan && mayWrite ? [{ label: "Plan for a day", icon: "cal" as const, onSelect: () => acts.plan?.(d) }] : []), ...teamMenu(d, acts, mayWrite)]} />
@@ -119,7 +121,7 @@ export function ShareDishesDialog({ dishes, one, shared, rows, desk, onDone, onC
         {!one && (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           <ul class="ticks options" role="list" aria-label="Your dishes">
-            {found.map((d) => <li key={d.id}><Checkbox checked={chosen.has(d.id)} onChange={(on) => toggle(d.id, on)} label={<Words>{d.name}</Words>} sub={there.has(d.id) ? "Shared already. Choose it to share your newest version" : aboutRow(d)} /></li>)}
+            {found.map((d) => <li key={d.id}><Checkbox checked={chosen.has(d.id)} onChange={(on) => toggle(d.id, on)} label={<Words>{d.name}</Words>} sub={there.has(d.id) ? "Shared already. Choose it to share your newest version" : <Dots text={aboutRow(d)} />} /></li>)}
           </ul>
         )}
         {!one && !found.length && <p class="muted">No dish has all of these.</p>}

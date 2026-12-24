@@ -51,7 +51,7 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   if (k === "l" && !e.shiftKey) return "browser.focusAddress";
   if (k === "f" && !e.shiftKey) return "browser.find";
   if (k === "r") return "browser.reload";
-  if (k === "d") return "browser.bookmark";
+  if (k === "d" && !e.shiftKey) return "browser.bookmark";
   if (e.key === "[") return "browser.back";
   if (e.key === "]") return "browser.forward";
   if (e.key === "=" || e.key === "+") return "browser.zoomIn";

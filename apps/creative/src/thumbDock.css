@@ -6,10 +6,10 @@
 .creative-app .thumb-dock {
   position: sticky; bottom: calc(var(--safe-bottom) + var(--sp-2)); z-index: 5; /* style-ok: above the cards it floats over, below menus */
   grid-column: 1 / -1; justify-self: center; box-sizing: border-box; width: min(100%, 440px);
-  display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1);
-  border: 1px solid var(--hair); border-radius: var(--r-3xl);
+  display: flex; align-items: center; gap: var(--sp-1); padding: calc(var(--sp-1) + 1px);
+  border: 0; border-radius: var(--r-3xl);
   background: color-mix(in srgb, var(--pop) 86%, transparent); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
-  box-shadow: var(--pill-shadow);
+  box-shadow: var(--card-lift);
   transition: transform var(--dur-enter) var(--ease), opacity var(--dur-base) var(--ease);
 }
 /* The Comment pill (Labs) rests in the same corner: it stands above the dock instead of under its end. */
@@ -49,7 +49,7 @@
 }
 :root[data-motion="reduced"] .creative-app :is(.thumb-dock, .thumb-dot, .thumb-add) { transition: none; }
 @media (forced-colors: active) {
-  .creative-app .thumb-dock { border-color: ButtonText; background: Canvas; }
+  .creative-app .thumb-dock { border: 1px solid ButtonText; background: Canvas; }
   .creative-app .thumb-add { border: 1px solid ButtonText; }
   .creative-app .thumb-dot { forced-color-adjust: none; background: CanvasText; }
   .creative-app .thumb-dot.on, .creative-app .thumb-dot.fresh { background: Highlight; box-shadow: none; }

@@ -5,12 +5,14 @@ import type { CollabScope } from "@mini/types";
 import { collabScopeKey } from "@mini/types/collab";
 import { HostError, api, explain, req } from "../api/client";
 import { readCoreRoom, teamRoomPath, writeCoreRoom } from "./coreRooms";
+import { parseList } from "./firstSteps";
 import { SETS_MAX, parseSaved, savedValue, shapeOf, type SavedSet, type Shape } from "./shapeOf";
 import { STARTER_APPS } from "./starterApps";
 import type { StarterSet } from "./starterSets";
 import { randomWord } from "./starterValues";
 import { placePath } from "./starters";
 import { parseShelfEntry, shelfOrder } from "./teamShelfLogic";
+import { inOrder, parseAsk } from "./whoToAsk";
 
 const PREFIX = "set-";
 const session = `sets-${randomWord(12)}`;
@@ -36,13 +38,13 @@ const values = async (scope: CollabScope, app: string, room: string): Promise<[s
 };
 /** What is in the place now that a set could hold. Reads only. */
 export async function readShape(scope: CollabScope): Promise<Shape> {
-  const [board, notes, events, shapes, shelf] = await Promise.all([
+  const [board, notes, events, shapes, shelf, lists] = await Promise.all([
     api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`),
     values(scope, STARTER_APPS.note.id, "notes"), values(scope, STARTER_APPS.event.id, "schedule"), values(scope, STARTER_APPS.board.id, "canvas"),
-    readCoreRoom(scope, "shelf"),
+    readCoreRoom(scope, "shelf"), readCoreRoom(scope, "starters"),
   ]);
   const kept = shelfOrder((shelf?.entries ?? []).flatMap((e) => parseShelfEntry(e) ?? [])).filter((e) => e.app === STARTER_APPS.note.id);
-  return shapeOf({ board, notes, events, shapes, shelf: kept.map((e) => e.key) });
+  return shapeOf({ board, notes, events, shapes, shelf: kept.map((e) => e.key), notesApp: STARTER_APPS.note.id, steps: (lists?.entries ?? []).flatMap((e) => parseList(e)?.steps ?? []), topics: (lists?.entries ?? []).flatMap((e) => inOrder(parseAsk(e)?.topics ?? [])) });
 }
 
 function why(e: unknown, scope: CollabScope): NotSaved {

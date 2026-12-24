@@ -41,6 +41,10 @@ export const PIN = "pin", UNPIN = "unpin", NAME = "name";
 const menu = (pinned: boolean) => [pinned ? { id: UNPIN, label: "Unpin" } : { id: PIN, label: "Pin to top" }, { id: NAME, label: "Name and icon…" }];
 const titled = (name: string | undefined): string => (name?.trim() || "New app").slice(0, TITLE_MAX);
 
+/** The kept apps that another view of Builder is building now, by its rows. */
+export const buildingIn = (have: readonly SidebarEntry[], now: number): ReadonlySet<string> =>
+  new Set(have.filter((e) => e.state?.loading && now - (e.lastActiveAt ?? 0) <= DEAD_MS).flatMap((e) => projectOfRow(e.id) ?? []));
+
 /** The changes that bring `have` (this app's rows as Mini has them) in line with the kept apps, the ones pinned on Start and this view. */
 export function rowChanges(have: readonly SidebarEntry[], projects: readonly ProjectInfo[], view: ThisView, now: number, pins: readonly string[] = []): { upsert: Row[]; remove: string[] } {
   const was = new Map(have.map((e) => [e.id, e]));
@@ -59,10 +63,11 @@ export function rowChanges(have: readonly SidebarEntry[], projects: readonly Pro
     const theirs = others && !dead;
     const state = mine ? { active: true, ...(view.building ? { loading: true } : {}), ...(view.asks || view.news ? { unread: true } : {}) } : theirs ? old?.state ?? {} : {};
     const subtitle = mine ? (view.asks ? "Needs your answer" : view.building ? "Building" : undefined) : theirs ? old?.subtitle : undefined;
-    const title = titled(mine ? view.name ?? p.name : p.name || (theirs ? old?.title : undefined));
+    const said = subtitle ?? (!theirs && p.ask !== undefined && !(mine && view.mark) ? "Not made yet" : undefined);
+    const title = titled(mine ? view.name ?? p.name : p.name || (theirs ? old?.title : undefined) || p.ask);
     const mark = (mine ? view.mark : undefined) ?? p.mark;
     const row: Row = {
-      id, kind: "item", title, ...(mark ? { icon: faceUrl(faceFrom({ id: p.id, name: title, mark })) } : {}), ...(subtitle ? { subtitle } : {}), state,
+      id, kind: "item", title, ...(mark ? { icon: faceUrl(faceFrom({ id: p.id, name: title, mark })) } : {}), ...(said ? { subtitle: said } : {}), state,
       lastActiveAt: mine && view.building ? now : Math.max(p.updatedAt, theirs ? old?.lastActiveAt ?? 0 : 0),
       // Mini keeps an owner it is not given, so letting go of a row is said out loud.
       ownerInstance: mine ? view.me : theirs ? old?.ownerInstance ?? "" : "",

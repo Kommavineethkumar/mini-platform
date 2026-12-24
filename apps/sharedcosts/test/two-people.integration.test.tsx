@@ -7,16 +7,16 @@ import { team, until } from "../../../tools/e2e/two-people";
 import type { GroupRow } from "../src/answers";
 
 const APP = "dev.mini.sharedcosts", SPENDING = "dev.mini.spending";
-interface Page { root: HTMLElement; shown: unknown[]; opens(key: string): Promise<void>; leave(): Promise<void>; text(): string; button(name: string | RegExp): HTMLElement | undefined; press(name: string | RegExp): Promise<void>; says(text: string): Promise<unknown> }
+interface Page { root: HTMLElement; shown: unknown[]; did: string[]; opens(key: string): Promise<void>; leave(): Promise<void>; text(): string; button(name: string | RegExp): HTMLElement | undefined; press(name: string | RegExp): Promise<void>; says(text: string): Promise<unknown> }
 const pages: Page[] = [];
 afterEach(async () => { for (const p of pages.splice(0)) await p.leave(); vi.doUnmock("@mini/sdk"); });
 
 /** The app's own page as one person: a fresh copy of its modules, over that person's real `mini`. */
 async function pageOf(mini: Mini): Promise<Page> {
   vi.resetModules();
-  const shown: unknown[] = [];
+  const shown: unknown[] = [], did: string[] = [];
   let opener: (key: string) => void = () => {};
-  const shared = { show: (i: unknown) => { shown.push(i); }, onOpen: (f: (key: string) => void) => { opener = f; return () => {}; } };
+  const shared = { show: (i: unknown) => { shown.push(i); }, did: (words: string) => { did.push(words); }, onOpen: (f: (key: string) => void) => { opener = f; return () => {}; } };
   const seen = new Proxy(mini, { get: (t, k) => (k === "shared" ? shared : Reflect.get(t, k)) });
   vi.doMock("@mini/sdk", async (orig) => ({ ...await orig<object>(), mini: seen }));
   const [{ render, h }, { act: acting }, { App }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/App")]);
@@ -27,7 +27,7 @@ async function pageOf(mini: Mini): Promise<Page> {
   // Menus and dialogs are drawn at the end of the body, and one person presses at a time.
   const button = (want: string | RegExp): HTMLElement | undefined => [...root.querySelectorAll<HTMLElement>("button"), ...document.querySelectorAll<HTMLElement>("[role=menuitem], .mini-dialog button")].find((b) => (typeof want === "string" ? name(b) === want : want.test(name(b))));
   const page: Page = {
-    root, shown, button,
+    root, shown, did, button,
     // Settled once the keyboard is on the group's name: that move would close a menu opened a moment before it.
     opens: async (key) => { opener(key); await until("the group", () => { const h = root.querySelector("h1[tabindex]"); return !!h && document.activeElement === h; }); },
     leave: async () => { await acting(async () => { render(null, root); }); root.remove(); },
@@ -134,6 +134,24 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     for (const p of [pa, pv]) await p.says("Payment, confirmed by Ben");
     await until("no question", () => !pb.text().includes("Did this payment reach you?"));
     await pb.says("You owe ₹10");
+
+    // The rent does not look right to Ben. Asha is asked, everyone reads what he said, and her word stays beside the cost.
+    await pb.press("More for Rent");
+    await pb.press("Ask about this cost…");
+    await pb.press("The amount is wrong");
+    await pb.press("Ask");
+    await closed();
+    await pa.says("Can you check this cost?");
+    await pv.says("Ben asks to check this: “The amount is wrong”");
+    for (const p of [pb, pv]) expect(p.text()).not.toContain("Can you check this cost?");
+    await pa.press("It is right: Rent ₹900");
+    for (const p of [pb, pv]) await p.says("Asha said that it is right");
+    await until("no question", () => !pa.text().includes("Can you check this cost?"));
+
+    // Everyone hears of what each of them did by hand, with no amounts, and not of Ben's own Spending.
+    expect(pa.did).toEqual(["shared it", "wrote down a payment", "wrote down a payment", "answered a question about a cost"]);
+    expect(pb.did).toEqual(["added a cost", "wrote down a payment", "confirmed a payment", "asked about a cost"]);
+    expect(pv.did).toEqual([]);
 
     // The other group reached nobody, not even its name.
     for (const p of [pb, pv]) expect(p.root.innerHTML).not.toContain("Gift for Ben");

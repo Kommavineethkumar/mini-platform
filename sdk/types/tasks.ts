@@ -86,6 +86,10 @@ export interface OrgNotificationBase {
   projectId: string | null;
   createdAt: number;
   readAt: number | null;
+  /** It gave the reader a task that is done or with somebody else now: read, and waiting on nobody. */
+  settled?: true;
+  /** The date of the row's task (`YYYY-MM-DD`), when it has one. */
+  due?: string;
 }
 
 /**
