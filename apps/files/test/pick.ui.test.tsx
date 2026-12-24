@@ -40,7 +40,7 @@ vi.mock("../src/api", () => {
   };
 });
 const sdk = vi.hoisted(() => ({
-  saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(),
+  saved: new Map<string, unknown>(), toast: vi.fn(), send: vi.fn(async (_: unknown) => ({ ok: false, handler: null, status: "cancelled" })), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(),
   settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, listeners: new Map<string, Set<(value: unknown) => void>>(),
 }));
 const told = vi.hoisted(() => ({ visible: true, trigger: vi.fn(async () => "sent") }));
@@ -57,6 +57,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   },
   handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => { if (sdk.handlers.get(id) === fn) sdk.handlers.delete(id); }; },
   ui: { setTitle: () => {}, toast: sdk.toast, toastError: () => {} },
+  intents: { send: sdk.send },
   kv: {
     get: async (key: string, workspace?: string) => sdk.saved.get(`${workspace}:${key}`),
     set: async (key: string, value: unknown, workspace?: string) => { sdk.kvSet(key, value, workspace); sdk.saved.set(`${workspace}:${key}`, value); },
@@ -353,4 +354,15 @@ it("offers Copy names in the bar's menu", async () => {
   await press(menuItem("Pick all shown"));
   await settle();
   expect(picked()).toHaveLength(5);
+});
+
+it("sends the picked names as a list with Send to…, with the way back to the folder, and keeps them picked", async () => {
+  await mount(FILES);
+  await click("notes.md", { metaKey: true });
+  await click("Reports", { metaKey: true });
+  await press(buttonIn(bar(), "More for picked items"));
+  await press(menuItem("Send to…"));
+  await settle();
+  expect(sdk.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: expect.stringMatching(/^- (?:Reports \(folder\)\n- notes\.md|notes\.md\n- Reports \(folder\))$/), title: "2 items", back: { view: "main", params: { folder: "" } } } });
+  expect(picked()).toHaveLength(2);
 });

@@ -16,6 +16,7 @@ import { Popup, SiteTile } from "./common";
 import { TaskMarks } from "./AskMarks";
 import { CutMark } from "./CutMark";
 import { KeptMark } from "./KeptMark";
+import { NoticeMark } from "./NoticeMark";
 import { barChipText, barChipTitle, opensAtChange, rowMayCarry, type BarChange } from "../core/lookAgainBar";
 import { barChangeFor, lookUpBarChanges, resetBarChanges, tabChangeFor } from "../lookAgainBar";
 
@@ -448,6 +449,8 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
         {tab && !focused && <CutMark tab={tab} onOpen={onCuts ?? onSite} />}
         {/* Labs, X-ray: the outlines are kept on in this tab, as a mark that opens site information. */}
         {tab && !focused && <KeptMark tab={tab} onOpen={onSite} />}
+        {/* Labs, Say no to cookie notices: Mini answered this page's, as a mark that opens site information. */}
+        {tab && !focused && <NoticeMark tabId={tab.id} onOpen={onSite} />}
       </div>
       <span class="sr-only" aria-live="polite">{site ? `Searching ${site.name}. Press Backspace to search the web again.` : ""}</span>
       {noMatches && <div role="status" class="sug muted">No matching tabs</div>}
