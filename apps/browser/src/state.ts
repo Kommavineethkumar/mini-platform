@@ -11,6 +11,7 @@ import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Sear
 import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchName } from "./core/url";
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms, quietToast } from "./live";
+import { forgetProjectTabs } from "./projectTabs";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
 import { loadThumbs } from "./thumbs";
 
@@ -637,6 +638,8 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
     await mini.kv.set(KV.history, next, workspace);
     requireHistoryWorkspace(workspace);
     history.value = next;
+    // What is kept of a project's closed pages is history too (projectTabs.ts).
+    await forgetProjectTabs((r) => !pred || pred({ url: r.url, title: r.title, visitedAt: r.closedAt, ...(r.profile ? { profile: r.profile } : {}) } as HistoryEntry));
     if (!pred) {
       try {
         await mini.request("POST", "/api/v1/data/clear-browsing", {});
@@ -704,6 +707,7 @@ export function clearHistorySince(since: number): Promise<RangeClear> {
     if (removed.length) await mini.kv.set(KV.history, next, workspace);
     requireHistoryWorkspace(workspace);
     history.value = next;
+    await forgetProjectTabs((r) => r.closedAt >= since);
     try {
       const r = await mini.request<{ host?: unknown }>("POST", "/api/v1/data/clear-browsing", { since });
       requireHistoryWorkspace(workspace);

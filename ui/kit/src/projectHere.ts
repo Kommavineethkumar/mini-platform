@@ -36,6 +36,15 @@ export function parseProjectHere(args: unknown): ProjectHere | null {
   };
 }
 
+/** The command that tells the Browser which of its tabs are in any project: ids alone, so what it keeps of a closed page is for those. */
+export const PROJECT_PAGES_COMMAND = "labs.projectPages";
+export const MAX_PROJECT_PAGES = 2000;
+/** The ids the shell said, or null when the switch is off or the message does not read. */
+export function parseProjectPages(args: unknown): ReadonlySet<string> | null {
+  const ids = (args as { ids?: unknown } | null | undefined)?.ids;
+  return Array.isArray(ids) ? new Set(ids.slice(0, MAX_PROJECT_PAGES).filter((i): i is string => typeof i === "string" && i.length > 0)) : null;
+}
+
 let here: ProjectHere | null = null;
 const subs = new Set<(p: ProjectHere | null) => void>();
 export function setProjectHere(p: ProjectHere | null): void {
