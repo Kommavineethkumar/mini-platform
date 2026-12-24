@@ -6,13 +6,14 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fx = vi.hoisted(() => ({
-  rooms: new Map<string, unknown>(), openView: vi.fn(), apps: [] as unknown, params: null as null | ((p: unknown) => unknown),
+  rooms: new Map<string, unknown>(), openView: vi.fn(), apps: [] as unknown, mayWrite: true, params: null as null | ((p: unknown) => unknown),
 }));
 vi.mock("@mini/sdk", async (original) => ({
   ...(await original<object>()),
   mini: {
     collab: {
       scope: () => ({ kind: "workspace", key: "k", label: { workspace: "k" }, capabilities: { isPersonal: false } }), onScope: () => () => {},
+      teamScope: () => ({ capabilities: { canWrite: fx.mayWrite } }),
       room: async (name: string) => fx.rooms.get(name) ?? fx.rooms.get("*"),
     },
     onViewParams: (fn: (p: unknown) => unknown) => { fx.params = fn; return () => { fx.params = null; }; },
@@ -99,6 +100,22 @@ describe("Add to a task…", () => {
     await press([...root.querySelectorAll<HTMLElement>(".recap-foot button")].find((b) => b.textContent?.trim() === "What next"));
     await press([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === "Add to a task…"));
     expect(fx.openView.mock.calls[0]?.[0].params.addWork.back).toEqual(LINK);
+  });
+
+  it("is offered neither in More nor in What next where the person's access to the team is view only: Board would refuse it", async () => {
+    fx.mayWrite = false;
+    try {
+      await openSession(CARDS, true);
+      expect(await inMore()).toBeUndefined();
+      expect(document.querySelectorAll('[role="menuitem"]').length).toBeGreaterThan(0);
+      await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await press(root.querySelector<HTMLElement>(".recap-toggle"));
+      await press([...root.querySelectorAll<HTMLElement>(".recap-foot button")].find((b) => b.textContent?.trim() === "What next"));
+      const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((i) => i.textContent?.trim());
+      expect(rows).toContain("Put on a board");
+      expect(rows).not.toContain("Add to a task…");
+      expect(rows).not.toContain("Make tasks…");
+    } finally { fx.mayWrite = true; }
   });
 
   it("links a session with no cards yet, and one the person can only look at: nothing is written here", async () => {

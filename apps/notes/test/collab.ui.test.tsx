@@ -1804,11 +1804,11 @@ describe("Add to a task… from a team note", () => {
     expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith("This note is not saved yet, so it was not added to a task. Save it, then try again.");
   });
 
-  it("a viewer can: Board says what they may do there", async () => {
+  it("a viewer is not offered it, since Board would refuse the link", async () => {
     await open("viewer");
     await click(more());
-    await click(moreRow(ADD));
-    expect(sent()).toHaveLength(1);
+    expect(moreRow("Copy with formatting")).toBeTruthy();
+    expect(moreRow(ADD)).toBeUndefined();
   });
 
   it("is not offered in my personal copy, nor for a new note: nobody else could open those", async () => {

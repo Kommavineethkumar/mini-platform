@@ -3,13 +3,13 @@
 .story-parts { display: flex; flex-direction: column; gap: var(--sp-5); overflow-wrap: anywhere; }
 .story-parts > .btn { align-self: flex-start; }
 .story h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); margin: 0 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh); }
-.story h3 small { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .story p { margin: 0; line-height: var(--lh); }
 /* The rows' words line up with the headings above them. */
 .story .team-list { margin-inline: calc(var(--sp-3) * -1); }
 .story-stands { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
 .story-body { color: var(--ink2); white-space: pre-line; }
 .story-stands > small, .story-count, .story-more { color: var(--muted); font-size: var(--fs-sm); }
+.story h3 small { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .story-lost { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); }
 .story-day { font-variant-numeric: tabular-nums; }
 .story-day[data-late] { color: var(--warn-ink); }

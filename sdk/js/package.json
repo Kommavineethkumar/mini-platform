@@ -124,6 +124,14 @@
       "types": "./src/cite.ts",
       "default": "./src/cite.ts"
     },
+    "./dailyReminder": {
+      "types": "./src/dailyReminder.ts",
+      "default": "./src/dailyReminder.ts"
+    },
+    "./teamCopy": {
+      "types": "./src/teamCopy.ts",
+      "default": "./src/teamCopy.ts"
+    },
     "./dates": {
       "types": "./src/dates.ts",
       "default": "./src/dates.ts"
