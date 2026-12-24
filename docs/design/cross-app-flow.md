@@ -281,6 +281,20 @@ The chooser keeps which app took each kind of thing last on this device only (`u
 `mini.intents.last.v1`): the kind (`share.text`, `open.url:web`) and the handler's id, never what was sent
 (`state/intents.choose.test.ts`). "Copy instead" puts the text or the address on the clipboard and sends nothing; the sender hears `cancelled`.
 
+## Answer here, from the launcher
+
+A question typed in the launcher (⌘K) can be answered in the launcher itself (`ui/shell/src/frame/palette/answerHere.ts` says what is
+sent, `answerAsk.ts` sends it, `frame/picker/AnswerPlace.tsx` shows the reply). Nothing is sent while the person types, only on their
+press of "Answer here" or Mod+Shift+Enter. The call is `model/complete` as the Agent app with `textOnly`, so the host refuses tools and
+coding assistants and applies the organization's model rules. The exchange is kept in memory until the launcher closes, and dropped
+when Mini locks.
+
+| Exit (file) | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| `answerAsk.ts` `askModel`, "Answer here" | the typed question and its follow-ups; the selected text only when the row says "with the selected text" | the person's own model | everything else in Mini: no app, tab, note, calendar, clipboard or date. A password field's or a private tab's selection is never reported (`readBarSelection`) | `answerHere.test.ts`, `answerAsk.test.ts`, `palette.answerHere.ui.test.ts` |
+| `answerOpen.ts` `handOver`, "Continue in the Agent" | view params `{ source: "launcher", attachments: [the exchange], prefill? }`, a draft: the person sends it | Agent | nothing more than what is on screen | `palette.answerHere.ui.test.ts` |
+| `answerOpen.ts` `save`, "Save as a note" | `notes.create.v1` with `{ text }`: the question, the answer, and that an AI wrote it | Notes | follow-ups and other answers | the same |
+
 ## Schedule and Notes: the notes of a meeting
 
 "Take notes" on an open event makes a note for that one occurrence in Notes, once, and opens it; "Open notes" opens the same one

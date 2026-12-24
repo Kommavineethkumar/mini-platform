@@ -141,6 +141,8 @@ import { GO_TO_WORDS } from "./openAppsCommands";
 import { placeSettings, settingOf } from "./palette/settingWords";
 import { SettingDetail } from "./palette/SettingDetail";
 import { settingMenu, uncovered, useSettingRows } from "./palette/settingUse";
+import { ANSWER_KEY, answerSays, askedOf, isAnswerRow } from "./palette/answerHere";
+import { useAnswerHere } from "./palette/answerOpen";
 import { clipName, plainWords, readsAsCode, shortAddress, sizeWords } from "./palette/plainWords";
 import "./palette.css";
 import "./palette/bar.css";
@@ -844,6 +846,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // The bar's one undo (lab on): read only while the lab is on.
   const undoNow = barOn ? barUndo.value : null;
   const undoAsk = barOn ? barUndoAsk.value : null;
+  // "Answer here" beside the ask, for words that read as a question (palette/answerHere.ts). Nothing is sent before a press on it.
+  const here = useAnswerHere({ locked, offer: !calc && !pasted, standalone, agentId: agent?.id, q, selection: seedSel });
   // Pick up again: what was opened from here in this workspace. Nothing of it while Mini is locked.
   const opened = useMemo(() => (locked ? [] : openedIn(openedList.value, ws)), [locked, openedList.value, ws]);
   const ranked = useMemo(() => {
@@ -987,6 +991,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // With a selection attached, its own ask (the question and the selection) takes the plain ask's place.
     if (q.trim() && agent && scope === "all" && !selRows.length) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: ASK_SUB, icon: "agent", data: { text: q } });
     if (query) r.push(...selRows);
+    if (scope === "all") r.push(...here.items);
     // The focused Agent's skills (SRC-21), in their own group (placed below). A skill that matches is a match.
     const skills = scope === "all" && !locked && paneSkills && paneSkills.itemId === skillPane ? skillRows(paneSkills.skills, query, paneSkills.itemId) : [];
     // One row that opens the Agent's Skills sheet: found by typing skills, browse or try, and last in the idle skills list.
@@ -1006,7 +1011,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
     return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : selRows, noMatch, answers, undo, skills, words, again, instead };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glance.items]);
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glancehere.items]);
 
   // What the rows were found by, when a slip was forgiven: the title rules below go by it too.
   const instead = "instead" in ranked ? ranked.instead ?? null : null;
@@ -1587,6 +1592,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const quickRowOf = quickOf(it);
     if (quickRowOf) { if (quickRowOf.ask) out.length = 0; out.push({ id: "change", title: quickRowOf.ask ? mainLabel() : "Change it first", icon: "edit", key: "Tab", run: () => changeQuick(it) }); }
     if (q.trim() && agent) out.push({ id: "ask", title: "Ask the agent instead", icon: "agent", key: "Mod+Enter", run: askTyped });
+    if (here.items[0] && !isAnswerRow(it)) out.push({ id: "here", title: here.items[0].title, icon: "chat", key: ANSWER_KEY, run: () => answerHere(here.items[0]) });
     const send = sendTo(it); if (send) out.push(send);
     out.push(...found.filter((a) => a.danger)); // What takes the thing away is last.
     return locked ? out : [...out, ...commands.rowActions(it, {
@@ -1597,6 +1603,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
   /** The menu keeps the row it was opened on: results that come in later never put another row under it. */
   const openRowActions = () => { if (cur) setRowActions({ title: cur.title, actions: actionsFor(cur) }); };
+  const answerHere = (it: PaletteItem | undefined) => here.open(it, { host, actions, push, caret: !!whereTextGoes() });
   const askTyped = () => {
     const text = q.trim();
     if (!text || !agent || tooLong({ kind: "agent", text })) return;
@@ -1698,6 +1705,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       return;
     }
     if (!locked && settings.press(item)) return;
+    if (answerHere(item)) return;
     const command = launchOf(item);
     if (command) { if (!locked) commands.launch(command, alias?.item === item ? alias.rest : ""); return; }
     switch (item.kind) {
@@ -1987,6 +1995,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Delete at the end of the field (where it would edit nothing) on a "Layouts I had" row says Not it.
     if (cur && isRecallNotItKey(e, field) && (recallRowNotIt(cur) || recallThingRowNotIt(cur))) { e.preventDefault(); e.stopPropagation(); notItRecallRow(cur); return; }
     if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); openRowActions(); return; }
+    if (here.items[0] && keyIs(ANSWER_KEY, e)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) answerHere(here.items[0]); return; }
     if (keyIs(SEND_TO_KEY, e)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) sendTo(cur)?.run(); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.max(0, Math.min(flat.length - 1, s + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
@@ -2010,7 +2019,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const quickCur = quickOf(cur);
   const dayCur = glanceOfsettingCur = settingOf(cur);
-  const footVerb = quickCur ? quickVerb(quickCur) : dayCur ? glanceVerb(dayCur) :nowNewVerbsettingCur ? settings.verb(cur) ?? ("open" :
+  const footVerb = quickCur ? quickVerb(quickCur) : dayCur ? glanceVerb(dayCur) :nowNewVerbsettingCur ? settings.verbisAnswerRow(cur) ?? ("open "answer" :
     (cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")) && whereTextGoes() ? "put it in"
     : answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
       ? "copy"
@@ -2179,7 +2188,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {cur.id === PASTED_MISS_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>{pasted?.error ? "Nothing runs. Copy a single mini call line and paste it again." : "Nothing runs. Check the action's name, or add the app that offers it."}</div>}
       {isSkillRow(cur) && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.data.run ? `Runs /${cur.data.skill.name} in the Agent now. Nothing else is sent.` : `Puts /${cur.data.skill.name} at the start of the Agent's message box, as typing / does. Nothing is sent until you press ${enterWord()} there.`}</div>}
       {cur.id === BROWSE_ROW_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens the Agent's skills so you can try one.</div>}
-      {cur.kind === "agent" && !isSkillRow(cur) && cur.id !== BROWSE_ROW_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
+      {isAnswerRow(cur) && <div class="muted" style={{ fontSize: textPx(12.5) }}>{answerSays(askedOf(cur))} <Kbd>{formatShortcut(ANSWER_KEY)}</Kbd> does this from any row.</div>}
+      {cur.kind === "agent" && !isAnswerRow(cur) && !isSkillRow(cur) && cur.id !== BROWSE_ROW_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
       {cur.kind === "web" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === SEL_OPEN_ID || cur.id === ADDRESS_ID ? `Opens this address in the Browser. Nothing opens until you press ${enterWord()}.` : cur.id.startsWith("sel:") ? `Opens a web search for the selected text in the Browser. Nothing is searched until you press ${enterWord()}.` : `Opens a web search for what you typed in the Browser. Nothing is searched until you press ${enterWord()}.`}</div>}
       {cur.id === SEL_FIND_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>Puts the selected text in the field and searches your tabs, notes, files and more for it, as if you had typed it. Nothing runs.</div>}
       {cur.kind === "calc" && <div class="pal-calc"><div class="muted pal-calc-of">{cur.sub}</div><div class="num" aria-hidden="true">{(cur.data as CalcResult).display}</div><div class="muted" style={{ fontSize: textPx(12.5) }}>Press {enterWord()} to copy {(cur.data as CalcResult).copy}.</div></div>}
