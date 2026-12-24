@@ -241,7 +241,7 @@ export class World extends FakePlatform {
 
   private id = (kind: string) => `${kind}_${++this.made + 100}`;
   private note(input: Obj): Note {
-    return this.notes.find((n) => n.id === input.id || (input.title && n.title.toLowerCase() === str(input.title).toLowerCase())) ?? refuse("worker_error", `No note with id ${str(input.id)}`);
+    return this.notes.find((n) => n.id === input.id || (input.title && n.title.toLowerCase() === str(input.title).toLowerCase())) ?? refuse("not_found", `No note with id ${str(input.id)}`);
   }
 
   private isFolder = (path: string) => this.folders.has(path) || [...this.files.keys()].some((p) => p.startsWith(`${path}/`));
