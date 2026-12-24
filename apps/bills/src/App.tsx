@@ -172,6 +172,9 @@ export function App() {
   const pick = (run: () => unknown) => () => { setMenu(null); setMore(null); void run(); };
   const add = (starter?: Starter) => setDialog({ kind: "add", ...(starter ? { starter } : {}) });
   const main = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), beside = useRef<HTMLDivElement>(null);
+  // The page opens after the whole list, so a bill opened with the keyboard takes it along; Escape brings it back.
+  const aside = useRef<HTMLElement>(null), along = useRef(false);
+  useEffect(() => { if (along.current) aside.current?.focus(); along.current = false; }, [openId]);
   const way: Tab = running ? tab : "list";
   useShown(main, !list ? "" : all.length ? "bills" : "none");
   useShown(panel, !list ? "" : way);
@@ -183,7 +186,7 @@ export function App() {
     <main class="mini-root bills" data-beside={wide && open ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       {!list ? (error ? <EmptyPanel kind="error" title="Your bills could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bi-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
-        : <div ref={main} class="bi-main">
+        : <div ref={main} class="bi-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
           {all.length === 0 ? (
             <EmptyPanel fill level={2} icon="cal" title="See your bills before they are due" body="Add your subscriptions and regular bills to see what is next, what it all costs and when to cancel. Bills never pays anything itself."
@@ -212,7 +215,7 @@ export function App() {
         </div>}
       {wide && open && (
         // Escape puts the bill away, as it does the sheet a narrow pane shows it in.
-        <aside class="bi-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
+        <aside ref={aside} tabIndex={-1} class="bi-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
           <div ref={beside} class="bi-beside-card"><header class="bi-beside-head"><h2>{open.name}</h2><IconButton icon="x" label="Close" onClick={close} /></header>
           {page}</div>
         </aside>
