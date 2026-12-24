@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, ListRow, Skeleton } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { GOALS_MAX, GOAL_TITLE, LINKS_MAX, cleanGoal, dueWords, farOf, farWords, isLate, sameGoal, type Far, type Goal, type GoalWords, type Piece, inside } from "../state/goals";
+import { GOALS_MAX, GOAL_TITLE, LINKS_MAX, cleanGoal, dueWords, farOf, farWords, inside, isLate, sameGoal, type Far, type Goal, type GoalWords, type Piece } from "../state/goals";
 import { closeGoals, dropGoal, goalsRead, goalsSheet, keepGoal, markReached, readGoals, undoGoal, type Goals, type Kept } from "../state/goalsStore";
 import { openItemOf } from "../state/itemDiscussions";
 import { STARTER_APPS } from "../state/starterApps";
