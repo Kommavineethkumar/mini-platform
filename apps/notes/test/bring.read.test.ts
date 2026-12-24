@@ -216,7 +216,7 @@ describe("a file made to hold the window up", () => {
     ["blank space in a property", "a.md", `---\nstatus: a${long(" ")}b\n---\n\nHi`],
     ["dashes in a tag", "a.md", `---\ntags: a${long("-")}b\n---\n\nHi`],
     ["empty lines in code", "a.html", `<pre>a${long("\n")}b</pre>`],
-    ["a name without an end in an Evernote page", "a.enex", enex([`<note><title>T</title>${enml(`Hi <${long("a")} `)}</note>`])],
+    ["a name without an end in an Evernote page", "a.enex", enex(`<note><title>T</title>${enml(`Hi <${long("a")} `)}</note>`)],
   ])("is read at once: %s", async (_what, name, text) => {
     const began = performance.now();
     prepare(await readNotes([file(name, text)]), true);
