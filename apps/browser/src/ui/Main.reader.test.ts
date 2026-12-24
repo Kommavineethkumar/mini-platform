@@ -152,8 +152,11 @@ it("retires the web Find when classic Reader opens and only searches the origina
     await articleVisible("Classic visible article");
     await act(async () => { finish({ found: true, count: 9 }); await late; });
     await openFind();
-    expect(root.textContent).toContain("Leave Reader mode to search the original page.");
-    expect(input()).toBeNull();
+    // Find looks through the article on screen, never the web page behind it.
+    await search("visible");
+    expect(root.querySelector(".find-count")?.textContent).toBe("1 of 1");
+    await search("original page");
+    expect(root.querySelector(".find-count")?.textContent).toBe("No matches");
     expect(findIn).toHaveBeenCalledTimes(1);
     await click("Leave reader mode");
     vi.mocked(findIn).mockResolvedValueOnce({ found: true, count: 4 });

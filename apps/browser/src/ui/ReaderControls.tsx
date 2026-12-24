@@ -2,6 +2,7 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { Button, Checkbox, Range, Segmented } from "@mini/kit";
 import type { ReaderPrefs } from "./Reader";
+import "./ReaderControls.css";
 
 /** `onRewrite` (Labs, The web, rewritten for you): offered only when the switch is on and the tab isn't private. */
 export function ReaderControls({ prefs, onChange, onAsk, typeset, onRewrite }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk(): void; typeset?: boolean; onRewrite?(): void }) {
@@ -11,18 +12,20 @@ export function ReaderControls({ prefs, onChange, onAsk, typeset, onRewrite }: {
     latest.current = { ...latest.current, ...patch };
     onChange(latest.current);
   };
-  const sw = (theme: ReaderPrefs["theme"], bg: string, label: string) => (
-    <button type="button" class="swatch" aria-label={label} aria-pressed={prefs.theme === theme} style={{ background: bg }} onClick={() => change({ theme })} />
+  const sw = (theme: ReaderPrefs["theme"], label: string) => (
+    <button type="button" class={`swatch rd-paper ${theme}`} aria-label={label} aria-pressed={prefs.theme === theme} onClick={() => change({ theme })}>{label}</button>
   );
+  const face = (font: ReaderPrefs["font"], label: string) => ({ value: font, label: <span class={`rd-face ${font}`}>{label}</span> });
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-2)", width: 268 }}>
-      <Segmented label="Font" value={prefs.font} onChange={(font) => change({ font })} items={[{ value: "sans", label: "Sans" }, { value: "serif", label: "Serif" }, { value: "mono", label: "Mono" }]} />
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-        <span style={{ fontSize: "var(--fs-meta)" }} aria-hidden="true">A</span>
+    <div class="rd-set">
+      <Segmented label="Font" value={prefs.font} onChange={(font) => change({ font })} items={[face("sans", "Sans"), face("serif", "Serif"), face("mono", "Mono")]} />
+      <div class="rd-size">
+        <span class="rd-a" aria-hidden="true">A</span>
         <Range ariaLabel="Text size" min={14} max={28} step={1} value={prefs.size} showValue={false} onInput={(size) => change({ size })} />
-        <span style={{ fontSize: 17 }} aria-hidden="true">A</span>
+        <span class="rd-a big" aria-hidden="true">A</span>
+        <span class="rd-now" aria-hidden="true">{prefs.size}</span>
       </div>
-      <div style={{ display: "flex", gap: "var(--sp-25)" }}>{sw("light", "#ffffff", "Light")}{sw("sepia", "#f4ecd8", "Sepia")}{sw("dark", "#17171a", "Dark")}</div>
+      <div class="rd-papers">{sw("light", "Light")}{sw("sepia", "Sepia")}{sw("dark", "Dark")}</div>
       {typeset && <Segmented label="Layout" value={prefs.paged ? "pages" : "scroll"} onChange={(v) => change({ paged: v === "pages" })} items={[{ value: "scroll", label: "Scroll" }, { value: "pages", label: "Pages" }]} />}
       {typeset && <Checkbox label="Justify text" sub="Hyphenated, where the page says its language" checked={prefs.justify !== false} onChange={(justify) => change({ justify })} />}
       {onRewrite && <Button size="sm" icon="wand" onClick={onRewrite}>Rewrite it for me</Button>}
