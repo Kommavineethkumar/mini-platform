@@ -105,6 +105,8 @@
   "present": "screen-share",
   "chat": "message-circle",
   "phone": "phone",
+  "mobile": "smartphone",
+  "tablet": "tablet",
   "hangup": "phone-off",
   "voicemail": "voicemail",
   "undo": "undo-2",
