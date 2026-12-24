@@ -228,8 +228,8 @@ describe("an empty index answer versus no answer", () => {
   it("total 0 is a complete, empty answer: same empty states with no storage reads", async () => {
     for (const store of [new Map() as Store, put(new Map(), note("n_x", 5, true, { trashedAt: 1 }))]) {
       const h = host(store);
-      expect(await pinned(h.ctx)).toEqual({ kind: "empty", title: "Pinned notes", updatedAt: 0, empty: { text: "No pinned notes yet. Pin a note to keep it here.", icon: "pin" } });
-      expect(await recent(h.ctx)).toEqual({ kind: "empty", title: "Recent notes", updatedAt: 0, add: { id: "notes.create.v1", label: "Write a note", field: "text", placeholder: "Write a note", done: "Note saved" }, empty: { text: "No notes yet. Write one and it shows up here.", icon: "note" } });
+      expect(await pinned(h.ctx)).toEqual({ kind: "empty", title: "Pinned notes", updatedAt: 0, empty: { icon: "pin", text: "No pinned notes yet. Pin a note to keep it here." } });
+      expect(await recent(h.ctx)).toEqual({ kind: "empty", title: "Recent notes", updatedAt: 0, add: { id: "notes.create.v1", label: "Write a note", field: "text", placeholder: "Write a note", done: "Note saved" }, empty: { icon: "note", text: "No notes yet. Write one and it shows up here." } });
       expect(await list(h.ctx)).toEqual({ notes: [] });
       expect(await list(h.ctx, { pinned: true })).toEqual({ notes: [] });
       expect(h.kvCalls()).toEqual([]);

@@ -104,6 +104,9 @@ describe("what a newer version changes", () => {
     expect(said).toHaveLength(3);
   });
   it("never says that nothing changed", () => {
+    const asks = (ask?: true) => make({ steps: make().steps.map((x) => ({ ...x, ...(ask ? { ask } : {}) })) });
+    expect(changesIn(asks(true), asks()).join("\n")).toMatch(/^Step “.+”, its “Ask me first” is gone$/);
+    expect(changesIn(asks(), asks(true)).join("\n")).toMatch(/^Step “.+”, its “Ask me first” is new$/);
     expect(changesIn(make(), make())).toHaveLength(1);
   });
   it("says when a step goes through a list now, or runs only sometimes", () => {

@@ -37,7 +37,7 @@ the inbox one press adds it, for that person only, and the end offers Open. An a
 | Other people | The same window changes who has it. Someone left out keeps the copy they added and gets no more versions |
 | Stopping | **Stop sharing** says what it does before it does it: nobody new can add it, no more versions, copies stay |
 | An admin is asked | They get "Ravi asks to share an app", see who would get it and what it can use, and say yes, or no with a reason. The sender hears the answer in the inbox |
-| Someone outside | **Someone outside?** saves the app as a file. It holds the app and never records. The other person chooses the file in Library › More › Install from file |
+| Someone outside | **Send as a file** saves the app as a file. It holds the app and never records. The other person chooses the file in Library › More › Install from file |
 
 ## How it works
 

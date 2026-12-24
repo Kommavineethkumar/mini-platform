@@ -248,8 +248,8 @@ it.each(["recipe", "notebook"] as const)("shows an unreadable engine catalogue w
 
   await act(() => refuse());
   await tick();
-  // Read once for the run controls, and once for the tasks the note is on (ui/OnTasks.tsx).
-  expect(sdk.cap.mock.calls.filter(([cap, op]) => cap === "actions.invoke" && op === "list")).toEqual([["actions.invoke", "list", {}], ["actions.invoke", "list", {}]]);
+  // Read once for the run controls, once for the tasks the note is on (ui/OnTasks.tsx) and, not for a notebook, once for its boards (ui/OnBoards.tsx).
+  expect(sdk.cap.mock.calls.filter(([cap, op]) => cap === "actions.invoke" && op === "list")).toEqual(Array(kind === "notebook" ? 2 : 3).fill(["actions.invoke", "list", {}]));
   expect(sdk.invoke).toHaveBeenCalledExactlyOnceWith(engine.runs, { noteId: row.id }, { waitMs: 0 });
   expect(button("Run")?.disabled).toBe(false);
   expect(button("Schedule…")).toBeUndefined();

@@ -122,3 +122,11 @@ it("asks before it leaves a section with words half written in it", async () => 
   await press("Open the handoff");
   expect(said()).toContain("Who owns the rota?"); expect(said()).not.toContain("A handoff is waiting");
 });
+
+it("opens it straight away over what is typed on Talk, which is still there afterwards", async () => {
+  const kim = await teammate(); await kim.share("k1", CONTENT);
+  await show(scopeOf("Sam"));
+  await write("Book the lift"); await askFor(KEY);
+  expect(said()).toContain("Who owns the rota?"); expect(said()).not.toContain("clears what you are writing");
+  await press("Talk"); expect(root.querySelector("textarea")?.value).toBe("Book the lift");
+});

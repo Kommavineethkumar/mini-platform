@@ -89,6 +89,10 @@ it("are told to an agent as words of teammates, with the day they were read", as
     ],
   });
 });
+it("tell an agent what is left over of the last dinners", async () => {
+  kept("dinners", "l:past", { portions: 3, date: "2026-12-22", said: "x" }); kept("dinners", "h:past:u2", { name: "Ben", said: "x" }, "u2");
+  expect(await ask()).toMatchObject({ summary: expect.stringContaining("Pie from Tuesday 22 December: 2 portions left over, you have one."), leftOver: [{ name: "Pie", date: "2026-12-22", when: "Tuesday 22 December", portions: 2 }] });
+});
 it("are nowhere else: not in a personal workspace, another one, or one I may no longer see", async () => {
   expect(await screen("", HOME)).toMatchObject({ items: [], empty: { title: "No dishes yet" } });
   expect(await widget("tonight", HOME)).toMatchObject({ kind: "empty" });
