@@ -53,7 +53,7 @@ it("shows the daily rows first and folds the rest behind More…", async () => {
   const all = names();
   expect(all).not.toContain("More…");
   // (Share and the packs need the shell, so a standalone run does not list them.)
-  for (const revealed of ["Close tab", "Reopen closed tab", "Reader mode", "Profile…", "Saved and watched", "Snooze this tab"]) {
+  for (const revealed of ["Close tab", "Reopen closed tab", "Reader mode", "Profile…", "Your lists", "Snooze this tab"]) {
     expect(all).toContain(revealed);
   }
   // What a group holds waits for a press on its name.

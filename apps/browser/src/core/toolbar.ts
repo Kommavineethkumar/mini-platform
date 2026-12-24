@@ -73,7 +73,7 @@ export const OFFERS_LABEL = "Add from this page…";
  * reason. `id` is also the group's place in the menu's memory (the kit's `useMenuGroups`), so it stays when the words change.
  */
 export const MENU_GROUPS = {
-  kept: { id: "g:kept", label: "Saved and watched", icon: "book" },
+  kept: { id: "g:kept", label: "Your lists", icon: "book" },
   agent: { id: "g:agent", label: "Agent and recipes", icon: "agent" },
   save: { id: "g:save", label: "Save from this page", icon: "folder" },
   read: { id: "g:read", label: "Read and listen", icon: "speaker" },
