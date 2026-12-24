@@ -513,6 +513,14 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 }
 .sb-item[data-drop="before"]::before { top: -2px; }
 .sb-item[data-drop="after"]::after { bottom: -2px; }
+/* A pinned tab's tile: the hairline stands beside it; the strip rings itself when a tab would be pinned last. */
+.sb-pin.lifting { opacity: .45; }
+.sb-pin[data-drop="before"]::before, .sb-pin[data-drop="after"]::after {
+  content: ""; position: absolute; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; /* style-ok: half of a 2 px hairline, as the rows' own */ background: var(--sys-accent); pointer-events: none;
+}
+.sb-pin[data-drop="before"]::before { left: -2px; }
+.sb-pin[data-drop="after"]::after { right: -2px; }
+.sb-pins[data-drop="into"] { border-radius: var(--r-lg); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); /* style-ok: the ring every drop target wears */ }
 /* A folder or tab a row would go into, and (Pair lab) the app icon a drag would split with. */
 .sb-item[data-drop="into"], .sb-pilerow[data-drop="into"], .app-btn[data-pair-target] { background: linear-gradient(var(--a-drop), var(--a-drop)), var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); }
 @keyframes sb-hairline { from { opacity: 0; transform: scaleX(.85); } to { opacity: 1; transform: scaleX(1); } }

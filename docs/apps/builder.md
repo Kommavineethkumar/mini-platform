@@ -11,7 +11,7 @@ Enter makes the app; Shift+Enter starts a new line.
 Under the box, `Or start from an idea` has six cards for work: Project tracker, Request desk, Team leave, Meeting follow-ups,
 Customer list and Decision log. Each says what you get, and pressing one puts a whole brief in the box: what the app keeps, its
 screens, search and filter, editing, and a widget or a reminder. Nothing is sent until the person presses `Make it`. The briefs
-are written for one person using the app for work, because each copy of an app keeps its own data until someone shares its records. `More ideas` shows ideas for
+work for one person alone, and Request desk and Team leave also for a team that shares the records. `More ideas` shows ideas for
 home in place, and `Surprise me` puts a random idea in the box.
 
 `Your apps` lists every kept app, with search and sorting from four apps on. The app that is open now comes first, marked

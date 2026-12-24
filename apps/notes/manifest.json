@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.9.0",
+  "version": "1.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -242,7 +242,7 @@
     {
       "id": "notes.get.v1",
       "title": "Read a note",
-      "description": "Reads one note by its id: its text and when it last changed. A note in Trash is not read.",
+      "description": "Reads one note by its id: its text and when it last changed. A note in Trash is not read. agentAccess read means agents may read this note but not change it.",
       "input": {
         "type": "object",
         "properties": {
@@ -275,7 +275,7 @@
     {
       "id": "notes.update.v1",
       "title": "Update a note",
-      "description": "Changes a note's text, pinned state and/or kind.",
+      "description": "Changes a note's text, pinned state and/or kind. A note whose agentAccess is read may be read by agents and never changed, moved to Trash or put back by them; only the person can change that mark.",
       "input": {
         "type": "object",
         "properties": {
@@ -1091,7 +1091,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -1102,7 +1102,9 @@
         "moldable.notebook.run.v1",
         "moldable.notebook.stop.v1",
         "moldable.notebook.runs.v1",
-        "recipes.note.schedule.v1"
+        "recipes.note.schedule.v1",
+        "portal.page.publish.v1",
+        "portal.page.takeDown.v1"
       ]
     }
   ],
