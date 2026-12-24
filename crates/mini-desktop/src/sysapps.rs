@@ -12,6 +12,12 @@ pub struct SystemApp {
     pub name: String,
     pub path: String,
     pub category: String,
+    /// Linux: what the app says it is, in the person's language ("Spreadsheet"). The search shows it in place of the path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    /// Linux: the app's own words to find it by.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
 }
 
 fn app_dirs() -> Vec<(PathBuf, &'static str)> {
@@ -100,6 +106,8 @@ pub fn scan_dirs(dirs: &[(PathBuf, &str)]) -> Vec<SystemApp> {
                 name: stem.to_string(),
                 path: path.to_string_lossy().to_string(),
                 category: (*category).to_string(),
+                about: None,
+                keywords: Vec::new(),
             });
         }
     }
@@ -311,14 +319,23 @@ mod desktop_entry {
         out.trim().to_string()
     }
 
-    fn name(keys: &BTreeMap<&str, &str>, locales: &[String]) -> Option<String> {
-        let found = locales.iter().find_map(|l| keys.get(format!("Name[{l}]").as_str())).or_else(|| keys.get("Name"))?;
+    /// The value of `key` in the person's language, as one line of plain text.
+    fn local(keys: &BTreeMap<&str, &str>, key: &str, locales: &[String]) -> Option<String> {
+        let found = locales.iter().find_map(|l| keys.get(format!("{key}[{l}]").as_str())).or_else(|| keys.get(key))?;
         let clean: String = unescape(found).chars().filter(|c| !c.is_control()).take(120).collect();
         (!clean.is_empty()).then_some(clean)
     }
 
-    /// The name to list the entry under, or `None` when it is not for a list of apps here.
-    pub fn listed_name(text: &str, session: &Session) -> Option<String> {
+    /// What a list of apps shows of an entry.
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct Listed {
+        pub name: String,
+        pub about: Option<String>,
+        pub keywords: Vec<String>,
+    }
+
+    /// The entry as a list of apps shows it, or `None` when it is not for one here.
+    pub fn listed(text: &str, session: &Session) -> Option<Listed> {
         let keys = keys(text);
         let on = |k: &str| keys.get(k).is_some_and(|v| *v == "true");
         let names = |k: &str| keys.get(k).map(|v| v.split(';').any(|d| !d.is_empty() && session.desktops.iter().any(|c| c == d)));
@@ -332,7 +349,12 @@ mod desktop_entry {
         if keys.get("TryExec").is_some_and(|t| !t.is_empty() && !has_program(&unescape(t))) {
             return None;
         }
-        name(&keys, &session.locales)
+        let get = |k: &str| local(&keys, k, &session.locales);
+        let name = get("Name")?;
+        let generic = get("GenericName").filter(|g| *g != name);
+        let mut keywords: Vec<String> = get("Keywords").unwrap_or_default().split(';').map(str::trim).filter(|k| !k.is_empty()).map(String::from).collect();
+        keywords.extend(generic.clone());
+        Some(Listed { name, about: generic.or_else(|| get("Comment")), keywords })
     }
 
     fn read(path: &Path) -> Option<String> {
@@ -342,7 +364,7 @@ mod desktop_entry {
 
     /// The localized name in the entry at `path`.
     pub fn name_of(path: &Path) -> Option<String> {
-        name(&keys(&read(path)?), &Session::current().locales)
+        local(&keys(&read(path)?), "Name", &Session::current().locales)
     }
 
     /// The entry's desktop id: its path below the first of `roots` that holds it, with `-` between folders.
@@ -373,8 +395,8 @@ mod desktop_entry {
                 if !seen.insert(id.clone()) {
                     continue;
                 }
-                let Some(name) = read(&path).and_then(|t| listed_name(&t, session)) else { continue };
-                apps.insert((name.to_lowercase(), id), SystemApp { name, path: path.to_string_lossy().to_string(), category: (*category).to_string() });
+                let Some(Listed { name, about, keywords }) = read(&path).and_then(|t| listed(&t, session)) else { continue };
+                apps.insert((name.to_lowercase(), id), SystemApp { name, path: path.to_string_lossy().to_string(), category: (*category).to_string(), about, keywords });
             }
         }
         apps.into_values().collect()
@@ -388,6 +410,10 @@ mod desktop_entry {
             Session { locales: locales(lang), desktops: vec![desktop.into()] }
         }
 
+        fn listed_name(text: &str, session: &Session) -> Option<String> {
+            listed(text, session).map(|l| l.name)
+        }
+
         fn entry(extra: &str) -> String {
             format!("[Desktop Entry]\nType=Application\nName=Files\nName[de]=Dateien\nExec=nautilus %U\n{extra}\n[Desktop Action new]\nName=New window\nNoDisplay=true\n")
         }
@@ -398,6 +424,15 @@ mod desktop_entry {
             assert_eq!(listed_name(&entry(""), &session("de_AT.UTF-8", "GNOME")).as_deref(), Some("Dateien"));
             assert_eq!(listed_name(&entry(""), &session("C.UTF-8", "GNOME")).as_deref(), Some("Files"));
             assert_eq!(locales("sr_RS.UTF-8@latin"), ["sr_RS@latin", "sr_RS", "sr@latin", "sr"]);
+        }
+
+        #[test]
+        fn an_app_is_found_by_what_it_is_too() {
+            let text = "[Desktop Entry]\nType=Application\nName=Calc\nGenericName=Spreadsheet\nGenericName[de]=Tabellendokument\nComment=Do sums\nKeywords=Accounting;Stats;\nExec=x\n";
+            let en = listed(text, &session("en_GB", "GNOME")).unwrap();
+            assert_eq!((en.about.as_deref(), en.keywords), (Some("Spreadsheet"), vec!["Accounting".into(), "Stats".into(), "Spreadsheet".into()]));
+            assert_eq!(listed(text, &session("de_DE", "GNOME")).unwrap().about.as_deref(), Some("Tabellendokument"));
+            assert_eq!(listed(&entry("Comment=Browse files"), &session("", "GNOME")).unwrap().about.as_deref(), Some("Browse files"));
         }
 
         #[test]
