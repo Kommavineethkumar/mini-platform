@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini, parseIntentBack, type WorkOutline, type WorkScreen } from "@mini/sdk";
 import { keepTrail, readSent, sentId, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
-import { LANES, listedFields, listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
+import { LANES, listedFields, listSessions, newSessionId, parseParams, sameSession, sessionProblem, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, APPS_PATH, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
 import { StartOffer } from "./StartOffer";
 import { readCardsArrival, senderName, sentArrival, sentProblem, type CardsArrival } from "./arrivals";
@@ -572,6 +572,13 @@ export function App() {
     setOpen((o) => (o?.opening.session === from.session && o.scope === room.scope.key ? { opening: to, scope: o.scope, from: "home", listVisit, note } : o));
   };
 
+  /** Another session of the list this one is in, read as it is now. */
+  const openListed = (session: string) => {
+    const room = index.room, info = room?.get(session)?.value;
+    if (!room || !info || sessionProblem(info) !== null || room.scope.key !== open?.scope || mini.collab.scope().key !== open.scope) return;
+    const { title, kind, starts, ends } = info;
+    setOpen({ opening: { session, title, kind, ...(starts !== undefined ? { starts } : {}), ...(ends !== undefined ? { ends } : {}) }, scope: open.scope, from: "home", listVisit });
+  };
   // Remix (Labs, RemixLine.tsx): a remix's cards go into its new room first, then the list names it with its credit line, so
   // the session never shows up empty in someone else's list. It opens at once, its cards dealing in.
   const remixOn = useRemixLab();
@@ -620,7 +627,7 @@ export function App() {
       land={land?.session === open.opening.session ? land : undefined} onLanded={() => setLand(null)}
       trail={kept.length ? kept : undefined} sessions={list.entries} unsent={cards.unsent} unsaved={cards.unsaved}
       sent={sentIn?.session === open.opening.session ? sentIn.sent : undefined} onSent={() => setSentIn(null)}
-      note={open.note} onward={next ? "open" : canRename ? "start" : undefined} onNext={goNext}
+      note={open.note} onward={next ? "open" : canRename ? "start" : undefined} onNext={goNext} onOpenSession={openListed}
       template={templated.get(open.opening.session)}
       onTemplated={() => setTemplated((m) => { if (!m.has(open.opening.session)) return m; const next = new Map(m); next.delete(open.opening.session); return next; })}
       onDoing={activityOn ? setDoing : undefined}

@@ -28931,14 +28931,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.25.0",
+    "version": "0.26.0",
     "sha256": "534e4ac1921e80021b3184e09bcbcc132ff7015e8cc6586df5f94039c75129c3",
     "size": 775173,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -50116,6 +50116,131 @@
           "handler": "worker"
         },
         {
+          "id": "platform.widget.clock.v1",
+          "title": "World clock widget",
+          "description": "The cities on the person's World clock and the time in each now, as the World clock widget shows them.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.clock.add.v1",
+          "title": "Add a city to the World clock",
+          "description": "Puts a city on the World clock widget, by its name or its time zone. With first, it goes to the top; a city that is there already is moved.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "A city (\"Tokyo\"), a short zone (\"PST\") or a time zone (\"Europe/Paris\")."
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The name to show, when it is not the city's own."
+              },
+              "first": {
+                "type": "boolean",
+                "description": "Put it at the top."
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "cities": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "zone": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "zone",
+                    "label"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "cities"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.clock.remove.v1",
+          "title": "Take a city off the World clock",
+          "description": "Takes one city off the World clock widget, by its time zone.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "zone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "The time zone, such as \"Asia/Tokyo\"."
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "Only the one shown under this name, when two share a time zone."
+              }
+            },
+            "required": [
+              "zone"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "cities": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "zone": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "zone",
+                    "label"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "cities"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "platform.reminder.remove.v1",
           "title": "Remove a reminder",
           "description": "Stops one reminder, by its id.",
@@ -52497,14 +52622,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.16.0",
+    "version": "0.17.0",
     "sha256": "651dafff3ef9cb1bad8eb11b3864f6190fbaea47d0bf2ecd6d7481bb880d0913",
     "size": 822846,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
