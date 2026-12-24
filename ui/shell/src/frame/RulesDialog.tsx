@@ -88,6 +88,7 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
     );
   }
   const full = (read?.rules.length ?? 0) >= RULES_MAX;
+  const more = read ? ideas(read.place, read.rules.filter((r) => !r.newer)) : [];
   const from = may && !full && placesNear(scope).length > 0 && <Button class="rules-out rules-from" size="sm" kind="ghost" icon="copy" disabled={busy} onClick={() => { setError(undefined); setTaking(true); }}>Use rules from another place…</Button>;
   return (
     <Dialog class="rules" title={`Team rules in ${place}`} sub="When one thing happens here, Mini does the next by itself." width={600} onClose={busy ? undefined : closeRules} footer={<>
@@ -108,9 +109,10 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
             ) : may ? (
               <div class="rules-none">
                 <p>No rules here yet. Start from one of these, or add your own.</p>
-                <ul class="rules-ideas">{ideas(read.place).map((i) => <li key={i.title}><ListRow size="lg" icon="zap" title={i.title} sub={i.sub} onClick={() => write(null, i.draft)} /></li>)}</ul>
+                <Ideas ideas={ideas(read.place)} onPick={(d) => write(null, d)} />
               </div>
             ) : <Empty icon="zap" title="No rules here yet" sub="Nothing happens by itself in this place." />}
+            {read.rules.length > 0 && may && !full && more.length > 0 && <MoreIdeas ideas={more} busy={busy} onPick={(d) => write(null, d)} />}
             {from}
             {may ? read.rules.length > 0 && <Checkbox checked={!read.off} disabled={busy} label="Run these rules for what I do" sub="A rule runs in your Mini and as you, so it does only what you may do yourself." onChange={(on) => void act(async () => { await rulesForMe(scope, on); return undefined; }, "", ".rules-box > .mini-check input")} />
               : <LookOnly scope={scope}>{`People who can change this ${word} set its rules. Nothing runs for what you do.`}</LookOnly>}
@@ -119,6 +121,24 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
       </div>}
     </Dialog>
   );
+}
+
+type Idea = ReturnType<typeof ideas>[number];
+const IDEAS_SHOWN = 5;
+/** Rules many teams want, a few at first. `focus`: they came because of a press, so the keyboard goes to the first. */
+function Ideas({ ideas: all, focus, onPick }: { ideas: Idea[]; focus?: boolean; onPick: (d: Draft) => void }) {
+  const [every, setEvery] = useState(false), at = useRef<HTMLUListElement>(null), rest = all.length - IDEAS_SHOWN;
+  useEffect(() => { if (focus || every) at.current?.querySelectorAll<HTMLElement>("button")[every ? IDEAS_SHOWN : 0]?.focus(); }, [every]);
+  return <>
+    <ul ref={at} class="rules-ideas" aria-label="Rules to start from">{(every ? all : all.slice(0, IDEAS_SHOWN)).map((i) => <li key={i.title}><ListRow size="lg" icon="zap" title={i.title} sub={i.sub} onClick={() => onPick(i.draft)} /></li>)}</ul>
+    {!every && rest > 0 && <Button class="rules-out rules-from" size="sm" kind="ghost" onClick={() => setEvery(true)}>Show {rest} more</Button>}
+  </>;
+}
+/** A team that has rules asks for ideas: they are not in the way of its own. */
+function MoreIdeas({ ideas: all, busy, onPick }: { ideas: Idea[]; busy: boolean; onPick: (d: Draft) => void }) {
+  const [open, setOpen] = useState(false);
+  return open ? <div class="rules-none"><p>Start from one of these. You can change it before you save it.</p><Ideas ideas={all} focus onPick={onPick} /></div>
+    : <Button class="rules-out rules-from" size="sm" kind="ghost" icon="zap" disabled={busy} onClick={() => setOpen(true)}>Ideas for more rules…</Button>;
 }
 
 function One({ rule, place, last, me, may, busy, onTurn, onChange }: { rule: Rule; place: Place; last?: Run; me: string; may: boolean; busy: boolean; onTurn: (on: boolean) => void; onChange: () => void }) {
@@ -176,10 +196,10 @@ function Did({ scope, runs, busy, onUndo }: { scope: CollabScope; runs: readonly
   </>;
 }
 
-const WHEN: { value: On; label: string }[] = [
-  { value: "done", label: "A task is finished" }, { value: "all", label: "All tasks of a milestone or label are finished" }, { value: "moved", label: "A task is moved to a column" }, { value: "added", label: "A task is added" }, { value: "given", label: "A task is given to somebody" }, { value: "soon", label: "A task is due soon" }, { value: "late", label: "A task is late" }, { value: "still", label: "Nothing happens to a task for some days" }, { value: "free", label: "Nobody takes a task for some days" }, { value: "time", label: "A day comes, such as every Monday" },
-  { value: "kept", label: "Something is put on the team shelf" }, { value: "handed", label: "Something is handed to somebody" }, { value: "good", label: "Somebody says it looks good" }, { value: "changes", label: "Somebody asks for changes" },
-  { value: "decided", label: "Something is decided in a discussion" }, { value: "settled", label: "A discussion is resolved" },
+const WHEN: { name: string; of: { value: On; label: string }[] }[] = [
+  { name: "A task", of: [{ value: "done", label: "A task is finished" }, { value: "all", label: "All tasks of a milestone or label are finished" }, { value: "moved", label: "A task is moved to a column" }, { value: "added", label: "A task is added" }, { value: "given", label: "A task is given to somebody" }] },
+  { name: "Time passes", of: [{ value: "soon", label: "A task is due soon" }, { value: "late", label: "A task is late" }, { value: "still", label: "Nothing happens to a task for some days" }, { value: "free", label: "Nobody takes a task for some days" }, { value: "time", label: "A day comes, such as every Monday" }] },
+  { name: "Anything your team shares", of: [{ value: "kept", label: "Something is put on the team shelf" }, { value: "handed", label: "Something is handed to somebody" }, { value: "good", label: "Somebody says it looks good" }, { value: "changes", label: "Somebody asks for changes" }, { value: "decided", label: "Something is decided in a discussion" }, { value: "settled", label: "A discussion is resolved" }] },
 ];
 const THEN: { value: Do; label: string }[] = [
   { value: "task", label: "Add a task" }, { value: "say", label: "Write a comment on it" }, { value: "give", label: "Give it to somebody" }, { value: "move", label: "Move it to a column" }, { value: "label", label: "Add a label" }, { value: "due", label: "Make it due" }, { value: "hand", label: "Hand it to somebody" }, { value: "shelf", label: "Put it on the team shelf" }, { value: "look", label: "Start a look back" }, { value: "ask", label: "Ask everybody a question" },
@@ -213,7 +233,9 @@ function Form({ scope, draft, place, busy, me, onChange }: { scope: CollabScope;
     <div class="rules-form">
       <fieldset class="rules-when" disabled={busy}>
         <legend>When</legend>
-        <Select ariaLabel="What starts the rule" value={draft.on} options={WHEN} disabled={busy} onChange={(on) => onChange(withOn(draft, on))} />
+        <select class="inp" aria-label="What starts the rule" value={draft.on} disabled={busy} onChange={(e) => onChange(withOn(draft, e.currentTarget.value as On))}>
+          {WHEN.map((w) => <optgroup key={w.name} label={w.name}>{w.of.map((o) => <option key={o.value} value={o.value} selected={o.value === draft.on}>{o.label}</option>)}</optgroup>)}
+        </select>
         {(draft.on === "moved" || isStanding(draft.on)) && <Select ariaLabel="Which column" value={draft.column} options={need(draft.column, columns(draft.column), "Choose a column")} disabled={busy} onChange={(column) => onChange({ ...draft, column })} />}
         {isStanding(draft.on) && <Select ariaLabel="For how long" value={draft.still} options={stillChoices(draft.still)} disabled={busy} onChange={(still) => onChange({ ...draft, still })} />}
         {(draft.on === "given" || draft.on === "handed") && <Select ariaLabel={draft.on === "given" ? "Given to whom" : "Handed to whom"} value={draft.who} options={[{ value: "", label: "Anybody" }, ...people]} disabled={busy} onChange={(who) => onChange({ ...draft, who })} />}

@@ -127,10 +127,25 @@ describe("setting a rule", () => {
   });
   it("starts from a rule many teams want", async () => {
     await open();
-    await click([...must(dialog()).querySelectorAll<HTMLElement>(".rules-ideas button")][1]);
+    await click([...must(dialog()).querySelectorAll<HTMLElement>(".rules-ideas button")][0]);
     expect(says()).toBe("When a task is moved to Review, write “This is ready for you to look at” on it.");
     await click(button("Back"));
     expect(list()).toEqual([]);
+  });
+  it("shows a few ideas first, and offers a team that has rules the ones it does not have", async () => {
+    const titles = () => [...must(dialog()).querySelectorAll<HTMLElement>(".rules-ideas button")].map((b) => b.textContent ?? "");
+    await open();
+    expect(titles()).toHaveLength(5);
+    await click([...must(dialog()).querySelectorAll<HTMLElement>("button")].find((b) => /^Show \d+ more$/.test(b.textContent ?? "")));
+    expect(titles().length).toBeGreaterThan(8);
+    expect(document.activeElement?.textContent).toBe(titles()[5]);
+    rule("a", { when: { on: "done" }, does: [{ do: "shelf" }] }); await act(async () => { rulesHeard.value++; }); await flush(400);
+    expect(titles()).toEqual([]);
+    await click(button("Ideas for more rules…"));
+    expect(document.activeElement?.textContent).toBe(titles()[0]);
+    expect(titles().some((t) => t.startsWith("Keep what is finished at hand"))).toBe(false);
+    await click(document.activeElement as HTMLElement);
+    expect(says()).toContain("When a task is moved to Review");
   });
   it("never offers to finish a task: that is a person's to say", async () => {
     await open(); await click(button("Add a rule"));
