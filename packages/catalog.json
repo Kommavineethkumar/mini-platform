@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.92.2",
-    "sha256": "322c3a4870c44f5750da4a96a4de118cd73ffe4920a1d4d091baa34bcaf478f5",
-    "size": 1809041,
+    "version": "1.96.0",
+    "sha256": "23f843ff79643375113969cb0ffa18295c11d52e7985e65a23a34fc4bf098465",
+    "size": 2002457,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.92.2",
+      "version": "1.96.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27820,14 +27820,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.34.0",
-    "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
-    "size": 828022,
+    "version": "0.34.1",
+    "sha256": "65085650e6a4006eace8b2fd3c6c5bcdbe90a803a029dd1632fbcedd499a69d5",
+    "size": 1022300,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.34.0",
+      "version": "0.34.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32087,14 +32087,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.26.0",
-    "sha256": "d4e5ef7e01e8271ad865a5d82733e4e0b86faa49f8f3fe6010258f748253269d",
-    "size": 341770,
+    "version": "0.26.1",
+    "sha256": "dfd7ab1bb024a3cad54d6f31a24d237401f75f6e15bc148be90fac862f375e67",
+    "size": 309491,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.26.0",
+      "version": "0.26.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -35068,14 +35068,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.30.1",
-    "sha256": "2f3cdb568fa934d48acf4384a944fd0c5a9a08e340cf2d324cb0cd0247345123",
-    "size": 401957,
+    "version": "0.30.2",
+    "sha256": "2bc30b3a823f63040d44dae28ffae47664813716e06e92f39e160debfc692675",
+    "size": 369970,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.30.1",
+      "version": "0.30.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39941,14 +39941,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.40.0",
-    "sha256": "36f79c164819588aacaa9cd8012dd32732fe8ef28fb10b195854e7b687234306",
-    "size": 840752,
+    "version": "0.40.1",
+    "sha256": "0f760330360f0bdef9c5157c851c5170eb12844b7cadddf1cfb9de5a9c39e107",
+    "size": 931175,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.40.0",
+      "version": "0.40.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65220,14 +65220,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.28.0",
-    "sha256": "52e2ccd8aa6de70ab114cd9fe6b3142c9690b159c5b8bf5366e3a32b45c502c2",
-    "size": 370755,
+    "version": "0.28.2",
+    "sha256": "4f5745f6be740342701c1955676b87aa1690fdc8f25db552efe40f20ffaffdd4",
+    "size": 431396,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.28.0",
+      "version": "0.28.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"

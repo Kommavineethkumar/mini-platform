@@ -21,7 +21,7 @@ import {
   reviewPlaybookRun,
   usedActions,
   schemaHash,
-  PlaybookError,
+  type PlaybookError,
 } from "../src/core/playbooks";
 import { MemoryKv } from "../src/core/store";
 import { previewServiceFixtureAction } from "../src/core/shared-action-fixture";

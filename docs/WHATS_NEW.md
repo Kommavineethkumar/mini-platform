@@ -55,6 +55,7 @@ This page says what you can do in Mini after the changes that reached `main` on 
 - **Going away:** Say when you are back, who covers for you and what they should know, then hand your tasks, discussions and topics to a teammate in one go.
 - **Goals:** Give a workspace or project up to five goals linked to tasks and milestones, and see on Home how far each one is.
 - **Ask everyone a question:** Start a poll in a workspace or project, and everyone answers with one press on Home. Names show, and it closes by itself.
+- **Look back at finished work:** Everyone says what went well, what did not and what to change, and the next steps go on the board. Names show.
 - **Team rules:** Set what Mini does by itself when a task is finished, moved, added or given to somebody, such as adding the next task or telling a teammate. See what each rule did, take it back, or switch it off.
 - **Find a time:** Pick a teammate and get the next times when you are both free, with their local time, then invite them in one press.
 - **Share a room:** Send your room to a teammate, or make it the layout for the whole team if you manage the workspace or project.
@@ -215,6 +216,7 @@ In Labs, off until you turn it on:
 - **Commands stay in your workspace folder:** Commands the Agent runs can reach only that folder and not the internet, unless you allow more when it asks. On Windows these limits are not there yet, so it asks you before it runs a command without them.
 - **Find what the team decided:** Ask where something was decided and get the exact comment, or have an agent note a new decision in place of an old one after you say yes.
 - **Team questions through an agent:** Have an agent ask the team a question with answers to pick from, answer one for you, give it more time or close it.
+- **Polls and look backs through an agent:** Ask what the team picked or what people wrote about finished work, or have an agent ask a poll, answer one or add your note after you say yes.
 - **Comments through an agent:** Have an agent reply under a comment beside an item, or correct or take back one of yours, after you see the words.
 - **Team goals and words:** Ask how the team's goals stand, what a team word means or who to ask about something. It can add a goal, link work to one or add a word after you say yes.
 

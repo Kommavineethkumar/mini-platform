@@ -428,6 +428,26 @@ describe("an edit form that saves every field", () => {
     expect(edit("A", { stage: "New" })).toMatchObject({ stage: "New" });
     expect(edit("A", { stage: "Talking", value: 2 }, leads.get("A") as Rec)).toMatchObject({ stage: "Talking" });
   });
+
+  it("says once what is there now when both changed the same field, and saving again uses the person's own", async () => {
+    const mini = fakeMini({ "tb:leads:A": { id: "A", company: "Acme", stage: "New", value: 1, createdAt: 1, updatedAt: 1 } });
+    const { leads, flush } = await app(mini);
+    const edit = leads.update as unknown as (id: string, patch: object, opened?: object) => Rec;
+    const opened = leads.get("A") as Rec;
+    await worker(mini)("leads.update", { id: "A", company: "Acme Ltd", stage: "Won" });
+    await settle();
+    // The same new value is no clash, and neither is a field that only the other one changed.
+    const form = { company: "Acme Group", stage: "Won", value: "2" };
+    expect(() => edit("A", form, opened)).toThrow("Changed since you opened this: company (now “Acme Ltd”). Save again to use yours instead.");
+    expect(leads.get("A")).toMatchObject({ company: "Acme Ltd", stage: "Won", value: 1 });
+    // Changed once more before the person saves again: that one is new to them too.
+    await worker(mini)("leads.update", { id: "A", company: "Acme Inc" });
+    await settle();
+    expect(() => edit("A", form, opened)).toThrow("(now “Acme Inc”)");
+    expect(edit("A", form, opened)).toMatchObject({ company: "Acme Group", stage: "Won", value: 2 });
+    await flush();
+    expect(mini.kv.get("tb:leads:A")).toMatchObject({ company: "Acme Group", value: 2 });
+  });
 });
 
 describe("the actions while the records are shared (docs/design/builder-team-data.md)", () => {
