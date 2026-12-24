@@ -11,6 +11,7 @@ import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, 
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
 import { tellRecipes } from "./tellRecipes";
 import { telling } from "./tellRoutines";
+import { useSavedElsewhere } from "./savedElsewhere";
 import { viewStore } from "./viewStore";
 import { AssignedAgentPlanReview, type ReadPlanFeedbackDraft } from "./AssignedAgentPlanReview";
 import type { CompletionReference, NewTask, TaskReview } from "./portal";
@@ -589,6 +590,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     scope: { account: ctx.account, orgId: bare(ctx.org), workspaceId: bare(ctx.workspace), projectId: bare(ctx.project) },
     onChange: () => void load(true),
   });
+  // a personal board follows this device's storage: a task another app or the Agent put here shows at once too
+  useSavedElsewhere(personal, ctx.workspace, () => void load(true));
 
   useEffect(() => {
     let lastResumeAt = Date.now();
@@ -613,8 +616,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // polling is the safety net: slower while live events are flowing, and idle while the pane is hidden
   useEffect(() => {
     // No timer at all while the shell has this pane parked; the resume handlers above reload once when it is shown, then the cadence resumes.
-    return mini.activeInterval(() => void load(true), live ? POLL_LIVE_MS : POLL_PLAIN_MS, { resume: "never" });
-  }, [load, live]);
+    return mini.activeInterval(() => void load(true), live || personal ? POLL_LIVE_MS : POLL_PLAIN_MS, { resume: "never" });
+  }, [load, live, personal]);
 
   // the view and sort are remembered for this workspace or project
   const prefs = useMemo(() => viewStore(ctx.workspace), [ctx.workspace]);
