@@ -9,7 +9,10 @@ import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow } fro
 import { Bar, SheetTabs } from "./Bar";
 import type { OpenFile } from "./desk";
 import { MAX_BYTES, Stopped, TooBig } from "./disk";
-import { ColumnMenu, Grid } from "./parts";
+import { MadeDialog, madeLine, PasteDialog, RefusedDialog } from "./Making";
+import { readGiven } from "./made";
+import { ColumnMenu, Grid, pasted, RowMenu } from "./parts";
+import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
 import { useRows } from "./rows";
 import { Start } from "./Start";
@@ -21,6 +24,8 @@ export function pathIn(raw: unknown): string {
   const path = typeof o.path === "string" ? o.path : o.data && typeof o.data === "object" ? o.data.path : "";
   return typeof path === "string" ? path : "";
 }
+/** A whole table another app hands over: the `open.table` intent (docs/CONTRACT.md § 3.8). */
+const givenIn = (raw: unknown): unknown => { const o = (raw && typeof raw === "object" ? raw : {}) as { intent?: unknown; data?: unknown }; return o.intent === "open.table" ? o.data ?? null : undefined; };
 
 /** A file of this computer, read in slices so a big one shows how far it is and can be stopped. */
 const reading = (file: File) => async (signal: AbortSignal, onProgress: (done: number) => void): Promise<Uint8Array> => {
@@ -37,7 +42,7 @@ const MAX_DROP = 5;
 /** Up to this width the answer and the rows behind it take turns (styles.css). */
 const NARROW = 560;
 
-type Reveal = { reveal(row: number, col?: number): void; show(col: number): void; focus(): void };
+type Reveal = { reveal(row: number, col?: number): void; show(col: number): void; focus(): void; name(col: number): void };
 
 export function App() {
   const [, paint] = useReducer((n: number) => n + 1, 0);
@@ -48,6 +53,11 @@ export function App() {
   const [dropping, setDropping] = useState(false);
   const [copying, setCopying] = useState<OpenFile | null>(null);
   const [closing, setClosing] = useState<OpenFile | null>(null);
+  /** The table that is being given a name and a place, and the box to paste one into. */
+  const [naming, setNaming] = useState<OpenFile | null>(null);
+  const [pasting, setPasting] = useState(false);
+  const [rowMenu, setRowMenu] = useState<{ rows: number[]; row: number; at: { x: number; y: number }; key: number } | null>(null);
+  const [sourceSeen, setSourceSeen] = useState<string[]>([]);
   const [formulasSeen, setFormulasSeen] = useState<string[]>([]);
   const root = useRef<HTMLDivElement>(null), fileInput = useRef<HTMLInputElement>(null), findInput = useRef<HTMLInputElement>(null);
   const grid = useRef<Reveal | null>(null), askInput = useRef<HTMLInputElement>(null), answerBox = useRef<HTMLElement>(null);
@@ -57,7 +67,7 @@ export function App() {
   const file = desk.front, view = desk.view(), ready = file?.status === "ready" && !!view;
   const unsaved = file ? desk.unsaved(file) : 0;
   const lit = useMemo(() => (view ? litRows(view) : undefined), [view, view?.answer, view?.chosen]);
-  useEffect(() => setHeading(null), [file?.id, file?.sheet]);
+  useEffect(() => { setHeading(null); setRowMenu(null); }, [file?.id, file?.sheet]);
   // The rows behind a figure come with the column it was worked out from in sight. Where there is room for two or three columns
   // only, what the rows are matters more.
   const measured = view?.chosen && view.asked && view.asked.measure.of !== "rows" ? view.asked.measure.column : -1;
@@ -90,22 +100,46 @@ export function App() {
     requestAnimationFrame(() => { grid.current?.reveal(row, narrow ? 0 : col); grid.current?.focus(); });
   };
   const startFind = () => { setFinding(true); requestAnimationFrame(() => { findInput.current?.focus(); findInput.current?.select(); }); };
-  const saveNow = () => { void desk.save(); };
+  /** A table that is no file yet is given a name first. */
+  const saveNow = () => { const f = desk.front; if (f?.made) { if (desk.unsaved(f)) setNaming(f); } else void desk.save(); };
+  const begin = async () => { setFinding(false); await desk.begin(); requestAnimationFrame(() => grid.current?.name(0)); };
+  /** Cells from the clipboard as a new table. False when there was no table in them. */
+  const paste = async (plain: string, html: string): Promise<boolean> => {
+    const made = readPasted(plain, html, pasted);
+    if (!made) return false;
+    setPasting(false); setFinding(false);
+    await desk.make({ name: made.title?.slice(0, 80) || "Pasted table", columns: made.columns, rows: made.rows });
+    return true;
+  };
+  /** A browser that hands over what was copied does it on the press; where it asks or refuses, there is a box to paste into. */
+  const startPaste = async () => {
+    try {
+      const clip = navigator.clipboard as Clipboard | undefined;
+      if (clip?.read) {
+        const [item] = await clip.read(), get = async (type: string) => (item?.types.includes(type) ? (await item.getType(type)).text() : "");
+        if (await paste(await get("text/plain"), await get("text/html"))) return;
+      } else if (clip?.readText && await paste(await clip.readText(), "")) return;
+    } catch (e) { if (e instanceof Error && /too much to paste|too big/.test(e.message)) { problem(e); return; } }
+    setPasting(true);
+  };
+  const given = async (data: unknown) => { setFinding(false); try { await desk.make(readGiven(data, Date.now())); } catch (e) { problem(e); } };
+  const addColumn = async () => { const c = await desk.addColumn(); if (c !== null) requestAnimationFrame(() => grid.current?.name(c)); };
+  const insertRow = async (row: number, below: boolean) => { const r = await desk.insertRow(row, below); if (r !== null) requestAnimationFrame(() => { grid.current?.reveal(r, 0); grid.current?.focus(); }); };
   const startAsk = () => { askInput.current?.focus(); askInput.current?.select(); };
   /** The answer goes, and the table is as it was. The field keeps the keyboard, for the next question. */
   const away = () => { asker.drop(); desk.putAway(); askInput.current?.focus(); };
   /** Escape outside the answer: first every row of it again, then the table as it was. */
   const back = (): boolean => { const v = desk.view(); if (!v?.asked) return false; if (v.chosen !== null) desk.choose(null); else away(); return true; };
 
-  const now = useRef({ open, home, startFind, startAsk, back, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready });
-  now.current = { ...now.current, open, home, startFind, startAsk, back, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready };
+  const now = useRef({ open, given, begin, startPaste, home, startFind, startAsk, back, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready });
+  now.current = { ...now.current, open, given, begin, startPaste, home, startFind, startAsk, back, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready };
   useRows(desk, workspace, (path) => { const f = desk.find(path); return !f || close(f); });
 
   // ---- Mini ------------------------------------------------------------------------------------------------
   useEffect(() => {
     const offs = [
       listenToasts(),
-      mini.onViewParams((params) => { const path = pathIn(params); if (path) return now.current.open(path); }),
+      mini.onViewParams((params) => { const data = givenIn(params); if (data !== undefined) return now.current.given(data); const path = pathIn(params); if (path) return now.current.open(path); }),
       mini.on("context", () => { for (const p of everyPlace()) p.desk.flush(); setWorkspace(workspaceNow()); }),
       mini.on("lifecycle", ({ state }) => {
         if (state !== "active") { for (const p of everyPlace()) p.desk.flush(); return; }
@@ -126,6 +160,7 @@ export function App() {
         return { opened: true, name: f.name };
       }),
       mini.handle("tables.choose.v1", () => { now.current.home(); return { shown: true }; }),
+      mini.handle("tables.new.v1", async () => { await now.current.begin(); return { shown: true }; }),
       mini.handle("tables.ask.v1", () => { if (now.current.ready) now.current.startAsk(); return { shown: now.current.ready }; }),
       mini.handle("tables.find.v1", () => { if (now.current.ready) now.current.startFind(); return { shown: now.current.ready }; }),
     ];
@@ -187,10 +222,11 @@ export function App() {
     look: () => <Button size="sm" onClick={() => void desk.reload()}>Open the new one</Button>,
     library: () => <Button size="sm" onClick={() => mini.ui.openView(libraryPage())}>Open in Library</Button>,
   })[w]();
-  const formulas = !!file && !formulasSeen.includes(file.id) && (file.edits.canUndo || unsaved > 0) && [...file.sheets.values()].some((v) => v.base.formulas);
+  const formulas = !!file && !file.made && !formulasSeen.includes(file.id) && (file.edits.canUndo || unsaved > 0) && [...file.sheets.values()].some((v) => v.base.formulas);
 
   /** One line at a time, the most important first. */
   const line = () => {
+    if (file?.checking) return <Checking />;
     if (gate.taken) {
       const w = takenWords(gate.taken, ready, unsaved);
       return <Banner layout="bleed" tone="warn" icon="lock" title={w.title} action={way("library")}>{w.body}</Banner>;
@@ -201,6 +237,7 @@ export function App() {
     if (n?.kind === "changed") return <Banner layout="bleed" tone="warn" title={`${file.name} changed on disk since you opened it.`} action={<>{way("copy")}{way("look")}</>}>Your {count(unsaved, "change")} {unsaved === 1 ? "is" : "are"} still here, and nothing was saved over it.</Banner>;
     if (n?.kind === "aside") return <Banner layout="bleed" tone="info" title={`Your ${count(n.cells, "change")} ${n.cells === 1 ? "was" : "were"} made in an earlier version of this file.`}
       action={<><Button size="sm" onClick={() => void desk.putBack()}>Put {n.cells === 1 ? "it" : "them"} back</Button><Button size="sm" kind="ghost" onClick={() => desk.leaveOut()}>Leave {n.cells === 1 ? "it" : "them"} out</Button></>}>Rows may have moved, so look {n.cells === 1 ? "it" : "them"} over if you put {n.cells === 1 ? "it" : "them"} back.</Banner>;
+    if (file.made?.source && !sourceSeen.includes(file.id)) return <Banner layout="bleed" tone="info" role="note" onDismiss={() => setSourceSeen((s) => [...s, file.id])}>{madeLine(file.made.source, view?.base.rows ?? 0)}</Banner>;
     if (file.readOnly) return <Banner layout="bleed" tone="info" role="note" icon={file.readOnly === "computer" ? "info" : "lock"} action={way("copy")}>{{
       computer: "This file is outside your workspace, so it opens to read. Save a copy to change it.",
       link: "This is a link to a file kept somewhere else, so it opens to read. Save a copy to change it.",
@@ -216,38 +253,46 @@ export function App() {
       <input ref={fileInput} type="file" multiple accept=".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(e) => { const i = e.currentTarget, files = [...(i.files ?? [])]; i.value = ""; void openFiles(files); }} />
       {file && <Bar desk={desk} file={file} unsaved={unsaved} canSave={!gate.closed} words={view?.words ?? ""} onWords={(w) => desk.setWords(w)} finding={finding} onFinding={(on) => { if (on) startFind(); else { setFinding(false); desk.setWords(""); } }} findRef={findInput}
-        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} />}
+        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} />}
       {ready && file && <SheetTabs file={file} onSheet={(i) => void desk.setSheet(i)} />}
       <div class="line">{line()}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}
       <main class="work" data-answer={ready && view?.asked ? "" : undefined} data-rows={ready && view?.asked && view.chosen !== null ? "" : undefined} aria-label={file ? file.name : "Tables"}>
-        {!file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} />
+        {!file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} onNew={() => void begin()} onPaste={() => void startPaste()} onMade={(m) => void desk.make(m)} />
           : file.status === "opening" ? <Opening file={file} onStop={() => { desk.stopOpening(file); comeBack(0); }} />
             : file.status === "failed" ? <div class="center" role="alert"><Icon name="warn" size={22} /><p>{file.problem}</p>
               <div class="center-ways">{file.path && <Button kind="primary" onClick={() => void open(file.path)}>Try again</Button>}<Button onClick={() => { desk.close(file); home(); }}>Choose another file</Button></div></div>
               : view && <>
-                {view.shown.columns.length > 0 && view.shown.rows > 0 && <Ask key={`${file.id}\n${file.sheet}`} desk={desk} asker={asker} file={file} view={view} canSave={!gate.closed} fieldRef={askInput} answerRef={answerBox} onAway={away} onRow={goRow} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t), note: (data) => { mini.intents.send({ intent: "create.note", data }).catch(() => mini.ui.toastError("Mini could not hand the answer to Notes. Copy it as a table instead.")); } }} />}
+                {view.shown.columns.length > 0 && view.shown.rows > 0 && (!file.made || unsaved > 0) && <Ask key={`${file.id}\n${file.sheet}`} desk={desk} asker={asker} file={file} view={view} canSave={!gate.closed} fieldRef={askInput} answerRef={answerBox} onAway={away} onRow={goRow} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t), note: (data) => { mini.intents.send({ intent: "create.note", data }).catch(() => mini.ui.toastError("Mini could not hand the answer to Notes. Copy it as a table instead.")); } }} />}
                 <div class="table-side">
                   <RowsLine desk={desk} view={view} onAll={() => { desk.choose(null); }} />
                   <div class="table-area" key={`${file.id}\n${file.sheet}`}>
                     {!view.rows.length && (view.words.trim() || view.only.length > 0) ? <NoRows words={view.words.trim()} only={view.only.length > 0} onAll={() => { desk.showEvery(); setFinding(false); }} />
-                      : <Grid sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} words={view.words.trim() || undefined} lit={lit} gridRef={grid}
+                      : <Grid sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} words={view.words.trim() || undefined} lit={lit} gridRef={grid} roomy={file.made && view.base.columns.some((c) => c.unnamed) ? 120 : undefined}
                         place={view.at} onPlace={(p) => desk.scrolled(p.top, p.left)} widths={view.widths} onWidths={(w) => { view.widths = w; }} onColumn={(column, anchor) => setHeading({ column, anchor, at: performance.now() })}
-                        {...(desk.canType(file) ? { onEdit: (r: number, c: number, t: string) => desk.type(r, c, t), onAddRow: () => { const row = desk.addRow(); if (row !== null) go({ row, col: 0 }); } } : {})} />}
+                        {...(desk.canType(file) ? { onEdit: (r: number, c: number, t: string) => desk.type(r, c, t), onEdits: (cells: { row: number; col: number; text: string }[]) => desk.typeAll(cells), onRename: (c: number, n: string) => void desk.renameColumn(c, n), onAddColumn: () => void addColumn(), onRows: (rows: number[], row: number, at: { x: number; y: number }) => setRowMenu({ rows, row, at, key: performance.now() }), onAddRow: () => { const row = desk.addRow(); if (row !== null) go({ row, col: 0 }); } } : {})} />}
                   </div>
                 </div>
-                {heading && view.shown.columns[heading.column] && <ColumnMenu key={heading.at} sheet={view.shown} column={heading.column} anchor={heading.anchor} sort={view.sort} onSort={(s) => desk.setSort(s)} only={view.only} onOnly={(only) => desk.setOnly(only)} onAsk={(q) => { asker.drop(); desk.start(q); }} onClose={() => setHeading(null)} />}
+                {heading && view.shown.columns[heading.column] && <ColumnMenu key={heading.at} sheet={view.shown} column={heading.column} anchor={heading.anchor} sort={view.sort} onSort={(s) => desk.setSort(s)} only={view.only} onOnly={(only) => desk.setOnly(only)} onAsk={(q) => { asker.drop(); desk.start(q); }}
+                  {...(desk.canType(file) ? { onRename: () => { const c = heading.column; requestAnimationFrame(() => grid.current?.name(c)); }, ...(view.shown.columns.length > 1 ? { onRemove: () => void desk.removeColumn(heading.column) } : {}) } : {})} onClose={() => setHeading(null)} />}
+                {rowMenu && <RowMenu key={rowMenu.key} count={rowMenu.rows.length} at={rowMenu.at} onInsert={(below) => void insertRow(rowMenu.row, below)} onRemove={() => void desk.removeRows(rowMenu.rows)} onClose={() => setRowMenu(null)} />}
               </>}
       </main>
       {ready && view && <span class="sr-only" role="status">{view.rows.length !== view.shown.rows ? `${view.rows.length.toLocaleString("en-US")} of ${count(view.shown.rows, "row")}` : count(view.shown.rows, "row")}</span>}
       {ready && !!view?.base.notes.length && <footer class="foot">{view.base.notes.map((n) => <span key={n}>{n}</span>)}</footer>}
       {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
       {copying && <CopyDialog file={copying} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
+      {naming && <MadeDialog file={naming} onClose={() => setNaming(null)} save={(name) => desk.saveMade(name, naming)} />}
+      {pasting && <PasteDialog onClose={() => setPasting(false)} paste={paste} />}
+      {file?.refused && <RefusedDialog file={file} canCopy={file.refused.copy && !gate.closed} onCopy={() => void desk.copyAsCsv(file)} onClose={() => desk.understood()} />}
       {closing && <Dialog alert title={`Close ${closing.name} without saving?`} sub={`Your ${count(desk.unsaved(closing), "change")} are too many to keep for later, so they would be lost.`} width={400} onClose={() => setClosing(null)}
         footer={<><Button onClick={() => setClosing(null)}>Keep editing</Button><Button kind="danger" onClick={() => { desk.close(closing); setClosing(null); comeBack(0); }}>Close without saving</Button></>} />}
     </div>
   );
 }
+
+/** A workbook is read through before a row may go. Only a long one takes long enough to say so. */
+function Checking() { return useDelayed(true, 400) ? <Banner layout="bleed" tone="info" role="status">Looking through the workbook for formulas and charts that use these cells…</Banner> : null; }
 
 function Opening({ file, onStop }: { file: OpenFile; onStop: () => void }) {
   // A small file is there before the words could be read.

@@ -264,7 +264,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                         <div class="inbox-title" title={v.title}>{v.title}</div>
                         <InboxSaid it={v.item} said={v.said} fresh={v.unread} />
                         <div class="inbox-foot">
-                          <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.where} · {inboxBack.value.has(v.id) ? "back from snooze" : v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
+                          <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.due && <><span class={v.due.late ? "inbox-late" : undefined}>{v.due.words}</span> · </>}{v.where} · {inboxBack.value.has(v.id) ? "back from snooze" : v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
                           <InboxAnswer it={v.item} who={v.who} fresh={v.unread} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
                           <MoreChoices it={v.item} title={v.title} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
                         </div>
