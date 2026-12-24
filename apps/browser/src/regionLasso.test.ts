@@ -88,7 +88,7 @@ describe("lasso a region, live (BRW-22)", () => {
     document.body.append(root);
     const ask = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Ask about it");
     try {
-      await act(() => render(h(RegionLasso, {}), root));
+      await act(() => render(h(RegionLasso, { onMarkUp: undefined }), root));
       const first = ask();
       expect(first).toBeDefined();
       await act(() => { first?.click(); first?.click(); });
@@ -193,7 +193,7 @@ describe("lasso a region, live (BRW-22)", () => {
     document.body.append(root);
     const card = () => root.querySelector('[aria-label="Region selected"]');
     try {
-      await act(() => render(h(RegionLasso, {}), root));
+      await act(() => render(h(RegionLasso, { onMarkUp: undefined }), root));
       expect(card()).not.toBeNull();
       await act(() => { pages.value = { t1: { ...pages.peek().t1, progress: 1 } }; });
       expect(card()).not.toBeNull();

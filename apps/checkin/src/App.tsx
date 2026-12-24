@@ -1,6 +1,7 @@
+import type { RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, MenuItem, Pill, Popover, Segmented, Select, TextArea, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
 import { addedLines, addLines, sameText, taskBase, wordsOf, type Kept, type Step } from "./draftStep";
@@ -21,6 +22,8 @@ import { BlockerLines } from "./BlockerLines";
 import { lastOwn } from "./leftOff";
 import { EntryTalk } from "./Talk";
 import { useTalk } from "./useTalk";
+import { RoundLine, RoundPage, RoundStart } from "./RoundPage";
+import { useRound } from "./useRound";
 import { HoldingList } from "./HoldingList";
 import { OwnChecklist, SignoffList } from "./SignoffList";
 import { canShareSignoffs, useSignoffs } from "./useSignoffs";
@@ -455,6 +458,7 @@ export function App() {
   const drawBlockers = (u: Update): DrawBlockers | undefined => sharedFeed || u.id !== ownLast?.id || !parseCheckin(u.body)?.blockers.length ? undefined
     : (plain, glance) => <BlockerLines key={`${key(ctx, "blockers")}:${u.id}`} body={u.body} ctx={ctx} client={client} fresh={feed} glance={glance} plain={plain} />;
   const talk = useTalk({ on: sharedFeed, ctx, client, feed });
+  const round = useRound({ on: sharedFeed, ctx, feed, refresh: () => { void reload(); } });
   const [onScreen, setOnScreen] = useState(true);
   useEffect(() => mini.on("visibility", setOnScreen), []);
   const marked = useMarkedEntry(labs.blockersStay, ctx, view);
@@ -462,6 +466,11 @@ export function App() {
   // The health chips count what the week holds; a kind that is no longer there is not kept as a filter.
   const healthChips = healthCounts(inWeek ?? []), health1 = healthChips.some(c => c.health === onlyHealth) ? onlyHealth : null;
   const shown = health1 ? inWeek?.filter(u => u.health === health1) : inWeek;
+  // The check-in just posted settles in on top and the earlier ones make room; another health or week is another list. The first read moves nothing.
+  const stack = useRef<HTMLElement>(null), feedRead = useRef(false);
+  const [entries] = useState<RefObject<HTMLElement | null>>(() => ({ get current() { return feedRead.current ? stack.current : null; } }));
+  useListMotion(entries, shown?.map(u => u.id) ?? [], { selector: ":scope > .entry", view: `${health1 ?? ""}|${weeks.picked?.start ?? ""}|${search.trim()}` });
+  useLayoutEffect(() => { feedRead.current = feed !== null; });
   const patch = (field: "done" | "next" | "blockers", value: string) => { draftRevision.current++; setForm(f => ({ ...f, [field]: value })); };
   // One press takes back what a button just did to the form, for as long as nothing was written since.
   const [step, setStep] = useState<Step | null>(null);
@@ -573,7 +582,8 @@ export function App() {
     <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={[...MODES]} /></div>
     {mode !== "check" && <><ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p></>}
     <div ref={view} class="mode-view">
-    {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section class="stack">
+    {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
+      {sharedFeed && <RoundLine round={round} onAside={() => firstBox()} />}
       {leftOff.view && <LeftOffCard key={leftOff.view.key} view={leftOff.view} />}
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form" onKeyDown={e => {
         // Ctrl/Cmd+Enter in a box posts, the same as pressing Post check-in.
@@ -723,7 +733,7 @@ export function App() {
       }}>Post check-in</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
       </div>
       {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks} onNotice={setNotice} onOpen={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); marked.open(id); }} />}
-      <div class="feed-head"><h2>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}</div>
+      <div class="feed-head"><h2>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
       {labs.whosIn && sharedFeed && !!feed?.length && <WhoLine key={milestoneScope} feed={feed} ctx={ctx} client={client} />}
       {feedError && <div class="actions">
         <ErrorNote error={feedError} />
@@ -741,7 +751,7 @@ export function App() {
         {healthChips.map(c => <Chip key={c.health} pressed={health1 === c.health} count={c.count} onClick={() => setOnlyHealth(health1 === c.health ? null : c.health)}>{healthLabel(c.health)}</Chip>)}
       </ChipGroup>}
       {shown && search.trim() && !shown.some(u => matches(u, search)) && <Empty icon="search" title="No check-ins match" sub={`Nothing ${health1 ? `${healthLabel(health1).toLowerCase()} ` : ""}${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
-      {shown?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<IconButton icon="copy" label="Copy as text" onClick={() => {
+      {shown?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<IconButton icon="copy" label="Copy as text" onClick={() => {
         void navigator.clipboard?.writeText(u.body).then(() => setNotice("Check-in copied."), () => setNotice("Could not copy this check-in."));
       }} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{editing?.ctx === ctx && editing.update.id === u.id
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
@@ -827,5 +837,6 @@ export function App() {
       {personal(ctx) && <Disclosure title="Add a local milestone" sub="Local milestones use all tasks on your personal board." open={milestoneOpen || !list.length || !!newMilestone.trim()} onToggle={setMilestoneOpen}>{milestoneForm(!list.length)}</Disclosure>}
     </section>}
     </div>
+    <RoundPage round={round} talk={talk} feed={feed} visible={onScreen} onNotice={setNotice} />
   </main>;
 }

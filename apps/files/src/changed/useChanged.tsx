@@ -46,8 +46,8 @@ export interface Changed {
   covers: boolean;
   /** The open file is not on disk any more. */
   gone: boolean;
-  /** Show the file itself. */
-  file: () => void;
+  /** Show the file itself: the open one, or one about to be opened. */
+  file: (path?: string) => void;
   /** The line of the file that the change on screen begins at. */
   line: () => number | undefined;
   history: (path: string) => MoreRow[];
@@ -111,7 +111,7 @@ export function useChanged(host: ChangedHost): Changed {
       return own && <span class="row-meta git-mark" data-mark={own.mark}>{own.words}</span>;
     },
     where: whereWords,
-    file: () => { if (selection !== null) setChosen({ path: selection, as: "file" }); },
+    file: (path = selection ?? undefined) => { if (path !== undefined) setChosen({ path, as: "file" }); },
     line: () => covers ? line.current : undefined,
     history: (path) => {
       const c = changes.get(path);

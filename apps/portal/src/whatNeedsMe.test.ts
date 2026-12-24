@@ -54,6 +54,20 @@ describe("whatNeedsMe", () => {
     expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], approvals: 0 }).items).toEqual([]);
   });
 
+  it("lists a hand-over once: its note joins the assignment, and is marked read with it", () => {
+    const body = "Handed over to @{u1}.\nWhere it stands: Half done";
+    const both = [
+      note("gave", { kind: "task", taskId: "a", commentId: "k1", body, createdAt: 6 }),
+      note("as", { kind: "task_assigned", taskId: "a", assignee: `user:${ME}`, createdAt: 5 }),
+      note("ask", { kind: "task", taskId: "a", commentId: "k2", body: "@{u1} is it blue?", createdAt: 7 }),
+    ];
+    const r = whatNeedsMe({ meId: ME, today, tasks: [], notifications: both });
+    expect(keys(r)).toEqual(["n:ask", "n:as"]);
+    expect(r.items[1]).toMatchObject({ also: ["gave"] });
+    const read = both.map((n) => (n.id === "as" ? { ...n, readAt: 9 } : n));
+    expect(keys(whatNeedsMe({ meId: ME, today, tasks: [], notifications: read }))).toEqual(["n:ask", "n:gave", "n:as"]);
+  });
+
   it("lists a due task that a notice points at once: the notice, with the due date on it", () => {
     const r = whatNeedsMe({ meId: ME, today, tasks: [task("a", "2026-12-09"), task("z", "2026-12-12")], notifications: [
       note("as", { kind: "task_assigned", taskId: "a", assignee: `user:${ME}` }),

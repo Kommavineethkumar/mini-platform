@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import type { Context } from "@mini/types";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { cleanRotation, type Rotation } from "./core";
+import { FilePlaces, fingerprint, type PlaceKv } from "./filePlace";
 import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
 import { copyHeld, heldOpenLine, refusedAccess, type TakenBy } from "./accessTaken";
 import { FolderGate } from "./folderGate";
@@ -115,6 +116,8 @@ export class ReaderSession {
    * while it was being read.
    */
   private saveTo: { context?: Context } | null = null;
+  /** The same for a PDF opened from the computer (filePlace.ts); null for every other document. */
+  private filePlace: FilePlaces | null = null;
   /** Saves leave one after another in the order they were taken, so one still on its way cannot land after a later one. */
   private saving: Promise<void> = Promise.resolve();
   private pendingPositions = new Map<string, PendingPosition>();
@@ -239,14 +242,16 @@ export class ReaderSession {
     if (this.canRetryWorkspaceRead(generation)) return this.openPath(this.state.path, this.requestedPage);
   }
 
-  /** Open a PDF the person picked from their computer (no size limit but memory). It has no path, so no saved position. */
+  /** Open a PDF the person picked from their computer (no size limit but memory). It has no path: its place is kept by its bytes. */
   async openFile(file: File): Promise<DocState> {
     this.begin("", file.name);
-    const generation = this.state.generation;
+    const generation = this.state.generation, workspace = activeContext()?.workspace;
     try {
       const bytes = await file.arrayBuffer();
       if (this.state.generation !== generation) return this.state;
       this.whole = new Uint8Array(bytes);
+      // Taken before pdf.js has the bytes: it may move them to its worker.
+      if (workspace) this.filePlace = new FilePlaces((mini as { kv?: PlaceKv }).kv ?? null, workspace, fingerprint(this.whole));
     } catch (e) { return this.state.generation === generation ? this.fail(e) : this.state; }
     return this.load();
   }
@@ -379,6 +384,7 @@ export class ReaderSession {
     this.heldOpen = null;
     this.requestedPage = page;
     this.saveTo = null;
+    this.filePlace = null;
     this.release(this.doc);
     this.doc = null; this.whole = null; this.source = null;
     this.pageItems = new Map(); this.findMemo = null; this.stamp = null;
@@ -465,6 +471,10 @@ export class ReaderSession {
         savedPage = pending.page;
         if (pending.rotation !== undefined) { rotation = pending.rotation; this.rotationKnown = true; }
       }
+    }
+    if (this.filePlace) {
+      const kept = await this.filePlace.read(doc.numPages);
+      if (kept) { savedPage = kept.page; rotation = kept.rotation; }
     }
     if (stale()) return this.state;
     // A page requested while the parse or library lookup was pending wins over the saved position.
@@ -618,7 +628,7 @@ export class ReaderSession {
     if (p === this.state.page) { this.bumpGoto(); return; }
     this.set({ page: p });
     this.bumpGoto();
-    if (this.state.path) this.scheduleSave();
+    if (this.state.path || this.filePlace) this.scheduleSave();
   }
   /** Turn the pages; saved with the position, so it comes back with the document. */
   setRotation(r: Rotation) {
@@ -626,13 +636,13 @@ export class ReaderSession {
     if (rotation === this.state.rotation) return;
     this.rotationKnown = true;
     this.set({ rotation });
-    if (this.state.path) this.scheduleSave();
+    if (this.state.path || this.filePlace) this.scheduleSave();
   }
   /** Where the view is scrolled to now (does not ask the view to scroll). */
   observe(page: number) {
     if (page === this.state.page || page < 1 || page > this.state.pages) return;
     this.set({ page });
-    if (this.state.path) this.scheduleSave();
+    if (this.state.path || this.filePlace) this.scheduleSave();
   }
   /** The view listens to this to scroll: `goto` counts, `observe` does not. */
   gotoSeq = 0;
@@ -655,6 +665,7 @@ export class ReaderSession {
     if (!this.unsaved) return;
     this.unsaved = false;
     const { status, path, page, pages, title } = this.state;
+    if (status === "ready" && this.filePlace) { void this.filePlace.save({ page, pages, rotation: this.state.rotation }); return; }
     const saveTo = this.saveTo;
     if (status !== "ready" || !path || !saveTo) return;
     const rotation = this.rotationKnown ? this.state.rotation : undefined;
