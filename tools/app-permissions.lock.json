@@ -167,6 +167,11 @@
   "dev.mini.files": {
     "version": "1.8.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "agent.ask.v1"
+        ]
+      },
       "host.fs": {
         "mode": "rw",
         "roots": [

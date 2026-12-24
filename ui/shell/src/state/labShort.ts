@@ -323,6 +323,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   filetree: "Opens folders in place, so you see the whole tree at once.",
   sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",
+  askfolder: "Finds where your files talk about a question, and answers from there.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",

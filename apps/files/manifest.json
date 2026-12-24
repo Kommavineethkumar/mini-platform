@@ -96,6 +96,13 @@
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Browse, read and edit files inside the active workspace" },
     { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints and where a tidy moved files from on this device" },
+    {
+      "id": "actions.invoke",
+      "reason": "Ask Mini's agent to answer a question from passages of your files, when Ask this folder is on in Labs and you press Answer from these. It sends only the passages you see and your question.",
+      "actions": [
+        "agent.ask.v1"
+      ]
+    },
     { "id": "shell.sidebar", "create": "Open another folder", "reason": "List the folders and files you have open in Mini's sidebar", "privacy": "private" }
   ],
   "settings": [
@@ -174,6 +181,13 @@
       "type": "boolean",
       "title": "Labs: Clear out copies",
       "description": "Adds “Find copies…” to the More menu in Files. It looks through the folder for files that are exactly the same and for pictures that look alike, marks one of each to keep and says why, first of all a file your notes link to. One button moves the rest to Trash, and one Undo puts them all back. Pictures are compared on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAskFolder",
+      "type": "boolean",
+      "title": "Labs: Ask this folder",
+      "description": "Adds “Ask this folder…” to the More menu in Files. Ask in your own words and it shows where your text files talk about it, on this device. Press “Answer from these” and the Agent answers from those passages alone, with a number for each source. Off by default; also in Settings › Labs.",
       "default": false
     }
   ]
