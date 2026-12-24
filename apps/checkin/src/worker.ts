@@ -16,13 +16,43 @@ import { isGoing, KEY as ROUND_KEY, ROOM as ROUND_ROOM, type RoundEntry, roundPr
 import { dueNow, OWN_WORDS, readOwn, setOwn } from "./remindMe";
 import { deleteCheckin, listCheckins, type ListIn, type ListOut, restoreCheckin, type Undo, updateOwn, type UpdateIn } from "./ownActions";
 import { board, guardedInvoke, key as keyOf, makeDraft, milestones, post, projectPeople, signs, updates, type Client } from "./service";
-import { approveRun, listCheckIds, listChecks, loadCheck, loadRuns, previewCheck, removeCheck, runCheck, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
-import type { CheckFilters } from "./projectcheck";
+import { approveRun, checkKv, listCheckIds, listChecks, previewCheck, removeCheck, runCheck, runsKv, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
+import type { CheckFilters, CheckRun, ProjectCheck } from "./projectcheck";
 import type { SinceDraft } from "./sinceLast";
 import { asSignoffs, checklistOf, linePrefix, ROOM, signProblem, type SignEntry, type SignValue } from "./signoffs";
 import { isTimeZone } from "./zone";
 import { type Ended, LOOKED, type Looked, readLooked, type Wait, waitsOf } from "./waits";
 import { type CheckinWidget, type Release, type Weekly, checkIsHere, checkinWidget } from "./widget";
+
+/** Batch KV reads via `storage.kv/getMany` (chunked at 500 keys), falling back to `get` on test doubles without `getMany`. */
+async function readKvMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Map<string, unknown>> {
+  const out = new Map<string, unknown>();
+  if (!keys.length) return out;
+  const unique = keys.length === 1 ? keys : [...new Set(keys)];
+  const getOne = async (key: string) => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value;
+  for (let i = 0; i < unique.length; i += 500) {
+    const slice = unique.slice(i, i + 500);
+    if (slice.length === 1) {
+      out.set(slice[0]!, await getOne(slice[0]!));
+      continue;
+    }
+    let values: Record<string, unknown> | undefined;
+    try {
+      const r = await ctx.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: slice });
+      if (r && typeof r === "object" && r.values && typeof r.values === "object") values = r.values;
+    } catch {
+      values = undefined;
+    }
+    if (values) {
+      for (const k of slice) out.set(k, Object.hasOwn(values, k) ? values[k] : undefined);
+    } else {
+      const fallback = await Promise.all(slice.map(getOne));
+      for (let j = 0; j < slice.length; j++) out.set(slice[j]!, fallback[j]);
+    }
+  }
+  return out;
+}
+
 export function clientFor(ctx: WorkerCtx): Client {
   return {
     history: (op, args) => ctx.cap("storage.kv", op, args),
@@ -56,22 +86,35 @@ interface Copy { ids: string[]; read<V>(wanted: (id: string) => boolean, problem
 async function openCopy(ctx: WorkerCtx, c: Context, room: string): Promise<Copy | null> {
   if (!c.account) return null;
   const prefix = `collab/v1/t/${collabScopeKey(c.project ? "project" : "workspace", { account: c.account, ...(c.org ? { orgId: c.org } : {}), workspaceId: c.workspace, ...(c.project ? { projectId: c.project } : {}) })}/${room}`;
-  const get = async (key: string) => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value;
   const keys = (await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: `${prefix}/` }))?.keys ?? [];
-  if (!keys.includes(`${prefix}/meta`) || await get(`${prefix}/access-removed`) === true) return null;
+  if (!keys.includes(`${prefix}/meta`)) return null;
+  const accessKey = `${prefix}/access-removed`;
+  if (keys.includes(accessKey) && (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: accessKey }))?.value === true) return null;
   const at = `${prefix}/e/`, unsent = keys.filter(k => k.startsWith(`${prefix}/q2/`));
   return {
     ids: keys.flatMap(k => k.startsWith(at) ? [k.slice(at.length)] : []),
     async read<V>(wanted: (id: string) => boolean, problem: Problem, me?: string) {
       const some = keys.filter(k => k.startsWith(at) && wanted(k.slice(at.length)));
       if (some.length > READ_CAP || (me && unsent.length > READ_CAP)) return null;
-      const found = (await Promise.all(some.map(async (k): Promise<Kept<V>[]> => {
-        const id = k.slice(at.length), r = await get(k) as { value?: unknown; by?: unknown; seq?: unknown; at?: unknown; tomb?: unknown } | null | undefined;
-        return r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" && typeof r.at === "number" && !problem(id, r.value) ? [{ id, value: r.value as V, by: r.by, seq: r.seq, at: r.at }] : [];
-      }))).flat();
+      const toRead = me && unsent.length ? [...some, ...unsent] : some;
+      const values = await readKvMany(ctx, toRead);
+      const found: Kept<V>[] = [];
+      for (const k of some) {
+        const id = k.slice(at.length);
+        const r = values.get(k) as { value?: unknown; by?: unknown; seq?: unknown; at?: unknown; tomb?: unknown } | null | undefined;
+        if (r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" && typeof r.at === "number" && !problem(id, r.value)) {
+          found.push({ id, value: r.value as V, by: r.by, seq: r.seq, at: r.at });
+        }
+      }
       if (!me || !unsent.length) return found;
-      const now = new Map(found.map(e => [e.id, e])), writes = await Promise.all(unsent.map(async k => await get(k) as { id?: unknown; op?: { op?: unknown; id?: unknown; value?: unknown } } | null | undefined));
-      for (const { op } of writes.flatMap(w => w && typeof w.id === "string" && w.op ? [{ id: w.id, op: w.op }] : []).sort((x, y) => x.id < y.id ? -1 : 1)) {
+      const now = new Map(found.map(e => [e.id, e]));
+      const writes: { id: string; op: { op?: unknown; id?: unknown; value?: unknown } }[] = [];
+      for (const k of unsent) {
+        const w = values.get(k) as { id?: unknown; op?: { op?: unknown; id?: unknown; value?: unknown } } | null | undefined;
+        if (w && typeof w.id === "string" && w.op) writes.push({ id: w.id, op: w.op });
+      }
+      writes.sort((x, y) => x.id < y.id ? -1 : 1);
+      for (const { op } of writes) {
         if (typeof op.id !== "string" || !wanted(op.id)) continue;
         if (op.op === "del") now.delete(op.id);
         else if (op.op === "set" && !problem(op.id, op.value)) now.set(op.id, { id: op.id, value: op.value as V, by: me, seq: Number.MAX_SAFE_INTEGER, at: Date.now(), pending: true });
@@ -205,11 +248,23 @@ async function releaseOf(ctx: WorkerCtx, client: Client, c: Context): Promise<Re
   return { id: next.id, title: next.title, words };
 }
 /** The saved weekly checks of this place with their runs, read as they are: nothing is written down or scheduled from a widget. */
-async function weeklyHere(client: Client, c: Context): Promise<Weekly[]> {
+async function weeklyHere(ctx: WorkerCtx, client: Client, c: Context): Promise<Weekly[]> {
   try {
     const env: CheckEnv = { client, now: () => Date.now() };
-    const all = await Promise.all((await listCheckIds(env)).slice(0, 20).map(async (id) => ({ check: await loadCheck(env, id), runs: await loadRuns(env, id) })));
-    return all.flatMap(({ check, runs }) => (check && checkIsHere(check, c) ? [{ check, runs }] : []));
+    const ids = (await listCheckIds(env)).slice(0, 20);
+    if (!ids.length) return [];
+    const keys: string[] = [];
+    for (const id of ids) keys.push(checkKv(id), runsKv(id));
+    const values = await readKvMany(ctx, keys);
+    const out: Weekly[] = [];
+    for (const id of ids) {
+      const check = (values.get(checkKv(id)) as ProjectCheck | null | undefined) ?? null;
+      if (check && checkIsHere(check, c)) {
+        const runs = (values.get(runsKv(id)) as CheckRun[] | null | undefined) ?? [];
+        out.push({ check, runs });
+      }
+    }
+    return out;
   } catch { return []; }
 }
 export default defineWorker<Actions>({
@@ -232,7 +287,7 @@ export default defineWorker<Actions>({
   async "checkin.widget.latest.v1"(_input, ctx) {
     // Asked for directly: `guardedInvoke` first reads every action installed, which alone takes most of a widget run's 50 ms.
     const c = ctx.context as Context, client: Client = { ...clientFor(ctx), invoke: <T>(action: string, input: unknown) => ctx.invoke<T>(action, input) }, shared = !personal(c) && !!c.project;
-    const [feed, release, weekly] = await Promise.all([updates(client, c), releaseOf(ctx, client, c), weeklyHere(client, c)]);
+    const [feed, release, weekly] = await Promise.all([updates(client, c), releaseOf(ctx, client, c), weeklyHere(ctx, client, c)]);
     const now = Date.now(), waits = shared ? await waitsHere(ctx, client, c, feed, now).catch(() => []) : [];
     return checkinWidget({ feed, shared, waits, weekly, release, now });
   },
