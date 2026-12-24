@@ -60,7 +60,7 @@ function BarsChart({ items, unit, onInspect }: Spec<"bars"> & { onInspect: Inspe
       {items.map((it, i) => {
         const w = (Math.max(0, it.n) / max) * (W - labelW - valueW);
         return (
-          <g role="presentation" transform={`translate(0 ${i * rowH})`} onClick={() => onInspect(it.value, it.label)}>
+          <g transform={`translate(0 ${i * rowH})`} onClick={() => onInspect(it.value, it.label)}>
             <text class="mo-svg-text" x={labelW - 8} y={16} text-anchor="end">{clip(it.label, 18)}</text>
             <rect class={`mo-bar${it.tone ? ` mo-bar-${it.tone}` : ""}`} x={labelW} y={5} width={w} height={14} rx={2} />
             <text class="mo-svg-text mo-num" x={labelW + w + 6} y={16}>
@@ -136,7 +136,7 @@ function TreemapChart({ items, onInspect }: Spec<"treemap"> & { onInspect: Inspe
         const r = rects[i];
         if (r.w < 1 || r.h < 1) return null;
         return (
-          <g role="presentation" onClick={() => onInspect(it.value, it.label)}>
+          <g onClick={() => onInspect(it.value, it.label)}>
             <rect class="mo-tile" x={r.x} y={r.y} width={r.w} height={r.h} />
             {r.h > 16 && r.w > 40 && <text class="mo-svg-text" x={r.x + 5} y={r.y + 14}>{clip(it.label, Math.floor(r.w / 7))}</text>}
             {r.h > 32 && r.w > 40 && <text class="mo-svg-text mo-faint" x={r.x + 5} y={r.y + 28}>{it.size}</text>}
@@ -176,7 +176,7 @@ function GraphChart({ nodes, edges, onInspect }: Spec<"graph"> & { onInspect: In
           {shown.map((n) => {
             const p = layout.positions.get(n.id)!;
             return (
-              <g role="presentation" transform={`translate(${p.x} ${p.y})`} onClick={() => { setSelected(n.id); onInspect(n.value, n.label); }}>
+              <g transform={`translate(${p.x} ${p.y})`} onClick={() => { setSelected(n.id); onInspect(n.value, n.label); }}>
                 <rect class={`mo-node${selected === n.id ? " sel" : ""}`} width={NODE_W} height={NODE_H} rx={5} />
                 <text class="mo-svg-text" x={8} y={18}>{clip(n.label, 22)}</text>
               </g>
