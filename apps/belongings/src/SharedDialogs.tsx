@@ -3,6 +3,7 @@ import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, Icon
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
+import { type Care, type CareTold, careProblem, comesText, isOften, OFTEN } from "./care";
 import { dateText } from "./days";
 import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, FAULT_MAX, firstFree, type Item, type Me, type Row, spanText, type Told } from "./equipment";
 import { readPictures } from "./image";
@@ -128,6 +129,21 @@ export function BrokenDialog({ row, me, team, onSave, onClose }: { row: Row; me:
     <Form title="It does not work" sub={`${item.name}. ${item.owner.id === me.id ? `Everyone in ${team} sees it, so nobody takes it.` : `${item.owner.name} looks after it and sees this first. Nobody else takes it until it works again.`}`} yes="Tell the team" typed={[note]} onSave={() => onSave(note)} onClose={onClose}
       check={() => (note.trim().length > FAULT_MAX ? `Shorten it to ${FAULT_MAX} characters.` : "")}>
       {(save) => <Field label="What is wrong (optional)" value={note} onInput={setNote} placeholder="The lamp does not come on" onEnter={save} autoFocus />}
+    </Form>
+  );
+}
+
+/** `onEnd`: it needs no regular care any more. */
+export function CareDialog({ item, care, me, today, onSave, onEnd, onClose }: { item: Item; care?: Care; me: Me; today: string; onSave: (told: CareTold) => Promise<void>; onEnd: () => void; onClose: () => void }) {
+  const [what, setWhat] = useState(care?.what ?? ""), [every, setEvery] = useState(care?.every ?? "3m"), [on, setOn] = useState(care?.on ?? today), told = { what, every, on };
+  return (
+    <Form title="Regular care" sub={`${item.name}. Everyone sees when it was last done, and anyone can say that it is.`} yes="Save" typed={[what, every, on]} onSave={() => onSave(told)} onClose={onClose} check={() => careProblem(told, today)}>
+      {(save) => <>
+        <Field label="What it needs" value={what} onInput={setWhat} placeholder="Clean the filter" onEnter={save} autoFocus />
+        <Select label="How often" value={every} onChange={(v) => { if (isOften(v)) setEvery(v); }} options={Object.entries(OFTEN).map(([value, [words]]) => ({ value, label: words.charAt(0).toUpperCase() + words.slice(1) }))} />
+        <DateField label="Last done" value={on} max={today} onInput={setOn} hint={comesText(told, item, me, today)} />
+        {care && <div><Button size="sm" kind="ghost" onClick={onEnd}>It needs no regular care any more</Button></div>}
+      </>}
     </Form>
   );
 }

@@ -321,6 +321,14 @@ describe("the team's things, where Belongings is not open", () => {
     expect(checkLauncherScreen(all)).toBeNull();
     expect(all.sections?.[1]?.items).toMatchObject([{ icon: "warn", subtitle: "Does not work", detail: { facts: expect.arrayContaining([{ label: "What is wrong", value: "Asha, 21 Dec: The shutter sticks" }]) } }]);
   });
+  it("says what regular care one needs, to whoever asks", async () => {
+    kept("r:2", { kind: "care", ...asha, what: "Clean the lens", every: "1m", on: "2026-11-28", done: true });
+    expect(await there("belongings.shared.v1", { query: "camera" })).toMatchObject({ things: [{ regularCare: { what: "Clean the lens", every: "every month", lastDone: "2026-11-28", lastDoneBy: "Asha", dueOn: "2026-12-28" } }] });
+    const all = await find({ query: "lens" });
+    expect(checkLauncherScreen(all)).toBeNull();
+    expect(all.sections?.[1]?.items).toMatchObject([{ title: "Camera", detail: { facts: expect.arrayContaining([{ label: "Regular care", value: "Clean the lens, every month. Next by 28 Dec" }]) } }]);
+    expect((await there<WidgetData>("belongings.widget.coming.v1")).items?.map((i) => i.subtitle)).toContain("Clean the lens. Next by 28 Dec · as of 22 Dec");
+  });
   it("puts what I have to bring back or booked in Coming up", async () => {
     const w = await there<WidgetData>("belongings.widget.coming.v1");
     expect(checkWidgetData(w)).toBeNull();
