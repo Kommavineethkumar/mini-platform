@@ -23,6 +23,7 @@ export { makeCondense, CONDENSE_CACHE, type MiniCondense } from "./condense";
 export { connectPty } from "./pty";
 export type { Webview, WebviewCreateOptions, WebviewCreated, WebviewEvent, WebviewInfo, FindResult, Bounds, FrameRect } from "./webview";
 export type { MiniUi, ContextMenuItem, OpenViewOptions, BesideView } from "./ui";
+export type { BesideItem } from "./besideItem";
 export type { OccludeUi, OverlayReport } from "./occlude";
 export type { SeamLiftHow, SeamUi, SeamWatchOpts } from "./seam";
 export type { SeamChanged, SeamCrossed, SeamCrossedKind, SeamCrossedVia, SeamLifted, SeamLiftedVia, SeamPlace } from "@mini/types/seam";

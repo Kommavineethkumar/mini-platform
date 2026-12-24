@@ -149,7 +149,7 @@ import { USEFUL_STEPS } from "./firstWeekSteps";
 import { labMoving } from "../state/labSignals";
 import { currentReaders } from "../state/movingStore";
 import "../state/elsewhereStore"; // answers `places.count` and `places.read`
-import "../state/besideViews"; // answers `beside.list` and keeps each Notes view's open note (`beside.note`)
+import "../state/besideViews"; // answers `beside.list` and keeps what each view has open (`beside.note`, `beside.item`)
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 

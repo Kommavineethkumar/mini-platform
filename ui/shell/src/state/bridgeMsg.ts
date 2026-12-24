@@ -1,6 +1,7 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
 import { COLLAB_ROLES, LASSO_RUN_ACTIONS, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, ROOM_PASTE_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type LassoRunAction, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
+import { readBesideItem, type BesideItem } from "@mini/sdk/besideItem";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
 import { isIslandHoldPhase, type IslandHoldPhase } from "@mini/sdk/island";
 import { parseModeRequest, type TakeoverMode } from "./island";
@@ -189,11 +190,13 @@ export type AppMessage =
   // Customs (labs), a paste from another Room's pane: the Agent asks whether a paste matches text selected while the window was
   // in another Room (state/roomPaste.ts). Answered with `room.paste.result {re, here?, room?}`, never the selected words.
   | { type: "room.paste"; id: string; text: string }
-  // What sits beside the Agent's view (state/besideViews.ts): the Agent asks which pages and notes are on screen next to it, answered
+  // What sits beside the Agent's view (state/besideViews.ts): the Agent asks what is on screen next to it, answered
   // with `beside.list.result {re, views}` (ids, titles and a host, no text). A Notes view tells the shell its open note's id and title
-  // (`beside.note`, null when none); the shell keeps it in memory only.
+  // (`beside.note`, null when none), and any other app the one thing it has open (`beside.item`: kind, ids and title); the shell
+  // keeps them in memory only.
   | { type: "beside.list"; id: string }
   | { type: "beside.note"; note: { id: string; title: string } | null }
+  | { type: "beside.item"; item: BesideItem | null }
   // An app's own shared room in the person's other places (state/elsewhereStore.ts checks the app, the room, the frame and who may be
   // looking). Answered with `places.count.result {re, count}` and `places.read.result {re, answer}`.
   | { type: "places.count"; id: string }
@@ -689,6 +692,11 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const nid = str(d.note.id, 200), title = str(d.note.title, 400);
       // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
       return nid && !/[\u0000-\u001f\u007f]/.test(nid) && title !== undefined ? { type: "beside.note", note: { id: nid, title } } : null;
+    }
+    case "beside.item": { // a thing by its kind, ids and title, read as any source is, and nothing else of it; null says none is open
+      if (d.item === null) return { type: "beside.item", item: null };
+      const item = readBesideItem(d.item);
+      return item ? { type: "beside.item", item } : null;
     }
     case "widgets.suggest": { // needs an id (the answer is `widgets.suggest.result {re}`); the words are cut and cleaned by the shell
       const widget = str(d.widget, 80), reason = str(d.reason, 400), level = optStr(d.level, 20);
