@@ -1251,6 +1251,8 @@ button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { 
 .presence-stack > li:has(+ li .peer-chip) .peer-chip { padding-inline-end: 10px; }
 .peer-glyph { font-size: .8em; line-height: 1; flex: none; }
 .presence-more { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit); min-height: var(--hit); margin-left: 6px; padding: 0 6px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); cursor: default; }
+/* Under a finger the count keeps its reach, not a ring that size: beside the faces it read as a big empty badge. */
+:root[data-pointer="coarse"] .presence-more:not(:hover, :active) { margin-left: 0; border-color: transparent; background: transparent; }
 /* Dotted, and further out than the focus ring (solid, 1 px off the item), so the two never read alike or overlap. */
 .peer-outline { position: relative; display: inline-block; border-radius: var(--r-sm); outline: 2px dotted var(--peer, var(--muted)); outline-offset: 4px; transition: outline-color var(--dur-fast) var(--ease); }
 .peer-outline[data-block] { display: block; }
