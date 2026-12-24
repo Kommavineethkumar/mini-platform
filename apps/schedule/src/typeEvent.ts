@@ -425,6 +425,13 @@ export function typedDraft(base: Draft, t: Typed): Draft {
 
 export interface Chip { icon: string; text: string }
 
+/** How often it comes back: "Every week, until Feb 8", or nothing for something that happens once. */
+export function repeatSaid(t: Typed, now: number): string {
+  if (t.repeat === "none") return "";
+  const unit = REPEAT_UNIT[t.repeat], until = dayFromKey(t.until);
+  return `${unit && t.every > 1 ? `Every ${t.every} ${unit}s` : REPEAT_LABEL[t.repeat]}${until === null ? "" : `, until ${daySaid(until, now)}`}`;
+}
+
 /** What was understood, one short piece each, in the order day, time, length, people, repeat. */
 export function chipsOf(t: Typed, now: number, hour12: boolean): Chip[] {
   const chips: Chip[] = [];
@@ -434,10 +441,8 @@ export function chipsOf(t: Typed, now: number, hour12: boolean): Chip[] {
   if (t.start !== null) chips.push({ icon: "clock", text: t.ends && t.length !== null ? rangeLabel(at(t.start), at(t.start + t.length), hour12) : clock(at(t.start), hour12) });
   if (t.length !== null && !t.ends) chips.push({ icon: "clock", text: lengthSaid(t.length) });
   if (t.people.length) chips.push({ icon: "users", text: `With ${listed(t.people)}` });
-  if (t.repeat !== "none") {
-    const unit = REPEAT_UNIT[t.repeat], until = dayFromKey(t.until);
-    chips.push({ icon: "sync", text: `${unit && t.every > 1 ? `Every ${t.every} ${unit}s` : REPEAT_LABEL[t.repeat]}${until === null ? "" : `, until ${daySaid(until, now)}`}` });
-  }
+  const often = repeatSaid(t, now);
+  if (often) chips.push({ icon: "sync", text: often });
   return chips;
 }
 

@@ -20,7 +20,7 @@ export interface PendingRequest {
 export interface RequestAgentId { short: string; text: string; outside?: true }
 /** What the row says for an agent outside the server's workspace fence: it gets no agent ID there. */
 export const NO_AGENT_ID = "No agent ID here";
-export interface ActivityRow { id: string; at: number; appId?: string; action?: string; kind: string; summary: string; result: string; actorKind: string }
+export interface ActivityRow { id: string; at: number; appId?: string; action?: string; kind: string; summary: string; result: string; actorKind: string; /** The app that did it, when an app did. */ byApp?: string }
 export interface WidgetList { decls: WidgetDecl[]; source: "widgets" | "apps" | "none"; note?: string }
 export type RequestsResult = { ok: true; requests: PendingRequest[] } | { ok: false; reason: "forbidden" | "error"; message: string };
 export interface AppSummary { count: number | null; apps: { id: string; name: string }[]; sessions: number | null; source: "apps" | "actions" }
@@ -186,6 +186,8 @@ export function parseRequests(json: unknown): PendingRequest[] {
 /** Reads another app makes only to draw the Dashboard's own widgets somewhere else (the Browser's new tab page), and Focus looking at
  *  its own timer. The host logs each one; they are not something the person did, and shown as activity they would push out what was. */
 const PLUMBING_ACTIONS: ReadonlySet<unknown> = new Set(["dashboard.widgets.read.v1", "focus.session.status.v1"]);
+/** One app reading what it shows from another ("List recent PDFs for Notes"): nothing changed, and nobody did anything. */
+const onlyRead = (r: Record<string, unknown>, by: unknown): boolean => by === "app" && r.result === "ok" && isObj(r.detail) && r.detail.sideEffect === "none";
 
 export function parseActivity(json: unknown): ActivityRow[] {
   const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.events) ? json.events : [];
@@ -194,7 +196,8 @@ export function parseActivity(json: unknown): ActivityRow[] {
     // What an app's worker wrote to its own log stands right after the action it belongs to, and says nothing a person did.
     if (!isObj(r) || typeof r.id !== "string" || PLUMBING_ACTIONS.has(r.action) || r.kind === "worker.log") continue;
     const actor = isObj(r.actor) ? r.actor : {};
-    out.push({ id: r.id, at: typeof r.at === "number" ? r.at : 0, appId: str(r.appId, 200), action: str(r.action, 200), kind: str(r.kind, 40) ?? "event", summary: str(r.summary, 300) ?? str(r.action, 200) ?? "Something happened", result: str(r.result, 20) ?? "ok", actorKind: str(actor.kind, 20) ?? "user" });
+    if (onlyRead(r, actor.kind)) continue;
+    out.push({ id: r.id, at: typeof r.at === "number" ? r.at : 0, appId: str(r.appId, 200), action: str(r.action, 200), kind: str(r.kind, 40) ?? "event", summary: str(r.summary, 300) ?? str(r.action, 200) ?? "Something happened", result: str(r.result, 20) ?? "ok", actorKind: str(actor.kind, 20) ?? "user", byApp: str(actor.appId, 200) });
   }
   return out;
 }
@@ -207,9 +210,10 @@ export function activityTitle(r: Pick<ActivityRow, "summary"> & Partial<Pick<Act
     .replace(/^(.+?) sent ([a-z]+\.[a-z.]+) to (.+?) \(.*\)$/, (_, from: string, what: string, to: string) => `${from} sent ${HANDED[what] ?? "something"} to ${to}`);
   return r.actorKind === "user" ? text.replace(/^You:\s*(?=\S)/, "") : text;
 }
-/** The line under it: who did it, and how it ended when the title does not already say it failed. */
-export function activityBy(r: ActivityRow, nameOf: (appId: string) => string = (id) => appNameOf(id, [])): string {
-  const who = r.actorKind === "agent" ? "Agent" : r.actorKind === "user" ? "You" : r.actorKind === "system" ? "Mini" : r.appId ? nameOf(r.appId) : r.actorKind;
+/** The line under it: who did it, and how it ended when the title does not already say it failed. `nameOf`: what people call an app. */
+export function activityBy(r: ActivityRow, nameOf?: (appId: string) => string | undefined): string {
+  const app = r.byApp ?? r.appId;
+  const who = r.actorKind === "agent" ? "Agent" : r.actorKind === "user" ? "You" : app ? nameOf?.(app) ?? appNameOf(app, []) : r.actorKind === "system" ? "Mini" : r.actorKind;
   return r.result === "ok" || (r.result === "error" && /\bfailed$/i.test(r.summary)) ? who : `${who} · ${r.result === "error" ? "failed" : r.result}`;
 }
 

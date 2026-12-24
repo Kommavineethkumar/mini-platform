@@ -53,6 +53,8 @@ export interface SbEntry {
   snoozedUntil?: number;
   /** When what the row stands for takes place; `state/rowTime.ts` says it in words. */
   time?: { start: number; end: number };
+  /** What the thing came to, in its app's words. Not drawn on the row: search (state/liveSessions.ts) and the home page say it. */
+  about?: { line?: string; points?: string[] };
   state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };
   thumbnail?: string;
   /** The page's colour as #rrggbb, given by the Browser for a pinned web tab; the selected pinned tile draws it (state/pinAccent.ts reads it). */

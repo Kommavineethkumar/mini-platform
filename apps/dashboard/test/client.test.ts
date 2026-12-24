@@ -63,6 +63,13 @@ describe("other host data", () => {
     const rows = parseActivity([{ id: "r", at: 1, kind: "action", action: "dashboard.widgets.read.v1", summary: "dev.mini.browser: Read Dashboard widgets" }, { id: "t", at: 1, kind: "action", action: "focus.session.status.v1", summary: "dev.mini.focus: Session Status" }, { id: "e", at: 2, kind: "action", action: "notes.create.v1", summary: "x" }]);
     expect(rows.map((r) => r.id)).toEqual(["e"]);
   });
+  it("activity leaves out one app reading from another, and names an app as people do", () => {
+    const row = (id: string, sideEffect: string, result = "ok", kind = "app") => ({ id, at: 1, kind: "action.invoke", summary: "dev.mini.notes: Tasks", result, actor: { kind, appId: "dev.mini.notes" }, appId: "dev.mini.teamboard", detail: { sideEffect } });
+    const rows = parseActivity([row("read", "none"), row("wrote", "write"), row("broke", "none", "error"), row("mine", "none", "ok", "agent")]);
+    expect(rows.map((r) => r.id)).toEqual(["wrote", "broke", "mine"]);
+    expect(rows.map((r) => activityBy(r))).toEqual(["Notes", "Notes · failed", "Agent"]);
+    expect(activityBy(rows[0]!, (id) => (id === "dev.mini.notes" ? "My notes" : undefined))).toBe("My notes");
+  });
   it("activity rows read well", () => {
     const [a] = parseActivity({ events: [{ id: "e1", at: 9, kind: "action", summary: "dev.mini.notes: Create a note", result: "ok", actor: { kind: "agent" }, appId: "dev.mini.notes" }] });
     expect(a).toMatchObject({ id: "e1", at: 9, actorKind: "agent" });

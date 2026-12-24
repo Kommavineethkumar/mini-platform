@@ -955,6 +955,8 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 .gl-meta { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 /* One goal by itself (ui/GoalPanel.tsx). */
 .gp-way { display: flex; flex-direction: column; gap: var(--sp-15); }
+/* The words take their width from a row on the card; in this column that would be their height. */
+.gp-way > .gl-where { flex: none; }
 .gp-to { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .gp-to > :first-child { flex: 1 1 0; min-width: 0; }
 .gp-steps { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); min-height: var(--field-h); margin-top: calc(var(--fs-sm) * var(--lh) + var(--sp-1)); } /* beside the box, not its label */
