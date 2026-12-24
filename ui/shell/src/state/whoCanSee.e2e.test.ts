@@ -90,7 +90,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("says of an admin, a member, a viewer an
     if (!b?.self) throw new Error("Ben has no team");
     expect(deedsFor(await readLists(b), namesOf(b), b.self.id, vic)).toEqual([]);
     await doDeed(b, lets);
-    expect(toasts.value.at(-1)?.message).not.toMatch(/can change things/);
+    expect(toasts.value.at(-1)?.text).not.toMatch(/can change things/);
     expect(toasts.value.at(-1)?.onAction).toBeUndefined();
     expect((await be("Vic"))?.capabilities.canWrite).toBe(false);
   } finally { await t.end(); }
