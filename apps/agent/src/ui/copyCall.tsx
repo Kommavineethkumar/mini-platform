@@ -15,45 +15,18 @@
 // form with the line's values, and only its confirm step's own press runs it, as the person. Nothing here runs anything, and the
 // shell takes the line only while this frame has the keyboard, so only a press here opens the bar.
 import { useEffect, useState } from "preact/hooks";
-import { Button, IconSwapButton, inShell } from "@mini/kit";
+import { Button, IconSwapButton, createLabSwitch, inShell } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import type { Step } from "../core/types";
 
 /** The command the shell sends (the same name as `COPYCALL_COMMAND` in the shell). */
 export const COPYCALL_COMMAND = "labs.copycall";
 
-let on = false;
-const subs = new Set<(v: boolean) => void>();
-
-/** Whether the shell said Copy as call is on. */
-export const copyCallOn = (): boolean => on;
-
-/** Set the lab's state (the shell's word; tests). */
-export function setCopyCall(v: boolean): void {
-  if (v === on) return;
-  on = v;
-  for (const f of subs) f(v);
-}
-
-/** Listen for the shell's word on the lab. Returns the unsubscribe. */
-export function watchCopyCall(m: { on(ev: "command", fn: (cmd: { name: string; args?: unknown }) => void): () => void }): () => void {
-  return m.on("command", (cmd) => {
-    if (cmd.name !== COPYCALL_COMMAND) return;
-    const args = cmd.args as { on?: unknown } | undefined;
-    setCopyCall(args?.on === true);
-  });
-}
-
-/** The lab's state in a component, redrawn when the shell changes it. */
-export function useCopyCall(): boolean {
-  const [v, set] = useState(on);
-  useEffect(() => {
-    set(on);
-    subs.add(set);
-    return () => { subs.delete(set); };
-  }, []);
-  return v;
-}
+const copyCallLab = createLabSwitch(COPYCALL_COMMAND);
+export const copyCallOn = copyCallLab.isOn;
+export const setCopyCall = copyCallLab.set;
+export const watchCopyCall = copyCallLab.watch;
+export const useCopyCall = copyCallLab.use;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 

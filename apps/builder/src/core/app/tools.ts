@@ -275,16 +275,21 @@ export function toolWorkerTable(cfg: ToolWorkerConfig, kit: ReturnType<typeof jo
       for (const row of res?.entries ?? []) if (typeof row?.key === "string") saved.set(row.key.slice(cfg.ls.length), typeof row.value === "string" ? row.value : JSON.stringify(row.value));
       const over = kit.storageOver({ getItem: (k) => saved.get(k) ?? null }, () => Array.from(saved.keys()));
       const rows = new Map<string, AppRecord[]>();
+      let shared: Awaited<ReturnType<ReturnType<typeof kvRecordStore>["shared"]>> = null;
       if (records) {
         const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records, () => undefined);
-        for (const t of cfg.tables) rows.set(t.name, (await store.load(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
+        shared = await store.shared();
+        for (const t of cfg.tables) rows.set(t.name, (await (shared ?? store.load)(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
       }
+      const box = kit.noteBox();
       const input = checks.take(tool, cfg.tables, given, (name) => rows.get(name) ?? []);
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
-      const answer = checks.give(await (bodies[tool.id] as ToolFn)(input, over.storage, miniFor(cfg, kit.clean, ctx, tables?.table)));
+      const answer = checks.give(await (bodies[tool.id] as ToolFn)(input, over.storage, miniFor(cfg, ctx, { ...(tables ? { table: tables.table } : {}), notify: box.notify })));
       const changes = over.changes();
       const records2 = tables?.changes() ?? [];
       checks.allowed(tool, changes, records2);
+      // A worker reads the copy of shared records on this device, but cannot change them for everyone (team.ts).
+      if (shared && records2.length > 0) throw new Error(`Its records are shared with the workspace. Open ${cfg.name} to change them.`);
       const put: Array<[string, unknown]> = [];
       const gone: string[] = [];
       for (const [k, v] of changes) {
@@ -297,6 +302,7 @@ export function toolWorkerTable(cfg: ToolWorkerConfig, kit: ReturnType<typeof jo
       }
       while (put.length > 0) await ctx.cap("storage.kv", "setMany", { entries: Object.fromEntries(put.splice(0, 400)) });
       while (gone.length > 0) await ctx.cap("storage.kv", "deleteMany", { keys: gone.splice(0, 400) });
+      for (const said of box.notes) await ctx.cap("notify", "toast", { text: `${cfg.name}: ${said}`, deliver: true }).catch(() => undefined);
       return answer;
     };
   }
@@ -355,7 +361,8 @@ function bootTools(win: Window & { __mb?: unknown; __mbTool?: unknown; __mbRunTo
       const values = checks.take(tool, cfg.tables, input, (name) => rows.get(name) ?? []);
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const over = kit.storageOver(local, () => Array.from({ length: local.length }, (_, i) => local.key(i) ?? ""));
-      const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: mini.notify, fetch: mini.fetch, ask: ask ?? mini.ask, use: mini.use });
+      const box = kit.noteBox();
+      const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, fetch: mini.fetch, ask: ask ?? mini.ask, use: mini.use });
       const answer = checks.give(await body(values, over.storage, calls));
       const changes = over.changes();
       const changed = tables?.changes() ?? [];
@@ -369,6 +376,7 @@ function bootTools(win: Window & { __mb?: unknown; __mbTool?: unknown; __mbRunTo
         if (!c.record) to.remove(c.id);
         else to.restore(c.record);
       }
+      for (const said of box.notes) await Promise.resolve((mini.notify as ((text: string) => unknown) | undefined)?.(said)).catch(() => undefined);
       return answer;
     };
 

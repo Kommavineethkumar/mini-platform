@@ -15,7 +15,7 @@ fn target(r: &AccessReviewRow) -> Target {
     }
 }
 
-fn require_reviewer(tx: &mut dyn Tx, user: &User, r: &AccessReviewRow) -> MiniResult<()> {
+fn require_reviewer(tx: &mut Tx<'_>, user: &User, r: &AccessReviewRow) -> MiniResult<()> {
     perm::require(
         tx,
         user,
@@ -32,7 +32,7 @@ fn review_json(r: &AccessReviewRow) -> Value {
     json!({"id":r.id,"orgId":r.org_id,"scopeKind":r.scope_kind,"scopeId":r.scope_id,"title":r.title,"status":r.status,"dueAt":r.due_at,"createdBy":r.created_by,"createdAt":r.created_at,"closedAt":r.closed_at})
 }
 
-fn full_review(tx: &mut dyn Tx, r: &AccessReviewRow) -> MiniResult<Value> {
+fn full_review(tx: &mut Tx<'_>, r: &AccessReviewRow) -> MiniResult<Value> {
     let mut items = Vec::new();
     for i in tx.access_review_items(&r.id)? {
         items.push(json!({"user":user_brief(tx,&i.user_id)?,"roleSnapshot":i.role_snapshot,"decision":i.decision,"reviewerId":i.reviewer_id,"note":i.note,"decidedAt":i.decided_at}));
@@ -41,7 +41,7 @@ fn full_review(tx: &mut dyn Tx, r: &AccessReviewRow) -> MiniResult<Value> {
 }
 
 pub fn list(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     scope_kind: Option<&str>,
@@ -67,7 +67,7 @@ pub fn list(
     Ok(json!({"reviews":visible.iter().map(review_json).collect::<Vec<_>>()}))
 }
 
-pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let kind = body["scopeKind"]
         .as_str()
@@ -168,7 +168,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniR
     full_review(tx, &r)
 }
 
-pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let r = tx
         .access_review_by_id(id)?
         .ok_or_else(|| MiniError::not_found("Access review not found."))?;
@@ -177,7 +177,7 @@ pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
 }
 
 fn remove_member(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     r: &AccessReviewRow,
     user_id: &str,
@@ -225,7 +225,7 @@ fn remove_member(
 }
 
 pub fn decide(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     id: &str,
     user_id: &str,
@@ -270,7 +270,7 @@ pub fn decide(
     full_review(tx, &r)
 }
 
-pub fn close(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn close(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let r = tx
         .access_review_by_id(id)?
         .ok_or_else(|| MiniError::not_found("Access review not found."))?;

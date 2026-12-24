@@ -11,7 +11,7 @@ Enter makes the app; Shift+Enter starts a new line.
 Under the box, `Or start from an idea` has six cards for work: Project tracker, Request desk, Team leave, Meeting follow-ups,
 Customer list and Decision log. Each says what you get, and pressing one puts a whole brief in the box: what the app keeps, its
 screens, search and filter, editing, and a widget or a reminder. Nothing is sent until the person presses `Make it`. The briefs
-are written for one person using the app for work, because each copy of an app keeps its own data. `More ideas` shows ideas for
+are written for one person using the app for work, because each copy of an app keeps its own data until someone shares its records. `More ideas` shows ideas for
 home in place, and `Surprise me` puts a random idea in the box.
 
 `Your apps` lists every kept app, with search and sorting from four apps on. The app that is open now comes first, marked
@@ -37,7 +37,9 @@ button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. In an or
 
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
-ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`.
+ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all
+but the last four fold into `8 earlier changes`: one line each, and a press opens a change in full. The version on screen never
+folds.
 
 **Edit mode.** With the no-code view on (Labs), the bar over the app has `Try it` and `Edit`. In `Try it` the app works as it
 will in Mini, and `Compare` is there once a version before can be compared. In `Edit` a press on the app selects a part, and the
@@ -47,6 +49,13 @@ change runs.
 
 Under 720 px the screen shows the app or the chat, with the box under either. It turns to the chat by itself when only the person
 can go on. The reasons for this layout are in [Builder's no-code view](../design/builder-no-code.md).
+
+## Sharing an app's records
+
+An app that keeps lists starts with a line that says `Only you can see these records`, with `Share`. In a team workspace that
+lets everyone in it work on the same records; guests and viewers can only look. Teammates are asked first, and their own records
+stay theirs. `Manage` goes back to your own records or stops sharing for everyone. Design and limits:
+[Builder: records a workspace shares](../design/builder-team-data.md).
 
 ## Several apps at once
 

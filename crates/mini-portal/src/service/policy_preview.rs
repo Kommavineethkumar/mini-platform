@@ -22,13 +22,13 @@ pub struct PreviewIn {
     pub work_orders: Option<Vec<pv::WorkOrder>>,
 }
 
-fn published_version(tx: &mut dyn Tx, org_id: &str, area: PolicyArea) -> MiniResult<(Option<Policy>, i64)> {
+fn published_version(tx: &mut Tx<'_>, org_id: &str, area: PolicyArea) -> MiniResult<(Option<Policy>, i64)> {
     let p = tx.policy_published(org_id, area)?;
     let v = p.as_ref().map(|p| p.version).unwrap_or(0);
     Ok((p, v))
 }
 
-fn freshness_of(tx: &mut dyn Tx, row: &PreviewRow, area: PolicyArea) -> MiniResult<Freshness> {
+fn freshness_of(tx: &mut Tx<'_>, row: &PreviewRow, area: PolicyArea) -> MiniResult<Freshness> {
     let draft = tx.policy_draft(&row.org_id, area)?;
     let (_, base) = published_version(tx, &row.org_id, area)?;
     Ok(pv::freshness(row, draft.as_ref().map(|d| &d.json), base))
@@ -53,7 +53,7 @@ fn present(row: &PreviewRow, fresh: Freshness, team: Option<&str>) -> Value {
 
 /// Evaluates the draft of `area` against what is published, for fixture teams and synthetic work orders. Stores the
 /// report, pinned to the draft's exact content. Admin only. Changes no policy and dispatches nothing.
-pub fn create_preview(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str, body: PreviewIn) -> MiniResult<Value> {
+pub fn create_preview(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str, body: PreviewIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
     let area = agent_area(area)?;
@@ -98,7 +98,7 @@ pub fn create_preview(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str, b
 }
 
 /// Reads a stored preview with its freshness *now*. `team` narrows the report to one team's view.
-pub fn get_preview(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str, id: &str, team: Option<&str>) -> MiniResult<Value> {
+pub fn get_preview(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str, id: &str, team: Option<&str>) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
     let area = agent_area(area)?;
@@ -111,7 +111,7 @@ pub fn get_preview(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str, id: 
 /// moved baseline is refused (409) and the admin previews again. Plain `publish_policy` stays available and never relies on
 /// a preview. The answer lists the affected cases that need a fresh authorization check before their next protected action;
 /// publishing performs none of them itself.
-pub fn publish_previewed(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str, id: &str) -> MiniResult<Value> {
+pub fn publish_previewed(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
     let area = agent_area(area)?;

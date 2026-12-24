@@ -60,13 +60,13 @@ pub fn next_try(created_at: i64, attempts: i64, now: i64, retry_after_ms: Option
 // ---------------------------------------------------------------- writing
 
 /// The id peers know a message of this portal by.
-fn message_ref(tx: &mut dyn Tx, id: &str) -> MiniResult<FedId> {
+fn message_ref(tx: &mut Tx<'_>, id: &str) -> MiniResult<FedId> {
     Ok(tx.fed_message_key(id)?.and_then(|k| FedId::parse(&k)).unwrap_or_else(|| FedId::local(id)))
 }
 
 /// Queues `m` for every destination in `outside` (the conversation's members outside its org, by destination), within
 /// `caps` (rows waiting for the org, and for the sender).
-pub fn enqueue(tx: &mut dyn Tx, org: &Org, conv: &ConversationRow, m: &MessageRow, outside: BTreeMap<Peer, Vec<Address>>, caps: (i64, i64)) -> MiniResult<usize> {
+pub fn enqueue(tx: &mut Tx<'_>, org: &Org, conv: &ConversationRow, m: &MessageRow, outside: BTreeMap<Peer, Vec<Address>>, caps: (i64, i64)) -> MiniResult<usize> {
     if outside.is_empty() {
         return Ok(0);
     }
@@ -464,7 +464,7 @@ fn reason(code: &str) -> &'static str {
 
 /// Writes the attempt's result to the row and, for anyone it did not reach, a notice to the sender. The row keeps the
 /// receiver's own words (`last_error`, for the operator's logs); the notice has only codes.
-pub fn record(tx: &mut dyn Tx, row: &OutboxRow, outcome: Outcome, now: i64, base_ms: i64) -> MiniResult<Vec<MessageDraft>> {
+pub fn record(tx: &mut Tx<'_>, row: &OutboxRow, outcome: Outcome, now: i64, base_ms: i64) -> MiniResult<Vec<MessageDraft>> {
     let attempts = row.attempts + 1;
     let sent: Vec<Address> = serde_json::from_str::<Delivery>(&row.payload).map(|d| d.to).unwrap_or_default();
     let all = |code: &'static str| sent.iter().map(|a| (a.clone(), code)).collect::<Vec<_>>();
@@ -493,7 +493,7 @@ pub fn record(tx: &mut dyn Tx, row: &OutboxRow, outcome: Outcome, now: i64, base
 /// "Not delivered to …" in the sender's conversation, written by the portal (`system:federation`), never as the sender,
 /// from the codes alone. It carries the failed message's hop count, so it neither starts nor resets a bot chain, and it
 /// is a notice (`notice` in the message), never sent on.
-fn notice(tx: &mut dyn Tx, row: &OutboxRow, bounce: &[(Address, &'static str)], now: i64) -> MiniResult<Option<MessageDraft>> {
+fn notice(tx: &mut Tx<'_>, row: &OutboxRow, bounce: &[(Address, &'static str)], now: i64) -> MiniResult<Option<MessageDraft>> {
     if bounce.is_empty() {
         return Ok(None);
     }
