@@ -54,18 +54,34 @@ $package.Properties.PublisherDisplayName = $publisherName
 $package.Applications.Application.VisualElements.SetAttribute('DisplayName', $displayName)
 $manifest.Save((Join-Path $Payload 'AppxManifest.xml'))
 
-Add-Type -AssemblyName System.Drawing
-$assets = New-Item -Type Directory -Path (Join-Path $Payload 'Assets')
-$source = [Drawing.Image]::FromFile((Join-Path $PSScriptRoot '..\..\assets\brand\png\flat\icon_256.png'))
-try {
-    foreach ($logo in @{ StoreLogo = 50; Square150 = 150; Square44 = 44 }.GetEnumerator()) {
-        $bitmap = [Drawing.Bitmap]::new($source, $logo.Value, $logo.Value)
-        try { $bitmap.Save((Join-Path $assets.FullName ($logo.Key + '.png')), [Drawing.Imaging.ImageFormat]::Png) }
-        finally { $bitmap.Dispose() }
-    }
-} finally { $source.Dispose() }
-
+# The pictures for every display scale (make_store_assets.py). resources.pri tells Windows about them. Without MakePri
+# only the plain names in the manifest are found, so the 100 % pictures take those names.
+$assets = (New-Item -Type Directory -Path (Join-Path $Payload 'Assets')).FullName
+Copy-Item -Path (Join-Path $PSScriptRoot 'store-assets\*.png') -Destination $assets
 $stage = Split-Path $Payload
+$makePri = Join-Path (Split-Path $makeAppx) 'makepri.exe'
+$priFile = Join-Path $Payload 'resources.pri'
+$listed = $false
+if (Test-Path -LiteralPath $makePri) {
+    $priConfig = Join-Path $stage 'priconfig.xml'
+    & $makePri createconfig /cf $priConfig /dq en-us /pv 10.0.0 /o
+    if ($LASTEXITCODE -eq 0) {
+        # One package holds every scale, so the resources must not be split into one file for each scale.
+        [xml]$pri = Get-Content -LiteralPath $priConfig -Raw
+        foreach ($node in @($pri.SelectNodes('//packaging'))) { [void]$node.ParentNode.RemoveChild($node) }
+        $pri.Save($priConfig)
+        & $makePri new /pr $Payload /cf $priConfig /mn (Join-Path $Payload 'AppxManifest.xml') /of $priFile /o
+        $listed = $LASTEXITCODE -eq 0
+    }
+}
+if (-not $listed) {
+    Write-Warning 'MakePri.exe is not beside MakeAppx.exe, or it failed: the package uses only the 100 % pictures.'
+    Remove-Item -LiteralPath $priFile -Force -ErrorAction SilentlyContinue
+    foreach ($picture in Get-ChildItem -LiteralPath $assets -Filter '*.scale-100.png') {
+        Copy-Item -LiteralPath $picture.FullName -Destination (Join-Path $assets ($picture.Name -replace '\.scale-100\.png$', '.png'))
+    }
+}
+
 $candidate = Join-Path $stage 'candidate.msix'
 $unpacked = Join-Path $stage 'unpacked'
 & $makeAppx pack /d $Payload /p $candidate /h SHA256

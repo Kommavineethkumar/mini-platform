@@ -8,6 +8,8 @@ On a Windows machine that can run x64 executables, use the repository's normal r
 
 Use `-SkipBuild` after building the x64 MSVC release, or `-Exe C:\build\mini.exe` with a matching desktop build. The rehearsal uses a synthetic local identity, ignores signing credentials, and outputs `Mini-<app-version>-windows-x64-store-rehearsal.msix` and `SHA256SUMS`. It requires no developer account. Keep rehearsal artifacts private.
 
+The tile and taskbar pictures are in `store-assets/`, one for each display scale, drawn by `make_store_assets.py`. MakePri.exe (in the SDK, beside MakeAppx.exe) lists them in `resources.pri`. When it is missing the packager warns and the package carries only the 100 % pictures, which look blurred on most laptops.
+
 MakeAppx validates the manifest during packing and unpacks the result. The script compares every staged file's SHA-256 to its unpacked copy, then runs the unpacked CLI and checks its version against Cargo. This tests the binary and payload before deployment. Start activation, CLI alias registration, Store policy review and updates require separate tests.
 
 ## Prepare an unsigned Store candidate
