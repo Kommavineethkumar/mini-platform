@@ -143,6 +143,63 @@
       "handler": "worker",
       "timeoutMs": 60000,
       "preview": { "kind": "text", "template": "Runs “{command}” in a terminal session and waits for it to finish" }
+    },
+    {
+      "id": "terminal.task.run.v1",
+      "title": "Run a project command",
+      "description": "Runs one command, such as \"npm test\", in a terminal session of its own that is named after it, and returns at once. Follow it with terminal.task.follow.v1 and the mark returned here. Give the sessionId of an earlier run of the same command to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "command": { "type": "string", "minLength": 1, "maxLength": 16384, "description": "One line to run, for example \"npm test\". No newlines." },
+          "cwd": { "type": "string", "maxLength": 4096, "description": "Folder to run in. Defaults to the workspace folder." },
+          "sessionId": { "type": "string", "maxLength": 200, "description": "The session an earlier run of this command used." },
+          "onlyThere": { "type": "boolean", "description": "Run in that session or not at all: started is then false and why says busy or closed." }
+        },
+        "required": ["command"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": { "started": { "type": "boolean" }, "why": { "type": "string", "enum": ["busy", "closed"] }, "sessionId": { "type": "string" }, "mark": { "type": "string" }, "cwd": { "type": "string" }, "shellIntegration": { "type": "boolean" }, "reused": { "type": "boolean" } },
+        "required": ["started", "sessionId", "mark", "cwd", "shellIntegration", "reused"]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "preview": { "kind": "text", "template": "Runs “{command}” in a terminal session of its own" }
+    },
+    {
+      "id": "terminal.task.follow.v1",
+      "title": "Follow a project command",
+      "description": "Waits up to waitSeconds (default 30, at most 55) for a command started with terminal.task.run.v1 to finish. state is running, finished (with its exit code and the end of what it printed) or closed (the session is gone).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The session terminal.task.run.v1 returned." },
+          "mark": { "type": "string", "minLength": 1, "maxLength": 40, "description": "The mark terminal.task.run.v1 returned." },
+          "waitSeconds": { "type": "integer", "minimum": 0, "maximum": 55, "description": "How long to wait for it to finish. Default 30." }
+        },
+        "required": ["sessionId", "mark"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": { "state": { "type": "string", "enum": ["running", "finished", "closed"] }, "exitCode": { "type": ["integer", "null"] }, "output": { "type": "string" }, "truncated": { "type": "boolean" } },
+        "required": ["state", "exitCode", "output", "truncated"]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 60000
+    },
+    {
+      "id": "terminal.show.v1",
+      "title": "Show a terminal session",
+      "description": "Opens Terminal at the given session. Nothing is typed or run.",
+      "input": { "type": "object", "properties": { "sessionId": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Which session (an id from terminal.sessions.v1)." } }, "required": ["sessionId"], "additionalProperties": false },
+      "output": { "type": "object", "properties": { "shown": { "type": "boolean" } }, "required": ["shown"] },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": { "kind": "text", "template": "Opens Terminal at a session; nothing is typed or run" }
     }
   ],
   "launcher": {
