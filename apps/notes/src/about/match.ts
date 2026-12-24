@@ -10,6 +10,7 @@
 // The first three are a note's source addresses (where it was kept from); all four are what it cites.
 import { MAX_KEPT_ADDRESS as MAX_ADDRESS, parseKeptAddress } from "@mini/sdk/kept";
 import { kindOf, titleOf, type Note, type NoteKind } from "../core";
+import { ECHO_LIMITS, echoesOf, type AboutQuote } from "./echoes";
 
 export { MAX_ADDRESS };
 
@@ -210,7 +211,9 @@ export function citesPath(text: string, path: string): boolean {
 export type AboutSectionId = "clips" | "cites" | "site" | "made";
 
 /** A row of a section: what the list row shows, never the note's whole text. */
-export interface AboutRow { id: string; title: string; kind: NoteKind; pinned: boolean; createdAt: number; updatedAt: number; snippet: string }
+export interface AboutRow { id: string; title: string; kind: NoteKind; pinned: boolean; createdAt: number; updatedAt: number; snippet: string;
+  /** What the note quotes from the document asked about (echoes.ts). Only in an answer to the Reader; no other caller gets the field. */
+  quotes?: AboutQuote[] }
 
 export interface AboutSection {
   id: AboutSectionId;
@@ -278,10 +281,17 @@ export function sectionOf(note: Note, subject: AboutSubject): AboutSectionId | n
 /**
  * Sorts notes into the sections of `subject` as they are offered, in any order and any number of batches, holding only
  * the rows that will be shown: the newest `SECTION_LIMIT` of each section (`SITE_LIMIT` of "From this site") and a
- * count of the rest. Notes in Trash are left out.
+ * count of the rest. Notes in Trash are left out. `quotes`: the rows of a document also say what each note quotes from it.
  */
-export function aboutCollector(subject: AboutSubject) {
+export function aboutCollector(subject: AboutSubject, quotes = false) {
   const found = new Map<AboutSectionId, { total: number; notes: Note[] }>();
+  const path = quotes && subject.kind === "document" ? subject.path : null;
+  let room: number = ECHO_LIMITS.answer;
+  const row = (n: Note): AboutRow => {
+    const said = path === null ? [] : echoesOf(n.text, path).slice(0, room);
+    room -= said.length;
+    return said.length ? { ...rowOf(n), quotes: said } : rowOf(n);
+  };
   const newest = (a: Note, b: Note) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
   return {
     offer(values: readonly unknown[]): void {
@@ -297,10 +307,11 @@ export function aboutCollector(subject: AboutSubject) {
       }
     },
     sections(): AboutSection[] {
+      room = ECHO_LIMITS.answer;
       return SECTION_ORDER.flatMap((id) => {
         const s = found.get(id);
         const title = SECTION_TITLE[subject.kind][id];
-        return s && title ? [{ id, title, total: s.total, notes: s.notes.map(rowOf) }] : [];
+        return s && title ? [{ id, title, total: s.total, notes: s.notes.map(row) }] : [];
       });
     },
   };
@@ -341,12 +352,12 @@ export function aboutTerms(subject: AboutSubject): string[] | null {
 /**
  * `notes.about.v1`: the sections for whatever `input` names, reading the library through `scan`, which hands over the
  * stored notes a batch at a time (only the notes that could belong, when it can tell: `aboutTerms`). Nothing named, or
- * nothing usable: no subject and no sections, and nothing is read.
+ * nothing usable: no subject and no sections, and nothing is read. `quotes` is for the one caller that gets them (`readsEchoes`).
  */
-export async function aboutLookup(input: unknown, scan: (each: (values: unknown[]) => void, subject: AboutSubject) => Promise<void>): Promise<AboutAnswer> {
+export async function aboutLookup(input: unknown, scan: (each: (values: unknown[]) => void, subject: AboutSubject) => Promise<void>, quotes = false): Promise<AboutAnswer> {
   const subject = aboutSubject(input);
   if (!subject) return { subject: null, sections: [] };
-  const collector = aboutCollector(subject);
+  const collector = aboutCollector(subject, quotes);
   await scan((values) => collector.offer(values), subject);
   return { subject: subjectView(subject), sections: collector.sections() };
 }

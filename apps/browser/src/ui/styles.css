@@ -101,7 +101,6 @@ b, strong { font-weight: var(--fw-semibold); }
 /* Reserve real space for the preview controls above the native page surface. */
 .br-card.br-peek {
   margin: clamp(4px, 2vh, 22px) clamp(5px, 5vw, 90px); /* style-ok: the preview card insets with the viewport */
-  border: 1px solid var(--hair2);
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   box-shadow: var(--pop-shadow);
 }
@@ -646,7 +645,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-scope-chip { flex: none; height: var(--hit); border: 0; border-radius: var(--r-md); padding: 0 var(--sp-2) 0 var(--sp-25); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: var(--sp-1); cursor: pointer; }
 .start-scope-chip:hover { background: var(--fill2); color: var(--ink); }
 .start-scope-chip:focus-visible, .start-scope:focus-visible, .start-link:focus-visible, .start-tiles .qtile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.start-scopes { position: absolute; right: 0; top: calc(100% + 6px); z-index: 2; min-width: 168px; padding: var(--sp-1); display: flex; flex-direction: column; border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--pop-shadow); }
+.start-scopes { position: absolute; right: 0; top: calc(100% + 6px); z-index: 2; min-width: 168px; padding: var(--sp-1); display: flex; flex-direction: column; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
 .start-scope { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; padding: var(--sp-15) var(--sp-25); border-radius: var(--r-sm); cursor: pointer; }
 .start-scope:hover { background: var(--fill2); }
 .start-scope-list { display: flex; flex-direction: column; max-height: min(320px, 50vh); overflow-y: auto; }
@@ -1136,12 +1135,12 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .br-recent { position: absolute; left: 50%; top: 20%; transform: translateX(-50%); z-index: 40; /* style-ok: above the page area and the toasts */ display: flex; flex-direction: column; gap: var(--sp-05); width: min(420px, calc(100% - 24px)); padding: calc(var(--sp-15) + 1px); border-radius: var(--r-lg); background: var(--pop); border: 0; box-shadow: var(--pop-shadow); }
 @media (forced-colors: active) { .br-recent { border: 1px solid CanvasText; } }
 .br-recent-row { border: 0; background: transparent; width: 100%; text-align: start; font: inherit; display: flex; align-items: center; gap: var(--sp-25); min-height: 36px; padding: 0 var(--sp-25); border-radius: var(--r-md); color: var(--ink); font-size: var(--fs-body); cursor: default; }
-.br-recent-row[aria-selected="true"] { background: var(--fill2); box-shadow: 0 0 0 1px var(--hair); font-weight: var(--fw-medium); }
+.br-recent-row[aria-selected="true"] { background: var(--fill2); font-weight: var(--fw-medium); }
 .br-recent-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .br-recent-host { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 /* Read out by screen readers only. */
 .br-recent-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (forced-colors: active) { .br-recent-row[aria-selected="true"] { border: 1px solid CanvasText; } }
+@media (forced-colors: active) { .br-card.br-peek, .br-recent-row[aria-selected="true"] { border: 1px solid CanvasText; } }
 
 /* X-ray counts change while it watches: digits of one width, so the rows do not shift. */
 :is(.xray, .xray-quick) { font-variant-numeric: tabular-nums; }
