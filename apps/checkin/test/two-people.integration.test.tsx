@@ -7,7 +7,8 @@ import { team, until } from "../../../tools/e2e/two-people";
 import { KEY, ROOM as DAYS, type DaysValue } from "../src/checkinDays";
 import { REMIND, reminderId } from "../src/dayReminder";
 import { key } from "../src/service";
-import { clearedId, helpId, ROOM as WAY, wayKey, type WayValue } from "../src/openBlockers";
+import { askId } from "../src/askHelp";
+import { clearedId, helpId, type RoomValue, ROOM as WAY, wayKey, type WayValue } from "../src/openBlockers";
 import { KEY as ASKED, ROOM as ASKS, type QuestionsValue } from "../src/questions";
 import { ROOM, saidKey, type SignValue } from "../src/signoffs";
 
@@ -519,5 +520,74 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a team’s own questions are one list f
     expect(entry.value.list).toEqual([{ id: expect.any(String), words: surprise, was: [learn] }]);
     await expect(room.update(ASKED, { ...entry.value, list: [] }, { ifSeq: entry.seq })).rejects.toThrow();
     expect(room.get(ASKED)?.value.list).toHaveLength(1);
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate is asked about a blocker while it is written or later, answers with one press, and whoever asked sees it at once", async () => {
+  const t = await team({ people: ["Asha", "Ben", "Cara", { name: "Vic", role: "viewer" }], apps: [APP], project: "Launch" });
+  try {
+    const [a, b, c, v] = await Promise.all(t.people.map(p => p.mini(APP))) as [Mini, Mini, Mini, Mini];
+    const [pa, pb, pc, pv] = [await pageOf(a), await pageOf(b), await pageOf(c), await pageOf(v)];
+    const asked = (p: Page) => p.root.querySelector(".needs")?.textContent ?? "";
+    const row = (p: Page, words: string) => [...p.root.querySelectorAll(".way .way-row:not(.need-row)")].find(r => r.textContent?.includes(words))?.textContent ?? "";
+    const see = (what: string, p: Page, holds: () => boolean) => until(what, holds).catch(e => { throw new Error(`${e.message}\n${p.root.textContent}`); });
+    const blockers = await until("Asha’s form", () => [...pa.root.querySelectorAll<HTMLTextAreaElement>(".composer textarea")][2]);
+    const type = (text: string) => act(async () => { blockers.value = text; blockers.dispatchEvent(new Event("input", { bubbles: true })); });
+    const pick = async (p: Page, name: string, at: string) => { const x = await until(name, () => [...p.root.querySelectorAll<HTMLButtonElement>(`${at} .pick button`)].find(y => y.textContent === name)); await act(async () => { x.click(); }); };
+
+    // Asha asks Ben while she writes. He is told of nothing until she posts, and then without a reload of his page.
+    await type("- API keys");
+    await pa.press("Ask a teammate about this");
+    await until("the names", () => pa.root.querySelector(".ask-for .pick button"));
+    expect([...pa.root.querySelectorAll(".ask-for .pick button")].map(x => x.textContent)).not.toContain("Asha");
+    await pick(pa, "Ben", ".ask-for");
+    expect(asked(pb)).toBe("");
+    await pa.press("Post check-in");
+    await see("the ask at Ben’s", pb, () => asked(pb).includes("Asha needs you: API keys"));
+    await see("the row at Cara’s", pc, () => row(pc, "API keys").includes("Asked Ben, no answer yet"));
+    expect(asked(pc)).toBe("");
+    // The widget goes by the copy that Ben's own device keeps of the room.
+    await until("the widget", async () => (await t.of("Ben").action("checkin.widget.latest.v1")).items[0]?.title === "Asha needs you");
+    expect((await t.of("Cara").action("checkin.widget.latest.v1")).glance.text).not.toContain("need");
+
+    // "Not me", and who may know: Asha sees it at once and asks that person with one press.
+    await pb.press("Not me: “API keys”");
+    await see("not Ben", pa, () => row(pa, "API keys").includes("Ben is not the right person"));
+    await pb.press("Say who can help");
+    await pick(pb, "Cara", ".needs");
+    await see("Cara suggested", pa, () => row(pa, "API keys").includes("Ben is not the right person and suggests Cara"));
+    await pa.press("Ask Cara about “API keys”");
+    await see("the ask at Cara’s", pc, () => asked(pc).includes("Asha needs you: API keys"));
+    await see("the viewer", pv, () => row(pv, "API keys").includes("Asked Cara, no answer yet"));
+    expect(pv.button(/^(On it|Not me|Ask|Stop asking)/)).toBeUndefined();
+
+    // A few words, then on it. The words stay.
+    await pc.press("Answer in a few words: “API keys”");
+    const words = await until("Cara’s box", () => pc.root.querySelector<HTMLInputElement>(".need-box input"));
+    await act(async () => { words.value = "Dana has them"; words.dispatchEvent(new Event("input", { bubbles: true })); });
+    await until("Send", () => pc.button("Send")?.disabled === false);
+    await pc.press("Send");
+    await see("Cara’s words", pa, () => row(pa, "API keys").includes("Cara: “Dana has them”"));
+    await pc.press("I can help with “API keys”");
+    for (const p of [pa, pb, pv]) await see("Cara helps", p, () => /Cara is helping/.test(row(p, "API keys")) && row(p, "API keys").includes("Dana has them"));
+
+    // Nobody can ask or answer in somebody else's name: the Portal says who wrote an entry.
+    const room = await b.collab.room<RoomValue>(WAY, { scope: "team" });
+    const { id: who } = t.of("Asha"), key = wayKey(who, "api keys");
+    await room.update(askId(key, t.of("Vic").id), { kind: "ask", who, words: "api keys", name: "Asha", to: t.of("Vic").id, toName: "Vic", on: "x" });
+    await new Promise(r => setTimeout(r, 500));
+    expect(asked(pv)).toBe("");
+    room.close();
+
+    // In her next check-in Asha sees what came of it. One that does not list the blocker ends it for everyone.
+    await type("");
+    const done = await until("Completed", () => pa.root.querySelector<HTMLTextAreaElement>(".composer textarea"));
+    await act(async () => { done.value = "Keys are in"; done.dispatchEvent(new Event("input", { bubbles: true })); });
+    await see("what came of it", pa, () => !!pa.root.querySelector(".ask-for")?.textContent?.includes("“API keys”: Cara is helping."));
+    await pa.press("Post check-in");
+    await see("off Asha’s list", pa, () => !row(pa, "API keys"));
+    const own = await a.collab.room<RoomValue>(WAY, { scope: "team" });
+    await until("her asks are gone", () => !own.entries().some(e => e.value.kind === "ask" && e.by === who));
+    own.close();
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);

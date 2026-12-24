@@ -27,5 +27,5 @@ const canUndo = () => labCircleIt.value && !!inkUndoKept.value;
 export const CIRCLE_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
   { name: CIRCLE_PICK, title: "Pick the paragraph at the cursor", sub: "What a loop with the pen does: select the paragraph or list item in Notes, after you confirm", keywords: [...WORDS, "pick", "select", "loop", "circle"], icon: "edit", available: inNotes },
   { name: CIRCLE_CUT, title: "Cut the paragraph at the cursor", sub: "What a strike with the pen does: take it out of the note or file, after you confirm, with Undo", keywords: [...WORDS, "cut", "strike", "delete paragraph", "remove"], icon: "edit", available: inNotes },
-  { name: CIRCLE_UNDO, title: "Undo the last pen command", sub: "Put back what the last cut, plug or unplug changed, for a short while after it", keywords: [...WORDS, "undo", "put back", "uncut", "unplug", "plug back"], icon: "history", available: canUndo },
+  { name: CIRCLE_UNDO, title: "Undo the last pen command", sub: "Put back what the last cut, connect or disconnect changed, for a short while after it", keywords: [...WORDS, "undo", "put back", "uncut", "unplug", "plug back"], icon: "history", available: canUndo },
 ];

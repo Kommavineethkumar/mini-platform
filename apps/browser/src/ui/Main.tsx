@@ -40,9 +40,10 @@ import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, 
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
 import { canCompare, compareOn, openCompare } from "../compareOpen";
+import { detailsDialog, detailsOffer, detailsOn, detailsPanel, detailsRow, openDetails, watchDetailsLab } from "../detailsGate";
 import { startSiteZoom, zoomTab } from "../siteZoom";
 import type { SiteCard } from "../core/siteCards";
-import { cardEditAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
+import { cardEditAsked, cardPartsAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
 import { findTabs } from "../findInTabs";
 import { FindInTabs, type TabHit } from "./FindInTabs";
 import { tellBookmarked } from "../tellRoutines";
@@ -73,9 +74,11 @@ import { useBarFill, type FillBarLike } from "./barFill";
 import { activeLoad, activeShellPage, type ShellPage } from "../pageSelectors";
 import { incomingPacketRevision } from "../packetRevisionLink";
 import { walkthroughOn } from "./walkthroughState";
+import { teamFound } from "../teamFound";
 import { startTeamGroups, teamGroupAsk } from "../teamGroups";
 import { startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages";
-import { askTeamPage, canAskTeamPage, startTeamPages, teamAsk } from "../teamPages";
+import { pickLabel, pickTab } from "../teamPicks";
+import { askTeamPage, canAskTeamPage, sendPage, startTeamPages, teamAsk } from "../teamPages";
 import { lazyModule } from "./lazy";
 
 /** Find belongs to one document, including when a reload keeps both the tab ID and the URL. */
@@ -88,14 +91,20 @@ const LazyPacketSendChecks = lazyModule(() => import("./PacketSendChecks").then(
 const LazyMarkupLayer = lazyModule(() => import("../markup/MarkupLayer").then((m) => m.MarkupLayer));
 const LazyGuideBar = lazyModule(() => import("../guide/GuideBar").then((m) => m.GuideBar));
 const LazyGuideEditor = lazyModule(() => import("../guide/GuideEditor").then((m) => m.GuideEditor));
+const LazyCollectLayer = lazyModule(() => import("../collect/CollectLayer").then((m) => m.CollectLayer));
 const LazyPacketDialog = lazyModule(() => import("./PacketDialog").then((m) => m.PacketDialog));
 const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughBar));
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
 // BRW-19: mini://extensions, the v1 answer to "add an extension".
+const LazyNoticeSection = lazyModule(() => import("./NoticeSection").then((m) => m.NoticeSection));
 const LazyTranslateBar = lazyModule(() => import("./TranslateBar").then((m) => m.TranslateBar));
 const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) => m.ExtensionsPage));
 // Compare pages (Labs): mini://compare, the open tabs side by side. Fetched only when such a tab is shown.
 const LazyComparePages = lazyModule(() => import("./ComparePages").then((m) => m.ComparePages));
+// Fill in your details (Labs): the chip while a field asks for one, the list of what goes in, and the details themselves.
+const LazyDetailsChip = lazyModule(() => import("./DetailsPanel").then((m) => m.DetailsChip));
+const LazyDetailsPanel = lazyModule(() => import("./DetailsPanel").then((m) => m.DetailsPanel));
+const LazyDetailsDialog = lazyModule(() => import("./DetailsDialog").then((m) => m.DetailsDialog));
 const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
 const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) => m.TeamPageDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
@@ -112,6 +121,7 @@ const LazyPracticeDialog = lazyModule(() => import("./PracticeDialog").then((m) 
 // Page checks (Labs): the recording bar and the panel under the page, and its rows in More. Loaded only while the switch is on.
 const LazyPageChecks = lazyModule(() => import("../pagecheck/ui/PageCheck").then((m) => m.PageCheckSurface));
 const LazyPageCheckItems = lazyModule(() => import("../pagecheck/ui/PageCheck").then((m) => m.PageCheckItems));
+const LazyCardPartsBar = lazyModule(() => import("./CardPartsBar").then((m) => m.CardPartsBar));
 const LazySiteCardDialog = lazyModule(() => import("./SiteCardDialog").then((m) => m.SiteCardDialog));
 const LazyDesignPickDialog = lazyModule(() => import("./DesignPickDialog").then((m) => m.DesignPickDialog));
 const LazySiteSearches = lazyModule(() => import("./SiteSearches").then((m) => m.SiteSearchesDialog));
@@ -145,11 +155,13 @@ import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
 import { markUp, markupOn } from "../markup/door";
 import { guideBegun, guideOn, makeGuide } from "../guide/door";
+import { canCollect, collectBegun, collectFrom, collectOn } from "../collect/door";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
 import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PipItem } from "./PipItem";
+import { noticeMark, noticesOn } from "../noticesLab";
 import { PageActions } from "./PageActions";
 import { openKeptAbout } from "../keptAbout";
 import { articleMenuOpened, canFollow, followSite } from "../articles";
@@ -181,9 +193,11 @@ import { downloadStatus, inProgress } from "../core/downloads";
 import { followDownloads } from "../downloadActivity";
 import { DownloadLanding } from "./Landing";
 import { mayTranslate, translateOn, translateTab } from "../translateLab";
+import { watchDarkPages } from "../darkPagesLab";
+import { DarkPageItem, DarkPageSection, darkOffer, setDarkPage } from "./DarkPageItem";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
-import { EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { SEND_TO, sendBack } from "@mini/sdk/sendTo";
@@ -498,6 +512,7 @@ export function Main() {
   const covered = !!internal || !!rd || !!waits;
   const engInfo = activeEngine.value;
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
+  const canTake = !stopped && canCollect(tab, info, engInfo);
   const siteSearchLabel = !stopped && canAddSite(tab) ? siteMenuLabel(tab.url) : undefined;
   const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
   // Labs, The extension-shaped hole: the dashed piece on a store listing (browse.html#extensions). Its panel closes
@@ -534,6 +549,7 @@ export function Main() {
     const stops = startPageEffects();
     stops.push(startPeek());
     stops.push(startSiteZoom());
+    stops.push(watchDarkPages());
     stops.push(startSiteCards());
     stops.push(startPendingSwitches());
     stops.push(startSitesWait());
@@ -542,6 +558,7 @@ export function Main() {
     markMounted(); // hand-offs (subscribed in main.tsx, before the handshake) apply from here on
     stops.push(startSidebarPublisher());
     registerSidebarCommands();
+    stops.push(watchDetailsLab());
     stops.push(effect(() => { cover.value = !!(activeTab.value && (isInternal(activeTab.value.url) || activeReader.value || waitingHere.value)); }));
     let lastTitle = "";
     let lastSub = "";
@@ -977,7 +994,8 @@ export function Main() {
     // BRW-07: ⇧⌘R toggles Reader, as in other browsers; ⌥⌘R, its older key, still does (Option changes `key` on a Mac, so the code counts).
     else if ((k === "r" || e.code === "KeyR") && (e.shiftKey || e.altKey)) { e.preventDefault(); if (!e.repeat) runCommand("browser.reader"); }
     else if (k === "r") { e.preventDefault(); runCommand("browser.reload"); }
-    else if (k === "d") { e.preventDefault(); void toggleBookmark(); }
+    // Not with Shift: ⇧⌘D is no bookmark, and the shell may keep it here (Zoom out to the desk, a lab).
+    else if (k === "d" && !e.shiftKey) { e.preventDefault(); void toggleBookmark(); }
     else if (e.key === "[") { e.preventDefault(); stepHistory("back"); }
     else if (e.key === "]") { e.preventDefault(); stepHistory("forward"); }
     else if (e.key === "=" || e.key === "+") { e.preventDefault(); changePageZoom("in"); }
@@ -1312,7 +1330,6 @@ export function Main() {
   const askAccess = accessRequests.value;
   const tabHost = tab ? hostOf(tab.url) : "";
   const unseen = downloadsUnseen.value, busy = runningDownloads.value;
-  const sec = tab ? securityOf(tab.url) : "none";
   // Opens a panel under its own toolbar control, or under More when that control is folded away at rest.
   function openAtBar(kind: NonNullable<Menu>["kind"], selector: string, width: number) {
     const el = document.querySelector(selector) ?? document.querySelector('.br-bar button[aria-label="More"]');
@@ -1350,6 +1367,8 @@ export function Main() {
   const placeBack = hosted.on ? placeReturnFor(tab) : undefined;
   // BRW-31: a sign-in field has focus on the page in front (loginOffer.ts): offer the Vault's saved logins beside the address.
   const offer = loginOffer.value && loginOffer.value.tabId === tab?.id ? loginOffer.value : null;
+  // Fill in your details (Labs): one offer at a time, so a saved login goes first.
+  const detailsHere = !offer && detailsOffer.value && detailsOffer.value.tabId === tab?.id ? detailsOffer.value : null;
   // A sign-in form was sent on this tab (loginSave.ts): offer to keep that login in Vault. Never drawn on a private tab.
   const saving = saveOffer.value && saveOffer.value.tabId === tab?.id && !tab.private ? saveOffer.value : null;
   // Gravity (Labs), Pins as places: the page bar's own "Pin this place" (the hub's button beside the address). The same step the
@@ -1376,18 +1395,22 @@ export function Main() {
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
     engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: summary.visibleNonPrivateCount + (tab && !tab.peek && !tab.snoozedUntil && tab.private ? 1 : 0),
     bookmarked: !!bookmarked, waitsToBeRead: toRead, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
-    downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, print: canSavePdf(engInfo, tab, info) ? printLabel(engInfo) : undefined, standalone, canShare: !!shareData(tab), teamPage: canAskTeamPage(tab),
+    downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, print: canSavePdf(engInfo, tab, info) ? printLabel(engInfo) : undefined, standalone, canShare: !!shareData(tab), teamPage: canAskTeamPage(tab), pick: pickLabel(tab),
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
     practice: canPractice,
-    pageChecks: !settings.value.labsPageChecks ? undefined : web && !!tab && !tab.private && !tab.agent ? "record" : "list",
+    pageChecks: !settings.value.labsPageChecks ? undefined : web && tab && !tab.private && !tab.agent ? "record" : "list",
     translate: canTranslate,
+    darkPage: rd ? undefined : darkOffer(tab),
     comparePages: canComparePages,
+    detailsRow: detailsOn.value ? detailsRow(tab) : undefined,
+    detailsOffer: detailsHere ? { host: detailsHere.host } : undefined,
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
     lassoRegion: !!tab && canLassoRegion(tab),
     followSite: canFollow(tab),
     markPage: markupOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
     makeGuide: guideOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
+    collect: canTake,
     tables: canTables,
     siteSearch: siteSearchLabel,
     canSnooze: !!tab && !tab.agent && !tab.private,
@@ -1399,6 +1422,7 @@ export function Main() {
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
     extHole: holeAt ? { label: holeLabel(hole), filled: hole?.filled } : undefined,
+    saidNo: noticeMark(tab?.id),
     loginOffer: offer ? { host: offer.host } : undefined,
     loginSave: saving ? { host: saving.host, update: saving.kind === "update" } : undefined,
     place: placeStep ? { label: placeStep.label, active: placeStep.active } : undefined,
@@ -1428,7 +1452,7 @@ export function Main() {
     dismissPlaceReturn(tab.id);
   }, [placeBack?.seq, placeBack?.state]);
   const suggestFor = (text: string) => addressSuggestions(text, tab, {
-    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: searchChoice.value, sites: allSitesFor(tab),
+    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites: allSitesFor(tab),
   });
   toolbarRef.current = {
     // Labs, Look again: the band's rows wear the same "2 changes since Tue" as this view's own field, which stepped aside for it.
@@ -1455,7 +1479,7 @@ export function Main() {
     commit: async ({ text, row, scope, alt, meta, shift }) => {
       const r = row && typeof row === "object" ? (row as Record<string, unknown>) : null;
       const given = r && typeof r.url === "string" && typeof r.kind === "string"
-        ? { kind: r.kind as "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site", title: String(r.title ?? ""), url: r.url, label: String(r.label ?? ""), score: 0, tabId: typeof r.tabId === "string" ? r.tabId : undefined }
+        ? { kind: r.kind as "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site" | "team", title: String(r.title ?? ""), url: r.url, label: String(r.label ?? ""), score: 0, tabId: typeof r.tabId === "string" ? r.tabId : undefined }
         : undefined;
       if (scope !== undefined) {
         const site = siteFor(tab, scope);
@@ -1499,6 +1523,7 @@ export function Main() {
         case "downloads": pop("downloads", 340); break;
         case "engine": pop("engine", 320); break;
         case EXT_HOLE_ITEM: if (holeAt) pop("exthole", 320); break;
+        case NOTICE_ITEM: pop("site", 300); break;
         case LOGIN_OFFER_ITEM: if (offer) pop("login", 300); break;
         case LOGIN_SAVE_ITEM: if (saving) pop("loginSave", 320); break;
         case PLACE_ITEM: pressPlace(); break;
@@ -1513,23 +1538,29 @@ export function Main() {
         case "menu:copyLink": if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); break;
         case "menu:share": await sharePage(); break;
         case "menu:teamPage": if (tab) askTeamPage(tab); break;
+        case "menu:pickPage": if (tab) void pickTab(tab); break;
+        case "menu:sendPage": if (tab) sendPage(tab); break;
         case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
         case "menu:openSystem": if (tab && web) window.open(tab.url, "_blank", "noopener"); break;
         case "menu:popElement": if (tab) void popElement(tab.id); break;
         case "menu:pageChecks": case "menu:recordCheck": void import("../pagecheck/ui/PageCheck").then((m) => (id === "menu:pageChecks" ? m.showChecks() : m.beginRecording())).catch(toastErr); break;
         case "menu:compare": await openCompare().catch(toastErr); break;
+        case DETAILS_ITEM: case DETAILS_ROW: { const p = popupAt(anchor, 360, innerWidth); openDetails(tab, p.x, p.y); break; }
         case "menu:practice": if (tab && canPractice) void practise(tab.id); break;
+        case "menu:cardParts": if (tab) void pickCard(tab.id); break;
         case "menu:liveCard": if (tab) void editCard(tab.id); break;
         case "menu:designPick": if (tab && canPointOut) void pointOut(tab.id); break;
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
         case "menu:markPage": if (tab) markUp(tab.id); break;
         case "menu:makeGuide": if (tab) makeGuide(tab.id); break;
+        case "menu:collect": if (tab) collectFrom(tab.id); break;
         case TABLES_ITEM: if (tab && canTables) tablesTab.value = tab.id; break;
         case SITE_SEARCH_ITEM: if (tab && siteSearchLabel) siteSearchPanel.value = { view: "page", tabId: tab.id }; break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
         case FOLLOW_SITE_ITEM: if (tab) void followSite(tab.id); break;
         case "menu:find": openFind(); break;
         case "menu:translate": if (tab && canTranslate) void translateTab(tab.id); break;
+        case "menu:darkPage": if (tab) setDarkPage(tab.id, darkOffer(tab) === false); break;
         case "menu:findInTabs": openFindInTabs(); break;
         case "menu:print": runCommand("browser.savePdf"); break;
         case "menu:inspect": runCommand("browser.inspect"); break;
@@ -1692,10 +1723,11 @@ export function Main() {
         <LookAgainLinksChip tab={tab} />
         {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
         {offer && <LoginOfferChip offer={offer} active={menu?.kind === "login"} onOpen={(el) => open("login", el, 300)} />}
+        {detailsHere && <LazyDetailsChip onOpen={(el) => { const p = anchorBelow(el, 360); openDetails(tab, p.x, p.y); }} />}
         {saving && <LoginSaveChip offer={saving} active={menu?.kind === "loginSave"} onOpen={(el) => open("loginSave", el, 320)} />}
         {showEngineChip && <Chip class="eng-chip" label={`${shortName(engInfo)}. How Mini browses`} title="How Mini browses" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 320)}>{shortName(engInfo)}</Chip>}
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
-        {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => changePageZoom("reset")}>{Math.round(zoomed * 100)}%</Chip>}
+        {web && zoomed !== 1 && <Chip class="zoom-chip" label={`Zoom ${Math.round(zoomed * 100)}%. Go back to 100%`} title="Go back to 100%" onClick={() => changePageZoom("reset")}>{narrow ? "" : "Zoom "}{Math.round(zoomed * 100)}%</Chip>}
         {rd?.state === "ready" && <Chip icon="reader" label="Reader settings" onClick={(e) => openReaderSettings(anchorBelow(e.currentTarget as Element, 280), true)}>Reader</Chip>}
         {rd && <IconButton icon="reader" label="Leave reader mode" active onClick={() => void toggleReader()} disabled={!web} />}
         {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
@@ -1743,6 +1775,9 @@ export function Main() {
       {/* Translate a page (Labs): the bar while a page is translated, or one quiet line offering it. Nothing with the switch off. */}
       {translateOn.value && tab && web && !covered && !stopped && <LazyTranslateBar tab={tab} hush={!!(askAccess[0] || perm || fileAsk || visibleNote || showFind)}
         onOpen={(u) => void openTab(u, { after: tab.id, profile: tab.profile ?? null }).catch(toastErr)} />}
+
+      {/* Live cards (Labs): the parts being picked on the page, and what the card should show. Nothing until a pick starts. */}
+      {(cardShown.value || cardPartsAsked.value) && <LazyCardPartsBar front={tab?.id} />}
 
       {tab && web && !covered && !stopped && <SlowNote tabId={tab.id} url={tab.url} onRetry={() => void navigate(tab.id, tab.url, { record: false }).catch(toastErr)} onStop={() => void control(tab.id, "stop").catch(toastErr)} />}
 
@@ -1845,6 +1880,7 @@ export function Main() {
           {!tab && <StartPage privateTab={false} onOpen={(u) => goFromStart(null, u)} />}
           {markupOn.value && <LazyMarkupLayer />}
           {guideOn.value && guideBegun.value && <LazyGuideEditor />}
+          {collectOn.value && collectBegun.value && <LazyCollectLayer />}
         </main>
         {recent.view}
         <div class="quiet-toasts" aria-live="polite">
@@ -1923,6 +1959,7 @@ export function Main() {
           )}
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
           {tab && canTranslate && <MenuItem icon="globe" onClick={() => { setMenu(null); void translateTab(tab.id); }}>Translate page</MenuItem>}
+          {tab && !rd && <DarkPageItem tab={tab} onDone={() => setMenu(null)} />}
           <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
             setMenu(null);
             const source = menu.pageSource;
@@ -1948,6 +1985,8 @@ export function Main() {
             {!standalone && <>
               <MenuSep />
               {canAskTeamPage(tab) && <MenuItem icon="book" onClick={() => { setMenu(null); if (tab) askTeamPage(tab); }}>Add to team reading list…</MenuItem>}
+              {canAskTeamPage(tab) && <MenuItem icon="users" onClick={() => { setMenu(null); if (tab) sendPage(tab); }}>Send to a teammate…</MenuItem>}
+              {pickLabel(tab) && <MenuItem icon="star" onClick={() => { setMenu(null); if (tab) void pickTab(tab); }}>{pickLabel(tab)}</MenuItem>}
               <MenuItem icon="send" disabled={!menu.pageSource || !shareData(tab)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>{SEND_TO}</MenuItem>
               <MenuItem icon="users" disabled={walkthroughOn()} onClick={() => { setMenu(null); setWalkthroughOpen(true); }}>Live walkthrough…</MenuItem>
               <MenuItem icon="send" onClick={() => { setMenu(null); setPacketChecksOpen(false); setPacketOpen(true); }}>Send a pack of pages…</MenuItem>
@@ -1967,6 +2006,8 @@ export function Main() {
             {web && tab && !standalone && !tab.private && !tab.agent && <PipItem tabId={tab.id} onDone={() => setMenu(null)} />}
             {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
             {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
+            {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="plus" onClick={() => { setMenu(null); void pickCard(tab.id); }}>Make a live card from parts of this page…</MenuItem>}
+            {detailsOn.value && <MenuItem icon="user" onClick={() => { const { x, y } = menu; setMenu(null); openDetails(tab, x, y); }}>{detailsRow(tab)}</MenuItem>}
             {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); void editCard(tab.id); }}>Live card for this site…</MenuItem>}
             {tab && !standalone && canPractice && <MenuItem icon="wand" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
             {settings.value.labsPageChecks && <LazyPageCheckItems tab={tab} onDone={() => setMenu(null)} />}
@@ -1974,6 +2015,7 @@ export function Main() {
             {tab && canLassoRegion(tab) && <MenuItem icon="window" onClick={() => { setMenu(null); void startRegionLasso(tab.id); }}>Select part of the page…</MenuItem>}
             {tab && mode.value !== "iframe" && markupOn.value && canLassoRegion(tab) && <MenuItem icon="image" onClick={() => { setMenu(null); markUp(tab.id); }}>Take a picture of this page…</MenuItem>}
             {tab && mode.value !== "iframe" && guideOn.value && canLassoRegion(tab) && <MenuItem icon="list" onClick={() => { setMenu(null); makeGuide(tab.id); }}>Make a how-to guide…</MenuItem>}
+            {tab && canTake && <MenuItem icon="folder" onClick={() => { setMenu(null); collectFrom(tab.id); }}>Save what’s on this page…</MenuItem>}
             {tab && canTables && <MenuItem icon="grid" onClick={() => { setMenu(null); tablesTab.value = tab.id; }}>{TABLES_LABEL}</MenuItem>}
             {tab && siteSearchLabel && <MenuItem icon="search" onClick={() => { setMenu(null); siteSearchPanel.value = { view: "page", tabId: tab.id }; }}>{siteSearchLabel}</MenuItem>}
             {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
@@ -2000,7 +2042,8 @@ export function Main() {
         </Popup>
       )}
       {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")}
-        onTranslate={canTranslate && tab?.id === pageMenu.tabId ? () => void translateTab(pageMenu.tabId) : undefined} />}
+        onTranslate={canTranslate && tab?.id === pageMenu.tabId ? () => void translateTab(pageMenu.tabId) : undefined}
+        onLiveCard={siteCardsOn.value && tab?.id === pageMenu.tabId && mayHaveCard(tab) ? (at) => void pickCard(pageMenu.tabId, at) : undefined} />}
       {findTabs.value && <FindInTabs text={findTabs.value.text} onGo={goToHit} onClose={() => { findTabs.value = null; }} />}
       {agentStorageOpen && <AgentStorageView tab={tab} onClose={() => setAgentStorageOpen(false)} />}
       {menu?.kind === "engine" && tab && (
@@ -2018,6 +2061,8 @@ export function Main() {
       {menu?.kind === "identity" && <LazyIdentityPanel tab={tab ?? undefined} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onAdd={() => setProfileDialog({ kind: "add" })} onClear={(key) => setProfileDialog({ kind: "clear", key })} />}
       <RegionLasso onMarkUp={markupOn.value ? markUp : undefined} />
       {menu?.kind === "login" && offer && <LoginOfferPanel offer={offer} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {detailsPanel.value && <LazyDetailsPanel />}
+      {detailsDialog.value && <LazyDetailsDialog />}
       {menu?.kind === "loginSave" && saving && <LoginSavePanel offer={saving} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onEngine={() => setMenu((m) => m && { ...m, kind: "engine" })} />}
       {/* Labs, X-ray: the address field shield's quick view, with Site information for the rest (BRW-20). */}
@@ -2065,6 +2110,13 @@ export function Main() {
     const flow = await import("../siteCardEdit").catch(() => null);
     if (flow && offer && await flow.openOfferDraft(tabId, offer)) return;
     if (!flow || !(await flow.openCardDraft(tabId, want))) mini.ui.toastError("This page can't have a live card.");
+  }
+
+  /** Live cards (Labs): start one by picking parts of the page, from the one the person right-clicked when there is one. Loaded on first use, like the picker. */
+  async function pickCard(tabId: string, at?: { x: number; y: number }) {
+    cardPartsAsked.value = true;
+    const flow = await import("../cardParts").catch(() => null);
+    if (!flow || !(await flow.startParts(tabId, at ? { at } : {}))) mini.ui.toastError("This page can't have a live card.");
   }
 
   /** Copy the tab's page to build an action on. Loaded on first use, like the picker below. */
@@ -2218,7 +2270,10 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
       <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-25) var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Cookies from other sites are {settings.value.blockThirdPartyCookies ? "blocked" : "allowed"}. Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
+      {/* Labs, Say no to cookie notices: what Mini did here, and its switch for this site. Never for an Agent tab. */}
+      {noticesOn.value && native && !tab.agent && isWebUrl(tab.url) && <LazyNoticeSection tab={tab} onClose={onClose} />}
       {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} address={tab.url} loading={loading} storageTab={tab} />}
+      <DarkPageSection tabId={tab.id} />
       <AgentStorageSection tab={tab} onOpen={() => setStorageOpen(true)} />
       <TaskPermissions tab={tab} name={permissionName} />
       {/* Labs, Look again: what Mini kept of this page, with Forget this page (browse.html#look-again). */}

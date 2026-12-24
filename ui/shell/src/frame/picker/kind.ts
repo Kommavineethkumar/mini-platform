@@ -8,8 +8,8 @@ const WORD: Record<PaletteKind, string> = {
   clipboard: "Copied text", tiling: "Window", sysapp: "App", system: "Command",
   tab: "Tab", bookmark: "Bookmark", history: "Visited page", recent: "File", chat: "Chat", note: "Note", file: "File",
   task: "Task", recipe: "Recipe", bot: "Bot", verb: "Action", agent: "Agent", web: "Web",
-  event: "Event", document: "Document", notebook: "Page", capital: "Capital", session: "Session", routine: "Routine",
-  thing: "Item", typed: "Command",
+  event: "Event", document: "Document", notebook: "Page", capital: "Capital", session: "Session", routine: "Routine", folder: "Folder",
+  shared: "Shared item", thing: "Item", live: "Creative", typed: "Command",
 };
 /** Rows of the wide "view" kind that are something plainer, by how their id starts. */
 const BY_ID: readonly (readonly [string, string])[] = [["snippet:", "Snippet"], ["text:", "Text tool"], ["symbol:", "Symbol"], ["command:", "Command"], ["page:", "Page"], ["theme:", "Theme"], ["view:", "View"], ["glance:reminder:", "Reminder"]];
@@ -18,6 +18,7 @@ const BY_ID: readonly (readonly [string, string])[] = [["snippet:", "Snippet"], 
  *  second line is the word already, and, with nothing typed, one under a heading that names the kind. */
 export function kindWord(it: PaletteItem, heading?: string, typed = true): string | null {
   if (it.id.startsWith("quick:new-")) return null; // Under "New" (palette/make.ts), where the others have no word either.
+  if (it.kind === "shared" && it.id.startsWith("team-decision:")) return "Decision";
   const word = it.id.startsWith("typed:look:") ? "App" : it.kind === "view" ? BY_ID.find(([start]) => it.id.startsWith(start))?.[1] : WORD[it.kind];
   if (!word || it.sub === word || it.id === "agent:here") return null;
   return !typed && heading !== undefined && (heading === KIND_TITLE[it.kind] || heading === `${word}s` || heading === SETTING_GROUP_TITLE) ? null : word;

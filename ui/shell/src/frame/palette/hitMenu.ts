@@ -12,7 +12,7 @@ import { isRisky, riskSentence } from "./barRows";
 import { hitVerbs, openTitle, type HitDo, type HitVerb, type Picked } from "./hitActions";
 import { elsewhere, hitForPayload, readFor, runHit } from "./hitRun";
 
-const FOUND: ReadonlySet<string> = new Set(["tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", "event"]);
+const FOUND: ReadonlySet<string> = new Set(["tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", "event", "folder", "live"]);
 
 export interface HitMenuDeps {
   standalone: boolean;
@@ -72,9 +72,14 @@ export function hitMenu(d: HitMenuDeps) {
       case "copy": void navigator.clipboard.writeText(x.text).then(() => d.copied(x.said), () => d.notice("Mini could not copy that.")); d.close(); return;
       case "copyFrom": void copyFrom(x); return;
       case "open": d.close(); d.open(x.appId, x.params); return;
+      case "make":
+        if (d.standalone && !d.send({ kind: "make", ...x.pick })) return;
+        d.close();
+        if (!d.standalone) void import("./makeRun").then((m) => m.runMake(x.pick), d.fail);
+        return;
       case "pick": d.menu({ title: x.title, find: x.find, actions: x.from.map((f) => row(h, f)) }); return;
       case "trigger": d.trigger(x.action, h, x.said); return;
-      case "form": d.push({ kind: "form", title: v.title.replace(/…$/, ""), icon: v.icon, appId: h.appId, fields: [{ key: "text", label: x.label, type: "string", required: true }], values: { text: "" }, submit: x.submit, done: (given) => act(h, v, x.next(String(given.text)), String(given.text)) }); return;
+      case "form": d.push({ kind: "form", title: v.title.replace(/…$/, ""), icon: v.icon, appId: h.appId, fields: [{ key: "text", label: x.label, type: "string", required: true }], values: { text: x.value ?? "" }, submit: x.submit, done: (given) => { const text = String(given.text), next = x.next(text); if (typeof next === "string") return next; act(h, v, next, text); } }); return;
       case "close": case "run": {
         const a = x.do === "run" ? d.actions.find((i) => i.id === x.action) : undefined;
         if (x.do === "run" && !a) { d.notice("No app provides that action."); return; }

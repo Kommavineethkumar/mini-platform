@@ -400,12 +400,12 @@ export function crewHooks(member: CrewMember, allowed: readonly string[], onHeld
  * run a command, mail, hand work on or make a worktree is there at all. Without `askBudget` the loop stops at the budget
  * instead of waiting for an answer at night.
  */
-export function crewPlatform(base: AgentPlatform, allowed: readonly string[], onWithheld?: () => void): AgentPlatform {
+export function crewPlatform(base: AgentPlatform, allowed: readonly string[], onWithheld?: () => void, who = "this overnight helper"): AgentPlatform {
   const ok = new Set(allowed);
   const own: Partial<Record<keyof AgentPlatform, unknown>> = {
     listTools: async () => (await base.listTools()).filter((a) => ok.has(a.id)),
     invoke: (action: string, ...rest: Parameters<AgentPlatform["invoke"]> extends [string, ...infer R] ? R : never) => {
-      if (!ok.has(action)) return Promise.reject(new Error(`${action} is not one of this night crew member's tools.`));
+      if (!ok.has(action)) return Promise.reject(new Error(`${action} is not one of ${who}'s tools.`));
       return base.invoke(action, ...rest);
     },
     // A request for the person's yes that reaches the host anyway is withdrawn at once and read as a no: nobody is there
@@ -413,7 +413,7 @@ export function crewPlatform(base: AgentPlatform, allowed: readonly string[], on
     waitRequest: async (id: string): Promise<WaitResult> => {
       try { await base.cancelRequest?.(id); } catch { /* the host settles it as expired */ }
       onWithheld?.();
-      return { status: "denied", decision: "night crew: nobody is here to answer" };
+      return { status: "denied", decision: "nobody is here to answer" };
     },
     ask: undefined,
     askBudget: undefined,
@@ -464,7 +464,7 @@ export function crewRunOptions(member: CrewMember, base: CrewBase, allowed: read
 /** The message a colleague's run starts with: who it is, the rules of the night, then the person's task as data. */
 export function crewPrompt(member: CrewMember, card: Pick<CrewCard, "title">): string {
   return [
-    `Night crew · ${member.name}: ${card.title}`,
+    `Overnight · ${member.name}: ${card.title}`,
     "",
     `You are ${member.name}, the night crew's ${member.role.toLowerCase()}. ${member.instructions}`,
     "You work while the person is away. You may only read; you cannot change, send, post, pay for or delete anything, and you cannot ask the person now.",

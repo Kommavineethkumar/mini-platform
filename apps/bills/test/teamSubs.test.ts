@@ -1,6 +1,6 @@
 // What may be in the room, when a subscription renews and what is asked about it.
 import { describe, expect, it } from "vitest";
-import { changeText, ended, type Entry, entryProblem, isLong, leftOver, needsMe, newPrice, pastAfter, planned, renewalFrom, rowsOf, runsOn, stateText, type Sub, tell, type Told, usersText, yearly } from "../src/teamSubs";
+import { changeText, ended, type Entry, entryProblem, isLong, leftOver, needsMe, newPrice, pastAfter, planned, renewalFrom, rowsOf, runsOn, search, stateText, type Sub, tell, type Told, usersText, yearly } from "../src/teamSubs";
 
 const TODAY = "2026-12-24", asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };
 const sub = (x: Partial<Sub> = {}): Sub => ({ kind: "sub", name: "Hosting", amount: 1800000, currency: "INR", every: 1, unit: "year", start: "2027-01-10", owner: asha, ...x });
@@ -115,6 +115,12 @@ describe("what it cost before", () => {
     expect(changeText({ sub: sub({ currency: "USD" }), past }, say)).toBe("changed from INR 15000");
     expect(changeText(row(), say)).toBe("");
   });
+});
+
+it("is found by its name, what is good to know, and the people around it", () => {
+  const rows = rowsOf([entry("s:1", sub({ name: "Café bookings" })), entry("s:2", sub({ name: "Mailbox", about: "Cancel under Billing", owner: ben })), entry("u:1~u2", { kind: "use", name: "Ben", uses: false }, "u2")], TODAY);
+  const names = (q: string) => search(rows, q).map((r) => r.sub.name);
+  expect([names(""), names(" cafe "), names("billing cancel"), names("ben"), names("asha book"), names("asha mail")].map((n) => n.length)).toEqual([2, 1, 1, 2, 1, 0]);
 });
 
 describe("what it costs", () => {

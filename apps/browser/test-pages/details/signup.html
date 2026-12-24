@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Join the library</title>
+<style>body { font: 15px/1.5 system-ui, "Noto Sans CJK JP", sans-serif; margin: 0; color: #1d1d1f; background: #f6f4ef; } header { padding: 18px 32px; background: #fff; border-bottom: 1px solid #e4e0d6; font-weight: 650; } main { max-width: 720px; margin: 24px auto; padding: 24px 32px; background: #fff; border: 1px solid #e4e0d6; border-radius: 12px; } h1 { font-size: 22px; margin: 0 0 4px; } h2, legend { font-size: 16px; font-weight: 650; margin: 0; padding: 0; } p { margin: 0 0 16px; color: #66635c; } form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; } fieldset { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; border: 0; padding: 12px 0 0; margin: 0; } label { display: block; font-size: 13px; color: #55524b; } .wide { grid-column: 1 / -1; } input, select, textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: 9px 10px; border: 1px solid #cfcabd; border-radius: 8px; font: inherit; font-size: 15px; background: #fff; color: inherit; } input[type=checkbox] { display: inline-block; width: auto; margin: 0 6px 0 0; } .row { display: flex; gap: 8px; } .row input { width: 80px; } button { grid-column: 1 / -1; padding: 11px; border: 0; border-radius: 8px; background: #2b6b4f; color: #fff; font: inherit; font-weight: 600; } th { text-align: left; font-weight: 500; padding: 8px 16px 8px 0; white-space: nowrap; vertical-align: top; } table { grid-column: 1 / -1; width: 100%; }</style>
+<header>Harbour Library</header><main><h1>Get a library card</h1><p>No autocomplete marks here, only names and labels.</p>
+<form id="card">
+  <label>First name *<input name="fname"></label><label>Last name *<input name="lname"></label>
+  <label>Username<input name="username"></label><label>Company name<input name="org_nm"></label>
+  <label class="wide">E-mail<input name="contact_mail"></label><label class="wide">Confirm e-mail<input name="contact_mail2"></label>
+  <div class="wide"><label for="p1">Phone number</label><div class="row"><input id="p1" name="phone1" maxlength="3"><input name="phone2" maxlength="3" aria-label="Phone, middle part"><input name="phone3" maxlength="4" aria-label="Phone, last part"></div></div>
+  <label>Date of birth<input name="dob" placeholder="MM/DD/YYYY"></label><label>Social security number<input name="ssn"></label>
+  <label>Street address<input name="addr"></label><label>Apt<input name="apt"></label>
+  <label>City / Town<input name="town"></label><label>State<input name="st" maxlength="2"></label>
+  <label>Zip<input name="zip" type="number"></label><label>Password<input type="password" name="pw"></label>
+  <button type="button">Send</button>
+</form></main></html>

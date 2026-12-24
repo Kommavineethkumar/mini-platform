@@ -22,6 +22,8 @@ export interface TryChange { table: string; id: string; record: TryRecord | null
 export interface TeamPoint extends TeamPart { by: string; hue: number }
 export interface TeamTry {
   canWrite(): boolean;
+  /** Mini has no connection: what is added waits here. */
+  offline(): boolean;
   /** How many records there are. */
   count(): number;
   /** Who else is trying it now, by name. */
@@ -69,7 +71,8 @@ export async function dropTry(collab: Collab, key: string, wait: (room: Room) =>
 const clear = async (room: Room): Promise<void> => { const all = room.entries(); if (all.length) await room.batch(all.map((e) => ({ op: "del" as const, id: e.id }))); };
 
 const said = (e: unknown): Error => {
-  const code = String((e as { code?: unknown } | null)?.code ?? "");
+  const { collabCode, code: base } = (e ?? {}) as { collabCode?: unknown; code?: unknown }, code = String(collabCode ?? base ?? "");
+  if (code === "collab_conflict") return new Error("A teammate changed this at the same moment, so theirs was kept.");
   if (code === "collab_forbidden") return new Error("You can look at what your team adds, but not change it.");
   if (code === "collab_too_large") return new Error(FULL);
   return new Error("Your team didn't get this change. Check your connection and try again.");
@@ -100,7 +103,7 @@ export async function openTeamTry(collab: Collab, key: string, wait: (room: Room
   const off = [...(["change", "replaced"] as const).map((t) => room.subscribe(t, () => say(news()))), ...(["presence", "access", "status"] as const).map((t) => room.subscribe(t, () => say([])))];
   let writes: number[] = [];
   const mayWrite = () => {
-    if (!room.capabilities.canWrite) throw said({ code: "collab_forbidden" });
+    if (!room.capabilities.canWrite) throw said({ collabCode: "collab_forbidden" });
     const now = Date.now();
     writes = writes.filter((t) => now - t < TRY_LIMITS.everyMs);
     if (writes.length >= TRY_LIMITS.writes) throw new Error("The app changes its records too often to be tried together. Your team didn't get this change.");
@@ -112,6 +115,7 @@ export async function openTeamTry(collab: Collab, key: string, wait: (room: Room
   return {
     me,
     canWrite: () => room.capabilities.canWrite,
+    offline: () => room.status === "offline",
     count: () => room.entries().length,
     others: () => others(peers()),
     point(part, version) {

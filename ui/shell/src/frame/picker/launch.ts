@@ -8,7 +8,8 @@ import type { PaletteItem } from "../../state/rank";
 import { isRisky, riskSentence } from "../palette/barRows";
 import { PIN_KEY, isPinnable } from "../palette/pins";
 import type { RowAction } from "./Actions";
-import { aliasPlace, commandPlace } from "./customize";
+import { wordActions, type WordMenu } from "../palette/ownWords";
+import { commandPlace } from "./customize";
 import type { Place, PlaceHost } from "./Place";
 import { argumentFields, fillInput, launchOf, ownHasInput, ownSentence, plain, unasked, type LaunchData } from "./rows";
 import type { ReadyStep, StepJob } from "./steps";
@@ -33,6 +34,8 @@ export interface LaunchDeps {
   steps: (job: StepJob) => string | null;
   /** A screen was opened: counted on this device, as a run action is (state/usage.ts). */
   used: (appId: string, action: string) => void;
+  /** What a person's own word for a row is set with (palette/ownWords.ts). */
+  words: () => WordMenu;
 }
 
 const asText = (v: unknown): string | boolean => (typeof v === "boolean" ? v : typeof v === "object" ? JSON.stringify(v) : String(v));
@@ -146,19 +149,19 @@ export function launcher(d: LaunchDeps) {
       d.busy.current = true;
       void (data.from === "own" ? launchOwn(data.own, rest) : launchApp(data, rest)).catch((e) => { if (d.live()) d.fail(e); }).finally(() => { d.busy.current = false; });
     },
-    newCommand: () => push(commandPlace(null, d.settings.commands, d.change, pop)),
-    /** What the person may set on a row: pin, alias, hide; edit and delete for a command of their own. */
+    newCommand: () => push(commandPlace(null, d.settings.commands, d.change, pop, d.words().words)),
+    /** What the person may set on a row: pin, own word, key, hide; edit and delete for a command of their own. */
     rowActions: (it: PaletteItem, more: { flipPin: () => void; pinned: boolean; hidden: () => void; setKey?: () => void }): RowAction[] => {
       if (!isPinnable(it)) return [];
-      const section = "Your launcher", data = launchOf(it), alias = d.settings.aliases[it.id];
+      const section = "Your launcher", data = launchOf(it);
       const out: RowAction[] = [
         { id: "pin", section, title: more.pinned ? "Unpin from the top" : "Pin to the top", icon: "star", key: PIN_KEY, run: more.flipPin },
-        { id: "alias", section, title: alias ? `Change its alias, ${alias}` : "Give it an alias", icon: "tag", run: () => push(aliasPlace(it, alias ?? "", d.change, pop)) },
+        ...wordActions(it.title, { row: it.id }, d.words()),
         ...(more.setKey ? [{ id: "key", section, title: "Set a keyboard shortcut", icon: "keyboard", run: more.setKey }] : []),
       ];
       if (data?.from !== "own") return [...out, { id: "hide", section, title: "Hide from the launcher", icon: "x", run: () => { void d.change({ do: "hide", row: it.id }).then((no) => { if (no) d.notice(no); else more.hidden(); }); } }];
       return [...out,
-        { id: "edit", section, title: "Edit this command", icon: "edit", run: () => push(commandPlace(data.own, d.settings.commands, d.change, pop, d.actions)) },
+        { id: "edit", section, title: "Edit this command", icon: "edit", run: () => push(commandPlace(data.own, d.settings.commands, d.change, pop, d.words().words, d.actions)) },
         { id: "remove", section, title: "Delete this command", icon: "trash", danger: true, run: () => push({ kind: "ask", title: it.title, icon: "trash", danger: true, sentence: `Delete “${it.title}” from your launcher?`, submit: "Delete it", done: () => { void d.change({ do: "remove", id: data.own.id }).then((no) => { pop(); if (no) d.notice(no); }); } }) },
       ];
     },

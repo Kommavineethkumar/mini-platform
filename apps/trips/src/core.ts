@@ -15,6 +15,7 @@ export const BOOKINGS_MAX = 100;
 export const PACKING_MAX = 400;
 export const BRING_MAX = 100;
 export const DATES_MAX = 12;
+export const FOR_MAX = 50;
 export const AMOUNT_MAX = 99;
 export const NAME_MAX = 80;
 export const LINE_MAX = 200;
@@ -54,12 +55,14 @@ export interface Booking {
   code?: string; place?: string; phone?: string; note?: string;
   /** On a shared trip: who added it, and who has its code or phone number without sharing it. */
   by?: Teammate; keeper?: Teammate;
-  /** On a shared trip: the code and the phone number here are known to this person alone. */
-  mine?: true;
+  /** On a shared trip: the code and the phone number here are known to this person alone, or only the one it names. */
+  mine?: true | "code" | "phone";
   /** On a shared trip: who booked it. Left out: whoever added it. */
   who?: Teammate;
   /** On a shared trip: nobody booked it yet. */
   open?: true;
+  /** On a shared trip: who it is for. Left out: everyone who goes. */
+  for?: Teammate[];
 }
 /** On a shared trip, a thing that one person brings for everyone. Without `who` nobody brings it yet. */
 export interface Bring { id: string; name: string; amount: number; packed: boolean; who?: Teammate; by?: Teammate }
@@ -118,10 +121,14 @@ const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
     id, title, type: isType(o.type) ? o.type : "other",
     ...some({ from, fromTime: from && time(o.fromTime), to: from && to && to > from ? to : undefined, toTime: from && time(o.toTime) }),
     ...some({ code: text(o.code), place: text(o.place), phone: text(o.phone), note: text(o.note) }),
-    ...some({ by: readTeammate(o.by), keeper: readTeammate(o.keeper), mine: o.mine === true ? (true as const) : undefined }),
-    ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined }),
+    ...some({ by: readTeammate(o.by), keeper: readTeammate(o.keeper), mine: o.mine === true || o.mine === "code" || o.mine === "phone" ? o.mine : undefined }),
+    ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined, for: readMates(o.for) }),
   };
 });
+/** Whether a booking is for `self`: on a shared trip, some are only for others. */
+export const isFor = (b: Pick<Booking, "for">, self: string | undefined): boolean => !self || !b.for || b.for.some((p) => p.id === self);
+/** What of a trip is this person's to know of when it comes near: without what is only for others. */
+export const forSelf = (c: Contents, self: string | undefined): Contents => (c.bookings.every((b) => isFor(b, self)) ? c : { ...c, bookings: c.bookings.filter((b) => isFor(b, self)) });
 const amountOf = (v: unknown): number => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : 1);
 const readPacking = (v: unknown): PackItem[] => each(v, (o, id) => {
   const name = text(o.name);
@@ -267,7 +274,7 @@ export function withPlan(base: PlanItem, f: PlanFields): PlanItem {
 }
 
 /** What a person does not type into a booking. */
-type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open";
+type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open" | "for";
 export type BookingFields = { [K in Exclude<keyof Booking, NotTyped>]?: unknown };
 export function withBooking(base: Booking, f: BookingFields): Booking {
   const next: Booking = { ...base };

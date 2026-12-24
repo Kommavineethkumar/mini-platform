@@ -28,7 +28,7 @@ function servesIn(line: string): number | null {
 }
 
 /** "1 hour 15 minutes", "1h 15m", "45 min" as minutes. */
-function readMinutes(text: string): number | null {
+export function readMinutes(text: string): number | null {
   const h = /(\d+(?:[.,]\d+)?|\d+\s+\d\/\d|\d*\s?[½¼¾])\s*(?:h|hrs?|hours?)\b/i.exec(text), m = /(\d+)\s*(?:m|mins?|minutes?)\b/i.exec(text);
   const all = Math.round((h?.[1] ? readNumber(h[1]) ?? 0 : 0) * 60) + Number(m?.[1] ?? 0);
   return all >= 1 && all <= LIMITS.minutes ? all : null;

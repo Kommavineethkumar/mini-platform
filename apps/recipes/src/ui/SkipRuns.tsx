@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from "preact/hooks";
 import { deviceTzOffset, deviceZone, formatWhen, midLine } from "../core";
 import { type Clock, type SkipChoice, type SkipId, SKIP_MAX_DAYS, dateUntil, dayField, runAt, skipChoices } from "../skip";
 import { type RoutineRow, api, explain } from "./api";
+import { useFocusBack } from "./focus";
 
 const LABEL: Record<SkipChoice["id"], string> = { next: "The next run only", today: "The rest of today", week: "For a week" };
 
@@ -20,6 +21,7 @@ export function SkipRuns({ routine: r, onClose, onSkipped }: { routine: RoutineR
   const [picked, setPicked] = useState<SkipId>(choices[0]?.id ?? "date");
   const [day, setDay] = useState(() => dayField(clock, now, 7));
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const saving = useRef(false);
   const [error, setError] = useState<string | null>(null);
 

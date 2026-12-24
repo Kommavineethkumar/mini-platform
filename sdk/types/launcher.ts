@@ -212,6 +212,7 @@ export type LauncherAction = ActionBase & (
   | { do: "copy"; text: string }
   /** Types the text where the person was typing; copies it when there is no such place. */
   | { do: "insert"; text: string }
+  /** A web or mail address, or the link to a shared item (`mini://open?app=…&item=…`), which opens it in Mini. */
   | { do: "link"; url: string }
 );
 
@@ -284,6 +285,10 @@ export type LauncherAnswer = LauncherDetailScreen | (Omit<LauncherListScreen, "s
 
 /** What the shell adds to a screen action's input, beside the command's own input and arguments. */
 export interface LauncherAsk { query?: string; filter?: string; cursor?: string }
+
+/** The link to a shared item as `itemLink` writes it (sdk/types/itemLink.ts). No other Mini link: one could carry an app's own params. */
+const ITEM_LINK = /^mini:\/\/open\?app=[a-z0-9.-]+(?:&view=[A-Za-z0-9._-]+)?&item=[^\s&#=]+(?:&ws=[A-Za-z0-9_.-]+(?:&prj=[A-Za-z0-9_.-]+)?)?$/;
+export const launcherItemLink = (url: string): boolean => ITEM_LINK.test(url);
 
 const KEY = /^(Mod|Ctrl|Alt|Shift)(\+(Mod|Ctrl|Alt|Shift))*\+[A-Z0-9]$/;
 const RESERVED_KEYS = /^Mod\+(K|[1-9])$/;
@@ -383,8 +388,8 @@ class Reader {
       case "copy": case "insert":
         return typeof v.text === "string" && v.text && v.text.length <= LAUNCHER_SCREEN.copy ? { ...base, do: v.do, text: v.text } : this.no(`${at}: do ${v.do} needs text of at most ${LAUNCHER_SCREEN.copy} characters`);
       case "link":
-        return typeof v.url === "string" && v.url.length <= LAUNCHER_SCREEN.url && /^(https?:\/\/|mailto:)/i.test(v.url) && !/\s/.test(v.url) && !CONTROL.test(v.url)
-          ? { ...base, do: "link", url: v.url } : this.no(`${at}: do link needs an address that starts with https://, http:// or mailto:`);
+        return typeof v.url === "string" && v.url.length <= LAUNCHER_SCREEN.url && (/^(https?:\/\/|mailto:)/i.test(v.url) || launcherItemLink(v.url)) && !/\s/.test(v.url) && !CONTROL.test(v.url)
+          ? { ...base, do: "link", url: v.url } : this.no(`${at}: do link needs an address that starts with https://, http:// or mailto:, or a link to a shared item`);
       default: return this.no(`${at}.do must be run, form, screen, open, copy, insert or link`);
     }
   };

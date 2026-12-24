@@ -1,0 +1,65 @@
+// Live sessions in the launcher's search (crossSearch.ts `searchWorkspace`), read from the rows their app already shows in Mini's
+// sidebar. The shell holds those rows, so the app is not asked: a session is found while its app is closed, and no action of the app
+// is needed for it (a read-only action would also be offered to the agent). Pure; state/sidebar.ts `searchRows` gives the rows.
+import type { CrossHit } from "./crossSearch";
+import { MORE_PER_KIND, dayWords } from "./crossSources";
+import { titleMatch } from "./rank";
+import { rowSubtitle, rowWhen, timesOf } from "./rowTime";
+import type { SbEntry } from "./sidebarModel";
+import { findKindly } from "./words";
+
+interface LiveApp {
+  /** The view params that open the session with this id. */
+  params: (id: string) => Record<string, unknown>;
+  /** The most rows it shows. With that many, one that is not among them may still be there. */
+  most: number;
+}
+/** The apps whose rows (kind "item") are live sessions. One line for each. */
+const LIVE_APPS: Readonly<Record<string, LiveApp>> = {
+  // What an invite link opens (apps/creative/src/invite.ts); `most` is MAX_ROWS in apps/creative/src/sideSessions.ts.
+  "dev.mini.creative": { params: (id) => ({ session: id }), most: 40 },
+};
+const appOf = (appId: string): LiveApp | undefined => (Object.hasOwn(LIVE_APPS, appId) ? LIVE_APPS[appId] : undefined);
+
+/** Is an app that has live sessions on? With none, there are no rows worth reading. */
+export const liveAppOn = (on: (appId: string) => boolean): boolean => Object.keys(LIVE_APPS).some(on);
+
+const isSession = (e: SbEntry): boolean => e.kind === "item" && !!e.id && !!appOf(e.appId) && e.private !== true && e.redacted !== true;
+const oneLine = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim();
+
+/** What is on now, then what comes next, then the rest; by its start while it is to come. */
+function orderOf(e: SbEntry, now: number): { rank: 0 | 1 | 2; start: number } {
+  const w = rowWhen(e, now);
+  return { rank: !w || w.phase === "over" ? 2 : w.phase === "now" ? 0 : 1, start: timesOf(e)?.start ?? 0 };
+}
+
+/** The sessions whose title and kind have the words: the best title first, then what is on now, what comes next, and the most recent. */
+export function hitsFromLiveRows(entries: readonly SbEntry[], q: string, now: number, max = MORE_PER_KIND): CrossHit[] {
+  const rows = entries.filter(isSession).flatMap((e) => {
+    const title = oneLine(e.title), kind = oneLine(e.subtitle ?? "");
+    return title ? [{ e, title, kind, at: timesOf(e)?.start ?? e.lastActiveAt ?? e.openedAt ?? 0, ...orderOf(e, now) }] : [];
+  });
+  return findKindly(rows, q, (r) => [r.title, r.kind], (r) => r.title)
+    .map(({ x, close }) => ({ ...x, close, named: titleMatch(q, x.title) }))
+    .sort((a, b) => b.named - a.named || a.rank - b.rank || (a.rank === 1 && a.start !== b.start ? a.start - b.start : b.at - a.at))
+    .slice(0, max)
+    .map(({ e, title, at, rank, kind, close }) => {
+      const t = timesOf(e), past = rank === 2 && at > 0 ? dayWords(at, now) : "";
+      return {
+        ...(close ? { close } : {}), id: `live:${e.appId}:${e.id}`, kind: "live" as const, title,
+        sub: [rowSubtitle({ ...e, subtitle: kind }, { value: now }), past].filter(Boolean).join(" · ") || "Session", appId: e.appId, ref: e.id,
+        ...(rank === 0 && t ? { facts: { on: { from: t.start, until: t.end } } } : {}),
+      };
+    });
+}
+
+/** The view params that open a found session, made from its id alone so that one opened before opens the same way. */
+export function liveParams(h: Pick<CrossHit, "appId" | "ref">): Record<string, unknown> | null {
+  return h.ref ? appOf(h.appId)?.params(h.ref) ?? null : null;
+}
+
+/** Is it among its app's rows now? Yes too when the app shows as many as it can: then the app itself says whether it has it. */
+export function liveStillThere(h: Pick<CrossHit, "appId" | "ref">, entries: readonly SbEntry[]): boolean {
+  const mine = entries.filter((e) => e.appId === h.appId && isSession(e));
+  return mine.some((e) => e.id === h.ref) || mine.length >= (appOf(h.appId)?.most ?? Infinity);
+}

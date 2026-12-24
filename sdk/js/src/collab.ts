@@ -1951,7 +1951,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       const cur = r.current;
       if (isRecord(cur) && num(cur.seq)) {
         const by = String(cur.by ?? ""), at = num(cur.at) ? cur.at : 0;
-        applyOp(doc, cur.tomb === true || cur.value === undefined ? { op: "del", id: op.id, seq: cur.seq, by, at } : { op: "set", id: op.id, value: cur.value, seq: cur.seq, by, at });
+        // What a teammate's own copy of the app wrote is checked here as it is on every other way in.
+        applyOp(doc, cur.tomb === true || cur.value === undefined || (opts.validate && opts.validate(op.id, cur.value) !== null) ? { op: "del", id: op.id, seq: cur.seq, by, at } : { op: "set", id: op.id, value: cur.value, seq: cur.seq, by, at });
       }
       const theirs = theirsOf(op.id);
       errors[i] = rejection(op, r.code, theirs);

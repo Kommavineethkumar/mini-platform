@@ -148,6 +148,7 @@ import { runMoment } from "./momentActions";
 import { USEFUL_STEPS } from "./firstWeekSteps";
 import { labMoving } from "../state/labSignals";
 import { currentReaders } from "../state/movingStore";
+import "../state/elsewhereStore"; // answers `places.count` and `places.read`
 import "../state/besideViews"; // answers `beside.list` and keeps each Notes view's open note (`beside.note`)
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -317,7 +318,7 @@ function useGlobalKeys() {
       const stop = () => { e.preventDefault(); e.stopPropagation(); };
       // Lasso area capture (⌘⇧2 / Ctrl+Shift+2): by code, as Shift changes what `2` types (and ⌘1/2/3 below set the layout).
       if (e.code === "Digit2" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && lassoPrefs.peek().enabled && !paletteOpen.value && !launcherOpen.value) { stop(); runCommandSoon("lasso.capture"); return; }
-      // Zoom out to the desk (⌘⇧D / Ctrl+Shift+D; labs.zoomout): by code, and before the Browser's ⌘D, which would take it. With the lab off the key is left alone.
+      // Zoom out to the desk (⌘⇧D / Ctrl+Shift+D; labs.zoomout): by code, before the Browser's keys. With the lab off the key is left alone.
       if (e.code === "KeyD" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && labZoomOut.peek() && !paletteOpen.value && !launcherOpen.value && layoutEditPhase.peek() === "off") { stop(); runCommandSoon("zoomout.toggle"); return; }
       // Standing in the Commons (⌘⇧H / Ctrl+Shift+H; labs.commons): in and out of the view, by code. With the lab off the key is left alone.
       if (isCommonsKey(e, isMac) && labCommons.peek() && !paletteOpen.value && !launcherOpen.value && layoutEditPhase.peek() === "off") { stop(); runCommandSoon("commons.toggle"); return; }

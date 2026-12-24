@@ -113,7 +113,7 @@ describe("with the lab on", () => {
     await act(async () => { await Promise.resolve(); });
     expect(read).toHaveBeenCalledWith(SCHEDULE_APP, "next");
     expect(miseEvents.value).toEqual([review]);
-    expect(miseProposals.value[0]?.title).toBe("Set the desk for Design review");
+    expect(miseProposals.value[0]?.title).toBe("Get panes ready for Design review");
     await act(async () => { vi.advanceTimersByTime(60_000); });
     expect(read).toHaveBeenCalledTimes(2);
     labMise.value = false;
@@ -123,7 +123,7 @@ describe("with the lab on", () => {
   it("an event's desk: the card, Set it up in one undo step, then Put it back", () => {
     miseEvents.value = [review];
     act(() => render(h(MiseCard, {}), root));
-    expect(root.querySelector(".mise-title")?.textContent).toBe("Set the desk for Design review");
+    expect(root.querySelector(".mise-title")?.textContent).toBe("Get panes ready for Design review");
     expect(root.querySelector(".mise-because")?.textContent).toMatch(/^Because your .+ Design review starts in 12 minutes\.$/);
     expect(root.querySelector(".mise-apps")?.textContent).toBe("Opens Schedule beside Notes. It only arranges panes, and nothing is sent.");
     expect(root.querySelector(".mise .rm-mini.small")).not.toBeNull();
@@ -296,7 +296,7 @@ describe("with the lab on", () => {
   it("a room you keep opening at this hour: entering it, and leaving it on Put it back", () => {
     roomsState.value = { ...emptyRooms(), rooms: [writing([daysAgo(7, 9, 35), daysAgo(14, 9, 45)])] };
     const [p] = miseProposals.value;
-    expect(p).toMatchObject({ title: "Set the desk for Writing", roomId: "rm_writing" });
+    expect(p).toMatchObject({ title: "Get panes ready for Writing", roomId: "rm_writing" });
     expect(p!.because).toMatch(/^Because you usually open Writing on Wednesdays around .+\.$/);
 
     expect(runCommand(`mise:${p!.key}`)).toBe(true);
@@ -348,7 +348,7 @@ describe("with the lab on", () => {
     // The same meeting next week is offered again; Never for this rules it out for good, with an Undo.
     const nextWeek = { ...review, start: review.start + 2 * MIN, id: "ev1b" };
     act(() => { miseEvents.value = [nextWeek]; });
-    expect(root.querySelector(".mise-title")?.textContent).toBe("Set the desk for Design review");
+    expect(root.querySelector(".mise-title")?.textContent).toBe("Get panes ready for Design review");
     click(byText("Never for this"));
     expect(miseState.value.never).toEqual(["event:design review"]);
     expect(root.querySelector(".mise")).toBeNull();
@@ -380,7 +380,7 @@ describe("with the lab on", () => {
   it("lists the desks in the palette with the reason and the apps", () => {
     miseEvents.value = [review];
     const [row] = misePaletteCommands();
-    expect(row).toMatchObject({ title: "Set the desk for Design review", icon: "columns" });
+    expect(row).toMatchObject({ title: "Get panes ready for Design review", icon: "columns" });
     expect(row!.sub).toMatch(/Opens Schedule beside Notes\.$/);
     expect(row!.keywords).toEqual(expect.arrayContaining(["desk", "design", "review"]));
   });

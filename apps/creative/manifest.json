@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.18.0",
+  "version": "0.24.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -59,7 +59,7 @@
     {
       "key": "labsDoorway",
       "type": "boolean",
-      "title": "Labs: Show people arriving and leaving",
+      "title": "Labs: People arriving and leaving in Creative",
       "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
       "default": false
     },
@@ -94,7 +94,7 @@
     {
       "key": "labsFanOut",
       "type": "boolean",
-      "title": "Labs: Fan out in Builder",
+      "title": "Labs: Fan out from Creative",
       "description": "In a build session, More › Fan out in Builder sends the cards in To build to Builder, which makes an app for each one side by side; the cards then move to Building. Builder's own Fan out switch has to be on too. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -108,7 +108,7 @@
     {
       "key": "labsPour",
       "type": "boolean",
-      "title": "Labs: Pour in from the top",
+      "title": "Labs: Quick Add in Creative",
       "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of the board's lanes; pick one and its Add box pours out of the pill, ready to type. Drag a card onto the pill to keep a copy in its pocket, and pour it back out as a new card later. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -150,7 +150,7 @@
     {
       "key": "labsOccasions",
       "type": "boolean",
-      "title": "Labs: Occasions",
+      "title": "Labs: Lights on special days",
       "description": "Occasions in a Creative session: on a few days of the year that belong to everyone, a string of lights hangs across the top of the board with one bulb for each person there, in their colour, and the empty sockets as dark glass. The days follow this device's clock and time zone (the southern hemisphere has the longest day in December): the year's last sessions (24 to 31 December), a new year (1 to 3 January), the longest night and the longest day, and the first days of spring and autumn. Someone coming in lights a bulb; whenever the board celebrates, a ripple of light runs along the wire. A tag says the day's occasion once a day, then folds up to a small label. On any day, the board's moment line also marks when every lane has a card, when everyone here picked the same card (not while votes are hidden), the first card of a new year, and Happy new year when you are together as the clock goes past midnight. It adds to Playful sessions' moment line rather than drawing a second one; turned on alone, only these moments show. Nothing is stored or sent. Under reduced motion the bulbs keep still. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -171,14 +171,14 @@
     {
       "key": "labsLaneLife",
       "type": "boolean",
-      "title": "Labs: Life on the lane tabs",
+      "title": "Labs: Who is on each lane",
       "description": "Life on the lane tabs, when a narrow window shows one Creative lane at a time: each hidden lane's tab shows small faces in the colours of the people in the live session who are on a card in that lane (two, then +N), and how many cards other people added there since you last had it open (+2, up to 9+). Opening the lane clears its count; your own cards and cards added to the lane you have open never count. A screen reader hears the tab's name, its cards, what is new and who is there, and one line when cards arrive out of sight. Wide windows are unchanged. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsThumbReach",
       "type": "boolean",
-      "title": "Labs: Within thumb reach",
+      "title": "Labs: Buttons at the bottom on a phone",
       "description": "Within thumb reach, when a narrow window shows one Creative lane at a time: a small dock rests at the foot of the screen with the lane before and the lane after (one press each), Add a card for the lane shown (it takes you to that lane's add field), a dot per lane with the shown one drawn long and a lane with new cards lit, and, once the live session has started, Raise hand. It steps out of the way while you write or carry a card. Wide windows are unchanged. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -192,7 +192,7 @@
     {
       "key": "labsTrail",
       "type": "boolean",
-      "title": "Labs: Where work has been",
+      "title": "Labs: Where work has been in Creative",
       "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -201,6 +201,13 @@
       "type": "boolean",
       "title": "Labs: Live sessions from the Schedule",
       "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsElsewhere",
+      "type": "boolean",
+      "title": "Labs: Sessions in your other projects",
+      "description": "Under the list of sessions, Look in your other projects reads the lists of sessions in your other projects and workspaces, once, when you press. They show grouped by project, on now first, and opening one takes you to its project. Nothing is kept or changed, and nothing shows while you are presenting. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

@@ -32,6 +32,14 @@ export function groupState(sums: Pick<Sums, "entries" | "payments">): string {
 /** "1 payment to confirm", or nothing. */
 export const confirmWords = (n: number | undefined): string => (n ? `${countWord(n, "payment")} to confirm` : "");
 
+/** "1 cost to check", or nothing. */
+export const checkWords = (n: number | undefined): string => (n ? `${countWord(n, "cost")} to check` : "");
+/** "Ben asks to check this: “I was not there”", and once someone did: "Ben asked to check this. Ana said that it is right". */
+export function questionWords(q: { by: string; mine: boolean; text?: string; kept?: string; keptByMe?: boolean }): string {
+  const asks = `${q.mine ? "You asked" : `${q.by} ${q.kept ? "asked" : "asks"}`} to check this${q.text ? `: “${q.text}”` : ""}`;
+  return q.kept ? `${asks}. ${q.keptByMe ? "You" : q.kept} said that it is right` : asks;
+}
+
 /** "You paid", "Ana and Ben paid", "4 people paid". */
 export function paidWords(paid: readonly Share[], people: readonly Person[]): string {
   return paid.length > 3 ? `${paid.length} people paid` : `${capital(andWords(paid.map(([id]) => called(who(people, id)))))} paid`;

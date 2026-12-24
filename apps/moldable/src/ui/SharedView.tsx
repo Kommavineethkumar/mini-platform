@@ -20,7 +20,7 @@ interface Props {
   onAdd(read: TeamView): void;
   onOpenCopy(): void;
   onUpdate(read: TeamView): void;
-  /** Absent for a person who may only look. */
+  /** Absent for who may not: anyone but its owner and who looks after the team. */
   onStop?(): void;
 }
 
@@ -35,7 +35,7 @@ export function SharedView({ view: latest, team, copyOf, talk, onAdd, onOpenCopy
       <div class="sf-toolbar">
         <h2 class="sf-page-title sf-grow">{view.title}</h2>
         <DiscussButton talk={talk} />
-        {view.mine && onStop && <Button onClick={onStop}>Stop sharing…</Button>}
+        {onStop && <Button onClick={onStop}>Stop sharing…</Button>}
         {copy ? <Button kind={newer ? undefined : "primary"} onClick={onOpenCopy}>{view.mine ? "Open my view" : "Open my copy"}</Button> : <Button kind="primary" icon="plus" onClick={() => onAdd(view)}>Add a copy</Button>}
         {newer && <Button kind="primary" onClick={() => onUpdate(view)}>{copy.edited ? "Replace my copy" : "Update my copy"}</Button>}
       </div>
