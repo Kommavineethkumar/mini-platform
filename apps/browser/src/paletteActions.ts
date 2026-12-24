@@ -1,9 +1,10 @@
 // Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Let agents only read this page, Copy page
-// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Pause or resume playing tabs. They are
+// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Read this group later, Pause or resume playing tabs, Translate page, Compare pages. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
-import { BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, REOPEN_ALL_ACTION, TIDY_ACTION } from "./core/sidebar";
+import { BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, READ_GROUP_LATER_ACTION, REOPEN_ALL_ACTION, TIDY_ACTION } from "./core/sidebar";
+import { canCompare, compareOn, openCompare } from "./compareOpen";
 import { closedTabsOn } from "./closedTabsLab";
 import { canCloseUnpinned, closeUnpinnedWithUndo } from "./closeUndo";
 import { toggleAllMedia } from "./media";
@@ -16,11 +17,13 @@ import { PRIVATE_REFUSED, canReadLater, saveTabForLater } from "./readLater";
 import { activeTab, settings, tabs } from "./state";
 import { isAway } from "./core/place";
 import { activate, newTab, switchableTabs } from "./tabActions";
+import { isWebUrl } from "./core/url";
+import { translateOn, translateTab } from "./translateLab";
 
 export const PALETTE_ACTION_IDS = [
-  "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1",
-  "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1",
-  "browser.tabs.backToPin.v1", "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1",
+  "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1",
+  "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1",
+  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
@@ -72,8 +75,20 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (tab?.private) throw refuse(PRIVATE_REFUSED);
       if (!canReadLater(tab)) throw refuse("Open a web page first.");
       return { ok: await saveTabForLater(tab?.id) };
+    case "browser.tabs.readGroupLater.v1":
+      if (tab?.private) throw refuse(PRIVATE_REFUSED);
+      if (!tab?.group) throw refuse("Put this tab in a group first.");
+      await handleSidebarCommand("sidebar.action", { id: tab.id, action: READ_GROUP_LATER_ACTION });
+      return { ok: true };
     case "browser.media.control.v1":
       await toggleAllMedia();
+      return { ok: true };
+    case "browser.page.translate.v1":
+      if (!translateOn.peek()) throw refuse("Turn on Translate a page in Labs first.");
+      if (!tab || !isWebUrl(tab.url)) throw refuse("Open a web page first.");
+      if (tab.private) throw refuse("Mini never sends a private tab's text to a model.");
+      if (tab.agent) throw refuse("This tab is the assistant's. Open the page in a tab of your own to translate it.");
+      await translateTab(tab.id);
       return { ok: true };
     case "browser.tabs.newInGroup.v1":
       await newTab({ inGroup: true });
@@ -92,6 +107,11 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (!tab) throw refuse("Open a web page first.");
       if (!tab.group) throw refuse("Put this tab in a group first.");
       await handleSidebarCommand("sidebar.action", { id: tab.id, action: BOOKMARK_TABS_GROUP });
+      return { ok: true };
+    case "browser.tabs.compare.v1":
+      if (!compareOn.peek()) throw refuse("Turn on Compare pages in Settings > Labs first.");
+      if (!canCompare()) throw refuse("Open at least two web pages first. Private tabs and the agent's tabs are never compared.");
+      await openCompare();
       return { ok: true };
     case "browser.tabs.recent.v1": {
       // The tab in front just before this one, among the tabs the keyboard may switch to (the same rule as Ctrl+Tab).

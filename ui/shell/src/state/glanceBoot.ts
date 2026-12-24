@@ -2,35 +2,44 @@
 // existing shell functions carry out what the person presses there. Only the main window runs this; it is the single owner of live
 // state (islandActivities.ts), so the surfaces outside it are told what to show rather than keeping lists of their own.
 import { computed, effect, signal, untracked } from "@preact/signals";
+import type { WidgetAction } from "@mini/types";
 import { api, explain } from "../api/client";
 import { sidebarCommand } from "../frame/sidebar/commands";
 import { routeEnv } from "../frame/voice/routeEnv";
+import { setMicElsewhere } from "../frame/micRuntime";
+import { SESSION_ITEM_ID } from "../frame/voice/hostState";
 import { voiceAvailable } from "../frame/voice/start";
+import { frameById, post } from "../frame/bridge";
 import { audienceContext, lockedNow, presenting, setPresenting } from "./audience";
 import { openLauncher, sidebarAppSet } from "./launcher";
 import { AGENT_APP, BUILDER_APP } from "./builderHook";
 import { glancePopoverOpen, postGlance, postGlanceResult, setGlanceDispatchHandler, setGlanceResendHandler } from "./desktopBridge";
 import { ASK_ACTION, createAsker } from "./glanceAsk";
 import { GLANCE_ASK_TO, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade } from "./glanceChat";
-import { atWork, buildGlance, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceKeep, type GlanceTarget } from "./glanceModel";
+import { atWork, buildGlance, glanceButton, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceKeep, type GlanceTarget } from "./glanceModel";
 import { BOTS_LIST, readBots } from "./glanceBots";
 import { recentFrom, workFrom } from "./glanceRows";
+import { createTalker, type GlanceSaid, type GlanceTalk } from "./glanceTalk";
 import { createGlancePublisher, createSteady, performGlanceAct, type GlanceEnv } from "./glanceWire";
 import { activityNow, activityState, buildPresented, routeAct, withoutShellActivities } from "./islandActivities";
-import { wireIsland } from "./islandWire";
+import { broker, wireIsland } from "./islandWire";
 import { hasMenubarWidget, menubarChoices, menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
 import { dnd, dndEnds, dndNow, setDnd, setDndUntil } from "./proactive";
 import { dndEndText } from "./proactiveModel";
 import { entries } from "./sidebar";
 import { stainLabOn, wireStainLab } from "./stainLab";
 import { statusView, wireStatus } from "./status";
+import { VOICE_ID } from "./island";
+import { createMicElsewhere, type MicRequest } from "./micElsewhere";
 import { keyOf } from "./sidebarModel";
+import { appWords } from "./askWords";
 import { appById, islandEntries, islands, navigate, openCore, openView, pendingRequests, reviewRequestId } from "./store";
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
 import { readWidget, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
-import { instanceKey, topbarChip } from "./widgetsModel";
+import { pressWidgetButton } from "./widgetButton";
+import { buttonAllowed, instanceKey, topbarChip } from "./widgetsModel";
 import { takenAreas, takenGlanceText, takenLibraryParams, widgetTakenBy } from "./widgetsTaken";
 
 /** Opens the Customize menu bar dialog in the main window (it clears it). The popover's "Customize…" now opens Settings › Menu bar. */
@@ -40,7 +49,11 @@ export const menubarCustomizeOpen = signal(false);
 export const glanceRefused = signal<Readonly<Record<string, readonly OfferId[]>>>({});
 
 const WIDGET_HOLDER = "menubar";
+/** The longest the answer to a widget's button waits for the widget to be read again. */
+const WIDGET_REREAD_MS = 1500;
 const NOTES_APP = "dev.mini.notes";
+/** The entry Voice keeps while a session is open. */
+const VOICE_ENTRY = `${VOICE_ID}/voice.session`;
 const FOCUS_WIDGET = { app: "dev.mini.focus", widget: "active" };
 const ASK_APP: Record<GlanceAskTo, string> = { agent: AGENT_APP, builder: BUILDER_APP, notes: NOTES_APP };
 
@@ -59,6 +72,25 @@ export const asker = createAsker({
   appOfAction: (action) => [...appById.peek().values()].find((a) => a.manifest.actions?.some((x) => x.id === action))?.manifest.name,
   explain, chat: glanceChat, made: glanceMade,
 });
+/** The person talks to Mini in the menu bar window, what it is asked to record, and what was left unsent when it closed. In memory only. */
+export const glanceTalk = signal<GlanceTalk | null>(null);
+const talkMic = signal<MicRequest | null>(null);
+const talkSaid = signal<GlanceSaid | null>(null);
+const after = (ms: number, fn: () => void) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); };
+const newId = () => crypto.randomUUID().replace(/-/g, "");
+const micThere = createMicElsewhere({ request: talkMic, newId, after });
+const talker = createTalker({
+  tell(name, args) {
+    const ctx = frameById(SESSION_ITEM_ID);
+    if (!ctx?.ready || ctx.appId !== VOICE_ID) return false;
+    post(ctx, { type: "command", name, args });
+    return true;
+  },
+  after, newId, talk: glanceTalk, said: talkSaid,
+  chat: () => glanceChat.peek(),
+  ask: (text, bot) => asker.ask("agent", text, bot),
+  stopRun: () => asker.stop(),
+});
 /** Where the box can send words now: an app that is installed, on, and has the action. */
 const askTo = computed(() => GLANCE_ASK_TO.filter((to) => {
   const a = appById.value.get(ASK_APP[to]);
@@ -70,11 +102,40 @@ const rows = computed(() => entries.value.filter((e) => appById.value.get(e.appI
 /** The pins of the sidebar, all of them, in its order. */
 const pinnedApps = computed(() => sidebarAppSet.value.pinned.map((a) => ({ appId: a.id, name: a.manifest.name })));
 
-const nameOf = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
+const nameOf = appWords;
 const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
 
 /** The widgets (placed, and the default ones) and pinned actions installed apps still offer (menubarPrefs.ts). */
 const placed = computed(() => placedInMenubar(menubarChoices.value, manifestOf));
+
+/** How long a row offers Undo after its button, in place of the button. */
+export const WIDGET_UNDO_MS = 10_000;
+/** After a row's button that names its `undo`: the row says what was done and its button is Undo. In memory only. */
+export const glanceUndo = signal<{ appId: string; widget: string; text: string; button: WidgetAction } | null>(null);
+let undoTimer: ReturnType<typeof setTimeout> | undefined;
+function offerUndo(next: typeof glanceUndo.value): void {
+  clearTimeout(undoTimer);
+  glanceUndo.value = next;
+  if (next) undoTimer = setTimeout(() => { glanceUndo.value = null; }, WIDGET_UNDO_MS);
+}
+const undoFor = (appId: string, widget: string) => { const u = glanceUndo.value; return u?.appId === appId && u.widget === widget ? u : undefined; };
+
+/**
+ * The button a widget's row offers: its first one (`WidgetData.actions`), or Undo just after that. Only where the person could press
+ * it on the widget itself (the shared redaction function's `interactive` for the sidebar: not while Mini is locked, nor where what is
+ * shown is redacted), never while Presenting, never on a widget that is off or stopped, and only an action its own app declares. Both
+ * the row and the press ask this, so a press runs what the data says now and not what the menu bar sent.
+ */
+function rowButton(appId: string, widget: string): WidgetAction | undefined {
+  if (lockedNow.value || audienceContext.value.presenting) return undefined;
+  const st = widgetStates.value[instanceKey(appId, widget)];
+  if (!st?.data || st.status === "off" || widgetTakenBy({ app: appId, widget })) return undefined;
+  const seen = audienceFilter(st.data, manifestOf(appId)?.widgets?.find((x) => x.id === widget)?.privacy, "sidebar");
+  if (!seen.interactive) return undefined;
+  const list = seen.data?.actions;
+  const button = undoFor(appId, widget)?.button ?? (Array.isArray(list) ? (list as WidgetAction[])[0] : undefined);
+  return button && buttonAllowed(appById.value.get(appId), button.id) ? button : undefined;
+}
 
 /**
  * A placed widget as one line: its title and the text of its `glance`, after the shared redaction function for the top bar surface
@@ -90,6 +151,9 @@ const placed = computed(() => placedInMenubar(menubarChoices.value, manifestOf))
  * Round one hundred and thirty-six: such a row also offers Open in Library (`library`), to the app's own page there, at what it
  * can reach, the same page the sidebar card's Open in Library opens. Only the row that says it stopped offers it.
  * Round one hundred and forty-five: the row also carries the ids of the areas it stopped for, so the press lands on them there.
+ *
+ * A row offers one button (`rowButton`). After one that can be taken back, the row stays for its Undo even when the widget has
+ * nothing left to say (the last task was finished).
  */
 export const glanceWidgets = computed(() => placed.value.widgets.flatMap((w) => {
   const chosen = hasMenubarWidget(menubarPrefs.value, { app: w.appId, widget: w.widget });
@@ -99,8 +163,11 @@ export const glanceWidgets = computed(() => placed.value.widgets.flatMap((w) => 
   const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(st.data, def?.privacy, "topbar"), w.title) : null;
   const taken = st?.status === "off" ? undefined : widgetTakenBy({ app: w.appId, widget: w.widget });
   if (taken && (chip || !st?.data)) return { ...w, text: takenGlanceText(taken, nameOf(w.appId), GLANCE_TEXT_MAX), library: true as const, areas: takenAreas(taken) };
+  const button = glanceButton(rowButton(w.appId, w.widget));
+  const undo = button && undoFor(w.appId, w.widget);
+  if (undo) return { ...w, text: undo.text, button };
   if (chip ? st?.data?.kind === "empty" || (!chosen && !chip.text) : !chosen) return [];
-  return { ...w, text: chip?.text ?? "" };
+  return { ...w, text: chip?.text ?? "", ...(button ? { button } : {}) };
 }));
 
 export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? "locked" : audienceContext.value.presenting ? "presenting" : dnd.value ? "dnd" : "open"));
@@ -110,6 +177,8 @@ const activitiesNow = computed(() => {
   const hidden = menubarPrefs.value.hideActivities;
   // A pending request is already listed under "Needs you"; the old-style island entry for it would say the same thing twice.
   return buildPresented(withoutShellActivities(activityState.value), islandEntries.value, nameOf, activityNow.value, audienceContext.value)
+    // A talk in this window is on the window itself: its entry would say it twice.
+    .filter((a) => !(glanceTalk.value && a.key === VOICE_ENTRY))
     .filter((a) => !a.legacy?.requestId && a.legacy?.state !== "needs" && !hidden.includes(a.appId));
 });
 const work = computed(() => workFrom(rows.value, nameOf));
@@ -124,7 +193,7 @@ export const glanceNow = computed(() => {
     audience: glanceAudience.value, requests: pendingRequests.value, activities: activitiesNow.value, status,
     widgets: glanceWidgets.value, actions: placed.value.actions, nameOf, refused: glanceRefused.value, stainLab: stainLabOn.value,
     work: work.value, recent: recentFrom(rows.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(), apps: pinnedApps.value, bots: glanceBots.value,
-    chat: glanceChat.value, made: glanceMade.value,
+    chat: glanceChat.value, made: glanceMade.value, talk: glanceTalk.value, mic: talkMic.value, said: talkSaid.value,
     busy: busy.value,
     keep: glanceKeep.value ?? undefined,
     switches: { dnd: dnd.value, presenting: presenting.value, ...(dnd.value && dndEnds.value !== undefined ? { dndEnds: dndEndText(dndEnds.value, dndNow.value) } : {}) },
@@ -154,6 +223,13 @@ function open(target: GlanceTarget) {
     if (chat) void sidebarCommand(chat, "activate");
     return;
   }
+  if (target === "fix") {
+    const fix = glanceTalk.peek()?.error?.fix;
+    if (fix === "voice") openView({ appId: VOICE_ID });
+    else if (fix === "models") navigate("settings/models");
+    else if (fix === "library") openCore("library", `app/${VOICE_ID}`, {});
+    return;
+  }
   if (target === "requests") routeEnv.openRequests();
   else if (target === "apps") openLauncher();
   else if (target === "customize") navigate("settings/menubar"); // Settings › Menu bar holds what the dialog held (VOI-13)
@@ -176,6 +252,18 @@ export const glanceEnv: GlanceEnv = {
     if (!a) throw new Error("No longer available");
     await pressTopbarAction(appId, a);
   },
+  async pressWidget(appId, widget, shown) {
+    const button = rowButton(appId, widget);
+    const now = glanceButton(button);
+    if (!button || now?.id !== shown.id || now.label !== shown.label) throw new Error("No longer available");
+    const r = await pressWidgetButton(appId, button).catch((e: unknown) => { throw new Error(explain(e)); });
+    if (r.status === "refused") throw new Error(r.why);
+    // One that needs a yes is now listed under Needs you, above the row.
+    if (r.status === "pending") return;
+    offerUndo(r.undo ? { appId, widget, text: button.done?.slice(0, GLANCE_TEXT_MAX) || "Done", button: { ...r.undo, label: "Undo" } } : null);
+    // The answer waits for what the press changed, but not for long: a slow widget is no reason to say the press failed.
+    await Promise.race([readWidget({ app: appId, widget }, true), new Promise((done) => setTimeout(done, WIDGET_REREAD_MS))]);
+  },
   open,
   ask(to, text, bot, files) {
     const who = bot === undefined ? undefined : glanceBots.peek().find((b) => b.id === bot) ?? glanceChat.peek()?.with;
@@ -184,6 +272,18 @@ export const glanceEnv: GlanceEnv = {
   chat: (op) => (op === "stop" ? asker.stop() : asker.clearChat()),
   steer: (text) => asker.steer(text),
   clearMade: () => asker.clearMade(),
+  async talk(act) {
+    switch (act.op) {
+      case "start":
+        if (!talker.start(act.bot === undefined ? undefined : glanceBots.peek().find((b) => b.id === act.bot) ?? glanceChat.peek()?.with)) throw new Error("Voice is not ready yet. Try again in a moment.");
+        break;
+      case "tap": talker.tap(); break;
+      case "retry": talker.retry(); break;
+      case "end": talker.end(); break;
+      case "took": talker.took(act.id); break;
+    }
+  },
+  mic: (id, said) => micThere.receive(id, said),
   async resume(key) {
     const row = rowOf(key);
     if (!row) throw new Error("No longer available");
@@ -229,14 +329,32 @@ export function wireGlance(): void {
     if (shownHere.peek().some((w) => w.app === FOCUS_WIDGET.app && w.widget === FOCUS_WIDGET.widget)) untracked(() => { void readWidget(FOCUS_WIDGET, true); });
   });
   // What was asked here is not kept while Mini is locked: the menu bar opens on nothing after an unlock.
-  effect(() => { if (lockedNow.value) { asker.forget(); glanceKeep.value = null; } });
+  effect(() => { if (lockedNow.value) { talker.forget(); asker.forget(); glanceKeep.value = null; offerUndo(null); } });
   const steady = createSteady((on) => { busy.value = on; });
   effect(() => { steady(atWork({ activities: activitiesNow.value, work: work.value, chat: glanceChat.value })); });
+  // A talk: Voice says how far it is, the window's chat says when the answer is in, and both the window closing and a shared screen end it.
+  setMicElsewhere({ on: () => glanceTalk.peek() !== null && glancePopoverOpen.peek(), open: (device) => micThere.open(device) });
+  const before = broker.onState;
+  broker.onState = (link, appId, data) => { before(link, appId, data); if (link === "voice.session" && appId === VOICE_ID) talker.follow(data); };
+  effect(() => { const c = glanceChat.value; untracked(() => talker.chatMoved(c)); });
+  effect(() => { if (!glancePopoverOpen.value) untracked(() => talker.leave()); });
+  effect(() => { if (!glanceTalk.value) untracked(() => micThere.close()); });
+  effect(() => { if (audienceContext.value.presenting) untracked(() => talker.end()); });
   const publisher = createGlancePublisher(postGlance);
-  effect(() => { publisher.offer(glanceNow.value); });
+  let turn: unknown = null;
+  effect(() => {
+    const model = glanceNow.value, now = `${JSON.stringify(model.talk ?? null)}${model.said?.id ?? ""}`;
+    publisher.offer(model, now !== turn);
+    turn = now;
+  });
   setGlanceResendHandler(() => publisher.resend());
   setGlanceDispatchHandler((msg) => {
-    void performGlanceAct(glanceNow.peek(), msg.act, glanceEnv, msg.from).then((r) => postGlanceResult(msg.from, msg.id, r.ok, r.message));
+    void performGlanceAct(glanceNow.peek(), msg.act, glanceEnv, msg.from).then((r) => {
+      // Twenty levels a second need no answer.
+      if ((msg.act as { kind?: unknown } | null)?.kind === "mic") return;
+      publisher.flush();
+      postGlanceResult(msg.from, msg.id, r.ok, r.message);
+    });
   });
 }
 

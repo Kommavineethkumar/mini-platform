@@ -251,7 +251,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { itemLink, itemLinkParts } from "@mini/types/itemLink"; export { itemLinkContext } from "../../ui/shell/src/state/openLink.ts"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, retitled } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { isOver, parseStatus, statusEntryId, statusValue, statusWords } from "../../ui/shell/src/state/teamStatusLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts"; export { ASK_MS, answered, beatHere, extrasOf, parseAnswers, parseAsk } from "../../ui/shell/src/state/joinMeLogic.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -3545,6 +3545,19 @@ async function sharedItems() {
   const note = await until("B's notification", async () => ((await org(B, "GET", "notifications")).json.notifications ?? []).find((n) => n.messageId === said.id), 10000, 200);
   must(note.title === title, "the notification does not name the item's channel", note);
 
+  // A link to the item, sent in a message: it comes back whole, holds nothing that only A's Mini knows, and leads B to B's own copy
+  // of the workspace (each Mini has another account id in front of it). A workspace B is not in leads nowhere.
+  const link = sdk.itemLink({ app: APP, key, workspace: A.wsId });
+  must(link && A.acct !== B.acct && !link.includes(A.acct), "the link names A's own account", link);
+  const sent = (await org(A, "POST", `conversations/${enc(made.id)}/messages`, { body: `See ${link}, please.`, clientId: `lnk-${run}` })).json.message;
+  const got = (await org(B, "GET", `conversations/${enc(made.id)}/messages?limit=50`)).json.messages.find((x) => x.id === sent.id);
+  const read = sdk.itemLinkParts(got?.body ?? "").find((p) => p.link)?.link;
+  must(read?.key === key && read.app === APP && read.workspace === WS, "B does not read the link A sent", got);
+  const treeB = (await B.call("GET", "/api/v1/contexts")).json;
+  const there = sdk.itemLinkContext(treeB, null, { workspace: read.workspace });
+  must(there?.workspace === B.wsId && there.account === B.acct, "the link does not lead B to the workspace", there);
+  must(sdk.itemLinkContext(treeB, null, { workspace: `${WS}-none` }) === null, "a link leads to a workspace B is not in");
+
   // Two people change the entry at once: the second is told what is there now, and puts its change on top.
   const seq = wrote.applied[0].seq;
   await B.call("POST", core(B, "items", "/ops"), { session: "e2e-items-b", ops: [{ op: "set", id, value: { ...entry, resolved: { by: b, byName: "Bob", at: Date.now() } }, ifSeq: seq }] });
@@ -3559,6 +3572,67 @@ async function sharedItems() {
   // The code the sheet goes by to say "You can read this discussion but not write in it."
   must(refused[0].json?.error?.detail?.code === "read_only", "the refusal does not say read_only", refused[0].json);
   await VW.call("POST", core(VW, "people", "/presence"), { session: "e2e-people-v" });
+  return m;
+}
+
+/**
+ * "Look at this with me" (collaboration-framework.md, "Asking teammates to come and look"): an ask from one Mini reaches the
+ * teammate it names and the answer comes back, both inside heartbeats of `core/people`. What is sent and what is made of it is the
+ * shell's own module (state/joinMeLogic.ts); the card, the list and opening the item are not driven here (unit tests hold them).
+ */
+async function joinMe() {
+  const m = {};
+  metrics.scenarios["join-me"] = m;
+  const beat = (h, session, live, o) => h.call("POST", `/api/v1/collab/workspace/${enc(h.wsId)}/people/presence?account=${enc(h.acct)}&org=${enc(h.org)}&app_id=core`, { session, ...(live ? { live } : {}) }, o);
+  const place = (h) => ({ account: h.acct, org: h.org, workspace: h.wsId });
+  /** The first heartbeat this host's shell hears, as its shell reads it, that `pick` finds something in. */
+  const heard = async (h, what, from, pick) => {
+    const read = (ev) => { const b = ev.type === "portal.collab.presence" ? sdk.beatHere(ev, place(h)) : null; const got = b && pick(b); return got ? { from: b.from, name: b.name, got } : null; };
+    const f = await h.shellRec.wait(what, (ev) => !!read(ev), 10000, from);
+    return { ...read(f.ev), at: f.at };
+  };
+  const a = await userOf(A), b = await userOf(B), key = `Plans/${run}-join.md`, item = { appId: APP, viewId: "main", key, title: "Launch plan" };
+  m.feedLiveMs = await feedsLive(roomName("join-me"));
+
+  // Alice asks Bob. A heartbeat right behind it, which the host may fold into one with it, still carries the ask.
+  let t = now();
+  let book = new Map([[b, { id: `ask_${run}`, name: "Bob", item, at: Date.now() }]]);
+  const live = () => ({ v: 1, since: 0, name: "The boss", ...sdk.extrasOf(book, [], Date.now()) });
+  await Promise.all([beat(A, "e2e-join-a", live()), beat(A, "e2e-join-a", live()), beat(A, "e2e-join-a", live())]);
+  const ask = await heard(B, "Bob's Mini to hear Alice's ask", t, (x) => !x.mine && sdk.parseAsk(x.live, b));
+  m.askMs = r1(ask.at - t);
+  must(ask.from === a && ask.name === "Alice", "the ask does not carry who sent it, by the portal's word", ask);
+  must(canon(ask.got) === canon({ id: `ask_${run}`, item }), "the ask changed on its way", ask.got);
+  must(!B.rec.since(t).some((f) => JSON.stringify(f.ev).includes(`ask_${run}`)), "an app's socket carried an ask");
+
+  // Bob answers. Alice hears it from Bob, and so does Bob's other window, marked as his own.
+  t = now();
+  await beat(B, "e2e-join-b", { v: 1, since: 0, ...sdk.extrasOf(new Map(), [{ id: ask.got.id, say: "coming", at: Date.now() }], Date.now()) });
+  const said = await heard(A, "Alice's Mini to hear the answer", t, (x) => !x.mine && sdk.parseAnswers(x.live).length && sdk.parseAnswers(x.live));
+  m.answerMs = r1(said.at - t);
+  book = sdk.answered(book, said.from, said.got, Date.now());
+  must(book.get(b)?.say === "coming", "the answer does not settle the ask", { said, book: [...book] });
+  must(!sdk.extrasOf(book, [], Date.now()).asks, "an answered ask is still sent");
+  await heard(B, "Bob's other window to hear his answer", t, (x) => x.mine && sdk.parseAnswers(x.live).some((y) => y.id === ask.got.id));
+
+  // Nothing is stored: a Mini that comes later finds no ask.
+  const room = (await A.call("GET", `/api/v1/collab/workspace/${enc(A.wsId)}/people?account=${enc(A.acct)}&org=${enc(A.org)}&app_id=core`)).json;
+  must(!JSON.stringify(room).includes(`ask_${run}`), "the ask was stored", room);
+
+  // The most an ask can hold still goes through: 24 people, and the longest key and title.
+  const many = new Map(Array.from({ length: 24 }, (_, i) => [i ? `usr_${String(i).padStart(32, "0")}` : b, { id: `ask_${run}_big`, name: "x", item: { appId: APP, viewId: "main", key: "\u20ac".repeat(120), title: "\u20ac".repeat(120) }, at: Date.now() }]));
+  t = now();
+  const big = { v: 1, app: APP, view: "main", key: "\u20ac".repeat(120), title: "\u20ac".repeat(120), since: Date.now(), ...sdk.extrasOf(many, [], Date.now()) };
+  must(big.asks?.[0]?.to.length === 24, "the largest ask was left out", big);
+  await beat(A, "e2e-join-a", big);
+  must((await heard(B, "Bob's Mini to hear the largest ask", t, (x) => !x.mine && sdk.parseAsk(x.live, b))).got.id === `ask_${run}_big`, "another ask came");
+
+  // Someone who may only look can be asked and can ask: the portal relays their heartbeat like anyone's.
+  await ensureViewer(roomName("join-me"), m);
+  const v = await userOf(VW);
+  t = now();
+  await beat(VW, "e2e-join-v", { v: 1, since: 0, ...sdk.extrasOf(new Map([[a, { id: `ask_${run}_v`, name: "Alice", item, at: Date.now() }]]), [], Date.now()) });
+  must((await heard(A, "Alice's Mini to hear the viewer's ask", t, (x) => !x.mine && sdk.parseAsk(x.live, a))).from === v, "the viewer's ask came from someone else");
   return m;
 }
 
@@ -3601,8 +3675,20 @@ async function teamShelf() {
   const both = await read(B);
   must(mine(both) === "Plan,Budget" && both.find((e) => e.id === plan.id)?.note === "For Friday", "the move and the line are not both there", both);
 
+  // The item is renamed while both have it open. Both write the new name at once: one does, and the other, reading again, finds
+  // it done and writes nothing. Its place, its line and who kept it stay.
+  const old = both.find((e) => e.id === plan.id), name = "Plan for May";
+  const follow = async (h, e) => { const set = sdk.retitled(e, "Plan", name); return set.length ? write(h, set.map(put)) : null; };
+  const tries = await Promise.all([follow(A, old), follow(B, old)]);
+  must(tries.filter((r) => r.applied?.length === 1).length === 1 && tries.filter((r) => r.rejected?.[0]?.code === "conflict").length === 1, "two windows that followed one rename did not end as one write", tries);
+  const renamed = (await read(A)).find((e) => e.id === plan.id);
+  must(await follow(B, renamed) === null, "a window wrote a name that was there already");
+  must(JSON.stringify(sdk.shelfValue(renamed)) === JSON.stringify(sdk.shelfValue({ ...old, title: name })), "a rename changed more than the title", renamed);
+  must(mine(await read(B)) === `${name},Budget`, "B does not see the new name", await read(B));
+  await write(A, [put({ ...renamed, title: "Plan" })]);
+
   // Taken off for everyone, and put back with Undo as it was.
-  const was = both.find((e) => e.id === plan.id);
+  const was = (await read(A)).find((e) => e.id === plan.id);
   await write(B, [{ op: "del", id: was.id, ifSeq: was.seq }]);
   must(mine(await read(A)) === "Budget", "A still sees what B took off");
   must((await write(B, [put({ ...was, seq: 0 })])).applied?.length === 1, "Undo was refused");
@@ -3614,6 +3700,68 @@ async function teamShelf() {
   const refused = await VW.call("POST", core(VW, "/ops"), { session: "e2e-shelf-v", ops: [{ op: "del", id: was.id }] }, { allow: ["*"] });
   must(refused.status === 403 && refused.json?.error?.detail?.code === "collab_forbidden", "a viewer could change the shelf", [refused.status, refused.json]);
   must(mine(await read(A)) === "Plan,Budget", "the refused change left a mark");
+  return m;
+}
+
+/**
+ * Statuses (collaboration-framework.md, "Status"; core room `core/status`): what one person says of themselves reaches the other's
+ * shell and no app, nobody can say it for somebody else (not under the other's id, not over what they said, not with the other's
+ * name in the value), it ends by itself and its owner takes it away without touching a newer one, and a viewer reads it and cannot
+ * write. Entries are written and read with the shell's own module (state/teamStatusLogic.ts).
+ */
+async function teamStatus() {
+  const m = {};
+  metrics.scenarios["team-status"] = m;
+  const core = (h, tail = "") => `/api/v1/collab/workspace/${enc(h.wsId)}/status${tail}?account=${enc(h.acct)}&org=${enc(h.org)}&app_id=core`;
+  const write = async (h, ops, o) => (await h.call("POST", core(h, "/ops"), { session: `e2e-status-${h.acct}`.slice(0, 60), ops }, o)).json;
+  const raw = async (h) => Object.entries((await h.call("GET", core(h))).json.entries ?? {}).filter(([, e]) => !e.tomb);
+  const read = async (h, at = Date.now()) => new Map((await raw(h)).map(([id, e]) => sdk.parseStatus({ id, value: e.value, seq: e.seq, by: e.by }, at)).filter((s) => s && !sdk.isOver(s, at)).map((s) => [s.who, s]));
+  const alice = await userOf(A), bob = await userOf(B), id = sdk.statusEntryId(alice);
+  const say = (text, end = {}) => ({ op: "set", id, value: sdk.statusValue({ text, at: Date.now(), ...end }) });
+  m.feedLiveMs = await feedsLive(roomName("team-status"));
+
+  // Alice says it; Bob's shell hears it with the Portal's stamp of who wrote it, and no app does.
+  const t = now();
+  must((await write(A, [say("Back on Monday")])).applied?.length === 1, "a status was refused");
+  const heard = await B.shellRec.wait("B's shell to hear of the status", (ev) => ev.type === "portal.collab.ops" && ev.target?.id === "core/status" && ev.data?.ops?.some((o) => o.id === id), 10000, t);
+  m.statusMs = r1(heard.at - t);
+  const op = heard.ev.data.ops.find((o) => o.id === id);
+  must(op.by === alice && sdk.parseStatus(op, Date.now())?.text === "Back on Monday", "the change did not come as Alice's own", op);
+  must(!B.rec.since(t).some((f) => f.ev.target?.id === "core/status"), "an app's socket carried a status");
+  must((await read(B)).get(alice)?.text === "Back on Monday", "B does not read what Alice says", [...(await read(B))]);
+
+  // Bob writes under Alice's id, and claims in the value to be her: the Portal stamps it as his, so nobody reads it as hers.
+  const forged = await write(B, [{ op: "set", id, value: { ...sdk.statusValue({ text: "I quit", at: Date.now() }), by: alice, who: alice } }]);
+  must(forged.applied?.length === 1, "the forged entry was not even taken, so this shows nothing", forged);
+  const [, entry] = (await raw(A)).find(([k]) => k === id);
+  must(entry.by === bob && entry.value.text === "I quit", "the Portal did not stamp Bob's write as Bob's", entry);
+  for (const h of [A, B]) must(!(await read(h)).has(alice) && ![...(await read(h)).values()].some((s) => s.text === "I quit"), "what Bob wrote is read as a status", [...(await read(h))]);
+  // Alice says it again, over his; and Bob's own stands beside it under his own id.
+  await write(A, [say("Out today")]);
+  await write(B, [{ ...say("Heads down"), id: sdk.statusEntryId(bob) }]);
+  const both = await read(A);
+  must(both.get(alice)?.text === "Out today" && both.get(bob)?.text === "Heads down" && both.size === 2, "the two statuses are not both there", [...both]);
+
+  // One with an end: past it nobody reads it. Her own Mini takes it away, unless she has said something newer since.
+  await write(A, [say("In a meeting", { until: Date.now() + 1500 })]);
+  const short = (await read(B)).get(alice);
+  must(short && sdk.statusWords(short, Date.now()).startsWith("In a meeting, until "), "B does not read the status with its end", short);
+  await until("the status to end by itself", async () => !(await read(B)).has(alice), 6000, 100);
+  must((await raw(B)).some(([k]) => k === id), "the entry was gone before its owner took it away");
+  await write(A, [say("At a customer")]);
+  must((await write(A, [{ op: "del", id, ifSeq: short.seq }])).rejected?.[0]?.code === "conflict", "tidying up an old status took a newer one away");
+  must((await read(B)).get(alice)?.text === "At a customer", "the newer status is gone");
+
+  // Someone who may only look reads it, and cannot write one.
+  await ensureViewer(roomName("team-status"), m);
+  must((await read(VW)).get(alice)?.text === "At a customer", "the viewer cannot read a status");
+  const refused = await VW.call("POST", core(VW, "/ops"), { session: "e2e-status-v", ops: [{ ...say("Here"), id: sdk.statusEntryId(await userOf(VW)) }] }, { allow: ["*"] });
+  must(refused.status === 403 && refused.json?.error?.detail?.code === "collab_forbidden", "a viewer could write a status", [refused.status, refused.json]);
+
+  // Cleared: gone for everyone.
+  await write(A, [{ op: "del", id }]);
+  await write(B, [{ op: "del", id: sdk.statusEntryId(bob) }]);
+  must((await read(B)).size === 0, "a cleared status is still there", [...(await read(B))]);
   return m;
 }
 
@@ -3646,9 +3794,11 @@ const SCENARIOS = [
   { name: "messages-own-bots", run: messagesOwnBots },
   { name: "messages-nonmember", run: messagesNonmember },
   { name: "messages-grant", run: messagesGrant },
-  // Mini's own: who is here, discussions and the team shelf, over any app
+  // Mini's own: who is here, asking them to come and look, discussions, the team shelf and statuses, over any app
   { name: "shared-items", run: sharedItems },
+  { name: "join-me", run: joinMe },
   { name: "team-shelf", run: teamShelf },
+  { name: "team-status", run: teamStatus },
   // Portal's Messages view in the real shell (Chrome): installs Portal itself, so it runs with any --app.
   { name: "portal-messages-ui", run: portalMessagesUi },
   // ---- company

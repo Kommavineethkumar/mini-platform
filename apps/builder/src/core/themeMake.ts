@@ -6,56 +6,26 @@ import { base64Of, png } from "./draw/png";
 import { THEME_METHOD } from "./draw/skills";
 import { themeSheet } from "./draw/themeArt";
 import { hueOf } from "./draw/tones";
+import { bestOf, channels, contrast, hexOf, mix, toHex } from "./themeColour";
+import { type Depth, DEPTHS, finishLook, finishOwn, finishTokens, type Surfaced } from "./themeFinish";
 
 export const THEME_TOKENS = ["ground", "raised", "field", "wash", "hair", "ink", "muted", "faint", "accent", "on-accent"] as const;
 export type ThemeToken = typeof THEME_TOKENS[number];
-/** "#rrggbb" each. `side`, the bar at the side, is a blend of the ground when the theme says nothing of its own. */
-export type ThemeTokens = Record<ThemeToken, string> & { side?: string };
+/**
+ * "#rrggbb" each. `side`, the bar at the side, is a blend of the ground when the theme says nothing of its own; `side2` is the colour
+ * the bar turns into at its foot and `pick` the row that is chosen, both worked out from the others when they are not given.
+ */
+export type ThemeTokens = Record<ThemeToken, string> & { side?: string; side2?: string; pick?: string };
 /** The slow light behind Mini's welcome screen, in the words a theme pack takes (ui/shell/src/state/backdrop.ts). */
 export interface MadeBackdrop { particles?: string; light?: string; glow?: number; grain?: number; density?: number; colors?: { light?: { glow: string }; dark?: { glow: string } } }
-export interface MadeTheme { name: string; radius: number; light: ThemeTokens; dark: ThemeTokens; backdrop?: MadeBackdrop }
+export interface MadeTheme { name: string; radius: number; /** How far cards and buttons stand off the page; "soft" when it is not said. */ depth?: Depth; light: ThemeTokens; dark: ThemeTokens; backdrop?: MadeBackdrop }
 export type MakeResult = { ok: true; theme: MadeTheme; from?: "words" | "site" | "file" } | { ok: false; error: string };
 export interface MakeDeps { model: HostModel; fetchPage?: (url: string) => Promise<string>; }
 
+/** The roundest a theme pack may be (PACK_RADIUS_MAX in ui/shell/src/state/themePack.ts). */
+const RADIUS_MAX = 1.5;
 const TEXT_MIN = 4.5;
 const MARK_MIN = 3;
-const HEX = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
-
-// ---------------------------------------------------------------- colour maths
-type Rgb = [number, number, number];
-
-function hexOf(v: unknown): string | null {
-  if (typeof v !== "string") return null;
-  const m = HEX.exec(v.trim());
-  if (!m) return null;
-  let h = m[1]!.toLowerCase();
-  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
-  return `#${h}`;
-}
-const channels = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
-const toHex = (c: Rgb): string => "#" + c.map((n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")).join("");
-function mix(a: string, b: string, t: number): string {
-  const x = channels(a);
-  const y = channels(b);
-  return toHex([0, 1, 2].map((i) => x[i]! + (y[i]! - x[i]!) * t) as Rgb);
-}
-function luminance(hex: string): number {
-  const [r, g, b] = channels(hex).map((n) => {
-    const s = n / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  }) as Rgb;
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-function contrast(a: string, b: string): number {
-  const la = luminance(a);
-  const lb = luminance(b);
-  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-}
-const bestOf = (on: string[]): string => {
-  const worst = (c: string) => Math.min(...on.map((o) => contrast(c, o)));
-  // style-ok: the two inks a made theme can put on its accent, written into the pack as data
-  return worst("#000000") >= worst("#ffffff") ? "#000000" : "#ffffff";
-};
 
 // ---------------------------------------------------------------- reading
 export function findLink(text: string): string | null {
@@ -80,7 +50,8 @@ function readTokens(raw: unknown): ThemeTokens | null {
   const onAccent = hexOf(r["on-accent"]) ?? bestOf([accent]);
   const side = hexOf(r.side);
   const t: ThemeTokens = { ground, raised, field, wash, hair, ink, muted, faint, accent, "on-accent": onAccent };
-  return side && side !== derivedSurfaces(t).side ? { ...t, side } : t;
+  const side2 = hexOf(r.side2 ?? r["x-side2"]), pick = hexOf(r.pick ?? r["x-pick"]);
+  return { ...t, ...(side && side !== derivedSurfaces(t).side ? { side } : {}), ...(side2 ? { side2 } : {}), ...(pick ? { pick } : {}) };
 }
 
 const BACKDROP_WORDS = { particles: ["dust", "embers", "snow", "stars", "none"], light: ["top-left", "top-right", "bottom-left", "bottom-right", "center"] } as const;
@@ -103,9 +74,10 @@ export function readTheme(raw: unknown): MadeTheme | null {
   const dark = readTokens(r.dark);
   if (!light || !dark) return null;
   const name = typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 40) : "My theme";
-  const radius = typeof r.radius === "number" && Number.isFinite(r.radius) ? Math.max(0, Math.min(2, r.radius)) : 1;
+  const radius = typeof r.radius === "number" && Number.isFinite(r.radius) ? Math.max(0, Math.min(RADIUS_MAX, r.radius)) : 1;
   const backdrop = readBackdrop(r.backdrop);
-  return { name, radius, light, dark, ...(backdrop ? { backdrop } : {}) };
+  const depth = DEPTHS.find((d) => d === r.depth);
+  return { name, radius, ...(depth ? { depth } : {}), light, dark, ...(backdrop ? { backdrop } : {}) };
 }
 
 const parseReply = (text: string): MadeTheme | null => readTheme(jsonIn(text));
@@ -134,6 +106,8 @@ export function themeProblems(t: MadeTheme): string[] {
 }
 
 const chroma = (hex: string): number => { const c = channels(hex); return Math.max(...c) - Math.min(...c); };
+/** The most a large surface may differ between its strongest and weakest channel (0 to 255) before it shouts. */
+const LOUD = { light: 48, dark: 34 } as const;
 const PLAIN_ASK = /\b(?:gr[ae]y|black|white|mono\w*|neutral|plain|minimal\w*|no colou?r)\b/i;
 /**
  * What makes a theme weak though it reads well, in sentences for the model: the look a person would call bland or broken. These are
@@ -144,7 +118,16 @@ export function themeFaults(t: MadeTheme, ask = ""): string[] {
   for (const mode of ["light", "dark"] as const) {
     const m = t[mode];
     if (contrast(m.raised, m.ground) < 1.02 && contrast(m.hair, m.raised) < 1.12) out.push(`In the ${mode} look, cards do not lift off the page: move raised a visible step from ground.`);
+    if (contrast(m.hair, m.raised) > 1.9) out.push(`In the ${mode} look, the lines (hair) are drawn too strongly. Bring them close to raised, so they are felt more than seen.`);
+    const side = derivedSurfaces(m).side;
+    if (m.side && contrast(side, m.ground) < 1.03 && chroma(side) - chroma(m.ground) < 6) out.push(`In the ${mode} look, the side bar and the page are the same colour. Give the side bar more of the material.`);
+    // Lists and side panes are drawn on field, wash and side: a colour that is lovely on a button is tiring across half a window.
+    const loud = (["ground", "raised", "field", "wash"] as const).filter((k) => chroma(m[k]) > LOUD[mode]);
+    if (loud.length) out.push(`In the ${mode} look, ${loud.join(" and ")} ${loud.length > 1 ? "are" : "is"} too strongly coloured to fill half a window. Keep the hue and take most of the colour out.`);
+    if (chroma(side) > LOUD[mode] * 1.5) out.push(`In the ${mode} look, the side bar is too strongly coloured to look at all day. Calm it.`);
   }
+  const night = hueOf(t.dark.wash);
+  if (night !== null && night >= 42 && night <= 75 && chroma(t.dark.wash) > 26) out.push("The dark surfaces are a dark yellow, which looks like mud. At night let yellow live in the accent and make the surfaces a neighbour: warm brown, deep green or ink blue.");
   if (!PLAIN_ASK.test(ask) && [t.light, t.dark].every((m) => chroma(m.ground) < 3 && chroma(m.raised) < 3)) out.push("Every surface is plain grey, so only the buttons carry the mood. Tint ground, raised, field and side with the hue of the material.");
   const a = hueOf(t.light.accent), b = hueOf(t.dark.accent);
   if (a !== null && b !== null && Math.min(Math.abs(a - b), 360 - Math.abs(a - b)) > 55) out.push("The light and the dark accent are two different colours. Keep one, lighter in the dark look.");
@@ -164,6 +147,9 @@ function nudge(from: string, on: string[], min: number, target?: string): string
 function derivedSurfaces(t: ThemeTokens): { raised2: string; desk: string; side: string } {
   return { raised2: mix(t.raised, t.ink, 0.03), desk: mix(t.ground, t.ink, 0.08), side: t.side ?? mix(t.ground, t.ink, 0.04) };
 }
+
+/** A mode's colours with the surfaces it leaves to Mini filled in: what its finish is worked out from. */
+const surfacedOf = (t: ThemeTokens): Surfaced => ({ ...t, ...derivedSurfaces(t) });
 
 /** Mini's softened ink; it has to stay readable on every surface too. */
 const ink2Of = (t: ThemeTokens): string => mix(t.ink, t.ground, 0.08);
@@ -203,21 +189,29 @@ function slug(name: string): string {
   return ("my-" + (s || "theme")).slice(0, 30).replace(/-+$/, "");
 }
 
-function packTokens(t: ThemeTokens): Record<string, string> {
+function packTokens(t: ThemeTokens, depth: Depth): Record<string, string> {
   // Write the derived surfaces out, so Mini uses exactly the colours checked here.
-  return { ...t, ...derivedSurfaces(t), find: t.accent, "on-find": t["on-accent"] };
+  const { side2: _foot, pick: _pick, ...plain } = t;
+  return { ...plain, ...derivedSurfaces(t), find: t.accent, "on-find": t["on-accent"], ...finishOwn(surfacedOf(t), depth) };
 }
 
 export function toPackFile(t: MadeTheme): { kind: "pack"; theme: Record<string, unknown> } {
+  const depth = t.depth ?? "soft";
+  const light = packTokens(t.light, depth), dark = packTokens(t.dark, depth);
+  // A pack draws a control the same way in both modes, so one that reads in only one of them is left as Mini draws it.
+  const both = (k: string) => { const has = k in light && k in dark; if (!has) { delete light[k]; delete dark[k]; } return has; };
+  const has = { chip: both("x-chip"), tab: both("x-tab") };
   return {
     kind: "pack",
     theme: {
+      format: 2,
       id: slug(t.name),
       name: t.name,
       material: "solid",
       radius: t.radius,
       ...(t.backdrop ? { backdrop: t.backdrop } : {}),
-      tokens: { light: packTokens(t.light), dark: packTokens(t.dark) },
+      tokens: { light, dark },
+      ...finishLook(t.radius, depth, has),
     },
   };
 }
@@ -226,9 +220,18 @@ export function fromPackFile(raw: unknown): MadeTheme | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as { kind?: unknown; theme?: unknown };
   if (r.kind !== "pack" || !r.theme || typeof r.theme !== "object") return null;
-  const th = r.theme as { name?: unknown; radius?: unknown; backdrop?: unknown; tokens?: { light?: unknown; dark?: unknown } };
+  const th = r.theme as { name?: unknown; radius?: unknown; backdrop?: unknown; scales?: { shadows?: unknown }; tokens?: { light?: unknown; dark?: unknown } };
   if (!th.tokens || typeof th.tokens !== "object") return null;
-  return readTheme({ name: th.name, radius: th.radius, backdrop: th.backdrop, light: th.tokens.light, dark: th.tokens.dark });
+  const shadows = th.scales?.shadows && typeof th.scales.shadows === "object" ? th.scales.shadows : {};
+  const depth = DEPTHS.find((d) => d !== "soft" && Object.hasOwn(shadows, d));
+  const theme = readTheme({ name: th.name, radius: th.radius, depth, backdrop: th.backdrop, light: th.tokens.light, dark: th.tokens.dark });
+  return theme && { ...theme, light: chosenOnly(theme.light), dark: chosenOnly(theme.dark) };
+}
+
+/** Without the finish that was worked out for it, so that it follows when the colours are changed. */
+function chosenOnly(t: ThemeTokens): ThemeTokens {
+  const { side2, pick, ...plain } = t, f = finishTokens(surfacedOf(plain), "soft");
+  return { ...plain, ...(side2 && side2 !== f.side2 ? { side2 } : {}), ...(pick && pick !== f.pick ? { pick } : {}) };
 }
 
 // ---------------------------------------------------------------- the page
@@ -262,30 +265,38 @@ ${THEME_METHOD}
 
 HOW TO ANSWER
 Reply with ONLY one JSON object, no words around it:
-{"name": string (1 to 3 words), "radius": number from 0 (sharp corners) to 2 (very round), "light": {tokens}, "dark": {tokens}, "backdrop": {...}}
-Each tokens object has exactly these keys, all "#rrggbb": ${THEME_TOKENS.join(", ")}, side.
-ground = page background; raised = cards on it; field = inputs; wash = soft hover fill; hair = thin lines; side = the bar at the side;
+{"name": string (1 to 3 words), "radius": number from 0 (sharp corners) to ${RADIUS_MAX} (very round), "depth": ${DEPTHS.map((d) => `"${d}"`).join(" | ")}, "light": {tokens}, "dark": {tokens}, "backdrop": {...}}
+Each tokens object has exactly these keys, all "#rrggbb": ${THEME_TOKENS.join(", ")}, side, side2, pick.
+ground = page background; raised = cards on it; field = inputs; wash = soft hover fill; hair = thin lines; side = the bar at the side, at its top; side2 = the same bar at its foot; pick = the row that is chosen in a list;
 ink = main text; muted = softer text; faint = faintest text; accent = buttons and links; on-accent = text on the accent.
 backdrop: {"particles": ${BACKDROP_WORDS.particles.join("|")}, "light": ${BACKDROP_WORDS.light.join("|")}, "glow": 0 to 1, "grain": 0 to 1, "colors": {"light": {"glow": "#rrggbb"}, "dark": {"glow": "#rrggbb"}}}
-Rules Mini holds you to: ink, muted and faint reach 4.5 to 1 on ground, raised, field, wash and side; on-accent reaches 4.5 to 1 on accent; accent reaches 3 to 1 on ground and raised.
+Rules Mini holds you to: ink, muted and faint reach 4.5 to 1 on ground, raised, field, wash, side, side2 and pick; on-accent reaches 4.5 to 1 on accent; accent reaches 3 to 1 on ground and raised.
 light is a light theme (pale ground, dark ink); dark is a dark theme (deep ground, pale ink).`;
 
-/** Every colour of one mode, with the side bar's, for its picture. */
-export const paintedOf = (t: ThemeTokens): Record<string, string> => ({ ...t, side: derivedSurfaces(t).side });
+/** Every colour of one mode for its picture, with those its finish adds; `glow` is the light behind the page. */
+export function paintedOf(theme: MadeTheme, mode: "light" | "dark"): Record<string, string> {
+  const t = theme[mode], f = finishTokens(surfacedOf(t), theme.depth ?? "soft");
+  return { ...t, ...derivedSurfaces(t), side2: f.side2, pick: f.pick, lift: f.lift, fill: f.fill, tile: f.tile, shade: f.far.slice(0, 7), glow: theme.backdrop?.colors?.[mode]?.glow ?? t.accent };
+}
 const LOOK = `This is your theme on a small Mini window: light on the left, dark on the right. Look at it with the questions under "Look, then fix". If you would live with it for a year, answer with the one line @@OK. If not, fix the worst thing and answer with the whole JSON object again.`;
 
-/** Shows the model its theme as a picture, once. Gives the theme it drew after seeing it when that one is sound, else the one it had. */
+/** A theme that was changed after the first look is a theme nobody has seen, so it is looked at once more. */
+const LOOKS = 2;
+/** Shows the model its theme as a picture until it is content, twice at most. Gives the last theme that was sound. */
 async function lookAgain(model: HostModel, asked: string, theme: MadeTheme, ask: string): Promise<MadeTheme> {
+  let at = theme;
   try {
-    const data = base64Of(png(themeSheet(paintedOf(theme.light), paintedOf(theme.dark), theme.radius)));
-    let text = "";
-    const messages = [{ role: "system", content: SYSTEM }, { role: "user", content: asked }, { role: "assistant", content: JSON.stringify(theme) }, { role: "user", content: [{ type: "image", mediaType: "image/png", data }, { type: "text", text: LOOK }] }];
-    for await (const c of model.complete(messages as never, { maxTokens: 1800, temperature: 0.7, thinking: "off", signal: new AbortController().signal })) if (c.type === "text") text += c.text; else if (c.type === "error") return theme;
-    const next = parseReply(text);
-    return next && !themeProblems(next).length && themeFaults(next, ask).length <= themeFaults(theme, ask).length ? next : theme;
-  } catch {
-    return theme; // a model that cannot take pictures: the theme was checked and stands
-  }
+    for (let look = 0; look < LOOKS; look++) {
+      const data = base64Of(png(themeSheet(paintedOf(at, "light"), paintedOf(at, "dark"), at)));
+      let text = "";
+      const messages = [{ role: "system", content: SYSTEM }, { role: "user", content: asked }, { role: "assistant", content: JSON.stringify(at) }, { role: "user", content: [{ type: "image", mediaType: "image/png", data }, { type: "text", text: LOOK }] }];
+      for await (const c of model.complete(messages as never, { maxTokens: 1800, temperature: 0.7, thinking: "off", signal: new AbortController().signal })) if (c.type === "text") text += c.text; else if (c.type === "error") return at;
+      const next = parseReply(text);
+      if (!next || themeProblems(next).length || themeFaults(next, ask).length > themeFaults(at, ask).length || JSON.stringify(next) === JSON.stringify(at)) return at;
+      at = next;
+    }
+  } catch { /* a model that cannot take pictures: the theme was checked and stands */ }
+  return at;
 }
 
 const ask1 = (model: HostModel, user: string): Promise<string> => askModel(model, SYSTEM, user, { maxTokens: 1800 });

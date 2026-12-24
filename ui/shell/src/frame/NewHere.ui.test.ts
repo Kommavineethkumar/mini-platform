@@ -1,0 +1,168 @@
+// @vitest-environment happy-dom
+// The welcome on Home, in the shell against a small stand-in for the Portal: for someone who joined lately, for someone added to a
+// project, not for the maker of a place nor for someone who has been here for long, and how it goes. newHere.e2e.test.ts does the
+// same against the real Portal with two people.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { apps, contexts, layout, status } from "../state/store";
+import { newHere, resetNewHereForTests } from "../state/newHereStore";
+import { resetShelfForTests } from "../state/teamShelf";
+import { discussionEntryId } from "@mini/types/itemDiscussion";
+import { firstPos, shelfValue } from "../state/teamShelfLogic";
+import { storySheet } from "../state/starters";
+import { NewHereCard } from "./NewHereCard";
+
+const BOARD = "dev.mini.teamboard", NOTES = "dev.mini.notes", DAY = 864e5;
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
+const portal = vi.hoisted(() => ({ calls: [] as string[], answers: {} as Record<string, unknown>, shelf: {} as Record<string, unknown>, started: null as unknown, down: false }));
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  const req = async (_method: string, path: string) => {
+    await Promise.resolve();
+    if (path.includes("/shelf?")) return { head: 1, entries: portal.shelf };
+    if (path.includes("/starters?")) return { head: 1, entries: portal.started ? { place: portal.started } : {} };
+    return {};
+  };
+  const api = async (_a: string, method: string, path: string) => {
+    await Promise.resolve();
+    portal.calls.push(`${method} ${path}`);
+    if (portal.down) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never);
+    return portal.answers[path.split("?")[0]] ?? {};
+  };
+  return { ...m, req, api: { ...m.api, portal: api } };
+});
+
+let root: HTMLElement;
+const flush = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 30; i++) await Promise.resolve(); });
+const card = () => root.querySelector<HTMLElement>(".new-here");
+const texts = (sel: string) => [...must(card()).querySelectorAll(sel)].map((e) => e.textContent);
+const press = (name: string) => act(async () => { must([...must(card()).querySelectorAll("button")].find((b) => b.textContent?.includes(name))).click(); });
+const tree = (projects: string[] = [], active?: string) => ({
+  active: { account: "acc", org: "org", workspace: "acc/ws", ...(active ? { project: active } : {}) }, local: [{ id: "local:me", name: "Mine" }],
+  accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Sara" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role: "member", projects: projects.map((id) => ({ id, name: id === "p1" ? "Atlas" : id, role: "member" })) }] }] }],
+}) as never;
+const joined = (days: number) => { portal.answers["orgs/org/members"] = { members: [{ userId: "u_x", name: "Sarah", joinedAt: 1 }, { userId: "u_me", name: "Sara", joinedAt: Date.now() - days * DAY }] }; };
+const show = async (quiet = false) => { await act(async () => { render(h(NewHereCard, { quiet }), root); }); await flush(5); };
+const again = async () => { await act(async () => { render(null, root); }); resetNewHereForTests(); await show(); };
+
+const board = (tasks: object[]) => ({ board: { id: "b", columns: [{ id: "todo" }, { id: "done" }] }, tasks });
+const kept = { [discussionEntryId(NOTES, "n1")]: { value: shelfValue({ id: "", app: NOTES, key: "n1", title: "Atlas brief", pos: firstPos([]), by: { id: "u_asha", name: "Asha" }, at: 5, seq: 0 }), seq: 1, by: "u_asha", at: 5 } };
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  localStorage.clear(); resetNewHereForTests(); resetShelfForTests();
+  Object.assign(portal, { calls: [], shelf: {}, started: null, down: false });
+  portal.answers = {
+    "workspaces/ws": { workspace: { id: "ws", createdBy: "u_asha", description: "", leadUserId: "u_asha" } },
+    "workspaces/ws/members": { members: [{ userId: "u_me", name: "Sara", role: "member" }, { userId: "u_ben", name: "Ben", role: "admin" }, { userId: "u_asha", name: "Asha", role: "admin" }] },
+    "workspaces/ws/board": board([]),
+  };
+  status.value = "online" as never;
+  layout.value = { mode: 1, items: [] } as never;
+  apps.value = [BOARD, NOTES].map((id) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name: id === BOARD ? "Board" : "Notes", views: [{ id: "main", title: "Main", slots: ["pane"] }] } })) as never;
+  contexts.value = tree();
+});
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); vi.useRealTimers(); });
+
+describe("who sees it", () => {
+  it("is someone who joined lately: the place, the people, and their first task", async () => {
+    joined(1);
+    portal.answers["workspaces/ws/board"] = board([{ id: "t1", title: "Write the plan", column: "todo", due: "2027-01-04", assignee: "user:u_me" }, { id: "t2", title: "Spare", column: "todo", assignee: null }]);
+    portal.shelf = kept;
+    portal.started = { value: { set: "launch", name: "A launch", byName: "Asha", at: Date.now() - DAY }, seq: 1, by: "u_asha", at: 1 };
+    await show();
+    expect(must(card()).querySelector("h2")?.textContent).toBe("Welcome to Design");
+    expect(texts(".new-here-sub")[0]).toMatch(/^A workspace at Acme.*Asha started it with “A launch”/);
+    expect(texts(".new-here-who")).toEqual(["AshaLeads it", "BenLooks after it"]);
+    expect(texts(".home-row-title")).toEqual(["Write the plan", "Atlas brief"]);
+    expect(texts(".new-here-first")).toEqual(["Start here"]);
+    expect(must(card()).querySelectorAll(".mini-btn.primary, .btn.primary, [data-kind=primary]").length).toBeLessThanOrEqual(1);
+    expect(texts(".new-here-acts button")).toEqual(["Open the first task", "Got it"]);
+  });
+  it("is nobody who has been here for long, until they are added to a project", async () => {
+    joined(100);
+    await show();
+    expect(card()).toBeNull();
+    expect(portal.calls).toEqual(["GET orgs/org/members?q=Sara"]);
+    contexts.value = tree(["p1"], "p1");
+    portal.answers["projects/p1"] = { project: { createdBy: "u_asha", description: "The spring release", leadUserId: null, createdAt: Date.now() - 30 * DAY } };
+    portal.answers["projects/p1/board"] = board([]);
+    await again();
+    expect(must(card()).querySelector("h2")?.textContent).toBe("Welcome to Atlas");
+    expect(texts(".new-here-sub")).toEqual(["The spring release"]);
+    // Nobody is named in the project itself: it is open to the workspace, whose people are named.
+    expect(texts(".new-here-who").length).toBe(2);
+    // It has been going for a while, so there is a past to read, for them alone.
+    expect(texts(".new-here-acts button")).toEqual(["Read the story so far", "Got it"]);
+    await act(async () => { must(card()).querySelector<HTMLElement>(".new-here-acts button")?.click(); });
+    expect(storySheet.value?.label.project).toBe("Atlas");
+    expect(portal.calls.filter((c) => c.startsWith("GET orgs/")).length).toBe(1);
+  });
+  it("is not whoever made the place, nor someone alone in it, and neither is asked about again", async () => {
+    joined(1);
+    portal.answers["workspaces/ws"] = { workspace: { createdBy: "u_me" } };
+    await show();
+    expect(card()).toBeNull();
+    portal.calls = [];
+    await again();
+    expect(portal.calls).toEqual([]);
+    localStorage.clear();
+    portal.answers["workspaces/ws"] = { workspace: { createdBy: "u_gone" } };
+    portal.answers["workspaces/ws/members"] = { members: [{ userId: "u_me", name: "Sara", role: "member" }] };
+    await again();
+    expect(card()).toBeNull();
+  });
+  it("is nobody while titles are held back or the Portal does not answer, and it comes when it does", async () => {
+    joined(1);
+    await show(true);
+    expect(newHere.value).not.toBeNull();
+    expect(card()).toBeNull();
+    localStorage.clear(); portal.down = true;
+    await again();
+    expect(card()).toBeNull();
+    portal.down = false;
+    await again();
+    expect(card()).not.toBeNull();
+  });
+});
+
+describe("how it goes", () => {
+  it("opening the first thing leads to the next one, and after the last it is done for good", async () => {
+    joined(1);
+    portal.answers["workspaces/ws/board"] = board([{ id: "t1", title: "Write the plan", column: "todo", assignee: "user:u_me" }]);
+    portal.shelf = kept;
+    await show();
+    await press("Open the first task");
+    expect(layout.value.items.map((p) => p.appId)).toContain(BOARD);
+    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Got it"]);
+    await press("Atlas brief");
+    expect(card()).toBeNull();
+    await again();
+    expect(card()).toBeNull();
+  });
+  it("goes with Got it, and by itself after three days", async () => {
+    joined(1);
+    await show();
+    await press("Got it");
+    expect(card()).toBeNull();
+    await again();
+    expect(card()).toBeNull();
+
+    localStorage.clear();
+    await again();
+    expect(card()).not.toBeNull();
+    const stored = JSON.parse(must(localStorage.getItem("mini.newhere.v1")));
+    for (const k of Object.keys(stored["acc|u_me"].since)) stored["acc|u_me"].since[k] -= 3 * DAY;
+    localStorage.setItem("mini.newhere.v1", JSON.stringify(stored));
+    await again();
+    expect(card()).toBeNull();
+  });
+  it("a thing whose app is turned off is not offered", async () => {
+    joined(1);
+    portal.answers["workspaces/ws/board"] = board([{ id: "t1", title: "Write the plan", column: "todo", assignee: "user:u_me" }]);
+    apps.value = [];
+    await show();
+    expect(texts(".new-here-acts button")).toEqual(["Got it"]);
+  });
+});

@@ -7,9 +7,11 @@ import type { AppNotification, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
 import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, sameWork, targetOf, toItems, unreadCount, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { keepBack } from "./inboxMuteLogic";
+import { mutes, wireMutes } from "./inboxMutes";
 import { noteWords, openDiscussed } from "./itemDiscussions";
 import { resolveContext, sameContext } from "./contextSwitch";
-import { appById, contexts, eventTaps, openView, failToast, toast } from "./store";
+import { appById, contexts, eventTaps, openView, failToast, windowAttended } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import { focusDimActive } from "./focusDimSignals";
 
@@ -22,6 +24,8 @@ export const inboxError = signal<string | null>(null);
 const now = signal(Date.now());
 const book = signal<PresenceBook>(new Map());
 
+const bareId = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
+
 /** The organisation the inbox reads: the active team context, or `null` when the person is not connected to one. */
 export const inboxTeam = computed(() => {
   const t = contexts.value;
@@ -32,10 +36,14 @@ export const inboxTeam = computed(() => {
   return acct && org ? { account: acct.id, org: org.id, orgName: org.name } : null;
 });
 
-export const inboxUnread = computed(() => unreadCount(inboxItems.value));
+/** This organisation's mutes, and the rows they leave and keep back. What rings, counts or shows outside the Muted group reads `inboxHeard`. */
+export const inboxMutes = computed(() => { const t = inboxTeam.value; return t ? mutes.value.filter((m) => m.account === t.account && bareId(m.org) === bareId(t.org)) : []; });
+const sorted = computed(() => keepBack(inboxItems.value, inboxMutes.value, (account) => noteWords.me?.(account)));
+export const inboxHeard = computed(() => sorted.value.heard);
+export const inboxHeld = computed(() => sorted.value.held);
+export const inboxUnread = computed(() => unreadCount(inboxHeard.value));
 export const teammatesOnline = computed(() => onlineIn(book.value, contexts.value?.active, now.value));
 
-const bareId = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
 let known: Set<string> | null = null;
 let teamKey = "";
 const locallyRead = new Set<string>();
@@ -56,8 +64,10 @@ export async function refreshInbox(): Promise<void> {
     known = new Set(merged.map((i) => i.key));
     inboxItems.value = merged;
     inboxError.value = null;
+    const heard = new Set(inboxHeard.peek().map((i) => i.key)), aloud = fresh.filter((i) => heard.has(i.key));
+    // With no window in front it waits for the one catch-up (inboxCatchUp.ts).
     // During a focus block (labs.focusdim) new rows are not read out: mentions and reviews show as the band chip's soft dot.
-    if (fresh.length && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), fresh, Date.now(), noteWords), { key: "inbox", coalesceMs: 6000 });
+    if (aloud.length && windowAttended() && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), aloud, Date.now(), noteWords), { key: "inbox", coalesceMs: 6000 });
   } catch (e) {
     if (seq === reading) inboxError.value = explain(e);
   } finally {
@@ -70,8 +80,8 @@ export async function refreshInbox(): Promise<void> {
  * inbox). They are marked read at once; any the portal refuses are put back. Read state lives on the portal, so it holds
  * across reopen, reconnect and other devices.
  */
-export async function markInboxRead(key: string): Promise<void> {
-  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null);
+export async function markInboxRead(key: string, upTo = Number.POSITIVE_INFINITY): Promise<void> {
+  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null && i.note.createdAt <= upTo);
   if (!unread.length) return;
   const at = Date.now();
   let next = inboxItems.peek();
@@ -136,6 +146,7 @@ let readTimer: ReturnType<typeof setTimeout> | undefined;
 export function wireInbox(): void {
   if (wired) return;
   wired = true;
+  wireMutes();
   eventTaps.add((ev: MiniEvent) => {
     if (ev.type === "portal.event") {
       const team = inboxTeam.peek();

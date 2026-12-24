@@ -154,11 +154,12 @@ pub fn manifest_json_schema() -> Value {
                     "title": { "type": "string", "minLength": 1, "maxLength": 100 },
                     "action": { "type": "string" }, "view": { "type": "string" },
                     "map": { "type": "object" },
+                    "result": { "type": "object", "required": ["view"], "description": "Only with action: which own view shows what the action made. params values are $.path or templates into the action's output.", "properties": { "view": { "type": "string" }, "params": { "type": "object", "maxProperties": 50 } } },
                     "schemes": { "type": "array", "maxItems": 10, "items": { "type": "string", "pattern": r"^[a-z0-9+.-]{1,32}$" } },
                     "types": { "type": "array", "maxItems": 32, "items": { "type": "string", "pattern": r"^[A-Za-z0-9-]+/(\*|[A-Za-z0-9.+-]+)$" } },
                     "extensions": { "type": "array", "maxItems": 32, "items": { "type": "string", "pattern": r"^\.?[A-Za-z0-9._-]{1,32}$" } }
                 },
-                "oneOf": [ { "required": ["action"], "not": { "required": ["view"] } }, { "required": ["view"], "not": { "anyOf": [ { "required": ["action"] }, { "required": ["map"] } ] } } ]
+                "oneOf": [ { "required": ["action"], "not": { "required": ["view"] } }, { "required": ["view"], "not": { "anyOf": [ { "required": ["action"] }, { "required": ["map"] }, { "required": ["result"] } ] } } ]
             } },
             "surfaces": crate::surfaces::json_schema(),
             "topbar": crate::topbar::topbar_schema(),

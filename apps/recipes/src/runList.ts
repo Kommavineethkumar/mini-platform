@@ -15,8 +15,8 @@ export const LIST_MAX = 50;
 const MAX_VALUE = 4000;
 const MAX_TEXT = 200_000;
 
-/** The inputs that can change from run to run: anything typed. */
-export const listInputs = (recipe: Pick<Recipe, "inputs">): RecipeInput[] => recipe.inputs.filter((i) => i.type !== "choice");
+/** The inputs that can change from run to run: anything typed, but not one that is a list already. */
+export const listInputs = (recipe: Pick<Recipe, "inputs">): RecipeInput[] => recipe.inputs.filter((i) => i.type !== "choice" && !i.multiline);
 
 /** The one that most likely changes: an address or a path, else the first that must be filled in. */
 export function likelyInput(recipe: Pick<Recipe, "inputs">): RecipeInput | undefined {
@@ -34,8 +34,9 @@ export function listOffer(recipe: Recipe): { offered: boolean; why?: string } {
   if (!listInputs(recipe).length || recipe.prompt.trim() || !recipe.steps.length) return { offered: false };
   const asks = recipe.steps.find((s) => s.ask);
   if (asks) return { offered: false, why: `It can’t run for a list: “${stepName(asks)}” asks you first, at every run.` };
-  // The Browser keeps one page per watch ID and refuses a second one, so every run after the first would fail.
-  if (recipe.steps.some((s) => s.action === "browser.page.compare.v1")) return { offered: false, why: "It can’t run for a list: each page needs a watch ID of its own." };
+  // The Browser keeps one page per watch ID and refuses a second one, so every run after the first would fail. With no ID it
+  // goes by the page's address.
+  if (recipe.steps.some((s) => s.action === "browser.page.compare.v1" && s.input?.watchId)) return { offered: false, why: "It can’t run for a list: each page needs a short name of its own." };
   return { offered: true };
 }
 

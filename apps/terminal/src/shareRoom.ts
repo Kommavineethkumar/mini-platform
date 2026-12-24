@@ -1,0 +1,161 @@
+// The room of a workspace that holds the commands and snippets its people shared (commandShare.ts holds the rules for them).
+// Something goes there only when a person presses Share in the dialog. There is no live view of a terminal in it and no way to type
+// into one: it holds texts that were finished when they were sent. What people say about a command is in Mini's own discussion of it
+// (teamShare.tsx).
+import type { CollabRoomOptions, CollabStatus, MiniCollab } from "@mini/sdk";
+import type { CollabEntry } from "@mini/types";
+import { isOldReply, isShareKey, isSnippetKey, plainName, plainText, plainWords, readShared, readSharedSnippet, shareKey, snippetKey, stored, NOTE_MAX, type SharedCommand, type SharedSnippet } from "./commandShare";
+
+export const SHARES_ROOM = "shared-commands";
+/** The most that one entry of a room may hold. */
+const ENTRY_MOST = 64 * 1024;
+/** The room may hold 4 MB: a person's own oldest go when a new one would come close. */
+export const ROOM_MOST = 3.5 * 1024 * 1024;
+/** What one person keeps shared. */
+export const MINE_MOST = 20;
+/** What the list shows. */
+export const LIST_MOST = 100;
+/** Snippets one person keeps shared, and all that are shown. */
+export const MY_SNIPPETS_MOST = 50;
+export const SNIPPETS_MOST = 300;
+
+export interface TeamShare extends Pick<SharedCommand, "command" | "output" | "left" | "run" | "note"> {
+  key: string;
+  /** Who shared it, as they were called then; "You" for my own. */
+  by: string; mine: boolean;
+  at: number;
+  /** When the workspace got it, for what is new since I last looked. */
+  got: number;
+  /** The workspace's own order, for two that came in the same moment. */
+  seq: number;
+  /** Kept on this device until there is a connection. */
+  waiting: boolean;
+}
+/** A teammate's saved command, or mine that they see. It says nothing of running at once. */
+export interface TeamSnippet { key: string; by: string; mine: boolean; name: string; text: string; /** Kept on this device until there is a connection. */ waiting: boolean }
+export type Outgoing = Pick<SharedCommand, "command" | "output" | "left" | "run" | "note">;
+
+export interface ShareRoom {
+  /** The workspace or project it belongs to (`CollabScope.key`). */
+  readonly scope: string;
+  readonly status: CollabStatus;
+  canWrite(): boolean;
+  /** Newest first. */
+  list(): TeamShare[];
+  /** My own that sharing this much more takes off the list. */
+  makesWay(bytes: number): TeamShare[];
+  /** True when it waits for a connection. */
+  share(what: Outgoing): Promise<boolean>;
+  /** The oldest first: a new one comes at the end, as in a person's own list. */
+  snippets(): TeamSnippet[];
+  /** Share a snippet, or change the one of mine at `key`, which keeps its place. True when it waits for a connection. */
+  shareSnippet(what: Pick<TeamSnippet, "name" | "text">, key?: string): Promise<boolean>;
+  /** Stop sharing one of mine, a command or a snippet; the answer puts it back. */
+  stop(key: string): Promise<() => Promise<void>>;
+  onChange(f: () => void): () => void;
+  /** Something I sent while away was refused later; `f` gets the words for it. */
+  onRefused(f: (message: string) => void): () => void;
+  close(): void;
+}
+
+/** The room of the workspace or project Terminal is open in, or null in a person's own workspace. */
+export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">): Promise<ShareRoom | null> {
+  const scope = collab.scope(), me = scope.self?.id;
+  if (scope.kind === "personal" || !me) return null;
+  const options: CollabRoomOptions<SharedCommand | SharedSnippet> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, notifySetConfirmation: true /* "waits for a connection" ends then */, validate: (id, v) => (readShared(v) || readSharedSnippet(v) || isOldReply(id) ? null : "not a shared command") };
+  const room = await collab.room<SharedCommand | SharedSnippet, never>(SHARES_ROOM, options);
+  const name = plainName(scope.self?.name) || "A teammate";
+  // A value stays the same object until it changes: reading 100 outputs again for every press of a key would be felt.
+  const known = new WeakMap<object, SharedCommand | null>();
+  const read = (e: CollabEntry<SharedCommand | SharedSnippet>) => {
+    let s = known.get(e.value);
+    if (s === undefined) { s = readShared(e.value); known.set(e.value, s); }
+    return s;
+  };
+
+  /** Whose an entry is comes from the workspace (`by`), never from what stands in it. The name in it is only what to call them. */
+  const called = (id: string, name: string) => (id === me ? "You" : /^you$/i.test(name) || !name ? "A teammate" : name);
+
+  /** The room says when it came; a sender's own word for it may only be earlier (one that was put back or changed keeps its place). */
+  const since = (s: { at: number }, e: { at: number }) => Math.min(s.at || e.at, e.at || s.at);
+  /** Terminal keeps no more than `most` for one person, so anything past them is not from Terminal and crowds nobody out. */
+  const fair = <T extends { writer: string }>(all: T[], most: number): T[] => {
+    const kept = new Map<string, number>();
+    return all.filter((s) => { const n = (kept.get(s.writer) ?? 0) + 1; kept.set(s.writer, n); return n <= most; });
+  };
+
+  const list = (most = LIST_MOST): TeamShare[] => {
+    const shares: (TeamShare & { writer: string })[] = [];
+    for (const e of room.entries()) {
+      const s = isShareKey(e.id, e.by) ? read(e) : null;
+      if (!s) continue;
+      shares.push({ key: e.id, writer: e.by, by: called(e.by, s.by), mine: e.by === me, at: since(s, e), got: e.at, seq: e.seq, waiting: !!e.pending, command: s.command, output: s.output, left: s.left, run: s.run, note: s.note });
+    }
+    shares.sort((a, b) => b.at - a.at || b.seq - a.seq);
+    if (most === Number.POSITIVE_INFINITY) return shares;
+    return fair(shares, MINE_MOST).slice(0, most);
+  };
+
+  const snippets = (): TeamSnippet[] => {
+    const all: (TeamSnippet & { writer: string; at: number; seq: number })[] = [];
+    for (const e of room.entries()) {
+      const s = isSnippetKey(e.id, e.by) ? readSharedSnippet(e.value) : null;
+      if (s) all.push({ key: e.id, writer: e.by, by: called(e.by, s.by), mine: e.by === me, at: since(s, e), seq: e.seq, waiting: !!e.pending, name: s.name, text: s.text });
+    }
+    return fair(all.sort((a, b) => a.at - b.at || a.seq - b.seq), MY_SNIPPETS_MOST).slice(0, SNIPPETS_MOST);
+  };
+
+  const makesWay = (bytes: number): TeamShare[] => {
+    const mine = list(Number.POSITIVE_INFINITY).filter((s) => s.mine).reverse();
+    let size = bytes + stored(room.entries());
+    const go: TeamShare[] = [];
+    for (const s of mine) {
+      if (mine.length - go.length < MINE_MOST && size <= ROOM_MOST) break;
+      go.push(s);
+      size -= stored(room.get(s.key)?.value ?? null);
+    }
+    return go;
+  };
+
+  /** Replies I wrote in an older Terminal. A teammate's are theirs to remove. */
+  const oldReplies = () => (room.status === "live" ? room.entries().filter((e) => e.by === me && isOldReply(e.id)).map((e) => e.id) : []);
+
+  const does = async <T>(f: () => Promise<T>): Promise<T> => { try { return await f(); } catch (e) { throw said(e); } };
+  return {
+    scope: scope.key,
+    get status() { return room.status; },
+    canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
+    list: () => list(),
+    makesWay,
+    share: (what) => does(async () => {
+      const value: SharedCommand = { v: 1, kind: "command", by: name, at: Date.now(), command: plainText(what.command).trim(), output: plainText(what.output), left: what.left, run: what.run, note: plainWords(what.note, NOTE_MAX) };
+      const go = [...makesWay(stored(value)).map((s) => s.key), ...oldReplies()];
+      // The old ones go first, so the room has the space when the new one comes.
+      if (go.length) await room.batch(go.map((id) => ({ op: "del" as const, id })));
+      return !!(await room.update(shareKey(me), value)).pending;
+    }),
+    snippets,
+    async shareSnippet(what, key = snippetKey(me)) {
+      const was = readSharedSnippet(room.get(key)?.value);
+      if (!was && snippets().filter((s) => s.mine).length >= MY_SNIPPETS_MOST) throw new Error(`You share ${MY_SNIPPETS_MOST} snippets, the most one person can. Stop sharing one first.`);
+      const value: SharedSnippet = { v: 1, kind: "snippet", by: name, at: was?.at || Date.now(), name: plainName(what.name), text: plainText(what.text).trim() };
+      return does(async () => !!(await room.update(key, value)).pending);
+    },
+    stop: (key) => does(async () => {
+      const was = room.get(key)?.value;
+      await room.remove(key);
+      return () => does(async () => { if (was) await room.update(key, was); });
+    }),
+    onChange(f) { const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { for (const o of off) o(); }; },
+    onRefused: (f) => room.subscribe("unsent", (e) => f(e.message)),
+    close: () => room.close(),
+  };
+}
+
+/** Why the workspace did not take it, for the screen. */
+const said = (e: unknown): Error => {
+  const code = String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
+  if (code === "collab_forbidden") return new Error("You can read what is shared here, but not add to it. Ask someone who manages the workspace.");
+  if (code === "collab_too_large") return new Error("There is no room for this one. Take out some lines, or stop sharing something first.");
+  return new Error("It was not sent. Check your connection and try again.");
+};

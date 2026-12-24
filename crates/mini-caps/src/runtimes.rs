@@ -85,6 +85,11 @@ pub fn init(profile: &Path) {
 
 pub const SHARED: &str = "MINI_RUNTIMES";
 
+/// The folder with Mini's own data: no held program may read it as a whole.
+pub(crate) fn profile() -> Option<PathBuf> {
+    ROOT.get().and_then(|r| r.parent()).map(Path::to_path_buf)
+}
+
 /// Where they are kept, once something is there: a held program may read it.
 pub fn root() -> Option<PathBuf> {
     ROOT.get().filter(|r| r.is_dir()).cloned()

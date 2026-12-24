@@ -496,6 +496,11 @@
                   "required": [
                     "map"
                   ]
+                },
+                {
+                  "required": [
+                    "result"
+                  ]
                 }
               ]
             },
@@ -522,6 +527,22 @@
             "type": "string"
           },
           "map": {
+            "type": "object"
+          },
+          "result": {
+            "description": "Only with action: which own view shows what the action made. params values are $.path or templates into the action's output.",
+            "properties": {
+              "params": {
+                "maxProperties": 50,
+                "type": "object"
+              },
+              "view": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "view"
+            ],
             "type": "object"
           },
           "schemes": {

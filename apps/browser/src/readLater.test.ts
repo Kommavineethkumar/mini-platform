@@ -9,6 +9,8 @@ const posted: Record<string, unknown>[] = [];
 const fetchArticle = vi.hoisted(() => vi.fn());
 vi.mock("./shell", async (orig) => ({ ...(await orig<typeof import("./shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
 vi.mock("./mini", async (orig) => ({ ...(await orig<typeof import("./mini")>()), standalone: false }));
+const keepCopy = vi.hoisted(() => vi.fn<(id: string) => Promise<{ cut: boolean; pictures: Promise<void> } | null>>());
+vi.mock("./articles", async (orig) => ({ ...(await orig<typeof import("./articles")>()), keepCopy }));
 vi.mock("./pages", async (orig) => ({ ...(await orig<typeof import("./pages")>()), fetchArticle }));
 
 import { Main } from "./ui/Main";
@@ -17,9 +19,10 @@ import { activeTab, boot, bookmarks, dispatch, tabs } from "./state";
 import { owners, pages } from "./pages";
 import { closedList, loadClosed } from "./tabActions";
 import { handleSidebarCommand } from "./sidebar";
-import { LATER_MAX, type LaterList } from "./core/readLater";
+import { laterCopyKey } from "./core/laterCopy";
+import { LATER_COPIES_MAX, LATER_MAX, removeLater, restoreLater, setLaterCopy, type LaterList } from "./core/readLater";
 import { KV } from "./core/types";
-import { BUTTONS, PRIVATE_REFUSED, laterPrefs, learnMinutes, loadReadLater, readLater, readLaterStatus, saveLinkForLater, saveTabForLater, setLaterPrefs, waitingRow } from "./readLater";
+import { BUTTONS, PRIVATE_REFUSED, changeReadLater, laterPrefs, learnArticle, loadReadLater, readLater, readLaterStatus, saveGroupForLater, saveLinkForLater, saveTabForLater, setLaterPrefs, waitingRow } from "./readLater";
 
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const settle = (ms = 100) => act(async () => { await wait(ms); });
@@ -49,10 +52,12 @@ const band = () => {
   return { item: s.items.find((i) => i.id === "readLater"), row: s.menu.find((e) => e.id === "menu:readLater") };
 };
 const rows = () => [...document.querySelectorAll<HTMLElement>('[aria-label="More"] [role="menuitem"]')].map((el) => el.querySelector(".t")?.textContent ?? el.textContent?.trim());
-const article = (minutes: number, words = 900) => ({ url: "https://a.example/story", minutes, words, title: "", text: "", blocks: [{ t: "p" }, { t: "p" }, { t: "p" }] });
+const article = (minutes: number, words = 900) => ({ url: "https://a.example/story", minutes, words, title: "Tide tables", byline: "Ada", siteName: "Harbour", text: "", blocks: [{ t: "h", level: 1, text: "Tides" }, { t: "p", text: "Harbour secrets" }, { t: "p", text: "The water rises twice a day." }] });
+const copyOf = (id: string) => mini.kv.get<{ blocks: { text: string }[] }>(laterCopyKey(id));
+const pageOpen = (...ids: string[]) => { pages.value = Object.fromEntries(ids.map((id) => [id, { wvId: `wv-${id}`, loading: false }])) as never; };
 
 beforeEach(async () => {
-  posted.length = 0; handlers.clear(); fetchArticle.mockReset().mockRejectedValue(new Error("no text"));
+  posted.length = 0; handlers.clear(); keepCopy.mockReset().mockResolvedValue(null); fetchArticle.mockReset().mockRejectedValue(new Error("no text"));
   await init(); await boot({ wipePrivate: false });
   await dispatch(...tabs.peek().tabs.map((t) => ({ type: "close", id: t.id }) as const));
   await mini.kv.set(KV.closed, []); await loadClosed();
@@ -129,12 +134,75 @@ describe("saving the page in front", () => {
     expect(words().at(-1)).toBe("That tab shows another page now, so it stays open.");
   });
 
-  it("counts how long the page takes from its own text, and keeps only the number", async () => {
-    pages.value = { a: { wvId: "wv1", loading: false } } as never;
-    fetchArticle.mockResolvedValue({ ...article(7), text: "Harbour secrets" });
+  it("saves the page's words under a key of their own, so the list stays small, with how long they take", async () => {
+    pageOpen("a");
+    fetchArticle.mockResolvedValue(article(7));
     await act(async () => { await saveTabForLater("a"); await wait(); });
-    expect((await stored())?.items[0]?.minutes).toBe(7);
+    const row = need((await stored())?.items[0]);
+    expect(row).toMatchObject({ minutes: 7, copyAt: expect.any(Number) });
     expect(JSON.stringify(await stored())).not.toContain("Harbour secrets");
+    expect((await copyOf(row.id))?.blocks.map((b) => b.text)).toEqual(["Tides", "Harbour secrets", "The water rises twice a day."]);
+  });
+
+  it("takes the words away with the row, and Undo brings both back", async () => {
+    pageOpen("a");
+    fetchArticle.mockResolvedValue(article(7));
+    await act(async () => { await saveTabForLater("a"); await wait(); });
+    const row = need((await stored())?.items[0]);
+    await changeReadLater((s) => removeLater(s, row.id));
+    expect(await copyOf(row.id)).toBeUndefined();
+    await changeReadLater((s) => restoreLater(s, row, 0));
+    expect((await copyOf(row.id))?.blocks).toHaveLength(3);
+  });
+
+  it("does not bring an older copy back over a fresh one", async () => {
+    pageOpen("a");
+    fetchArticle.mockResolvedValue(article(7));
+    await act(async () => { await saveTabForLater("a"); await wait(); });
+    const row = need((await stored())?.items[0]);
+    await changeReadLater((s) => setLaterCopy(s, row.id, null));
+    fetchArticle.mockResolvedValue({ ...article(7), blocks: [{ t: "p", text: "Fresh words" }, { t: "p", text: "More" }, { t: "p", text: "And more" }] });
+    await act(async () => { await saveTabForLater("a"); await wait(); });
+    expect((await copyOf(row.id))?.blocks[0]?.text).toBe("Fresh words");
+  });
+
+  it("makes room by dropping the copy of the page read longest ago, and says so when every copy is still waited for", async () => {
+    const items = Array.from({ length: LATER_COPIES_MAX }, (_, n) => ({ id: `l${n}`, url: `https://x.example/${n}`, title: "", addedAt: n + 1, copyAt: 5 }));
+    await mini.kv.set(KV.readLater, { v: 1, items: items.map((x, n) => (n < 2 ? { ...x, readAt: 100 - n } : x)) });
+    await mini.kv.set(laterCopyKey("l1"), { v: 1 });
+    await act(async () => { await loadReadLater(); });
+    pageOpen("a");
+    fetchArticle.mockResolvedValue(article(7));
+    await act(async () => { await saveTabForLater("a"); await wait(); });
+    const now = need(await stored()).items;
+    expect(now).toHaveLength(LATER_COPIES_MAX + 1);
+    expect(now.find((x) => x.id === "l1")?.copyAt).toBeUndefined();
+    expect(now.find((x) => x.id === "l0")?.copyAt).toBe(5);
+    expect(await copyOf("l1")).toBeUndefined();
+    await mini.kv.set(KV.readLater, { v: 1, items });
+    await act(async () => { await loadReadLater(); await saveTabForLater("a"); await wait(); });
+    expect((await stored())?.items[0]).not.toHaveProperty("copyAt");
+    expect(words().at(-1)).toContain("already have a saved copy");
+  });
+
+  it("keeps the page on the list when its words cannot be stored, and says so", async () => {
+    pageOpen("a");
+    fetchArticle.mockResolvedValue(article(7));
+    const set = mini.kv.set.bind(mini.kv);
+    const spy = vi.spyOn(mini.kv, "set").mockImplementation(((key: string, ...rest: [unknown, string?]) => (key.startsWith("browser.readLater.copy.") ? Promise.reject(new Error("quota")) : set(key, ...rest))) as never);
+    await act(async () => { await saveTabForLater("a"); await wait(); });
+    spy.mockRestore();
+    expect((await stored())?.items[0]).toMatchObject({ minutes: 7 });
+    expect((await stored())?.items[0]).not.toHaveProperty("copyAt");
+    expect(words().at(-1)).toBe("Saved the page, but not its words. It opens on the web, not offline.");
+  });
+
+  it("clears a copy left behind without a row at the next start", async () => {
+    await mini.kv.set(laterCopyKey("gone"), { v: 1 });
+    render(null, root);
+    await act(async () => { render(h(Main, {}), root); await wait(150); });
+    await settle(150);
+    expect(await copyOf("gone")).toBeUndefined();
   });
 
   it("says nothing of a page that is no article, and does not ask an agent's page for its text", async () => {
@@ -156,7 +224,7 @@ describe("saving the page in front", () => {
     expect(words()).toEqual([PRIVATE_REFUSED]);
     expect(await stored()).toBeUndefined();
     expect(waitingRow(activeTab.value)).toBeUndefined();
-    learnMinutes(need(tabs.peek().tabs.find((t) => t.id === "p")), 4);
+    learnArticle(need(tabs.peek().tabs.find((t) => t.id === "p")), article(4) as never);
     await settle();
     expect(await stored()).toBeUndefined();
     expect(band().item?.disabled).toBe(true);
@@ -196,6 +264,28 @@ it("names the page on a second toast with the same button, so a press never mean
   expect(toast.mock.calls.slice(2).map((c) => c[1])).toEqual(["Reopen tab", "Reopen “Story b”"]);
   await pressToast("Reopen tab");
   expect([isOpen("a"), isOpen("b")]).toEqual([true, false]);
+});
+
+describe("a group", () => {
+  it("saves every web page of the group in its order, leaves private ones out, and offers to close it", async () => {
+    await open("p", { private: true }); await open("b"); await open("c");
+    await dispatch({ type: "createGroup", id: "g1", name: "Trip", tabId: "b" }, { type: "setGroup", id: "c", group: "g1" });
+    pageOpen("b");
+    fetchArticle.mockResolvedValue({ ...article(3), url: "https://b.example/story" });
+    await act(async () => { await handleSidebarCommand("sidebar.action", { id: "b", action: "readGroupLater" }); await wait(); });
+    expect((await stored())?.items.map((x) => [x.url, !!x.copyAt])).toEqual([["https://b.example/story", true], ["https://c.example/story", false]]);
+    expect(words().at(-1)).toBe("Saved 2 pages to Read later.");
+    await pressToast(BUTTONS.closeGroup());
+    await settle(200);
+    expect([isOpen("a"), isOpen("b"), isOpen("c")]).toEqual([true, false, false]);
+    expect((await stored())?.items).toHaveLength(2);
+  });
+
+  it("says when a group has nothing to save, and refuses a tab with no group", async () => {
+    await act(async () => { await saveGroupForLater("nope", () => {}); });
+    expect(words()).toEqual(["There are no web pages in this group to save."]);
+    await expect(handleSidebarCommand("sidebar.action", { id: "a", action: "readGroupLater" })).rejects.toThrow("Put this tab in a group first.");
+  });
 });
 
 describe("where it is offered", () => {
@@ -257,9 +347,11 @@ describe("where it is offered", () => {
   });
 });
 
-it("is read by nothing an agent or another app can call", () => {
-  // The worker answers agents, other apps, the launcher and the widgets; the agent files answer its tools. None knows the key.
-  for (const file of ["worker.ts", "agent.ts", "agentActions.ts", "agentSearch.ts", "launcherScreen.ts", "widgets.ts", "core/kept.ts", "core/tabsMarkdown.ts"]) {
+it("is read by nothing an agent can call, and its saved words by nothing outside the page", () => {
+  // The agent files answer its tools: none knows the key. The worker reads the list for the person and Notes only (worker.kept.test.ts,
+  // launcherScreen.test.ts), and never a saved copy.
+  expect(readFileSync("src/worker.ts", "utf8")).not.toMatch(/laterCop|readLater\.copy/i);
+  for (const file of ["agent.ts", "agentActions.ts", "agentSearch.ts", "widgets.ts", "core/tabsMarkdown.ts"]) {
     expect(readFileSync(`src/${file}`, "utf8"), file).not.toMatch(/readLater/i);
   }
 });
@@ -269,4 +361,22 @@ it("follows a change another Browser view made", async () => {
   await act(async () => { await loadReadLater(); });
   expect(readLater.value.items.map((x) => x.title)).toEqual(["Elsewhere"]);
   expect(laterPrefs.value).toEqual({ closeTab: false, order: "newest" });
+});
+
+it("with Articles on, the page is kept as well, before its tab closes, and the toast says so", async () => {
+  await open("tide");
+  keepCopy.mockResolvedValue({ cut: false, pictures: Promise.resolve() });
+  await saveTabForLater("tide");
+  expect(keepCopy).toHaveBeenCalledExactlyOnceWith("tide");
+  expect(words().at(-1)).toBe("Saved to Read later. Articles keeps a copy to read without a connection.");
+  setLaterPrefs({ closeTab: true });
+  keepCopy.mockImplementation(async () => { await wait(40); expect(isOpen("tide")).toBe(true); return { cut: true, pictures: Promise.resolve() }; });
+  await saveTabForLater("tide");
+  expect(keepCopy).toHaveBeenCalledTimes(2);
+  expect(isOpen("tide")).toBe(false);
+});
+it("an agent's tab is not copied", async () => {
+  await open("tide", { agent: true });
+  await saveTabForLater("tide");
+  expect(keepCopy).not.toHaveBeenCalled();
 });

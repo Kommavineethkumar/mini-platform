@@ -433,7 +433,8 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
       <header>
         <h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>
-        {!loadFailed && !checking && <Pill kind="agent">{runs.length}</Pill>}
+        {!loadFailed && !checking && <Pill kind={runs.length ? "agent" : "neutral"}>{runs.length}</Pill>}
+        <span style={{ flex: 1 }} />
         {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={check}>Check scheduled runs</Button>}
       </header>
       {checking && <p role="status">Checking scheduled runs…</p>}
@@ -547,7 +548,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                     </li>
                   ))}
                 </ul>
-              ) : <div class="muted">{b.registered === false ? "Turn on Can take work in Bot Studio to give it tasks." : lastConfirmed ? "Last confirmed: no open tasks." : "No open tasks."}</div>}
+              ) : <div class="muted">{b.registered === false ? "Turn on Can take work in the bot's settings to give it tasks." : lastConfirmed ? "Last confirmed: no open tasks." : "No open tasks."}</div>}
             </section>
           );
         })}

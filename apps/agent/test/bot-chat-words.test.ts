@@ -119,7 +119,7 @@ describe("runStartedBy", () => {
     expect(runStartedBy(run({ triggerSource: "queued:q9" }), {})).toBe("Started from the request queue");
     expect(runStartedBy(run({ triggerSource: "deadletter:d9" }), {})).toBe("Retry of a failed run");
     expect(runStartedBy(run({ triggerSource: "replay:f9" }), {})).toBe("Replay of an earlier trigger");
-    expect(runStartedBy(run({ triggerSource: "playground" }), {})).toBe("Tried out in Bot Studio");
+    expect(runStartedBy(run({ triggerSource: "playground" }), {})).toBe("Tried out in the bot's settings");
     expect(runStartedBy(run({ triggerSource: "test" }), {})).toBe("Run as a test");
   });
 

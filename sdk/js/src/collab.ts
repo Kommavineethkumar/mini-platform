@@ -19,7 +19,7 @@ import { collabOutbox, hasUnsettledCollabWrites, readKvPrefix, type Draft } from
 import { createCollabScopeState } from "./collabScope";
 import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, MiniApiError } from "./errors";
 import { isRetryable } from "./messages";
-import { isRecord, type Envelope, type InitInfo } from "./protocol";
+import { isRecord, sameData, type Envelope, type InitInfo } from "./protocol";
 
 // ------------------------------------------------------------------ public types
 
@@ -67,7 +67,18 @@ export interface CollabEvents<T, A> {
    */
   /** `stored` is false when the copy on this device could not be written: the writes are then lost if the app closes. */
   unsent: { writes: CollabUnsentWrite[]; message: string; stored: boolean };
+  /**
+   * Changes made while offline that the portal has now refused: someone changed the entry since, or access was taken away. The
+   * promise of such a write resolved long ago (`pending: true`), so nobody else says it. Not for a write whose promise is still
+   * awaited (that one rejects), nor for one in `unsent`. They are not kept: `value` is the only copy of what was written, so give
+   * the words back where there are any. `message` can be shown as it is. What was refused before anyone listened comes with the
+   * first `subscribe("refused")`.
+   */
+  refused: { writes: CollabRefusedWrite[]; message: string };
 }
+
+/** A change made offline that was refused later. `code` is conflict, forbidden, too_large or invalid. */
+export type CollabRefusedWrite = CollabUnsentWrite;
 
 /** A write kept on this device for review. Codes include room_changed, room_unverified, conflict and forbidden. */
 export interface CollabUnsentWrite {
@@ -1167,7 +1178,12 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       emit({ k: "resync" });
       return;
     }
-    if (!online) { void sync(); return; }
+    if (!online) {
+      // The first read may have been answered before this change was made, and is online by the time `sync` looks: read on after it.
+      if (!loaded) catchUpRequested = true;
+      void sync();
+      return;
+    }
     if (d.session === session) return;
     if (differentGeneration(d)) { emit({ k: "resync" }); return; }
     if (!Array.isArray(d.ops)) { observe([], d.head); void catchUp(); return; }
@@ -1578,6 +1594,29 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     return saveUnsent().then((stored) => { emitUnsent(stored); return stored; });
   }
 
+  // ---- offline writes refused later: their promise has resolved, so the room says it; held until somebody listens
+  let refusedHeld: CollabRefusedWrite[] = [];
+  function tellRefused() {
+    if (!refusedHeld.length || !subs.get("refused")?.size) return;
+    const writes = refusedHeld, n = writes.length, one = n === 1;
+    refusedHeld = [];
+    const every = (code: RegExp) => writes.every((w) => code.test(w.code));
+    const reason = every(/conflict/) ? `: someone changed ${one ? "it" : "them"} first.` : every(/forbidden/) ? ": you can only look here now." : every(/too_large/) ? `: ${one ? "it is" : "they are"} too large.` : ".";
+    emit("refused", { writes, message: `${one ? "A change" : `${n} changes`} you made offline could not be saved${reason}` });
+  }
+  function refusedLater(ops: WireOp[], res: CollabSendResult) {
+    if (scope.kind === "personal") return;
+    for (const { i, code } of res.rejected) {
+      const op = ops[i];
+      if (!op || code === "storage" || code === "room_changed" || code === "room_replaced") continue;
+      const value = op.op === "del" ? undefined : op.value ?? undefined;
+      // What is there now is what was asked for: nothing was lost.
+      if (canRead() && sameData(op.op === "arr" ? arrOf(op.key) : theirsOf(op.id).value, value)) continue;
+      refusedHeld.push({ id: op.op === "arr" ? op.key : op.id, op: op.op, ...(value === undefined ? {} : { value }), code, at: Date.now() });
+    }
+    tellRefused();
+  }
+
   // ---- reads
   const entryOf = (id: string): CollabEntry<T> | undefined => {
     if (!canRead()) return;
@@ -1813,6 +1852,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       case "resync": if (caps.canRead) void reload(); break;
       case "flushed": {
         settle(m.ops, m.result);
+        if (!m.resend) refusedLater(m.ops, m.result);
         const rejected = m.resend ? m.result.rejected : m.result.rejected.filter((r) => (r.code === "room_changed" || r.code === "room_replaced"));
         if (rejected.length) {
           const saved = keepUnsent(m.ops, { ...m.result, rejected }, m.resend);
@@ -2263,6 +2303,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       const set = subs.get(type) ?? new Set();
       if (!subs.has(type)) subs.set(type, set);
       set.add(cb);
+      if (type === "refused" && refusedHeld.length) queueMicrotask(tellRefused);
       return () => { set.delete(cb); };
     },
     close() {

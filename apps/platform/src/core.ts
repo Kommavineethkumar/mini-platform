@@ -13,7 +13,7 @@ export const STORE_PREFIX = "agent:";
 export const REMINDER_PREFIX = "reminder:";
 export const REMINDER_ACTION = "platform.reminder.fire.v1";
 
-export type Coded = Error & { code: "invalid_input" | "not_found" };
+export type Coded = Error & { code: "invalid_input" | "not_found" | "forbidden" | "conflict" };
 export const coded = (code: Coded["code"], message: string): Coded => Object.assign(new Error(message), { code });
 const invalid = (message: string) => coded("invalid_input", message);
 
@@ -74,7 +74,7 @@ export function commandRun(input: { command?: unknown; args?: unknown; cwd?: unk
   return out;
 }
 
-// ---- An app as a project folder (proof, docs/design/advanced-apps.md)
+// ---- An app as a project folder (docs/design/advanced-apps.md)
 
 /** Programs a project may run, held to its folder with no network (`host.process` `confined`). `mini` checks and packs. */
 export const PROJECT_COMMANDS = ["node", "npm", "python3", "mini"] as const;
@@ -127,7 +127,7 @@ export function projectPackages(input: { folder?: unknown; packages?: unknown })
   const cwd = projectFolder(input.folder);
   const packages = input.packages ?? [];
   if (!Array.isArray(packages) || packages.length > 20 || packages.some((p) => typeof p !== "string" || !PACKAGE.test(p))) throw invalid("Packages are at most 20 npm names, such as react or react@19.");
-  return { command: "npm", args: ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--", ...(packages as string[])], cwd, network: true, timeoutMs: 300_000 };
+  return { command: "npm", args: ["install", "--ignore-scripts", "--git=git", "--no-audit", "--no-fund", "--", ...(packages as string[])], cwd, network: true, timeoutMs: 300_000 };
 }
 
 /** The storage key behind an agent's key: always under `agent:`, so it cannot reach this app's own records. */

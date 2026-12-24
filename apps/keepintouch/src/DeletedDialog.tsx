@@ -1,5 +1,5 @@
 // People deleted in the last 30 days, each with a way back.
-import { Button, Dialog, ErrorNote, ListRow, Skeleton, useKeepFocus } from "@mini/kit";
+import { Button, Dialog, ErrorNote, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { capital } from "./glances";
 import { explain, keep } from "./usePeople";
@@ -9,7 +9,12 @@ export function DeletedDialog({ onRestore, onClose }: { onRestore: (id: string) 
   const [error, setError] = useState("");
   const list = useRef<HTMLDivElement>(null);
   useKeepFocus(list);
+  useListMotion(list, gone?.map((c) => c.id) ?? [], { selector: ":scope > .mini-lr", ready: !!gone });
   useEffect(() => { keep.call("keepintouch.deleted.v1", {}).then((r) => setGone(r.people), (e) => setError(explain(e))); }, []);
+  // The last row takes the keyboard with it, so it goes to Close.
+  useEffect(() => {
+    if (gone?.length === 0 && document.activeElement === document.body) [...list.current?.closest('[role="dialog"]')?.querySelectorAll("button") ?? []].pop()?.focus();
+  }, [gone]);
   async function restore(id: string) {
     setError("");
     try { await onRestore(id); setGone((all) => all?.filter((c) => c.id !== id) ?? null); } catch (e) { setError(explain(e)); }

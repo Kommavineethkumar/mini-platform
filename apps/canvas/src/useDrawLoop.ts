@@ -468,7 +468,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     if (m.kind === "resizing") {
       // Shift held while resizing: the box eases between as dragged and with the shape's proportions kept.
       const { k, easing } = squareness(t, m.from, !!m.keep), free = m.free ?? m.rect;
-      const resized = easing ? betweenRects(free, keepAspect(m.start, m.rot, m.handle, free), k) : null;
+      const resized = easing ? betweenRects(free, keepAspect(m.start, m.rot, m.handle, free, m.middle), k) : null;
       const changed = m.rect.w !== m.start.w || m.rect.h !== m.start.h;
       return { draft: null, tip: null, easing, resized, readout: m.free && changed ? { text: sizeText(m.rect.w, m.rect.h), at: m.at ?? m.from } : null };
     }

@@ -7,6 +7,7 @@ import {
 import { onLinux } from "./desktopWords";
 import type { ShellApp } from "../api/client";
 import { GLANCE_WIDGETS_MAX } from "./glanceModel";
+import { actsInPlace, searchScore, searchWords } from "./widgetsFind";
 
 /** The core setting that keeps the person's sidebar widgets (per person, in the order shown). */
 export const SIDEBAR_WIDGETS_KEY = "sidebar.widgets";
@@ -112,12 +113,13 @@ const SCHEDULE_OPEN = { app: "dev.mini.schedule", view: "main" };
  */
 export const ISLANDS_PREVIEW: WidgetData = {
   kind: "timeline", title: ISLANDS_TITLE,
+  value: 45, subtitle: "min to go",
   glance: { text: "Next in 45 min", icon: "cal" },
   items: [
     { id: "design-review", title: "Design review", subtitle: "45 minutes free before the next island", time: 1700000000000, icon: "eye", private: false, open: SCHEDULE_OPEN },
     { id: "1-1", title: "Private appointment", subtitle: "30 minutes free between them", time: 1700004600000, icon: "users", private: true, open: SCHEDULE_OPEN },
   ],
-  footer: { text: "Open Schedule", open: SCHEDULE_OPEN },
+  add: { id: "schedule.event.type.v1", label: "Add an event", field: "line", placeholder: "Add: lunch tomorrow 1pm" },
 };
 
 /**
@@ -132,10 +134,15 @@ export function withLabPreviews(all: GalleryWidget[], on: { river: boolean }): G
 /** Only the widgets of one app (the app's Library page). */
 export const widgetsOfApp = (all: GalleryWidget[], appId: string) => all.filter((w) => w.appId === appId);
 
-/** Search over title, description and app name. */
-export function filterGallery(all: GalleryWidget[], q: string, placement: WidgetPlacement | "all" = "all"): GalleryWidget[] {
-  const t = q.trim().toLowerCase();
-  return all.filter((w) => (placement === "all" || w.placements.includes(placement)) && (!t || `${w.title} ${w.description} ${w.appName}`.toLowerCase().includes(t)));
+/**
+ * Search over the title, the app, the description, what it does in place and plain words for it ("calendar" finds Up next); every
+ * word has to match, and the closest come first. `acts` keeps only the widgets with a button or a box.
+ */
+export function filterGallery(all: GalleryWidget[], q: string, placement: WidgetPlacement | "all" = "all", acts = false): GalleryWidget[] {
+  const may = all.filter((w) => (placement === "all" || w.placements.includes(placement)) && (!acts || actsInPlace(w)));
+  const words = searchWords(q);
+  if (!words.length) return may;
+  return may.map((w) => ({ w, s: searchScore(w, words) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).map((x) => x.w);
 }
 
 // ---------------------------------------------------------------- the add flow

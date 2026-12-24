@@ -1,14 +1,18 @@
-import { BusyButton, Button, Checkbox, ErrorNote, Field, IconButton, Select, Tabs, TextArea, useKeepFocus } from "@mini/kit";
+import { BusyButton, Button, Checkbox, ErrorNote, Field, IconButton, Select, Tabs, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
 import type { RefObject } from "preact";
 import { type MutableRef, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Added, addAll, call, takeBack, words } from "./api";
 import { counted, grouped } from "./days";
 import { type Card, type DeckRow, FIRST_DECK, NAME_MAX, nameProblem, type Pair, pairKey, pairProblem, planAdd, TEXT_MAX, tidy, tidyName } from "./decks";
+import { Counted, useSettled } from "./motion";
 import { focusField, SideField, Top, useEscape, Words } from "./parts";
 import { type List, type Mark, MARK_WORDS, NO_SIDES, parseList } from "./paste";
 
 /** What is typed and not added yet. It outlives the screen, so going back to look at a deck loses nothing. */
-export interface Draft { deck: string; name: string; front: string; back: string; list: string; both: boolean }
+export interface Draft {
+  deck: string; name: string; front: string; back: string; list: string; both: boolean;
+  /** The text another app handed over, as it came. */ sent?: string;
+}
 export const EMPTY_DRAFT: Draft = { deck: "", name: "", front: "", back: "", list: "", both: false };
 
 const NEW_DECK = "new";
@@ -18,9 +22,9 @@ const SHOWN_BAD = 20;
 interface JustAdded extends Pair { undo: Added["undo"] }
 
 /** Adding cards: one after the other, or a whole list. */
-export function AddView({ deck, how, decks, stamp, draft, refresh, onHow, onDeck, onBack, onListAdded }: {
-  deck: string; how: "one" | "list"; decks: DeckRow[]; stamp: number; draft: MutableRef<Draft>; refresh: () => Promise<void>;
-  onHow: (how: "one" | "list") => void; onDeck: (deck: string) => void; onBack: () => void; onListAdded: (r: Added) => void;
+export function AddView({ deck, how, decks, stamp, draft, forAll, refresh, onHow, onDeck, onBack, onListAdded }: {
+  deck: string; how: "one" | "list"; decks: DeckRow[]; stamp: number; draft: MutableRef<Draft>; /** Said of a deck whose new cards go to others as well. */ forAll: (deck: DeckRow) => string; refresh: () => Promise<void>;
+  onHow: (how: "one" | "list") => void; onDeck: (deck: string) => void; onBack: () => void; /** `left`: how many lines could not be read. They stay in the box, to be corrected. */ onListAdded: (r: Added, left: number) => void;
 }) {
   const [d, setD] = useState<Draft>(draft.current);
   const set = (patch: Partial<Draft>) => setD((was) => { const next = { ...was, ...patch }; draft.current = next; return next; });
@@ -31,12 +35,14 @@ export function AddView({ deck, how, decks, stamp, draft, refresh, onHow, onDeck
   const form = useRef<HTMLDivElement>(null);
   useKeepFocus(root);
   const chosen = decks.find((x) => x.id === deck);
-  const making = !chosen;
+  const making = !chosen, note = chosen ? forAll(chosen) : "";
   useEffect(() => { set({ deck: chosen?.id ?? "" }); }, [chosen?.id]);
-  // The first empty field takes the focus: the name of a new deck, else the front or the list.
-  useEffect(() => { focusField(form.current, 0); }, [how]);
+  // The first field takes the focus: the name of a new deck, else the front or the list. Once it is drawn, since a pane that opens
+  // with a text from another app is not in sight yet.
+  useEffect(() => { const frame = requestAnimationFrame(() => focusField(form.current, 0)); return () => cancelAnimationFrame(frame); }, [how]);
 
   useEscape(onBack);
+  useSettled(form, how);
 
   /** The deck to add to, or null after saying what is missing. A new deck without a name is only let through when it is the first. */
   const target = (): string | null => {
@@ -72,9 +78,10 @@ export function AddView({ deck, how, decks, stamp, draft, refresh, onHow, onDeck
             options={[...decks.map((x) => ({ value: x.id, label: x.name })), { value: NEW_DECK, label: "New deck" }]} />}
           {making && <Field label="Name of the deck" value={d.name} error={nameError} placeholder={decks.length ? "" : FIRST_DECK} onInput={(v) => { set({ name: v.slice(0, NAME_MAX) }); setNameError(""); }} onEnter={() => focusField(form.current, 1)} />}
         </div>
+        {note && <p class="muted">{note}</p>}
         {how === "one"
           ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} refresh={refresh} />
-          : <PasteList d={d} set={set} deck={chosen?.id ?? ""} stamp={stamp} busy={busy} onAdd={(pairs) => add(pairs, (r) => { set({ list: "" }); onListAdded(r); })} />}
+          : <PasteList d={d} set={set} deck={chosen?.id ?? ""} stamp={stamp} busy={busy} onAdd={(pairs, left) => add(pairs, (r) => { const list = left.join("\n"); set({ list, sent: list }); onListAdded(r, left.length); })} />}
         <ErrorNote error={error} />
       </div>
     </div>
@@ -94,6 +101,8 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
   const [said, setSaid] = useState("");
   /** Goes up with every card added: the front, by then the first field, is ready for the next one. */
   const [turn, setTurn] = useState(0);
+  const added = useRef<HTMLDivElement>(null);
+  useListMotion(added, recent.map(pairKey));
   useEffect(() => { if (turn) focusField(form.current, 0); }, [turn]);
 
   async function save() {
@@ -107,7 +116,7 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
     }
     setMissing(null);
     await add([pair], (r) => {
-      set({ front: "", back: "" });
+      set({ front: "", back: "", sent: undefined });
       if (r.added) { setRecent((list) => [{ ...pair, undo: r.undo }, ...list].slice(0, 5)); setCount((n) => n + r.added); }
       setSaid(r.added ? "" : `${r.deck.name} already has this card, so it was not added again.`);
       setTurn((n) => n + 1);
@@ -121,29 +130,30 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
   }
   return (
     <>
+      {d.sent && !d.list && d.back.trim() && <p class="muted" role="status">{`The text you sent is on the back. Write a question or a word for it on the front.${tidy(d.back).length > TEXT_MAX ? ` It is long for a card: keep the part to learn, up to ${grouped(TEXT_MAX)} characters.` : ""}`}</p>}
       <SideField label="Front" value={d.front} onInput={(front) => { set({ front }); setMissing(null); }} error={missing?.side === "front" ? missing.text : undefined} onEnter={() => focusField(form.current, first + 1)} />
-      <SideField label="Back" value={d.back} onInput={(back) => { set({ back }); setMissing(null); }} error={missing?.side === "back" ? missing.text : undefined} onEnter={save} />
+      <SideField label="Back" rows={d.sent && !d.list ? 5 : undefined} value={d.back} onInput={(back) => { set({ back }); setMissing(null); }} error={missing?.side === "back" ? missing.text : undefined} onEnter={save} />
       <BothWays on={d.both} set={set} />
       <div class="do">
         <BusyButton kind="primary" busy={busy} onClick={save}>Add card</BusyButton>
         <span class="muted hint-keys">Enter goes on, Shift and Enter starts a new line.</span>
       </div>
       <p class="said" role="status">{said}</p>
-      {recent.length > 0 && (
+      <div ref={added} class="added">{recent.length > 0 && (
         <div class="block">
-          <h2>{`Added just now: ${counted(count, "card")}`}</h2>
+          <h2><Counted text={`Added just now: ${counted(count, "card")}`} /></h2>
           <ul class="pairs">
             {recent.map((c) => (
-              <li key={pairKey(c)}><Words lines>{c.front}</Words><Words lines class="muted">{c.back}</Words><IconButton icon="x" size={14} label={`Take ${c.front} back out`} onClick={() => undo(c)} /></li>
+              <li key={pairKey(c)} data-flip-key={pairKey(c)}><Words lines>{c.front}</Words><Words lines class="muted">{c.back}</Words><IconButton icon="x" size={14} label={`Take ${c.front} back out`} onClick={() => undo(c)} /></li>
             ))}
           </ul>
         </div>
-      )}
+      )}</div>
     </>
   );
 }
 
-function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Partial<Draft>) => void; deck: string; stamp: number; busy: boolean; onAdd: (pairs: Pair[]) => void }) {
+function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Partial<Draft>) => void; deck: string; stamp: number; busy: boolean; onAdd: (pairs: Pair[], left: string[]) => void }) {
   const [mark, setMark] = useState<Mark | "auto">("auto");
   const [cards, setCards] = useState<Card[]>([]);
   const wanted = d.list.trim() !== "";
@@ -168,7 +178,7 @@ function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Pa
   return (
     <>
       <TextArea label="Your list, one card on each line" rows={wanted ? 6 : 9} value={d.list} onInput={(v) => { set({ list: v }); setMark("auto"); }} placeholder={"das Brot - bread\nder Käse - cheese\ndie Milch - milk"}
-        hint="Put a dash, a colon, a semicolon, a comma or a tab between front and back. Two columns copied from a spreadsheet work too." />
+        hint="Put a dash, a colon, a semicolon, a comma or a tab between front and back. Two columns copied from a spreadsheet work too, and so do lines that begin with “Q:” and “A:”." />
       {wanted && (
         <>
           {list.marks.length > 1 && <Select label="Front and back are split at" value={mark} onChange={setMark} width="min(100%, 260px)"
@@ -195,7 +205,7 @@ function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Pa
           )}
           {list.rows.length > rows.length && <p class="muted">{`And ${grouped(list.rows.length - rows.length)} more.`}</p>}
           <div class="do sticky">
-            <BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!plan.add.length} onClick={() => onAdd(list.rows)}>{plan.add.length ? `Add ${counted(plan.add.length, "card")}` : "Add cards"}</BusyButton>
+            <BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!plan.add.length} onClick={() => onAdd(list.rows, list.bad.map((b) => b.text))}>{plan.add.length ? `Add ${counted(plan.add.length, "card")}` : "Add cards"}</BusyButton>
             <Button onClick={() => set({ list: "" })}>Clear list</Button>
           </div>
         </>

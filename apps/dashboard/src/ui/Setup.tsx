@@ -25,7 +25,7 @@ export function useSetupAndPulse(store: Store): void {
 }
 
 /** The Ask box on the Greeting tile, when the layout has one. */
-const askBox = () => document.querySelector<HTMLInputElement>('.greet input[aria-label="Ask the agent anything"]');
+const askBox = () => document.querySelector<HTMLTextAreaElement>(".greet .cap-in");
 
 /** Try the agent: the Greeting's Ask box, or the Agent's panel when the layout has none (going there to ask counts). */
 function tryAgent(store: Store): void {

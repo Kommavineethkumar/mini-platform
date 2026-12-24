@@ -6,9 +6,10 @@ import { timeOfDay } from "./BarDryRun";
 import { useMinute } from "./BlockPlanView";
 import { actionIds, personalPlace, samePlace, type TaskPlace } from "./focusTasks";
 import { here } from "./FocusTasksView";
-import { AHEAD_MS, askFor, clashOf, cutShort, cutWords, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
+import { AHEAD_MS, askFor, clashOf, cutShort, cutWords, DAY_ACTION, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
 
-const NONE: DayEvent[] = [];
+/** What the hook answers until Schedule has been asked. */
+export const UNREAD: DayEvent[] = [];
 /** A time inside a sentence: "11:00 AM" stays on one line. */
 export const timeInLine = (ms: number): string => timeOfDay(ms).replace(/\s/g, "\u00a0");
 
@@ -16,7 +17,8 @@ export const timeInLine = (ms: number): string => timeOfDay(ms).replace(/\s/g, "
 async function askSchedule(at: number, current: () => boolean): Promise<unknown> {
   // Mini is asked which actions are here first, so a Schedule that is not installed is never asked.
   const ids = await Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).then(actionIds, () => null);
-  return current() && ids?.has(EVENTS_ACTION) ? mini.call<unknown>(EVENTS_ACTION, askFor(at)).catch(() => null) : null;
+  const ask = async (action: string) => (current() && ids?.has(action) ? mini.call<unknown>(action, askFor(at)).catch(() => null) : null);
+  return (await ask(DAY_ACTION)) ?? (await ask(EVENTS_ACTION));
 }
 
 /**
@@ -42,7 +44,7 @@ export function useDayEvents(turn: string | undefined): DayEvent[] {
     const offContext = mini.on("context", () => { setRead((r) => (samePlace(r?.place, here()) ? r : undefined)); void load(); });
     return () => { asked.current++; offVisible(); offContext(); };
   }, [on]);
-  const events = read && samePlace(read.place, here()) ? read.events : NONE;
+  const events = read && samePlace(read.place, here()) ? read.events : UNREAD;
   const next = nextOf(events, Date.now())?.start;
   useEffect(() => {
     if (next === undefined) return;

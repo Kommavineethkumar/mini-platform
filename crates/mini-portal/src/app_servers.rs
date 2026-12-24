@@ -423,7 +423,7 @@ impl AppServers {
         .ok_or_else(|| why(ErrorCode::UnsupportedRole, format!("`{}` is not installed on the Portal's computer.", a.command), "command_missing"))?;
         let port = std::net::TcpListener::bind(("127.0.0.1", 0)).and_then(|l| l.local_addr()).map_err(|e| MiniError::internal(format!("no free port: {e}")))?.port();
         let read = [code.clone()].into_iter().chain(mini_caps::runtimes::root()).collect();
-        let mut cmd = confine::command(&program, &confine::Confine { read, write: vec![data.clone()], ports: vec![port], network: false })?;
+        let mut cmd = confine::command(&program, &confine::Confine { read, write: vec![data.clone()], ports: vec![port], network: false, alone: true })?;
         confine::hold_down(&mut cmd, on.limits.memory, on.limits.disk);
         cmd.args(a.args.iter().map(|x| x.replace("${appDir}", &code.to_string_lossy()).replace("${dataDir}", &data.to_string_lossy()).replace("${port}", &port.to_string())))
             .current_dir(&data)
