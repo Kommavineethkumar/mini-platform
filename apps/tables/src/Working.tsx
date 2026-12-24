@@ -3,7 +3,7 @@
 // hold, and adds the column as one step that Undo takes back.
 import { Button, Dialog, MenuItem, Popover } from "@mini/kit";
 import type { FileSheet, Work } from "@mini/tables";
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Desk, OpenFile, SheetView } from "./desk";
 import { nameFor, suggested, usesOf, WorkBox, withChanges, withDigits, workTo } from "./parts";
 import { plainIn, roundFrom } from "./works";
@@ -19,6 +19,8 @@ export function AddMenu({ anchor, onEmpty, onWork, onClose }: { anchor: HTMLElem
   );
 }
 
+/** Rows past which it takes long enough to be felt. */
+const LONG = 20_000;
 const cellsOf = (s: FileSheet) => ({ column: (c: number) => s.columns[c], key: (r: number, c: number) => s.key(r, c), text: (r: number, c: number) => s.text(r, c) });
 
 /** `at`: the column that is to be worked out another way. `about`: the one whose menu was open. */
@@ -40,12 +42,21 @@ export function WorkDialog({ desk, file, view, at, about, onDone, onClose }: { d
   }, [sheet, work, called]);
   /** A row of totals at the end is a row like any other to a column that adds all of them up. */
   const total = work?.do === "share" && view.base.notes.some((n) => /^The last row adds up/.test(n)) ? "The last row adds up the ones above it, and is counted here as well. " : "";
-  const foot = useMemo(() => {
+  const says = (): string => {
     if (!work) return "";
     if (file.made) return "Saved as an Excel file it stays a formula. Saved as CSV, only the results are kept.";
     if (file.table?.kind === "csv") return "A CSV file keeps the results only. They follow your changes while it is open here.";
     return plainIn(sheet, work) ?? "In Excel it is a formula, so it goes on working there.";
+  };
+  // Every cell of a workbook is looked at for it, which on a very long table waits until nothing was changed for a moment.
+  const long = sheet.rows > LONG && file.table?.kind === "xlsx" && !file.made, now = useMemo(() => (long ? "" : says()), [sheet, work]), [later, setLater] = useState("");
+  useEffect(() => {
+    if (!long) return;
+    setLater("");
+    const t = setTimeout(() => setLater(says()), 300);
+    return () => clearTimeout(t);
   }, [sheet, work]);
+  const foot = long ? later || "Looking at what Excel would make of it…" : now;
   const go = async (): Promise<void> => {
     if (!work || busy) return;
     setBusy(true);
