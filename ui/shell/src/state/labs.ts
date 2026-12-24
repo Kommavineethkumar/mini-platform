@@ -4217,6 +4217,7 @@ export const LABS: readonly Lab[] = [
     sentence: "Choose Use part of this page… in the Browser's More menu and pick a part, like a search bar. It keeps working and stays signed in, in a small window, in the sidebar, or at the edge of another website. That website can't see what you type in it. Results open in a new tab.",
     where: "Browser menu: \"Use part of this page…\"",
     switch: { kind: "core", key: "labs.pieces" },
+    place: BROWSER_APP,
   },
   // Translate a page (apps/browser translateLab.ts, pageTranslate.ts, core/translatePage.page.js, ui/TranslateBar.tsx;
   // docs/design/translate-page.md): the page's own words change in place, through the host's `condense/translate`.
