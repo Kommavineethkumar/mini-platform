@@ -63,7 +63,7 @@ button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outl
 .msg-over[data-fresh]::before, .msg-over[data-fresh]::after { background: var(--progress); opacity: .4; }
 .msg-over-new { color: var(--progress-ink); font-weight: var(--fw-semibold); }
 /* The way to either end lies over the log, and takes no room from it. */
-.msg-jump { position: relative; z-index: 1; height: 0; display: flex; justify-content: center; }
+.msg-jump { position: relative; height: 0; display: flex; justify-content: center; }
 .msg-jump > * { position: absolute; box-shadow: var(--hover-shadow); }
 .msg-jump[data-at="top"] > * { top: var(--sp-2); }
 .msg-jump[data-at="end"] > * { bottom: var(--sp-2); }

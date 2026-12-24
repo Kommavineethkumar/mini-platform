@@ -770,7 +770,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     const offs = [
       h.subscribe("message", (m) => {
         // Read as it comes in, at the end and in sight: it is not where new messages start.
-        if (allRead.current && stick.current && document.visibilityState !== "hidden") setNewFrom(from => Math.max(from, m.seq));
+        if (allRead.current && stick.current && document.visibilityState !== "hidden") setNewFrom(from => Math.max(from, m.pending ? 0 : m.seq));
         setItems((l) => upsert(l, m));
       }),
       h.subscribe("error", (f) => setFailed((x) => ({ ...x, [f.clientId]: plainText(f.error.message) }))),
