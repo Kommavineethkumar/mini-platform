@@ -27,6 +27,8 @@ import { isRiskyClass } from "./liveboard/edits";
 import { onSide } from "./liveboard/view";
 import { begunIn, begunItems, followGates, gateNews, gateQuestion, HOLDS, holdQuestion, isPast, keptGates, MAX_GATES, passedBy, sameGate, saysGo, shutGates, gateId, type RunStopPoint, type StopPoint } from "./liveboard/gates";
 import { addMoment, doingWords, readMoments, type MomentBook } from "./liveboard/moments";
+import { heldOn } from "./liveboard/now";
+import { dropPictures, hidePictures, takePicture, UNSEEN_PICTURE } from "./liveboard/pictures";
 import { helperEnd, helperRun, helperTask, shownLines, takeTune, tuneChat, type PutHelper } from "./liveboard/tune";
 import { BoardBlocks, drawsInWords, planItems, shownWords } from "./liveboard/words";
 import { BOARD_DRAW_TOOL, BOARD_EXPLAIN_TOOL, BOARD_GATE_TOOL, BOARD_RESPOND_TOOL, toolNameWords } from "./virtual-names";
@@ -63,7 +65,7 @@ import { botSkillsBlock, interactionPrompt, personaPrompt, pinnedContextBlock, p
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
-import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { NoProgressDetector, classifyError, isAttachmentRejection, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock } from "./skills";
@@ -141,6 +143,7 @@ import {
   type ParsedAsk,
 } from "./virtual";
 import type {
+  HeldOnPerson,
   ActionInfo,
   AgentHooks,
   AgentPlatform,
@@ -1933,6 +1936,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     await accountGoal("finish", { reason });
     // What the person set at the very end is for the next task, and the board has told them so.
     if (opts.liveBoard && !isSub && !ephemeral) for (const a of await takeTune(p.store, run)) if (a.gate || a.spendAt !== undefined) conv!.tune = tuneChat(conv!.tune, a);
+    // A picture that came too late goes with the run that will not look at it.
+    if (opts.liveBoard && !isSub) await dropPictures(p.store, runId).catch(() => undefined);
     await saveRun();
     await saveConv();
     await editRunGoal((goal) => forgetGoalRun(goal, runId)).catch(() => undefined);
@@ -2519,6 +2524,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
   };
 
+  /** Labs (Live board): what a sub-agent waits on the person for comes up to this run, so that the chat's board can ask it. True when that changed. */
+  const passUp = (at: { held?: HeldOnPerson }, child: Run): boolean => {
+    const held = opts.liveBoard ? heldOn(child) : undefined;
+    if (held?.request === at.held?.request) return false;
+    if (held) at.held = held; else delete at.held;
+    return true;
+  };
   /** Delegations of this turn whose sub-agent stopped before finishing: the report is still read, but the call got nowhere. */
   const unfinishedChildren = new Set<string>();
   const childPolls = new Map<string, string>();
@@ -2571,7 +2583,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         onProgress: (r) => {
           if (lifetime?.signal.aborted) return;
           step.summary = childProgressLine(r);
-          saveRunThrottled();
+          if (passUp(step, r)) saveRunSoon(); else saveRunThrottled();
         },
       });
       if (lifetime?.signal.aborted) return { type: "tool_result", toolUseId: tu.id, content: "Child settled.", isError: true };
@@ -2891,7 +2903,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
             child.tokens = r.tokens;
             void hearLimit();
             step.summary = `${children.filter((x) => x.endedAt).length} of ${children.length} done · ${child.id}: ${child.lastAction}`.slice(0, 120);
-            saveRunThrottled();
+            if (passUp(child, r)) saveRunSoon(); else saveRunThrottled();
           },
         });
         absorbChild(sub.run);
@@ -3881,6 +3893,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const waitingHelpers = () => putHelpers().filter((h) => !h.off && !h.begun);
   // After a restart nobody is at work any more, and an ask that was half done is not known to have happened.
   for (const h of putHelpers()) if (h.begun && !h.ended) h.off ??= "I was interrupted. Put me on the card again.";
+  for (const s of run.steps) { delete s.held; for (const c of s.children ?? []) delete c.held; }
   if (run.tune?.doing) { run.tune.failed = [...(run.tune.failed ?? []), ...run.tune.doing]; delete run.tune.doing; }
   /** Start the helpers that wait, as many as may work at once. Each reads and reports; its report joins the chat as any child's does. */
   const startHelpers = () => {
@@ -3929,6 +3942,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   /** Where the run stands, for the ring around the agent's face: before each call to the model, and after a compaction. */
   const measure = () => {
     if (!tunes) return;
+    // Another agent takes words only. Whether a model of its own can look is known once it was given a picture (`givePictureUp`).
+    if (drawsInWords(activeProvider)) tune().noPictures = true;
     if (opts.contextWindow) {
       tune().full = Math.min(100, Math.round((contextUsed(estimateTokens(conv!.history) + overhead, lastUsage) / opts.contextWindow) * 100));
       if (conv!.tune?.compactAt === undefined) delete tune().mark; else tune().mark = conv!.tune.compactAt;
@@ -4083,10 +4098,33 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     await saveRun();
     island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
   };
+  /** Pictures from the board that no call to the model has gone through with yet. */
+  const newPictures = new Set<string>();
+  /** A model that cannot look at a picture refuses the whole call: words take the picture's place, and the run goes on without it. */
+  const givePictureUp = async (failure: unknown): Promise<boolean> => {
+    if (!newPictures.size || !(isAttachmentRejection(failure) || classifyError(failure) === "invalid") || !hidePictures(conv!.history, newPictures)) return false;
+    newPictures.clear();
+    if (tunes) tune().noPictures = true;
+    run.segments.push({ type: "notice", kind: "info", text: "This model couldn't look at the picture from the board, so the agent went on without it." });
+    textSeg = undefined;
+    thinkSeg = undefined;
+    await saveRun();
+    await saveConv();
+    return true;
+  };
   /** Messages the person sent to steer the run join the conversation now. A child with a borrowed control leaves its messages for the parent. */
   const applySteers = async (): Promise<boolean> => {
     if (!ownsSteers || !control?.hasSteers()) return false;
+    const took: string[] = [];
     for (const st of control.takeSteers()) {
+      if (st.picture && st.id) {
+        const picture = await takePicture(p.store, runId, st.id), seen = picture && !run.tune?.noPictures;
+        took.push(st.id);
+        if (seen) newPictures.add(picture.data);
+        st.attachments = [...(st.attachments ?? []), seen
+          ? { kind: "image", label: picture.name, text: "", mediaType: picture.type, data: picture.data, untrusted: true }
+          : { kind: "text", label: st.picture, text: picture ? UNSEEN_PICTURE : "[The person gave a picture here, and it could not be opened. Say so if it matters.]" }];
+      }
       run.segments.push({ type: "steer", text: st.text, ...(st.id ? { id: st.id } : {}) });
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
       if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
@@ -4097,6 +4135,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     await saveRun();
     await saveConv();
+    // The chat holds them now.
+    if (took.length) await dropPictures(p.store, runId, took).catch(() => undefined);
     await execution?.boundary();
     return true;
   };
@@ -4386,7 +4426,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           return await finish("error", "provider_outcome_unknown", PROVIDER_LOST);
         }
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
-        if (failure === undefined) { if (words) appendText(words.end()); break; }
+        if (failure === undefined) { newPictures.clear(); if (words) appendText(words.end()); break; }
+        if (!workStarted && !signal?.aborted && await givePictureUp(failure)) continue;
         const remedy = !workStarted && attempt < MAX_MODEL_ATTEMPTS && !signal?.aborted ? await recoverModelCall(failure, sameModel) : undefined;
         if (!remedy) {
           mStep.status = "error";

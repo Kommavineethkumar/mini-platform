@@ -4,7 +4,7 @@
 import type { KeptEdit } from "../compact";
 import { numbersMasked } from "../stain-number";
 import { K, updateKv } from "../store";
-import type { Conversation, KvStore, Run, Step } from "../types";
+import type { Conversation, HeldOnPerson, KvStore, Run, Step } from "../types";
 import { MAX_GATES, parseGate, sameGate, type RunStopPoint, type StopPoint } from "./gates";
 import { KEY_ID } from "./types";
 
@@ -70,6 +70,8 @@ export interface RunTune {
   spend?: { usd: number; about?: true };
   /** USD at which it asks next, and the amount the person set that it comes from. */
   spendNext?: number;
+  /** This model cannot look at pictures. */
+  noPictures?: true;
   spendSet?: number;
 }
 
@@ -143,7 +145,7 @@ export interface NowHelper {
   title: string;
   /** The agent's own, not one the person put there. */
   own?: true;
-  state: "waiting" | "working" | "done" | "failed" | "stopped";
+  state: "waiting" | "working" | "asking" | "done" | "failed" | "stopped";
   /** What it does now, or what it found. */
   line?: string;
 }
@@ -170,11 +172,39 @@ export function helperEnd(run: Run, s: Step): NonNullable<PutHelper["ended"]> {
   return { state, ...lineOf(s, state) };
 }
 
+const taskOf = (s: Step): string => (isRecord(s.input) && typeof s.input.task === "string" ? s.input.task : s.title);
+/** A helper of the agent's own stands on a card when its task names one card and no other. */
+function cardNamed(run: Run): (task: string) => { card?: string } {
+  const cards = run.liveBoard?.doc.board?.picture.parts ?? [];
+  return (task) => {
+    const t = task.toLowerCase(), named = cards.filter((c) => typeof c.title === "string" && c.title.length > 3 && t.includes(c.title.toLowerCase()));
+    return named.length === 1 ? { card: named[0].id } : {};
+  };
+}
+
+/** Who of this run's helpers asks the person something: the one at `NowHelper.id`, or a bot the work was handed to. */
+export interface AskedBy { id: string; title: string; card?: string; bot?: true }
+/** The first thing a helper of this run waits on the person for. A helper passes on what its own helpers ask. */
+export function askedBelow(run: Run): { held: HeldOnPerson; by: AskedBy } | undefined {
+  const ended = new Set((run.childJobs ?? []).flatMap((j) => (j.state !== "running" && j.runId ? [j.runId] : []))), about = cardNamed(run);
+  for (const s of run.steps) {
+    if (s.status !== "running" || (s.subRunId && ended.has(s.subRunId))) continue;
+    const child = s.children?.find((c) => c.status === "running" && c.held);
+    if (child?.held) return { held: child.held, by: { id: `${s.id}:${child.id}`, title: cut(child.task, 100), ...about(child.task) } };
+    if (!s.held) continue;
+    const put = run.tune?.helpers?.find((h) => h.id === s.toolUseId);
+    if (put) return { held: s.held, by: { id: put.id, title: cut(put.title, 100), card: put.card } };
+    if (s.virtual === "handoff") return { held: s.held, by: { id: s.id, title: cut(s.subBotTitle || "Another bot", 100), bot: true } };
+    return { held: s.held, by: { id: s.id, title: cut(taskOf(s), 100), ...about(taskOf(s)) } };
+  }
+  return undefined;
+}
+
 /** Everyone who helps this run: the ones the person put on cards, and the agent's own. The newest few. */
 export function helpersOf(run: Run): NowHelper[] {
   const over = run.status !== "running" && run.status !== "waiting", put = run.tune?.helpers ?? [], byCall = new Map(run.steps.flatMap((s) => (s.toolUseId ? [[s.toolUseId, s] as const] : [])));
   const ended = new Set((run.childJobs ?? []).flatMap((j) => (j.state !== "running" && j.runId ? [j.runId] : [])));
-  const how = (s: Step): HelperState => stepState(run, s, over || (!!s.subRunId && ended.has(s.subRunId) && s.status === "running"));
+  const how = (s: Step): HelperState => { const state = stepState(run, s, over || (!!s.subRunId && ended.has(s.subRunId) && s.status === "running")); return state === "working" && s.held ? "asking" : state; };
   const placed = put.filter((h) => !h.away).map((h): NowHelper => {
     const s = byCall.get(h.id);
     if (h.ended) return { id: h.id, card: h.card, title: cut(h.title, 100), ...h.ended };
@@ -182,19 +212,14 @@ export function helpersOf(run: Run): NowHelper[] {
     const state = how(s);
     return { id: h.id, card: h.card, title: cut(h.title, 100), state, ...lineOf(s, state) };
   });
-  const mine = new Set(put.map((h) => h.id)), cards = run.liveBoard?.doc.board?.picture.parts ?? [];
-  /** A helper of the agent's own stands on a card when its task names one card and no other. */
-  const about = (task: string): { card?: string } => {
-    const t = task.toLowerCase(), named = cards.filter((c) => typeof c.title === "string" && c.title.length > 3 && t.includes(c.title.toLowerCase()));
-    return named.length === 1 ? { card: named[0].id } : {};
-  };
+  const mine = new Set(put.map((h) => h.id)), about = cardNamed(run);
   const own = run.steps.flatMap((s): NowHelper[] => {
-    if (s.children) return s.children.map((c) => { const state = c.status === "waiting" ? (over ? "stopped" : "waiting") : stateOf(c.status, over), l = c.endedAt ? c.summary : c.lastAction; return { id: `${s.id}:${c.id}`, title: cut(c.task, 100), ...about(c.task), own: true, state, ...(l ? { line: cut(l, LINE) } : {}) }; });
+    if (s.children) return s.children.map((c) => { const now = c.status === "waiting" ? (over ? "stopped" : "waiting") : stateOf(c.status, over), state = now === "working" && c.held ? "asking" as const : now, l = c.endedAt ? c.summary : c.lastAction; return { id: `${s.id}:${c.id}`, title: cut(c.task, 100), ...about(c.task), own: true, state, ...(l ? { line: cut(l, LINE) } : {}) }; });
     if (s.virtual !== "delegate" || (s.toolUseId && mine.has(s.toolUseId))) return [];
-    const state = how(s), task = isRecord(s.input) && typeof s.input.task === "string" ? s.input.task : s.title;
+    const state = how(s), task = taskOf(s);
     return [{ id: s.id, title: cut(task, 100), ...about(task), own: true, state, ...lineOf(s, state) }];
   });
-  const all = [...own, ...placed], busy = (h: NowHelper) => h.state === "working" || h.state === "waiting";
+  const all = [...own, ...placed], busy = (h: NowHelper) => h.state === "working" || h.state === "asking" || h.state === "waiting";
   return all.length <= SHOWN ? all : [...all.filter(busy), ...all.filter((h) => !busy(h)).slice(-SHOWN)].slice(0, SHOWN);
 }
 /** The run of a helper that is at work, to stop it. */

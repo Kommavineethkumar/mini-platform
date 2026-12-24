@@ -7,6 +7,8 @@ export interface Steer {
   /** The id it was sent with from outside the chat, so that whoever sent it can see that it was taken. */
   id?: string;
   attachments?: ContextAttachment[];
+  /** The name of a picture given with it on the board: the run reads the picture itself when it takes this (liveboard/pictures.ts). */
+  picture?: string;
 }
 
 /** One run's remote control: the Tasks view pauses it, the composer steers it. */
@@ -91,11 +93,14 @@ export interface RemoteSteer {
   at?: number;
   /** A text file given with it: material, never instructions. */
   file?: { name: string; text: string };
+  /** The name of a picture given with it, which waits in a record of its own (liveboard/pictures.ts). */
+  picture?: string;
 }
 /** What of a remote steer reaches the run: its words, its id, and its file as untrusted material (`userContent`). */
 export const steerOf = (s: RemoteSteer): Steer => ({
   text: s.text, ...(s.id ? { id: s.id } : {}),
   ...(s.file ? { attachments: [{ kind: "file" as const, label: s.file.name, text: s.file.text, untrusted: true as const }] } : {}),
+  ...(s.picture ? { picture: s.picture } : {}),
 });
 
 /**
