@@ -200,8 +200,10 @@ export function useOverview(host: OverviewHost): OverviewApi {
     if (content.current?.doc !== layout.doc) content.current = contentOf(layout);
     // Someone out of view counts as board out of view: the overview comes up to show where they are.
     const all = people.length ? union(content.current.all, facesBounds(people)) : content.current.all, view = viewRect(v, w, sh);
+    // Where the view is going decides, not where the picture is on its way there: a glide back from a slide does not blink it on.
+    const aim = h.viewport();
     // While a drag is under way the overview keeps the map it started with, so the board stays still under the hand.
-    const showing = !!drag.current || (!!w && !!sh && contentBeyond(all, view, v.zoom));
+    const showing = !!drag.current || (!!w && !!sh && contentBeyond(all, viewRect(aim, w, sh), aim.zoom));
     // Not on screen until it is first needed, so a board that fits has nothing extra in it.
     if (!box || !c) { if (showing && !needed) setNeeded(true); return; }
     if (showing) box.setAttribute("data-shown", ""); else box.removeAttribute("data-shown");

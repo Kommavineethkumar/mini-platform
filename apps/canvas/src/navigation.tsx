@@ -195,7 +195,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const presenters = (host.peers ?? []).flatMap((p) => { const state = livePresent(p); return state ? [{ session: p.session, name: p.name, state }] : []; });
   const leader = followed ? presenters.find((p) => p.session === followed.session) ?? null : null;
   const presenting = show !== null || followed !== null;
-  const before = useRef<{ viewport: Viewport; selection: ShapeId[] } | null>(null);
+  const before = useRef<{ viewport: Viewport; selection: ShapeId[]; top: number; up: number | null } | null>(null);
   const slide = useRef<PresentState>({ slide: null, index: 0 });
   const pendingSkips = useRef(new Map<ShapeId, { previous: boolean; settled: boolean }>());
   const [, redrawSkips] = useState(0);
@@ -209,6 +209,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const order = slideOrder(doc, tree);
   const name = (id: ShapeId): string => textOf(doc.get(id))?.trim() || host.frameName(id);
 
+  const stageTop = () => live.current.stage()?.getBoundingClientRect().top ?? 0;
   /** Pan and zoom so these shapes fill the stage. False when none of them has a box. */
   const frameOn = (ids: readonly ShapeId[], pad: number, cap = Infinity, glide?: EaseHow, clear?: { top: number; bottom: number }): boolean => {
     const h = live.current, st = h.stage();
@@ -264,7 +265,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   /** Into the presented view, this person's show or one they follow: what to come back to is kept once. */
   const enter = () => {
     const h = live.current;
-    if (before.current === null) before.current = { viewport: { ...h.viewport() }, selection: [...h.selection] };
+    if (before.current === null) before.current = { viewport: { ...h.viewport() }, selection: [...h.selection], top: stageTop(), up: null };
     // Selection outlines are editing chrome too. Presence only: nothing is written to the board.
     if (h.selection.length) h.setSelection([]);
     setMenuOpen(false);
@@ -303,7 +304,8 @@ export function useNavigation(host: NavigationHost): Navigation {
     }
     const was = resetPresentation();
     if (!was) return;
-    h.setViewport(was.viewport, true);
+    // Back to where the person stood, as they were brought here: gliding, so it is plain where on the board the slide was.
+    if (h.easeTo) h.easeTo(was.viewport, { ms: SLIDE_EASE_MS, curve: easeInOutCubic, ...(was.up ? { stageBy: was.up } : {}) }); else h.setViewport(was.viewport, true);
     const still = was.selection.filter((id) => h.layout().doc.has(id));
     if (still.length) h.setSelection(still);
   };
@@ -488,7 +490,15 @@ export function useNavigation(host: NavigationHost): Navigation {
   // The view glides from slide to slide (instant with reduced motion); a key pressed on the way sets off from where the
   // picture is. A press on the stage is Next, so it does not cut the glide short. A layout effect: the glide starts in
   // the same task as the key (PresentMode reports the slide the same way), not after the next paint.
-  useLayoutEffect(() => { if (presenting && shown && before.current) frameOn([shown], 24, Infinity, SLIDE_GLIDE, presentClear(live.current.stage())); }, [presenting, shown, boxKey, stageSize, slideTick]);
+  // The toolbar is gone as the show begins, and the stage starts that much higher: the first glide sets off from where the
+  // board was seen, and the one back (`leave`) allows for the toolbar's return.
+  useLayoutEffect(() => {
+    const was = before.current;
+    if (!presenting || !shown || !was) return;
+    const first = was.up === null;
+    was.up ??= was.top - stageTop();
+    frameOn([shown], 24, Infinity, first && was.up ? { ...SLIDE_GLIDE, stageBy: -was.up } : SLIDE_GLIDE, presentClear(live.current.stage()));
+  }, [presenting, shown, boxKey, stageSize, slideTick]);
 
   // Following ends when the presenter stops or leaves: their presence no longer carries a presentation.
   const leaveRef = useRef(leave);
