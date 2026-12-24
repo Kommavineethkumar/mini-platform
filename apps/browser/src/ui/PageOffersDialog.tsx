@@ -22,7 +22,7 @@ import { ListFilterField } from "./ListFilterField";
 import "./PageOffersDialog.css";
 
 const TITLE = "Add from this page";
-const LOOKS_FOR = "Mini looks for events, recipes, people and businesses, addresses and tables.";
+const LOOKS_FOR = "Mini looks for events, recipes, people and businesses, addresses, subscriptions, bills and tables.";
 /** With more rows than this, a field narrows the list. */
 const FILTER_FROM = 8;
 
@@ -40,12 +40,13 @@ const KINDS: Record<OfferKind, { icon: IconName; heading: string; button: string
   event: { icon: "cal", heading: "Events", button: "Add to schedule" },
   contact: { icon: "user", heading: "People and businesses", button: "Add to People" },
   place: { icon: "map", heading: "Places", button: "Add to a trip" },
+  bill: { icon: "file", heading: "Bill or subscription", button: "Add to Bills" },
   table: { icon: "grid", heading: "Tables", button: "Open in Tables" },
 };
 const TO_NOTES = "Save to Notes";
 /** Which app each press is for, as `keepersHere` knows them. */
 const keeperOf = (o: Offer, as: HandAs): Keeper => (as === "task" ? "task" : as === "place" ? "trip" : o.kind);
-const ORDER: readonly OfferKind[] = ["recipe", "event", "contact", "place", "table"];
+const ORDER: readonly OfferKind[] = ["recipe", "event", "bill", "contact", "place", "table"];
 
 export function PageOffersDialog() {
   const tabId = offersTab.value;
