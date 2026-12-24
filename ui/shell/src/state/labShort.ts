@@ -339,6 +339,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",
   askfolder: "Finds where your files talk about a question, and answers from there.",
   picturesready: "Makes small copies of your photos that don\'t say where they were taken.",
+  zipfiles: "See and use what is in a zip without unpacking it, or make one.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
