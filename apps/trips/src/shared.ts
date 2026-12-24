@@ -46,7 +46,8 @@ export interface Sharing {
 }
 export const explain = (e: unknown): string => (e as { message?: string } | null)?.message || "That did not work. Try again.";
 
-export type Tab = "plan" | "bookings" | "packing";
+/** "costs" only shows while Shared costs is here. */
+export type Tab = "plan" | "bookings" | "packing" | "costs";
 export interface Place { trip: string; tab: Tab }
 
 /** What a part of the view asks App for. */

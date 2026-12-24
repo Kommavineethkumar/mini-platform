@@ -22,7 +22,7 @@ const MENU = 250;
 const GATHER_MS = 60;
 /** As much of a text from another app as a booking is read from (paste.ts). */
 const TEXT_MAX = 50_000;
-const TABS: readonly unknown[] = ["plan", "bookings", "packing"] satisfies Tab[];
+const TABS: readonly unknown[] = ["plan", "bookings", "packing", "costs"] satisfies Tab[];
 
 export function App() {
   const [place, setPlace] = useState<Place | null>(null);

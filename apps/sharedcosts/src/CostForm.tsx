@@ -2,12 +2,13 @@
 // function as the worker, so what it says is what will be kept.
 import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, Segmented, Select, TextArea } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { type CostFields, costFrom, type Place, shareRest } from "./costs";
+import { type CostFields, costFrom, personIn, type Place, shareRest } from "./costs";
 import { CURRENCIES, currencyOf } from "./currencies";
 import { type Cost, effectsOf, NOTE_MAX, type Split, worthOf } from "./group";
 import { decimalsToShow, digitsOf, example } from "./money";
 import { Reveal } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
+import type { CostStart } from "./trip";
 import { costSentence } from "./words";
 
 const SPLIT_NAMES: { value: Split; label: string }[] = [{ value: "equally", label: "Equally" }, { value: "parts", label: "Parts" }, { value: "amounts", label: "Amounts" }, { value: "percent", label: "Percent" }];
@@ -16,15 +17,17 @@ export const currencyOptions = [...CURRENCIES].sort((a, b) => a.name.localeCompa
 const write = (amount: number, code: string): string => amount.toFixed(decimalsToShow(minorOf(amount, code), code));
 type Typed = Record<string, string>;
 
-export function CostForm({ desk, group: g, entry, onSave, onDelete, onClose }: {
-  desk: Desk; group: GroupFull; entry?: EntryOut;
+export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClose }: {
+  desk: Desk; group: GroupFull; entry?: EntryOut; /** What another app filled in for a new one. */ start?: CostStart;
   onSave: (fields: CostFields) => Promise<void>; onDelete?: () => void; onClose: () => void;
 }) {
   const home = g.currency, group = useMemo(() => within(g), [g]);
   const idOf = (name: string | undefined): string | undefined => personCalled(g, name)?.id;
   const typedOf = (list: readonly { person: string; amount: number }[]): Typed => Object.fromEntries(list.map((s) => [idOf(s.person) ?? "", write(s.amount, entry?.currency ?? home)]));
-  const [what, setWhat] = useState(entry?.what ?? ""), [amount, setAmount] = useState(entry ? write(entry.amount, entry.currency) : ""), [date, setDate] = useState(entry?.date ?? desk.today);
-  const [payer, setPayer] = useState(() => (entry ? (entry.paid?.length === 1 ? idOf(entry.paid[0]?.person) : SEVERAL) : idOf(g.lastPayer ?? undefined)) ?? group.people.find((p) => p.me)?.id ?? SEVERAL);
+  const [what, setWhat] = useState(entry?.what ?? start?.what ?? ""), [amount, setAmount] = useState(entry ? write(entry.amount, entry.currency) : ""), [date, setDate] = useState(entry?.date ?? start?.date ?? desk.today);
+  // A name that is not in the group, or could be two people, leaves the choice as it always starts.
+  const startPayer = (): string | undefined => { const p = start?.paidBy ? personIn(group.people, start.paidBy) : ""; return typeof p === "string" ? undefined : p.id; };
+  const [payer, setPayer] = useState(() => (entry ? (entry.paid?.length === 1 ? idOf(entry.paid[0]?.person) : SEVERAL) : startPayer() ?? idOf(g.lastPayer ?? undefined)) ?? group.people.find((p) => p.me)?.id ?? SEVERAL);
   const [paid, setPaid] = useState<Typed>(() => (entry?.paid && entry.paid.length > 1 ? typedOf(entry.paid) : {}));
   const [split, setSplit] = useState<Split>(entry?.split ?? "equally");
   const [among, setAmong] = useState<ReadonlySet<string>>(() => new Set(entry?.split === "equally" ? entry.shares?.map((s) => idOf(s.person) ?? "") : group.people.map((p) => p.id)));

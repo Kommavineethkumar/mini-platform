@@ -19,7 +19,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
-      call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { params: shell.params }; }, get collab() { return shell.collab; },
+      call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; }, get collab() { return shell.collab; },
       on: off, onResync: off, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
       shared: { show: (i: unknown) => { shell.shown.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
@@ -197,6 +197,16 @@ describe("a teammate", () => {
     shell.opener?.(flat);
     await says("Shared with Mini HQ by Asha");
   });
+  it("asked for a trip's costs, gets the group a teammate shared and not a second one", async () => {
+    await run(asha.host, "group.update", { group: flat, trip: "trip1" });
+    await ashaShares();
+    const host = await open(team.person("u2", "Ben"), createTestHost({ manifest }), { forTrip: { id: "trip1", name: "Lisbon", people: ["Asha"], cost: { what: "Hotel" } } });
+    await says("Add a cost");
+    await until("the cost filled in", () => [...document.querySelectorAll("input")].some((i) => i.value === "Hotel"));
+    expect(text()).not.toContain("Split what this trip costs");
+    expect(((await host.run(worker, "sharedcosts.groups.list.v1", {})) as { groups: unknown[] }).groups).toHaveLength(1);
+  });
+
   it("who may only look reads everything and is offered nothing that would fail", async () => {
     await ashaShares();
     await open(team.person("u4", "Vic", "viewer"));
