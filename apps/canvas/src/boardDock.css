@@ -70,8 +70,15 @@
 .canvas-app .film-article h2 { margin: var(--sp-10) 0 var(--sp-3); font-size: calc(var(--fs-head) * 1.15); letter-spacing: -.01em; }
 .canvas-app .film-article p { margin: var(--sp-35) 0; text-wrap: pretty; }
 .canvas-app .film-figure { display: block; width: 100%; height: auto; max-height: 520px; margin: var(--sp-4) 0; object-fit: contain; object-position: 0 50%; }
-.canvas-app .film-article details { margin: var(--sp-3) 0; padding: var(--sp-25) var(--sp-4); border-radius: var(--r-2xl); background: var(--fill); font-size: var(--fs-lg); }
-.canvas-app .film-article summary { cursor: pointer; font-weight: 600; }
+.canvas-app .film-article details { margin: var(--sp-3) 0; padding: 0 var(--sp-4); border-radius: var(--r-2xl); background: var(--fill); font-size: var(--fs-lg); }
+/* The folds take the chevron the other folds of Canvas have, and the whole strip is pressed, not its words alone. */
+.canvas-app .film-article summary { display: flex; align-items: center; margin: 0 calc(-1 * var(--sp-4)); padding: var(--sp-25) var(--sp-4); border-radius: inherit; cursor: pointer; font-weight: 600; }
+.canvas-app .film-article summary::-webkit-details-marker { display: none; }
+.canvas-app .film-article summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-2); height: var(--sp-2); margin: 0 var(--sp-25) 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.canvas-app .film-article details[open] > summary::before { transform: rotate(45deg); }
+.canvas-app .film-article summary:hover::before { border-color: var(--ink); }
+.canvas-app .film-article summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.canvas-app .film-article details > p { margin: 0 0 var(--sp-3); }
 .canvas-app .film-source, .canvas-app .film-more { font-size: var(--fs-title); color: var(--muted); }
 @keyframes dock-word { from { opacity: .14; } }
 @keyframes dock-dot { 40% { transform: translateY(-5px); } }

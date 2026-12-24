@@ -39,7 +39,7 @@ export function FilmArticle({ film, telling, pictures, at, watch, close, foot }:
                 {pictures(s).map((d) => <img key={d.key} class="film-figure" src={d.src} width={d.w} height={d.h} alt={d.words} />)}
                 {s.more && !telling.deep && <details><summary>How it works underneath</summary><p>{s.more}</p></details>}
                 {s.weighed && <details><summary>What else was considered</summary><p>{s.weighed}</p></details>}
-                {s.show?.length ? <Button size="sm" kind="ghost" onClick={() => watch(s.id)}>Show on the board</Button> : null}
+                {s.show?.length ? <Button size="sm" kind="ghost" class="flush" onClick={() => watch(s.id)}>Show on the board</Button> : null}
               </div>
             ))}
           </section>
