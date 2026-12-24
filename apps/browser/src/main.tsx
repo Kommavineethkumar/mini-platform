@@ -41,6 +41,7 @@ import { watchClosedTabs } from "./closedTabsLab";
 import { watchSiteCards } from "./siteCards";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
+import { watchProjectTabs } from "./projectTabs";
 import { postShell } from "./shell";
 import { watchPagePlaceUndo } from "./pagePlaceRun";
 import { watchSitesWait } from "./sitesWait";
@@ -67,6 +68,8 @@ const linkNotice = createLinkNotice({ toast: (text, action) => mini.ui.toast(tex
 watchKinPage(mini);
 // Projects (@mini/kit projectHere.ts): the project the person is in, for its pages on the new tab page and in the Browser's lists.
 watchProjectHere(mini);
+// And which tabs are in any project, so what is kept of one that closes outlasts recently closed tabs (projectTabs.ts).
+watchProjectTabs(mini);
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));

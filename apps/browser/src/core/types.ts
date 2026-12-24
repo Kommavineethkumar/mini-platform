@@ -273,6 +273,8 @@ export const KV = {
   askSystem: "browser.askSystem",
   /** Recently closed tabs, newest first (B1b), for Shift+Cmd+T. Never from private or agent tabs. */
   closed: "browser.closed",
+  /** Labs, Projects (core/projectTabs.ts): closed pages of the person's projects, as they were. Never from private or agent tabs. */
+  projectTabs: "browser.projectTabs",
   /** The engine Mini browsed with when this view last looked (the host's core setting `browser.engine` is not readable by apps). */
   engine: "browser.engine",
   /** Project profiles (core/identity.ts `ProjectProfile[]`). */

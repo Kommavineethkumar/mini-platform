@@ -2288,6 +2288,9 @@ export async function inspectTab(tabId: string, opts: InspectOptions = {}): Prom
 /** Put the page back at this scroll position once it has loaded (reopening a closed tab). */
 export const restoreScrollOnLoad = (tabId: string, at: { x: number; y: number }) => { scrollRestore.set(tabId, at); };
 
+/** Where a page that is not loaded will be scrolled to once it is: it slept there, or came back and was not looked at yet. */
+export const waitingScroll = (tabId: string): { x: number; y: number } | undefined => scrollRestore.get(tabId) ?? sleptAt.get(tabId) ?? undefined;
+
 /** The tab's scroll position now, or undefined when it has none, is at the top, or the page does not answer in time. */
 export const scrollOf = (tabId: string, waitMs = 300) => (pages.value[tabId]?.wvId ? readScroll(tabId, waitMs) : Promise.resolve(undefined));
 
