@@ -151,6 +151,9 @@ describe("a call that was refused for its input and then put right", () => {
     expect(open(bad({ title: "Dentist", date: "tomorrow" }), made("ok", { title: "Dentist", date: "2026-03-13" }))).toBe(0);
     expect(open(bad({ title: "Dentist", date: "tomorrow" }), bad({ title: "Dentist", date: "13 March" }), made("ok", { title: "dentist", date: "2026-03-13" }))).toBe(0);
   });
+  it("nor when the app said its no without an error", () => {
+    expect(open(made("ok", { title: "Dentist", date: "tomorrow" }, { check: { state: "nothing", why: "Give the day as YYYY-MM-DD" } }), made("ok", { title: "Dentist", date: "2026-03-13" }))).toBe(0);
+  });
   it("still is when it was for something else, came after, or may have run", () => {
     expect(open(bad({ title: "Dentist" }), made("ok", { title: "Lunch" }))).toBe(1);
     expect(open(made("ok", { title: "Dentist", date: "2026-03-13" }), bad({ title: "Dentist", date: "the 20th" }))).toBe(1);

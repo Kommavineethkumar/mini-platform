@@ -32,7 +32,7 @@ const OWN_UPKEEP: ReadonlySet<string> = new Set([...SELF_NOTE_TOOLS, ...READ_ONL
  * Unconfirmed changes, except for an exact recorded call that succeeded on a later try.
  * A success with different arguments cannot settle a failed call. If its arguments were not recorded in full,
  * keep its outcome separate rather than guessing. The one exception is a call that was refused for its input and then
- * put right (`putRight`): it never ran, and what it was for is done. Read-only and unattempted changes are left out.
+ * put right (`putRight`): nothing came of it, and what it was for is done. Read-only and unattempted changes are left out.
  */
 export function unresolvedSteps(steps: readonly Step[], readOnly: (action: string) => boolean): Step[] {
   const last = new Map<string | Step, Step>();
@@ -55,7 +55,7 @@ const namesOf = (s: Step): [string, string][] => {
 };
 
 /**
- * The refused calls a later one of the same action made good: refused for their input, so nothing ran, and followed by one
+ * The refused calls a later one of the same action made good: refused for their input, or answered with "nothing changed", so nothing came of them, and followed by one
  * that went through for the same thing (every name both of them give is the same, and they share one). It has to come from
  * a later turn of the model: of two events called "Dentist" asked for side by side, the refused one was not made.
  */
@@ -73,8 +73,8 @@ export function putRight(steps: readonly Step[]): Set<Step> {
       if (s.kind === "model") seen = true;
       if (s.action !== ok.action || !same(s, ok)) continue;
       // An earlier success of the same name used up what came before it.
-      if (s.status === "ok") break;
-      if (s.malformed && seen) out.add(s);
+      if (s.status === "ok" && s.check?.state !== "nothing") break;
+      if (seen && (s.malformed || s.check?.state === "nothing")) out.add(s);
     }
   });
   return out;
