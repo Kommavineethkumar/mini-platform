@@ -175,6 +175,14 @@ export const mentionToken = (a: Address): string => `@{${a}}`;
 export const HANDOVER_SUBJECT = "handover";
 export const handoverBody = (to: string, note: string): string => `${mentionToken(`user:${to}`)} over to you${note.trim() ? `: ${note.trim()}` : "."}`;
 
+/** The bot, agent or app that wrote a message for the person, in words. Portal is where people write their own messages,
+ *  so it is not named; another of Mini's apps goes by its name ("Agent"), never by its id. */
+export function viaWords(via: string | undefined): string | undefined {
+  if (!via || via === "dev.mini.portal") return undefined;
+  const app = /^dev\.mini\.([a-z0-9-]+)$/.exec(via)?.[1]?.replace(/-/g, " ");
+  return app ? app.charAt(0).toUpperCase() + app.slice(1) : via;
+}
+
 /** A body as text and the explicit mentions in it (`@{user:<id>}`, `@{bot:<owner>/<bot>}`), as the portal reads them. */
 export function segments(body: string): Segment[] {
   const out: Segment[] = [];

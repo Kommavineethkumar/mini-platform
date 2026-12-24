@@ -359,9 +359,13 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
+  // Widgets
+  widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  repeatweek: "Makes last week's single events again in another week, the ones you tick.",
+  weekwent: "Says how the week's hours went on your events, beside the week before.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
 };

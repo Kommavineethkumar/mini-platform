@@ -32,7 +32,7 @@ describe("the plan of a set", () => {
 
   it("puts nothing before today when the day is close, and leaves out a series with no week left", () => {
     const items = plan("launch", "2026-12-28");
-    for (const day of Object.values(due(items))) expect(day >= "2026-12-24").toBe(true);
+    for (const day of Object.values(due(items))) expect(String(day) >= "2026-12-24").toBe(true);
     expect(events(items).map((e) => e.title)).toEqual(["Ready to launch Atlas?", "Look back on Atlas"]);
     for (const e of events(items)) expect(e.start).toBeGreaterThan(NOW);
   });
@@ -52,7 +52,7 @@ describe("the plan of a set", () => {
           if (dayKey(e.start) !== date) expect(weekend(e.start)).toBe(false);
           if (e.until) expect(e.until >= dayKey(e.start)).toBe(true);
         }
-        for (const p of items) if (p.kind === "task") { expect(p.due >= "2026-12-24").toBe(true); if (p.due !== date) expect(weekend(+(dayFromKey(p.due) ?? 0))).toBe(false); }
+        for (const p of items) if (p.kind === "task") { if (!p.due) throw new Error("no day"); expect(p.due >= "2026-12-24").toBe(true); if (p.due !== date) expect(weekend(+(dayFromKey(p.due) ?? 0))).toBe(false); }
       }
     }
   });
