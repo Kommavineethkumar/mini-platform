@@ -104,3 +104,4 @@
 /* An alias on its row. */
 .lp-alias { flex: none; padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-sm); color: var(--muted); font-size: var(--fs-meta); }
 @media (max-width: 760px) { .lp-crumb { max-width: 60%; } }
+@media (forced-colors: active) { .lp-act[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
