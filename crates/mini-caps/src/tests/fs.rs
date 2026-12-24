@@ -621,6 +621,26 @@ async fn rename_is_atomic_within_roots_and_guards_overwrite() {
     assert_eq!(e.code, ErrorCode::InvalidInput);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn rename_over_a_file_keeps_who_may_read_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fx();
+    let mode = |name: &str| std::fs::metadata(f.ws.join(name)).unwrap().permissions().mode() & 0o777;
+    f.call("write", json!({"path": "pay.xlsx", "content": "old"})).await.unwrap();
+    std::fs::set_permissions(f.ws.join("pay.xlsx"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    f.call("write", json!({"path": ".pay.tmp", "content": "new"})).await.unwrap();
+    std::fs::set_permissions(f.ws.join(".pay.tmp"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    f.call("rename", json!({"from": ".pay.tmp", "to": "pay.xlsx", "overwrite": true})).await.unwrap();
+    assert_eq!(std::fs::read_to_string(f.ws.join("pay.xlsx")).unwrap(), "new");
+    assert_eq!(mode("pay.xlsx"), 0o600, "a private file stays private after a save");
+    // A plain move to a new name keeps the file's own.
+    f.call("write", json!({"path": "run.sh", "content": "x"})).await.unwrap();
+    std::fs::set_permissions(f.ws.join("run.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    f.call("rename", json!({"from": "run.sh", "to": "go.sh"})).await.unwrap();
+    assert_eq!(mode("go.sh"), 0o755);
+}
+
 #[tokio::test]
 async fn rename_cannot_leave_the_roots_or_touch_a_root_or_write_read_only() {
     let f = fx();

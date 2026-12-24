@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.11.0",
+  "version": "0.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -41,9 +41,10 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Read only.",
+      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap. Read only.",
       "actions": [
-        "schedule.live.upcoming.v1"
+        "schedule.live.upcoming.v1",
+        "teamboard.work.tasks.v1"
       ]
     }
   ],

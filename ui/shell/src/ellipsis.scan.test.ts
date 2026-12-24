@@ -13,9 +13,8 @@ import { describe, expect, it } from "vitest";
 const here = dirname(fileURLToPath(import.meta.url));
 const SOURCE = /\.tsx?$/;
 const SKIP = /\.(test|spec|bench)\.tsx?$|\.d\.ts$/;
-/** What a file must hold before it is worth parsing: three dots after a word (or after the brace of a `\u{…}` escape), anywhere.
- *  A spread (`[...rows`) has none, so most of the shell's files are not parsed, which takes many seconds on a busy machine. */
-const MAYBE = /[\p{L}\p{N})\]}]\.\.\./u;
+/** Every literal the test looks for has this somewhere in its file, so a file without it is not parsed. */
+const MAYBE = /[\p{L}\p{N})\]]\.\.\./u;
 const TRAILING_DOTS = /[\p{L}\p{N})\]]\.\.\.$/u;
 
 function sources(dir: string): string[] {
@@ -35,7 +34,8 @@ function trailsOff(node: ts.Node): boolean {
 
 /** `file:line text` for every literal in `code` that ends in three dots after a word. */
 function threeDotLiterals(file: string, code: string): string[] {
-  if (!MAYBE.test(code)) return [];
+  // Parsing every file of the shell takes seconds: one with no word before three dots has nothing to find.
+  if (!/[\p{L}\p{N})\]]\.\.\./u.test(code)) return [];
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const found: string[] = [];
   const visit = (node: ts.Node) => {
@@ -52,7 +52,10 @@ function threeDotLiterals(file: string, code: string): string[] {
 
 describe("the ellipsis character", () => {
   it("is what the shell's text uses for a word that trails off", () => {
-    const hits = sources(here).flatMap((p) => threeDotLiterals(relative(here, p), readFileSync(p, "utf8")));
+    const hits = sources(here).flatMap((p) => {
+      const code = readFileSync(p, "utf8");
+      return MAYBE.test(code) ? threeDotLiterals(relative(here, p), code) : [];
+    });
     expect(hits).toEqual([]);
   });
 

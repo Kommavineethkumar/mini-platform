@@ -2,10 +2,13 @@
 // same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput, parseKeptSubject } from "@mini/sdk/kept";
 import { dishesScreen, type DishOut, dishOut, tonightWidget } from "./answers";
+import { shoppingWidget } from "./shoppingWidget";
 import { addDays, daysFrom, dayInWords, dayOf, isDay, WEEK } from "./days";
 import { type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
 import { type GroupId, GROUPS, groupName, isGroup } from "./food";
+import { keptAbout, keptList } from "./kept";
 import { readWhole } from "./paste";
 import { type DayOut, DAY_MAX, inOrder, lastDay, MEAL_NAME_MAX, type Meal, type MealOut, mealOut, weekOut } from "./plan";
 import { counted, listed, neededText, typedText } from "./sentences";
@@ -27,13 +30,13 @@ export interface WeekOut { from: string; to: string; today: string; days: DayOut
 export interface ListOut { groups: GroupOut[]; left: number; ticked: number; text: string }
 
 export type Actions = {
-  "cookbook.dishes.search.v1": { input: { query?: string; tag?: string; limit?: number }; output: { dishes: DishRow[]; count: number; more: number; total: number; tags: { name: string; count: number }[] } };
+  "cookbook.dishes.search.v1": { input: { query?: string; tag?: string; limit?: number }; output: { dishes: Omit<DishRow, "page">[]; count: number; more: number; total: number; tags: { name: string; count: number }[] } };
   "cookbook.dish.get.v1": { input: Which & { servings?: number }; output: { dish: DishOut } };
   "cookbook.dish.add.v1": { input: DishInput & { text?: string }; output: Said & { dish: DishOut } };
   "cookbook.dish.update.v1": { input: DishInput & { id: string }; output: Said & { dish: DishOut } };
   "cookbook.dish.delete.v1": { input: Which; output: Said & { id: string } };
   "cookbook.week.get.v1": { input: { from?: string }; output: WeekOut };
-  "cookbook.week.plan.v1": { input: { date?: string; dish?: string; text?: string; servings?: number }; output: Said & { meal: MealOut } };
+  "cookbook.week.plan.v1": { input: { date?: string; dish?: string; text?: string; servings?: number; match?: boolean }; output: Said & { meal: MealOut } };
   "cookbook.week.change.v1": { input: { meal: string; date: string; to?: string; servings?: number }; output: Said & { meal: MealOut } };
   "cookbook.week.remove.v1": { input: { meal: string; date: string }; output: Said & { meal: MealOut } };
   "cookbook.week.needs.v1": { input: { from?: string; days?: number }; output: { meals: NeededMeal[]; leftOut: string[] } };
@@ -45,14 +48,19 @@ export type Actions = {
   "cookbook.basics.get.v1": { input: Record<string, never>; output: { items: string[] } };
   "cookbook.basics.set.v1": { input: { items: string[] }; output: Said & { items: string[] } };
   "cookbook.undo.v1": { input: { id: string }; output: { message: string } };
+  "cookbook.kept.list.v1": { input: KeptListInput; output: KeptList };
+  "cookbook.kept.about.v1": { input: KeptAboutInput; output: KeptAbout };
   "cookbook.launcher.dishes.v1": { input: { query?: string }; output: LauncherAnswer };
   "cookbook.widget.tonight.v1": { input: Record<string, never>; output: WidgetData };
+  "cookbook.widget.shopping.v1": { input: Record<string, never>; output: WidgetData };
 };
 
 const SEARCH_LIMIT = 50;
 const DAYS_MAX = 31;
 const TYPED_MAX = 4000;
 const WHOLE_MAX = 60_000;
+/** Dishes in one read: the host takes up to 500 keys. */
+const READ_DISHES = 400;
 const DAY_HELP = "must be a real day written like 2026-12-24.";
 
 const today = (): string => dayOf(new Date());
@@ -138,6 +146,13 @@ const stateOfMeal = (s: State, m: Meal): NeedState => {
 };
 const lineId = (): string => newId("i");
 
+/** Every row with its page. A row kept before version 0.2.0 does not know it, so its dish is read. */
+async function rowsWithPages(ctx: WorkerCtx): Promise<DishRow[]> {
+  const rows = [...(await read(ctx)).rows.values()], old = rows.filter((r) => r.page === undefined).map((r) => r.id), pages = new Map<string, string>();
+  for (let i = 0; i < old.length; i += READ_DISHES) for (const d of Object.values((await read(ctx, { dishes: old.slice(i, i + READ_DISHES) })).dishes)) pages.set(d.id, d.source ?? "");
+  return rows.map((r) => ({ ...r, page: r.page ?? pages.get(r.id) }));
+}
+
 /** Puts what these meals need on the list. One that is there already is left alone, or with `again` replaced by what it needs now. */
 function shopFor(s: State, meals: readonly Meal[], again: boolean): { put: Put; done: string[]; there: string[]; leftOut: string[] } {
   const day = today(), done: string[] = [], there: string[] = [], leftOut: string[] = [], needs = meals.flatMap((m) => {
@@ -166,7 +181,7 @@ export default defineWorker<Actions>({
     const query = input?.query === undefined ? "" : textOf(input.query, "query", 200), tag = input?.tag === undefined ? undefined : textOf(input.tag, "tag", 200);
     const limit = typeof input?.limit === "number" && input.limit >= 1 ? Math.min(LIMITS.dishes, Math.floor(input.limit)) : SEARCH_LIMIT;
     const found = findDishes(all, query, tag);
-    return { dishes: found.slice(0, limit), count: found.length, more: Math.max(0, found.length - limit), total: all.length, tags: tagsOf(all) };
+    return { dishes: found.slice(0, limit).map(({ page: _, ...row }) => row), count: found.length, more: Math.max(0, found.length - limit), total: all.length, tags: tagsOf(all) };
   },
 
   async "cookbook.dish.get.v1"(input, ctx) {
@@ -181,7 +196,8 @@ export default defineWorker<Actions>({
     if (!f.name) throw refuse("Give the dish a name.");
     const dish = withFields({ v: 1, id: newId("d"), name: f.name, serves: SERVES, ingredients: [], steps: [], tags: [], at: Date.now() }, f);
     const { undo } = await change(ctx, { dishes: [dish.id] }, (s) => { freeName(s, dish.name); s.dishes[dish.id] = dish; });
-    const about = listed([dish.ingredients.length ? counted(dish.ingredients.length, "ingredient") : "", dish.steps.length ? counted(dish.steps.length, "step") : ""].filter(Boolean));
+    const needs = dishOut(dish).ingredients.filter((i) => !i.heading).length;
+    const about = listed([needs ? counted(needs, "ingredient") : "", dish.steps.length ? counted(dish.steps.length, "step") : ""].filter(Boolean));
     return { dish: dishOut(dish), message: `Added ${dish.name}${about ? ` with ${about}` : ""}.`, ...undoOf(undo, `Take back ${dish.name}`) };
   },
 
@@ -215,7 +231,8 @@ export default defineWorker<Actions>({
     const date = dayFrom(input?.date, "date"), servings = servingsOf(input?.servings), line = input?.text === undefined ? "" : oneLine(textOf(input.text, "text", MEAL_NAME_MAX));
     if (!input?.dish && !line) throw refuse("Say what to plan: a dish, or text like “Leftovers”.");
     const { out, undo } = await change(ctx, { days: [date] }, (s) => {
-      const row = input.dish ? dishIn(s, input.dish, " To plan it without a dish, give it as text.") : null;
+      const same = input.match === true ? [...s.rows.values()].filter((r) => r.name.toLowerCase() === line.toLowerCase()) : [];
+      const row = input.dish ? dishIn(s, input.dish, " To plan it without a dish, give it as text.") : same.length === 1 ? same[0] ?? null : null;
       if (Object.values(s.meals).filter((m) => m.date === date).length >= DAY_MAX) throw refuse(`A day holds up to ${DAY_MAX} entries.`, "conflict");
       const m: Meal = { id: newId("m"), date, at: Date.now(), name: row?.name ?? line, ...(row ? { dish: row.id, serves: servings ?? row.serves } : {}) };
       s.meals[m.id] = m;
@@ -363,10 +380,18 @@ export default defineWorker<Actions>({
 
   // ---------------------------------------------------------------- the rest of Mini
 
+  async "cookbook.kept.list.v1"(input, ctx) { return keptList([...(await read(ctx)).rows.values()], input ?? {}); },
+
+  async "cookbook.kept.about.v1"(input, ctx) {
+    const subject = parseKeptSubject(input?.subject);
+    return keptAbout(subject?.kind === "page" ? await rowsWithPages(ctx) : [], subject, input?.limit);
+  },
+
   async "cookbook.launcher.dishes.v1"(input, ctx) { return dishesScreen([...(await read(ctx)).rows.values()], typeof input?.query === "string" ? input.query.slice(0, 200) : "", today()); },
 
   async "cookbook.widget.tonight.v1"(_input, ctx) {
     const day = today(), s = await read(ctx, { days: [day], shopping: true });
-    return tonightWidget(inOrder(Object.values(s.meals).filter((m) => m.date === day)).map((m) => mealOut(m, s.rows, s.shopping.meals)), left(s));
+    return tonightWidget(inOrder(Object.values(s.meals).filter((m) => m.date === day)).map((m) => mealOut(m, s.rows, s.shopping.meals)), left(s), day);
   },
+  async "cookbook.widget.shopping.v1"(_input, ctx) { return shoppingWidget(groupsOf((await read(ctx, { shopping: true })).shopping, today())); },
 });

@@ -1,0 +1,94 @@
+// The habits of a team workspace or project that people keep together (together.ts), followed while Habits is open, and the person's
+// own entries in it kept true to their habits. Everything follows events; nothing is asked for on a timer.
+import type { CollabScope } from "@mini/sdk";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { HabitView } from "./core";
+import { dateText, parseDate } from "./days";
+import { type Cheer, cheerId, cleanPerson, entryProblem, type Goal, goalId, type Group, groups, linked, LINKS, type Link, type Member, type Op, type Person, newsOf, ROOM, type SharedHabit, unlinked, wanted } from "./together";
+import { newTag, useKept, useTeam, useTeamRoom } from "./teamRoom";
+import { mini } from "@mini/sdk";
+import type { Lists } from "./useHabits";
+
+type Value = SharedHabit | Member | Cheer | Goal;
+/** A write that was refused is tried again when the room is next live, or the page next shown; never in a circle. */
+const nothing = "[]";
+
+export interface Together {
+  /** The people who can see and be seen: the project's or the workspace's name. */
+  place: string;
+  /** False for someone who may only look here. */
+  mayKeep: boolean;
+  /** False until the workspace has answered, or could not be reached. */
+  ready: boolean;
+  groups: Group[];
+  /** What the person's own habit is kept together as, by the habit's id. */
+  of: Map<string, { link: Link; group: Group | undefined }>;
+  /** The habit of the person's own behind a shared one. */
+  habitOf: (id: string) => string | undefined;
+  /** The workspace cannot be reached, so what is shown, and what others see, may be behind. */
+  behind: boolean;
+  keep: (habit: HabitView, as?: string) => Promise<Link>;
+  relink: (link: Link) => Promise<void>;
+  leave: (link: Link) => Promise<void>;
+  /** Cheers this person on for their newest day, or takes it back. */
+  cheer: (group: Group, person: Person) => Promise<boolean>;
+  /** How often in a week they want to do it, everyone added up, or null for no goal. */
+  setGoal: (group: Group, times: number | null) => Promise<boolean>;
+}
+
+const placeName = (team: CollabScope) => cleanPerson(team.label.project ?? team.label.workspace);
+
+/** Undefined in a personal workspace, for someone whose access was removed, and until what is kept here has been read. */
+export function useTogether(lists: Lists | null): Together | undefined {
+  const team = useTeam(), place = team?.key, me = team?.self?.id, name = team?.self?.name ?? "";
+  const { room, rs, unopened } = useTeamRoom<Value>(ROOM, place, entryProblem);
+  const kept = useKept(team?.workspaceId, LINKS), links = kept.value;
+  const [unsent, setUnsent] = useState(false), [retry, setRetry] = useState(0);
+  const refused = useRef(nothing), writing = useRef(false), [wrote, setWrote] = useState(0);
+  const today = parseDate(lists?.date) ?? undefined;
+
+  useEffect(() => {
+    const again = () => { refused.current = nothing; setRetry((n) => n + 1); };
+    const offs = [mini.on("hello", again), mini.on("visibility", (v: boolean) => { if (v) again(); })];
+    return () => { for (const off of offs) off(); };
+  }, []);
+  // Worked out again from what is stored and what the room holds whenever either changes, so it does not matter which window,
+  // the launcher or another computer changed them.
+  useEffect(() => {
+    if (!room || room.scope.key !== place || !me || !place || !links || !lists || today === undefined || rs.readOnly || rs.status !== "live" || writing.current) return;
+    const ops: Op[] = wanted({ entries: room.entries(), me, name, place, links, habits: lists.habits, today }), asked = JSON.stringify(ops);
+    if (!ops.length) { setUnsent(false); return; }
+    if (asked === refused.current) return;
+    writing.current = true;
+    room.batch(ops).then(() => setUnsent(false), () => { refused.current = asked; setUnsent(true); }).finally(() => { writing.current = false; setWrote((n) => n + 1); });
+  }, [room, rs.entries, rs.status, rs.readOnly, links, lists, me, name, place, retry, wrote]);
+
+  if (!team || !place || !links || rs.status === "access-removed") return undefined;
+  const all = groups(rs.entries, me), here = links.list.filter((l) => l.place === place);
+  return {
+    place: placeName(team),
+    mayKeep: !!me && (room ? !rs.readOnly : team.capabilities.canWrite),
+    ready: unopened || (!!room && rs.status !== "loading"),
+    groups: all,
+    of: new Map(here.map((link) => [link.habit, { link, group: all.find((g) => g.id === link.id) }])),
+    habitOf: (id) => here.find((l) => l.id === id)?.habit,
+    behind: (all.length > 0 || here.length > 0) && (unopened || unsent || rs.status === "offline"),
+    keep: async (habit, as) => {
+      const link: Link = { habit: habit.id, place, id: as ?? newTag(), since: lists?.date ?? dateText(today ?? 0), made: !as };
+      await kept.change((l) => linked(l, link, newTag()));
+      return link;
+    },
+    relink: (link) => kept.change((l) => linked(l, link, newTag())),
+    leave: (link) => kept.change((l) => unlinked(l, link)),
+    cheer: async (group, person) => {
+      const news = today === undefined ? null : newsOf(person, today);
+      if (!room || !me || !news) return false;
+      const id = cheerId(group.id, person.id, me), on = group.cheers.some((c) => c.from === me && c.to === person.id && c.day === news.day);
+      try { await room.batch([on ? { op: "del", id } : { op: "set", id, value: { name, day: news.day } }]); return true; } catch { return false; }
+    },
+    setGoal: async (group, times) => {
+      if (!room || (times ?? undefined) === group.goal) return !!room;
+      try { await room.batch([times === null ? { op: "del", id: goalId(group.id) } : { op: "set", id: goalId(group.id), value: { times } }]); return true; } catch { return false; }
+    },
+  };
+}

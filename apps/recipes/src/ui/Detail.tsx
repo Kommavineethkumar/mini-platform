@@ -1,11 +1,12 @@
 // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
-import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Popover, Select, Sheet } from "@mini/kit";
+import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Popover, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed } from "../core";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
 import { changesSomething } from "../previewWords";
+import { doesWithout } from "../stepFail";
 import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
@@ -16,7 +17,9 @@ import { RunListEntry, RunListFooter, RunListPanel, useRunList } from "./RunList
 import { bringIntoView, focusFell } from "./focus";
 import { useRecipeFileMore } from "./RecipeFile";
 import { PracticeButton, PracticePanel, usePractice } from "./Practice";
+import { useSharing } from "./Team";
 import { FolderField, NoteField } from "./ThingField";
+import type { Team } from "./useTeam";
 
 const MENU_WIDTH = 220;
 /** What a run may do, for somebody deciding whether to press Run. The mode's own name is in the line's title. */
@@ -45,6 +48,12 @@ export function InputsForm({ recipe, values, onChange, onComposition, names }: {
         if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
         if (i.type === "note") return <NoteField key={i.name} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
         if (i.type === "folder") return <FolderField key={i.name} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} />;
+        if (i.multiline) return (
+          <div key={i.name} class="rc-lines" onCompositionStart={onComposition && (() => onComposition(i.name, true))}
+            onCompositionEnd={onComposition && ((e) => { if (e.target instanceof HTMLTextAreaElement) set(e.target.value); onComposition(i.name, false); })}>
+            <TextArea label={label} value={values[i.name] ?? ""} onInput={set} rows={5} placeholder={i.placeholder} required={i.required} />
+          </div>
+        );
         return (
           <Field key={i.name} label={label} value={values[i.name] ?? ""} onInput={set}
             onCompositionStart={onComposition && (() => onComposition(i.name, true))}
@@ -80,7 +89,7 @@ type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: strin
 const NO_ROUTINES: RoutineRow[] = [];
 const NO_ACTIONS: ActionInfo[] = [];
 
-export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, actions = NO_ACTIONS, onRunsChanged, installed, catalogue = "pending", onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, actions = NO_ACTIONS, onRunsChanged, installed, catalogue = "pending", team, onShared, onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
@@ -121,7 +130,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
   useHeld(busy !== null || list.held || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
   const [background, setBackground] = useState(false);
   const backgroundChoice = useRef(false);
-  const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a));
+  const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a) && !doesWithout(recipe, a));
   const agentMissing = !!recipe.prompt.trim() && installed.size > 0 && !installed.has(AGENT_APP);
   // Preserve the existing Get and run controls; the action list cannot establish installation status.
   const getApps = [...missing, ...(agentMissing && !missing.includes(AGENT_APP) ? [AGENT_APP] : [])];
@@ -142,6 +151,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
   // "Preview": go through the steps without changing anything. A run and a preview never overlap.
   const practice = usePractice(recipe, values, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null);
   practiceNow.current = practice.running;
+  const sharing = useSharing(recipe, team, (key) => onShared?.(key)); // with a team: a row in More, and a line at the top
   const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a row in More
   const makeRoutine = () => {
     if (!visible.current || composing.current.size || running.current || activeReview.current) return;
@@ -246,6 +256,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
     {menu && (
       <Popover x={menu.x} y={menu.y} up width={MENU_WIDTH} label="More for this recipe" onClose={() => setMenu(null)}>
         <MenuItem icon="edit" onClick={pick(() => { retireBoardUpdate(); onEdit(); })}>Edit</MenuItem>
+        {sharing.rows?.(() => setMenu(null))}
         {notesThere && <MenuItem icon="note" onClick={pick(() => void keep())} disabled={keeping}>Keep in Notes</MenuItem>}
         {steps && <MenuItem icon="copy" onClick={pick(() => copyText(steps, "Steps copied"))}>Copy steps</MenuItem>}
         {file.on && <MenuItem icon="download" onClick={pick(file.save)}>Save as a file…</MenuItem>}
@@ -267,6 +278,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
   return (<>
     <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (!list.keepOpen()) close(); }} label={`Recipe ${recipe.title}`}
       footer={list.on ? <RunListFooter list={list} disabled={inputComposing || missing.length > 0} /> : footer}>
+      {!list.on && sharing.line}
       {getApps.length > 0 && (
         <div class="rc-apps" aria-label="Apps this recipe uses">
           {getApps.map((a) => {
@@ -341,5 +353,6 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
       <EarlierRuns key={place} recipeId={recipe.id} routines={routines} ran={result?.id} actions={actions} onUndone={onRunsChanged} />
     </Sheet>
     {file.dialog}
+    {sharing.dialog}
   </>);
 }

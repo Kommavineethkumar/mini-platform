@@ -31,6 +31,8 @@ describe("module import order", () => {
     await expect(loadWindowModule()).resolves.toBeDefined();
     await expect(import("./frame/commands")).resolves.toBeDefined();
     expect(windowModule.value).not.toBeNull();
+    // What the window loads for itself once it is up (a card, a panel) is waited for too, for the same reason.
+    await vi.dynamicImportSettled();
   }, 120_000);
 
   it("finds the modules", () => { expect(modules.length).toBeGreaterThan(100); });

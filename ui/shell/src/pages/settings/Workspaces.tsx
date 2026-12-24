@@ -72,7 +72,7 @@ export function Workspaces(props: PageProps) {
         )}
       </SettingGroup>
       {teams.length > 0 && (
-        <SettingGroup id="team-folders" title={`Team folders on ${host}`} sub="Files, Editor and Terminal start in the folder you choose. Teammates each choose their own, so pick a shared drive or a repository to work on the same files.">
+        <SettingGroup id="team-folders" title={`Team folders on ${host}`} sub="Files, Editor and Terminal start in the folder you choose. To work on the same files, pick a shared drive or a repository.">
           <LongList rows={teams} idOf={(w) => w.id} words={(w) => `${w.name} ${w.org} ${w.folder ?? ""}`} noun={["team workspace", "team workspaces"]} stays={(w) => w.id === t.active.workspace}>{(w) => (
             <div class="set-row set-row-inline" data-setting={`team-folder-${w.id}`}>
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="folder" size={16} /></span>

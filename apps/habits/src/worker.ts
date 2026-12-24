@@ -2,17 +2,19 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { tickScreen, todayWidget } from "./cards";
-import { type Habit, type HabitView, type HistoryView, historyView, tally, type Tally } from "./core";
-import { dateText, localDay } from "./days";
-import { checkNameFree, cleanDay, type Details, edited, findHabit, invalid, newHabit, paused, skipped, stopped, ticked, type TickInput, type Which } from "./edits";
-import { addHabit, allMarks, changeHabit, changeMark, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
+import { type Habit, type HabitView, type HistoryView, historyView, reminderText, tally, type Tally } from "./core";
+import { dateText, localDay, longDate } from "./days";
+import { checkNameFree, cleanDay, conflict, type Details, edited, findHabit, invalid, newHabit, paused, skipped, stopped, ticked, type TickInput, type Which } from "./edits";
+import { remind } from "./remind";
+import { addHabit, allMarks, changeHabit, changeMark, deletedHabits, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
 
 type OneHabit = { habit: HabitView };
+export interface Deleted { id: string; name: string; when: string }
 /** Which habit, for an action whose `name` is a new name. */
 type Update = Omit<Details, "name"> & { id?: string; habit?: string; name?: string; paused?: boolean; stopped?: boolean };
 export type Actions = {
   "habits.today.v1": { input: Record<string, never>; output: { date: string; done: number; total: number; skipped: number; text: string; habits: HabitView[]; notToday: HabitView[] } };
-  "habits.list.v1": { input: Record<string, never>; output: { date: string; habits: HabitView[]; stopped: HabitView[] } };
+  "habits.list.v1": { input: Record<string, never>; output: { date: string; habits: HabitView[]; stopped: HabitView[]; deleted: number } };
   "habits.history.v1": { input: Which & { weeks?: number }; output: HistoryView };
   "habits.add.v1": { input: Details; output: OneHabit };
   "habits.update.v1": { input: Update; output: OneHabit };
@@ -20,7 +22,9 @@ export type Actions = {
   "habits.skip.v1": { input: Which & { date?: string; skip?: boolean }; output: OneHabit };
   "habits.order.v1": { input: { ids: string[] }; output: { ids: string[] } };
   "habits.delete.v1": { input: Which; output: { id: string; name: string } };
+  "habits.deleted.v1": { input: Record<string, never>; output: { habits: Deleted[] } };
   "habits.restore.v1": { input: { id: string }; output: OneHabit };
+  "habits.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "habits.widget.today.v1": { input: Record<string, never>; output: WidgetData };
   "habits.launcher.tick.v1": { input: Record<string, never>; output: LauncherAnswer };
 };
@@ -51,8 +55,8 @@ export default defineWorker<Actions>({
     return { date: dateText(today), ...t, habits: views.filter((h) => h.today.due), notToday: views.filter((h) => !h.today.due) };
   },
   async "habits.list.v1"(_input, ctx) {
-    const today = localDay(), views = await viewsOf(ctx, await readHabits(ctx), today);
-    return { date: dateText(today), habits: views.filter((h) => h.status !== "stopped"), stopped: views.filter((h) => h.status === "stopped") };
+    const today = localDay(), [habits, gone] = await Promise.all([readHabits(ctx), deletedHabits(ctx, Date.now())]), views = await viewsOf(ctx, habits, today);
+    return { date: dateText(today), habits: views.filter((h) => h.status !== "stopped"), stopped: views.filter((h) => h.status === "stopped"), deleted: gone.length };
   },
   async "habits.history.v1"(input, ctx) {
     const weeks = input?.weeks ?? HISTORY_WEEKS;
@@ -104,8 +108,17 @@ export default defineWorker<Actions>({
     return { id: h.id, name: h.name };
   },
   async "habits.restore.v1"(input, ctx) {
-    return one(ctx, await restoreHabit(ctx, String(input?.id ?? "")), localDay());
+    const habits = await readHabits(ctx);
+    return one(ctx, await restoreHabit(ctx, String(input?.id ?? ""), (h) => {
+      const same = habits.find((x) => x.name.toLowerCase() === h.name.toLowerCase());
+      if (same) throw conflict(`You have another habit called ${same.name} now. Give that one another name first, then bring this one back.`);
+    }), localDay());
   },
+  async "habits.deleted.v1"(_input, ctx) {
+    const today = localDay();
+    return { habits: (await deletedHabits(ctx, Date.now())).map(({ habit, at }) => { const day = localDay(new Date(at)); return { id: habit.id, name: habit.name, when: day === today ? "Deleted today" : `Deleted on ${longDate(day, today)}` }; }) };
+  },
+  async "habits.remind.v1"(_input, ctx) { return remind(ctx, async () => reminderText(await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), localDay()))); },
   async "habits.widget.today.v1"(_input, ctx) { return widget(ctx, localDay()); },
   async "habits.launcher.tick.v1"(_input, ctx) {
     const today = localDay();
