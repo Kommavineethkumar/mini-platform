@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.51.0",
+  "version": "0.52.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1072,6 +1072,62 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.with.person.v1",
+      "title": "Private events with someone",
+      "description": "The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. No notes or links, and nothing of an event that does not name them.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Full names and email addresses of one person, at most 6."
+          },
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 200 days."
+          }
+        },
+        "required": [
+          "who",
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "off": {
+            "type": "boolean",
+            "description": "true when the person keeps these titles in Schedule"
+          },
+          "incomplete": {
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "events"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.day.v1",
       "title": "My day, for Mini's own screens",
       "description": "The person's events for a few days with their titles, for Focus, Capital, Check-ins and the Dashboard to show on this device. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. Same days and limits as that action. Titles, times and kinds only: no notes, links or people.",
@@ -1565,7 +1621,7 @@
     {
       "key": "titlesInApps",
       "type": "boolean",
-      "title": "Show my event titles in Focus, Capital, Check-ins and the Dashboard",
+      "title": "Show my event titles in Focus, Capital, Check-ins, People and the Dashboard",
       "description": "They stay on this device. When this is off, only the Up next widget and the Dashboard's Today card still name your Only me events.",
       "default": true
     },
