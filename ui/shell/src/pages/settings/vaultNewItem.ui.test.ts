@@ -81,3 +81,15 @@ it("editing says what an empty and a filled password do", async () => {
   await press("Make a strong password");
   expect(dialog().textContent).toContain("Save puts this in place of the current password.");
 });
+
+it("a save that fails keeps the new password in the form, so the next Save still saves it", async () => {
+  const update = vi.spyOn(api, "vaultUpdate").mockRejectedValueOnce(new Error("The vault is busy.")).mockResolvedValueOnce(LOGIN);
+  await press("Edit");
+  type(field("Password"), "n3w-p4ss");
+  await press("Save");
+  expect(dialog().textContent).toContain("The vault is busy.");
+  expect(field("Password").value).toBe("n3w-p4ss");
+  await press("Save");
+  expect(update).toHaveBeenLastCalledWith("v1", expect.objectContaining({ secret: "n3w-p4ss" }));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});

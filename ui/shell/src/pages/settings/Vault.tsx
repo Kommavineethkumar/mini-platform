@@ -216,8 +216,10 @@ function ItemDialog({ id, init, onClose, onSaved, toast }: { id?: string; init: 
     if (Object.keys(e).length) return;
     const body = itemBody(f, editing);
     const r = await act.run(() => (id ? api.vaultUpdate(id, body) : api.vaultCreate(body)));
+    // A save that failed keeps what was typed: emptied, the next Save of an edited item would quietly keep the old password.
+    if (!r) return;
     setF((x) => ({ ...x, secret: "" }));
-    if (r) onSaved(r);
+    onSaved(r);
   };
   return (
     <Dialog title={editing ? "Edit item" : "New item"} width={500} onClose={onClose}
