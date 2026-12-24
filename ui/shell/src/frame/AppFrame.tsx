@@ -50,6 +50,7 @@ import { viewForgot, viewSaid } from "../state/viewRows";
 import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
 import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
+import { peopleOnItems } from "../state/itemPeople";
 import { askShared, sharedDid, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
 import { onRenewTokens } from "../state/frameTokens";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
@@ -1028,7 +1029,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         sharedSent = "";
         return;
       }
-      const info = { key: view.key, ...sharedInfoOf(view) };
+      const here = peopleOnItems.value.get(item.id)?.length;
+      const info = { key: view.key, ...sharedInfoOf(view), ...(here ? { here } : {}) };
       const wire = JSON.stringify(info);
       if (wire === sharedSent) return;
       sharedSent = wire;
