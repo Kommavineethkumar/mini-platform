@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Invoices</title>
+<g>
+<defs>
+  <linearGradient id="invoices-body-1" gradientUnits="userSpaceOnUse" x1="18" y1="4" x2="38" y2="58">
+    <stop offset="0" stop-color="#87EFCC"/>
+    <stop offset="1" stop-color="#00C197"/>
+  </linearGradient>
+</defs>
+<rect x="8" y="4" width="42" height="54" rx="12" fill="url(#invoices-body-1)"/>
+</g>
+<g>
+<rect x="17" y="17" width="24" height="5" rx="2.5" fill="#FFFFFF"/>
+<rect x="17" y="28" width="13" height="5" rx="2.5" fill="#FFFFFF"/>
+</g>
+<g>
+<circle cx="45" cy="45" r="15" fill="#00755A"/>
+<rect x="42.5" y="38" width="5" height="14" rx="2.5" fill="#FFFFFF"/>
+</g>
+</svg>

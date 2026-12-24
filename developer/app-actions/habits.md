@@ -428,6 +428,7 @@ const out = await ctx.invoke("habits.add.v1", { name: "Trip" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `habit` | object |  |
 | `habit.id` | string |  |
 | `habit.name` | string |  |
@@ -857,5 +858,6 @@ const out = await ctx.invoke("habits.delete.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `id` | string |  |
 | `name` | string |  |
