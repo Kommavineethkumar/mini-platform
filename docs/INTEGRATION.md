@@ -153,6 +153,34 @@ How the rules above apply:
 | consumer on an older host (no `actions` narrowing) | the narrowing key is ignored and `actions.invoke` is unnarrowed; everything else works |
 | host older than `actions.invoke/list` | no catalogue: no providers, Notes shows its own sections only |
 
+## `dates.items`: the days an app knows, beside the person's events
+
+Status: v1, 2026-12, part of Labs (Schedule, "Dates from your apps"). The full page for app authors is
+[developer/dates-items.md](../developer/dates-items.md); the shapes, limits and parsers are `@mini/sdk/dates`.
+
+A trip, a bill, a chore or a birthday has a day, and Schedule is where a person looks at days. Each app keeps its things and
+answers one read-only worker action, `<ns>.dates.list.v1` with `{ from, to }`, consumed by action for the same reasons as
+`kept.items`: no window needs to be open, the provider's own rules apply, and the host logs the call. Trips, Bills, Chores,
+Keep in touch and Cookbook provide it; Schedule consumes it, `optional`.
+
+What is different from `kept.items`:
+
+1. **Picked, not found.** Schedule lists the providers, and asks only those the person switched on.
+2. **Only the person.** A provider answers Schedule itself or the person, and refuses every other app and every assistant,
+   also one that works for either (`mayReadDates`). Schedule never returns another app's dates from its own actions, never
+   writes them to a schedule and never keeps them: `schedule.events.list.v1` is as it was. Both sides have a test for it.
+3. **No amounts, codes or addresses.** A calendar is often on a shared screen. A provider gives a name and a day.
+4. **A press goes home.** Each date says a view and params of the provider's own app; Schedule opens that app, whatever an
+   answer says.
+
+| situation | what happens |
+| --- | --- |
+| no provider installed | the picker says which apps have dates |
+| a picked app is removed or switched off | its dates go; it stays picked and comes back with the app |
+| a provider is slow (4 s), fails or answers nonsense | what was read before stays, and the picker says it did not answer |
+| a date is malformed | that one is dropped, never moved to another day |
+| one app has many dates on a day | in a week or month its first two, then "3 more from Chores"; a single day shows all |
+
 ## `work.here`: a frame link for who is working somewhere now
 
 Status: v1.2, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Who is there now"; the

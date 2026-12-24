@@ -27275,14 +27275,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.18.0",
-    "sha256": "ff6e15e8726dc681456f292ce496f8edbd8e3b81ab743ed0ce409ef1d001284d",
-    "size": 419845,
+    "version": "0.20.0",
+    "sha256": "8479749f4a6ecc1ad9b9f6fcd388ccc71ebf70f79833abf49fdcc965e02288b4",
+    "size": 428796,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.18.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51101,14 +51101,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.8.0",
+    "version": "1.9.0",
     "sha256": "74b42234f5c4f8a4521b1c87c80344f168587cfd92b815279ce2ebdf4a31aa5e",
     "size": 348341,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.8.0",
+      "version": "1.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

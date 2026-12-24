@@ -353,7 +353,7 @@ export type LabId =
   | "cleanpapers"
   | "widgetglance"
   | "repeatweek"
-  | "weekwent"
+  | "appdates" | "weekwent"
   | "picknotes"
   | "tidytags"
   | "noteparts"
@@ -369,7 +369,7 @@ export type LabId =
   | "repeatrun"
   | "printnote"
   | "teamnote"
-  | "foldercheckpoint";
+  | "foldercheckpoint" | "comparesourcesprintnote";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1882,6 +1882,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Repeat a week lists the single events of a week that you host or are on, and makes the ones you tick again in another week at the same times, with one undo.",
     where: "Schedule, More menu: Repeat a week…",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRepeatWeek" },
+  },
+  {
+    id: "appdates",
+    name: "Dates from your apps",
+    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick. Press one to open it in its app. Only you see them.",
+    where: "Schedule, More menu: Dates from your apps…",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsAppDates" },
   },
   {
     id: "weekwent",
