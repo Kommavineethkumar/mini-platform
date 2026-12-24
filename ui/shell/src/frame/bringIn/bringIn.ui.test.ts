@@ -103,7 +103,7 @@ describe("the sheet", () => {
 describe("exports from other apps", () => {
   const TRELLO = () => file("board.json", JSON.stringify({ cards: [{}, {}], lists: [] }));
   const ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-  const handed = () => (carry.handToApp.mock.calls[0]?.[1] as { path: string }[]).map((f) => f.path);
+  const handed = () => ((carry.handToApp.mock.calls[0]?.[1] ?? []) as { path: string }[]).map((f) => f.path);
   beforeEach(() => { apps.value = ["notes", "vault", "files", "teamboard", "schedule"].map(app); carry.handToApp.mockResolvedValue({ ok: true, note: "" }); carry.hasFolder.mockResolvedValue(true); });
 
   it("knows a Trello board and hands it to Board's own import", async () => {
