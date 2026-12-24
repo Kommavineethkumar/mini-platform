@@ -120,7 +120,7 @@ export function PutBackLine({ to, secret }: { to: PutBack; /** It may hold passw
   const words = said.is === "back" ? (said.made ? `${name} is in the Trash.` : `${name} is as it was before the Agent.`)
     : said.is === "again" ? `Undone. ${name} is as it was before you put it back.`
     : said.is === "waiting" ? `Mini asks you first. ${name} changes once you allow it.`
-    : said.is === "seeing" ? `Putting ${name} back would change this. Undo brings today's version back.`
+    : said.is === "seeing" ? `If you put ${name} back, these lines change. Undo brings them back.`
     : said.is === "changed" ? said.say ?? `${name} was changed after the Agent finished, so it was left as it is.`
     : said.say ? `${name}: ${said.say}` : `${name} can't be put back from here.`;
   return (

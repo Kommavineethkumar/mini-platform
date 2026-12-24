@@ -95,6 +95,7 @@ it("puts a file back to before the run, with the edits from before it, and undoe
   await soon(() => expect(line()).toContain("Undone."));
   expect(mocks.host.text("cart.ts")).toBe(AGENT);
   await soon(() => expect(named(PUT)).toBeTruthy());
+  expect(pane()?.contains(document.activeElement)).toBe(true); // the review's keys go on working
 });
 
 it("a file that is then as in the last commit leaves the list, and Undo stays", async () => {

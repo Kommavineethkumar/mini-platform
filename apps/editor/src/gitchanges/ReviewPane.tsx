@@ -47,7 +47,7 @@ export function ReviewPane({ git, unsaved, onEdit, onCommit }: { git: GitChanges
   const back = usePutBack({ run: git.asked?.run, file, stamp: git.files, unsaved: path !== undefined && unsaved.has(path), changed: () => void git.refresh() });
 
   // The keyboard is in here from the start, and when what had it went away.
-  useEffect(() => { if (!root.current?.contains(document.activeElement)) (body.current ?? top.current)?.focus({ preventScroll: true }); }, [path, look.ended]);
+  useEffect(() => { if (!root.current?.contains(document.activeElement)) (body.current ?? top.current)?.focus({ preventScroll: true }); }, [path, look.ended, back.said, !!back.offer]);
   useEffect(() => { setWriting(null); setCursor(null); body.current?.scrollTo?.({ top: 0 }); }, [path]);
   useEffect(() => { if (writing !== null) field.current?.focus(); }, [writing !== null]);
 
