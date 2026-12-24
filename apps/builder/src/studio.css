@@ -393,3 +393,7 @@ p.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 .studio-code { display: grid; gap: var(--sp-15); min-width: 0; }
 .studio-code-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; min-width: 0; }
 .studio-code textarea { box-sizing: border-box; width: 100%; height: 280px; resize: vertical; overflow: auto; margin: 0; white-space: pre; }
+
+/* The studio's pages are longer than the window and scroll as a whole, so a sheet is held to the window: placed on the page, it left with
+   it when the page scrolled, title and first field first. */
+:root .mini-sheet, :root .mini-sheet-scrim { position: fixed; }

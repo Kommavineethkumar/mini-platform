@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Card } from "../src/decks";
 import { type Answer, answered, NEW_PLAN, type Plan } from "../src/schedule";
-import { back, begin, change, type Item, progress, type Sitting, step, summary } from "../src/session";
+import { back, begin, beginAll, change, type Item, progress, shuffled, type Sitting, step, stepOn, summary } from "../src/session";
 
 const now = { ms: 1_750_000_000_000, day: 20_000 };
 const card = (id: string, front: string, answer: string, plan: Partial<Plan> = {}): Card => ({ id, front, back: answer, plan: { ...NEW_PLAN, ...plan } });
@@ -19,6 +19,23 @@ describe("the order of a sitting", () => {
   it("a card and its other way round are kept apart", () => {
     const both = [item(card("1-1", "cat", "gato")), item(card("1-2", "gato", "cat")), item(card("1-3", "dog", "perro")), item(card("1-4", "perro", "dog"))];
     expect(begin(both).queue.map((i) => i.card.front)).toEqual(["cat", "dog", "gato", "perro"]);
+  });
+});
+
+describe("going through all cards", () => {
+  it("shows each once in the order given, and one that was not known again, without touching a plan", () => {
+    const items = [due("9-9", 30_000), ...fresh(2)];
+    let s = stepOn(beginAll(items), false);
+    expect(s.queue.map((i) => i.card.front)).toEqual(["f1", "f2", "9-9"]);
+    s = stepOn(stepOn(stepOn(s, true), true), true);
+    expect(s.queue).toEqual([]);
+    expect(summary(s)).toMatchObject({ reviewed: 3, hard: [items[0]] });
+    expect(back(s).queue).toEqual([items[0]]);
+  });
+  it("mixes them, and loses none", () => {
+    const list = Array.from({ length: 50 }, (_, i) => i), mixed = shuffled(list, () => 0.3);
+    expect(mixed).not.toEqual(list);
+    expect([...mixed].sort((a, b) => a - b)).toEqual(list);
   });
 });
 
