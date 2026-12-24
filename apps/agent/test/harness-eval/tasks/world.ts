@@ -15,6 +15,8 @@ import { watchActionsForAll } from "../../../../browser/src/watch/agents";
 import { ruleOf } from "../../../../browser/src/watch/core/rule";
 import type { Watch } from "../../../../browser/src/watch/core/types";
 import { WATCH_KV } from "../../../../browser/src/watch/store";
+import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import cookbook from "../../../../cookbook/src/worker";
 import { FakePlatform } from "../../fake";
 
 /** Thursday 12 March 2026, 09:00 UTC. Every task happens on this morning. */
@@ -55,6 +57,8 @@ export interface Home {
   pages?: Page[];
   /** Pages Mini watches for the person. */
   watches?: Watched[];
+  /** Dishes in Cookbook, and what is planned: a day to a dish's name. Cookbook's own worker runs, on data in memory. */
+  cookbook?: { dishes: { name: string; minutes: number | null; ingredients: string[] }[]; week?: Record<string, string> };
 }
 
 /** What the person does when asked: about an action the host holds, or a question the agent puts to them. */
@@ -90,6 +94,7 @@ export class World extends FakePlatform {
   private approved = new Set<string>();
   private held = new Map<string, { action: string; input: Obj }>();
   private memory: MemoryEngine;
+  private kitchen: TestHost;
 
   constructor(home: Home = {}, private person: Person = () => "allow", private mode: Mode = "full") {
     super({ actions: installedActions() });
@@ -103,6 +108,8 @@ export class World extends FakePlatform {
     const made = (home.watches ?? []).map((w): Watch => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, rule: ruleOf(w.ask), every: 60, once: false, tell: "notice", allowModel: true, owner: { kind: "person" }, status: "on", createdAt: NOW - 86_400_000, updatedAt: NOW - 86_400_000, until: NOW + 60 * 86_400_000, nextAt: NOW + 3_600_000, fails: 0, matches: w.said ? 1 : 0 }));
     const events = (home.watches ?? []).flatMap((w, i) => (w.said ? [{ seq: i + 1, kind: "match", at: NOW - 5_400_000, watch: { id: w.id, url: w.url, title: w.title, ask: w.ask }, quote: w.said }] : []));
     this.kept.set(WATCH_KV.list, { v: 1, watches: made }).set(WATCH_KV.events, { v: 1, next: made.length + 1, events });
+    this.kitchen = createTestHost({ now: new Date(`${TODAY}T09:00`) });
+    this.shelf = home.cookbook;
     this.now = () => (this.clock += 10);
     this.memory = new MemoryEngine({ kv: this.store, config: DEFAULT_MEMORY_CONFIG, now: () => this.clock, newId: () => `mem_${++this.made}` });
     this.invokeImpl = (action, input) => this.host(action, (input ?? {}) as Obj);
@@ -179,6 +186,19 @@ export class World extends FakePlatform {
       default: return {};
     }
   };
+  private shelf: Home["cookbook"];
+  /** Cookbook answers as itself: its rules (which dish fits an evening, what is on the list already) are what a task looks at. */
+  async cook<T>(action: string, input: Obj = {}): Promise<T> {
+    const back = this.kitchen.clock.install();
+    try {
+      const { dishes = [], week = {} } = this.shelf ?? {};
+      this.shelf = undefined;
+      for (const d of dishes) await this.kitchen.run(cookbook, "cookbook.dish.add.v1", d);
+      for (const [date, dish] of Object.entries(week)) await this.kitchen.run(cookbook, "cookbook.week.plan.v1", { date, dish });
+      return await this.kitchen.run<T>(cookbook, action, input);
+    } finally { back(); }
+  }
+
   private id = (kind: string) => `${kind}_${++this.made + 100}`;
   private note(input: Obj): Note {
     return this.notes.find((n) => n.id === input.id || (input.title && n.title.toLowerCase() === str(input.title).toLowerCase())) ?? refuse("not_found", "There is no such note.");
@@ -352,6 +372,7 @@ export class World extends FakePlatform {
       case "platform.team.search.v1":
         return refuse("invalid_input", "This is a personal workspace, so there is no team here. Switch to a team workspace in Mini, then try again.");
       default:
+        if (Object.hasOwn(cookbook, action)) return this.cook(action, input);
         if (EMPTY.has(action)) return {};
         // An action the pretend Mini does not play: said as such, so a task never passes on an empty success.
         return refuse("unavailable", `${action} is not available right now.`);

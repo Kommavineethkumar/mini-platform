@@ -66,7 +66,7 @@ import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
 import { TalkButton } from "./voiceCall";
-import { keyOf, whileAny } from "./motion";
+import { keyOf, useWordsLand, whileAny } from "./motion";
 import { type FileHit, pathLike, placeQuery, useFileMentions } from "./yourwork/files";
 import { readPlace } from "./yourwork/place";
 
@@ -1436,6 +1436,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const [tabSlow, setTabSlow] = useState(false);
   const [drag, setDrag] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
+  /** Words a press elsewhere put in the box, counted, and whether it held some already. */
+  const landed = useRef({ n: 0, beside: false });
+  useWordsLand(ta, landed.current.n, landed.current.beside);
   /** Counts every change to the text (typing, a fill, a prefill, a restored draft): a send clears the box only if none
    *  came after it, so the same words typed again while it was going are a new draft, not the message that left. */
   const edits = useRef(0);
@@ -1563,6 +1566,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         // hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
         const next = pre.skill ? withSkill(existing, pre.skill) : !existing || existing.includes(pre.text) ? existing || pre.text : `${existing}\n\n${pre.text}`;
         edits.current++;
+        if (next !== existing) landed.current = { n: landed.current.n + 1, beside: !!existing };
         setText(next);
         c.saveDraft(convId, next);
         if (pre.send && next === pre.text) holdPrefill.current?.(edits.current);

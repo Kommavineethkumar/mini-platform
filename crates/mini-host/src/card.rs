@@ -2226,7 +2226,7 @@ mod tests {
             serde_json::from_value(raw.clone()).unwrap()
         };
         let browser = app("Browser", Vec::new());
-        let note = "Reads the page for \u{201c}when tickets are on sale\u{201d}, with your AI service. Looks every hour for 90 days, and stops when it has told you.";
+        let note = "Reads the page for \u{201c}when tickets are on sale\u{201d}, with your AI service. Looks every hour for 90 days, and stops when it has told you. You hear of it right away.";
         let calls = [
             ("browser.watch.create.v1", json!({ "url": "https://hall.example/spring", "title": "Concert tickets", "ask": "when tickets are on sale", "note": note }), Some(note)),
             ("browser.watch.edit.v1", json!({ "id": "w_1", "name": "Concert tickets", "every": "day", "note": note }), Some(note)),

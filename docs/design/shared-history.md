@@ -1,6 +1,6 @@
 # History and undo for what a team edits together
 
-Added 2026-12-24. Shared things in Mini are entries in a `mini.collab` room. A room keeps only the newest value of an entry, and a deletion leaves nothing behind, so one wrong paste or one Delete lost a teammate's work for good. `@mini/past` (`ui/past`) is the one small piece that apps use to keep what a write takes away. Shared notes in Notes were the first to have it; a shared group in Shared costs has it for what was deleted. It is on for everybody and has no Labs switch: it only ever adds a way back.
+Added 2026-12-24. Shared things in Mini are entries in a `mini.collab` room. A room keeps only the newest value of an entry, and a deletion leaves nothing behind, so one wrong paste or one Delete lost a teammate's work for good. `@mini/past` (`ui/past`) is the one small piece that apps use to keep what a write takes away. Shared notes in Notes were the first to have it; a shared group in Shared costs and a shared trip in Trips have it for what was deleted. It is on for everybody and has no Labs switch: it only ever adds a way back.
 
 ## What people get in Notes
 
@@ -17,6 +17,14 @@ Added 2026-12-24. Shared things in Mini are entries in a `mini.collab` room. A r
 - Only what was deleted is kept, not every change of an amount. Taking back a cost that was just added is no loss and is not kept.
 - A deletion never waits here. Without a connection a cost can still be deleted, as before, and a copy that could not be kept is not in the list.
 - When the sharing stops, what was kept goes with it.
+
+## What people get in Trips
+
+- **Recently deleted…** in a shared trip's More menu lists what anybody in the team took off the plan, the bookings, the things to do, the things to bring and the suggested dates, with who deleted each one and the day it was on. **Bring back** puts it into the trip again for everyone, with who does it and who wanted it.
+- A booking code or phone number that somebody keeps to themselves was never in the trip's room, so it is not in the list either. It is with that person again when the booking comes back.
+- Somebody's own packing list is theirs alone and stays out of this. A trip that is not shared keeps its Undo as before.
+- An Undo from before something was brought back does not take away what a teammate changed since. Suggested dates that go because the dates were set are not kept.
+- As in Shared costs, a deletion never waits for the copy, and what was kept goes when the sharing stops.
 
 ## How it is kept
 

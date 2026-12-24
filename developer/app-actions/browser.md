@@ -24,10 +24,12 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [List watched pages to choose from](#list-watched-pages-to-choose-from) | The pages that are watched now, by name and address, for the person to choose one in Recipes. | Reads |
 | [List the checks of a watched page](#list-the-checks-of-a-watched-page) | The last checks of one watched page, newest first: what each found and which lines were new or gone. | Reads |
 | [List what watched pages had to say](#list-what-watched-pages-had-to-say) | Matches, pages that can no longer be checked, pages that can again and watches that ended, oldest first. | Reads |
+| [List page updates not looked at yet](#list-page-updates-not-looked-at-yet) | Watched pages with news the person has not looked at, one row a page, newest first. | Reads |
 | [Open in Browser](#open-in-browser) | Open a web URL in a normal personal Browser tab. | Changes |
 | [Tidy tabs into groups](#tidy-tabs-into-groups) | Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. | Changes |
 | [Add a bookmark](#add-a-bookmark) | Bookmarks a web address, optionally into a folder (created if missing). | Changes |
 | [Import bookmarks from a file](#import-bookmarks-from-a-file) | Reads an exported bookmarks file (HTML from Safari, Chrome, Arc, Edge or Firefox, Chrome's Bookmarks file, or a Firefox .json backup) and adds the new bookmarks. | Changes |
+| [Send the page updates that are due](#send-the-page-updates-that-are-due) | Sends the daily summary of watched pages, or a page's own notice, when its time has come. | Changes |
 | [Check the watched pages that are due](#check-the-watched-pages-that-are-due) | Checks the watched pages whose time has come. | Changes |
 | [Snooze a link](#snooze-a-link) | Puts a web page away until a time, from its address, without opening it. | Changes |
 | [Open a new tab](#open-a-new-tab) | Opens a new tab with the start page and puts the cursor in the address bar. | Changes |
@@ -523,7 +525,7 @@ It takes nothing.
 
 `browser.watch.plan.v1`
 
-Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. Sets nothing up. An agent asks this first, with the same ask, every, at, once and days as it will send, and with the id of the watch for a change to one: note is the sentence browser.watch.create.v1 and browser.watch.edit.v1 want.
+Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. Sets nothing up. An agent asks this first, with the same ask, every, at, once, days and tell as it will send, and with the id of the watch for a change to one: note is the sentence browser.watch.create.v1 and browser.watch.edit.v1 want.
 
 **Changes nothing. Nobody is asked.**
 
@@ -540,6 +542,7 @@ const out = await ctx.invoke("browser.watch.plan.v1", {});
 | `at` | string |  |
 | `once` | boolean |  |
 | `days` | integer | 1 to 366. |
+| `tell` | "summary", "notice" |  |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either. At most 300 characters. |
 
 **What comes back**
@@ -550,6 +553,7 @@ const out = await ctx.invoke("browser.watch.plan.v1", {});
 | `means` | string |  |
 | `needsModel` | boolean |  |
 | `modelReady` | any | Whether a model is set up; null when none is needed. |
+| `quietUntil` | any | When the person's quiet hours for page updates end (unix ms), or null outside them. An app that tells of its own watches waits until then. |
 
 ## List watched pages
 
@@ -656,6 +660,30 @@ const out = await ctx.invoke("browser.watch.events.v1", {});
 | `events` | list of objects |  |
 | `next` | number |  |
 | `more` | boolean |  |
+
+## List page updates not looked at yet
+
+`browser.watch.updates.v1`
+
+Watched pages with news the person has not looked at, one row a page, newest first. Another app gets only the watches it made.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("browser.watch.updates.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `tzOffsetMinutes` | number | Filled in by the Agent. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `updates` | list of objects |  |
 
 ## Open in Browser
 
@@ -785,6 +813,27 @@ const out = await ctx.invoke("browser.bookmarks.import.v1", { html: "…" });
 | `newFolders` | number |  |
 | `foldersAdded` | number |  |
 | `batch` | string or null |  |
+
+## Send the page updates that are due
+
+`browser.watch.updates.tell.v1`
+
+Sends the daily summary of watched pages, or a page's own notice, when its time has come. Mini runs it by itself while a page is watched.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("browser.watch.updates.tell.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `sent` | number |  |
+| `wakeAt` | any | When it looks again, or null. |
 
 ## Check the watched pages that are due
 
@@ -1261,7 +1310,7 @@ const out = await ctx.invoke("browser.watch.create.v1", { url: "https://example.
 | `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |
 | `once` | boolean | Stop after the first match. Default true, and false for any change. |
 | `days` | integer | How many days to keep watching. Default 90. 1 to 366. |
-| `tell` | "notice", "quiet" | notice: Mini tells the person. quiet: only the event is kept. |
+| `tell` | "summary", "notice", "quiet" | summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept. For an agent: left out, a watch for one moment tells right away and one for any change waits for the summary; quiet is refused. |
 | `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
 | `ref` | string | A name of your own for what this is about, given back with each event. At most 120 characters. |
 | `call` | string | For an app: one of its own actions, run with { event } on a match. |
@@ -1306,7 +1355,7 @@ const out = await ctx.invoke("browser.watch.edit.v1", { id: "<its id>" });
 | `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |
 | `once` | boolean | Stop after the first match. Default true, and false for any change. |
 | `days` | integer | How many days to keep watching. Default 90. 1 to 366. |
-| `tell` | "notice", "quiet" | notice: Mini tells the person. quiet: only the event is kept. |
+| `tell` | "summary", "notice", "quiet" | summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept. An agent cannot set quiet. |
 | `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
 | `private` | boolean | The page is in a private tab: it is refused. |
 | `tabId` | string | The tab the page is open in. |

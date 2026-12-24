@@ -63,11 +63,12 @@ export function agentUrl(v: unknown): void {
 
 /**
  * What the person says yes to. The approval card shows a call's `note`, which the model writes, so it has to be this sentence to the
- * letter: what the page is read for, whether their AI service reads it, how often and for how long.
+ * letter: what the page is read for, whether their AI service reads it, how often, for how long, and when they hear of it.
  */
-export function noteOf(w: Pick<Watch, "rule" | "ask" | "every" | "at" | "once">, days?: number): string {
-  return `${ruleWords(w.rule, w.ask)} Looks ${everyWords(w.every, w.at)}${days ? ` for ${days === 1 ? "a day" : `${days} days`}` : ""}${w.once ? ", and stops when it has told you" : ""}.`;
+export function noteOf(w: Pick<Watch, "rule" | "ask" | "every" | "at" | "once" | "tell">, days?: number): string {
+  return `${ruleWords(w.rule, w.ask)} Looks ${everyWords(w.every, w.at)}${days ? ` for ${days === 1 ? "a day" : `${days} days`}` : ""}${w.once ? ", and stops when it has told you" : ""}.${HEARD[w.tell]}`;
 }
+const HEARD: Record<Watch["tell"], string> = { notice: " You hear of it right away.", summary: " You hear of it in your daily summary.", quiet: "" };
 export const PAUSE_NOTE = "Stops looking at the page until it is started again.", GO_ON_NOTE = "Looks at the page again.";
 export function sameNote(given: unknown, note: string): void {
   if (plain(given) !== note) throw fail("conflict", `Nothing was changed: note has to be what the person says yes to, word for word: ${note}`, { reason: "note", note });

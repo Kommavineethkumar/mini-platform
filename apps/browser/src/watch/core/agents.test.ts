@@ -43,11 +43,11 @@ describe("a vague ask is settled first", () => {
 });
 
 describe("the sentence the person says yes to", () => {
-  const note = (ask: string, more: Partial<Watch> = {}, days?: number) => noteOf(watch("a", { ask, once: ruleOf(ask).kind !== "change", ...more }), days);
+  const note = (ask: string, more: Partial<Watch> = {}, days?: number) => noteOf(watch("a", { ask, once: ruleOf(ask).kind !== "change", tell: ruleOf(ask).kind === "change" ? "summary" : "notice", ...more }), days);
   it("says what is looked for, by whom, how often and for how long", () => {
-    expect(note("when it says “Book now”", {}, 90)).toBe("Tells you when the page says “Book now”. Looks every hour for 90 days, and stops when it has told you.");
-    expect(note("when tickets are on sale", { every: 1440, at: "08:00" }, 1)).toBe("Reads the page for “when tickets are on sale”, with your AI service. Looks every day at 08:00 for a day, and stops when it has told you.");
-    expect(note("when anything changes")).toBe("Tells you when something on the page changes. Dates and counters do not count. Looks every hour.");
+    expect(note("when it says “Book now”", {}, 90)).toBe("Tells you when the page says “Book now”. Looks every hour for 90 days, and stops when it has told you. You hear of it right away.");
+    expect(note("when tickets are on sale", { every: 1440, at: "08:00" }, 1)).toBe("Reads the page for “when tickets are on sale”, with your AI service. Looks every day at 08:00 for a day, and stops when it has told you. You hear of it right away.");
+    expect(note("when anything changes")).toBe("Tells you when something on the page changes. Dates and counters do not count. Looks every hour. You hear of it in your daily summary.");
   });
   it("shows the whole of the longest ask", () => {
     const ask = `when ${"x".repeat(115)}`;
