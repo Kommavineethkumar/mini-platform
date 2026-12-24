@@ -44,6 +44,9 @@ const site = http.createServer((q, r) => {
   if (path === "/login") return html(200, page("Sign in", '<h1>Sign in</h1><form><input name="user"><input type="password" name="p"><button>Sign in</button></form>'), { "set-cookie": "sid=1" });
   // A page its own script fills, a moment after it loads.
   if (path === "/app") return html(200, `<!doctype html><title>Tickets</title><div id="root"></div><script>setTimeout(()=>{document.getElementById("root").innerHTML=${JSON.stringify(state.app ?? `<h1>Tickets</h1>${long}<p>Not on sale</p>`)}},600)</script>`);
+  if (path === "/human") return html(403, "<!doctype html><title>One moment</title><script>window._cf_chl_opt = {}</script><p>Please wait</p>");
+  if (path === "/hang") return q.socket.destroy();
+  if (path === "/old" && state.sent) return html(302, "", { location: state.sent });
   if (path === "/file") { r.writeHead(200, { "content-type": "application/zip" }); return r.end("PK"); }
   return state[path] ? html(200, state[path]) : html(404, "no such page");
 });
@@ -129,10 +132,10 @@ try {
     assert.equal(c.result, "match", JSON.stringify(c)); assert.match(JSON.stringify(c), /north side won/);
   });
   await check("a page that is down, gone, behind a sign-in, a file or missing says which, and matches nothing", async () => {
-    for (const [path, code] of [["/down", "site_error"], ["/gone", "gone"], ["/account", "sign_in"], ["/file", "not_a_page"], ["/none", "gone"]]) {
+    for (const [path, code] of [["/down", "site_error"], ["/gone", "gone"], ["/account", "sign_in"], ["/file", "not_a_page"], ["/none", "gone"], ["/human", "human_check"], ["/hang", "offline"]]) {
       const r = await call("create", { url: `${SITE}${path}`, ask: 'when it says "In stock"' });
       assert.equal(r.check?.problem ?? r.watch.problem?.code, code, `${path}: ${JSON.stringify(r)}`);
-      assert.ok(r.watch.problemSays); await call("remove", { id: r.watch.id });
+      assert.ok(r.watch.problemSays && r.watch.trouble.title && r.watch.trouble.todo); assert.equal(r.watch.checkedSays, "Not checked yet"); await call("remove", { id: r.watch.id });
     }
   });
   await check("the site going down is not a change, and what changed meanwhile is still found", async () => {
@@ -142,6 +145,15 @@ try {
     let c = (await call("check", { id: news })).check;
     if (c.result === "again") c = (await call("check", { id: news })).check;
     assert.equal(c.result, "match", JSON.stringify(c));
+  });
+  await check("an address that leads to another page now has moved; the same page at a new address has not", async () => {
+    const lamp = page("Old lamp", "<p>The old lamp stands in the hall and has done so since the house was built, so it has seen a good many winters.</p><p>It was mended twice, once by a clockmaker, and it still gives a warm light in the evening.</p>");
+    state["/old"] = lamp; state["/lamps/old"] = lamp;
+    const id = (await call("create", { url: `${SITE}/old` })).watch.id;
+    state.sent = "/lamps/old"; assert.equal((await call("check", { id })).check.result, "no");
+    state.sent = "/news"; const r = await call("check", { id });
+    assert.equal(r.check.problem, "moved", JSON.stringify(r)); assert.match(r.watch.trouble.says, /\/news now\.$/); assert.equal(r.watch.checkedSays, "Last checked just now");
+    state.sent = undefined; await call("remove", { id });
   });
   await check("this machine, a private address and a private tab are refused", async () => {
     for (const bad of ["http://127.0.0.1/", "http://192.168.1.1/", "http://localhost:8080/", "file:///etc/passwd"]) assert.notEqual((await raw("create", { url: bad })).status, 200, bad);

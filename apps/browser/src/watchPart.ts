@@ -15,6 +15,7 @@ import { quietToast } from "./live";
 import { mini } from "./mini";
 import { pickParts, type PartsPick } from "./partsPicker";
 import { tabs } from "./state";
+import { lasting } from "./watch/core/health";
 import { cut, hostName, watchUrl } from "./watch/core/page";
 import type { Check } from "./watch/core/types";
 import type { ShownWatch } from "./watch/worker";
@@ -126,13 +127,16 @@ export async function watchPart(allowModel = false): Promise<void> {
   }
   if (turn === mine) stopPart();
   const undo = () => { void call("remove", { id: made.watch.id }).then(() => quietToast(`Stopped watching “${name}”.`), () => mini.ui.toastError("Couldn’t remove that. Try again.")); };
-  // The page a visitor gets has no such part: a watch on it would never have anything to say.
-  if (made.created && (made.check?.problem === "part_gone" || made.check?.problem === "sign_in")) {
+  // What Mini gets by itself never has the part, or never opens: such a watch would never have anything to say.
+  const wrong = made.created ? made.check?.problem : undefined;
+  if (wrong && lasting(wrong)) {
     await call("remove", { id: made.watch.id }).catch(() => {});
-    mini.ui.toastError(`Mini can’t watch “${name}”. It opens the page by itself, without your sign-in, and that part isn’t there then.`);
+    mini.ui.toastError(`Mini can’t watch “${name}”. ${wrong === "part_gone" || wrong === "sign_in" ? "It opens the page by itself, without your sign-in, and that part isn’t there then." : made.watch.problemSays ?? ""}`.trim());
     return;
   }
   if (!made.created) { quietToast(`You already watch “${name}” for that.`); return; }
   const on = `Watching “${name}” on ${cut(made.watch.title || hostName(p.url), 40)}, ${made.watch.when}.`;
+  // The first look failed in a way that may pass: said, and tried again.
+  if (wrong) { quietToast(`${on} ${made.watch.problemSays ?? ""} Mini tries again soon.`, { label: "Undo", run: undo }, 8000); return; }
   quietToast(made.alreadyTrue ? `${on} It is so already, so you’ll hear when it happens again.` : on, { label: "Undo", run: undo }, 8000);
 }

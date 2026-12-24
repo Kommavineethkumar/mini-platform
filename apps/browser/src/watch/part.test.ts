@@ -78,12 +78,12 @@ describe("a part that cannot be found", () => {
     await later(h, other);
     expect(h.watch()).toMatchObject({ fails: 1, problem: { code: "part_gone" }, matches: 0 });
     await later(h); await later(h, undefined, 300);
-    expect(h.toasts).toEqual([]);
+    expect(h.toasts).toEqual(["Mini can’t check “One dollar” on “Rates”. The part you watch is not on the page."]);
     const said = (await watchActions["browser.watch.events.v1"]({}, h.ctx)).events;
     expect(said).toMatchObject([{ kind: "trouble", problem: "part_gone" }]);
-    expect((await watchActions["browser.watch.list.v1"]({}, h.ctx)).watches[0]).toMatchObject({ problemSays: "The part you picked is not on the page any more, or Mini cannot tell which one it is." });
+    expect((await watchActions["browser.watch.list.v1"]({}, h.ctx)).watches[0]).toMatchObject({ problemSays: "The page opens, but the part you picked is not there, or Mini can’t tell which it is." });
     await later(h, rates("85.02"), 1500);
-    expect(h.toasts).toEqual(["One dollar on Rates changed from “84.91” to “85.02”."]);
+    expect(h.toasts.slice(1)).toEqual(["One dollar on Rates changed from “84.91” to “85.02”."]);
   });
   it("is known at once when the page a visitor gets has no such part", async () => {
     const h = host(rates("1").replace(/<div class="rate">.*?<\/div>/, "<p>Sign in to see the rate</p>"));

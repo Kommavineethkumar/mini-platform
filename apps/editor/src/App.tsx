@@ -13,7 +13,7 @@ import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnifie
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaved } from "./saved";
-import { saveFailureCard, type SaveFailureCard } from "./saveFailure";
+import { saveFailureCard, saveFailureKind, type SaveFailureCard } from "./saveFailure";
 import { baseRevision, HostDraftStore } from "./hostDrafts";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
 import { fileIcon } from "./fileIcon";
@@ -1089,11 +1089,12 @@ export function App() {
       // A Save that was under way when the pause ended has already written this text.
       if (auto && saved.current.get(p)?.eq(doc)) return true;
       if (currentTab()?.external) return keepDraft();
-      let wrote = false;
+      let wrote = false, before: string | undefined;
       try {
         const base = saved.current.get(p);
         if (!base) throw new Error("Could not verify the last loaded version.");
         const disk = await fsx.read(p);
+        before = disk;
         if (seq !== contextSeq.current || !currentTab()) return false;
         if (currentTab()?.external || disk.replace(/\r\n?/g, "\n") !== base.toString()) return keepDraft();
         wrote = true;
@@ -1130,8 +1131,9 @@ export function App() {
           const src = draftSource(ws, p);
           if (src) store.save(ws, p, src.text, src.mtime, src.external, src.base);
           const kept = !!src && await store.confirmed(ws, p, src.text);
+          const still = wrote && saveFailureKind(e) === "full" && before !== undefined && await fsx.read(p).then((now) => now === before, () => false);
           if (ws !== wsRef.current || draftSource(ws, p)?.text !== src?.text) return false;
-          setSaveFail({ path: p, text, card: saveFailureCard({ name: t.name, error: e, wrote, kept }) });
+          setSaveFail({ path: p, text, card: saveFailureCard({ name: t.name, error: e, wrote, kept, still }) });
         }
         return false;
       }

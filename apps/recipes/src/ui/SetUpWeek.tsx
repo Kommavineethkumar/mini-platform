@@ -16,6 +16,7 @@ import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { initialValues } from "./Detail";
 import { focusFell, useFocusBack } from "./focus";
 import { OnlyMe } from "./OnlyMe";
+import { PausedNote, startsFrom } from "./PauseAll";
 import { PracticePanel, usePractice } from "./Practice";
 import { ScheduleFields, useScheduleFields } from "./scheduleFields";
 import { useLab } from "./useLab";
@@ -53,7 +54,7 @@ async function make(c: Choice, recipes: readonly Recipe[]): Promise<Pick<Outcome
   const { routine, undo } = await mini.call<{ routine: Routine; undo?: { action: string; input: unknown } }>("recipes.routine.create.v1", {
     recipeId: c.recipe.id, label: c.title, inputs, notify: c.tell, ...whenArgs(c.form), tzOffsetMinutes: tz, ...(c.form.timeZone ? { timeZone: c.form.timeZone } : {}),
   });
-  const next = nextRuns(routine.schedule, routine.tzOffsetMinutes, Date.now(), 1)[0];
+  const next = nextRuns(routine.schedule, routine.tzOffsetMinutes, startsFrom(), 1)[0];
   return { next: next === undefined ? scheduleWords(c.form) : `First run ${inWords(next, tz, Date.now(), c.form.timeZone)}`, back: () => (undo ? mini.call(undo.action, undo.input) : api.removeRoutine(routine.id)) };
 }
 
@@ -167,6 +168,7 @@ export function SetUpWeek({ recipes, routines, actions, starts, onChanged, onClo
         sub: "Mini can do these by itself while it is open. Nothing runs until you turn it on.",
         body: list === null ? <Waiting class="sw" aria-busy="true" aria-label="Looking at what is in your apps">{[0, 1, 2, 3, 4].map((i) => <div key={i} class="sw-wait"><Skeleton width="55%" height={13} /><Skeleton width="80%" height={10} /></div>)}</Waiting>
           : <>
+              <PausedNote who="what you turn on here starts" />
               <ul class="sw" aria-label="Routines to choose from">
                 {list.map((c) => <Row key={c.id} c={c} open={open === c.id} busy={busy !== null} actions={actions} onOpen={() => setOpen(open === c.id ? null : c.id)} onChange={(to) => change(c.id, to)} onSee={() => see(c)} />)}
               </ul>

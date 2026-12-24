@@ -32,7 +32,7 @@ export function lastList(raw: unknown): { id: string; at: number; rows: ListRow[
   const runs = runsOfList(raw), latest = new Map<number, RunRecord & { list: ListPart }>();
   for (const r of runs) if (!latest.has(r.list.n)) latest.set(r.list.n, r);
   const first = runs[runs.length - 1];
-  return first ? { id: first.list.id, at: first.at, rows: [...latest.values()].sort((a, b) => a.list.n - b.list.n).map((run) => rowAfter({ value: run.id, name: run.list.name, inputs: {} }, run)) } : null;
+  return first ? { id: first.list.id, at: first.at, rows: [...latest.values()].sort((a, b) => a.list.n - b.list.n).map((run) => ({ ...rowAfter({ n: run.list.n, value: run.id, name: run.list.name, inputs: {} }, run), past: true as const })) } : null;
 }
 
 /** The rows with their runs as they are kept now: what was undone since shows. What a step gave stays as the row has it, since only its start is kept. */

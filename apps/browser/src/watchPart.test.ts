@@ -89,6 +89,21 @@ it("takes back a watch whose part a visitor never sees, and says why", async () 
   expect(quietToast).not.toHaveBeenCalled();
 });
 
+it("takes back a watch on a site that never lets Mini in, and keeps one that only failed this time", async () => {
+  await startWatchPart("t"); picked("#mini-part-1", "84.91"); await settled();
+  const says = "The site does not let Mini read this page in the background.";
+  call.mockResolvedValueOnce(made({ check: { result: "failed", problem: "refused" }, watch: { id: "w1", title: "Rates", when: "every hour", problemSays: says } }));
+  await watchPart();
+  expect(call).toHaveBeenLastCalledWith("browser.watch.remove.v1", { id: "w1" }, expect.anything());
+  expect(toastError).toHaveBeenCalledWith(`Mini can’t watch “One dollar”. ${says}`);
+  call.mockClear();
+  await startWatchPart("t"); picked("#mini-part-1", "84.91"); await settled();
+  call.mockResolvedValueOnce(made({ check: { result: "failed", problem: "slow" }, watch: { id: "w2", title: "Rates", when: "every hour", problemSays: "The page did not finish opening, so Mini stopped waiting." } }));
+  await watchPart();
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(quietToast).toHaveBeenLastCalledWith("Watching “One dollar” on Rates, every hour. The page did not finish opening, so Mini stopped waiting. Mini tries again soon.", expect.objectContaining({ label: "Undo" }), 8000);
+});
+
 it("passes on why a page is refused, and closes", async () => {
   await startWatchPart("t"); picked("#mini-part-1", "84.91"); await settled();
   call.mockRejectedValueOnce(new Error("Mini never keeps pages from this site, so it cannot watch them."));

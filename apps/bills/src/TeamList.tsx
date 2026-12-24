@@ -1,6 +1,8 @@
 // What the team pays for: what has to be decided or cancelled, what runs on, and what is over folded away.
 import { Button, Disclosure, EmptyPanel, Field, IconButton, ListRow, Skeleton, useListMotion } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
+import { AheadPart } from "./AheadPart";
+import { worthLooking } from "./ahead";
 import { asksFirst } from "./asking";
 import { Rows } from "./BillList";
 import { dateText, rhythmText, spokenDates, whenText } from "./days";
@@ -148,6 +150,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul class="bi-card" role="list">{over.map(plain)}</ul></Disclosure>}
       </Rows>
+      {!looking && worthLooking(rows) && <AheadPart rows={rows} today={today} onOpen={onOpen} />}
     </div>
   );
 }

@@ -56,14 +56,18 @@ export function useProjectOnly<T>(all: T[], urlsOf: (x: T) => readonly (string |
   };
 }
 
+/** "In Lisbon", with the project's dot. */
+export const ProjectSegment = ({ project: { name, color } }: { project: Pick<ProjectOnly<unknown>, "name" | "color"> }) =>
+  <><i class="mini-project-dot" style={{ background: color }} aria-hidden="true" /><span class="project-only-name" title={name}>{inProjectLabel({ name })}</span></>;
+
 /** The row itself: the two-way choice, and how many rows the project has. Draws nothing without a project. */
 export function ProjectOnlyRow<T>({ project, noun }: { project: ProjectOnly<T>; noun: readonly [one: string, many: string] }) {
-  const { on, offered, name, color, choose, list } = project;
+  const { on, offered, choose, list } = project;
   if (!offered) return null;
   return (
     <div class="project-only">
       <Segmented kind="choice" label="Which ones to show" value={on ? "project" : "all"} onChange={(v) => choose(v === "project")} items={[
-        { value: "project", label: <><i class="mini-project-dot" style={{ background: color }} aria-hidden="true" /><span class="project-only-name" title={name}>{inProjectLabel({ name })}</span></> },
+        { value: "project", label: <ProjectSegment project={project} /> },
         { value: "all", label: "Everything" },
       ]} />
       {/* There from the start, so the count is said when the choice changes. */}
