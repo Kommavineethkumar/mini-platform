@@ -90,11 +90,11 @@ it("with changes that are not saved, asks when the close quits or may quit, also
     expect(await closeWindowOrAsk()).toBe("closed");
     vi.spyOn(api, "background").mockResolvedValueOnce(background(false) as never);
     expect(await closeWindowOrAsk()).toBe("asked");
-    expect(confirmDlg.value?.title).toBe("Quit Mini?");
+    expect(confirmDlg.peek()).toMatchObject({ title: "Quit Mini?" });
     vi.spyOn(api, "background").mockRejectedValueOnce(new Error("offline"));
     confirmDlg.value = null;
     expect(await closeWindowOrAsk()).toBe("asked");
-    expect(confirmDlg.value?.title).toBe("Close this window?");
+    expect(confirmDlg.peek()).toMatchObject({ title: "Close this window?" });
     expect(posted).toEqual(["close"]);
   } finally { setUnsaved("v1", false); }
 });

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // What ends a page with changes in it that are not saved asks first (state/unsaved.ts; docs/design/builder-saves.md): Close and stop
 // the app, closing a window, moving a view to another window. With everything saved, nothing is asked.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import { api } from "../api/client";
 import { markUnsaved } from "./frames";
 import { apps, askUnsaved, closeApp, confirmDlg, contexts, layout, popStays, sendViews, tearOff, toasts } from "./store";
@@ -11,7 +11,7 @@ const VISITS = "com.acme.visits", STOCK = "com.acme.stock";
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"], default: "pane" }] } }) as never;
 const pane = (id: string, appId: string) => ({ id, appId, viewId: "main", slot: "pane" as const });
 let posted: Array<Record<string, unknown>>;
-let stop: ReturnType<typeof vi.spyOn>;
+let stop: MockInstance<typeof api.stopApp>;
 
 beforeEach(() => {
   posted = [];
