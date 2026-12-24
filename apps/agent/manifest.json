@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.55.0",
+  "version": "1.57.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -189,7 +189,8 @@
                 "properties": {
                   "seed": { "type": "string", "maxLength": 64, "description": "What the artwork is drawn from. Defaults to the bot's id." },
                   "hue": { "type": "integer", "minimum": 0, "maximum": 359 },
-                  "glyph": { "type": "string", "description": "One character or emoji drawn in place of the artwork." }
+                  "glyph": { "type": "string", "description": "One character or emoji drawn in place of the artwork." },
+                  "icon": { "type": "string", "maxLength": 24, "description": "Which of Mini's bot icons it wears, by name (mail, calendar, research and so on). Left out, Mini picks the one that fits its job." }
                 }
               }
             }
@@ -3025,9 +3026,17 @@
                     "glyph": {
                       "type": "string"
                     },
+                    "icon": {
+                      "type": "string",
+                      "description": "Which of the icons Mini draws for bots it wears."
+                    },
                     "picture": {
                       "type": "boolean",
                       "description": "True when the bot has a picture of its own; the bytes stay in the Agent."
+                    },
+                    "drawn": {
+                      "type": "boolean",
+                      "description": "True when that picture is an icon drawn for the bot, shown in its own outline."
                     }
                   },
                   "required": [

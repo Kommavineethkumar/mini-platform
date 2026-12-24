@@ -1,10 +1,11 @@
-// The month: one cell per day with the first few things on it. A press on a day opens that day; a press on an event
-// opens the event. Nothing is dragged here: the week and the day are where times are changed.
+// The month: one cell per day with the first few things on it. A press on a day's number opens that day, one on an event
+// opens the event, and one on the open room of a day starts a new event there (from the keyboard: open the day, then New event). Nothing is dragged here: the week and the day are where times are changed.
 // From the keyboard the month is one Tab stop: the arrows go from day to day, and Tab goes on to what that day holds.
 import type { Ref } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Icon, gridStep, useListMotion, useSettle } from "@mini/kit";
-import { KIND_ICON, KIND_LABEL, addDays, clock, dayKey, rangeLabel, repeatSaid, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
+import { iconFor, kindSaid } from "./about";
+import { addDays, clock, dayKey, rangeLabel, repeatSaid, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
 import { folded } from "./appDates";
 import { overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./overlays";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
@@ -41,6 +42,8 @@ export interface MonthGridProps {
   onOpen(o: Occurrence): void;
   onOpenItem(it: OverlayItem, at: HTMLElement): void;
   onOpenDay(day: number): void;
+  /** Starts a new event on a day. Left out where nothing can be added. */
+  onCreate?: ((day: number) => void) | undefined;
   /** The whole month, for the settle when another view takes its place. */
   rootRef?: Ref<HTMLElement>;
   /** The search in the header: what it leaves is another set of events, not a changed one. */
@@ -49,7 +52,7 @@ export interface MonthGridProps {
 
 const LONG_DAY: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric" };
 
-export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenMark, away = [], onOpenAway, clash, now, hour12, turnout, leads, onOpen, onOpenItem, onOpenDay, rootRef, search = "" }: MonthGridProps) {
+export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenMark, away = [], onOpenAway, clash, now, hour12, turnout, leads, onOpen, onOpenItem, onOpenDay, onCreate, rootRef, search = "" }: MonthGridProps) {
   const today = startOfDay(now);
   const shownMonth = startOfMonth(month);
   const days = weeks.flat();
@@ -67,6 +70,14 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
     e.preventDefault();
     cells[to]?.querySelector<HTMLElement>(".month-open")?.focus();
   };
+  const onClick = (e: MouseEvent) => {
+    const at = e.target as HTMLElement;
+    // A press that ends a text selection is not one on the day.
+    if (!onCreate || at.closest("button") || getSelection()?.isCollapsed === false) return;
+    const cell = at.closest<HTMLElement>("[data-day]");
+    const day = days.find((d) => dayKey(d) === cell?.dataset.day);
+    if (day !== undefined) onCreate(day);
+  };
   // An event that is added, moved or deleted goes to its day, and the ones under it close up; another month settles in place.
   const body = useRef<HTMLDivElement>(null);
   useListMotion(body, [...[...entries, ...marks, ...overlays].map((x) => x.id), ...away.map((a) => a.key)], { view: `${shownMonth}/${search}`, layout: placeSig(entries) });
@@ -74,7 +85,7 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
   useSettle(body, shownMonth, REPLACED);
   const flipKey = countedKeys();
   return (
-    <section class="month" aria-label="Month" ref={rootRef} onKeyDown={onKeyDown}>
+    <section class={`month${onCreate ? " adds" : ""}`} aria-label="Month" ref={rootRef} onKeyDown={onKeyDown} onClick={onClick}>
       <div class="month-head" aria-hidden="true">
         {(weeks[0] ?? []).map((d) => <span key={d}>{new Date(d).toLocaleDateString(undefined, { weekday: "short" })}</span>)}
       </div>
@@ -136,7 +147,7 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
                         <li key={o.id} data-flip-key={flipKey(o.id)}>
                           <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time || whole ? `${whole ? wholeSaid(v) : time} · ` : ""}${v.title}${leading ? ` · ${YOU_LEAD}` : ""}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}${clashes ? ` · ${clashes}` : ""}`} onClick={() => onOpen(o)}>
                             {/* Most events are meetings: only the other kinds spend some of the title's room on their icon. */}
-                            {v.kind !== "meeting" && <Icon name={KIND_ICON[v.kind]} size={12} />}<span class="sr-only">{KIND_LABEL[v.kind]}, </span>
+                            {v.kind !== "meeting" && <Icon name={iconFor(v)} size={12} />}<span class="sr-only">{kindSaid(v)}, </span>
                             {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>
                             {o.repeating && <><span class="again" aria-hidden="true"><Icon name="sync" size={12} /></span><span class="sr-only">, {repeatSaid(v)?.toLowerCase()}</span></>}
                             {leading && <span class="sr-only">, you lead this one</span>}

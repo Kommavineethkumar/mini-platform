@@ -76,7 +76,7 @@ export function MessageList({ list: kept, call, busy, saying = "", show = null }
   const again = (m: VoiceMessage) => void change(m.id, ({ why: _w, tries: _t, next: _n, ...x }) => ({ ...x, at: Date.now(), state: "waiting" }));
   return (
     <>
-      <div class="hist-head"><span class="cap">Messages{n > 0 && <span class="faint num"> · {n} new</span>}</span></div>
+      <div class="hist-head"><h2 class="cap">Messages{n > 0 && <span class="faint num"> · {n} new</span>}</h2></div>
       <ul ref={listEl} class="history messages" aria-label="Voice messages">
         {rows.map((m, i) => {
           const fresh = unheard(m);

@@ -224,14 +224,14 @@ describe("on an installed app's map", () => {
     expect(record("host.pty")).toMatch(/Nothing open in Terminal Buddy heard it, so Terminal Buddy finds out the next time it tries\.$/);
   });
 
-  it("an install grant has no undo, but its record stays after the 10-second note", async () => {
+  it("an install grant can be allowed again, and its record stays after the 10-second note", async () => {
     await sdkView();
     const { host, notify, draw } = mount([grant("g1", TERM, "host.pty", "user")]);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await act(async () => { tile("host.pty").click(); });
     await vi.waitFor(() => { expect(notify).toHaveBeenCalled(); });
     draw();
-    expect(q('[data-testid="cmap-undo"]')?.textContent).toMatch(/no undo here/);
+    expect(q('[data-testid="cmap-undo"]')?.textContent).toMatch(/You can allow it again/);
     act(() => { vi.advanceTimersByTime(TOUCH_UNDO_MS + 1); });
     vi.useRealTimers();
     draw();
