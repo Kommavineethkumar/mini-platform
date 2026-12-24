@@ -887,13 +887,16 @@ function openedFrom(a: Element | null) {
   return focusPlace(el instanceof Element ? el : a);
 }
 
-export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; canEscape?: () => boolean; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
+export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; canEscape?: () => boolean; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean; mayRestore?: () => boolean } = {}) {
   // A menu's rows are every `menuitem`, `menuitemradio` and `menuitemcheckbox` (a zoom menu of radios, a View menu with a
   // checkbox); a list's rows are its `option`s. A row turned off with `aria-disabled` is still read out but is no stop.
   const row = `${o.items === "option" ? '[role="option"]' : '[role^="menuitem"]'}:not(:disabled)`;
   const stop = `${row}:not([aria-disabled="true"])`;
   // A field with `autofocus` takes focus as soon as it is on the page, before the effect below looks: what had it then is this.
   const [before] = useState(() => document.activeElement);
+  // Asked as the overlay goes: whether what it was opened from is still the place to go back to.
+  const mayRestore = useRef(o.mayRestore);
+  mayRestore.current = o.mayRestore;
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
@@ -915,7 +918,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     const onFirstKey = (e: KeyboardEvent) => { if (e.repeat) return; heard(); if (focusFree()) moveIn(); };
     const heard = () => document.removeEventListener("keydown", onFirstKey, true);
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) document.addEventListener("keydown", onFirstKey, true);
-    return () => { heard(); giveBack(from, el); };
+    return () => { heard(); if (mayRestore.current?.() !== false) giveBack(from, el); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame
@@ -1079,11 +1082,11 @@ function useScrollStop(ref: RefObject<HTMLElement>, label: string) {
 }
 
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, label, alert, first, class: extra }: { /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, mayRestore, label, alert, first, class: extra }: { /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   const titleId = `${subId}-t`;
-  useFocusScope(ref, { onEscape: onClose, canEscape, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
+  useFocusScope(ref, { onEscape: onClose, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.

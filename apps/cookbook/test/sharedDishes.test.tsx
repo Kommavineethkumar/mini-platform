@@ -212,7 +212,7 @@ describe("when the dishes cannot be changed or reached", () => {
     expect(text()).toContain("You are offline. Share it when you are back online.");
     expect((find("Share 1 dish") as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { team.setStatus("live"); }); await settle();
-    team.state.refuse = Object.assign(new Error("entry refused"), { code: "collab_forbidden" });
+    team.state.refuse = Object.assign(new Error("entry refused"), { code: "x", collabCode: "collab_forbidden" });
     await press("Share 1 dish");
     expect(text()).toContain("You can look at this cookbook but not change it.");
     expect(await own()).toEqual(["Dal"]);
