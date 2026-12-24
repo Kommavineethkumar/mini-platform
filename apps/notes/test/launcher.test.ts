@@ -16,8 +16,9 @@ const screen = async (ctx: unknown, input?: unknown) => {
 };
 
 describe("Notes in the launcher", () => {
-  it("declares a search and a quick note", () => {
-    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([["search", "screen", "notes.launcher.search.v1"], ["jot", "run", "notes.create.v1"]]);
+  it("declares a search, a quick note, and (labs, hidden until it is shown) a question that is only filled in", () => {
+    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([["search", "screen", "notes.launcher.search.v1"], ["jot", "run", "notes.create.v1"], ["ask", "open", undefined]]);
+    expect(launcherCommandsOf(manifest).find((c) => c.id === "ask")).toMatchObject({ view: "main", default: false, arguments: [{ name: "ask", required: true }] });
   });
 
   it("lists the notes, pinned first, and finds by word", async () => {

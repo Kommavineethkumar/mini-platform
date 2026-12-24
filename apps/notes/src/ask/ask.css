@@ -1,0 +1,86 @@
+/* "Ask your notes" (labs): the way in under the search box, and the page in the editor's place. */
+.notes .ask-way { flex: none; padding: 0 var(--sp-15) var(--sp-15); }
+/* One short list with To-dos and Today under it, a row apart as the notes are. */
+.notes .ask-way:has(+ .todo-way) { padding-bottom: 1px; }
+.notes .ask-way .rail-row { min-height: 30px; padding: 0 var(--sp-25); }
+.notes .ask-way .rail-row[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
+.notes .ask-way .rail-row > .kbd { flex: none; }
+
+.notes .ask-page:focus { outline: none; }
+.notes:not(.compact) .ask-page .bar { padding-left: var(--sp-35); }
+.notes .ask-page .bar h2 { margin: 0; }
+.notes .ask-scroll { flex: 1; min-height: 0; overflow: auto; container: ask / inline-size; }
+.notes .ask-body { box-sizing: border-box; width: 100%; max-width: 920px; margin-inline: auto; padding: var(--sp-6) var(--sp-6) var(--sp-10); }
+.notes.compact .ask-body { padding: var(--sp-4) var(--sp-4) var(--sp-8); }
+.notes .ask-page h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); letter-spacing: -0.01em; color: var(--ink); }
+.notes .ask-page ul { list-style: none; margin: 0; padding: 0; }
+
+/* The question is the page's heading, and a box to change it in. */
+.notes .ask-form { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.notes .ask-q { flex: 1; min-width: 0; display: grid; margin: calc(-1 * var(--sp-15)) 0 0 calc(-1 * var(--sp-2)); border-radius: var(--r-md); }
+.notes .ask-q::after, .notes .ask-q > textarea { grid-area: 1 / 1; box-sizing: border-box; min-width: 0; margin: 0; padding: var(--sp-15) var(--sp-2); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: 1.3; letter-spacing: var(--track-head); white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes .ask-q::after { content: attr(data-words); visibility: hidden; }
+.notes .ask-q > textarea { width: 100%; height: 100%; resize: none; overflow: hidden; border: 0; border-radius: inherit; background: transparent; color: var(--ink); }
+.notes .ask-q > textarea::placeholder { color: var(--faint); }
+.notes .ask-q > textarea:hover { background: var(--hover); }
+.notes .ask-q > textarea:focus { outline: none; background: transparent; box-shadow: 0 0 0 1px var(--hair3), 0 0 0 3px var(--hover); } /* style-ok: the focus ring of the search box (.list-head .inp:focus) */
+.notes.compact .ask-q::after, .notes.compact .ask-q > textarea { font-size: var(--fs-lg); }
+
+.notes .ask-about { margin: var(--sp-2) 0 0; max-width: 64ch; font-size: var(--fs-sm); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.notes .ask-working, .notes .ask-why { display: flex; align-items: baseline; gap: var(--sp-2); margin: var(--sp-3) 0 0; font-size: var(--fs-body); line-height: 1.5; color: var(--ink2); }
+.notes .ask-working > .mini-spin { align-self: center; }
+.notes .ask-why > svg { flex: none; align-self: flex-start; margin-top: var(--sp-05); color: var(--muted); }
+
+/* A sentence, and the lines it rests on: under it, or beside it where there is room. */
+.notes .ask-parts { display: flex; flex-direction: column; gap: var(--sp-4); }
+.notes .ask-page .ask-parts { margin-top: var(--sp-5); }
+.notes .ask-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
+.notes .ask-say > p { margin: 0; }
+.notes .ask-say > p:first-child { font-size: var(--fs-lead); line-height: 1.55; color: var(--ink); overflow-wrap: anywhere; transition: color var(--dur-base) var(--ease); }
+.notes .ask-say > .ask-doubt { display: flex; align-items: baseline; gap: var(--sp-15); margin-top: var(--sp-1); font-size: var(--fs-sm); line-height: 1.45; color: var(--warn-ink); overflow-wrap: anywhere; }
+.notes .ask-doubt > svg { flex: none; align-self: flex-start; margin-top: var(--sp-05); }
+.notes .ask-rests { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; margin-inline: calc(-1 * var(--sp-2)); }
+@container ask (min-width: 600px) {
+  .notes .ask-part { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: var(--sp-8); }
+  .notes .ask-rests { margin-inline: 0 calc(-1 * var(--sp-2)); }
+}
+
+.notes .ask-src { display: flex; flex-direction: column; gap: var(--sp-05); width: 100%; min-width: 0; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; font: inherit; text-align: start; color: var(--ink2); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.notes .ask-src:hover, .notes .ask-src.on { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
+.notes .ask-src:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.notes .ask-quote { font-size: var(--fs-body); line-height: 1.5; overflow-wrap: anywhere; }
+.notes .ask-quote::before { content: "\201C"; }
+.notes .ask-quote::after { content: "\201D"; }
+.notes .ask-from { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); }
+.notes .ask-from > span + span::before { content: "\00B7"; margin-right: var(--sp-15); }
+.notes .ask-note { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .ask-under::before { content: "\203A"; margin: 0 var(--sp-15); }
+.notes .ask-src.again .ask-quote { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notes .ask-since { font-size: var(--fs-sm); color: var(--warn-ink); }
+/* Pointing at a line brings its sentences forward: the others step back. */
+.notes .ask-parts:has(.ask-part.on) .ask-part:not(.on) .ask-say > p:first-child { color: var(--muted); }
+
+.notes .ask-missing { margin: var(--sp-4) 0 0; max-width: 64ch; font-size: var(--fs-body); line-height: 1.55; color: var(--ink2); overflow-wrap: anywhere; }
+.notes .ask-missing strong { font-weight: var(--fw-semibold); color: var(--ink); }
+.notes .ask-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-5); }
+.notes .ask-said { font-size: var(--fs-sm); color: var(--muted); }
+.notes .ask-none { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin-top: var(--sp-5); }
+.notes .ask-none > h3 { flex: 1 0 100%; font-size: var(--fs-lead); }
+.notes .ask-none > p { flex: 1 0 100%; max-width: 64ch; margin: 0 0 var(--sp-2); font-size: var(--fs-body); line-height: 1.55; color: var(--ink2); overflow-wrap: anywhere; }
+
+.notes .ask-lines { margin-top: var(--sp-5); }
+.notes .ask-lines > h3 { margin-bottom: var(--sp-1); }
+.notes .ask-lines > ul { display: flex; flex-direction: column; gap: var(--sp-05); margin-inline: calc(-1 * var(--sp-2)); }
+.notes .ask-lines > .btn { margin-top: var(--sp-1); }
+
+.notes .ask-sent { margin-top: var(--sp-6); padding-top: var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-sm); line-height: 1.5; color: var(--muted); }
+.notes .ask-sent > summary { width: fit-content; border-radius: var(--r-xs); cursor: pointer; }
+.notes .ask-sent > summary:hover { color: var(--ink); }
+.notes .ask-sent > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.notes .ask-sent li { max-width: 72ch; overflow-wrap: anywhere; }
+.notes .ask-sent-note { display: block; margin-top: var(--sp-2); font-weight: var(--fw-medium); color: var(--ink2); }
+.notes .ask-sent-line { display: block; }
+@media (forced-colors: active) {
+  .notes .ask-way .rail-row[aria-pressed="true"], .notes .ask-src.on { outline: 1px solid Highlight; }
+}
+@media (prefers-reduced-motion: reduce) { .notes .ask-src, .notes .ask-say > p:first-child { transition: none; } }
