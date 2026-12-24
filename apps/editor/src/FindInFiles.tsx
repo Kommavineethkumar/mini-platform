@@ -6,7 +6,8 @@ import { useGiveBack } from "./keyboard";
 import { basename, dirname } from "./paths";
 import { memoryFor, rowOf, type FindMemory } from "./findMemory";
 import { MIN_QUERY, flatten, matchInSight, type ResultTarget, type SearchOptions, type SearchResult } from "./search";
-import { ReplacePane, useReplaceState } from "./replace/ReplacePane";
+import { ReplacePane } from "./replace/ReplacePane";
+import { useReplaceState } from "./replace/Sheet";
 import type { ReplaceHost } from "./replace/useReplaceFiles";
 
 /** `text` with the matched ranges marked. Built from text nodes only. */

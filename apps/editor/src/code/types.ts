@@ -95,6 +95,10 @@ export interface CodeClient {
   signature(path: string, pos: Pos, options?: AskOptions): Promise<Signature | null>;
   fixes(path: string, range: Range, diagnostics: readonly Diagnostic[], options?: AskOptions): Promise<Fix[]>;
   format(path: string, options: FormatOptions, ask?: AskOptions): Promise<TextChange[]>;
+  /** The mistakes in an open text as it is this moment, asked for and waited for. Null when this program can't be asked. */
+  mistakes(path: string, options?: AskOptions): Promise<Diagnostic[] | null>;
+  /** Which of the places a name is used at give it a value, as far as the program tells. `pos` is one of them. */
+  writes(path: string, pos: Pos, places: readonly Place[], options?: AskOptions): Promise<Place[]>;
   /** Ask the program to end, and let go of it. */
   dispose(): Promise<void>;
 }

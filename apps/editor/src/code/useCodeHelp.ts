@@ -9,7 +9,7 @@ import { fsx } from "../files";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { useLabSwitch } from "../labSwitch";
 import type { ProgramProblems } from "../problems/useProblems";
-import type { CodeEngine, CodeState, Question } from "./engine";
+import type { CodeEngine, CodeState, Exact, Question } from "./engine";
 
 type Loaded = typeof import("./lazyCode");
 export interface CodeTab { path: string; dirty: boolean }
@@ -33,6 +33,8 @@ export interface CodeHelp {
   edited(): void;
   /** Resting on a name in the file in front says what it is. */
   explains(): boolean;
+  /** For names/: who can answer about the file in front (engine.ts). */
+  exact(): Exact | { why: string } | null;
   watched(folder: string, changes: readonly FsChange[]): void;
   /** Another workspace: every program ends before anything of the next one is read. */
   leave(): void;
@@ -121,6 +123,7 @@ export function useCodeHelp(input: CodeHelpInput): CodeHelp {
   return {
     on, question: seen.question, off: seen.off, engine, ui, problems,
     explains: useCallback(() => engineRef.current?.explains() ?? false, []),
+    exact: useCallback(() => engineRef.current?.exact() ?? null, []),
     edited: useCallback(() => engineRef.current?.edited(), []),
     watched: useCallback((folder: string, changes: readonly FsChange[]) => engineRef.current?.watched(folder, changes), []),
     leave: useCallback(() => engineRef.current?.leave(), []),

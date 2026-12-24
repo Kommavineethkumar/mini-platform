@@ -90,7 +90,7 @@ import { useCommit } from "./commit/useCommit";
 import { RunStatus } from "./run/RunStatus";
 import { useRun } from "./run/useRun";
 import { NameActions, NamesBack, NamesPanel } from "./names/NamesViews";
-import { useNames } from "./names/useNames";
+import { type Names, useNames } from "./names/useNames";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
@@ -1543,12 +1543,19 @@ export function App() {
   };
 
   /** Replace in every file (Labs, ./replace): the open files' half of it, given to Find in files while the switch is on. */
-  const replaceFiles = useReplaceFiles({
+  const namesRef = useRef<Names | null>(null);
+  const { replace: replaceFiles, rename: renameHost } = useReplaceFiles({
     view, front: activeRef, tabs: tabsRef, states, saved, saves, seq: contextSeq, folderTaken, patchTab,
     keepDraft: (p) => { const ws = wsRef.current; saver.schedule(ws, p, () => draftSource(ws, p)); },
     dropDraft: (p) => saver.discard(wsRef.current, p),
     saving: () => setSaving(new Set(saves.current.keys())),
-    after: (paths) => { setRev((r) => r + 1); if (paths.some((p) => pinsRef.current.has(p))) void act.current.refreshPlaces(); },
+    after: (paths) => {
+      setRev((r) => r + 1);
+      // The folder is not watched everywhere: what was written is told to the language program and to the names read so far.
+      const changes = paths.map((name) => ({ name, kind: "modified" as const }));
+      code.watched("", changes); namesRef.current?.changed("", changes);
+      if (paths.some((p) => pinsRef.current.has(p))) void act.current.refreshPlaces();
+    },
   });
 
   /** Review and commit (Labs, ./commit): the branch in the status bar, marks in the file list, and the Changes view. */
@@ -1563,11 +1570,12 @@ export function App() {
   /** Go to where a name is defined (Labs, ./names): its keys and presses, the places jumped from, and the list that is open. */
   const names = useNames({
     view, active: activeRef, front: active, tabs: tabsRef, docOf: (p) => stateOf(p)?.doc, openFile, openLink: (url) => openLink(url), seq: contextSeq, turns: folderTurns, folderTaken, explained: code.explains,
-    editing: () => modeRef.current === "edit" && !!tabsRef.current.some((t) => t.path === activeRef.current && t.kind === "text"), replaceOn: !!replaceFiles,
-    find: (text, next) => { if (next !== undefined && replaceFiles) { replaceFiles.memory.open = true; replaceFiles.memory.text = next; } setQuick(false); setParts(null); setFind(text); },
+    editing: () => modeRef.current === "edit" && !!tabsRef.current.some((t) => t.path === activeRef.current && t.kind === "text"),
+    exact: code.exact, host: renameHost, ask: (what) => { void sendAsk(what.intent, what.prompt, what.title); },
+    find: (text) => { setQuick(false); setParts(null); setFind(text); },
     clearWay: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); },
   });
-  const namesRef = useRef(names); namesRef.current = names;
+  namesRef.current = names;
 
   const pickResult = (t: ResultTarget) => { void openFile(t.path, { line: t.line, column: t.column }).catch(() => {}); };
 
@@ -2188,7 +2196,7 @@ export function App() {
       askSeq.current++;
       tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); changes.clear(); indents.now()?.clear(); closed.current.clear(); dropped.current = null; lastRename.current = null; rowAfter.current = null; setRenaming(null); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
-      setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = ""; findPlace.current = null; namesRef.current.clear();
+      setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = ""; findPlace.current = null; namesRef.current?.clear();
       pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left
       setFind(null); setQuick(false); setParts(null); setAskMenu(null); setMoreMenu(null); setAddOnMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
@@ -2268,7 +2276,7 @@ export function App() {
     liveWatches.current = watchFolders(
       (folder, cb) => mini.fs.watch(toHostPath(folder), cb),
       (folder, changes) => {
-        namesRef.current.changed(folder, changes);
+        namesRef.current?.changed(folder, changes);
         code.watched(folder, changes);
         // One save can fire a burst of events (and one agent turn many saves): settle, then look once.
         listingMoved ||= changes.some((c) => c.kind !== "modified");
@@ -2740,6 +2748,7 @@ export function App() {
             showEditor && code.off && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void code.engine?.askAgain(); }}>Turn on code help</MenuItem>,
             git.offered && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>,
             names.on && <MenuItem icon="code" shortcut={formatShortcut("Mod+T")} onClick={() => names.find()}>Find a name</MenuItem>,
+            names.on && !!renameHost.state().end?.canUndo && <MenuItem icon="undo" onClick={() => { setMoreMenu(null); void renameHost.undo().then(() => { const { end } = renameHost.state(); if (end) mini.ui.toast(end.line); }); }}>Undo the last rename</MenuItem>,
             partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>,
             showEditor && changes.on && changes.count.now() > 0 && <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>,
             showEditor && changes.on && changes.count.now() > 0 && <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>,

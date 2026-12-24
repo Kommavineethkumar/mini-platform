@@ -1,7 +1,7 @@
 // Code help (Labs, `labsCode`): a language program's answers, read with care into the Editor's own shapes (types.ts). Another
 // program wrote them, so every field is checked, and what is not understood is left out. Pure.
 import type { Completion, CompletionList, Diagnostic, FileChanges, Hover, Place, Pos, Range, RenameResult, Severity, Signature, TextChange } from "./types";
-import { absOfUri, type Folder, pathOfUri } from "./uri";
+import { absOfUri, type Folder, pathOfUri, uriOf } from "./uri";
 
 export type Raw = Record<string, unknown>;
 export const isRaw = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -34,6 +34,32 @@ export function readDiagnostic(v: unknown): Diagnostic | null {
     ...(code !== undefined ? { code } : {}), ...(source ? { source } : {}), ...(list(v.tags).includes(1) ? { unused: true } : {}),
   };
 }
+
+/** A place as TypeScript's own answers write it, counted from 1. */
+const tsPos = (v: unknown): Pos | null => { const line = isRaw(v) ? count(v.line) : null, col = isRaw(v) ? count(v.offset) : null; return line && col ? { line: line - 1, col: col - 1 } : null; };
+const tsBody = (v: unknown): unknown => (isRaw(v) && v.success !== false ? v.body : undefined);
+/** Every mistake in one file, or null when that was not the answer. */
+export function readTsMistakes(v: unknown): Diagnostic[] | null {
+  const body = tsBody(v);
+  if (!Array.isArray(body)) return null;
+  return body.flatMap((d): Diagnostic[] => {
+    const from = isRaw(d) ? tsPos(d.startLocation) : null, to = isRaw(d) ? tsPos(d.endLocation) : null, message = isRaw(d) ? text(d.message) : undefined;
+    if (!isRaw(d) || !message) return [];
+    const at = from ?? { line: 0, col: 0 };
+    return [{ range: { from: at, to: to ?? at }, severity: d.category === "error" ? "error" : d.category === "warning" ? "warning" : "hint", message, ...(typeof d.code === "number" ? { code: String(d.code) } : {}), source: "typescript" }];
+  });
+}
+/** The uses that give a value. Where the name is made or brought in is not one of them, though TypeScript counts it. */
+export function readTsWrites(folder: Folder, v: unknown): Place[] {
+  const body = tsBody(v);
+  return list(isRaw(body) ? body.refs : null).flatMap((r): Place[] => {
+    if (!isRaw(r) || r.isWriteAccess !== true || r.isDefinition === true || r.contextStart !== undefined) return [];
+    const file = text(r.file), from = tsPos(r.start), to = tsPos(r.end);
+    return file && from && to ? [{ path: pathOfUri(folder, uriOf(file)), abs: file, range: { from, to } }] : [];
+  });
+}
+/** The places of `textDocument/documentHighlight` that are written to. */
+export const readWritten = (v: unknown): Range[] => list(v).flatMap((h) => (isRaw(h) && h.kind === 3 ? readRange(h.range) ?? [] : []));
 
 /** Documentation in any of the protocol's shapes: a string (Markdown), `{language, value}`, `{kind, value}`, or a list of them. */
 export function readWords(v: unknown): Hover["parts"] {

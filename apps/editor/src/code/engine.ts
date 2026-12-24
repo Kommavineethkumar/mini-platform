@@ -52,6 +52,22 @@ const RESTART_AFTER_MS = 3 * 60_000;
 /** Quiet time after a key before the program is given the text (a question gives it at once). */
 const SEND_MS = 200;
 
+/** Marks held still are let go this long after the program has the real texts back. */
+const HOLD_MS = 1_500;
+
+/** A program whose answers can be asked for by name (names/), about the file in front. */
+export interface Exact {
+  client: CodeClient; path: string; view: EditorView;
+  /** The program's own name, for the words that say where an answer is from; and its id in servers.ts. */
+  program: string; server: string;
+  /** The protocol's name for a file's language, or null for a file this program does not read. */
+  lang(path: string): string | null;
+  /** The program has this file from the Editor itself, so whoever gave it to try something out does not close it. */
+  owns(path: string): boolean;
+  /** Keep the marks in the text still; call the answer when done. */
+  hold(): () => void;
+}
+
 interface Run {
   server: LanguageServer; command: Command; where: string | null; program: Program; client: CodeClient | null; status: CodeStatus;
   docs: Map<string, { text: Text; saved: Text | undefined }>; marks: Map<string, string>; wasReady: boolean; idle?: ReturnType<typeof setTimeout>;
@@ -313,6 +329,7 @@ export class CodeEngine implements CodeText {
   private tell(): void { for (const fn of [...this.found]) fn(); }
 
   problems = (view: EditorView): Problem[] => {
+    if (this.held && this.held.view === view && this.held.doc === view.state.doc) return this.held.list;
     const here = this.at();
     if (!here || here.view !== view) return [];
     const { doc } = view.state, { server } = here.run, all = here.client.diagnostics(here.path);
@@ -374,6 +391,21 @@ export class CodeEngine implements CodeText {
   };
   /** The program's last lines. */
   log = (): string[] => this.run?.client?.log() ?? [];
+  /** For names/: the program that can answer for the file in front now, why it can't yet, or null when none has a say here. */
+  exact = (): Exact | { why: string } | null => {
+    const { run } = this, here = run && this.at();
+    if (!run || !this.front || run.status.phase === "stopped") return null;
+    if (run.status.phase === "failed") return { why: "Code help has stopped." };
+    if (run.status.phase !== "ready" || !here) return { why: "Code help is still reading the project." };
+    return { client: here.client, path: here.path, view: here.view, program: run.command.command, server: run.server.id, lang: (path) => (serverFor(path) === run.server ? languageId(run.server, path) : null), owns: (path) => run.docs.has(path), hold: () => this.hold(here.view) };
+  };
+  private held: { doc: Text; view: EditorView; list: Problem[] } | null = null;
+  /** The marks stay as they are while the program is given texts to try out; the answer lets them go, once it has had time to look at the real ones again. */
+  private hold(view: EditorView): () => void {
+    const mine = { doc: view.state.doc, view, list: this.held?.view === view && this.held.doc === view.state.doc ? this.held.list : this.problems(view) };
+    this.held = mine;
+    return () => { setTimeout(() => { if (this.held === mine) { this.held = null; this.tell(); } }, HOLD_MS); };
+  }
   /** The client for the file in front, for what is asked by name (going to a definition, renaming): null while there is none. */
   client = (): { client: CodeClient; path: string; view: EditorView } | null => this.at();
 }

@@ -1,7 +1,8 @@
-// The two lists, fetched when they are first opened.
+// The lists, fetched when they are first opened.
 import type { ComponentProps, ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { NameFind } from "./NameFind";
+import type { RenamePanel } from "./RenamePanel";
 import type { UsesPanel } from "./UsesPanel";
 
 /**
@@ -20,4 +21,5 @@ function late<P extends object>(load: () => Promise<ComponentType<P>>) {
   return Object.assign(Late, { ready });
 }
 export const LateUses = late<ComponentProps<typeof UsesPanel>>(() => import("./UsesPanel").then((m) => m.UsesPanel));
+export const LateRename = late<ComponentProps<typeof RenamePanel>>(() => import("./RenamePanel").then((m) => m.RenamePanel));
 export const LateFind = late<ComponentProps<typeof NameFind>>(() => import("./NameFind").then((m) => m.NameFind));

@@ -1,7 +1,7 @@
 // Code help (Labs, `labsCode`): the client of one language program (LSP 3.17), without a view and without a language of its own.
 // It keeps the program's copy of the open texts, asks its questions, and hands back plain shapes (types.ts, read.ts). Nothing it
 // is sent can change a file: an edit is always an answer the caller decides about, and `workspace/applyEdit` is refused.
-import { isRaw, type Raw, readChanges, readCompletions, readDiagnostic, readHover, readPlaces, readRange, readSignature, readWords, readWorkspaceEdit, writePos, writeRange } from "./read";
+import { isRaw, type Raw, readChanges, readCompletions, readDiagnostic, readHover, readPlaces, readRange, readSignature, readTsMistakes, readTsWrites, readWords, readWorkspaceEdit, readWritten, writePos, writeRange } from "./read";
 import { askAgain, connect, METHOD_NOT_FOUND, RpcError, type Transport } from "./rpc";
 import { type LanguageServer, settingAt, withSetting } from "./servers";
 import { type Moved, comparePos, lineStarts, moveRange, offsetAt, posAt, spliceOf } from "./text";
@@ -64,6 +64,10 @@ const ASKED = { textDocument: { diagnostic: { dynamicRegistration: false, relate
 const ASK_MS = 250;
 /** Quiet between two parts of getting ready, before "ready" is said. */
 const SETTLE_MS = 400;
+/** What a TypeScript program lets its own questions be asked through: its mistakes in one answer, and which uses give a value. */
+const TS_ASK = "typescript.tsserverRequest";
+/** So many files are asked one by one which places in them give a name its value. */
+const WRITES_IN = 24;
 const MOVES_KEPT = 60, LOG_KEPT = 60;
 const MOVED = "The text changed while the answer was on its way. Try again.";
 
@@ -288,6 +292,9 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
     return null;
   };
 
+  const asksTs = (): boolean => { const p = abilities.executeCommandProvider; return isRaw(p) && Array.isArray(p.commands) && p.commands.includes(TS_ASK); };
+  const askTs = (command: string, args: Raw, options: { timeoutMs: number; signal?: AbortSignal }) => rpc.request("workspace/executeCommand", { command: TS_ASK, arguments: [command, args] }, options);
+
   const client: CodeClient = {
     get status() { return status; },
     onStatus(fn) { watching.add(fn); return () => { watching.delete(fn); }; },
@@ -393,6 +400,32 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
       const answer = await ask("format", "textDocument/formatting", path, { options: { ...options, trimTrailingWhitespace: true } }, { ...o, timeoutMs: 20_000 });
       if (answer === undefined) throw new Error(can("format") ? MOVED : "Code help can't tidy up this file.");
       return readChanges(answer).sort((a, b) => comparePos(a.range.from, b.range.from));
+    },
+    async mistakes(path, o) {
+      const doc = docs.get(path), options = { timeoutMs: 15_000, ...(o?.signal ? { signal: o.signal } : {}) };
+      if (!doc?.sent || rpc.closed) return null;
+      if (asksTs()) {
+        const said = await Promise.all(["syntacticDiagnosticsSync", "semanticDiagnosticsSync"].map(async (command) => readTsMistakes(await quiet(askTs(command, { file: absOf(folder, path), includeLinePosition: true }, options)))));
+        return said.some((s) => !s) ? null : said.flatMap((s) => s ?? []);
+      }
+      for (let turn = 0; ; turn++) {
+        try {
+          const answer = await rpc.request("textDocument/diagnostic", { textDocument: { uri: uriFor(path) } }, options);
+          return isRaw(answer) && Array.isArray(answer.items) ? answer.items.flatMap((x) => readDiagnostic(x) ?? []) : null;
+        } catch (e) {
+          if (!askAgain(e) || turn >= 3) return null;
+          await new Promise((r) => { setTimeout(r, 120 * (turn + 1)); });
+        }
+      }
+    },
+    async writes(path, pos, places, o) {
+      const options = { timeoutMs: 5_000, ...(o?.signal ? { signal: o.signal } : {}) };
+      if (rpc.closed) return [];
+      if (asksTs()) return readTsWrites(folder, await quiet(askTs("references", { file: absOf(folder, path), line: pos.line + 1, offset: pos.col + 1 }, options)));
+      if (!abilities.documentHighlightProvider) return [];
+      const first = new Map<string, Place>();
+      for (const p of places) if (p.path !== null && !first.has(p.path) && first.size < WRITES_IN) first.set(p.path, p);
+      return (await Promise.all([...first].map(async ([file, p]) => readWritten(await quiet(rpc.request("textDocument/documentHighlight", { textDocument: { uri: uriFor(file) }, ...at(p.range.from) }, options))).map((range) => ({ path: file, abs: absOf(folder, file), range }))))).flat();
     },
     async dispose() {
       if (disposed) return;

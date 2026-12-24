@@ -48,7 +48,8 @@ export const SERVERS: LanguageServer[] = [
     runs: "uses the project's own copy of TypeScript and any TypeScript plugins its settings name",
     install: "npm install -g typescript-language-server typescript",
     project: { marks: ["tsconfig.json", "jsconfig.json", "package.json"] },
-    init: { hostInfo: "mini", disableAutomaticTypingAcquisition: true, preferences: TS_PREFERENCES },
+    // One TypeScript, not two: the quick second one answers before the project is read, with this file's part of the truth.
+    init: { hostInfo: "mini", disableAutomaticTypingAcquisition: true, preferences: TS_PREFERENCES, tsserver: { useSyntaxServer: "never" } },
     settings: { typescript: TS_SETTINGS, javascript: TS_SETTINGS, vtsls: { autoUseWorkspaceTsdk: true } },
   },
   {

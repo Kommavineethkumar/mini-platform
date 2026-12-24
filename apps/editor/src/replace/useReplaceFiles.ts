@@ -44,7 +44,8 @@ export interface ReplaceHost {
   nameOf(path: string): string | undefined;
   /** The file is open with edits that are not saved. */
   unsaved(path: string): boolean;
-  run(jobs: ReplaceJob[], replacement: string): Promise<void>;
+  /** `did.renamed`: said of it afterwards; each match then has its own words (`next`). */
+  run(jobs: ReplaceJob[], replacement: string, did?: { renamed?: boolean }): Promise<void>;
   undo(): Promise<void>;
   stop(): void;
 }
@@ -53,13 +54,13 @@ interface Kept { path: string; name: string; n: number; before: string; after: s
 const base = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 const isGone = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "not_found";
 
-/** Undefined while the switch is off. */
-export function useReplaceFiles(parts: EditorParts): ReplaceHost | undefined {
+/** `replace` is undefined while the switch is off. `rename` is the same job for a new name across files (names/), with an Undo of its own. */
+export function useReplaceFiles(parts: EditorParts): { replace: ReplaceHost | undefined; rename: ReplaceHost } {
   const on = useLabSwitch("labsReplaceFiles");
   const now = useRef(parts);
   now.current = parts;
-  const host = useMemo(() => makeReplaceHost(() => now.current), []);
-  return on ? host : undefined;
+  const [replace, rename] = useMemo(() => [makeReplaceHost(() => now.current), makeReplaceHost(() => now.current)], []);
+  return { replace: on ? replace : undefined, rename };
 }
 
 export function makeReplaceHost(ed: () => EditorParts): ReplaceHost {
@@ -169,11 +170,11 @@ export function makeReplaceHost(ed: () => EditorParts): ReplaceHost {
     memory: { open: false, text: "" },
     nameOf: (path) => tabOf(path)?.name,
     unsaved: (path) => { const t = tabOf(path), b = ed().saved.current?.get(path), st = stateOf(path); return !!t && !!st && (!b || !st.doc.eq(b)); },
-    async run(jobs, replacement) {
+    async run(jobs, replacement, did = {}) {
       if (state.busy || !jobs.length || ed().folderTaken()) return;
       const r = await all(false, jobs, (j) => j.matches.length, (j, seq) => one(j.path, j.matches.length, j.text, (text) => applyEdits(text, j.matches, replacement), seq));
       kept = r.done; keptSeq = r.seq;
-      tell({ busy: null, end: { line: endLine(r.files, { removed: !replacement, stopped: r.stopped }), files: r.files, undo: false, canUndo: kept.length > 0 } });
+      tell({ busy: null, end: { line: endLine(r.files, { ...did, removed: !replacement, stopped: r.stopped }), files: r.files, undo: false, canUndo: kept.length > 0 } });
     },
     async undo() {
       if (state.busy || !kept.length || keptSeq !== ed().seq.current) return;
