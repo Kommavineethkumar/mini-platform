@@ -1,9 +1,9 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
-import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
+import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
@@ -34,6 +34,7 @@ import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { JumpToLatest } from "./JumpToLatest";
 import { RunPreview } from "./Porthole";
 import { FindInChat } from "./FindInChat";
+import { keptWords } from "./keptWords";
 import { LongText } from "./LongText";
 import { SentAt } from "./SentAt";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
@@ -93,15 +94,28 @@ function TurnVersions({ c, v, busy }: { c: Controller; v: TurnBranches; busy: bo
   );
 }
 
+/** Edits closed before they were sent, by chat and message. */
+const unsentEdits = keptWords<string>();
+
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
 const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running, replay, menu, forkBlocked }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean; /** Replay (labs): whether "Rewind to here" is locked; absent while the lab is off. */ replay?: boolean; /** The ⋯ menu (Copy, Fork from here) is offered. */ menu?: boolean; /** Why Fork from here waits, when it does. */ forkBlocked?: string }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(it.text);
   const [busy, setBusy] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
+  const editKey = `${c.state?.conv?.id ?? ""}/${it.id}`;
+  // Cancel, Escape, or a run that starts closes the box; what was changed in it is there when it opens again.
+  const [restored, setRestored] = useState(false);
+  const noteId = useId();
+  const write = (value: string) => { setText(value); unsentEdits.set(c, editKey, value === it.text || !value.trim() ? undefined : value); };
+  const edit = () => {
+    const kept = unsentEdits.get(c, editKey);
+    setText(kept ?? it.text);
+    setRestored(kept !== undefined);
+    setEditing(true);
+  };
   useEffect(() => {
     if (!editing) return;
-    setText(it.text);
     const el = ta.current;
     if (el) {
       el.focus();
@@ -136,22 +150,23 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
     setBusy(true);
     const ok = await c.editAndResend(it.id, text);
     setBusy(false);
-    if (ok) { messageBox()?.focus({ preventScroll: true }); setEditing(false); }
+    if (ok) { unsentEdits.set(c, editKey, undefined); messageBox()?.focus({ preventScroll: true }); setEditing(false); }
   };
   if (editing) {
     return (
       <form class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {images.length > 0 && <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} />)}</div>}
         {others.length > 0 && <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>}
-        <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" rows={3} value={text} disabled={busy}
-          onInput={(e) => setText(e.currentTarget.value)}
+        <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" aria-describedby={noteId} rows={3} value={text} disabled={busy}
+          onInput={(e) => write(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.isComposing || e.keyCode === 229) return;
             if (e.key === "Escape") { e.preventDefault(); setEditing(false); }
             else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) void save(); }
           }} />
         <div class="msg-edit-acts">
-          <span class="muted">Sends it again from here: the replies after it are replaced.</span>
+          <span id={noteId} class="muted">{restored && "Your unsent edit is back. "}Sends it again from here: the replies after it are replaced.</span>
+          {restored && <LinkButton disabled={busy} onClick={() => { write(it.text); setRestored(false); ta.current?.focus(); }}>Undo my edit</LinkButton>}
           <span style={{ flex: 1 }} />
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => setEditing(false)}>Cancel</Button>
           <Button size="sm" kind="primary" type="submit" disabled={busy || !text.trim()}>{busy ? "Sending…" : "Save & resend"}</Button>
@@ -170,7 +185,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
               <IconButton icon="branch" size={13} label="Branch from this message: try it another way and keep this thread" onClick={() => void c.branchChatFromItem(it.id, { edit: true })} />
             </span>
           )}
-          {canEdit && <IconButton icon="edit" size={13} label="Edit and resend this message" onClick={() => setEditing(true)} />}
+          {canEdit && <IconButton icon="edit" size={13} label="Edit and resend this message" onClick={edit} />}
           {menu && <MessageMenu c={c} itemId={it.id} text={it.text} what="message" {...(forkBlocked ? { forkBlocked } : {})} />}
         </span>
       )}
