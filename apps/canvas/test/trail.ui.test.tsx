@@ -211,6 +211,32 @@ describe("Trail in Canvas (Labs)", () => {
     expect(Object.keys(sent.params.handoff)).toEqual(["v", "id", "at", "from", "title", "prefill", "back"]);
   });
 
+  it.each([false, true])("retires a Trail chip while its app lookup waits (back on: %s)", async (backOn) => {
+    await mount();
+    await viewParams(sending({ trail: [EARLIER] }));
+    const chip = must(button("Open in Builder: Launch tracker", notice()), "chip");
+    const apps = mocks.apps;
+    let resume!: (v: unknown) => void;
+    mocks.apps = new Promise((done) => { resume = done; });
+    await act(async () => { chip.click(); });
+    expect(mocks.openView).not.toHaveBeenCalled();
+    await turnOff();
+    if (backOn) await act(async () => {
+      mocks.settings = { labsTrail: true };
+      for (const cb of mocks.listeners.get("settings") ?? []) cb(mocks.settings);
+    });
+    resume(apps);
+    await tick();
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(mocks.toast).not.toHaveBeenCalled();
+    if (backOn) {
+      mocks.apps = apps;
+      await act(async () => { must(button("Open in Builder: Launch tracker", notice()), "fresh chip").click(); });
+      await tick();
+      expect(mocks.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.builder", view: "main", params: { project: "p1" } });
+    }
+  });
+
   // Who is there now (work.here): Canvas answers for the board it has open, and the notice asks about its earlier stops.
   function fakeLink(answers: Record<string, unknown> = {}) {
     const served = new Map<string, { onCall?: (name: string, args: unknown, from: { appId: string }) => unknown }>();

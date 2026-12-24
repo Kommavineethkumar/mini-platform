@@ -214,7 +214,7 @@ it("completes the local Passing Paper copy outcome using Notes rules and fake st
       return { id: "n_2" };
     },
     read: async id => have.get(id) ?? null,
-    trash: async id => { discarded.push(id); have.delete(id); },
+    trash: async id => { discarded.push(id); return have.delete(id); },
   }));
   const f = frame(async m => {
     const req = { params: (m.args?.params as Record<string, unknown> | undefined) ?? null };

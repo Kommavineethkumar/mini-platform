@@ -574,7 +574,7 @@ describe("tap the tab in front", () => {
     const step = () => act(() => { for (const fn of pending.splice(0)) fn(Date.now()); });
     try {
       restore.focus();
-      act(() => restore.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+      act(() => { restore.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
       expect(columns(layout.value).map(i => i.id)).toEqual(["br1", "br2"]);
       expect(focusedId.value).toBe("br1");
       expect(pair.value).toEqual({ left: "br1", right: "br2" });

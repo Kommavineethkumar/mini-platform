@@ -134,6 +134,43 @@ describe("Settings › Labs", () => {
     expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(SYSMON_APP, { labsPond: false });
   });
 
+  it("waits for a fresh app switch after an availability roundtrip during reads", async () => {
+    perApp[SYSMON_APP] = { labsPond: true };
+    await mount();
+    const paper = toggle("paper");
+    paper.focus();
+    expect(toggle("pond").getAttribute("aria-checked")).toBe("true");
+    let releaseCore: (v: Record<string, unknown>) => void = () => undefined;
+    let releasePond: (v: Record<string, unknown>) => void = () => undefined;
+    const heldCore = new Promise<Record<string, unknown>>(resolve => { releaseCore = resolve; });
+    const heldPond = new Promise<Record<string, unknown>>(resolve => { releasePond = resolve; });
+    vi.mocked(api.coreSettings).mockImplementation(async () => heldCore);
+    vi.mocked(api.settings).mockImplementation(async id => id === SYSMON_APP ? heldPond : { ...perApp[id] });
+    try {
+      act(() => { apps.value = [app(TERMINAL_APP), app(SYSMON_APP, false)]; });
+      await settle();
+      expect(toggle("pond").disabled).toBe(true);
+      expect(toggle("pond").getAttribute("aria-checked")).toBe("false");
+      act(() => { apps.value = [app(TERMINAL_APP), app(SYSMON_APP)]; });
+      await settle();
+      expect(toggle("pond").disabled).toBe(true);
+      expect(row("pond").textContent).toContain("Reading this switch");
+      expect(toggle("copilot").disabled).toBe(false);
+      expect(paper.disabled).toBe(false);
+      expect(document.activeElement).toBe(paper);
+      await act(async () => { releaseCore({}); releasePond({ labsPond: false }); });
+      await settle();
+      expect(toggle("pond").disabled).toBe(false);
+      expect(toggle("pond").getAttribute("aria-checked")).toBe("false");
+      expect(document.activeElement).toBe(paper);
+      expect(api.saveSettings).not.toHaveBeenCalled();
+      expect(api.saveCoreSettings).not.toHaveBeenCalled();
+    } finally {
+      releaseCore({}); releasePond({ labsPond: false });
+      await settle();
+    }
+  });
+
   it("treats an empty app list as nothing installed once the shell has loaded it", async () => {
     apps.value = [];
     await mount();
@@ -525,6 +562,36 @@ describe("Settings › Labs", () => {
     expect(core).toEqual({ labs: { kin: false, paper: true, pointlive: true } });
     expect(toggle("paper").getAttribute("aria-checked")).toBe("true");
     expect(toggle("pointlive").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it.each(["stay", "leave"] as const)("only saves a queued switch and reports its receipt in the original Labs visit (%s)", async (path) => {
+    let release: () => void = () => {};
+    vi.mocked(api.saveSettings).mockImplementationOnce((id, patch) => new Promise((resolve) => {
+      release = () => { Object.assign(perApp[id] ?? {}, patch); resolve({} as never); };
+    }));
+    try {
+      await mount();
+      await press("copilot");
+      await press("pond");
+      expect(api.saveSettings).toHaveBeenCalledOnce();
+      if (path === "leave") {
+        act(() => render(null, root));
+        await mount();
+      }
+      release();
+      await settle();
+      expect(perApp[TERMINAL_APP]).toEqual({ labsCopilot: true }); // The original dispatched fake save may finish.
+      expect(api.saveSettings).toHaveBeenCalledTimes(path === "stay" ? 2 : 1);
+      expect(perApp[SYSMON_APP]).toEqual(path === "stay" ? { labsPond: true } : {});
+      expect(props.toast).toHaveBeenCalledTimes(path === "stay" ? 2 : 0);
+      if (path === "leave") {
+        expect(toggle("pond").getAttribute("aria-checked")).toBe("false");
+        await press("pond"); // a new deliberate press in the current visit
+        expect(api.saveSettings).toHaveBeenLastCalledWith(SYSMON_APP, { labsPond: true });
+        expect(props.toast).toHaveBeenCalledTimes(1);
+      }
+      expect(toggle("pond").getAttribute("aria-checked")).toBe("true");
+    } finally { release(); await settle(); }
   });
 
   it.each(["disabled", "removed"])("skips a queued app save when its owner is %s, then saves the next row", async (change) => {

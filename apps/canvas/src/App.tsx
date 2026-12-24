@@ -253,9 +253,14 @@ export function App() {
   // Trail (Labs, trail.ts): the Canvas's own `labsTrail` setting, followed live. On, what arrives keeps the path it came by and
   // what is sent from it carries that path on; off, no trail is read, kept or sent.
   const [trailOn, setTrailOn] = useState(() => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } });
-  const trailRef = useRef(trailOn);
+  const trailRef = useRef(trailOn), trailEpoch = useRef(0);
   trailRef.current = trailOn;
-  useEffect(() => mini.on("settings", (s) => { trailRef.current = trailLab(s); setTrailOn(trailRef.current); }), []);
+  useEffect(() => mini.on("settings", (s) => {
+    const next = trailLab(s);
+    if (trailRef.current !== next) trailEpoch.current++;
+    trailRef.current = next;
+    setTrailOn(next);
+  }), []);
   // Follow the flow (Labs): the Canvas's own `labsFlow` setting, followed live. On, the selection shows where it leads:
   // dots travel down its arrows and each shape it reaches wears a step number; off, the board is drawn as before.
   const flowRef = useRef((() => { try { return flowLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
@@ -1267,10 +1272,13 @@ export function App() {
     } catch { return []; }
   };
   /** Trail (Labs): open one earlier stop again, by that app's own way back. */
+  const trailVisit = trailEpoch.current;
   const openStop = async (stop: TrailStop) => {
-    if (!stop.back) return;
-    const sent = await sendTo(stop.from, stop.back, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
-    if (!sent.ok) setToast(sent.message);
+    const current = () => trailRef.current && trailEpoch.current === trailVisit;
+    if (!stop.back || !current()) return;
+    const sent = await sendTo(stop.from, stop.back, { request: (m, path) => mini.request(m, path),
+      openView: (o) => { if (current()) mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]); } });
+    if (current() && !sent.ok) setToast(sent.message);
   };
   const sendRef = useRef(sendSelection);
   sendRef.current = sendSelection;

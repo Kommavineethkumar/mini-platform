@@ -35,7 +35,7 @@ type Switches = Partial<Record<LabId, boolean>>;
  * app is unavailable has no loaded switch; a lab whose settings could not be read is also left out, so its row can
  * say so instead of showing a guess.
  */
-async function readSwitches(installed: ReadonlySet<string> | null): Promise<Switches> {
+async function readSwitches(installed: ReadonlySet<string> | null, epochs: ReadonlyMap<string, number>): Promise<{ switches: Switches; epochs: ReadonlyMap<string, number> }> {
   const appIds = [...new Set(LABS.flatMap((l) => (l.switch.kind === "app" && !labNeeds(l, installed) ? [l.switch.app] : [])))];
   const [core, ...perApp] = await Promise.all([
     api.coreSettings().catch(() => null),
@@ -49,7 +49,7 @@ async function readSwitches(installed: ReadonlySet<string> | null): Promise<Swit
     if (l.switch.kind === "core") { if (core) out[l.id] = labOn(readSetting<unknown>(core, l.switch.key, undefined), dflt); }
     else { const s = byApp.get(l.switch.app); if (s) out[l.id] = labOn(s[l.switch.key], dflt); }
   }
-  return out;
+  return { switches: out, epochs };
 }
 
 /**
@@ -69,7 +69,21 @@ function availableApps() {
 export function Labs(props: PageProps) {
   const installed = availableApps();
   const needsKey = LABS.map((l) => labNeeds(l, installed) ?? "").join(",");
-  const load = useLoad(() => readSwitches(installed), [needsKey]);
+  // A retained read can keep unchanged rows usable while reloading, but not a row whose app disappeared
+  // and came back. Track each observed owner transition independently of an ordinary same-owner reload.
+  const availability = useRef({ installed, epochs: new Map<string, number>(), revision: 0 });
+  const prior = availability.current;
+  const changedOwners = new Set(LABS.flatMap(l => l.switch.kind === "app" &&
+    !!labNeeds(l, prior.installed) !== !!labNeeds(l, installed) ? [l.switch.app] : []));
+  for (const id of changedOwners) prior.epochs.set(id, (prior.epochs.get(id) ?? 0) + 1);
+  if (changedOwners.size) prior.revision++;
+  prior.installed = installed;
+  const epochs = new Map(prior.epochs);
+  const load = useLoad(() => readSwitches(installed, epochs), [needsKey, prior.revision]);
+  const readIsCurrent = (lab: Lab) => lab.switch.kind !== "app" ||
+    (load.data?.epochs.get(lab.switch.app) ?? 0) === (epochs.get(lab.switch.app) ?? 0);
+  const switches = load.data && { ...load.data.switches };
+  if (switches) for (const lab of LABS) if (!readIsCurrent(lab)) delete switches[lab.id];
   // Keep focus on a pressed switch. Coalesce repeat presses while its value is pending, but keep other rows in order:
   // core switches can share one nested settings object, so each read-modify-write must see the previous save.
   const pending = useRef(new Map<Lab, { on: boolean; mayStart: () => boolean }>());
@@ -94,7 +108,8 @@ export function Labs(props: PageProps) {
   const flip = async (lab: Lab, on: boolean, mayStart = () => true) => {
     const queue = pending.current;
     if (queue.has(lab)) return;
-    queue.set(lab, { on, mayStart });
+    const openedIn = visit.current;
+    queue.set(lab, { on, mayStart: () => visit.current === openedIn && mayStart() });
     if (queue.size > 1) return; // the running loop will pick up this row
     for (const [item, { on: next, mayStart: canStart }] of queue) {
       const version = item.switch.kind === "app" ? appById.peek().get(item.switch.app)?.version ?? null : null;
@@ -104,10 +119,13 @@ export function Labs(props: PageProps) {
         // A different save may have held the queue while this app was removed or disabled.
         if (item.switch.kind === "app" && labNeeds(item, availableApps())) continue;
         await setLab(item, next, saveSetting);
+        if (!canStart()) continue;
         await load.reload();
+        if (!canStart()) continue;
         props.toast(next ? `${item.name} is on. Look in ${item.where}.` : `${item.name} is off.`);
         setStale((prev) => ({ ...prev, [item.id]: undefined }));
       } catch (e) {
+        if (!canStart()) continue;
         if (item.switch.kind === "app" && appTooOld(e)) {
           // Not a failure to show as an error: the row offers the update instead (refreshed now, so the button is there).
           setStale((prev) => ({ ...prev, [item.id]: version }));
@@ -140,14 +158,14 @@ export function Labs(props: PageProps) {
   };
 
   const row = (lab: Lab) => {
-    const value = load.data?.[lab.id];
+    const value = switches?.[lab.id];
     const needs = labNeeds(lab, installed);
     const on = !needs && value === true;
     // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
-    const base = labWaitsOn(lab, load.data);
-    const unread = !needs && !!load.data && value === undefined;
+    const base = labWaitsOn(lab, switches);
+    const unread = !needs && !!load.data && readIsCurrent(lab) && value === undefined;
     const state = needs ? `Needs ${needs}, which is not installed.`
-      : value === undefined && (load.loading || !load.data) ? "Reading this switch…"
+      : value === undefined && (!readIsCurrent(lab) || load.loading || !load.data) ? "Reading this switch…"
       : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
       : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
     const quiet = on ? quietDays(lab.id, true) : null;
