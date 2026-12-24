@@ -706,7 +706,7 @@ export function App() {
   function openPanel(next: "import" | "export"): boolean { if (changeStays()) return false; closeForm(); setDetail(null); setPanel(next); return true; }
   function closePanel() { setPanel(null); setBrought(null); }
   /** Something is typed in the new item form, or an import runs: neither is thrown away for a file or a link. */
-  const atWork = () => importing.current || savePending.current || Object.values(currentForm.current).some(value => value !== "");
+  const atWork = () => importing.current || savePending.current || holdsTyped(currentForm.current);
   const arrive = useRef({ file: (_: File): unknown => undefined, startWith: (_: unknown) => {} });
   arrive.current = {
     file: file => {

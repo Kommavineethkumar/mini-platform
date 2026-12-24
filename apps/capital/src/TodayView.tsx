@@ -144,7 +144,7 @@ export function TodayView({dryMark = null, span = "day", setSpan = () => {}, clo
   {span === "week" ? <section><div class="card-head"><h2>This week</h2>{spanSwitch}</div>
    <p role="status" class={notice ? undefined : "sr-only"}>{notice}</p>
    <WeekView days={week} today={day} open={editing} onOpen={openInWeek} edit={h=>h.status !== "completed" && movable(h) && edit(h)} items={weekItems} canMove={(h,d)=>d !== h.date && slotOn(hours, h, d, now) !== null} onMove={(h,d)=>void moveTo(h, d)} onPlan={planOn}/></section> :
-  !(firstDay && !dryMark?.ghost && !notice) && <section><div class="card-head"><h2>Timeline{todays.length > 0 && <span class="timeline-count" aria-label={`${todays.length} planned today`}>{todays.length}</span>}</h2>{spanSwitch}</div>
+  <section><div class="card-head"><h2>Timeline{todays.length > 0 && <span class="timeline-count" aria-label={`${todays.length} planned today`}>{todays.length}</span>}</h2>{spanSwitch}</div>
    <TodaySoFar hours={hours}/>
    {(reminders || plannedToday) && <Checkbox checked={reminders} onChange={setReminders} label="Gentle close-out reminders"/>}
    <p role="status" class={notice ? undefined : "sr-only"}>{notice}</p>

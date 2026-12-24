@@ -26,12 +26,12 @@ export function WeekBlocksPanel({ choice, events, onlyMe, day, hour12, busy, onC
     <section ref={root} class="week-blocks" aria-labelledby="week-blocks-title" onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <h2 id="week-blocks-title">Block out my week</h2>
       <p class="wb-sub">{onlyMe ? "Only you will see these." : "Nothing is added until you press Add."} You can drag or change any of them afterwards.</p>
-      <div class="wb-list" role="group" aria-label="Blocks to add">
+      <fieldset class="wb-list" aria-label="Blocks to add">
         {WEEK_BLOCKS.map((b) => (
           <Checkbox key={b.id} checked={choice.ids.includes(b.id)} disabled={busy} onChange={(on) => onChange(ticked(choice, b.id, on))}
             label={b.title} sub={`${b.when}, ${blockTimes(b, day, hour12)}`} />
         ))}
-      </div>
+      </fieldset>
       <div class="wb-foot">
         <Segmented kind="choice" label="How often" value={choice.weekly ? "weekly" : "once"} onChange={(v) => onChange({ ...choice, weekly: v === "weekly" })}
           items={[{ value: "weekly", label: "Every week" }, { value: "once", label: "This week only" }]} />

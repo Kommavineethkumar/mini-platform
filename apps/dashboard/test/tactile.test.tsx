@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { Store } from "../src/store";
 import { App } from "../src/ui/App";
 import { modal } from "../src/ui/ctx";
-import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, pulseMetrics, readSetup, setupSteps } from "../src/core/setup";
+import { SETUP_DISMISSED_KEY, pulseMetrics, readSetup, setupSteps } from "../src/core/setup";
 import type { ActivityRow, HostApi, PendingRequest } from "../src/client";
 import type { Doc } from "../src/core/types";
 import { DOC_KEY } from "../src/core/doc";
@@ -36,9 +36,6 @@ function memKv(init: [string, unknown][] = []) {
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const card = () => root.querySelector<HTMLElement>("section.mk-setup");
-/** The checklist card and one of its rows, failing the test when either is missing. */
-const cardEl = (): HTMLElement => { const c = card(); if (!c) throw new Error("no setup card"); return c; };
-const item = (id: string): HTMLElement => { const li = cardEl().querySelector<HTMLElement>(`li[data-id="${id}"]`); if (!li) throw new Error(`no ${id} row`); return li; };
 
 async function mount(h: HostApi, kv: ReturnType<typeof memKv>["kv"], doc?: Doc, inOrg = false) {
   if (doc) await kv.set(DOC_KEY, doc);
