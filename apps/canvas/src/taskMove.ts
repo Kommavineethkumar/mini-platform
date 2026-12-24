@@ -1,5 +1,6 @@
 // Moving a task on its Board from its card on this one (useThings.tsx): the columns it can go to, as the Board's list names them, the
-// one call that moves it, and what the person reads when it did not. Only the task's id and its new column are sent.
+// one call that moves it, and what the person reads when it did not. The task's id, its new column and the one it was moved from are
+// sent: when a teammate moved it in the meantime, the Board leaves it where they put it, also for Undo.
 //
 // The Board decides who may move it, whoever may change this board. The call is made as Canvas, for the person: Mini lets it through or
 // asks them, by their own rules, and `mini.call` waits for that answer. A team's Board lets only a person finish a task, on the Board
@@ -34,8 +35,8 @@ export function movedTo(state: KnownThing, to: TaskColumn): KnownThing {
 
 /** Longer than a person takes to answer a question of Mini's, when their rules ask one. */
 const MOVE_MS = 90_000;
-export const moveTask = (task: string, column: string, place: Partial<TaskPlace> | null): Promise<unknown> =>
-  mini.call(UPDATE_TASK, { id: task, column }, { ...(place?.workspace ? { context: { ...place, workspace: place.workspace } } : {}), timeoutMs: MOVE_MS });
+export const moveTask = (task: string, column: string, from: string, place: Partial<TaskPlace> | null): Promise<unknown> =>
+  mini.call(UPDATE_TASK, { id: task, column, base: { column: from } }, { ...(place?.workspace ? { context: { ...place, workspace: place.workspace } } : {}), timeoutMs: MOVE_MS });
 
 /** Failures after which it may have moved all the same: only the answer was lost, so the Board is read again. */
 export const unsure = (e: unknown): boolean => ["timeout", "network_error", "upstream_error"].includes(codeOf(e));
@@ -48,6 +49,7 @@ export function notMoved(e: unknown): string {
   if (code === "denied_by_rule") return `${not} A rule in Mini does not let Canvas change your Board.`;
   if (code === "capability_not_granted" || code === "capability_not_declared") return `${not} Canvas is not allowed to use other apps. You can change that in Settings.`;
   if (code === "forbidden") return `${not} You can't change this Board.`;
+  if (code === "conflict") return `${not} Someone changed it a moment ago.`;
   const said = str(e instanceof Error ? e.message : "").replace(/^(Error|worker_error):\s*/i, "").replace(/\s+/g, " ").slice(0, 200);
   return said ? `${not} ${said}${/[.?!]$/.test(said) ? "" : "."}` : `${not} Board did not say why.`;
 }

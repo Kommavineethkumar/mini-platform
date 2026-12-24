@@ -38,6 +38,7 @@ import { SlideControls } from "./TabletRooms";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 import { surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { tabDrag, setTabDrag } from "../state/tabDrag";
+import { FileDropAreas } from "./FileDrop";
 import { tabDropRequest, type TabDropTarget } from "../state/tabDrop";
 import { carriedBy, handPages, pageTakers, pagesOfDrag, pointInView, takesCarried, TAKE_ICON, TAKE_WORDS } from "../state/pageTakers";
 import type { PagesInto } from "@mini/types/pageDrop";
@@ -67,6 +68,7 @@ import { isOtherItem } from "../state/otherWorkspaceModel";
 import { OtherWorkspacePane } from "./OtherWorkspacePane";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { DiscussionButton } from "./DiscussionButton";
+import { LinkedButton } from "./LinkedButton";
 import { ItemPeople } from "./ItemPeople";
 import { MENU_W as PANE_MENU_W, PaneMenu, ViewActions } from "./ViewActions";
 import { PaneLeash } from "./PaneLeash";
@@ -214,7 +216,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       {word && <span class="ph-state" data-kind={state?.kind}>{word}</span>}
       {!band && !compact && <PaneRimMark id={item.id} />}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={12} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
-      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><ItemPeople key={item.id} itemId={item.id} compact={compact} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><DiscussionButton itemId={item.id} /><ViewActions item={item} /></>}
+      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><ItemPeople key={item.id} itemId={item.id} compact={compact} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><LinkedButton itemId={item.id} /><DiscussionButton itemId={item.id} /><ViewActions item={item} /></>}
     </div>
   );
 }
@@ -1019,6 +1021,9 @@ export function Panes() {
       })}
 
       {tabDrag.value && !extOn && takes(dock) && <div class="tab-drop-panel" style={dockStyle}><PageDropZone item={dock} /></div>}
+
+      {/* A file dragged out of Files (labs.filedrag): an area over each pane that takes it. */}
+      <FileDropAreas styleOf={(id) => { const at = slotIndex.get(id); return dock?.id === id ? dockStyle : at === undefined ? undefined : place(at); }} />
 
       <SnapTicks />
 

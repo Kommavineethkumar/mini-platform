@@ -325,7 +325,7 @@ export const TASKS: EvalTask[] = [
     id: "bills and a reminder", group: "Everyday", live: true, says: ["Which bills are due in the next 7 days? Remind me about the biggest one tomorrow at 9 AM."], home: { bills: BILLS },
     play: [function* (m) {
       const due = yield* m.use("bills.upcoming.v1", { days: 7 });
-      const name = yield* m.read(due, /"name":\s*"(Rent)",\s*"amount":\s*24000/, "Rent");
+      const name = yield* m.read(due, /"name":\s*"(Rent)",[^}]*"amount":\s*24000/, "Rent");
       yield* m.use("platform.reminder.set.v1", { text: `Pay the ${name.toLowerCase()} (24000), due 17 March`, at: "2026-03-13T09:00Z", tzOffsetMinutes: 0 });
       yield* m.say("Electricity, phone and rent are due. I'll remind you about the rent tomorrow at 9 AM.");
     }],

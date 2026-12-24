@@ -60,6 +60,15 @@ export function sampleRows(rows: number, near = 120, far = 60): number[] {
 
 export interface Pen { cell(text: string): number; head(text: string): number }
 
+/** What figures are written with. Where digits all have one width, a font may give these signs that width too, and a canvas never does. */
+export const FIGURE_SIGNS = [..."0-\u2212\u2013+.,:/ ()"];
+/** The width a canvas measured for `text`, as the page draws it: `wider` says how much more room a digit (as 0) and each sign take there. */
+export function drawnWidth(text: string, measured: number, wider: ReadonlyMap<string, number>): number {
+  let w = measured;
+  for (const ch of text) w += wider.get(ch >= "0" && ch <= "9" ? "0" : ch) ?? 0;
+  return w;
+}
+
 /** How wide a column wants to be to show what it holds, before any limit. Digits are measured as 0, which is how they are drawn. */
 export function wantWidth(sheet: Sheet, col: number, pen: Pen, rows: readonly number[] = sampleRows(sheet.rows)): number {
   let long: string[] = [];

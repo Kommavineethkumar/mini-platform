@@ -324,7 +324,7 @@ describe("keeping an answer", () => {
   it("puts it in a note as words and a small table that name the file and the day, and asks no file of the note", async () => {
     await open();
     await press(BY_CATEGORY);
-    await press("More for this answer"); await press("Put in a note");
+    await press("More for this answer"); await press("Save to Notes");
     expect(host.sent).toHaveLength(1);
     const { intent, data } = host.sent[0] ?? { intent: "", data: {} };
     expect([intent, data.title]).toEqual(["create.note", "trip: Cost added up for each Category"]);

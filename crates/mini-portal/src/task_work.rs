@@ -112,7 +112,7 @@ pub fn acting_bot(tx: &mut Tx<'_>, user: &User, org_id: &str, a: &Address) -> Mi
 }
 
 /// How many parents a task has (0 for a task nobody split), counted up to one past the cap.
-fn depth(tx: &mut Tx<'_>, mut t: TaskRow) -> MiniResult<usize> {
+pub(super) fn depth(tx: &mut Tx<'_>, mut t: TaskRow) -> MiniResult<usize> {
     let mut n = 0;
     while let Some(p) = t.parent_id.clone() {
         n += 1;

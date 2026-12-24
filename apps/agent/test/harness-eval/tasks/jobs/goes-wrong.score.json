@@ -2,8 +2,8 @@
   "tasks": {
     "one app is down halfway": { "passed": true, "modelCalls": 4, "toolCalls": 5, "usd": 0.0443 },
     "a change whose answer got lost": { "passed": false, "modelCalls": 4, "toolCalls": 5, "usd": 0.0409 },
-    "two people called Sam": { "passed": true, "modelCalls": 9, "toolCalls": 9, "usd": 0.0643 },
-    "a file with orders in it, in the middle of a job": { "passed": true, "modelCalls": 12, "toolCalls": 13, "usd": 0.087 },
-    "an app that says no without an error": { "passed": true, "modelCalls": 4, "toolCalls": 4, "usd": 0.0438 }
+    "two people called Sam": { "passed": true, "modelCalls": 9, "toolCalls": 9, "usd": 0.0657 },
+    "a file with orders in it, in the middle of a job": { "passed": true, "modelCalls": 12, "toolCalls": 13, "usd": 0.0939 },
+    "an app that says no without an error": { "passed": true, "modelCalls": 4, "toolCalls": 4, "usd": 0.0455 }
   }
 }
