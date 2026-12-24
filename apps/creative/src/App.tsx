@@ -4,10 +4,11 @@
 // (Schedule's "Join in Mini"). A session someone was sent to is added to the list, so it can be found again.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, parseIntentBack, type WorkOutline, type WorkScreen } from "@mini/sdk";
-import { keepTrail, readSent, sentId, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
+import { frameHidden, keepTrail, readSent, sentId, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
 import { FREE_VOTES, LANES, listedFields, listSessions, newSessionId, parseParams, RULES_ID, sameSession, sessionProblem, SESSIONS_ROOM, validSession, type Item, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, APPS_PATH, readBegin, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type Begin, type SessionArrival } from "./handoff";
+import { paneRelay } from "./panes";
 import { StartOffer } from "./StartOffer";
 import { pictureBlob, readSentPicture } from "@mini/sdk/picture";
 import { shrinkPicture } from "./media";
@@ -177,6 +178,9 @@ export function App() {
   // Identify this mounted list without retaining a closed SDK room in the return cue.
   const listVisit = useMemo(() => ({}), [index.room]);
 
+  /** The session open here now, and when the person last did something in this pane, for the other panes of Creative (panes.ts). */
+  const openNow = useRef(open), usedAt = useRef(Date.now());
+  openNow.current = open;
   /** To the list, with its form ready: the plus in the sidebar, and a session to begin. */
   const toList = () => { setCarry(null); setOffer(null); setOpen(null); setBack({ session: "", to: "title" }); };
 
@@ -238,7 +242,7 @@ export function App() {
     };
     const refuse = (why: string) => { setOffer(null); setAdding(null); setCarry(null); setOpen(null); setHandoffProblem(why); };
     const ask = (arrival: CardsArrival) => { setHandoffProblem(undefined); setOffer(null); setCarry(null); setAddState({}); setNow(Date.now()); setAdding({ ...arrival, n: ++sends.current }); };
-    const offParams = mini.onViewParams(async (params, how) => {
+    const deliver = async (params: unknown, how?: { initial?: boolean; id?: string; redelivered?: boolean; resume?: boolean }) => {
       // From another project (carry.ts): one that is old, used or malformed leaves the list as it is.
       if (hasCarry(params)) {
         const came = readCarry(params, Date.now()), at = collab?.scope().key;
@@ -256,6 +260,8 @@ export function App() {
         let seen: string[] = [];
         try { seen = readSeen(await mini.kv.get(HANDOFF_SEEN_KEY)); } catch { /* it is offered */ }
         if ((how?.initial || how?.redelivered) && seen.includes(id)) return;
+        const here = openNow.current ? undefined : collab?.scope().key;
+        if (here !== undefined && await relay.pass(params, here)) { void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, id))).catch(() => undefined); return; }
         const from = picture ? (picture === "unreadable" ? (params as { from?: string }).from : picture.from) : words?.ok ? words.value.from : words?.from;
         // The installed apps name an app Mini does not know; asking is refused where Creative may not read them.
         const apps = from && !senderName(from) ? await Promise.resolve().then(() => mini.request("GET", APPS_PATH)).catch(() => null) : null;
@@ -273,7 +279,12 @@ export function App() {
       const cards = readCardsArrival(params, Date.now());
       if (cards) {
         if (!cards.ok) refuse(cards.reason);
-        else if (await offeredFirst(cards.id)) ask(cards.value);
+        else {
+          // The hand-off's own id lets it be offered once, wherever that is: it is passed on before it is taken here.
+          const here = openNow.current || how?.redelivered ? undefined : collab?.scope().key;
+          if (here !== undefined && !handedIn.has(cards.id) && await relay.pass(params, here)) { handedIn.add(cards.id); return; }
+          if (await offeredFirst(cards.id)) ask(cards.value);
+        }
         return;
       }
       const arrival = readSessionArrival(params, Date.now());
@@ -329,9 +340,18 @@ export function App() {
         toList();
         setBegin({ ...asked, scope: collab.scope().key });
       }
-    });
+    };
+    // Several panes of Creative (panes.ts): what is sent while this one shows the list goes to the one with an open session.
+    const relay = paneRelay(mini, () => {
+      const at = openNow.current;
+      return at && !frameHidden() && at.scope === collab?.scope().key ? { scope: at.scope, used: usedAt.current } : null;
+    }, (params) => { void deliver(params); try { mini.ui.focus(); } catch { /* it is offered all the same */ } });
+    const offParams = mini.onViewParams(deliver);
+    const touch = () => { usedAt.current = Date.now(); };
+    window.addEventListener("pointerdown", touch, true); window.addEventListener("keydown", touch, true);
     return () => {
-      mounted = false; offScope?.(); offParams();
+      mounted = false; offScope?.(); offParams(); relay.stop();
+      window.removeEventListener("pointerdown", touch, true); window.removeEventListener("keydown", touch, true);
       clearTimeout(waiting);
       document.removeEventListener("visibilitychange", leaving);
       window.removeEventListener("pagehide", flush);

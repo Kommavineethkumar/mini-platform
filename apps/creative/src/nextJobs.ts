@@ -75,6 +75,19 @@ export function cardShare(s: SessionRef, lane: string, c: CardView): Share | nul
   return { intent: "share.text", data: { text: `${label}${text}\n`, title: `${name(s)} · ${lane}`, back: { view: "main", params: { session: s.session, card: c.id } } } };
 }
 
+/**
+ * Send to, for the cards selected on the board: a list, as they stand on it, with the lanes as headings when they are from several. Board
+ * makes a task of each line, a note keeps the list, Canvas makes a sticky of each. A card's label goes with it; who wrote or voted for it never does.
+ */
+export function pickedShare(s: SessionRef, board: Board, ids: ReadonlySet<string>): Share | null {
+  const lanes = board.lanes.map(({ lane, cards }) => ({ lane, cards: cards.filter((c) => ids.has(c.id) && c.card.text.trim() !== "") })).filter((l) => l.cards.length > 0);
+  const [first, second] = lanes;
+  if (!first) return null;
+  const list = (cards: readonly CardView[]) => cards.map((c) => `- ${isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : ""}${words(c, LIMITS.text)}`).join("\n");
+  const text = second ? lanes.map((l) => `## ${l.lane.title}\n\n${list(l.cards)}`).join("\n\n") : list(first.cards);
+  return { intent: "share.text", data: { text: `${text}\n`, title: second ? name(s) : `${name(s)} · ${first.lane.title}`, back: back(s) } };
+}
+
 /** The same weekday and time as `at`, in the first week after `now`, to the half hour, as local time without a zone. */
 export function weekOn(at: number, now: number): string {
   const d = new Date(at);
