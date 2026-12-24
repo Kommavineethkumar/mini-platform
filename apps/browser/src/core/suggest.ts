@@ -1,9 +1,10 @@
 // Omnibox suggestions: open tabs, bookmarks, history, search. One ranked list.
 import type { SiteScope } from "./siteSearch";
+import type { TeamFind } from "./teamFind";
 import type { Bookmark, HistoryEntry, SearchChoice, Tab } from "./types";
 import { displayUrl, hostOf, parseInput, parseUrl, searchName, searchUrl, unicodeHost, urlKey } from "./url";
 
-export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site";
+export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site" | "team";
 export interface Suggestion {
   kind: SuggestKind;
   title: string;
@@ -17,6 +18,8 @@ export interface Suggestion {
   tabId?: string;
   /** On a "site" row: picking it keeps the field open and searches this site (core/siteSearch.ts). */
   site?: SiteScope;
+  /** On a "team" row: it is the page of the very "go/name" that was typed, so Enter opens it (core/teamLinks.ts). */
+  link?: true;
 }
 
 export interface SuggestInput {
@@ -24,6 +27,8 @@ export interface SuggestInput {
   history: HistoryEntry[];
   bookmarks: Bookmark[];
   engine: SearchChoice;
+  /** Pages the team collected (core/teamFind.ts), offered under the person's own. */
+  team?: readonly TeamFind[];
   now?: number;
   /** current tab id: excluded from "switch to tab" rows */
   currentTab?: string | null;
@@ -31,6 +36,8 @@ export interface SuggestInput {
   limit?: number;
 }
 
+/** At most this many of the team's pages under what was typed. */
+export const TEAM_FINDS = 3;
 const KIND_BASE: { tab: number; bookmark: number; history: number } = { tab: 70, bookmark: 60, history: 40 };
 
 function tokens(q: string) { return q.toLowerCase().split(/\s+/).filter(Boolean); }
@@ -100,6 +107,22 @@ function scoreOf(toks: string[], joined: string, t: string, key: string, host: s
   return score;
 }
 
+/**
+ * The best `limit` of `rows` (already in order), with at most half of them from one site while other sites match too: forty tabs
+ * of one site never push the page that was meant out of the list. Order is kept, and one site alone still fills it.
+ */
+function mixSites(rows: readonly Suggestion[], limit: number): Suggestion[] {
+  if (limit <= 0 || rows.length <= limit) return rows.slice(0, Math.max(0, limit));
+  const most = Math.ceil(limit / 2), seen = new Map<string, number>(), over: number[] = [], kept: number[] = [];
+  for (let i = 0; i < rows.length && kept.length < limit; i++) {
+    const site = rows[i]?.sub ?? "", n = seen.get(site) ?? 0;
+    if (site && n >= most) { over.push(i); continue; }
+    seen.set(site, n + 1);
+    kept.push(i);
+  }
+  return [...kept, ...over.slice(0, limit - kept.length)].sort((a, b) => a - b).flatMap((i) => rows[i] ?? []);
+}
+
 function rel(h: HistoryEntry, now: number): number {
   const days = Math.max(0, (now - h.visitedAt) / 86_400_000);
   return 10 * Math.exp(-days / 7);
@@ -113,7 +136,7 @@ export interface Addr { key: string; matchKey: string; host: string; lowHost: st
 // Keep repeated keystrokes cheap without retaining closed tabs, removed bookmarks or typed queries.
 // The history index already owns the addresses for its current list.
 const addrs = new WeakMap<Tab | Bookmark, { url: string; addr: Addr; title: string; lowTitle: string; hay: string }>();
-function addrOf(url: string, owner?: Tab | Bookmark): Addr {
+export function addrOf(url: string, owner?: Tab | Bookmark): Addr {
   const cached = owner && addrs.get(owner);
   if (cached && cached.url === url) return cached.addr;
   const parsed = parseUrl(url);
@@ -316,6 +339,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   let known = byKey.has(typedKey);
   const history: Suggestion[] = [];
   let floor = -Infinity;
+  let keptSites: ReadonlySet<string | undefined> = new Set();
   const pages = historyPages(inp.history);
   for (let i = 0; i < pages.length; i++) {
     const { h, n, a, t, hay } = pages[i]!;
@@ -323,18 +347,21 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
     if (sc < 0) continue;
     if (a.key === typedKey) known = true;
     const points = KIND_BASE.history + sc + rel(h, now) + (n >= 6 ? 8 : Math.min(8, Math.log2(n + 1) * 3));
-    if (points < floor) continue;
-    const row: Suggestion = { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: unicodeHost(a.host), score: points };
+    const site = unicodeHost(a.host);
+    // Under the lowest row kept, a visit still counts when it is on a site that is not in the list yet.
+    if (points < floor && (!site || keptSites.has(site))) continue;
+    const row: Suggestion = { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: site, score: points };
     if (byKey.has(a.key)) put(a.key, row);
     else history.push(row);
     if (limit > 0 && history.length === 2 * limit) {
       history.sort(rank);
-      history.length = limit;
+      history.splice(0, history.length, ...mixSites(history, limit));
       floor = history[limit - 1]?.score ?? -Infinity;
+      keptSites = new Set(history.map((r) => r.sub));
     }
   }
 
-  const rows = [...byKey.values(), ...history].sort(rank).slice(0, limit);
+  const rows = mixSites([...byKey.values(), ...history].sort(rank), limit);
   if (rows[0]) rows[0] = { ...rows[0], top: true, label: rows[0].kind === "tab" ? "Open tab" : "Top hit" };
 
   // If what was typed is itself a URL, offer "Go to" first unless a known page already is the top hit for it.
@@ -353,6 +380,15 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   if (out[0] && !out.some((r) => r.top) && out[0].kind === "url") out[0] = { ...out[0], top: true };
   // A question leads with "Ask Mini: …" (BRW-02), above any page that merely matches its words; the web search stays below.
   if (parsed.kind === "search" && looksLikeQuestion(q)) out.unshift(askRow(q));
+  // The team's pages come last, so nothing above them moves and Enter means what it did. One that is listed already is not said twice.
+  if (inp.team?.length) {
+    const listed = new Set(out.filter((r) => r.kind !== "search" && r.kind !== "ask").map((r) => addrOf(r.url).key));
+    const team = inp.team.flatMap((f): Suggestion[] => {
+      const sc = scoreOf(toks, joined, f.text, f.addr.matchKey, f.addr.lowHost, f.hay);
+      return sc < 0 || listed.has(f.addr.key) ? [] : [{ kind: "team", title: f.title, url: f.url, label: "From the team", sub: f.sub, score: sc }];
+    });
+    out.push(...team.sort(rank).slice(0, TEAM_FINDS));
+  }
   return out;
 }
 
@@ -361,7 +397,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
  * completed address text (host/path); otherwise null.
  */
 export function completion(query: string, top: Suggestion | undefined): string | null {
-  if (!top || top.kind === "search" || top.kind === "site") return null;
+  if (!top || top.kind === "search" || top.kind === "site" || top.kind === "team") return null;
   const q = query.trim().toLowerCase();
   if (!q || /\s/.test(q)) return null;
   const shown = displayUrl(top.url);

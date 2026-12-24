@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.habits",
   "name": "Habits",
-  "version": "0.5.0",
+  "version": "0.9.0",
   "publisher": {"id": "mini", "name": "Mini"},
-  "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Keep one together with people in your workspace, and cheer them on or say in a line how it went.",
+  "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on, say in a line how it went or find a time to do it together.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -14,7 +14,8 @@
   "capabilities": [
     {"id": "storage.kv", "reason": "Keep your habits and what you ticked on this device"},
     {"id": "schedule", "reason": "Tell you in the evening when a habit is still left"},
-    {"id": "notify", "reason": "Show the evening reminder"}
+    {"id": "notify", "reason": "Show the evening reminder"},
+    {"id": "actions.invoke", "reason": "See how much you reviewed in Flashcards and which blocks you finished in Focus, for a habit you let tick itself", "actions": ["flashcards.answered.v1", "focus.digest.list.v1"]}
   ],
   "actions": [
     {
@@ -45,6 +46,7 @@
                 "unit": {"type": "string"},
                 "from": {"type": "string"},
                 "howOften": {"type": "string", "description": "How often, in words"},
+                "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
                 "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
                 "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
                 "today": {
@@ -117,6 +119,7 @@
                 "unit": {"type": "string"},
                 "from": {"type": "string"},
                 "howOften": {"type": "string", "description": "How often, in words"},
+                "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
                 "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
                 "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
                 "today": {
@@ -203,6 +206,7 @@
                 "unit": {"type": "string"},
                 "from": {"type": "string"},
                 "howOften": {"type": "string", "description": "How often, in words"},
+                "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
                 "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
                 "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
                 "today": {
@@ -275,6 +279,7 @@
                 "unit": {"type": "string"},
                 "from": {"type": "string"},
                 "howOften": {"type": "string", "description": "How often, in words"},
+                "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
                 "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
                 "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
                 "today": {
@@ -365,6 +370,7 @@
               "unit": {"type": "string"},
               "from": {"type": "string"},
               "howOften": {"type": "string", "description": "How often, in words"},
+              "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
               "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
@@ -475,7 +481,8 @@
             "maximum": 999
           },
           "unit": {"type": "string", "description": "What the amount counts, such as glasses or minutes", "maxLength": 20},
-          "from": {"type": "string", "description": "The first day it is due, as YYYY-MM-DD"}
+          "from": {"type": "string", "description": "The first day it is due, as YYYY-MM-DD"},
+          "ticksWith": {"type": "object", "description": "Lets the habit tick itself: with flashcards on a day the person answers cards in Flashcards, with focus on a day they finish a focus block. An amount above 1 counts the answers, or the minutes focused. none: only the person ticks it.", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus", "none"]}, "name": {"type": "string", "description": "Only decks, or focus blocks, with this in their name", "maxLength": 60}}, "required": ["app"]}
         },
         "required": ["name"]
       },
@@ -494,6 +501,7 @@
               "unit": {"type": "string"},
               "from": {"type": "string"},
               "howOften": {"type": "string", "description": "How often, in words"},
+              "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
               "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
@@ -586,6 +594,7 @@
           },
           "unit": {"type": "string", "description": "What the amount counts, such as glasses or minutes", "maxLength": 20},
           "from": {"type": "string", "description": "The first day it is due, as YYYY-MM-DD"},
+          "ticksWith": {"type": "object", "description": "Lets the habit tick itself: with flashcards on a day the person answers cards in Flashcards, with focus on a day they finish a focus block. An amount above 1 counts the answers, or the minutes focused. none: only the person ticks it.", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus", "none"]}, "name": {"type": "string", "description": "Only decks, or focus blocks, with this in their name", "maxLength": 60}}, "required": ["app"]},
           "paused": {"type": "boolean", "description": "true pauses it until it is started again; false starts it again. A pause never ends a run."},
           "pausedUntil": {"type": "string", "description": "Pauses it up to this day, the first one it counts again, as YYYY-MM-DD"},
           "stopped": {"type": "boolean", "description": "true stops tracking it and keeps its history; false takes it up again."}
@@ -606,6 +615,7 @@
               "unit": {"type": "string"},
               "from": {"type": "string"},
               "howOften": {"type": "string", "description": "How often, in words"},
+              "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
               "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
@@ -699,6 +709,7 @@
               "unit": {"type": "string"},
               "from": {"type": "string"},
               "howOften": {"type": "string", "description": "How often, in words"},
+              "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
               "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
@@ -790,6 +801,7 @@
               "unit": {"type": "string"},
               "from": {"type": "string"},
               "howOften": {"type": "string", "description": "How often, in words"},
+              "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
               "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
@@ -923,6 +935,7 @@
               "unit": {"type": "string"},
               "from": {"type": "string"},
               "howOften": {"type": "string", "description": "How often, in words"},
+              "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
               "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
@@ -994,6 +1007,202 @@
       "sideEffect": "local",
       "handler": "worker",
       "preview": {"kind": "text", "template": "Tells you how many habits are left today"}
+    },
+    {
+      "id": "habits.follow.v1",
+      "title": "Tick what was done in other apps",
+      "description": "Ticks the habits the person lets tick themselves, for what they reviewed in Flashcards or finished in Focus in the last 7 days and was not counted yet. Habits runs it when it is opened and before the evening reminder.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "ticked": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "app": {"type": "string", "enum": ["flashcards", "focus"]},
+                "date": {"type": "string"},
+                "was": {"type": "integer"},
+                "amount": {"type": "integer"},
+                "of": {"type": "integer"},
+                "unit": {"type": "string"}
+              },
+              "required": ["id", "name", "app", "date", "was", "amount", "of", "unit"]
+            }
+          }
+        },
+        "required": ["ticked"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Ticks your habits for what you did in Flashcards and Focus"}
+    },
+    {
+      "id": "habits.export.v1",
+      "title": "Export the habits",
+      "description": "Returns every habit with all its days as a CSV file, one row for each day and one column for each habit, which habits.import.v1 reads back exactly. Saves nothing by itself.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string", "description": "A name for the file"},
+          "csv": {"type": "string"},
+          "habits": {"type": "integer"}
+        },
+        "required": ["name", "csv", "habits"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "habits.import.preview.v1",
+      "title": "Check a file of habits before importing",
+      "description": "Says what importing a CSV file from Habits, Loop Habit Tracker or another tracker would add, and what is left out and why. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The content of the CSV file. For Loop Habit Tracker: its Checkmarks.csv.",
+            "maxLength": 1000000
+          },
+          "habits": {
+            "type": "string",
+            "description": "For Loop Habit Tracker: the content of its Habits.csv, which says how often.",
+            "maxLength": 200000
+          },
+          "loop": {
+            "type": "boolean",
+            "description": "True when text is Loop Habit Tracker's Checkmarks.csv, where 2 is a tick and 1 is not"
+          },
+          "dayFirst": {"type": "boolean", "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."}
+        },
+        "required": ["text"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "adds": {"type": "integer"},
+          "message": {"type": "string"},
+          "sample": {
+            "type": "array",
+            "items": {"type": "array", "items": {"type": "string"}},
+            "description": "The first of what would be added"
+          },
+          "notes": {"type": "array", "items": {"type": "string"}, "description": "What is already here and what does not come along"},
+          "leftOut": {"type": "integer"},
+          "leftReasons": {"type": "array", "items": {"type": "string"}},
+          "leftRows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {"line": {"type": "integer"}, "text": {"type": "string"}, "reason": {"type": "string"}},
+              "required": ["text", "reason"]
+            }
+          },
+          "made": {"type": "integer", "description": "New habits"},
+          "days": {"type": "integer", "description": "Days that would be marked"},
+          "dayFirst": {"type": "boolean"},
+          "dayExample": {
+            "type": "object",
+            "properties": {"text": {"type": "string"}, "date": {"type": "string"}},
+            "required": ["text", "date"],
+            "description": "A date that fits both ways, and how it was read"
+          }
+        },
+        "required": ["adds", "message", "sample", "notes", "leftOut", "leftReasons", "leftRows", "made", "days", "dayFirst"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "habits.import.v1",
+      "title": "Import habits",
+      "description": "Adds the habits and days of a CSV file. A habit that is already here only gets days on which it has nothing yet. Check it first with habits.import.preview.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The content of the CSV file. For Loop Habit Tracker: its Checkmarks.csv.",
+            "maxLength": 1000000
+          },
+          "habits": {
+            "type": "string",
+            "description": "For Loop Habit Tracker: the content of its Habits.csv, which says how often.",
+            "maxLength": 200000
+          },
+          "loop": {
+            "type": "boolean",
+            "description": "True when text is Loop Habit Tracker's Checkmarks.csv, where 2 is a tick and 1 is not"
+          },
+          "dayFirst": {"type": "boolean", "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."},
+          "name": {"type": "string", "description": "The file's name, to show the person.", "maxLength": 200}
+        },
+        "required": ["text"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string"},
+          "added": {"type": "integer", "description": "New habits"},
+          "days": {"type": "integer", "description": "Days marked"},
+          "message": {"type": "string"},
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {"type": "string"},
+              "input": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+              "title": {"type": "string"}
+            },
+            "required": ["action", "input", "title"],
+            "description": "How to take this change back: one of Habits's own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": ["id", "added", "days", "message"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Adds the habits and days in {name} that are not here yet; Undo takes them back"}
+    },
+    {
+      "id": "habits.import.undo.v1",
+      "title": "Take back an import",
+      "description": "Removes the habits and days one import added. What the person changed since then stays.",
+      "input": {
+        "type": "object",
+        "properties": {"id": {"type": "string", "description": "The import's id, from habits.import.v1 or habits.import.last.v1."}},
+        "required": ["id"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {"removed": {"type": "integer", "description": "Habits removed"}, "message": {"type": "string"}},
+        "required": ["removed", "message"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Removes what that import added, except what was changed since"}
+    },
+    {
+      "id": "habits.import.last.v1",
+      "title": "See the last import",
+      "description": "The last file that was imported and can still be taken back, when there is one.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "what": {"type": "string"}, "at": {"type": "integer"}},
+            "required": ["id", "name", "what", "at"]
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "habits.widget.today.v1",

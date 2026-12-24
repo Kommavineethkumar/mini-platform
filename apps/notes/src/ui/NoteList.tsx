@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "p
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting } from "@mini/kit";
-import { scopeName, type NotesArrangement, type NotesRoom } from "../collab";
+import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
@@ -19,6 +19,7 @@ import { walkRows } from "../shelf/ShelfRail";
 import { MoreNotesLine, type MoreNotes } from "./moreNotes";
 import type { PurgeChoice, Ref, Sel } from "./types";
 import type { Picking } from "../picknotes/usePickNotes";
+import type { Cards } from "../cards/useCards";
 
 type Hits = { query: string; kind: NoteKind | null; list: SearchHit[]; error?: string };
 type Shown = NoteView & { snippet?: string };
@@ -30,7 +31,7 @@ export interface NoteListProps {
   notes: NoteView[] | null; trash: NoteView[] | null; shown: Shown[] | null; sections: { label: string; items: Shown[]; /** The project whose notes these are (labs): its colour. */ color?: string }[];
   sel: Sel; query: string; setQuery: (query: string) => void;
   hits: Hits | null; setHits: (hits: Hits | null) => void; retryableSearch: Ref<Hits | undefined>; setSearchAttempt: Dispatch<StateUpdater<number>>;
-  tags: { tag: string; count: number }[]; tag: string | null; setTag: (tag: string | null) => void; pickTag: (tag: string) => void;
+  tags: { tag: string; count: number }[]; tag: string | null; /** Every tag the list is filtered by: one, or more with a kept list (labs). */ tagsOn: readonly string[]; setTag: (tag: string | null) => void; pickTag: (tag: string) => void;
   /** The kind filters on offer (none for a library of plain notes), and the one in use. */
   kinds: KindFilter[]; kind: NoteKind | null; setKind: (kind: NoteKind | null) => void;
   /** The quick filter in use (pinned notes, or notes with open tasks) and how many notes each would show. */
@@ -43,23 +44,36 @@ export interface NoteListProps {
   closeTrash: () => void; openTrash: () => Promise<void>; purging: boolean; setConfirmPurge: (choice: PurgeChoice | null) => void;
   /** The shared notes a teammate changed since this person last read them (since/). */
   changedSince: ReadonlySet<string>;
+  /** The notes a teammate asked this person to read (labs), with the words that say so. */
+  askedToRead?: ReadonlyMap<string, string>;
   peerByNote: Map<string, Peer>; pickRow: (n: NoteView, trash: boolean) => void;
+  /** The empty library's ways to begin, for a narrow pane that shows the list alone. */
+  firstNote?: ComponentChildren;
   /** The row the keyboard (or the open note) was last on, kept while a narrow pane shows the note in the list's place. */
   lastRow: Ref<{ id: string; at: number; trash: boolean }>;
   /** The sources rail is beside the list: it holds the kind filters, so the chips are not drawn. */
   railOn?: boolean;
   /** How many notes there are when the list holds fewer, and the way to more. */
   moreNotes: MoreNotes;
+  /** Where a kept list (labs) looked: this many of the newest notes, every one (null), or the ones listed here. */
+  through?: number | null;
   /** A note for today (labs): the way into it. */
   todayRow?: ComponentChildren;
+  /** Lists you keep (labs): the name of the list that is on, over its filters; the row that clears, narrows or keeps what is showing; what stands in for a kept list's rows when
+   *  it finds nothing; and what New note makes while a list for a tag is on. */
+  listName?: ComponentChildren; looks?: ComponentChildren; nothing?: ComponentChildren; newLabel?: string;
   /** Ask your notes (labs): what the search box says while it is empty, and its Mod+Enter. */
   ask?: { placeholder: string; onKeyDown: (e: KeyboardEvent) => void };
+  /** Bring a note back later (labs): the way into those that wait, and the day of each. */
+  backChip?: ComponentChildren; backDays?: ReadonlyMap<string, string>;
   /** Pick several notes (labs): each row's box and whether it is picked. */
   pick?: Picking;
+  /** See your notes as cards (labs): the choice beside the order, and while the cards show, how they are arranged. */
+  cards?: Cards["head"];
 }
 
 /** Inside the header of the notes: search, the sort (my own in a room) and New note. */
-export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew, ask }: NoteListProps) {
+export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew, newLabel, ask, cards, compact }: NoteListProps) {
   return (
     <>
     {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Mod+Enter; the row under it is the button */}
@@ -68,8 +82,11 @@ export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOn
       <Field value={query} onInput={setQuery} placeholder={ask?.placeholder ?? "Search notes"} icon="search" trailing={query ? undefined : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
     </div>
     {/* "sliders", not the funnel: the chips below are the filters, and this one changes the order. Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
-    <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />
-    <IconButton icon={readOnly ? "lock" : "plus"} label="New note" title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly} />
+    {cards?.wide ? cards.arrange : <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />}
+    {cards?.toggle}
+    {cards?.wide && !compact
+      ? <Button kind="primary" icon={readOnly ? "lock" : "plus"} title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly}>New note</Button>
+      : <IconButton icon={readOnly ? "lock" : "plus"} label={newLabel ?? "New note"} title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly} />}
     </>
   );
 }
@@ -87,10 +104,10 @@ export function TrashListHead({ closeTrash, setConfirmPurge, trash, purging, tra
 }
 
 /** Between the header and the rows: the kind and tag chips, and whatever could not be read (with its retry). */
-export function NoteListNotices({ moreNotes, todayRow, inTrash, railOn, kinds, kind, setKind, quick, setQuick, quickCount, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
+export function NoteListNotices({ moreNotes, todayRow, backChip, inTrash, railOn, kinds, kind, setKind, quick, setQuick, quickCount, tags, tag, tagsOn, pickTag, setTag, listName, looks, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
   // The most-used tags show; "+N more" opens the rest in place.
   const [allTags, setAllTags] = useState(false);
-  const { shown: shownTags, hidden: hiddenTags } = visibleTags(tags, tag, allTags);
+  const { shown: shownTags, hidden: hiddenTags } = visibleTags(tags, tagsOn, allTags);
   // The chip that was pressed goes away, so the keyboard moves on: to the first tag that came into view, or back to "+N more".
   const tagsRef = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
@@ -110,6 +127,7 @@ export function NoteListNotices({ moreNotes, todayRow, inTrash, railOn, kinds, k
   return (
     <>
       {!inTrash && todayRow}
+      {!inTrash && listName}
       {!inTrash && !railOn && kinds.length > 0 && (
         // biome-ignore lint/a11y/useSemanticElements: the same labelled group as the tag filters below; a fieldset would restyle the chips
         <div class="tags kinds" role="group" aria-label="Filter by kind" data-mini-region="note-list/kinds" data-mini-region-label="Kind filters">
@@ -119,24 +137,26 @@ export function NoteListNotices({ moreNotes, todayRow, inTrash, railOn, kinds, k
           ))}
         </div>
       )}
-      {!inTrash && quickShown.length > 0 && (
+      {!inTrash && (quickShown.length > 0 || backChip) && (
         // biome-ignore lint/a11y/useSemanticElements: the same labelled group as the kind and tag filters; a fieldset would restyle the chips
         <div class="tags quick" role="group" aria-label="Quick filters" data-mini-region="note-list/quick" data-mini-region-label="Quick filters">
           {quickShown.map((q) => (
-            <Chip key={q} icon={q === "pinned" ? "pin" : "check"} pressed={quick === q} count={counted(quickCount[q])} onClick={() => setQuick(quick === q ? null : q)}>{QUICK_LABEL[q]}</Chip>
+            <Chip key={q} icon={q === "pinned" ? "pin" : quick === q ? undefined : "check"} pressed={quick === q} count={counted(quickCount[q])} onClick={() => setQuick(quick === q ? null : q)}>{QUICK_LABEL[q]}</Chip>
           ))}
+          {backChip}
         </div>
       )}
       {!inTrash && tags.length > 0 && (
         <div ref={tagsRef} class="tags" role="group" aria-label="Filter by tag" data-mini-region="note-list/tags" data-mini-region-label="Tag filters">
           {shownTags.map((t) => (
-            <Chip key={t.tag} pressed={tag === t.tag} count={counted(t.count)} onClick={() => pickTag(t.tag)}>#{t.tag}</Chip>
+            <Chip key={t.tag} pressed={tagsOn.includes(t.tag)} count={counted(t.count)} onClick={() => pickTag(t.tag)}>#{t.tag}</Chip>
           ))}
           {hiddenTags > 0 && <Chip expanded={false} title={`Show all ${tags.length} tags`} onClick={() => foldTags(true)}>+{hiddenTags} more</Chip>}
           {allTags && tags.length > TAG_LIMIT + 1 && <Chip expanded onClick={() => foldTags(false)}>Show fewer</Chip>}
-          {tag && <Chip icon="x" onClick={() => setTag(null)}>Clear filter</Chip>}
+          {tag && !looks && <Chip icon="x" onClick={() => setTag(null)}>Clear filter</Chip>}
         </div>
       )}
+      {!inTrash && looks}
       {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(); }}>Try again</Button></div></div>}
       {!inTrash && listError && <div class="pad">
         <ErrorNote error={notes === null ? listError : `${listError} Showing your last confirmed notes.`} />
@@ -160,8 +180,9 @@ export function NoteListNotices({ moreNotes, todayRow, inTrash, railOn, kinds, k
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, importNotes, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy, pick, moreNotes }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, room, readOnly, compact, firstNote, tag, tagsOn, setTag, nothing, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, askedToRead, pickRow, lastRow, sortBy, pick, moreNotes, through, backDays }: NoteListProps) {
   // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
+  const tagged = tagsOn.map((t) => `#${t}`).join(" and ");
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
   // One Tab stop for the whole list: the row last on, else the row that took its place, else the open note's.
   const [, redraw] = useState(0);
@@ -183,15 +204,18 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
       ) : !inTrash && room?.status === "offline" && notes?.length === 0 && !error && !listError ? (
         <Empty icon="note" title="No cached notes to show" sub="Reconnect to check the shared library." />
       ) : !inTrash && notes?.length === 0 && !error && !listError ? (
-        <Empty icon="note" title="No notes yet" sub={team && !personalCopy && scope ? `Notes here are shared with everyone in ${scopeName(scope)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <><Button kind="primary" icon="plus" onClick={startNew}>New note</Button>{importNotes && <Button kind="ghost" icon="upload" onClick={importNotes}>Import notes…</Button>}</>} />
+        // One invitation, not two: beside the editor's (FirstNote.tsx) the list only says that it is empty.
+        compact && !readOnly && firstNote ? firstNote : <p class="list-none">No notes yet</p>
+      ) : shown.length === 0 && nothing && !inTrash && !error && !listError ? (
+        nothing
       ) : shown.length === 0 && query.trim() && !error && !listError ? (
-        <Empty icon="search" title="No matches" sub={kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""} has “${query.trim()}”.` : tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
+        <Empty icon="search" title="No matches" sub={kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged ${tagged}` : ""} has “${query.trim()}”.` : tag ? `Nothing tagged ${tagged} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
       ) : shown.length === 0 && quick && !error && !listError ? (
         <Empty icon={quick === "pinned" ? "pin" : "check"} title={quick === "pinned" ? "No pinned notes here" : "No open to-dos here"} sub={quick === "pinned" ? "Pin a note to keep it at the top." : "Write “- [ ] ” at the start of a line to add a to-do."} action={<Button size="sm" onClick={() => { setQuick(null); setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && kind && !error && !listError ? (
-        <Empty icon="filter" title={`No ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""}`} sub={moreNotes.total === undefined ? "Nothing in this library matches the filters." : undefined} action={<Button size="sm" onClick={() => { setKind(null); setTag(null); }}>Show all notes</Button>} />
+        <Empty icon="filter" title={`No ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged ${tagged}` : ""}`} sub={moreNotes.total === undefined ? "Nothing in this library matches the filters." : undefined} action={<Button size="sm" onClick={() => { setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && tag && !error && !listError ? (
-        <Empty icon="tag" title={`No notes tagged #${tag}`} sub="Write the tag anywhere in a note to file it here." action={<Button size="sm" onClick={() => setTag(null)}>Show all notes</Button>} />
+        <Empty icon="tag" title={`No notes tagged ${tagged}`} sub="Write the tag anywhere in a note to file it here." action={<Button size="sm" onClick={() => setTag(null)}>Show all notes</Button>} />
       ) : (
         sections.map((s, i) => (
           // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the row buttons inside; those buttons stay the keyboard path
@@ -200,13 +224,13 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
             {(s.label || byTitle) && <h2 class="sec" data-flip-key={`sec:${s.label || "Notes"}`}>{s.color && <i class="mini-project-dot" style={{ background: s.color }} aria-hidden="true" />}<span class={s.color ? "sec-project" : undefined}>{s.label || "Notes"}</span>{byTitle && i === 0 && <span class="sec-order">Sorted by title</span>}</h2>}
             <ul class="rows" aria-label={s.label || (inTrash ? "Deleted notes" : "Notes")}>
               {s.items.map((n) => (
-                <li key={n.id} class={pick ? "pickable" : undefined} data-picked={pick?.has(n.id) ? "" : undefined}><NoteRow note={n} picked={pick?.has(n.id)} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} changed={!inTrash && changedSince.has(n.id)} onPick={pickRow} />{pick?.box(n)}</li>
+                <li key={n.id} class={pick ? "pickable" : undefined} data-picked={pick?.has(n.id) ? "" : undefined}><NoteRow note={n} picked={pick?.has(n.id)} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} changed={!inTrash && changedSince.has(n.id)} asked={inTrash ? undefined : askedToRead?.get(n.id)} back={inTrash ? undefined : backDays?.get(n.id)} onPick={pickRow} />{pick?.box(n)}</li>
               ))}
             </ul>
           </div>
         ))
       )}
-      {!inTrash && notes && !query.trim() && quick !== "pinned" && <MoreNotesLine here={notes.length} more={moreNotes} filtered={!!(tag || kind || quick)} />}
+      {!inTrash && notes && !query.trim() && quick !== "pinned" && <MoreNotesLine here={notes.length} more={moreNotes} filtered={!!(tag || kind || quick)} through={through} />}
     </>
   );
 }

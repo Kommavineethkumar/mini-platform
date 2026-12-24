@@ -12,12 +12,14 @@ import { CollabConflictError, CollabError, isCollabPermissionError, mini, type C
 import { Button, Checkbox, ErrorNote, Icon, TextArea, useCollabRoom, useListMotion } from "@mini/kit";
 import type { Person, ScheduleEvent, Stored } from "./model";
 import {
-  LINE_MAX, STEPS_MAX, DECISIONS_MAX, isEmpty, isLeftId, leftNews, leftProblem, looseOf, outcomeId, pointOf, readLeft, staleLeft, stepId, summaryText, taskId, NOTHING,
+  LINE_MAX, STEPS_MAX, DECISIONS_MAX, isEmpty, isLeftId, leftNews, leftProblem, looseOf, outcomeId, pointOf, readLeft, staleLeft, stepId, summaryText, taskId, doneId, NOTHING,
   type Decided, type Left, type LeftOp, type LeftValue, type NextStep, type Outcome, type Step,
 } from "./cameOfIt";
 import { DecisionRow, OutcomeLine, RowMenu, StepForm, StepRow, type RowItem, type StepDraft } from "./OutcomeRows";
 import { copyText } from "./copyText";
+import { earlierTimes, type Earlier } from "./earlier";
 import { EditLine, OWN_ESCAPE } from "./EditLine";
+import { stepsOf, type StepOf } from "./nextSteps";
 import { LIST_TASKS, MAKE_TASK, makeTask, taskInput, type Made, type StepRoom } from "./stepTask";
 import {
   AGENDA_MAX, BATCH_MAX, DAY, KEEP_LEFT_DAYS, NAME_MAX, PASTE_MAX, POINT_MAX, TALK_ROOM, addOps, cut, homesOf, lastTime, linesOf, linesProblem, linkId, moveOps, newsOf, oneLine, placeId, pointsSaid, readTalk,
@@ -40,11 +42,17 @@ const CREATE_MS = 150_000;
 class FirstError extends Error { constructor(readonly theirs: Decided) { super(`${theirs.name} wrote “${cut(theirs.text, 80)}” there a moment ago. Press Enter to use your words instead, or Escape to keep that.`); } }
 /** What an outcome was to be written on is gone: the point, or the outcome itself. */
 class GoneError extends Error { constructor(readonly what: "point" | "outcome") { super(what === "point" ? "That point was removed a moment ago. Press Enter to keep your words as a decision." : "That was removed a moment ago. Press Enter to write it again."); } }
-const explain = (e: unknown): string =>
+export const writeProblem = (e: unknown): string =>
   isCollabPermissionError(e) ? NO_WRITE
     : e instanceof CollabConflictError ? "That point changed in another window. Look at it, then try again."
     : e instanceof CollabError && (e as { collabCode?: unknown }).collabCode === "collab_too_large" ? "There is no room for more points in this schedule. Remove some, then try again."
     : e instanceof Error ? e.message : String(e);
+
+/** Where words that were not saved go next: over somebody else's, or on their own once the point is gone. */
+export function wordsBack(e: unknown, was: { about: TalkPoint | null; was: Decided | null }): { about: TalkPoint | null; was: Decided | null } {
+  const gone = e instanceof GoneError ? e.what : null;
+  return { about: gone === "point" ? null : was.about, was: e instanceof FirstError ? e.theirs : gone ? null : was.was };
+}
 
 export interface TalkRoomView {
   /** "off": nothing of this shows here. */
@@ -58,6 +66,8 @@ export interface TalkRoomView {
   /** How many points are still open. */
   open: (event: string, day: string) => number;
   last: (m: Meeting) => LastTime | null;
+  /** The earlier times of a repeating event that left something, the latest first (earlier.ts). */
+  earlier: (m: Pick<Meeting, "event" | "start">) => Earlier[];
   /** Adds what fits of `lines`, in one go, once the room is open. Answers how many that were. */
   add: (m: Meeting, lines: readonly string[]) => Promise<number>;
   edit: (p: TalkPoint, text: string) => Promise<void>;
@@ -76,6 +86,10 @@ export interface TalkRoomView {
   undecide: (d: Decided) => Promise<() => Promise<void>>;
   addStep: (m: Meeting, step: StepDraft) => Promise<void>;
   editStep: (s: NextStep, step: StepDraft) => Promise<void>;
+  /** Says that a step is done, or not after all. */
+  finishStep: (s: NextStep, done: boolean) => Promise<void>;
+  /** Every next step in the room with the time of the event it comes from. */
+  steps: () => StepOf[];
   /** Answers what puts it back, when it was this person's own. */
   removeStep: (s: NextStep) => Promise<(() => Promise<void>) | null>;
   /** The Board can take a task here. False until it was asked (`lookForBoard`). */
@@ -191,6 +205,7 @@ export function useTalk({ room, read, stored, known, now, owns }: {
     from: (event, day) => talk.all.some((p) => p.home.event === event && p.home.day >= day) || left.from(event, day),
     open: (event, day) => talk.of(event, day).filter((p) => !p.done).length,
     last: (m) => (ready ? lastTime(talk, m, events, now) : null),
+    earlier: (m) => (ready ? earlierTimes({ talk, left, events, meeting: m }) : []),
     add: async (m, lines) => {
       await opening();
       const at = current.current(), points = at.now.of(m.event, m.day);
@@ -277,8 +292,14 @@ export function useTalk({ room, read, stored, known, now, owns }: {
       const { due: _due, ...rest } = entry.value as Step;
       await write(at.mine, [{ op: "set", id: s.id, value: { ...rest, text: step.text, who: step.who, ...(step.due ? { due: step.due } : {}) }, ...(s.pending ? {} : { ifSeq: s.seq }) }]);
     },
+    finishStep: async (s, done) => {
+      const at = here(), id = doneId(s.id);
+      if (!at.mine.get(s.id)) throw new Error("That step was removed a moment ago.");
+      await write(at.mine, done ? [{ op: "set", id, value: { done: true, at: Date.now(), name: cut(at.self.name, NAME_MAX) } }] : at.mine.get(id) ? [{ op: "del", id }] : []);
+    },
+    steps: () => stepsOf(left, events),
     removeStep: async (s) => {
-      const at = here(), ids = [s.id, taskId(s.id)].filter((id) => at.mine.get(id));
+      const at = here(), ids = [s.id, taskId(s.id), doneId(s.id)].filter((id) => at.mine.get(id));
       if (!ids.includes(s.id)) return null;
       const was = ids.map((id) => ({ op: "set" as const, id, value: at.mine.get(id)?.value as Kept }));
       await write(at.mine, ids.map((id) => ({ op: "del", id })));
@@ -348,6 +369,8 @@ export interface TalkAboutProps {
   known: readonly Person[];
   now: number;
   openTask: (task: string) => void;
+  /** Next steps can be ticked off here (Labs, nextSteps.ts). */
+  ticksSteps?: boolean | undefined;
 }
 
 const ROWS = ".talk-row, .talk-step";
@@ -355,7 +378,7 @@ const ROWS = ".talk-row, .talk-step";
 /** What is being written about the outcome of a point (`about`), or a decision (`was`, or neither for a new one). */
 interface Deciding { about: TalkPoint | null; was: Decided | null; text: string; again?: true | undefined }
 
-export function TalkAbout({ talk, meeting, day, over, hosts, title, people, known, now, openTask }: TalkAboutProps) {
+export function TalkAbout({ talk, meeting, day, over, hosts, title, people, known, now, openTask, ticksSteps }: TalkAboutProps) {
   const heading = useId();
   const root = useRef<HTMLElement>(null);
   const draftKey = `${meeting.event}@${meeting.day}`;
@@ -440,7 +463,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
     setProblem(null);
     setSaid(null);
     try { await work(); }
-    catch (e) { wanted.current = null; if (alive.current) setProblem(`${failed} ${explain(e)}`); }
+    catch (e) { wanted.current = null; if (alive.current) setProblem(`${failed} ${writeProblem(e)}`); }
   };
   const add = () => {
     const text = draftNow.current, lines = linesOf(text);
@@ -500,8 +523,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
       try { await talk.decide(meeting, d.about, text, d.was); }
       catch (e) {
         // The words come back where they were typed, unless something else is being written by now.
-        const gone = e instanceof GoneError ? e.what : null, about = gone === "point" ? null : d.about, was = e instanceof FirstError ? e.theirs : gone ? null : d.was;
-        if (alive.current && !isCollabPermissionError(e)) { wanted.current = null; setDeciding((now) => now ?? { about, was, text, again: true }); }
+        if (alive.current && !isCollabPermissionError(e)) { wanted.current = null; setDeciding((now) => now ?? { ...wordsBack(e, d), text, again: true }); }
         throw e;
       }
       if (alive.current) setSaid({ text: "Written down." });
@@ -658,7 +680,8 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
               {left.steps.map((s) => (
                 <li key={s.id} data-flip-key={s.id} class="talk-step">
                   {stepping?.step?.id === s.id ? stepForm(stepping.step)
-                    : <StepRow step={s} me={me} canWrite={canWrite} host={hosts} board={talk.board} making={making.has(s.id)} onMake={() => make(s)} onOpen={openTask} onEdit={() => setStepping({ step: s })} onRemove={() => removeStep(s)} />}
+                    : <StepRow step={s} me={me} canWrite={canWrite} host={hosts} board={talk.board} making={making.has(s.id)} onMake={() => make(s)} onOpen={openTask} onEdit={() => setStepping({ step: s })} onRemove={() => removeStep(s)}
+                      onFinish={ticksSteps || s.done ? (done) => void run(() => talk.finishStep(s, done), "That was not saved.") : undefined} />}
                 </li>
               ))}
             </ul>

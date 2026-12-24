@@ -4,10 +4,11 @@
 // first and into the copy after it.
 import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { entryOut, type EntryOut } from "./answers";
 import { didWords } from "./did";
 import { freeName, type Teammate } from "./group";
 import { allGroups, dropCopy, keepCopy, open, putInPlace, refuse, type TeamWriter } from "./store";
-import { changesFrom, fromRoom, groupProblem, LIST_ROOM, listedFrom, listProblem, type Listed, peopleIn, readListed, reads, roomOf, rowsFor, same, TEAM_ENTRIES_MAX, toOwn, toShare, unreadCopy, type Whole } from "./team";
+import { changesFrom, fromRoom, groupProblem, LIST_ROOM, listedFrom, listProblem, type Listed, peopleIn, readListed, reads, readsAlone, roomOf, rowsFor, same, TEAM_ENTRIES_MAX, toOwn, toShare, unreadCopy, type Whole } from "./team";
 import { capital } from "./words";
 
 type Value = Record<string, unknown>;
@@ -21,8 +22,10 @@ const READ_AGAIN_MS = 60_000;
 /** A list that did not open is tried again after this long, and then again after a longer while. */
 const AGAIN_MS = 5000, AGAIN_MOST_MS = 5 * 60_000;
 
-/** What a change was made on: an undo gives way to what a teammate did since, and so does a form that was open meanwhile. */
-export interface Made { undo?: boolean; read?: { id: string; was: string | null } }
+/** What a change was made on: an undo gives way to what a teammate did since, and so does a form (`read`: the entry as it shows it). */
+export interface Made { undo?: boolean; read?: EntryOut }
+/** What a form shows of an entry. The rest is the person's own, or follows from other entries. */
+const shownOf = ({ next: _next, inSpending: _own, ...e }: EntryOut): unknown => JSON.parse(JSON.stringify(e));
 
 export interface TeamDeps {
   cap: WorkerCtx["cap"];
@@ -56,9 +59,12 @@ export class TeamGroups {
   readonly copies = new Set<string>();
   private list: Room | null = null;
   private readonly rooms = new Map<string, { room: Promise<Room>; open: Room | null; holds: number }>();
-  /** How each entry read after this view last wrote it, by its group and its place there: every group has a `g`. */
-  private readonly wrote = new Map<string, string | null>();
+  /** Each entry as this view last sent it, by its group and its place there (every group has a `g`), and what was there before. A teammate's
+   *  change that was put together with it is not in there. */
+  private readonly wrote = new Map<string, { sent: string | null; before?: Value }>();
   private readonly readAt = new Map<string, number>();
+  /** What the list last said of each group's changes. */
+  private readonly heard = new Map<string, number>();
   private busy = 0;
   /** Writes on their way: what is refused meanwhile is said by the call that sent it. */
   private sending = 0;
@@ -70,6 +76,7 @@ export class TeamGroups {
   private shown: { id: string; let: () => void } | null = null;
   private line: Promise<unknown> = Promise.resolve();
   private filling = false;
+  private refill = false;
   /** The list did not open the last time. */
   private failed = false;
   private first: Promise<void> = Promise.resolve();
@@ -96,11 +103,6 @@ export class TeamGroups {
   canStop(id: string): boolean {
     const l = this.listed(id);
     return !!l && this.canWrite && (l.by.id === this.scope?.self?.id || this.scope?.role === "owner" || this.scope?.role === "admin");
-  }
-  /** How an entry reads now, for a form that opens on it. Undefined while the group's room is not open. */
-  readsNow(group: string, entry: string): string | null | undefined {
-    const r = this.rooms.get(group)?.open;
-    return r?.get("g") ? reads(`e.${entry}`, r.get(`e.${entry}`)?.value) : undefined;
   }
   /** Whether the team shares a group with this key. Null when that cannot be said, without a connection. */
   async has(id: string): Promise<boolean | null> {
@@ -261,16 +263,20 @@ export class TeamGroups {
         this.copies.add(id);
         // The list says something else than the copy: the group's room is read again, however lately that was.
         if (was && (was.name !== l.name || !!was.archived !== !!l.archived || was.trip !== l.trip)) this.readAt.delete(id);
+        if (l.changed !== undefined && l.changed !== this.heard.get(id)) { this.heard.set(id, l.changed); this.readAt.delete(id); }
         if (!was || was.team?.unread) await keepCopy(ctx, { group: unreadCopy(id, l, this.meta(l.by)), entries: [] }, true);
       }
     }).catch(() => {});
     this.deps.changed();
+    // A room that opened before the list knew its group is read into its copy now.
+    for (const id of this.rooms.keys()) void this.mirror(id);
     void this.fill();
   }
 
   /** Reads the groups that are not on screen, the ones never read before first. */
   private async fill(): Promise<void> {
-    if (this.filling || this.list?.status !== "live") return;
+    if (this.list?.status !== "live") return;
+    if (this.filling) { this.refill = true; return; }
     this.filling = true;
     const { turn } = this;
     try {
@@ -288,11 +294,15 @@ export class TeamGroups {
         } catch { /* it stays as it was, and is read the next time */ } finally { release(); }
       }
     } catch { /* storage of another workspace by now */ } finally { this.filling = false; }
+    // The list said something new meanwhile, maybe of a group that was read already.
+    if (this.refill) { this.refill = false; void this.fill(); }
   }
 
   // ---------------------------------------------------------------- changes
 
   private teammate(r: Room, user: string | undefined): string { return peopleIn(r.entries()).find((p) => p.user === user)?.name ?? "a teammate"; }
+  /** Who changed an entry last, unless that was the person: then a teammate's change was put together with theirs. */
+  private changer(r: Room, user: string | undefined): string | null { return user !== undefined && user === this.scope?.self?.id ? null : capital(this.teammate(r, user)); }
   private plain(e: unknown): unknown {
     switch (codeOf(e)) {
       case "collab_forbidden": return refuse(`You can look at what is shared with ${this.place}, not change it.`, "conflict");
@@ -332,15 +342,26 @@ export class TeamGroups {
         const there = r.get(c.id), now = reads(c.id, there?.value);
         // The copy was behind the room: it is read again, and the change made on that.
         if (c.id.startsWith("e.") && now !== c.was) return false;
-        if (made.undo && this.wrote.has(key(c)) && this.wrote.get(key(c)) !== now) throw refuse(`${capital(this.teammate(r, there?.by))} changed this since, so it was not undone.`, "conflict");
-        if (made.read && c.id === `e.${made.read.id}` && made.read.was !== now) throw refuse(`${capital(this.teammate(r, there?.by))} changed this while you had it open. Close it and look at it again.`, "conflict");
+        const mine = this.wrote.get(key(c)), by = this.changer(r, there?.by);
+        if (made.undo && mine && mine.sent !== now) throw refuse(by ? `${by} changed this since, so it was not undone.` : "A teammate changed this at the same moment, so it was not undone.", "conflict");
+        const had = made.read && c.id === `e.${made.read.id}` ? before.entries.find((e) => e.id === made.read?.id) : undefined;
+        if (made.read && had && !same(shownOf(made.read), shownOf(entryOut(had, before.group)))) throw refuse(`${by ? `${by} changed this` : "This was changed"} while you had it open. Close it and look at it again.`, "conflict");
         if (!c.value) { ops.push({ op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) }); continue; }
-        const value = JSON.parse(JSON.stringify(c.value(there?.value ?? {}))) as Value;
+        let value = JSON.parse(JSON.stringify(c.value(there?.value ?? {}))) as Value;
+        // Put back as it was, an entry has the question or the confirmation again that went with the change.
+        if (made.undo && mine?.before && c.id.startsWith("e.") && readsAlone(c.id, value) === readsAlone(c.id, mine.before)) value = mine.before;
         ops.push({ op: "set", id: c.id, value, ...(there ? { base: there.value } : { ifSeq: 0 }) });
       }
-      await this.send(r, ops);
-      for (const c of changes) this.wrote.set(key(c), reads(c.id, r.get(c.id)?.value));
-      if (changes.some((c) => c.id === "g")) await this.rename(after.group);
+      const were = changes.map((c) => r.get(c.id)?.value), [only] = changes;
+      try { await this.send(r, ops); } catch (e) {
+        // Somebody wrote the same new entry down first, like the payment of one line: the action looks again and says so.
+        if (codeOf(e) === "collab_conflict" && changes.length === 1 && only?.id.startsWith("e.") && only.was === null) return false;
+        throw e;
+      }
+      ops.forEach((op, i) => { if (op.op !== "arr") this.wrote.set(`${id}/${op.id}`, { sent: reads(op.id, op.op === "set" ? op.value : undefined), before: were[i] }); });
+      await this.first;
+      const listing = this.tellList(after.group);
+      if (changes.some((c) => c.id === "g")) await listing;
       const words = didWords(before, after, changes, made.undo);
       // What waits for a connection may still be refused, so it is not told.
       if (words && r.status === "live") this.deps.did(id, words);
@@ -348,10 +369,14 @@ export class TeamGroups {
       return true;
     });
   }
-  /** The list has a group's name too, for who has not read the group yet. When that does not go through, the group itself is right. */
-  private async rename(g: Whole["group"]): Promise<void> {
+  /** The list has a group's name too, for who has not read the group yet, and says that the group changed, so it is read again where it is
+   *  not on screen. When that does not go through, the group itself is right. */
+  private async tellList(g: Whole["group"]): Promise<void> {
     const there = this.list?.get(g.id), was = this.listed(g.id);
-    if (there && was) await this.list?.update(g.id, { ...listedFrom(g, was.by, was.at), archived: !!g.archived, trip: g.trip ?? null } as unknown as Value, { base: there.value }).catch(() => {});
+    if (!there || !was) return;
+    const changed = Date.now();
+    this.heard.set(g.id, changed);
+    await this.list?.update(g.id, { ...listedFrom(g, was.by, was.at), archived: !!g.archived, trip: g.trip ?? null, changed } as unknown as Value, { base: there.value }).catch(() => {});
   }
 
   /** Shares a person's own group: its room first, then the list, and only then their own copy gives way. */

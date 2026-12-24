@@ -104,7 +104,7 @@ it.each([
   expect(JSON.stringify(child)).not.toMatch(/Asha|Sequoia|awaiting usability review|QUARTZ-593|release__publish__v1/i);
 });
 
-it("keeps the tool catalog before the request so the bot response stays last", async () => {
+it("keeps the list of apps out of the conversation so the bot response stays last", async () => {
   const p = new FakePlatform({
     actions: Array.from({ length: 52 }, (_, i) => action(`files.read${i}.v1`)),
     script: [
@@ -119,14 +119,12 @@ it("keeps the tool catalog before the request so the bot response stays last", a
   const turn = await runTurn(p, { text: prompt, options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
   const last = p.requests[2].messages;
   expect(last.at(-1)?.content).toEqual([expect.objectContaining({ type: "tool_result", content: expect.stringContaining("CYPRESS-814") })]);
-  expect(last[0].content).toEqual([
-    expect.objectContaining({ type: "text", text: expect.stringContaining("Additional tool namespaces:") }),
-    expect.objectContaining({ type: "text", text: prompt }),
-  ]);
+  expect(last[0].content).toBe(prompt);
+  expect(p.requests[2].system).toContain("Additional tool namespaces:");
   expect(JSON.stringify(turn.conversation.history)).not.toContain("Additional tool namespaces:");
 });
 
-it("keeps recovered tool results ahead of the catalog and the new request", async () => {
+it("keeps recovered tool results ahead of the new request", async () => {
   const p = new FakePlatform({ actions: Array.from({ length: 52 }, (_, i) => action(`files.read${i}.v1`)),
     script: [[text("Ready."), done()]] });
   await new AgentStore(p.store).saveConversation({ id: "interrupted", title: "Open", createdAt: 1, updatedAt: 1, items: [],
@@ -135,7 +133,6 @@ it("keeps recovered tool results ahead of the catalog and the new request", asyn
   await runTurn(p, { conversationId: "interrupted", text: "Continue", options: opts() });
   expect(p.requests[0].messages.at(-1)?.content).toEqual([
     expect.objectContaining({ type: "tool_result", toolUseId: "pending" }),
-    expect.objectContaining({ type: "text", text: expect.stringContaining("Additional tool namespaces:") }),
     expect.objectContaining({ type: "text", text: "Continue" }),
   ]);
 });

@@ -15,6 +15,9 @@
 // Nothing here lets the Agent do anything it could not already do: it already writes notes through `notes.update.v1`.
 // Baton only holds and orders what it wrote. Pure logic only; App.tsx keeps the state and BatonPanel.tsx draws it.
 
+import { diffHunks, lineHunks, linesOf, meets, mergeLine, mergeLines, sameLines, wordsOf, type Hunk } from "@mini/types/textMerge";
+export { diffHunks, lineHunks, linesOf, mergeLine, mergeLines, wordsOf, type Hunk };
+
 /** The command the shell sends to Notes with the lab's switch: `{ on: boolean }`. */
 export const BATON_STATE = "baton.state";
 
@@ -23,9 +26,6 @@ export const BATON_PAUSE_MS = 1500;
 
 /** Held edits kept per note; the oldest go first (they are still in the note's History). */
 export const HELD_KEPT = 40;
-
-/** Past this many line pairs a diff stops looking for the smallest change and calls the whole middle one change. */
-const DIFF_CELLS = 4_000_000;
 
 /** Who may write into the note open in this pane right now. */
 export type Holder = "you" | "agent";
@@ -53,52 +53,6 @@ export type Rebased = {
   | { kind: "clean"; id: string; at: number; remove: string[]; insert: string[]; words?: true }
   | { kind: "clash"; id: string; at: number; mine: string[]; theirs: string[]; was: string[] });
 
-/** A change between two texts, by lines: base lines `[start, end)` became `lines`. */
-export interface Hunk { start: number; end: number; lines: string[] }
-
-export const linesOf = (text: string): string[] => text.split("\n");
-const sameLines = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((l, i) => l === b[i]);
-
-/**
- * The changes that turn the items `a` into `b` (lines, or the words of a line), smallest first found by a
- * longest-common-subsequence walk over the items both do not share at their start and end. Hunks never touch: at least
- * one unchanged item sits between two.
- */
-export function diffHunks(a: readonly string[], b: readonly string[]): Hunk[] {
-  let p = 0;
-  while (p < a.length && p < b.length && a[p] === b[p]) p++;
-  let q = 0;
-  while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
-  const am = a.slice(p, a.length - q), bm = b.slice(p, b.length - q);
-  if (!am.length && !bm.length) return [];
-  if (!am.length || !bm.length || am.length * bm.length > DIFF_CELLS) return [{ start: p, end: p + am.length, lines: bm }];
-  // lcs[i][j]: the longest common run of am[i..] and bm[j..], in one flat array.
-  const w = bm.length + 1;
-  const lcs = new Uint32Array((am.length + 1) * w);
-  for (let i = am.length - 1; i >= 0; i--) {
-    for (let j = bm.length - 1; j >= 0; j--) {
-      lcs[i * w + j] = am[i] === bm[j] ? lcs[(i + 1) * w + j + 1] + 1 : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
-    }
-  }
-  const out: Hunk[] = [];
-  let i = 0, j = 0;
-  let open: Hunk | null = null;
-  const close = () => { if (open) { out.push(open); open = null; } };
-  while (i < am.length || j < bm.length) {
-    if (i < am.length && j < bm.length && am[i] === bm[j]) { close(); i++; j++; continue; }
-    open ??= { start: p + i, end: p + i, lines: [] };
-    if (j < bm.length && (i >= am.length || lcs[i * w + j + 1] >= lcs[(i + 1) * w + j])) { open.lines.push(bm[j]); j++; }
-    else { i++; open.end = p + i; }
-  }
-  close();
-  return out;
-}
-
-/** The line changes that turn `before` into `after`. */
-export function lineHunks(before: string, after: string): Hunk[] {
-  return before === after ? [] : diffHunks(linesOf(before), linesOf(after));
-}
-
 /** How many lines a change touches: a rough size, to tell which base the Agent most likely wrote from. */
 const changeSize = (before: string, after: string): number => lineHunks(before, after).reduce((n, h) => n + (h.end - h.start) + h.lines.length, 0);
 
@@ -119,84 +73,6 @@ export function likelyBase(candidates: readonly string[], after: string): string
 /** The Agent's write of `after` over `before`, as held edits with ids from `nextId`. */
 export function heldFrom(before: string, after: string, nextId: () => string): HeldEdit[] {
   return lineHunks(before, after).map((h) => ({ id: nextId(), before, ...h, after }));
-}
-
-/**
- * Whether two line changes of the same base meet: they share a line, or one inserts lines inside the other or at either
- * edge of it (which of the two would come first is the person's call, so that is a clash too).
- */
-function meets(a: { start: number; end: number }, b: { start: number; end: number }): boolean {
-  if (a.start === a.end) return b.start <= a.start && a.start <= b.end;
-  if (b.start === b.end) return a.start <= b.start && b.start <= a.end;
-  return a.start < b.end && b.start < a.end;
-}
-
-const sameHunk = (a: Hunk, b: Hunk): boolean => a.start === b.start && a.end === b.end && sameLines(a.lines, b.lines);
-
-/** The words of a run, without its spaces. */
-const solid = (words: readonly string[]): string => words.filter((w) => /\S/.test(w)).join(" ");
-
-/**
- * Each insertion or deletion moved as far right as it can go without changing what it does (and not past the next
- * change), so the same change found from two texts sits in the same place: "and" + " mint" + " tea" and "and " + "mint "
- * + "tea" are one insertion.
- */
-function slid(base: readonly string[], hunks: readonly Hunk[]): Hunk[] {
-  return hunks.map((h, k) => {
-    const limit = hunks[k + 1]?.start ?? base.length;
-    let { start, end } = h;
-    let lines = h.lines;
-    if (start === end && lines.length) {
-      while (start < limit && base[start] === lines[0]) { lines = [...lines.slice(1), base[start] ?? ""]; start++; }
-      return { start, end: start, lines };
-    }
-    if (!lines.length) while (end < limit && base[start] === base[end]) { start++; end++; }
-    return { start, end, lines };
-  });
-}
-
-/** A line's words, the spaces between them and each other mark, in order: joined, they are the line again. */
-const WORD = /\s+|[\p{L}\p{N}_]+(?:['’-][\p{L}\p{N}_]+)*|[^\s\p{L}\p{N}_]/gu;
-export const wordsOf = (line: string): string[] => line.match(WORD) ?? [];
-
-/**
- * One line changed by both: the person's words and the Agent's laid together, word by word, or null when both changed
- * the same words (or one added words right beside the other's change, where which comes first is the person's call).
- * The same change made by both counts once.
- */
-export function mergeLine(was: string, mine: string, theirs: string): string | null {
-  if (mine === theirs || was === theirs) return mine;
-  if (was === mine) return theirs;
-  const base = wordsOf(was);
-  const m = slid(base, diffHunks(base, wordsOf(mine)));
-  const all = [...m];
-  for (const t of slid(base, diffHunks(base, wordsOf(theirs)))) {
-    if (m.some((x) => sameHunk(x, t))) continue;
-    if (m.some((x) => meets(x, t))) return null;
-    // The same words added or taken out by both, in two places: likely one change seen two ways, so the person's call.
-    const said = solid(t.lines) || solid(base.slice(t.start, t.end));
-    if (said && m.some((x) => solid(x.lines) === solid(t.lines) && solid(base.slice(x.start, x.end)) === solid(base.slice(t.start, t.end)))) return null;
-    all.push(t);
-  }
-  all.sort((x, y) => x.start - y.start || x.end - y.end);
-  let out = "", i = 0;
-  for (const h of all) { out += base.slice(i, h.start).join("") + h.lines.join(""); i = h.end; }
-  return out + base.slice(i).join("");
-}
-
-/**
- * A stretch both changed, laid together line by line with `mergeLine`: only when neither added or removed a line there,
- * so each line of the person's stands for the same line of the Agent's. Null when they cannot be laid together.
- */
-export function mergeLines(was: readonly string[], mine: readonly string[], theirs: readonly string[]): string[] | null {
-  if (!was.length || mine.length !== was.length || theirs.length !== was.length) return null;
-  const out: string[] = [];
-  for (let k = 0; k < was.length; k++) {
-    const line = mergeLine(was[k] ?? "", mine[k] ?? "", theirs[k] ?? "");
-    if (line === null) return null;
-    out.push(line);
-  }
-  return out;
 }
 
 /**

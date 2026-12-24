@@ -56,8 +56,12 @@ export interface KeyActs {
   /** Enter with a drawing tool picked: puts its shape in the middle of the view, or joins the two selected shapes with
    * the Connector tool. False when the tool is Select. */
   place?(): boolean;
+  /** Enter on one selected card of another app's thing (useThings.tsx) opens it there. False for any other shape. */
+  openThing?(id: ShapeId): boolean;
   /** The mind map's own keys: true when it took this one. */
   mindKey(e: KeyboardEvent): boolean;
+  /** Escape: puts a drawing tool down and goes back to Select; false when Select is in hand already. */
+  putToolDown?(): boolean;
 }
 
 /** What a zoom key asks for. */
@@ -117,7 +121,16 @@ export function useBoardKeys(host: KeyHost): void {
         return;
       }
       if (onCanvas && !mod && !e.altKey && mode.current.kind === "idle" && a.hopKey?.(e)) { if (e.key === "Enter") e.preventDefault(); return; }
-      if (e.key === "Escape") { if (onCanvas && a.laserKey?.("off")) return; if (onCanvas && mode.current.kind === "idle" && !selRef.current.length && a.focusKey?.("escape")) return; if (mode.current.kind !== "idle") a.dispatch({ type: "cancel" }); else if (onCanvas) a.setSelection([]); return; }
+      if (e.key === "Escape") {
+        if (onCanvas && a.laserKey?.("off")) return;
+        const m = mode.current;
+        if (m.kind !== "idle") { a.dispatch({ type: "cancel" }); if (m.kind === "drawing" || (m.kind === "connecting" && m.id === null)) a.putToolDown?.(); return; }
+        // From the toolbar too, where the focus stays after a press on a tool; a menu open there closes first.
+        if ((onCanvas || (!e.defaultPrevented && t?.closest?.(".bar") && !t.closest('[role="menu"]'))) && a.putToolDown?.()) return;
+        if (!onCanvas || (!selRef.current.length && a.focusKey?.("escape"))) return;
+        a.setSelection([]);
+        return;
+      }
       if (mode.current.kind !== "idle") return;
       if (mod && k === "z") { e.preventDefault(); a.travel(e.shiftKey ? "redo" : "undo"); return; }
       if (mod && k === "y") { e.preventDefault(); a.travel("redo"); return; }
@@ -141,13 +154,16 @@ export function useBoardKeys(host: KeyHost): void {
       if (k === "f" && e.shiftKey && !mod && !e.altKey && onStage && a.focusKey?.("toggle")) { e.preventDefault(); return; }
       // Mod+Alt+C and Mod+Alt+V: by the key's place, since Option on a Mac types another letter.
       if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && a.borrowKey?.(e.code === "KeyC" ? "copy" : "paste")) { e.preventDefault(); return; }
-      if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
+      // Not with Shift: ⇧⌘D is no key of the board, and the shell may keep it here (Zoom out to the desk, a lab).
+      if (mod && k === "d" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
       if (mod && k === "g" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.frame?.(); return; }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
       if (mod && e.shiftKey && !e.altKey && dir && selRef.current.length) { e.preventDefault(); if (writes) a.resize?.(dir); return; }
       if (mod || e.altKey) return;
       if (dir && onStage && !selRef.current.length && a.pan) { e.preventDefault(); a.pan(dir, e.shiftKey); return; }
+      const [one, more] = selRef.current;
+      if (e.key === "Enter" && !e.shiftKey && onStage && one && !more && a.openThing?.(one)) { e.preventDefault(); return; }
       // Enter on one selected sticky, text box or session board card types into it, as a double-click does, with the caret after
       // its words; on a frame it types the frame's name.
       if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {

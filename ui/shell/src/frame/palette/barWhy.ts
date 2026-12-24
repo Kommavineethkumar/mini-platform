@@ -10,14 +10,17 @@ import { SELECTION_GROUP_KEY } from "./barRows";
 import { UNDO_GROUP_KEY } from "./barUndo";
 import { WORDS_GROUP_KEY, wordsReasons } from "./barWords";
 import { PASTED_GROUP_KEY } from "./pasteCall";
+import { BYTIME_GROUP_KEY } from "./byTime";
 import { GLANCE_GROUP_KEY } from "./glance";
 import { PICK_UP_GROUP_KEY } from "./pickUp";
 import { PINNED_GROUP_KEY } from "./pins";
 import { MAKE_GROUP_KEY } from "./make";
 import { OPEN_NOW_GROUP_KEY } from "./openNow";
 import { QUICK_GROUP_KEY } from "./quickAdd";
+import { NEXT_GROUP_KEY, REMINDERS_GROUP_KEY } from "./reminders";
 import { SETTING_GROUP_KEY } from "./settingWords";
 import { TEXT_GROUP_KEY, textRowOf } from "./textToolRows";
+import { ALIAS_GROUP_KEY } from "../picker/rows";
 
 /** At most this many reasons are given, most telling first. */
 export const WHY_MAX = 3;
@@ -48,7 +51,7 @@ const quote = (w: string) => `"${[...w].length > WORD_MAX ? `${[...w].slice(0, W
 const FOUND_IN: Partial<Record<PaletteKind, string>> = {
   tab: "your open tabs", bookmark: "your bookmarks", history: "your history", recent: "the files open in the Editor",
   chat: "your agent chats", note: "your notes", file: "your files", task: "your board tasks", recipe: "your recipes", bot: "your bots",
-  event: "your schedule", document: "your recent PDFs", notebook: "your Moldable pages", capital: "your Capital lists", session: "your terminal sessions", routine: "your routines",
+  event: "your schedule", document: "your recent PDFs", notebook: "your Moldable pages", capital: "your Capital lists", session: "your terminal sessions", routine: "your routines", folder: "your folders", shared: "what your team shares here", live: "your Creative sessions",
 };
 
 /** Why one typed word matches the row: where it matched (its name, a keyword, the line under it) and how well. */
@@ -114,7 +117,7 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
   const add = (...s: (string | null | undefined | false)[]) => { for (const x of s) if (x && out.length < WHY_MAX) out.push(x); };
 
   switch (ctx.groupKey) {
-    case PASTED_GROUP_KEY: case GLANCE_GROUP_KEY:
+    case PASTED_GROUP_KEY: case GLANCE_GROUP_KEY: case BYTIME_GROUP_KEY: case NEXT_GROUP_KEY: case REMINDERS_GROUP_KEY:
       return [];
     case WORDS_GROUP_KEY:
       add(...wordsReasons(item, query, app));
@@ -122,6 +125,9 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
     case PINNED_GROUP_KEY:
       add(query ? "You pinned it, and every word you typed matches it well." : "You pinned it, so it leads the bar.");
       if (query) add(...queryReasons(query, item));
+      return out;
+    case ALIAS_GROUP_KEY:
+      add("What you typed is your own word for it, so it comes first.");
       return out;
     case PICK_UP_GROUP_KEY:
       add("You opened it from here lately.", "The list is kept on this device only.");

@@ -1,10 +1,11 @@
 // The Dashboard's own widgets. They draw from the same state as any other widget (`WState`), but their data is not WidgetData.
+import { agentTried } from "../core/setup";
 import { runsNeedingYou } from "../core/needs";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, EmptyPanel, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
-import type { RequestsResult, ActivityRow, AppSummary } from "../client";
-import { activityBy, activityTitle } from "../client";
+import { AppIcon, Button, Chip, EmptyPanel, HiddenBody, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
+import type { RequestsResult, AppSummary } from "../client";
+import type { Recent } from "../core/recent";
 import type { QuickLink } from "../core/builtins";
 import { clock } from "../core/format";
 import type { Instance } from "../core/types";
@@ -12,9 +13,11 @@ import type { Store, WState } from "../store";
 import { modal, useStore } from "./ctx";
 import { TeamLinksView } from "./TeamLinks";
 import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
-import { audience, redact } from "./Redacted";
-import { Capture, Composer } from "./Capture";
+import { audience, redact, showsAll } from "./Redacted";
+import { Capture, Composer, Lately } from "./Capture";
+import { Countdown } from "./Countdown";
 import { PinTile } from "./PinTiles";
+import { Resume } from "./Resume";
 import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
 
 export function BuiltinView({ inst, state, id, preview }: { inst: Instance; state: WState; id: string; preview?: boolean }) {
@@ -27,6 +30,7 @@ export function BuiltinView({ inst, state, id, preview }: { inst: Instance; stat
     case "activity": return <Activity state={state} />;
     case "links": return <Links inst={inst} />;
     case "team-links": return <TeamLinksView state={state} preview={preview} />;
+    case "countdown": return <Countdown inst={inst} preview={preview} />;
     case "clock": return <ClockView />;
     case "summary": return <Summary state={state} />;
     default: return <EmptyPanel size="compact" fill icon={null} title="This built-in widget is not available in this version." />;
@@ -85,23 +89,30 @@ function Today({ state }: { state: WState }) {
 }
 
 const SUGGESTIONS = ["What needs my attention today?", "Summarise what changed since yesterday", "Plan my day from my notes and tasks"];
+/** For a new Mini with nothing in it yet: each works from an empty start, with the question itself as all there is to go on. */
+const FIRST_SUGGESTIONS = ["What can you do for me?", "Help me plan my week", "Help me write a first draft"];
 
 function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const store = useStore();
   const c = clock(store.minute.value);
   const name = typeof inst.input?.name === "string" ? inst.input.name.trim() : "";
+  const flags = store.setup.value;
+  const fresh = !!flags && !flags.dismissed && !agentTried({ flags, runs: store.pulse.value?.runs ?? null, activity: store.pulse.value?.activity ?? null });
   return (
     <div class="greet">
       <div class="g-top">
         <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
         <span class="g-date num">{c.date} · {c.time}</span>
+        {!preview && inst.input?.back !== false && <Resume />}
       </div>
       <Composer inst={inst} preview={preview} first="ask" label="Ask the Agent, or write something down" placeholder="Ask the Agent, or write something down…"
         idle={(ask, busy) => (
           <>
-            <div class="chips" role="group" aria-label="Suggestions">
-              {SUGGESTIONS.map((s) => <Chip key={s} disabled={preview || busy} onClick={() => ask(s)}>{s}</Chip>)}
-            </div>
+            <Lately preview={preview} other={
+              <div class="chips" role="group" aria-label="Suggestions">
+                {(fresh ? FIRST_SUGGESTIONS : SUGGESTIONS).map((s) => <Chip key={s} disabled={preview || busy} onClick={() => ask(s)}>{s}</Chip>)}
+              </div>
+            } />
             <span class="c-spacer" />
             <button type="submit" class="c-send" aria-label="Send to the Agent" disabled><Icon name="send" size={14} /></button>
           </>
@@ -123,6 +134,15 @@ export function waitingCount(id: string, data: unknown): number | undefined {
   // The inbox also lists recent runs and bot reports to read, but "waiting" counts only what needs you: requests plus
   // runs waiting, failed or interrupted. The pulse chip counts the same (core/needs.ts), so the two never disagree.
   return (d.ok && Array.isArray(d.requests) ? d.requests.length : 0) + runsNeedingYou(d.runs).length;
+}
+
+export const canRest = (i: Instance): boolean => i.ref.t === "builtin" && (i.ref.id === "activity" || i.ref.id === "needs-you");
+/** Whether a built-in has read everything it shows and there is nothing in it but the line that says so. */
+export function atRest(inst: Instance, state: WState): boolean {
+  if (!canRest(inst) || state.status !== "ok" || !state.data) return false;
+  if ((inst.ref as { id: string }).id === "activity") return (state.data as Recent).rows?.length === 0;
+  const d = state.data as RequestsResult & InboxData;
+  return d.ok && !d.requests.length && !validRuns(d).length;
 }
 
 function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; preview?: boolean }) {
@@ -208,23 +228,24 @@ export function useScrollCue<T extends HTMLElement>(deps: unknown[]) {
   return ref;
 }
 
-const ACTOR_ICON: Record<string, string> = { agent: "agent", user: "user", external: "link", app: "box", system: "gear" };
-
+/** What the person did and what came of it (core/recent.ts): the thing by its name, what was done to it, and a press that opens it. */
 function Activity({ state }: { state: WState }) {
   const store = useStore();
-  const rows = (state.data as ActivityRow[] | undefined) ?? [];
+  void audience.value; // subscribe: the check below reads the current audience
+  const rows = (state.data as Recent | undefined)?.rows ?? [];
   const scroller = useScrollCue<HTMLDivElement>([rows.length]);
   if (!state.data) return null;
-  if (!rows.length) return <EmptyPanel size="compact" fill icon="history" title="Nothing has happened yet." body="Activity appears here as you and your agents use Mini." />;
+  if (!showsAll("private")) return <HiddenBody text="Hidden while someone else may be looking" />;
+  if (!rows.length) return <EmptyPanel size="compact" fill icon="history" title="Nothing here yet" body="What you add, write or send shows here by its name, and so does what the Agent does for you." />;
   return (
     <div class="wv">
       <div class="wv-main dash-scroll" ref={scroller}>
       <ul class="list" role="list">
         {rows.map((r) => (
           <li class="li" key={r.id}>
-            <button type="button" class="li-main" onClick={() => store.open({ app: "core", view: "activity", params: { id: r.id } })} title="Open this in Activity">
-              <span class="li-ic" style={{ color: r.result === "denied" || r.result === "error" ? "var(--danger)" : undefined }}><Icon name={ACTOR_ICON[r.actorKind] ?? "box"} size={14} /></span>
-              <span class="li-tx"><span class="li-t">{activityTitle(r)}</span><span class="li-s">{activityBy(r)}</span></span>
+            <button type="button" class="li-main" onClick={() => store.open(r.open)}>
+              <span class="li-ic ra-ic" data-bad={r.bad ? "" : undefined}>{r.app ? <AppIcon src={store.host.appIconUrl(r.app)} size={18} fallback="box" /> : <Icon name={(r.bad ? "warn" : r.icon ?? "history") as never} size={16} />}</span>
+              <span class="li-tx"><span class="li-t" dir="auto">{r.title}</span><span class="li-s">{r.what}</span></span>
               <span class="li-time num">{ago(r.at)}</span>
             </button>
           </li>

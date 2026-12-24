@@ -16,6 +16,8 @@ import { activeLabel, toast } from "../state/store";
 import { awayWithStatus, myStatus, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
 import { statusWords } from "../state/teamStatusLogic";
 import { openAsk } from "../state/whoToAskStore";
+import { canGoAway, openAway } from "../state/coverStore";
+import { canHand, openHand } from "../state/handWorkStore";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { MyStatus } from "./MyStatus";
 import "./inbox.css";
@@ -128,7 +130,7 @@ function PeopleList({ onClose }: { onClose: () => void }) {
         <h2 class="people-h">Here now</h2>
         <span class="muted inbox-org" title={where.project ?? where.workspace}>{where.project ?? where.workspace}</span>
       </header>
-      {!picking && <MyStatus />}
+      {!picking && <MyStatus onClose={onClose} />}
       <div class="inbox-body mini-scroll-fade" ref={body}>
         {!people.length ? <Empty icon="users" title="Nobody else is here now" sub="When a teammate opens Mini in this workspace, you see here what they have open." /> : (
           <ul class="inbox-list">
@@ -184,7 +186,7 @@ function PeopleList({ onClose }: { onClose: () => void }) {
         {statusFailed.value && !picking && <p class="people-old">Mini cannot read what your team says of themselves right now.</p>}
       </div>
       <AskBar picking={picking} onPick={setPicking} />
-      {!picking && activeTeamScope.value?.self && <div class="people-who"><Button size="sm" kind="ghost" icon="chat" title="Who in your team looks after what" onClick={() => { onClose(); openAsk(); }}>Who to ask…</Button></div>}
+      {!picking && activeTeamScope.value?.self && <div class="people-who"><Button size="sm" kind="ghost" icon="chat" title="Who in your team looks after what" onClick={() => { onClose(); openAsk(); }}>Who to ask…</Button>{canHand.value && <Button size="sm" kind="ghost" title="Give what you do here to a teammate" onClick={() => { onClose(); openHand(); }}>Hand over your work…</Button>}{canGoAway.value && <Button size="sm" kind="ghost" title="Say until when, and who covers for you" onClick={() => { onClose(); openAway(); }}>Going away…</Button>}</div>}
       <div class="people-foot">
         <span aria-hidden="true">Show teammates what I have open</span>
         <Toggle label="Show teammates what I have open" on={showOpen.value !== false} onChange={setShowOpen} />

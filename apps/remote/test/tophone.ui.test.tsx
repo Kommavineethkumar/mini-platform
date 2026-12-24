@@ -167,7 +167,7 @@ describe("on the computer, with a phone paired", () => {
 });
 
 describe("on the computer, with no phone paired", () => {
-  it("keeps it, leads to pairing, and says it goes on once a phone is there", async () => {
+  it("keeps it, opens pairing by itself once, and says it goes on once a phone is there", async () => {
     const { w, show } = computer();
     await show();
     expect(button("Pair a phone")?.textContent).toBe("Pair a phone");
@@ -175,8 +175,12 @@ describe("on the computer, with no phone paired", () => {
     expect(w.held.items).toHaveLength(1);
     expect(words()).toContain("No phone is paired now. What you sent stays on this computer for up to three days, and goes to the next phone you pair.");
     expect(words()).not.toContain("On its way");
-    // The next step has the keyboard.
-    if (document.hasFocus()) expect(document.activeElement).toBe(root.querySelector(".tp-pair button"));
+    // Pairing is what it needs, so the dialog is there at once; closed, it stays closed until the person asks.
+    await tick(20);
+    expect(root.querySelector(".pairing")?.textContent).toContain("“Ferry times” is kept here and goes to the phone you pair now.");
+    await press("Close");
+    await w.publish();
+    expect(root.querySelector(".pairing")).toBeNull();
     await act(async () => { root.querySelector<HTMLButtonElement>(".tp-pair button")?.click(); });
     await tick(5);
     const modal = root.querySelector(".pairing");

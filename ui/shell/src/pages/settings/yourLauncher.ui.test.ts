@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 // Settings › General › Your launcher: everything changed about the launcher in one place, each with its way back.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextUpOn, reloadNextUp } from "../../state/nextUp";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { NO_LAUNCHER_SETTINGS, type LauncherSettings } from "@mini/types/launcherSettings";
 import { apps } from "../../state/store";
 import { labBar } from "../../state/labs";
+import { FOUND_WORDS_KEY, foundWords } from "../../state/foundWords";
 import { launcherSettings, loadLauncherSettings } from "../../state/launcherSettings";
 import { noteOpened, openedList, openedOn } from "../../state/openedLately";
 import { palettePins } from "../../frame/palette/pins";
@@ -36,7 +38,7 @@ const mount = async (s: LauncherSettings = FULL, pins = false) => {
   stored = { launcher: s }; await loadLauncherSettings();
   act(() => render(h(YourLauncher, { toast, pins }), root)); await settle();
 };
-const alias = (name: string) => root.querySelector<HTMLInputElement>(`input[aria-label="Alias for ${name}"]`)!;
+const alias = (name: string) => root.querySelector<HTMLInputElement>(`input[aria-label="Your word for ${name}"]`)!;
 const write = async (el: HTMLInputElement, text: string) => {
   act(() => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
   act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await settle();
@@ -44,7 +46,7 @@ const write = async (el: HTMLInputElement, text: string) => {
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-  localStorage.clear(); refuse = false; toast.mockClear();
+  localStorage.clear(); foundWords.value = []; refuse = false; toast.mockClear();
   // In this order: once wired, a change to the pins alone is saved.
   launcherSettings.value = NO_LAUNCHER_SETTINGS; palettePins.value = []; saved.length = 0;
   apps.value = [notes] as never;
@@ -66,6 +68,15 @@ describe("Settings › Your launcher", () => {
     act(() => toggle()?.click()); await settle();
     expect(openedOn.value).toBe(true);
   });
+  it("turns the row about what is next off and on, for this device", async () => {
+    await mount(NO_LAUNCHER_SETTINGS);
+    const toggle = () => root.querySelector<HTMLElement>('[data-setting="launcher-next-up"] [role="switch"]');
+    act(() => toggle()?.click()); await settle();
+    expect([nextUpOn.value, toggle()?.getAttribute("aria-checked")]).toEqual([false, "false"]);
+    reloadNextUp(); expect(nextUpOn.value).toBe(false);
+    act(() => toggle()?.click()); await settle();
+    expect(nextUpOn.value).toBe(true);
+  });
   it("draws no empty list, and nothing to reset, when nothing was changed", async () => {
     await mount(NO_LAUNCHER_SETTINGS);
     expect(group("launcher")!.textContent).toContain("Nothing is changed.");
@@ -86,16 +97,17 @@ describe("Settings › Your launcher", () => {
     expect(group("palette-pins")!.textContent).not.toContain("this device only");
   }, 30_000); // the names come with the palette's module
 
-  it("changes an alias, says why one cannot be used, and takes one off", async () => {
+  it("changes a word, says why one cannot be used, and takes one off", async () => {
     await mount();
+    await vi.waitFor(async () => { await settle(); expect(alias("Notes")).toBeTruthy(); }, { timeout: 20000 });
     await write(alias("Plan my day"), "N");
-    expect(root.querySelector('[role="alert"]')!.textContent).toBe("`n` is already the alias of another row.");
+    expect(root.querySelector('[role="alert"]')!.textContent).toBe("“n” is already your word for Notes. Pick another, or take it off there first.");
     expect(saved).toEqual([]);
     await write(alias("Plan my day"), "Day");
     expect(saved.at(-1)!.launcher.aliases["own:plan"]).toBe("day");
-    await press("Remove the alias of Plan my day");
+    await press("Remove your word for Plan my day");
     expect(saved.at(-1)!.launcher.aliases).toEqual({ "app:dev.mini.notes": "n" });
-  });
+  }, 30_000);
 
   it("shows a hidden row again", async () => {
     await mount({ ...NO_LAUNCHER_SETTINGS, hidden: ["launch:dev.mini.gone/x"] });
@@ -134,10 +146,23 @@ describe("Settings › Your launcher", () => {
     expect(toast).toHaveBeenLastCalledWith("Deleted Docs.", undefined);
   });
 
+  it("lists the words for found things beside the others, changes them, and takes them off", async () => {
+    foundWords.value = [{ ws: "w", id: "note:n1", kind: "note", title: "Q3 plan", appId: "dev.mini.notes", ref: "n1", at: 1, n: 1, word: "q" }];
+    localStorage.setItem(FOUND_WORDS_KEY, JSON.stringify(foundWords.value));
+    await mount(NO_LAUNCHER_SETTINGS);
+    expect(group("launcher")?.textContent).toContain("You have 1 word of your own.");
+    await write(alias("Q3 plan"), "plan");
+    expect(foundWords.value.map((o) => o.word)).toEqual(["plan"]);
+    await press("Remove your word for Q3 plan");
+    expect(foundWords.value).toEqual([]);
+    expect(group("launcher-aliases")).toBeNull();
+    expect(saved).toEqual([]);
+  });
+
   it("resets everything only after asking once", async () => {
     await mount();
     await press("Reset…");
-    expect(group("launcher")!.textContent).toContain("This removes 2 commands, 2 aliases, 2 hidden rows, 1 pin.");
+    expect(group("launcher")!.textContent).toContain("This removes 2 commands, 2 words of your own, 2 hidden rows, 1 pin.");
     expect(document.activeElement).toBe(button("Keep them"));
     expect(saved).toEqual([]);
     await press("Keep them");

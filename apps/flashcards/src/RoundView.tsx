@@ -1,16 +1,16 @@
 // A live round on screen (round.ts): people come in, answer the same card, see the answer together, and go on.
-import { Button, ErrorNote, Icon, IconButton, Kbd, PresenceStack, Skeleton, useDelayed } from "@mini/kit";
+import { Button, ErrorNote, IconButton, PresenceStack, Skeleton, useDelayed } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { counted } from "./days";
 import { CountDone, Counted, useSettled } from "./motion";
 import { useEscape, Words } from "./parts";
-import { answerEntry, type Entry, hadIt, leader, mine, ROUND, type Round, roundProblem, roundRoom, type RoundValue, type Seen, type Table, tableOf } from "./round";
+import { answerEntry, type Entry, hadIt, leader, mine, ROUND, type Round, roundProblem, roundRoom, type RoundValue, type Table, tableOf } from "./round";
 import { useTeamRoom } from "./teamRoom";
 import { roundPad, roundPress } from "./roundPhone";
 import type { TeamDecks } from "./useTeamDecks";
 import { useWays } from "./useWays";
-import { LeaveWay, WayCards } from "./WaysView";
+import { choiceOf, Choices, ToLookAt } from "./roundParts";
 
 /** What others in the room hear of this window. */
 const HERE = { round: true };
@@ -59,8 +59,9 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
   });
   const next = () => (round && n + 1 < round.cards ? move({ n: n + 1, shown: false }) : move({ over: true }));
   const choose = (i: number) => { if (round && card && !round.shown && !rs.readOnly && i < card.choices.length && i !== pick) void write(() => room?.update(answerEntry(n, me), { tag: round.tag, pick: i })); };
-  // Whoever leaves after the end clears it away, since each keeps what it came to, and before that the last one to go does.
-  const leave = () => { if (read && (read.round.over || !others.length) && !rs.readOnly && rs.status === "live") void team.endRound(id, read.round.tag); onLeave(); };
+  // Whoever leaves after the end clears it away, since each keeps what it came to, and before that the last one to go does:
+  // not one who went again before it was known who else is here.
+  const leave = () => { if (read && (read.round.over || (!others.length && (met || read.round.from === me))) && !rs.readOnly && rs.status === "live") void team.endRound(id, read.round.tag); onLeave(); };
   const more = () => once(async () => { await again?.(); });
 
   // Everyone has chosen: the answer shows by itself. One of them writes it.
@@ -68,7 +69,7 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
   useEffect(() => { if (allIn && leads) void write(() => room?.update(ROUND, { ...round, shown: true })); }, [allIn, leads, n]);
 
   const at = round ? `${round.tag}/${n}` : "", over = !!round?.over;
-  const ways = useWays(team, over ? { id, place: team.key } : undefined), [leaving, setLeaving] = useState<Seen | null>(null);
+  const ways = useWays(team, over ? { id, place: team.key } : undefined);
   const stage = useRef<HTMLElement>(null), finish = useRef<HTMLDivElement>(null), go = useRef<HTMLDivElement>(null), title = useRef<HTMLHeadingElement>(null);
   useSettled(stage, at, NEXT_CARD);
   useSettled(finish, over);
@@ -82,9 +83,8 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
   useEscape(leave);
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
-    if (e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !card || over) return;
-    const nth = /^[1-4]$/.test(e.key) ? Number(e.key) : Number(/^(?:Digit|Numpad)([1-4])$/.exec(e.code)?.[1] ?? 0);
-    if (nth) { e.preventDefault(); choose(nth - 1); }
+    const i = choiceOf(e);
+    if (i !== undefined && card && !over) { e.preventDefault(); choose(i); }
   };
   useEffect(() => {
     const on = (e: KeyboardEvent) => keys.current(e);
@@ -118,27 +118,13 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
 
   if (over) {
     const own = mine(table, me), all = table.questions.filter((_, i) => hadIt(table, i) === "Everyone had it.").length;
-    const few = own.few.filter((c) => c.card);
     return (
       <div class="column finish" ref={finish}>
         <header class="top"><h1 ref={title} tabIndex={-1}>{own.answered ? <>You had <CountDone text={`${own.had} of ${own.answered}`} /></> : "The round is over"}</h1></header>
         <ErrorNote error={error} />
         <p>{[all ? `Everyone had ${all === round.cards ? "all of them" : `${all} of them`}.` : "", "Your reviews are as they were."].filter(Boolean).join(" ")}</p>
-        {own.missed.length > 0 && (
-          <section>
-            <h2>To look at again</h2>
-            <WayCards label="Cards to look at again" cards={own.missed} ways={ways} onLeave={setLeaving} />
-          </section>
-        )}
-        {ways?.mayWrite && few.length > 0 && (
-          <section>
-            <h2>You had these, and few others did</h2>
-            <p class="muted">How do you remember them? The others see it with the answer.</p>
-            <WayCards label="Cards few others had" cards={few} ways={ways} ask onLeave={setLeaving} />
-          </section>
-        )}
+        <ToLookAt own={own} ways={ways} />
         <div class="do"><Button kind="primary" onClick={leave}>Done</Button>{again && <Button onClick={more}>Another round</Button>}</div>
-        {leaving?.card && ways && <LeaveWay card={leaving.card} front={leaving.front} ways={ways} onClose={() => setLeaving(null)} onLeft={() => setLeaving(null)} />}
       </div>
     );
   }
@@ -147,7 +133,7 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
     <header class="review-top">
       <IconButton icon="x" label="Leave the round" shortcut="Esc" onClick={leave} />
       <div class="progress">
-        {n >= 0 && <><div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${(n + (round.shown ? 1 : 0)) / round.cards})` }} /></div><span class="num"><Counted text={`${n + 1} of ${round.cards}`} /></span></>}
+        {n >= 0 && <><div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${(n + (round.shown ? 1 : 0)) / round.cards})` }} /></div><span class="num" aria-hidden="true"><Counted text={`${n + 1} of ${round.cards}`} /></span><span class="sr-only">{`Card ${n + 1} of ${round.cards}`}</span></>}
       </div>
       <PresenceStack peers={others} />
     </header>
@@ -172,23 +158,14 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
   const { shown } = round, had = hadIt(table, n);
   return (
     <div class="review">
+      <h1 class="sr-only">{`Live round: ${name}`}</h1>
       {top}
       <section class="stage round-stage" ref={stage} key={at} tabIndex={-1} aria-label="Card">
         <div class="side" data-size={card.front.length <= 28 ? "l" : card.front.length <= 120 ? "m" : "s"}><Words lines>{card.front}</Words></div>
       </section>
       <footer class="answers-bar">
         <ErrorNote error={error} />
-        <fieldset class="choices" aria-label="Which one is it?">
-          {card.choices.map((c, i) => {
-            const right = shown && i === card.right, own = i === pick;
-            return (
-              <button type="button" key={`${at}/${c}`} aria-pressed={own} aria-disabled={shown || rs.readOnly} data-right={right || undefined} data-own={own || undefined} data-out={(shown && !right && !own) || undefined} onClick={() => choose(i)}>
-                <Kbd silent>{i + 1}</Kbd><Words lines>{c}</Words>
-                {right && <><Icon name="check" size={16} /><span class="sr-only">Right answer</span></>}
-              </button>
-            );
-          })}
-        </fieldset>
+        <Choices at={at} card={card} pick={pick} shown={shown} still={rs.readOnly} onChoose={choose} />
         <div class="round-line" ref={go}>
           <p role="status" class={shown ? "" : "muted"}>
             {shown ? [pick === undefined ? "" : pick === card.right ? "You had it." : "Not this time.", had].filter(Boolean).join(" ")

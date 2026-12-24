@@ -303,7 +303,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <div class="row-gap">
           {/* "Running smoothly" beside a note that says otherwise would be two answers: the note speaks then. */}
           {!taken && (!busyNote.note || busyNote.note.over) && (() => { const st = loadStatus(snap); return <span class="sm-status" title={st.why} data-busy={st.busy ? "" : undefined}><Pill kind={st.busy ? "warn" : "ok"} dot>{st.label}</Pill><span class="sr-only">. {st.why}</span></span>; })()}
-          {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Pond" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
+          {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Picture" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
           <button ref={copyButton} type="button" class="btn primary" onClick={() => void copy()}>Copy diagnostics</button>
           <PageMore rows={moreRows} />
         </div>

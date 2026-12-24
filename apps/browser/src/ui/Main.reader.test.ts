@@ -7,6 +7,7 @@ import { activeTab, boot, dispatch, settings } from "../state";
 import { fetchArticle, findIn, onFrameLoad, pages } from "../pages";
 import { KV } from "../core/types";
 import { readerLeave } from "../readerLeave";
+import { miniIsDark } from "../darkPagesLab";
 import type { ReaderPrefs } from "./Reader";
 
 // Draw the in-pane More menu's share item while keeping the fixture's storage-only Mini bridge.
@@ -214,7 +215,7 @@ it.each([true, false])("settles the Browser Reader's startup appearance without 
 
     const darkButton = () => document.querySelector<HTMLButtonElement>('button[aria-label="Dark"]');
     if (edit) {
-      await click("Reader settings");
+      await click("Reader appearance");
       await vi.waitFor(() => expect(darkButton()).not.toBeNull());
       await act(() => { darkButton()?.click(); });
       expect(article.classList.contains("dark")).toBe(true);
@@ -387,7 +388,7 @@ it("shares current text but not an excerpt from a background tab's previous visi
   vi.mocked(fetchArticle).mockResolvedValueOnce(result("Verified current excerpt"));
   await startReader();
   await share();
-  expect(send).toHaveBeenLastCalledWith({ intent: "share.url", data: expect.objectContaining({ url: A, excerpt: "Verified current excerpt" }) });
+  expect(send).toHaveBeenLastCalledWith({ intent: "share.url", choose: true, data: expect.objectContaining({ url: A, excerpt: "Verified current excerpt" }) });
 
   await act(async () => {
     await dispatch({ type: "open", id: `${tabId}-other`, url: B, private: false, agent: false, activate: true, now: Date.now() });
@@ -401,20 +402,19 @@ it("shares current text but not an excerpt from a background tab's previous visi
   expect(send.mock.lastCall?.[0].data).not.toHaveProperty("excerpt");
 });
 
-it("asks for one Share page handoff while the same page request is unresolved", async () => {
+it("asks for one Send to… handoff while the same page request is unresolved", async () => {
   type Reply = Awaited<ReturnType<typeof mini.intents.send>>;
   let reply!: (value: Reply) => void;
   const pending = new Promise<Reply>(resolve => { reply = resolve; });
   const opened = { ok: true, status: "opened", handler: "fixture.handler" } as const;
   const send = vi.spyOn(mini.intents, "send").mockReturnValueOnce(pending).mockResolvedValue(opened);
   await click("More");
-  await act(async () => { moreRow("More…")?.click(); });
-  const share = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(b => b.textContent?.trim() === "Share page…");
+  const share = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(b => b.textContent?.startsWith("Send to…"));
   expect(share?.disabled).toBe(false);
   expect(toolbarItem).toBeTypeOf("function");
   try {
     await act(() => { share?.click(); void toolbarItem?.({ id: "menu:share" }); });
-    expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.url", data: expect.objectContaining({ url: A }) });
+    expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.url", choose: true, data: expect.objectContaining({ url: A }) });
   } finally {
     await act(async () => { reply({ ok: false, status: "cancelled", handler: null }); await pending; });
   }
@@ -426,12 +426,11 @@ it("asks for one Share page handoff while the same page request is unresolved", 
 it.each(["different active tab", "same tab navigation"] as const)("never shares a replacement page from the open More menu (%s)", async (change) => {
   const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, status: "opened", handler: "fixture.handler" });
   const share = () => {
-    const item = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(b => b.textContent?.trim() === "Share page…");
-    if (!item) throw new Error("Missing Share page item");
+    const item = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(b => b.textContent?.startsWith("Send to…"));
+    if (!item) throw new Error("Missing Send to… item");
     return item;
   };
   await click("More");
-  await act(async () => { moreRow("More…")?.click(); });
   expect(share().disabled).toBe(false);
   if (change === "same tab navigation") await go(B);
   else await act(async () => { await dispatch({ type: "open", id: `${tabId}-new`, url: B, private: false, activate: true, now: Date.now() }); });
@@ -443,7 +442,7 @@ it.each(["different active tab", "same tab navigation"] as const)("never shares 
   await click("More");
   await act(async () => { moreRow("More…")?.click(); });
   await act(async () => { share().click(); });
-  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.url", data: expect.objectContaining({ url: B }) });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.url", choose: true, data: expect.objectContaining({ url: B }) });
 });
 
 it("drops an extraction whose returned document differs from the requested one", async () => {
@@ -457,11 +456,11 @@ it("keeps Tab in Reader appearance controls before returning to its original ope
   vi.mocked(fetchArticle).mockResolvedValueOnce(result("Reader fixture settings"));
   await startReader();
   await articleVisible("Reader fixture settings");
-  const opener = button("Reader settings");
+  const opener = button("Reader appearance");
   expect(opener).toBeTruthy();
   opener?.focus();
-  await click("Reader settings");
-  const popup = () => document.querySelector<HTMLElement>('.mini-menu[aria-label="Reader settings"]');
+  await click("Reader appearance");
+  const popup = () => document.querySelector<HTMLElement>('.mini-menu[aria-label="Reader appearance"]');
   await vi.waitFor(() => expect(popup()?.querySelector('[aria-label="Text size"]')).toBeTruthy());
   const font = [...(popup()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find((b) => b.textContent === "Serif");
   expect(font).toBeTruthy();
@@ -469,19 +468,19 @@ it("keeps Tab in Reader appearance controls before returning to its original ope
   await act(async () => { font?.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Text size");
   expect(popup()?.getAttribute("role")).toBe("dialog");
-  const close = [...(popup()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Close Reader settings");
+  const close = [...(popup()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Done");
   expect(close).toBeTruthy();
   await act(async () => { close?.focus(); close?.click(); });
   expect(popup()).toBeNull();
   expect(document.activeElement).toBe(opener);
 });
 
-it.each(["Reader chip", "hosted Reader settings"] as const)("retires %s and its Ask action when the visible article closes", async from => {
+it.each(["Reader chip", "hosted Reader appearance"] as const)("retires %s and its Ask action when the visible article closes", async from => {
   const openAgent = vi.fn();
   Object.assign(mini, { ui: { ...originalUi, openView: openAgent } });
-  const menu = () => document.querySelector('[role="dialog"][aria-label="Reader settings"]');
+  const menu = () => document.querySelector('[role="dialog"][aria-label="Reader appearance"]');
   const openSettings = async () => {
-    if (from === "Reader chip") await click("Reader settings");
+    if (from === "Reader chip") await click("Reader appearance");
     else {
       expect(toolbarItem).toBeTypeOf("function");
       await act(async () => { await toolbarItem?.({ id: "readerSettings" }); });
@@ -504,7 +503,7 @@ it.each(["Reader chip", "hosted Reader settings"] as const)("retires %s and its 
   expect(former?.isConnected).toBe(false);
   expect(openAgent).not.toHaveBeenCalled();
 
-  if (from === "hosted Reader settings") {
+  if (from === "hosted Reader appearance") {
     await act(async () => { await toolbarItem?.({ id: "readerSettings" }); });
     expect(menu()).toBeNull();
   }
@@ -530,7 +529,7 @@ it("drops previous article text when a frame completes without a start callback 
   vi.mocked(fetchArticle).mockResolvedValueOnce(result("Old same-address excerpt"));
   await startReader();
   await articleVisible("Old same-address excerpt");
-  await click("Reader settings");
+  await click("Reader appearance");
   await vi.waitFor(() => expect(askAboutArticle()).toBeDefined());
   await act(async () => { onFrameLoad(tabId); });
   expect(root.textContent).not.toContain("Old same-address excerpt");
@@ -549,7 +548,7 @@ it("drops previous article text when a frame completes without a start callback 
   await act(async () => { old.finish(result("Late second-visit excerpt")); });
   await articleVisible("Fresh same-address excerpt");
   expect(root.textContent).not.toContain("Late second-visit excerpt");
-  await click("Reader settings");
+  await click("Reader appearance");
   await vi.waitFor(() => expect(askAboutArticle()).toBeDefined());
   const current = askAboutArticle();
   if (!current) throw new Error("no ask button");
@@ -569,4 +568,30 @@ it("steps aside when the page behind it is opened at a passage, and only for tha
   expect(root.textContent).toContain("Article to step aside");
   await act(async () => { readerLeave.value = { tabId }; });
   expect(root.textContent).not.toContain("Article to step aside");
+});
+
+it("the reader opens dark in a dark Mini until a look is picked, and then keeps that look", async () => {
+  // An earlier test's saved look would be the person's own choice here.
+  await act(async () => { render(null, root); });
+  await mini.kv.delete(KV.readerPrefs);
+  await act(async () => { render(h(Main, {}), root); });
+  miniIsDark.value = true;
+  try {
+    vi.mocked(fetchArticle).mockResolvedValueOnce(result("An article at night"));
+    await startReader();
+    await articleVisible("An article at night");
+    const has = (theme: string) => root.querySelector("article.reader")?.classList.contains(theme);
+    expect(has("dark")).toBe(true);
+    await act(async () => { miniIsDark.value = false; });
+    expect(has("light")).toBe(true);
+    await act(async () => { miniIsDark.value = true; });
+    await click("Reader appearance");
+    const light = () => document.querySelector<HTMLButtonElement>('button[aria-label="Light"]');
+    await vi.waitFor(() => expect(light()).not.toBeNull());
+    await act(async () => { light()?.click(); });
+    expect(has("light")).toBe(true);
+    await act(async () => { miniIsDark.value = false; });
+    await act(async () => { miniIsDark.value = true; });
+    expect(has("light")).toBe(true);
+  } finally { miniIsDark.value = false; await mini.kv.delete(KV.readerPrefs); }
 });

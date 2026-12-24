@@ -167,7 +167,7 @@ describe("the brief is kept with the app", () => {
     expect(cut[3].content.endsWith(`${CHANGE_PLAN_INTRO}\n${CHANGE_PLAN}`)).toBe(true);
 
     // A file that fills the budget by itself gets neither plan: the request is what it always was.
-    const huge = `<!doctype html><html>${"x".repeat(144 * 1024)}</html>`;
+    const huge = `<!doctype html><html>${"x".repeat(216 * 1024)}</html>`;
     expect(editMessages(history, huge, "Rename it", undefined, { brief: BRIEF, change: CHANGE_PLAN })).toEqual(editMessages(history, huge, "Rename it"));
   });
 
@@ -310,7 +310,7 @@ describe("checking the app against the plan", () => {
     // The largest app that can be kept still gets its review, and its plan with a change.
     expect(reviewMessages(doneWhen(BRIEF), "x".repeat(MAX_SOURCE_BYTES))).not.toBeNull();
     expect(editMessages({ header: { name: "Tally", description: "Count things.", icon: "check", permissions: [] }, turns: [{ ask: "A tally counter" }] }, "x".repeat(MAX_SOURCE_BYTES), "Rename it", undefined, { change: CHANGE_PLAN })[3].content).toContain(CHANGE_PLAN);
-    expect(reviewMessages(doneWhen(BRIEF), "x".repeat(144 * 1024))).toBeNull();
+    expect(reviewMessages(doneWhen(BRIEF), "x".repeat(216 * 1024))).toBeNull();
     expect(reviewHolds(REVIEW_OK)).toBe(true);
     expect(reviewHolds(`${REVIEW_OK}\n${EDIT}`)).toBe(false);
     expect(reviewHolds("Looks fine to me")).toBe(false);

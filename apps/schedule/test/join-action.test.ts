@@ -282,6 +282,6 @@ describe("the manifest entry", () => {
 
   it("is one of these actions, in this version", () => {
     expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(manifest.actions.map((x) => x.id)).toEqual(["schedule.widget.next.v1", "schedule.widget.days.v1", "schedule.live.upcoming.v1", "schedule.reminder.tick.v1", "schedule.reminder.sync.v1", JOIN_ACTION, "schedule.events.list.v1", "schedule.event.get.v1", "schedule.blocks.list.v1", "schedule.event.create.v1", "schedule.event.type.v1", "schedule.event.undo.v1", "schedule.time.open.v1", "schedule.meetings.next.v1", "schedule.about.list.v1", "schedule.about.today.v1", "schedule.launcher.next.v1", "schedule.day.v1"]);
+    expect(manifest.actions.map((x) => x.id)).toEqual(["schedule.widget.next.v1", "schedule.widget.calendars.v1", "schedule.widget.days.v1", "schedule.widget.days.events.v1", "schedule.live.upcoming.v1", "schedule.reminder.tick.v1", "schedule.reminder.sync.v1", JOIN_ACTION, "schedule.events.list.v1", "schedule.event.get.v1", "schedule.blocks.list.v1", "schedule.event.create.v1", "schedule.event.type.v1", "schedule.event.undo.v1", "schedule.time.open.v1", "schedule.meetings.next.v1", "schedule.about.list.v1", "schedule.about.today.v1", "schedule.event.when.v1", "schedule.origin.events.v1", "schedule.launcher.next.v1", "schedule.day.v1"]);
   });
 });

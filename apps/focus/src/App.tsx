@@ -4,14 +4,16 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BarDryRunView, timeOfDay, useBarDryRun } from "./BarDryRun";
 import { BestHours } from "./BestHoursView";
-import { BlockPlanAhead, BlockPlanList, BlockPlanStart, useBlockPlan } from "./BlockPlanView";
+import { BlockPlanAhead, BlockPlanList, BlockPlanStart, useBlockPlan, useMinute } from "./BlockPlanView";
 import { BlockTitle } from "./BlockTitle";
 import { CancelledBlock } from "./CancelledBlock";
 import { Durations } from "./Durations";
+import { minutesUntil, withoutOwnTime } from "./untilPlanned";
 import { WeekBars, weekBars, type FocusDay } from "./WeekBars";
 import { FocusTasks, here, useTaskLink } from "./FocusTasksView";
 import { handedTask } from "./focusTasks";
-import { FromLine } from "./FromLine";
+import { FromLine, RecentFrom } from "./FromLine";
+import { LineToNote, noteOf } from "./LineToNote";
 import { BEST_HOURS_LAB, BLOCK_PLAN_LAB, FOCUS_TASKS_LAB, GOAL_LAB, NEXT_STEP_LAB, PARK_LAB, PLANNED_LAB, QUIET_DIAL_LAB } from "./labs";
 import { AHEAD_MS, breaksThatFit, nextOf, runsInto } from "./nextEvent";
 import { NextEventLine, RunningEventLine, UNREAD, useDayEvents } from "./NextEventView";
@@ -29,6 +31,8 @@ import { DONE_KEY, handoffKey, readDone, readOrigin, readSent, withDone, type Or
 import { KeptPages, SitesRow, useSitesWait } from "./SitesWait";
 import { FaceChoice, QuietFaceView, usePeek, useTimerFace, type TimerFace } from "./QuietDialView";
 import { TimeByTask } from "./TimeByTask";
+import { FocusSuggestions } from "./FocusSuggestions";
+import { hourPreset } from "./suggest";
 import { TaskAfterBlock } from "./TaskAfterBlock";
 import { BlockTodosView, useBlockTodos } from "./BlockTodosView";
 import { underTimer, type UnderTimer } from "./underTimer";
@@ -47,7 +51,7 @@ const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 /** What the person reads for a failed call: the message alone, never the error's class name (`String(e)` gives "MiniApiError: ..."). */
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Preset = { title: string; minutes: number };
-type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; summary: string };
+type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; summary: string; /** Where the block came from (sentIn.ts). */ from?: unknown };
 type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; linkedTaskId?: string; linkedPlace?: unknown; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; completedAt?: string }; lastDigest?: Digest; /** Where the block on the timer came from (sentIn.ts). */ from?: unknown };
 
 /** What the shell's title band shows for the current timer state. While a block runs, pass the seconds left and the
@@ -163,7 +167,7 @@ function TimerDial(props: {
       {...(quiet ? { last: !props.paused && drawn <= 60, face: <QuietFaceView face={quiet} seconds={drawn} paused={props.paused} exact={peek.peeking ? clock(seconds) : undefined} peek={peek.on} /> } : {})} />
     <progress class="sr-only" aria-label="Focus progress" aria-valuetext={leftInWords(seconds)} value={progress} max={1} />
     <span id="focus-left" hidden>{props.paused ? `Paused, ${leftInWords(seconds).toLowerCase()}` : leftInWords(seconds)}</span>
-    <div class="ends-row">
+    <div class={quiet === "ring" ? "ends-row ends-below" : "ends-row"}>
       {!props.paused && props.deadline !== undefined && <p class={quiet === "ring" && coarse ? "ends ends-off" : "ends"}>Ends at {timeOfDay(props.deadline)}</p>}
       {props.more}
     </div>
@@ -211,7 +215,8 @@ function BreakDial(props: { until: number; minutes: number; onEnd: () => void })
 
 const presetLengthOk = (minutes: string) => { const n = Number(minutes); return Number.isInteger(n) && n >= 15 && n <= 180; };
 
-type SetupDraft = { title: string; presetTitle: string; presetMinutes: string; chosen?: Preset; /** What another app sent it from, and the hand-off that brought it. */ from?: Origin | undefined; sent?: string | undefined };
+/** `until`: the block ends when the time planned for a task does, for as long as `title` is still the intention. Choosing a length drops it. */
+type SetupDraft = { title: string; presetTitle: string; presetMinutes: string; chosen?: Preset; until?: { at: number; title: string } | undefined; /** What another app sent it from, and the hand-off that brought it. */ from?: Origin | undefined; sent?: string | undefined };
 const emptySetup: SetupDraft = { title: "", presetTitle: "", presetMinutes: "25" };
 
 export function App() {
@@ -233,11 +238,12 @@ export function App() {
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
   const [dayStats, setDayStats] = useState({ minutesToday: 0, minutesWeek: 0, streak: 0 });
   const [week, setWeek] = useState<FocusDay[]>([]);
+  const [digestRead, setDigestRead] = useState(false);
   const [breakUntil, setBreakUntil] = useState<number>();
   const [breakLength, setBreakLength] = useState(BREAK_MIN);
   const workspace = useRef(mini.context?.workspace);
   const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
-  const { title, presetTitle, presetMinutes, chosen, from } = drafts.get(draftWorkspace) ?? emptySetup;
+  const { title, presetTitle, presetMinutes, chosen, until, from } = drafts.get(draftWorkspace) ?? emptySetup;
   const updateDraft = (patch: Partial<SetupDraft>) => {
     if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     const current = currentDrafts.current;
@@ -279,6 +285,7 @@ export function App() {
       setDayStats(dayStatsOf(r));
       setWeek(Array.isArray(r?.days) ? r.days.slice(-7) : []);
       setDigestError("");
+      setDigestRead(true);
     } catch (e) {
       if (current()) setDigestError(errorText(e) || "Recent focus is unavailable.");
     } finally {
@@ -352,7 +359,7 @@ export function App() {
       const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
       const unchanged = current.presetTitle === submittedName && current.presetMinutes === submittedMinutes;
       updateDraft({
-        ...(choiceAtSave === presetChoiceRevision.current ? { chosen: added } : {}),
+        ...(choiceAtSave === presetChoiceRevision.current ? { chosen: added, until: undefined } : {}),
         ...(unchanged ? { presetTitle: "" } : {}),
       });
       setPresetError("");
@@ -469,7 +476,7 @@ export function App() {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
         setDraftWorkspace(workspace.current);
-        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, minutesWeek: 0, streak: 0 }); setWeek([]); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
+        setState(undefined); setDeadline(undefined); setRecent([]); setDigestRead(false); setDayStats({ minutesToday: 0, minutesWeek: 0, streak: 0 }); setWeek([]); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
         setAnnouncement(""); setCelebration(""); setError(""); setPresetError(""); setStatusError(""); setDigestError(""); setCheckingDigest(false); request();
       }
     });
@@ -504,7 +511,7 @@ export function App() {
   const [addingBlock, setAddingBlock] = useState(false);
   // Read when the timer has been read, and again when a block starts or ends.
   const schedule = useDayEvents(state && `${state.status === "active" || state.status === "paused" ? "on" : "off"} ${state.session?.startedAt ?? ""}`);
-  const events = planned.events(schedule);
+  const events = withoutOwnTime(planned.events(schedule), state?.status === "active" || state?.status === "paused" ? state.session?.linkedTaskId && state.session.title : until?.title === title.trim() ? until.title : undefined);
   const goal = useWeekGoal(goalLab, draftWorkspace, recent.map(d => d.id).join());
   /** The end a block had before it was ended sooner for an event, for as long as the timer still has the new one. */
   const [cut, setCut] = useState<{ before: string; after: string }>();
@@ -515,6 +522,17 @@ export function App() {
   const intend = (patch: Partial<SetupDraft> & { title: string }) => { nextStep.edited(); updateDraft(patch); if (from) forget(); };
   /** The words were changed by hand: still the same thing, until there are none left. */
   const retitle = (title: string) => { if (title.trim()) { nextStep.edited(); updateDraft({ title }); } else intend({ title }); };
+  /** "Focus for an hour" (`startWith: "hour"`): an hour is set and the caret waits in the intention. Nothing starts, and a block
+   *  that runs or words already written are left as they are. */
+  const [forHour, setForHour] = useState(false), [hourAsked, setHourAsked] = useState(false);
+  useEffect(() => {
+    if (!hourAsked || !state || presetStatus !== "loaded" || draftWorkspace !== mini.context?.workspace) return;
+    setHourAsked(false);
+    if (state.status === "active" || state.status === "paused") return;
+    const hour = hourPreset(presets);
+    if (hour) { presetChoiceRevision.current++; updateDraft({ chosen: hour }); }
+    intentionInput.current?.focus();
+  }, [hourAsked, state, presetStatus, draftWorkspace]);
   // Another app sent something to work on: "Focus on this" from a task elsewhere in Mini (`task`, focusTasks.ts: the block will be
   // linked to it), or anything sent with "Send to…" (sentIn.ts: the intention keeps the way back to it). Its title becomes the
   // intention, for the workspace in front now, which may have come with the hand-off and not be drawn yet. Nothing starts: Start is
@@ -523,18 +541,18 @@ export function App() {
     const current = currentDrafts.current, was = current.get(ws) ?? emptySetup;
     settleSent(was.sent);
     nextStep.edited();
-    currentDrafts.current = new Map(current).set(ws, { ...was, from: undefined, sent: undefined, ...patch });
+    currentDrafts.current = new Map(current).set(ws, { ...was, until: undefined, from: undefined, sent: undefined, ...patch });
     setDrafts(currentDrafts.current);
     setHanded(patch.title);
     toStart.current = true;
-    setAnnouncement(active ? `${patch.title} is ready for your next block.` : `${patch.title} is the intention. Press Start when you are ready.`);
+    setAnnouncement(active ? `${patch.title} is ready for your next block.` : `${patch.title} is the intention. ${patch.until ? `The block would end at ${timeOfDay(patch.until.at)}.` : "Press Start when you are ready."}`);
   };
   const takeTask = useRef<(params: unknown) => void>(() => {});
   takeTask.current = (params) => {
     const place = here(), task = handedTask(params, place, Date.now());
     if (!task || !place) return;
     if (task.place) taskLink.pick({ id: task.taskId, title: task.title }, task.place);
-    takeIn(place.workspace, { title: task.title });
+    takeIn(place.workspace, { title: task.title, ...(task.until === undefined ? {} : { until: { at: task.until, title: task.title } }) });
   };
   // View params come back when a window is restored, so a hand-off that was started, cleared or replaced is remembered and left alone.
   const settleSent = (key: string | undefined) => {
@@ -553,6 +571,7 @@ export function App() {
   useEffect(() => {
     try {
       return mini.onViewParams(async (p, h) => {
+        if (!h.resume && (p as { startWith?: unknown }).startWith === "hour") { setForHour(true); setHourAsked(true); }
         const sent = readSent(p);
         // An earlier document of this window already took the task it was opened with.
         if (!sent) { if (!h.resume) takeTask.current(p); return; }
@@ -608,7 +627,9 @@ export function App() {
   };
   const index = indexFor(chosen);
   const preset = presets[index];
-  const minutes = preset?.minutes ?? 25;
+  const clockNow = useMinute(!active && until !== undefined);
+  const minutesPlanned = until && until.title === title.trim() && !plan.planning ? minutesUntil(until.at, clockNow) : null;
+  const minutes = minutesPlanned ?? preset?.minutes ?? 25;
   /** Start a block from this screen, once at a time and only while the timer shown is confirmed. */
   const begin = (block: { title: string; minutes: number; linkedTaskId?: string; from?: Origin }, done: (answer: unknown) => void) => {
     const version = generation.current;
@@ -626,12 +647,15 @@ export function App() {
   /** Start a block with what it is for: its board task, and the next step it takes up. */
   const startFor = ({ title, minutes, task, todos, from }: PlannedStart & { from?: Origin }, then?: (answer: unknown) => void) => {
     const step = nextStep.taking(title);
-    begin({ title, minutes, ...(task ? { linkedTaskId: task.taskId } : {}), ...(from ? { from } : {}) }, answer => { then?.(answer); taskLink.started(answer, task); blockTodos.started(answer, todos); nextStep.started(answer, step); });
+    begin({ title, minutes, ...(task ? { linkedTaskId: task.taskId } : {}), ...(from ? { from } : {}) }, answer => { then?.(answer); updateDraft({ until: undefined }); taskLink.started(answer, task); blockTodos.started(answer, todos); nextStep.started(answer, step); });
   };
   /** What stands in the setup fields; `other` gives the length, and the name when the person wrote none. */
   const start = (other?: { title: string; minutes: number }) => {
     const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
-    const block = other ?? presets[indexFor(current.chosen)];
+    const left = current.until && current.until.title === current.title.trim() ? minutesUntil(current.until.at, Date.now()) : null;
+    // The planned time ran out since the button was drawn: the usual lengths come back, and nothing starts that it did not say.
+    if (!other && minutesPlanned !== null && left === null) { updateDraft({ until: undefined }); return; }
+    const block = other ?? (left !== null ? { title: "", minutes: left } : presets[indexFor(current.chosen)]);
     const task = taskLink.fromPick(current.title.trim());
     startFor({ title: current.title.trim() || block?.title || "", minutes: block?.minutes ?? 25, ...(task ? { task } : {}), ...(current.from ? { from: current.from } : {}) },
       () => { settleSent(current.sent); updateDraft({ sent: undefined }); });
@@ -724,7 +748,9 @@ export function App() {
   const setUpAgain = (d: Digest) => {
     const match = presets.find(p => p.minutes === d.focusedMin);
     if (match) presetChoiceRevision.current++;
-    intend({ title: d.title, ...(match ? { chosen: match } : {}) });
+    intend({ title: d.title, until: undefined, ...(match ? { chosen: match } : {}) });
+    const origin = readOrigin(d.from);
+    if (origin) updateDraft({ from: origin });
     setAnnouncement(`Ready to start ${d.title}.`);
   };
   const savingPreset = savingPresetAt === generation.current;
@@ -738,6 +764,8 @@ export function App() {
     mini.ui.openView({ app: "dev.mini.capital", view: "main", params: { closeHourId: linkedHourId } });
   };
   const today = state?.todayCount ?? 0;
+  // Nobody who has finished a block is offered anything new here.
+  const firstTime = digestRead && recent.length === 0 && today === 0;
   // The bar knows the pane: a dry run of starting or changing a block, drawn from what the view already holds (BarDryRun.tsx).
   const dryRun = useBarDryRun(() => {
     const now = Date.now();
@@ -776,7 +804,7 @@ export function App() {
   const composing = !planning || !plan.begun || addingBlock || title.trim() !== "";
   const dialMinutes = composing ? minutes : plan.rest[0]?.minutes ?? minutes;
   // The thing the block on the timer is about; under the intention, the thing it was filled in from.
-  const blockFrom = state && (active || completed) ? readOrigin(state.from) : null;
+  const blockFrom = state && (active || completed) ? readOrigin(state.from) : null, noteId = noteOf(blockFrom);
   const toIntention = () => { setTimeout(() => intentionInput.current?.focus(), 0); };
   // A break never runs into the next event: one that would is not offered, and the line about that event says why.
   const breaks = breaksThatFit([BREAK_MIN, LONG_BREAK_MIN], events, Date.now());
@@ -785,12 +813,14 @@ export function App() {
   const lastTask = taskLink.finished;
   const keepGoing = lastTask && taskLink.fromPick(title.trim())?.taskId !== lastTask.taskId
     ? () => startFor({ title: state?.session?.title ?? "", minutes: Math.min(BLOCK_MAX, Math.max(BLOCK_MIN, state?.session?.durationMin ?? minutes)), task: lastTask }) : undefined;
+  // The button above already is the block for what the plan says now, so the card does not offer it a second time.
+  const planTaken = minutesPlanned !== null && !!planned.shown?.lead.taskId && planned.shown.lead.taskId === taskLink.fromPick(title.trim())?.taskId;
   // What speaks under Start, one at a time (underTimer.ts). The goal waits until the plan and the schedule have been read, so it does not
   // move as they arrive; opened, it stays where it was pressed.
   const nextEvent = nextOf(events, Date.now(), AHEAD_MS);
   const stepOffered = nextLab && composing && !(planning && plan.blocks.some(b => b.title === nextStep.offer?.step));
   const now = underTimer({
-    planned: !!planned.shown,
+    planned: !!planned.shown && !planTaken,
     eventClose: !!nextEvent && (breakTime || runsInto(nextEvent, dialMinutes, Date.now())),
     step: stepOffered && !!nextStep.offer,
     eventLater: !!nextEvent,
@@ -813,7 +843,9 @@ export function App() {
         {breaks.includes(BREAK_MIN) && <button type="button" class="sec-btn" onClick={() => startBreak(BREAK_MIN)} disabled={starting}><Icon name="clock" size={13} />Take a {BREAK_MIN} min break</button>}
         {breaks.includes(LONG_BREAK_MIN) && <button type="button" class="sec-btn quiet" aria-label={`Take a ${LONG_BREAK_MIN} min break`} title="A longer break, for after a few blocks" onClick={() => startBreak(LONG_BREAK_MIN)} disabled={starting}>{LONG_BREAK_MIN} min</button>}
       </div>}
-    {completed && blockFrom && !from && <FromLine origin={blockFrom} beside="" onProblem={setError} />}
+    {/* A Capital hour has its own way back above this list. */}
+    {completed && blockFrom && !from && !(linkedHourId && blockFrom.app === "dev.mini.capital") && <FromLine origin={blockFrom} beside="" onProblem={setError} />}
+    {completed && noteId && draftWorkspace && <LineToNote key={`${draftWorkspace} ${state.session?.startedAt}`} noteId={noteId} workspace={draftWorkspace} />}
     {nextLab && completed && <NextStepField key={`${draftWorkspace} ${state?.session?.startedAt}`} lab={nextStep} />}
     {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     {taskLink.finished && <TaskAfterBlock key={`${taskLink.finished.startedAt} ${taskLink.finished.place.project ?? ""}`} link={taskLink.finished} disabled={starting} onMoved={() => { planned.answered(); setTasksMoved(n => n + 1); }} {...(keepGoing ? { onKeep: keepGoing } : {})} />}
@@ -887,7 +919,7 @@ export function App() {
       {dryStart
         ? <Dial state="idle" fraction={Math.min(1, dryStart.minutes / 60)} time={clock(dryStart.minutes * 60)} caption="Preview" />
         : breakUntil !== undefined ? <BreakDial until={breakUntil} minutes={breakLength} onEnd={() => endBreak("Break is over. Ready for the next block.")} />
-        : <Dial state="idle" fraction={Math.min(1, dialMinutes / 60)} time={clock(dialMinutes * 60)} caption={composing ? preset?.title || "Ready" : "Next block"} set />}
+        : <Dial state="idle" fraction={Math.min(1, dialMinutes / 60)} time={clock(dialMinutes * 60)} caption={!composing ? "Next block" : minutesPlanned !== null && until ? `Until ${timeOfDay(until.at)}` : preset?.title || "Ready"} set />}
       {composing && <label class="intention">
         <span class="sr-only">Intention (optional)</span>
         <input ref={intentionInput} value={title} placeholder="Task or intention (optional)" readOnly={starting}
@@ -902,15 +934,17 @@ export function App() {
           }}
           onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && composingIntentionAt.current !== generation.current) { e.preventDefault(); if (e.repeat) return; if (planning) addToPlan(); else start(); } }} />
       </label>}
+      {composing && !tasksLab && !planning && state && !completed && (forHour || (firstTime && !checkingDigest)) && <FocusSuggestions key={draftWorkspace} title={title.trim()} disabled={starting}
+        onPick={(s, place) => { if (s.task) taskLink.pick({ ...s.task, title: s.title }, place); intend({ title: s.title }); setAnnouncement(`${s.title} is the intention. Press Start when you are ready.`); }} />}
       {composing && from && <FromLine origin={from} beside={title} onProblem={setError} onRemove={() => { forget(); intentionInput.current?.focus(); }} />}
-      {composing && presets.length > 0 && <Durations presets={presets} index={index} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }} />}
+      {composing && presets.length > 0 && <Durations presets={presets} index={minutesPlanned === null ? index : -1} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p, until: undefined }); }} />}
       {planning
         ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} stroke={1.6} />Add to plan</button>
-        : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
+        : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : minutesPlanned !== null && until ? `Focus until ${timeOfDay(until.at)}` : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
       <CancelledBlock key={`${draftWorkspace} ${state?.session?.startedAt}`} session={state?.session} disabled={controlling || starting || timerUnavailable} onBringBack={was => controlTimer("restore", { status: was })} />
       {/* One place speaks for the schedule: what was planned for now, with the next event in it, or that event alone. */}
       {now.event && planned.settled && <NextEventLine events={events} minutes={dialMinutes} soon={breakTime} disabled={starting || timerUnavailable} {...untilNext} />}
-      {plannedLab && state && !planning && <PlannedCard key={`plan ${draftWorkspace}`} lab={planned} usual={minutes} events={events} disabled={starting || timerUnavailable} timeOf={timeOfDay} onStart={startFor} {...(title.trim() ? untilNext : {})} />}
+      {plannedLab && state && !planning && !planTaken && <PlannedCard key={`plan ${draftWorkspace}`} lab={planned} usual={preset?.minutes ?? 25} events={events} disabled={starting || timerUnavailable} timeOf={timeOfDay} onStart={startFor} {...(title.trim() ? untilNext : {})} />}
       {plan.ready && state && !planning && <BlockPlanStart lab={plan} disabled={starting} onOpen={() => { plan.open(); toIntention(); setAnnouncement("Planning a few blocks. Add each one with its length."); }} onUndo={toIntention} />}
       {planning && <>
         <BlockPlanList key={draftWorkspace} lab={plan} breakUntil={breakUntil} breakMin={BREAK_MIN} timeOf={timeOfDay} disabled={starting} canStart={!timerUnavailable} composing={composing} onAdd={() => { setAddingBlock(true); toIntention(); }} onCleared={toIntention}
@@ -973,7 +1007,7 @@ export function App() {
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
       {recent.length > 0 && <ul ref={blocks} role="list" aria-labelledby="recent-h">
         {recent.map(d => <li key={d.id} data-flip-key={d.id}>
-          <span class="recent-b"><strong>{d.title || "Focus block"}</strong><span class="recent-m">{d.focusedMin ? minutesShort(d.focusedMin) : "Under a minute"}{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time></span></span>
+          <span class="recent-b"><strong>{d.title || "Focus block"}</strong><span class="recent-m">{d.focusedMin ? minutesShort(d.focusedMin) : "Under a minute"}{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time></span>{/* Said over the list while it is the block that just ended. */}{!(completed && d.id === state.session?.startedAt) && <RecentFrom from={d.from} onProblem={setError} />}</span>
           {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}</li>)}
       </ul>}
       {recent.length > 0 && <TimeByTask workspace={draftWorkspace} changed={recent.map(d => d.id).join()} say={minutesShort} />}

@@ -1,11 +1,13 @@
 // A reminder that is close counts down in the top bar: the half with the shell in it (reminderTimersModel.ts has the rules). The list
 // is read when Mini opens, when a reminder is set, taken off or shown, and when one comes within the hour; nothing is asked in between.
-import { effect, signal, untracked } from "@preact/signals";
+import { computed, effect, signal, untracked } from "@preact/signals";
+import { ISLAND_TIMER } from "@mini/sdk/island";
 import { api, explain } from "../api/client";
 import { lockedNow, presenting } from "./audience";
 import { screenShared } from "./glanceSafeStore";
 import { activityState, receiveActivity, shellActivities } from "./islandActivities";
 import { ADD_MS, ADD_TIME, CANCEL, NEAR_MS, REMINDERS_APP, REMINDER_FIRE, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_OWNER, nearTimers, nextLook, readTimers, remindersChanged, timerActivity, timerName, type Timer } from "./reminderTimersModel";
+import { dropHabits } from "./reminderWent";
 import { appById, eventTaps, navigate, toast } from "./store";
 
 const known = signal<Timer[]>([]);
@@ -23,7 +25,7 @@ export async function readReminderTimers(): Promise<void> {
   reading = true;
   try {
     const r = await api.invoke({ action: REMINDER_LIST, input: {} });
-    if (r.status === "ok") known.value = readTimers(r.output);
+    if (r.status === "ok") { known.value = readTimers(r.output); dropHabits(r.output); }
   } catch { /* the countdown stays as it is; the reminder itself still comes */ } finally {
     reading = false;
     if (again) { again = false; void readReminderTimers(); }
@@ -51,6 +53,14 @@ async function cancel(t: Timer): Promise<void> {
 const end = (id: string, final?: Record<string, unknown>) => receiveActivity({ v: 1, appId: TIMER_OWNER, op: "end", id, ...(final ? { final, dismissAfterMs: 8_000 } : { dismissAfterMs: 0 }) });
 
 let wired = false;
+/** Whether a timer can be started from the island now: the app that keeps them is there and nobody else may be looking. */
+export const canStartTimers = computed(() => !!appById.value.get(REMINDERS_APP)?.enabled && !lockedNow.value);
+async function start(minutes: number): Promise<void> {
+  if (!canStartTimers.peek() || !(ISLAND_TIMER.minutes as readonly number[]).includes(minutes)) return;
+  const input = { text: `${minutes}-minute timer is up`, at: new Date(Date.now() + minutes * 60_000).toISOString() };
+  try { if ((await api.invoke({ action: REMINDER_SET, input })).status !== "ok") toast("Mini could not start the timer.", { icon: "warn" }); } catch (e) { failed(e); }
+}
+
 /** Idempotent. Called where the band is wired. */
 export function wireReminderTimers(): void {
   if (wired) return;
@@ -58,6 +68,7 @@ export function wireReminderTimers(): void {
   shellActivities.set(TIMER_OWNER, (op, action, id) => {
     const t = known.peek().find((x) => x.id === id);
     if (op === "open") { navigate("reminders"); return; }
+    if (id === "@new") { void start(Number(action)); return; }
     if (!t) return;
     if (op === "dismiss") hidden.value = new Map([...hidden.peek(), [t.id, t.at]]);
     else if (action === ADD_TIME) void addTime(t);

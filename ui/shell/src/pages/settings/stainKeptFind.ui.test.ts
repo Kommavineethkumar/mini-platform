@@ -74,10 +74,10 @@ it("matches a row's value, site and kind, an amount however it is written, and a
   expect(keptMatches(CARD, "••")).toBe(false);
   expect(keptMatches(ROUTING, "routing")).toBe(true);
   expect(keptMatches(ROUTING, "021000021")).toBe(false);
-  expect(keptMatches(OVER, "than stain keeps")).toBe(true);
+  expect(keptMatches(OVER, "than mini keeps")).toBe(true);
   expect(keptFoundSaid(2, 12, "ferr")).toBe("2 of 12 match.");
   expect(keptFoundSaid(12, 12, "e")).toBe("All 12 match.");
-  expect(keptFoundSaid(0, 12, " zzz ")).toBe("Nothing Stain kept matches “zzz”. Clear the search to see all 12.");
+  expect(keptFoundSaid(0, 12, " zzz ")).toBe("Nothing kept from web pages matches “zzz”. Clear the search to see all 12.");
   expect(forgetAllFoundSaid(12, 2)).toBe("This forgets all 12, not only the 2 that match the search.");
 });
 
@@ -107,7 +107,7 @@ it("shows no find box for a short list, and one for a long list that narrows the
   expect(document.body.textContent).not.toMatch(/\d{4}/);
   await type("4242");
   expect(forgets()).toHaveLength(0);
-  expect(found()).toBe("Nothing Stain kept matches “4242”. Clear the search to see all 12.");
+  expect(found()).toBe("Nothing kept from web pages matches “4242”. Clear the search to see all 12.");
   // Clear brings every row back with the keyboard in the box; nothing new was read or sent.
   act(() => document.querySelector<HTMLButtonElement>("button.stain-find-clear")?.click());
   await flush();

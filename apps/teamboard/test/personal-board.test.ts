@@ -81,8 +81,8 @@ describe("auto-seeded personal Kanban", () => {
       expect(PERSONAL_COLUMNS.some((c) => c.id === t.column)).toBe(true);
     }
     const titles = s.tasks.map((t) => t.title).join(" | ");
-    expect(titles).toMatch(/files/i);
-    expect(titles).toMatch(/note|blueprint/i);
+    expect(titles).toMatch(/Doing/);
+    expect(titles).toMatch(/this week/);
     expect(titles).toMatch(/Agent/);
     expect([...store.map.keys()]).toEqual([personalKey("local:ws_1")]);
     expect(personalKey("local:ws_1")).toBe("personal:board:local:ws_1");
@@ -206,6 +206,16 @@ describe("worker actions in a local workspace", () => {
     expect(calls.every((c) => c.capability === "storage.kv")).toBe(true);
   });
 
+  it("a new task says how to take it away, and that leaves one alone that was worked on since", async () => {
+    const { ctx } = localCtx(), del = worker["teamboard.task.delete.v1"];
+    const made = await create({ title: "Book the van" }, ctx), kept = await create({ title: "Pack" }, ctx);
+    expect(made.undo).toMatchObject({ action: "teamboard.task.delete.v1", input: { id: made.task.id } });
+    await expect(del({ ...kept.undo!.input, expectedUpdatedAt: kept.undo!.input.expectedUpdatedAt - 1 }, ctx)).rejects.toThrow("That task changed since, so it was left as it is.");
+    expect(await del(made.undo!.input, ctx)).toEqual({ deleted: true });
+    expect((await list({ query: "Pack" }, ctx)).tasks).toHaveLength(1);
+    expect((await list({ query: "van" }, ctx)).tasks).toHaveLength(0);
+  });
+
   it("list, create, update, comment and delete work against storage.kv and never the portal", async () => {
     const { ctx, calls } = localCtx();
     const seeded = await list({}, ctx);
@@ -254,13 +264,13 @@ describe("worker actions in a local workspace", () => {
     await create({ title: "Water the plants" }, ctx);
     await create({ title: "Sort the photos", assignee: "agent:Helper" }, ctx);
     expect(await mine()).toEqual(["Water the plants"]);
-    const [starter] = (await list({ query: "Explore the files" }, ctx)).tasks;
+    const [starter] = (await list({ query: "Move this card" }, ctx)).tasks;
     await new Promise((r) => setTimeout(r, 2));
     await update({ id: starter?.id ?? "", column: "doing" }, ctx);
-    expect(await mine()).toEqual(["Explore the files in this workspace", "Water the plants"]);
+    expect(await mine()).toEqual(["Move this card to Doing", "Water the plants"]);
     // "Show my open tasks" in the launcher goes by the same rule
     const screen = await worker["teamboard.launcher.tasks.v1"]({ mine: true }, ctx);
-    expect((screen as { items: { title: string }[] }).items.map((i) => i.title)).toEqual(["Explore the files in this workspace", "Water the plants"]);
+    expect((screen as { items: { title: string }[] }).items.map((i) => i.title)).toEqual(["Move this card to Doing", "Water the plants"]);
   });
 
   it("org boards are untouched: the portal is used, storage.kv never is, and deletes stay in the view", async () => {

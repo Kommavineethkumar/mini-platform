@@ -181,7 +181,7 @@ pub fn scan(bytes: &[u8]) -> ScanResult {
             }
         }
     }
-    for (label, path) in [("entry.ui", &manifest.entry.ui), ("entry.worker", &manifest.entry.worker)] {
+    for (label, path) in [("entry.ui", &manifest.entry.ui), ("entry.worker", &manifest.entry.worker), ("entry.widgetWorker", &manifest.entry.widget_worker)] {
         if let Some(p) = path {
             let p = p.trim_start_matches("./");
             if !safe_path(p) || !names.iter().any(|n| n == p) {

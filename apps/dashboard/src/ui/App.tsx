@@ -11,7 +11,8 @@ import { WrittenForYou } from "./WrittenForYou";
 import { SendChecks } from "./SendChecks";
 import { ConfirmTile } from "./ActionTile";
 import { PinAsk } from "./PinAsk";
-import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
+import { PulseStrip, useSetupAndPulse } from "./Setup";
+import { FirstCard } from "./FirstCard";
 import { useLazy } from "./lazy";
 import { audience } from "./Redacted";
 import { labOn } from "../core/labs";
@@ -226,22 +227,23 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const holdShelves = (setupOn || afterWrap) && !showShelves && nSug > 0;
   // The shell names the app; the title reports the mode or the open sheet.
   const embedded = inShell();
+  const [scrolled, setScrolled] = useState(false);
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
     : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : m?.t === "goal" || m?.t === "goal-edit" ? "Team goals" : store.editing.value ? "Editing" : "Overview";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Dashboard"); } catch { /* not hosted */ } }, [activeTitle]);
 
   return (
     <StoreCtx.Provider value={store}>
-      <div class={`dash${store.editing.value ? " is-editing" : ""}${embedded ? " embedded" : ""}`}>
+      <div class={`dash${store.editing.value ? " is-editing" : ""}${embedded ? " embedded" : ""}`} data-scrolled={scrolled ? "" : undefined}>
         {doc && <Toolbar store={store} embedded={embedded} />}
         <div class="dash-body">
         {showCatalog && catalogMod && <catalogMod.Catalog />}
-        <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard">
+        <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard" onScroll={(e) => setScrolled((e.currentTarget as HTMLElement).scrollTop > 2)}>
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
           {noticesOn && noticesMod && <noticesMod.NoticesTop store={store} />}
           {noticesOn && questionsMod && <questionsMod.QuestionsTop store={store} />}
           {doc && <PulseStrip store={store} />}
-          {doc && <SetupChecklist store={store} />}
+          {doc && <FirstCard store={store} />}
           {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} />}
           {teamWaits && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setTeamAnyway(true)}>Show Team today</Button></div>}
           {((teamShown && !teamWaits) || datesShown || goalsShown) && (

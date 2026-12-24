@@ -81,10 +81,10 @@
 @media (max-width: 560px) { .bd-start-h { font-size: calc(var(--fs-head) * 1.35); } }
 .bd-start-sub { font-size: var(--fs-lead); text-wrap: balance; }
 /* The box and its send row read as one field, raised off the ground: the row sits inside the field's frame, under the text. The
-   shadow draws the edge; the border is there for focus and for contrast themes. Concentric: Make it has --r-in and sits 10px in. */
-.bd-start-box { display: flex; flex-direction: column; padding: var(--sp-05) var(--sp-15) 0; border: 1px solid transparent; border-radius: calc(var(--r-panel) + var(--r-xs)); background: var(--field); box-shadow: var(--pop-shadow); }
-:root[data-material="liquid"] .bd-start-box { box-shadow: var(--card-shadow); }
-.bd-start-box:focus-within { border-color: var(--focus-ring); }
+   shadow draws the edge; a line inside its edge shows focus, and contrast themes give it a border. Concentric: Make it has --r-in and sits 10px in. */
+.bd-start-box { display: flex; flex-direction: column; --bd-box-sh: var(--pop-shadow); padding: calc(var(--sp-05) + 1px) calc(var(--sp-15) + 1px) 1px; border: 0; border-radius: calc(var(--r-panel) + var(--r-xs)); background: var(--field); box-shadow: var(--field-ring), var(--bd-box-sh); }
+:root[data-material="liquid"] .bd-start-box { --bd-box-sh: var(--card-shadow); }
+.bd-start-box:focus-within { box-shadow: inset 0 0 0 1px var(--focus-ring), var(--bd-box-sh); }
 .bd-start-box textarea { border: 0; background: none; resize: none; field-sizing: content; min-height: calc(var(--sp-12) + var(--sp-6)); max-height: 40vh; font-size: var(--fs-lead); }
 /* The frame around the box shows focus (above); the field inside draws no ring or edge of its own. */
 .bd-start-box textarea.inp, .bd-start-box textarea.inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .bd-start-box textarea.inp:focus { outline: none; box-shadow: none; }
@@ -98,10 +98,13 @@
 .bd-start-ideas { display: flex; flex-direction: column; gap: var(--sp-2); container: bd-start-ideas / inline-size; }
 .bd-start-col > .bd-start-ideas { max-width: none; }
 .bd-start-ideas > :is(.bd-start-ideas-head, .bd-start-chips) { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
+/* A narrow window: with apps of the person's own under them, two ideas are enough, and More ideas shows the rest. */
+@media (max-width: 720px) { .bd-start-col:has(> .bd-apps) > .bd-start-ideas:not([data-more]) .bd-start-cards > li:nth-child(n + 3) { display: none; } }
 .bd-start-ideas-head { display: flex; align-items: center; gap: var(--sp-1); }
 .bd-start-cap { flex: 1; min-width: 0; margin: 0; padding-left: var(--sp-1); font-weight: var(--fw-regular); }
 .bd-start-ideas-head > .btn:not(:hover) { color: var(--muted); }
 .bd-start-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.bd-start-col > .bd-start-model { margin: var(--sp-2) 0 calc(-1 * var(--sp-15)); padding-inline: var(--sp-1); }
 .bd-start-col > .bd-start-continue { width: auto; max-width: 100%; }
 /* The quiet foot of the page: the template picker (the developer studio's) and the keys. */
 .bd-start-end { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
@@ -116,10 +119,10 @@
 .bd-apps-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); }
 .bd-apps-head .bd-apps-h { flex: 1 0 auto; display: flex; align-items: center; gap: var(--sp-2); }
 .bd-apps-count { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--wash); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); line-height: 1.2; }
-.bd-apps-search { display: flex; align-items: center; gap: var(--sp-15); width: 220px; max-width: 50%; padding: 0 var(--sp-1) 0 var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--field); color: var(--muted); }
+.bd-apps-search { display: flex; align-items: center; gap: var(--sp-15); width: 220px; max-width: 50%; padding: 0 var(--sp-1) 0 var(--sp-3); border: 1px solid transparent; box-shadow: var(--field-ring); border-radius: var(--r-pill); background: var(--field); color: var(--muted); }
 @media (max-width: 720px) { .bd-apps-search { width: 100%; max-width: none; } }
 .bd-apps-search:hover { border-color: var(--muted); }
-.bd-apps-search:focus-within { border-color: var(--focus-ring); color: var(--ink); }
+.bd-apps-search:focus-within { border-color: var(--focus-ring); box-shadow: none; color: var(--ink); }
 .bd-apps-search-in { flex: 1; min-width: 0; height: var(--sp-8); border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
 .bd-apps-search-in::-webkit-search-cancel-button { display: none; }
 .bd-apps-search-key { margin-right: var(--sp-1); }
@@ -129,8 +132,8 @@
 .bd-apps-part { grid-column: 1 / -1; }
 .bd-apps-part h3 { display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .bd-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: var(--sp-2); }
-.bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
-.bd-app:hover { background-color: var(--hover); }
+.bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: calc(var(--sp-15) + 1px); border: 0; border-radius: var(--r-panel); background: var(--field); box-shadow: var(--card-shadow); }
+.bd-app:hover { background-image: linear-gradient(var(--hover), var(--hover)); box-shadow: var(--card-lift); }
 .bd-app-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: pointer; }
 /* The app's icon, as Mini shows it (core/appIcon.ts): a picture with its own ground, so it is the same in light and dark. */
 .bd-face { flex: none; display: block; -webkit-user-drag: none; }
@@ -142,7 +145,7 @@
 .bd-app-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 /* The second line: what is worth knowing first (it is open, or it is new), then when it was changed. */
 .bd-app-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); }
-.bd-app-new, .bd-app-in { color: var(--ink); }
+.bd-app-new, .bd-app-in, .bd-app-unmade { color: var(--ink); }
 .bd-app-now { padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); }
 /* While its name is edited a card keeps its mark where it was, so it still looks like the same app. */
 /* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */
@@ -206,15 +209,15 @@
 .bd-notes-offer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin: var(--sp-15) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .bd-notes-offer > p { margin: 0; }
 /* The box grows with what is typed (field-sizing), up to a third of the window; then it scrolls. */
-.bd-thread-composer { flex: none; display: flex; flex-direction: column; margin: var(--sp-2) var(--sp-3) var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-panel); background: var(--field); }
-.bd-thread-composer:focus-within { border-color: var(--focus-ring); }
+.bd-thread-composer { flex: none; display: flex; flex-direction: column; margin: var(--sp-2) var(--sp-3) var(--sp-3); border: 0; padding: 1px; border-radius: var(--r-panel); background: var(--field); box-shadow: var(--field-ring), var(--card-lift); }
+.bd-thread-composer:focus-within { box-shadow: inset 0 0 0 1px var(--focus-ring), var(--card-lift); }
 .bd-thread-composer > :first-child { min-width: 0; }
 .bd-thread-composer textarea { field-sizing: content; min-height: var(--sp-10); max-height: 33vh; border: 0; background: none; resize: none; }
 /* The frame around the box shows focus; the field inside draws no ring or edge of its own. */
 .bd-thread-composer textarea.inp, .bd-thread-composer textarea.inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .bd-thread-composer textarea.inp:focus { outline: none; box-shadow: none; }
 .bd-thread-send { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15) var(--sp-15); }
 /* Send and Stop are the box's one strong mark: ink, so Publish stays the only accent button on the screen. */
-.bd-thread-send > .ib.mini-ib:not(:disabled) { border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); }
+.bd-thread-send > .ib.mini-ib:not(:disabled) { border-radius: var(--r-pill); background: var(--fill-sheen), var(--ink-fill); color: var(--on-ink); box-shadow: var(--fill-shadow); }
 .bd-thread-send > .ib.mini-ib:disabled { border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); }
 /* Point at your app (Labs): what was pointed at, numbered like the rings on the stage, and its quick changes. They sit inside the
    box's frame, above the words, because the next words are about them. */
@@ -341,10 +344,10 @@ p.bd-ask-none { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--f
 .bd-work-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-3) var(--sp-3); background: var(--wash); box-sizing: border-box; }
 .bd-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .bd-stage-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.bd-stage-view { flex: 1; min-height: var(--bd-stage-min); display: flex; justify-content: center; border-radius: var(--r-in); border: 1px solid var(--hair); background: var(--fill); overflow: hidden; }
+.bd-stage-view { flex: 1; min-height: var(--bd-stage-min); display: flex; justify-content: center; border-radius: var(--r-in); border: 1px solid transparent; background: var(--fill); box-shadow: var(--canvas-shadow); overflow: hidden; }
 .bd-stage-view.phone, .bd-stage-view.tablet { padding: var(--sp-4); }
 .bd-stage-frame { display: block; width: 100%; height: 100%; min-height: var(--bd-stage-min); border: 0; background: var(--ground); }
-.bd-stage-view.phone .bd-stage-frame, .bd-stage-view.tablet .bd-stage-frame { border: 1px solid var(--hair); border-radius: var(--r-lg); }
+.bd-stage-view.phone .bd-stage-frame, .bd-stage-view.tablet .bd-stage-frame { border: 1px solid transparent; box-shadow: var(--card-shadow); border-radius: var(--r-lg); }
 .bd-stage-view.phone .bd-stage-frame { max-width: 390px; }
 .bd-stage-view.tablet .bd-stage-frame { max-width: 768px; }
 .bd-stage-device { display: inline-flex; align-items: center; gap: var(--sp-2); flex-wrap: nowrap; min-width: 0; }
@@ -354,7 +357,7 @@ p.bd-ask-none { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--f
 .bd-stage-busy { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-in); background: var(--wash); color: var(--ink); font-size: var(--fs-sm); }
 /* The stage before there is an app: the checklist, then what the plan says the app will do (or a still outline of one). Nothing
    here moves; the kit's skeleton shimmer is the only motion, and it stops under reduced motion. */
-.bd-build { flex: 1; min-height: 320px; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: var(--sp-6); padding: var(--sp-6) var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-in); background: var(--ground); box-sizing: border-box; }
+.bd-build { flex: 1; min-height: 320px; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: var(--sp-6); padding: calc(var(--sp-6) + 1px) calc(var(--sp-4) + 1px); border: 0; border-radius: var(--r-in); background: var(--ground); box-shadow: var(--canvas-shadow); box-sizing: border-box; }
 .bd-build-card, .bd-build-plan { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: var(--sp-3); }
 .bd-build-h { font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .bd-build-plan { gap: var(--sp-2); padding-top: var(--sp-5); border-top: 1px solid var(--hair); }
@@ -459,7 +462,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .bd-compare-line:focus-visible { outline: none; }
 .bd-compare-line:focus-visible::before { width: var(--sp-1); margin-left: calc(var(--sp-05) * -1); }
 .bd-compare-tags { position: absolute; left: var(--sp-2); right: var(--sp-2); bottom: var(--sp-2); display: flex; justify-content: space-between; gap: var(--sp-2); pointer-events: none; }
-.bd-compare-tag { pointer-events: auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--sp-05) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.bd-compare-tag { pointer-events: auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: calc(var(--sp-05) + 1px) calc(var(--sp-15) + 1px); border: 0; box-shadow: var(--pill-shadow); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 /* A tint over its own ground: the app under the label never shows through its words. */
 .bd-compare-tag:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
 /* Under 720 px one thing at a time, full height: the app or the chat (the switch under the header), with the box always there. The
@@ -508,7 +511,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .strip { padding: var(--sp-15) var(--sp-25); border-radius: var(--r-in); background: var(--warn-wash); border: 1px solid var(--hair); color: var(--ink); font-size: var(--fs-sm); }
 
 /* ---- panels */
-.panel { background: var(--c-card-c, var(--raised)); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-panel)); padding: var(--pad); display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.panel { background: var(--c-card-c, var(--raised)); border: 0; box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-panel)); padding: var(--pad); display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
 /* Fields and lists in a panel start where its title does. */
 .panel > .cap-t + .stack { padding: 0 var(--sp-2) var(--sp-2); }
 .panel > .cap-t, .ph .cap-t { padding: var(--sp-1) var(--sp-25) 0; }
@@ -565,7 +568,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .editor { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .ed-bar { display: flex; align-items: center; gap: var(--sp-25); padding: 0 var(--sp-05); min-height: 30px; }
 .ed-bar .mono { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
-.code { width: 100%; box-sizing: border-box; min-height: 420px; height: 56vh; resize: vertical; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-in); background: var(--field); color: var(--ink); font-size: var(--fs-sm); line-height: 1.55; tab-size: 2; white-space: pre; overflow: auto; }
+.code { width: 100%; box-sizing: border-box; min-height: 420px; height: 56vh; resize: vertical; padding: var(--sp-25) var(--sp-3); border: 1px solid transparent; box-shadow: var(--c-field-sh, var(--field-ring)); border-radius: var(--r-in); background: var(--field); color: var(--ink); font-size: var(--fs-sm); line-height: 1.55; tab-size: 2; white-space: pre; overflow: auto; }
 .code:focus { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 .code.ro { margin: 0; }
 /* The code box is as tall as the editor; a command or a last reply is as tall as its text. */
@@ -584,7 +587,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .pv-err { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-in); background: var(--danger-wash); color: var(--danger-ink); font-size: var(--fs-sm); }
 .pv-err > div { min-width: 0; overflow-wrap: anywhere; }
 .pv-err svg { flex: none; margin-top: var(--sp-05); }
-.pv-toast { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-25); border-radius: var(--r-in); background: var(--raised); border: 1px solid var(--hair); font-size: var(--fs-sm); }
+.pv-toast { display: flex; align-items: center; gap: var(--sp-2); padding: calc(var(--sp-1) + 1px) calc(var(--sp-1) + 1px) calc(var(--sp-1) + 1px) calc(var(--sp-25) + 1px); border-radius: var(--r-in); background: var(--raised); border: 0; box-shadow: var(--card-lift); font-size: var(--fs-sm); }
 .calls > summary { padding: var(--sp-15) var(--sp-05); color: var(--muted); font-size: var(--fs-sm); }
 .calls > summary:hover { color: var(--ink); }
 .log { display: grid; gap: var(--sp-05); font-variant-numeric: tabular-nums; }
@@ -596,7 +599,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 
 /* ---- widget simulator: a tile is one Dashboard cell (sm) or two cells wide (md) */
 .dash { padding: var(--pad); border-radius: var(--r-in); background: var(--desk); box-shadow: inset 0 0 0 1px var(--hair); }
-.tile { --cell: 164px; box-sizing: border-box; width: 100%; max-width: var(--cell); min-height: 132px; background: var(--raised); border: 1px solid var(--hair); border-radius: var(--r-in); padding: var(--sp-25) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.tile { --cell: 164px; box-sizing: border-box; width: 100%; max-width: var(--cell); min-height: 132px; background: var(--raised); border: 0; box-shadow: var(--card-shadow); border-radius: var(--r-in); padding: calc(var(--sp-25) + 1px) calc(var(--sp-3) + 1px); display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .tile[data-size="m"] { max-width: calc(var(--cell) * 2 + var(--gap)); }
 .tile[data-size="l"] { max-width: calc(var(--cell) * 2 + var(--gap)); min-height: calc(132px * 2 + var(--gap)); }
 /* BLD-05: the Widget tab's choices above the simulator */
@@ -621,13 +624,13 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .spark { display: block; width: 100%; height: 32px; }
 .wt { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .wt th { text-align: left; font-weight: var(--fw-medium); color: var(--muted); }
-.palette { background: var(--pop); border: 1px solid var(--hair2); border-radius: var(--r-in); box-shadow: var(--pop-shadow); padding: var(--pad-in); display: grid; gap: var(--sp-05); max-width: 420px; }
+.palette { background: var(--pop); border: 0; border-radius: var(--r-in); box-shadow: var(--pop-shadow); padding: calc(var(--pad-in) + 1px); display: grid; gap: var(--sp-05); max-width: 420px; }
 .pal-in { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); color: var(--muted); border-bottom: 1px solid var(--hair); }
 .topband { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 30px; padding: 0 var(--pad); border-radius: var(--r-in); background: var(--side); border: 1px solid var(--hair); }
 .alert { display: inline-flex; align-items: center; gap: var(--sp-15); height: 22px; padding: 0 var(--pad); border-radius: var(--r-tile); font-size: var(--fs-sm); background: var(--warn-wash); color: var(--warn-ink); }
 .alert.danger { background: var(--danger-wash); color: var(--danger-ink); }
 .alert.ok { background: var(--ok-wash); color: var(--ok-ink); }
-.skill { background: var(--c-card-c, var(--raised)); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-in)); padding: var(--sp-25) var(--sp-3); display: grid; gap: var(--sp-2); }
+.skill { background: var(--c-card-c, var(--raised)); border: 0; box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-in)); padding: calc(var(--sp-25) + 1px) calc(var(--sp-3) + 1px); display: grid; gap: var(--sp-2); }
 .sk-h { display: flex; align-items: center; gap: var(--sp-15); }
 .skill pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -673,7 +676,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 ul.rd-items { display: grid; gap: var(--sp-05); padding-top: var(--sp-05); }
 
 /* ---- draft with agent */
-.draftbar { background: var(--ground); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); display: grid; gap: var(--sp-15); }
+.draftbar { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); display: grid; gap: var(--sp-15); }
 .db-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .db-form .inp { flex: 1 1 160px; min-width: 0; }
 /* The kit field is --field-h (30px) and a button --hit (28px); in one row the Draft button matches the field. */
@@ -822,8 +825,8 @@ ol.st-log { display: grid; gap: var(--sp-15); max-height: 360px; overflow-y: aut
 /* Rapid (Labs): the takes on one sentence, side by side, each in the preview. */
 .rp { display: grid; gap: var(--sp-25); min-width: 0; }
 .rp-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-25); grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
-.rp-take { display: grid; gap: var(--sp-15); align-content: start; min-width: 0; padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-panel)); background: var(--c-card-c, var(--raised)); }
-.rp-take[data-near="true"] { border-color: var(--accent); }
+.rp-take { display: grid; gap: var(--sp-15); align-content: start; min-width: 0; padding: calc(var(--sp-25) + 1px); border: 0; box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-panel)); background: var(--c-card-c, var(--raised)); }
+.rp-take[data-near="true"] { box-shadow: inset 0 0 0 1px var(--accent), var(--card-shadow); }
 .rp-h { display: flex; gap: var(--sp-2); align-items: baseline; flex-wrap: wrap; }
 .rp-stage { min-width: 0; border-radius: var(--r-in); overflow: hidden; }
 /* A banner with a line under its title is two lines tall: its button sits in the middle, not beside the first. */
@@ -835,8 +838,8 @@ ol.st-log { display: grid; gap: var(--sp-15); max-height: 360px; overflow-y: aut
 .fo-in { min-height: 5.5em; }
 .fo-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
 .fo-grid[data-expanded="true"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); }
-.fo-tile { display: grid; gap: var(--sp-1); align-content: start; min-width: 0; padding: var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-panel)); background: var(--c-card-c, var(--raised)); }
-.fo-tile[data-starred="true"] { border-color: var(--accent); }
+.fo-tile { display: grid; gap: var(--sp-1); align-content: start; min-width: 0; padding: calc(var(--sp-2) + 1px); border: 0; box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-panel)); background: var(--c-card-c, var(--raised)); }
+.fo-tile[data-starred="true"] { box-shadow: inset 0 0 0 1px var(--accent), var(--card-shadow); }
 .fo-stage .frame { height: 220px; }
 .fo-tile[data-big="true"] { grid-column: 1 / -1; order: -1; }
 .fo-tile[data-big="true"] .fo-stage .frame { height: 420px; }
@@ -857,7 +860,7 @@ ol.st-log { display: grid; gap: var(--sp-15); max-height: 360px; overflow-y: aut
 ul.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
 .fo-edit { display: flex; gap: var(--sp-1); min-width: 0; }
 .fo-edit .inp { flex: 1; min-width: 0; }
-.fo-note { position: sticky; bottom: var(--sp-3); justify-self: end; width: min(340px, 100%); display: grid; gap: var(--sp-1); padding: var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-panel); background: var(--pop); box-shadow: var(--pop-shadow); }
+.fo-note { position: sticky; bottom: var(--sp-3); justify-self: end; width: min(340px, 100%); display: grid; gap: var(--sp-1); padding: calc(var(--sp-2) + 1px); border: 0; border-radius: var(--r-panel); background: var(--pop); box-shadow: var(--pop-shadow); }
 .fo-note[data-side="left"] { justify-self: start; }
 .fo-note[data-tucked="true"] { width: auto; padding: 0; border-radius: var(--r-pill); }
 .fo-note-h { display: flex; gap: var(--sp-1); align-items: center; color: var(--ink2); cursor: grab; touch-action: none; user-select: none; }
@@ -1063,3 +1066,7 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 :is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details)[open] > summary::before { transform: rotate(45deg); }
 /* The four typefaces share the row, so the track has no empty end. */
 .bd-look > .mini-seg > button { flex: 1; }
+
+/* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
+@media (forced-colors: active) { .bd-start-box:focus-within, .bd-thread-composer:focus-within { outline: 2px solid Highlight; outline-offset: -1px; } }
+@media (forced-colors: active) { .bd-start-box, .bd-app, .bd-thread-composer, .bd-build, .bd-compare-tag, .panel, .skill, .tile, .rp-take, .fo-tile, .pv-toast, .palette, .fo-note { border: 1px solid CanvasText; } }

@@ -54,10 +54,13 @@ Options: `--id` (default `dev.local.<name>`), `--title`, `--publisher id:Name`, 
 ## Dev host
 
 ```sh
+node tools/dev-host/server.mjs --app apps/notes --build "pnpm watch"      # one app from its folder, shown again after every build
 node tools/dev-host/server.mjs [--port 7411] [--packages packages/.local] [--workspace /tmp/mini-ws]
 ```
 
-Then open `http://127.0.0.1:7411/shell?app=dev.mini.notes&theme=dark&slot=pane` (query: `app`, `view`, `slot`, `theme`, `w`, `h`, `params` as JSON).
+Open `http://127.0.0.1:7411` for the page people work in: the screen, the widgets, the launcher commands, what the person allows, what other apps answer and the stored data ([Testing](../developer/testing.md#3-the-dev-host); `dev-host/workbench.mjs`, `dev-host/workbench/`).
+
+For a script, open `http://127.0.0.1:7411/shell?app=dev.mini.notes&theme=dark&slot=pane` (query: `app`, `view`, `slot`, `theme`, `w`, `h`, `params` as JSON).
 
 What it mocks, from `docs/HOST_API.md`:
 
@@ -66,7 +69,7 @@ What it mocks, from `docs/HOST_API.md`:
 * `storage.kv` (in memory), `host.fs` (real files, confined to the workspace folder; the `${workspace}` placeholder is expanded), `host.pty` (real shells through `python3` and `pty-helper.py`, with the PTY WebSocket, resize and scrollback replay), `actions/invoke` (worker actions run `worker.js` in Node with a `ctx`; UI actions are sent to the open view through the fake shell), the events WebSocket.
 * The fake shell page does the bridge handshake (`hello` / `init`) and records what the app sends in `window.__shell` (`messages`, `toasts`, `opened`, `send`, `setTheme`).
 
-What it does not do: approvals (everything declared is granted), vault, model, net.fetch, webview, accounts, the portal, or any persistence. It is for developing and testing; the product is the Rust host.
+What it does not do: approvals (a declared capability works until you turn it off on the page), a real vault, model, webview, accounts, the portal, or any persistence. It is for developing and testing; the product is the Rust host.
 
 ## End-to-end checks
 

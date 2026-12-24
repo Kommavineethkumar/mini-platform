@@ -7,6 +7,7 @@ import { csvFileName, pickColumns, toCsv, toHtml, toMarkdown, toTsv, type TableP
 import { copyText } from "../clipboard";
 import { capturePageActionSource, isCurrentPageActionSource } from "../integrations";
 import { quietToast } from "../live";
+import { openInTables } from "../openInTables";
 import { copyTable, readPageTables, tablesTab, type TablesRead } from "../pageTables";
 import { saveBlob } from "../saveText";
 import { activeTab } from "../state";
@@ -56,7 +57,7 @@ function Panel({ tabId }: { tabId: string }) {
     quietToast("The tables were closed because another tab is in front.");
   }, [front, open]);
 
-  if (now.state === "ready" && now.tables.length) return <Tables tables={now.tables} more={now.more} />;
+  if (now.state === "ready" && now.tables.length) return <Tables tables={now.tables} more={now.more} page={now.source} />;
   const says = SAYS[now.state === "ready" ? "none" : now.state];
   return (
     <Dialog title={TITLE} width={640} onClose={close} footer={<Button onClick={close}>Close</Button>}>
@@ -66,7 +67,7 @@ function Panel({ tabId }: { tabId: string }) {
   );
 }
 
-function Tables({ tables, more }: { tables: PageTable[]; more: number }) {
+function Tables({ tables, more, page }: { tables: PageTable[]; more: number; page: { url: string; private: boolean } }) {
   const [at, setAt] = useState(() => tableInSight(tables));
   // The ticks of each table, by its place in the list; a table that was not touched has every column.
   const [ticks, setTicks] = useState<Record<number, boolean[]>>({});
@@ -92,6 +93,10 @@ function Tables({ tables, more }: { tables: PageTable[]; more: number }) {
   const tell = (ok: boolean, done: string, failed: string) => setSaid(ok ? done : failed);
   const copySheet = async () => tell(await copyTable(toTsv(pick), toHtml(pick)), `Copied ${what}. Paste into a spreadsheet.`, "Mini couldn't copy the table. Try again.");
   const copyMarkdown = async () => tell(await copyText(toMarkdown(pick)), `Copied ${what} as Markdown.`, "Mini couldn't copy the table. Try again.");
+  const openTable = async () => {
+    const failed = await openInTables(table, pick, { url: page.url, title: activeTab.value?.title ?? "" });
+    if (failed) setSaid(failed); else close();
+  };
   const save = () => {
     const name = csvFileName(table.name);
     tell(saveBlob(name, toCsv(pick), "text/csv;charset=utf-8"), `Saving ${name} to your downloads.`, "Mini couldn't save the file. Try again.");
@@ -104,6 +109,7 @@ function Tables({ tables, more }: { tables: PageTable[]; more: number }) {
         <span class="pt-said" role="status">{none ? "Tick at least one column." : said}</span>
         <Button onClick={() => void copyMarkdown()} disabled={none}>Copy as Markdown</Button>
         <Button onClick={save} disabled={none}>Save as CSV</Button>
+        {!page.private && <Button onClick={() => void openTable()} disabled={none}>Open in Tables</Button>}
         <Button kind="primary" onClick={() => void copySheet()} disabled={none}>Copy for a spreadsheet</Button>
       </>}>
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "radiogroup" wherever there is a label */}

@@ -44,7 +44,7 @@ describe("Next hour", () => {
     sound(none);
     expect(none).toMatchObject({ kind: "empty", empty: { text: "Nothing is planned. Say what the next hour is for." }, glance: { text: "Nothing planned" } });
     const past = [1, 2, 3].map((n) => hour(`p${n}`, "09:00", { status: "completed", category: "Learning" }));
-    expect(nextHourWidget(past, [], NOW).empty?.text).toContain("learning block");
+    expect(nextHourWidget(past, [], NOW).empty?.text).toContain("hour of learning");
   });
 
   it("plans no hour that would start tomorrow", () => {

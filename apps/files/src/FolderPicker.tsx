@@ -3,6 +3,7 @@ import { mini } from "@mini/sdk";
 import { Button, Dialog, fileNameProblem, Icon, platformKind } from "@mini/kit";
 import { api, explain } from "./api";
 import { sortEntries } from "./core";
+import { useFocusBack, useRowKeys } from "./focus";
 import { joinPath, requireLeafName } from "./policy";
 
 const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
@@ -34,6 +35,8 @@ export function FolderPicker({ verb, target, many, start, pending, error, onPick
   }, [folder, target]);
   // The folder pressed goes away with the list it was in: the list holds focus while the next one is read, then its first row.
   const list = useRef<HTMLElement>(null);
+  const keys = useRowKeys(list, "button.file-row");
+  useFocusBack(pending); // it could not be moved or copied: the chooser is still here
   const enter = (next: string, leaves: boolean) => { if (leaves) list.current?.focus({ preventScroll: true }); setFolder(next); };
   useEffect(() => {
     if (folders && list.current && document.activeElement === list.current) list.current.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
@@ -84,7 +87,7 @@ export function FolderPicker({ verb, target, many, start, pending, error, onPick
       <Button size="sm" kind="primary" disabled={making} onClick={() => void make()}>Create</Button>
     </fieldset>}
     {naming?.error && <div class="error-note" role="alert"><Icon name="warn" size={13} />{naming.error}</div>}
-    <section ref={list} tabIndex={-1} class="picker-list" aria-label={`Folders in ${here}`}>
+    <section ref={list} {...keys} tabIndex={-1} class="picker-list" aria-label={`Folders in ${here}`}>
       {folders === undefined && <p class="muted" role="status">Reading folders…</p>}
       {folders?.map((f) => <button key={f.path} type="button" class={`file-row${itself(f.path) ? " pick-itself" : ""}`} disabled={pending || asking || itself(f.path)} onClick={() => enter(f.path, true)}><span class="ficon tone-folder" aria-hidden="true"><Icon name="folder" size={14} /></span><span class="file-name">{f.name}</span>{itself(f.path) && <span class="row-meta">Can’t go into itself</span>}</button>)}
       {folders?.length === 0 && !failed && <p class="muted">No folders inside {here}.</p>}

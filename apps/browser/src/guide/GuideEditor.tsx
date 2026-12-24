@@ -7,8 +7,9 @@ import { covers, keptArea, meet, type Doc, type Rect } from "../markup/model";
 import { occlude } from "../shell";
 import { activeTab } from "../state";
 import { anchorBelow, Popup } from "../ui/common";
-import { copySteps, drop, editGuide, guide, hasUnsaved, openNote, redoGuide, saveAsPage, saveToNotes, setPicture, undoGuide, type GuideShot, type GuideState } from "./live";
+import { askTask, copySteps, drop, editGuide, guide, hasUnsaved, openNote, openTask, redoGuide, saveAsPage, saveToNotes, setPicture, undoGuide, type GuideShot, type GuideState } from "./live";
 import { PictureEditor } from "./PictureEditor";
+import { TaskDialog } from "./TaskDialog";
 import { dropStep, joinStep, moveStep, setStep, setText, TEXT_MAX, TITLE_MAX, type Step } from "./steps";
 import { steps as howMany } from "./GuideBar";
 import "../markup/markup.css";
@@ -56,7 +57,7 @@ function Editor({ g }: { g: GuideState }) {
   const move = (i: number, to: number) => { const next = moveStep(now, i, to); if (next !== now) { change(next); focusStep(to); } };
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || asking || more || menu || open !== null) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || asking || more || menu || g.task || open !== null) return;
     const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase(), take = () => { e.preventDefault(); e.stopPropagation(); };
     if (e.key === "Escape" && !mod) { take(); if (e.repeat) return; if (typing(e.target)) root.current?.focus({ preventScroll: true }); else leave(); return; }
     if (mod && !e.altKey && key === "z") { take(); setAlso(""); if (e.shiftKey) redoGuide(); else undoGuide(); return; }
@@ -98,18 +99,21 @@ function Editor({ g }: { g: GuideState }) {
         </div>
       </div>
       <div class="gd-foot">
-        <p class="gd-said" role="status" data-kind={g.problem ? "problem" : undefined}>
-          <span>{g.problem?.text ?? (g.busy === "notes" ? (g.far ? `Keeping picture ${g.far.n} of ${g.far.of}…` : "Saving the note…") : g.busy === "page" ? "Making the page…" : g.done?.text ?? also)}</span>
-          {g.problem?.bare && <Button size="sm" onClick={() => void saveToNotes(false)}>Save without the pictures</Button>}
+        <p class="gd-said" role="status" data-kind={g.problem && !g.task ? "problem" : undefined}>
+          {/* While its dialog is open, a task's news is said there. */}
+          <span>{g.task ? "" : g.problem?.text ?? (g.busy === "notes" ? (g.far ? `Keeping picture ${g.far.n} of ${g.far.of}…` : "Saving the note…") : g.busy === "page" ? "Making the page…" : g.done?.text ?? also)}</span>
+          {g.done?.task && <Button size="sm" onClick={() => { if (g.done?.task) openTask(g.done.task); }}>Open the task</Button>}
+          {!g.task && g.problem?.bare && <Button size="sm" onClick={() => void saveToNotes(false)}>Save without the pictures</Button>}
         </p>
         <div class="gd-acts">
           {/* Saved, and nothing changed since: a second press must not make a second note. */}
           {g.note?.of === now ? <Button kind="primary" icon="note" onClick={() => { if (g.note) openNote(g.note.id); }}>Open the note</Button> : <BusyButton kind="primary" icon="note" busy={g.busy === "notes"} disabled={busy || !now.steps.length} onClick={() => { setAlso(""); void saveToNotes(); }}>Save to Notes</BusyButton>}
-          <IconButton icon="more" label="More ways to keep it" haspopup="menu" expanded={!!more} disabled={busy || !now.steps.length} onClick={(e) => { const el = e.currentTarget as HTMLElement; setMore({ x: anchorBelow(el, 232).x, y: Math.max(8, el.getBoundingClientRect().top - 76) }); }} />
+          <IconButton icon="more" label="More ways to keep it" haspopup="menu" expanded={!!more} disabled={busy || !now.steps.length} onClick={(e) => { const el = e.currentTarget as HTMLElement; setMore({ x: anchorBelow(el, 232).x, y: Math.max(8, el.getBoundingClientRect().top - 107) }); }} />
         </div>
       </div>
       {more && (
         <Popup label="More ways to keep it" x={more.x} y={more.y} width={232} onClose={() => setMore(null)}>
+          <MenuItem icon="kanban" onClick={() => { setMore(null); setAlso(""); askTask(); }}>Add as a task…</MenuItem>
           <MenuItem icon="doc" onClick={() => { setMore(null); setAlso(""); void saveAsPage(); }}>Save as a page</MenuItem>
           <MenuItem icon="copy" onClick={() => { setMore(null); setAlso(""); void copySteps(); }}>Copy the steps as text</MenuItem>
         </Popup>
@@ -127,6 +131,7 @@ function Editor({ g }: { g: GuideState }) {
       {at && atShot && open !== null && (
         <PictureEditor shot={atShot} step={at} n={open + 1} onDone={(doc) => { const n = setPicture(open, doc); setAlso(n ? `Covered in ${plural(n, "other picture")} too` : ""); setOpen(null); requestAnimationFrame(() => list.current?.querySelectorAll<HTMLElement>(".gd-step")[open]?.querySelector<HTMLElement>(".gd-pic")?.focus({ preventScroll: true })); }} />
       )}
+      {g.task && <TaskDialog g={g} task={g.task} />}
       {asking && (
         <Dialog alert width={380} title="Leave without saving the guide?" onClose={() => setAsking(false)}
           footer={<><Button onClick={() => setAsking(false)}>Keep working on it</Button><Button kind="danger" onClick={() => { setAsking(false); drop(); }}>Leave and drop it</Button></>}>

@@ -10,9 +10,9 @@ export type FakePortal = ReturnType<typeof fakePortal>;
 
 const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic", u_sam: "Sam", u_sam2: "Sam" };
 
-export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** What the host answers to `openItems`. */ open?: { known: boolean; items: unknown[] }; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
+export function fakePortal(init: { /** Tasks Asha gave a teammate, and her own. */ given?: unknown[]; mine?: unknown[]; shelf?: [string, unknown][]; items?: [string, unknown][]; /** What apps told of: the entry, who wrote it and when. */ activity?: [string, unknown, string, number][]; /** What people say of themselves, each by their own id, in the workspace. */ status?: [string, unknown][]; /** Asha's other workspaces. */ workspaces?: { id: string; name: string; role?: string }[]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** What the host answers to `openItems`. */ open?: { known: boolean; items: unknown[] }; /** A Portal from before it could search messages, or one that did not look at all of them. */ oldPortal?: true; partial?: true; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
   const room = (list: [string, unknown][] = []) => new Map<string, Entry>(list.map(([id, value], i) => [id, { value, seq: i + 1, by: "u_ben", at: 1 }]));
-  const rooms: Record<string, Map<string, Entry>> = { shelf: room(init.shelf), items: room(init.items), people: room() };
+  const rooms: Record<string, Map<string, Entry>> = { shelf: room(init.shelf), items: room(init.items), people: room(), activity: new Map((init.activity ?? []).map(([id, value, by, at], i) => [id, { value, seq: i + 1, by, at }])), status: new Map((init.status ?? []).map(([who, value], i) => [`status:${who}`, { value, seq: i + 1, by: who, at: 1 }])) };
   const channels: Channel[] = [];
   const sent: Args[] = [], read: string[] = [];
   let seq = 100;
@@ -27,7 +27,10 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
     const ok = (b: unknown) => ({ status: 200, body: b });
     const no = (r: Refusal) => ({ status: r.status, body: { error: { code: r.code, message: r.message, detail: r.reason ? { code: r.reason } : {} } } });
     for (const [part, r] of Object.entries(init.refuse ?? {})) if (`${method} ${path}`.includes(part)) return no(r);
-    if (path === "me") return ok({ user: { id: "u_asha", name: "Asha" }, orgs: [{ id: "o1", name: "Acme", role: "member", workspaces: [{ id: "w1", name: "Product", role: "member", projects: [{ id: "p1", name: "Launch", role: "member" }] }] }] });
+    if (path === "me") return ok({ user: { id: "u_asha", name: "Asha" }, orgs: [{ id: "o1", name: "Acme", role: "member", workspaces: [{ id: "w1", name: "Product", role: "member", projects: [{ id: "p1", name: "Launch", role: "member" }] }, ...(init.workspaces ?? [])] }] });
+    if (path === "orgs/o1/tasks/given" && init.given) return ok({ tasks: init.given });
+    if (path === "orgs/o1/tasks?assignee=me" && init.mine) return ok({ tasks: init.mine });
+    if (method === "POST" && /^tasks\/[^/]+\/comments$/.test(path)) return ok({ comments: [] });
     const q = /^orgs\/o1\/people\?.*\bq=([^&]*)/.exec(path);
     if (q) {
       const like = decodeURIComponent(q[1]).toLowerCase();
@@ -44,15 +47,18 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
       const next = all.filter((e) => e.seq > from), events = next.slice(0, Number(f[2]));
       return ok({ events, cursor: events.at(-1)?.seq ?? head, epoch: init.epoch ?? 0, resync: false, hasMore: next.length > events.length });
     }
-    const r = /^orgs\/o1\/collab\/(?:project\/p1|workspace\/w1)\/core\/(\w+)(\/ops)?$/.exec(path);
+    const r = /^orgs\/o1\/collab\/(?:project\/p1|workspace\/(w\d))\/core\/(\w+)(\/ops)?$/.exec(path);
     if (r) {
-      const entries = rooms[r[1]];
-      if (!r[2]) return ok({ head: seq, entries: Object.fromEntries(entries) });
+      // The rooms of another workspace go by its id: "status/w2". So does this one's `starters`, which its project has too.
+      const name = r[1] && (r[1] !== "w1" || r[2] === "starters") ? `${r[2]}/${r[1]}` : r[2];
+      rooms[name] ??= new Map();
+      const entries = rooms[name];
+      if (!r[3]) return ok({ head: seq, entries: Object.fromEntries(entries) });
       const applied: unknown[] = [], rejected: unknown[] = [];
       (body.ops as { op: string; id: string; value?: unknown; ifSeq?: number }[]).forEach((o, i) => {
         const now = entries.get(o.id);
         if (o.ifSeq !== undefined && o.ifSeq !== (now?.seq ?? 0)) { rejected.push({ i, code: "conflict", current: now ?? null }); return; }
-        if (o.op === "del") entries.delete(o.id); else entries.set(o.id, { value: o.value, seq: ++seq, by: "u_asha", at: 1 });
+        if (o.op === "del") entries.delete(o.id); else entries.set(o.id, { value: o.value, seq: ++seq, by: "u_asha", at: name === "picks" ? Date.now() : 1 });
         applied.push({ i, seq });
       });
       return ok({ applied, rejected });
@@ -64,6 +70,12 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
         const c = channels.find((x) => x.title === body.title) ?? channel(body.title, []);
         if (!c.members.includes("u_asha")) c.members.push("u_asha");
         return ok({ conversation: wire(c) });
+      }
+      if (at === "/search") {
+        if (init.oldPortal) return no({ status: 404, code: "not_found", message: "Conversation not found." });
+        const q = Object.fromEntries(query.split("&").map((x) => x.split("=").map(decodeURIComponent))) as Record<string, string>;
+        const hits = channels.filter((c) => c.members.includes("u_asha")).flatMap((c) => c.messages.filter((m) => (!q.by || m.from === `user:${q.by}`) && q.q.toLowerCase().split(" ").every((w) => String(m.body).toLowerCase().includes(w))).map((m) => ({ conversation: c.id, title: c.title, id: m.id, seq: m.seq, from: m.from, at: m.at, text: m.body, ...(m.via ? { via: m.via } : {}) }))).sort((a, b) => Number(b.at) - Number(a.at));
+        return ok({ org: "o1", matches: hits.slice(0, Number(q.limit)), names: Object.fromEntries(Object.entries(PEOPLE).map(([id, n]) => [`user:${id}`, n])), more: hits.length > Number(q.limit), partial: init.partial === true });
       }
       const [, id, what] = at.split("/");
       const c = channels.find((x) => x.id === id);
@@ -78,7 +90,7 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
       const twice = c.messages.find((m) => m.clientId === body.clientId);
       if (twice) return ok({ message: twice });
       for (const m of String(body.body).matchAll(/@\{user:([^}]+)\}/g)) if (PEOPLE[m[1]] && m[1] !== "u_vic" && !c.members.includes(m[1])) c.members.push(m[1]);
-      return ok({ message: say(c, "u_asha", body.body, { clientId: body.clientId, ...(body.subject ? { subject: body.subject } : {}) }) });
+      return ok({ message: say(c, "u_asha", body.body, { clientId: body.clientId, ...(body.subject ? { subject: body.subject } : {}), ...(body.subject === "question" ? { at: Date.now() } : {}) }) });
     }
     return no({ status: 404, code: "not_found", message: `No ${path} here.` });
   };

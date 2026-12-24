@@ -74,5 +74,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one names who looks after what, the oth
     scope = await be(asha);
     await undoAsk(scope, again);
     expect((await readAsk(scope))?.topics.length).toBe(3);
+    // Without a topic there is no list, and Undo brings it back as well.
+    await undoAsk(scope, await keepAsk(scope, [], await readAsk(scope)));
+    expect((await readAsk(scope))?.topics.length).toBe(3);
   } finally { await t.end(); }
 }, 120_000);

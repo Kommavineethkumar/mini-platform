@@ -12,6 +12,7 @@ import { toast } from "../kitx";
 import { isoDay } from "../projects";
 import type { Session } from "../session";
 import { openBoard } from "./Projects";
+import { StatusSays } from "./StatusSays";
 
 const WIDTH = 340;
 export interface PlaceOption { value: string; label: string }
@@ -34,7 +35,7 @@ export function AddFromMessage({ m, tools, stop }: { m: Message; tools: AddTools
     setAt(at ? null : { x: r.right - WIDTH, y: r.bottom + 4, draft: startOf(m, tools.names, isoDay(), said) });
   };
   return <>
-    <button type="button" class="msg-add" data-add="" tabIndex={stop ? 0 : -1} aria-haspopup="dialog" aria-expanded={!!at}
+    <button type="button" class="msg-add" data-add="add" tabIndex={stop ? 0 : -1} aria-haspopup="dialog" aria-expanded={!!at}
       aria-label={`Add to an app: the message from ${whoText(m.from, tools.names, tools.me)}`} title="Make a task, an event or a note from this message, or from the words you selected in it" onClick={press}>Add to…</button>
     {at && <Popover x={at.x} y={at.y} width={WIDTH} role="dialog" label="Add this message to an app" modal onClose={() => setAt(null)}>
       <AddForm m={m} tools={tools} draft={at.draft} onDone={() => setAt(null)} />
@@ -42,10 +43,10 @@ export function AddFromMessage({ m, tools, stop }: { m: Message; tools: AddTools
   </>;
 }
 
-/** Up and Down go from one message's button to the next. */
+/** Up and Down go from one message's button to the same one of the next. */
 export function moveBetweenAdds(e: KeyboardEvent) {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || !(e.target instanceof HTMLElement) || e.target.dataset.add === undefined) return;
-  const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("[data-add]")];
+  const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(`[data-add="${e.target.dataset.add}"]`)];
   const next = all[all.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)];
   e.preventDefault();
   next?.focus();
@@ -122,6 +123,7 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
           <Select label="For" value={who} options={[{ value: "", label: "No one yet" }, ...people.map((a) => ({ value: a as string, label: whoText(a, names, me) }))]} onChange={(v) => { setError(""); setWho(v); }} />
           <DateField label="Due (optional)" value={d.day} min={isoDay()} onInput={(day) => change({ day })} />
         </div>
+        {who && who !== me && <StatusSays s={s} id={who.replace(/^user:/, "")} name={whoText(who as Address, names, me)} place={here?.workspace} />}
         {say && <Checkbox checked={show} onChange={setShow} label="Show the task in this conversation" />}
       </>}
       {as === "event" && <div class="brief-keep-when">

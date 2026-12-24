@@ -5,13 +5,16 @@ import type { FollowUp, Queued, SessionState } from "../core/session";
 import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
-import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memory";
+import type { Commit, MemoryContext, MemoryFile, MemoryItem, MemoryUndo } from "../core/memory";
 import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, ErrorClass, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunOwnerView, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
 import type { IssueView } from "../core/run-health-view";
 import type { DigestDropped } from "../core/background-digest";
 import type { NoModelReason } from "../core/background-model";
+import type { LookOutcome } from "../core/bot-look-run";
+import type { BotJob } from "../core/bot-jobs";
+import type { BotUpdate } from "../core/bot-updates";
 import type { Diagnosis, DiagnoseSends, InstructionPatch } from "../core/diagnose";
 import type { BackgroundModelView } from "./backgroundWords";
 import type { Setup } from "../core/setups";
@@ -47,6 +50,28 @@ export interface WorkBotView { id: string; title: string; address?: string; /** 
 export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string }
 /** Run health's Issues as last read. `unread` is set only when the first read of the book failed: the tab then shows no list text. */
 export interface HealthViewState { loading: boolean; on: boolean; issues: IssueView[]; unread?: true }
+
+/** One bot's updates and its last look, as this view read them. */
+export interface BotLookView {
+  updates: BotUpdate[];
+  /** The longer jobs it carries, those still going first (core/bot-jobs.ts). */
+  jobs?: BotJob[];
+  state?: { day: string; looks: number; usd: number; lastAt: number; last: LookOutcome; why?: NoModelReason };
+}
+/** A model a bot may look with, and the most each of its two calls can cost. */
+export interface LookModel { key: string; label: string; askUsd: number; runUsd: number }
+export interface BotLooksView {
+  byId: Record<string, BotLookView>;
+  models: LookModel[];
+  /** The model a new Start offers. */
+  suggested?: string;
+  /** The day's limit all background AI shares, and what is used of it (absent: it could not be read). */
+  capUsd: number;
+  usedUsd?: number;
+  /** The bots looking now because the person asked in this view. */
+  looking: string[];
+  loaded?: boolean;
+}
 
 /** What the Issues tab shows of the digest a background read would send. */
 export type BackgroundPreview =
@@ -259,7 +284,8 @@ export interface MemorySheetState {
   /** A refusal or an outcome worth saying ("Saved to this workspace instead"). */
   notice?: string;
   /** The last change that can be undone. */
-  undo?: { id: string; text: string };
+  /** `id`: a change in the notes' own log. `back`: what the notes said before, held here only and dropped when the sheet closes. */
+  undo?: { id?: string; text: string; back?: MemoryUndo };
   /** The same notes as a folder of files, as the agent reads them. */
   files: MemoryFile[];
   /** What changed and when, newest first. */
@@ -511,7 +537,7 @@ export interface UiState {
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
   /** When the person asked, from the palette or the key, to start or stop dictating (the message box acts on a fresh one only). */
   dictateAsk?: number;
-  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string; /** Words Mini put there for the same command before: these take their place when nobody touched them. */ instead?: string };
+  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string; /** Words Mini put there for the same command before: these take their place when nobody touched them. */ instead?: string; /** Handed over to be sent, but there was no model: it is held in the box and goes once there is one (NoModel.tsx). */ send?: boolean };
   /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there.
    *  Living seams (labs): with `put`, the composer swaps `text` for `put` only where `text` stands exactly once (`swapOnce`). */
   takeBack?: { text: string; n: number; put?: string; tidy?: boolean };
@@ -551,7 +577,7 @@ export interface UiState {
   effort: EffortLevel;
   skills: SkillInfo[];
   compacting: boolean;
-  /** A run reached its token budget and waits for the person. */
+  /** A run reached its token or cost budget and waits for the person. */
   budgetAsk?: BudgetQuestion;
   /** A task typed again and again may become a skill: the offer, its draft and its preview. Cleared by the next send. */
   skillOffer?: SkillOfferUi;
@@ -564,6 +590,8 @@ export interface UiState {
   setups: Setup[];
   setup?: Setup;
   setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string };
+  /** The Automatic checks sheet is open (ui/Hooks.tsx). It reads its own lists. */
+  hooksOpen?: boolean;
   /**
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop
@@ -710,6 +738,8 @@ export interface UiState {
   health?: HealthViewState;
   /** The Background AI block of the Issues tab, as last read. Absent until the tab first asks. */
   background?: BackgroundViewState;
+  /** What the bots brought and when they looked (controllerLooks.ts); absent until it is first read. */
+  botLooks?: BotLooksView;
   /** The "Move to another model" sheet, while it is open. */
   modelCheck?: ModelCheckState;
   /** The "What went wrong?" sheet, while it is open. */

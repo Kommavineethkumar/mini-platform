@@ -19,9 +19,11 @@ import { askedFirst, lookedLine, sameWords } from "../gitchanges/gitFeed";
 import type { Looked } from "../gitchanges/looked";
 import { reviewable } from "../gitchanges/model";
 import type { GitChanges } from "../gitchanges/useGitChanges";
+import { type PlacesLook, usePlacesIn } from "../pasted/usePlacesIn";
 import { UNDO_TTL_MS } from "../undo";
 import type { CommitHost, CommitState, PutBack, Said } from "./job";
 import { branchWord, buttonWord, type Change, commitsWord, type FileDiff, filesWord, firstChange, forgetTicks, heldBy, KIND_WORD, lineAt, locked, MOST_FILES, noteOf, setTicks, tickable, ticked } from "./model";
+import { StoppedBox } from "./StoppedBox";
 import { suggestMessage } from "./suggest";
 import { plainTrouble, type Trouble } from "./trouble";
 import { useCommitState, type ViewMemory } from "./useCommit";
@@ -43,20 +45,21 @@ interface Props {
   unsaved: readonly string[];
   /** The Editor's folder was taken back on Mini's map. */
   taken: boolean;
+  /** Which files the output of a check names, and walking through them. */
+  places: PlacesLook;
   onOpen(path: string, line: number): void;
   onSave(path: string): void;
   onLibrary(): void;
   onClose(): void;
 }
 
-/** What git or a hook refused: the sentence, then what to run, what it printed, and what git said for who asks. */
+/** What git refused: the sentence, then what to run, what it printed, and what git said for who asks. */
 function Told({ trouble }: { trouble: Trouble }) {
   const [copied, setCopied] = useState(false);
   const commands = trouble.commands?.join("\n");
   return (
     <>
       {commands && <div class="gc-run"><pre>{commands}</pre><Button size="sm" onClick={() => { void copyText(commands).then(setCopied); }}>{copied ? "Copied" : "Copy"}</Button></div>}
-      {trouble.output && <section class="gc-out" tabIndex={0} aria-label="What the check said"><pre>{trouble.output}</pre></section>}
       {trouble.details && <details class="gc-more"><summary>What git said</summary><section class="gc-out" tabIndex={0} aria-label="What git said"><pre>{trouble.details}</pre></section></details>}
     </>
   );
@@ -89,7 +92,7 @@ const Row = memo(function Row({ c, id, here, on, fixed, note, unsaved, looked, o
 });
 
 /** The message and the button. It holds what is typed itself, so the list is not drawn again with every key. */
-function Maker({ host, s, chosen, unsaved, box, go: press, onDone }: { host: CommitHost; s: CommitState; chosen: readonly Change[]; unsaved: readonly string[]; box: RefObject<HTMLTextAreaElement>; go: { current: () => void }; onDone(): void }) {
+function Maker({ host, s, chosen, unsaved, box, go: press, broke, onDone }: { /** Where the box says what is wrong with the message, when a check said so. */ broke?: string; host: CommitHost; s: CommitState; chosen: readonly Change[]; unsaved: readonly string[]; box: RefObject<HTMLTextAreaElement>; go: { current: () => void }; onDone(): void }) {
   const [text, setText] = useState(host.message());
   const [ask, setAsk] = useState(false);
   const id = useId();
@@ -108,7 +111,7 @@ function Maker({ host, s, chosen, unsaved, box, go: press, onDone }: { host: Com
     : late.length ? `${late.length === 1 ? `${basename(late[0] ?? "")} has` : `${late.length} of these files have`} edits that are not saved. A commit takes files as they are on disk, so they are saved first. To leave the edits out, untick the file.` : "";
   return (
     <div class="gc-make">
-      <textarea ref={box} class="inp gc-msg" rows={3} aria-label="Commit message" aria-describedby={hint ? id : undefined} aria-invalid={ask && !text.trim() ? true : undefined} placeholder={idea ? `What changed, and why. For example: ${idea}` : "What changed, and why"} value={text} readOnly={s.busy === "saving" || s.busy === "committing"}
+      <textarea ref={box} class="inp gc-msg" rows={3} aria-label="Commit message" aria-describedby={hint ? id : broke} aria-invalid={(ask && !text.trim()) || broke ? true : undefined} placeholder={idea ? `What changed, and why. For example: ${idea}` : "What changed, and why"} value={text} readOnly={s.busy === "saving" || s.busy === "committing"}
         onInput={(e) => { const v = e.currentTarget.value; setText(v); setAsk(false); host.setMessage(v); }}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !e.repeat) { e.preventDefault(); e.stopPropagation(); go(); } }} />
       {hint && <p id={id} class={`gc-hint${ask && !text.trim() ? " need" : ""}`} role="status">{hint}</p>}
@@ -137,7 +140,7 @@ function Send({ host, s }: { host: CommitHost; s: CommitState }) {
 
 const undoLine = (k: PutBack): string => { const name = basename(k.path); return k.kind === "new" ? `You deleted ${name}.` : k.kind === "deleted" ? `You brought back ${name}.` : `You put ${name} back as it was.`; };
 
-export function ChangesView({ git, host, memory, unsaved, taken, onOpen, onSave, onLibrary, onClose }: Props) {
+export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen, onSave, onLibrary, onClose }: Props) {
   const s = useCommitState(host);
   const [ticks, paintTicks] = useState(memory.ticks);
   const [at, paintAt] = useState<string | null>(memory.at);
@@ -236,6 +239,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, onOpen, onSave,
     if (e.defaultPrevented || e.isComposing) return;
     const typing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
     if (e.key === "Escape") { e.preventDefault(); if (find && e.target instanceof HTMLInputElement) { setFind(""); return; } if (!wide && reading) back(); else onClose(); return; }
+    if (e.key === "F8" && !e.altKey && !e.ctrlKey && !e.metaKey && named?.list.length) { e.preventDefault(); places.take(named, "the check", e.shiftKey ? named.list.length - 1 : 0); return; }
     if (typing) return;
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); step(e.key === "ArrowDown" ? 1 : -1); return; }
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) go.current(); }
@@ -252,6 +256,10 @@ export function ChangesView({ git, host, memory, unsaved, taken, onOpen, onSave,
   // Open files with edits that are not on disk: git can't see those, so the list says what it leaves out.
   const unseen = unsaved.filter((p) => !changes.some((c) => c.path === p));
   const answer: Said | null = s.said;
+  const output = answer?.trouble?.kind === "hook" ? answer.trouble.output : undefined, named = usePlacesIn(output, places);
+  /** The check is about the message, not about a place in a file: the message is what to change next. */
+  const broke = !!answer?.stopped && !s.busy && answer.stopped.by === "message" && named !== null && !named?.list.length, wrong = broke ? `${id}-stop` : undefined;
+  useEffect(() => { if (broke) box.current?.focus(); }, [broke]);
   const kept = s.kept.find((k) => Date.now() - k.at < UNDO_TTL_MS);
   const shut: Trouble | null = taken ? { kind: "access", text: folderTakenLine(["host.fs"]) ?? "" } : s.shut;
   const titles: Partial<Record<Trouble["kind"], string>> = { "no-repo": "Not a git repository", outside: "Part of a bigger repository", "no-git": "git is not installed", access: "Not allowed yet", undeclared: "Update the Editor first", elsewhere: "Not on this device" };
@@ -329,9 +337,9 @@ export function ChangesView({ git, host, memory, unsaved, taken, onOpen, onSave,
               {unseen.length > 0 && <p class="gc-line"><span>{unseen.length === 1 ? `${basename(unseen[0] ?? "")} has edits that are not saved, so they are` : `${filesWord(unseen.length)} have edits that are not saved, so they are`} not in this list.</span> <Button size="sm" onClick={() => { for (const p of unseen) onSave(p); }}>{unseen.length === 1 ? "Save it" : "Save them"}</Button></p>}
               <div class="gc-foot">
                 <div role="status" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}
-                  {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span></p>{answer.trouble && <Told trouble={answer.trouble} />}</div>}</div>
+                  {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span></p>{output || answer.stopped ? <StoppedBox id={`${id}-stop`} output={output ?? ""} stopped={answer.stopped} here={named} changes={s.changes} ticks={ticks} doing={doing} onGo={(k) => { if (named) places.take(named, "the check", k); }} onAdd={(c) => tick(c, true)} /> : answer.trouble && <Told trouble={answer.trouble} />}</div>}</div>
                 <Send host={host} s={s} />
-                {(changes.length > 0 || doing === "merge") && <Maker host={host} s={s} chosen={chosen} unsaved={unsaved} box={box} go={go} onDone={() => { paintTicks((t) => { const next = forgetTicks(t, chosen); memory.ticks = next; return next; }); list.current?.focus({ preventScroll: true }); }} />}
+                {(changes.length > 0 || doing === "merge") && <Maker host={host} s={s} chosen={chosen} unsaved={unsaved} box={box} go={go} broke={wrong} onDone={() => { paintTicks((t) => { const next = forgetTicks(t, chosen); memory.ticks = next; return next; }); list.current?.focus({ preventScroll: true }); }} />}
               </div>
             </div>
           )}

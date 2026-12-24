@@ -1,7 +1,7 @@
 import { createContext, type ComponentChildren, type JSX, type Ref } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Icon, IconButton, MenuItem, MenuSep, Popover, reducedMotion, textPx } from "@mini/kit";
+import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, reducedMotion, textPx } from "@mini/kit";
 import "./settingsUi.css";
 
 /**
@@ -163,12 +163,17 @@ export function SettingGroup({ title, sub, id, flush, boxRef, children, ...rest 
   );
 }
 
+/** A row whose setting is not how Mini came: what it was, and the way back. `busy` while it is being put back. */
+export interface RowChange { dflt: string; busy: boolean; back: () => void }
+/** Which rows of the section on show are changed, by row id (RowChanges.tsx fills it in). Empty outside the Settings page. */
+export const ChangedRows = createContext<ReadonlyMap<string, RowChange>>(new Map());
+
 /**
  * The "?" beside a setting's title and the tip it opens: a bubble over the page, not a block that pushes the rows down.
  * Pointing at it or reaching it by keyboard shows it; a press keeps it open (for reading a long one, or on touch) until a
  * second press, Escape, or a press anywhere else. It stays in the row's markup, so search and screen readers find it there.
  */
-function HelpTip({ label, children }: { label: string; children: ComponentChildren }) {
+function HelpTip({ label, change, children }: { label: string; change?: RowChange; children?: ComponentChildren }) {
   const [pinned, setPinned] = useState(false);
   const [near, setNear] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
@@ -183,12 +188,21 @@ function HelpTip({ label, children }: { label: string; children: ComponentChildr
     window.addEventListener("pointerdown", onDown, true);
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown, true); };
   }, [shown]);
+  /** The keyboard left the "?" or the bubble: it closes, unless it only moved from one to the other. */
+  const leave = (e: FocusEvent) => { if (!wrap.current?.contains(e.relatedTarget as Node | null)) setNear(false); };
   return (
     <span ref={wrap} class="set-tip-wrap" onPointerEnter={() => setNear(true)} onPointerLeave={() => setNear(false)}>
       <button type="button" class="set-help-btn" aria-label={`About ${label}`} aria-expanded={shown} aria-describedby={shown ? tipId : undefined}
-        onFocus={(e) => { if (focusVisible(e.currentTarget)) setNear(true); }} onBlur={() => setNear(false)}
+        onFocus={(e) => { if (focusVisible(e.currentTarget)) setNear(true); }} onBlur={leave}
         onClick={() => { if (shown) { setPinned(false); setNear(false); } else setPinned(true); }}>?</button>
-      {shown && <span id={tipId} class="set-tip" role="tooltip">{children}</span>}
+      {/* With Put back in it the bubble is not a tooltip, which may hold no button: Tab goes from the "?" into it. */}
+      {shown && !change && <span id={tipId} class="set-tip" role="tooltip">{children}</span>}
+      {shown && change && (
+        <span class="set-tip" data-change="" onFocusOut={leave}>
+          <span id={tipId}>{children && <span class="set-tip-help">{children}</span>}Changed from default. It was {change.dflt}.</span>
+          <Button size="sm" class="set-tip-back" label={`Put back ${label}`} disabled={change.busy} onClick={change.back}>Put back</Button>
+        </span>
+      )}
     </span>
   );
 }
@@ -236,10 +250,11 @@ export function Setting({ id, title, what, sub, help, control, lock, flipKey }: 
   const uid = useId();
   const titleId = `set-row-t-${uid}`, whatId = `set-row-w-${uid}`, subId = `set-row-s-${uid}`;
   const row = useRowWords(titleId, [whatId, subId]);
+  const change = useContext(ChangedRows).get(id ?? "");
   return (
     <div ref={row} class="set-row" data-setting={id} data-flip-key={flipKey} data-locked={lock ? "" : undefined}>
       <div class="tx">
-        <div class="ti"><span id={titleId}>{title}</span>{help && <HelpTip label={label}>{help}</HelpTip>}</div>
+        <div class="ti"><span id={titleId}>{title}</span>{change && <span class="set-changed" title="Changed from default"><span class="sr-only">Changed from default</span></span>}{(help || change) && <HelpTip label={label} change={change}>{help}</HelpTip>}</div>
         {what && <div class="wh" id={whatId}>{what}</div>}
         {sub && <div class="su" id={subId}>{sub}</div>}
         {lock && <div class="su"><OrgLock {...lock} /></div>}
@@ -315,7 +330,7 @@ export type FocusSettingOptions = {
 const CONTROL = 'button:not(:disabled):not(.set-help-btn):not([tabindex="-1"]), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
 /** The control the keyboard goes to: a row's own switch when it can be used, before a button its words carry; else the first one. */
-const controlOf = (el: HTMLElement): HTMLElement | null =>
+export const controlOf = (el: HTMLElement): HTMLElement | null =>
   (el.classList.contains("set-row") ? el.querySelector<HTMLElement>('[role="switch"]:not(:disabled)') : null) ?? el.querySelector<HTMLElement>(CONTROL);
 
 /**
@@ -342,6 +357,25 @@ export function focusSetting(id: string, root: ParentNode = document, { ms = 180
  * behind a filter (Labs) listens and shows them all, so a link or a search pick still lands.
  */
 export const SETTING_WANTED = "mini-setting-wanted";
+
+/**
+ * True once a search or a link has asked for one of these rows (`ids`, or a row whose id starts with one ending in "-"). For a row
+ * that is left out while there is nothing for it to control: asked for, it shows, so nothing Settings search names is a dead end.
+ */
+export function useWanted(...ids: readonly string[]): boolean {
+  const [wanted, setWanted] = useState(false);
+  // Before paint: the jump looks for its row as soon as the section is drawn, and asks only once.
+  useLayoutEffect(() => {
+    if (wanted) return;
+    const on = (e: Event) => {
+      const id = String((e as CustomEvent<unknown>).detail);
+      if (ids.some((x) => x === id || (x.endsWith("-") && id.startsWith(x)))) setWanted(true);
+    };
+    document.addEventListener(SETTING_WANTED, on);
+    return () => document.removeEventListener(SETTING_WANTED, on);
+  }, [wanted]);
+  return wanted;
+}
 
 /**
  * `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries`

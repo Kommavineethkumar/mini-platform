@@ -1,14 +1,17 @@
 // The actions of Bills. The one place that writes: the view, the launcher, the widget and the Agent all come through here. The rules
 // are in core.ts, the words and sums in outlook.ts.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
   type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, findByName, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, toPay,
 } from "./core";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
+import { type FileActions, fileActions } from "./fileActions";
 import { paymentsText } from "./forNote";
 import { findScreen, upcomingScreen, upcomingWidget } from "./glances";
+import { billDates } from "./forSchedule";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { swap, TRIES, values } from "./kv";
 import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, reminderText, type Say, toComeText, year } from "./outlook";
@@ -25,7 +28,7 @@ interface Changed { bill: BillOut; message: string; spending?: string; undo: Und
 interface Which { id?: string; name?: string }
 interface UpcomingPayment { id: string; name: string; date: string; when: string; amount: number; estimated: boolean; waiting: boolean }
 
-export type Actions = {
+export type Actions = FileActions & {
   "bills.upcoming.v1": { input: { days?: number }; output: { today: string; until: string; summary: string; currency: string; total: number; estimated: boolean; payments: UpcomingPayment[]; decisions: Decision[]; count: number; text: string } };
   "bills.list.v1": { input: Record<string, never>; output: Overview & { summary: string } };
   "bills.bill.v1": { input: Which; output: { bill: BillOut } & BillPage };
@@ -42,6 +45,7 @@ export type Actions = {
   "bills.spending.state.v1": { input: { id?: string }; output: SpendingState };
   "bills.spending.set.v1": { input: Which & { dates?: string[]; there?: boolean }; output: { id: string; dates: string[]; message: string; undo?: Undo } };
   "bills.spending.write.v1": { input: Record<string, never>; output: { written: number; message: string; more: boolean } };
+  "bills.dates.list.v1": { input: DatesInput; output: DatesList };
   "bills.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "bills.launcher.upcoming.v1": { input: Record<string, never>; output: LauncherAnswer };
   "bills.team.v1": { input: Record<string, never>; output: TeamSubs };
@@ -241,6 +245,7 @@ export default defineWorker<Actions>({
     throw elsewhere();
   },
 
+  ...fileActions({ readAll, values, swap, writeBook, newId, book: BOOK, bill: KEY }),
   async "bills.spending.state.v1"(input, ctx) {
     return stateOf(ctx, readBook((await values(ctx, [BOOK]))[BOOK]).cash, typeof input?.id === "string" && input.id ? input.id : undefined);
   },
@@ -263,6 +268,12 @@ export default defineWorker<Actions>({
     const { bills, cash } = await readAll(ctx), { written, more } = await writeDue(ctx, bills, cash, today()), only = written.length === 1 ? written[0] : undefined;
     const message = only ? `Written into Spending: ${only.bill.name}, ${sayIn(cash)(toDecimal(only.payment.amount, cash), only.payment.estimated)}` : written.length ? `${paymentsWord(written.length)} written into Spending` : "";
     return { written: written.length, message, more };
+  },
+
+  async "bills.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input), day = today();
+    return { icon: "refresh", dates: datesInRange(billDates((await readAll(ctx)).bills, range, day), range) };
   },
 
   async "bills.remind.v1"(_input, ctx) {

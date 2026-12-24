@@ -146,6 +146,69 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
   }, 120_000);
 
+  it("Kim suggests a command for one of Sam's that failed, Sam has it at his own prompt and marks it, and Vic finds it in the list", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-terminal-tip-")), ran = join(dir, "ran");
+    const t = await team({ people: PEOPLE, apps: [APP] });
+    const rooms: { close(): void }[] = [];
+    try {
+      const [ms, mk, mv] = await Promise.all(["Sam", "Kim", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini, Mini];
+      const held = await rawRoom(mv), changed = await rawRoom(mk);
+      rooms.push(held, changed);
+      const sam = await pageOf(ms), kim = await pageOf(mk), vic = await pageOf(mv);
+      for (const p of [sam, kim, vic]) await p.shell();
+      await sam.type("false\r");
+      await until("the command to end", async () => { const s = await sam.session(); return s?.commandRunning === false && s.lastExitCode === 1; });
+      await sam.press(/^Shared by your team/);
+      await sam.press("Share the last command…");
+      await until("Sam's dialog", () => dialog("Share this command"));
+      await sam.press("Share with Studio");
+      await until("the share", () => held.entries().length === 1);
+
+      // Nothing leaves Kim's Mini while she writes, and then what stands in the fields does.
+      await kim.press("Shared by your team, 1 new");
+      await kim.press(/^false/);
+      const hers = await until("Kim's dialog", () => dialog("Shared by Sam"));
+      await kim.press("Suggest a command…");
+      await write(hers, "Command to try", `echo fixed > ${ran}`);
+      await write(hers, "Why should it help?", "It worked for me");
+      await rest(500);
+      expect(held.entries()).toHaveLength(1);
+      await kim.press("Share with Studio");
+      const tip = await until("the suggestion", () => held.entries().find((e) => e.id.startsWith("g~")));
+      expect(tip.by).toBe(t.of("Kim").id);
+      expect(tip.value).toEqual({ v: 1, kind: "suggestion", by: "Kim", at: expect.any(Number), share: held.entries().find((e) => e.id.startsWith("s~"))?.id, command: `echo fixed > ${ran}`, note: "It worked for me" });
+      await kim.press("Close");
+      await until("Kim's dialog to go", () => !dialog("Shared by Sam"));
+
+      // Only the sharer's own mark counts: one from Kim's changed app shows nowhere.
+      const mark = `w${String((tip.value as { share: string }).share).slice(1)}`;
+      await changed.update(mark, { v: 1, kind: "worked", by: "Sam", at: 1, pick: tip.id, command: `echo fixed > ${ran}` });
+      await until("the forged mark at the Portal", () => held.entries().some((e) => e.id === mark));
+
+      // Sam has it at his own prompt, where it waits for his Enter. Nothing is typed anywhere else.
+      await sam.press(/^falseYou/);
+      await until("the suggestion for Sam", () => dialog("You shared this")?.textContent?.includes("It worked for me"));
+      expect(sam.root.textContent).not.toContain("Worked:");
+      await sam.press(/^Put at the prompt: echo fixed/);
+      await until("the command at Sam's prompt", async () => (await sam.screen()).includes("echo fixed"));
+      await rest(700);
+      expect(existsSync(ran)).toBe(false);
+      for (const p of [kim, vic]) expect(await p.screen()).not.toContain("echo fixed");
+      await sam.type("\r");
+      await until("it to run", () => existsSync(ran));
+
+      // He marks it, and Vic, who only reads, finds it in the list. Then he takes the mark off.
+      await sam.press(/^falseYou/);
+      await sam.press(/^This worked: echo fixed/);
+      await vic.press(/^Shared by your team/);
+      await until("what worked in Vic's list", () => vic.root.textContent?.includes("Worked: echo fixed"));
+      await sam.press(/^This worked: echo fixed/);
+      await until("the mark to go for Vic", () => vic.root.textContent?.includes("1 suggestion"));
+      await sam.press("Stop sharing");
+      await until("an empty list for Vic", () => vic.root.textContent?.includes("Nothing shared yet"));
+    } finally { for (const p of pages.splice(0)) await p.leave(); for (const r of rooms) r.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
+
   it("Sam shares one of his snippets, and Vic, who may only look, has it at his own prompt without it running", async () => {
     const dir = mkdtempSync(join(tmpdir(), "mini-terminal-snip-")), ran = join(dir, "ran");
     const t = await team({ people: ["Sam", { name: "Vic", role: "viewer" }], apps: [APP] });
@@ -190,6 +253,62 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await vic.press("More");
       await vic.press(/^Snippets…/);
       await until("Vic's empty list", () => vic.root.querySelector(".snippick")?.textContent?.includes("No snippets yet"));
+    } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
+
+  it("Sam makes a runbook of what his shell ran, sees all that goes, and Vic reads it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-terminal-pick-"));
+    const t = await team({ people: ["Sam", { name: "Vic", role: "viewer" }], apps: [APP] });
+    let watch: { close(): void } | undefined;
+    try {
+      const [ms, mv] = await Promise.all(["Sam", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini];
+      const held = await rawRoom(mv);
+      watch = held;
+      const told = vi.spyOn(ms.shared, "did");
+      const sam = await pageOf(ms), vic = await pageOf(mv);
+      for (const p of [sam, vic]) await p.shell();
+      const run = async (line: string, exit: number) => {
+        await sam.type(`${line}\r`);
+        await until(`${line} to end`, async () => { const s = await sam.session(); return s?.commandRunning === false && s.lastExitCode === exit && (await sam.screen()).includes(line); });
+        await rest(300);
+      };
+      await run(`echo private-words > ${dir}/a`, 0);
+      await run(`cat ${dir}/missing`, 1);
+      await run(`cat ${dir}/a`, 0);
+      await run("pwd", 0);
+
+      await sam.press(/^Shared by your team/);
+      const list = async () => {
+        await sam.press("Make a runbook from commands…");
+        const box = await until("the list", () => dialog("Make a runbook from commands"));
+        return [...box.querySelectorAll("li")].map((li) => `${li.querySelector("input")?.checked ? "x" : "o"} ${li.querySelector("code")?.textContent}`);
+      };
+      // The page has read the marks of all four.
+      const rows = await until("all four", async () => { const all = await list(); if (all.length === 4) return all; await sam.press("Cancel"); return undefined; });
+      expect(rows).toEqual(["o pwd", `x cat ${dir}/a`, `o cat ${dir}/missing`, `x echo private-words > ${dir}/a`]);
+      await sam.press("Continue with 2 commands");
+      const box = await until("Sam's draft", () => dialog("New runbook"));
+      const type = async (e: HTMLInputElement | HTMLTextAreaElement | null, value: string) => acting(async () => { if (!e) throw new Error("no field"); e.value = value; e.dispatchEvent(new Event("input", { bubbles: true })); });
+      const at = (n: number, label: string) => box.querySelector<HTMLTextAreaElement>(`fieldset[aria-label="Step ${n}"] [aria-label="${label}"]`);
+      expect([1, 2].map((n) => at(n, "Command (optional)")?.value)).toEqual([`echo private-words > ${dir}/a`, `cat ${dir}/a`]);
+      await type(box.querySelector("input"), "Write it down");
+      await type(at(1, "What to do"), "Write it");
+      await type(at(1, "Command (optional)"), "echo hello");
+      await type(at(2, "What to do"), "Look at it");
+      await rest(500);
+      expect(held.entries()).toEqual([]);
+      expect(told).not.toHaveBeenCalled();
+      await sam.press("Share with Studio");
+      await until("the runbook", () => held.entries().length === 1);
+      expect(held.entries()[0]?.value).toMatchObject({ kind: "runbook", title: "Write it down", steps: [{ text: "Write it", command: "echo hello" }, { text: "Look at it", command: `cat ${dir}/a` }] });
+      expect(JSON.stringify(held.entries())).not.toMatch(/private-words|missing|pwd/);
+      await until("the team to be told", () => told.mock.calls.length === 1);
+      expect(told.mock.lastCall).toEqual(["shared a runbook", { key: held.entries()[0]?.id, title: "Write it down" }]);
+
+      await vic.press(/^Shared by your team/);
+      await vic.press(/Write it down/);
+      await until("both steps for Vic", () => vic.root.querySelectorAll(".bookstep").length === 2);
+      expect(vic.button("Make a runbook from commands…")).toBeUndefined();
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
   }, 120_000);
 

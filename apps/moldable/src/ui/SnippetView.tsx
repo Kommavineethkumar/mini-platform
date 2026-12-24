@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { Button, ErrorNote, MenuItem, MenuSep, peerHue, peerShape } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
 import type { Snippet } from "../core/notebook";
@@ -36,6 +37,8 @@ interface Props {
     writer?: CollabPeer;
     note?: string;
     problem?: string;
+    /** What teammates changed in it since this person last looked. */
+    news?: ComponentChildren;
     /** The person is in its text, or left it. */
     onWriting(on: boolean): void;
     /** The results people pinned under it, newest first. */
@@ -43,6 +46,8 @@ interface Props {
     /** Absent for a person who may only look. */
     onPin?(): void;
     onUnpin(pin: Pin): Promise<void>;
+    /** Looks after the team: can remove anyone's pin. */
+    manages?: boolean;
   };
 }
 
@@ -77,6 +82,7 @@ export function SnippetView(p: Props) {
           </span>
         )}
       </header>
+      {shared?.news}
       {code ? <Editor value={s.source} onChange={change} readOnly={!edits} errorLine={p.run?.state === "error" && (!shared || p.run.source === s.source) ? p.run.line : undefined} onRun={p.onRun} />
         : <TextSnippet source={s.source} onChange={change} readOnly={!edits} start={shared?.start} onOpenTitle={p.onOpenTitle} />}
       {shared?.problem && <ErrorNote error={shared.problem} />}
@@ -90,7 +96,7 @@ export function SnippetView(p: Props) {
           ))}
         </ul>
       )}
-      {code && !!shared?.pins.length && <Pins pins={shared.pins} source={s.source} run={p.run} session={p.session} onRemove={shared.onPin && shared.onUnpin} />}
+      {code && !!shared?.pins.length && <Pins pins={shared.pins} source={s.source} run={p.run} session={p.session} onRemove={shared.onPin && shared.onUnpin} all={shared.manages} />}
     </section>
   );
 }

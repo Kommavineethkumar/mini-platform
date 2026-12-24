@@ -15,7 +15,7 @@ vi.mock("@mini/sdk", async (original) => {
   const real = await original<typeof import("@mini/sdk")>();
   const over: Record<string, unknown> = {
     kv: { get: async (k: string) => frame.kv.get(k), set: async (k: string, v: unknown) => { if (frame.broken) throw new Error("sqlite: full"); frame.kv.set(k, v); }, delete: async (k: string) => { frame.kv.delete(k); } },
-    on: () => () => {}, shared: { show: () => {}, onOpen: () => () => {} },
+    on: () => () => {}, shared: { did: () => {}, show: () => {}, onOpen: () => () => {} },
   };
   return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "collab" ? frame.collab : k === "context" ? { workspace: frame.workspace } : typeof k === "string" && k in over ? over[k] : Reflect.get(t, k)) }) };
 });
@@ -104,6 +104,21 @@ it("a viewer uses them and is offered no share; without a connection the last li
   expect(shared()[1]).toContain("Waiting to send"); expect(kim.list()).toHaveLength(1);
   await act(() => net.connect(true)); await settled();
   expect(said()).not.toMatch(/Waiting to send|offline/); expect(kim.list()).toHaveLength(2);
+});
+
+it("two turned off one right after the other are both off", async () => {
+  const kim = await teammate(); await kim.share({ from: "Pria", to: "Priya" }); await kim.share({ from: "Jura", to: "Jira" });
+  await show(scopeOf("Sam"));
+  await act(() => { for (const b of root.querySelectorAll<HTMLElement>('[role="switch"]')) b.click(); }); await settled();
+  expect(shared().every((s) => s?.includes("Off for you"))).toBe(true);
+  await act(() => render(null, root)); await show(scopeOf("Sam")); expect(shared().every((s) => s?.includes("Off for you"))).toBe(true);
+});
+
+it("the question whether to share a word does not come up again over another team", async () => {
+  frame.kv.set(SAM, [{ from: "Pria", to: "Priya" }]);
+  const c = await show(scopeOf("Sam")); await press("Share “Priya”");
+  await act(() => c.setScope({ ...scopeOf("Sam"), key: "w:acc/org/ws_2", workspaceId: "ws_2", label: { workspace: "Sales" } })); await settled();
+  expect(said()).toContain("Shared with Sales"); expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
 it("shows a long list a few at a time, and a room that does not open can be tried again", async () => {

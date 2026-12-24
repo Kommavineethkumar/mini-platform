@@ -73,7 +73,7 @@ export function PersonFields({ form, onForm, tags, onSave, withAbout }: { form: 
       <legend class="lbl">{title}</legend>
       {form[key].map((d, i) => (
         <div class="pp-set-row" key={i}>
-          <div class="pp-set-main">
+          <div class="pp-set-main" data-text={key === "addresses" ? d.value : undefined}>
             {key === "addresses"
               // An address has lines, and a one-line box would drop them.
               ? <textarea class="inp" rows={Math.max(1, d.value.split("\n").length)} spellcheck={false} aria-label={nameOf(i)} value={d.value} onInput={(e) => put(i, { value: e.currentTarget.value })} />
@@ -81,6 +81,7 @@ export function PersonFields({ form, onForm, tags, onSave, withAbout }: { form: 
           </div>
           <input class="inp pp-set-kind" aria-label={`What kind of ${one.toLowerCase()}, such as ${kinds}`} placeholder="Kind" value={d.label ?? ""} maxLength={40}
             onInput={(e) => put(i, { label: e.currentTarget.value })} />
+          {/* The one empty row a form starts with has nothing to remove; its place is kept so that the boxes do not move. */}
           <IconButton icon="x" label={`Remove ${one.toLowerCase()}${d.value ? ` ${d.value}` : ""}`} disabled={form[key].length === 1 && !d.value && !d.label && (key === "phones" || key === "emails")}
             onClick={() => {
               const rest = form[key].filter((_, j) => j !== i);

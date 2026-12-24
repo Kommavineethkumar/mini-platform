@@ -1,21 +1,12 @@
-// The forms that customize the launcher from inside it: an alias for a row, and a command of the person's own.
-import { LAUNCHER_ALIAS_MAX, type LauncherChange, type LauncherOwnCommand } from "@mini/types/launcherSettings";
+// The form that makes a command of the person's own from inside the launcher. A word for a row: palette/ownWords.ts.
 import type { ActionInfo } from "@mini/types";
-import type { PaletteItem } from "../../state/rank";
+import type { LauncherChange, LauncherOwnCommand } from "@mini/types/launcherSettings";
 import type { Field } from "../../state/schema";
+import { readWord, type Words } from "../palette/ownWords";
 import type { Place } from "./Place";
 import { ownSentence } from "./rows";
 
 type Change = (...c: LauncherChange[]) => Promise<string | null>;
-
-export function aliasPlace(it: PaletteItem, alias: string, change: Change, pop: () => void): Place {
-  return {
-    kind: "form", title: `Alias for ${it.title}`, icon: "tag", submit: "Save",
-    note: `A short word, at most ${LAUNCHER_ALIAS_MAX} letters. Typing it puts this row first. Leave it empty to take the alias off.`,
-    fields: [{ key: "alias", label: "Alias", type: "string", required: false }], values: { alias },
-    done: async ({ alias: a }) => { const no = await change({ do: "alias", row: it.id, alias: typeof a === "string" && a.trim() ? a : null }); if (!no) pop(); return no; },
-  };
-}
 
 const KINDS = [
   { value: "ask", label: "Ask the agent" },
@@ -25,7 +16,7 @@ const FIELDS: Field[] = [
   { key: "title", label: "Name", type: "string", required: true },
   { key: "do", label: "What it does", type: "enum", required: true, options: KINDS },
   { key: "text", label: "What to ask, or the link to open", type: "string", required: true, multiline: true, description: "Put {input} where what you type next to the command should go." },
-  { key: "alias", label: "Alias", type: "string", required: false, description: "A short word that puts it first. You can add one later." },
+  { key: "alias", label: "Your own word for it", type: "string", required: false, description: "A short word that puts it first when you type it. You can add one later." },
 ];
 
 /** An id from the name, free among `taken`. */
@@ -62,7 +53,7 @@ function stepsPlace(own: Extract<LauncherOwnCommand, { do: "steps" }>, actions: 
 }
 
 /** Make a command, or edit one. One that runs an action or opens an app keeps what it does: only its name changes here. */
-export function commandPlace(own: LauncherOwnCommand | null, all: readonly LauncherOwnCommand[], change: Change, pop: () => void, actions: readonly ActionInfo[] = []): Place {
+export function commandPlace(own: LauncherOwnCommand | null, all: readonly LauncherOwnCommand[], change: Change, pop: () => void, words: Words, actions: readonly ActionInfo[] = []): Place {
   if (own?.do === "steps") return stepsPlace(own, actions, change, pop);
   const fixed = own && own.do !== "ask" && own.do !== "link" ? own : null;
   const fields = fixed ? FIELDS.slice(0, 1) : own ? FIELDS.slice(0, 3) : FIELDS;
@@ -76,7 +67,9 @@ export function commandPlace(own: LauncherOwnCommand | null, all: readonly Launc
       const id = own?.id ?? ownId(title, new Set(all.map((c) => c.id)));
       const url = /^(https?:\/\/|mailto:)/i.test(text) ? text : `https://${text}`;
       const command: LauncherOwnCommand = fixed ? { ...fixed, title } : v.do === "link" ? { ...keep, id, title, do: "link", url } : { ...keep, id, title, do: "ask", prompt: text };
-      const alias = typeof v.alias === "string" && v.alias.trim() ? [{ do: "alias" as const, row: `own:${id}`, alias: v.alias }] : [];
+      const word = readWord(v.alias, { row: `own:${id}` }, words);
+      if ("problem" in word) return word.problem;
+      const alias = word.word ? [{ do: "alias" as const, row: `own:${id}`, alias: word.word }] : [];
       const no = await change({ do: "command", command }, ...alias);
       if (!no) pop();
       return no;

@@ -33,7 +33,7 @@ const at = (time: string) => new Date(`${DAY}T${time}:00`).getTime();
 const task = (title: string, due: string | null = null, columnId = "todo", updatedAt = 0) => ({ id: title, title, due, columnId, updatedAt, assignee: null });
 const host = document.body.appendChild(document.createElement("div"));
 const field = <T extends HTMLElement = HTMLInputElement>(sel: string) => { const el = host.querySelector<T>(sel); if (!el) throw new Error(`Missing ${sel}`); return el; };
-const intention = () => field("#intention"), time = () => field("input[type=time]").value;
+const intention = () => field("#intention"), time = () => field(".plan-form input[type=time]").value;
 const options = () => [...host.querySelectorAll("[role=option]")].map((o) => o.firstChild?.textContent);
 const button = (text: string) => { const b = [...host.querySelectorAll<HTMLElement>("button")].find((x) => plain(x.getAttribute("aria-label") ?? x.textContent) === text); if (!b) throw new Error(`Missing ${text}`); return b; };
 const plain = (s: string | null) => (s ?? "").replace(/\u00a0/g, " ");
@@ -60,7 +60,7 @@ it("starts at the next open hour, says what is in the way of a taken one, and pl
   await open();
   expect(time()).toBe("11:00");
   expect(host.querySelector(".in-the-way")).toBeNull();
-  await type(field("input[type=time]"), "10:00");
+  await type(field(".plan-form input[type=time]"), "10:00");
   expect(plain(field(".in-the-way p").textContent)).toBe("Design review is 10:00 AM to 10:45 AM.");
   await type(intention(), "Launch plan");
   await submit(intention());
@@ -74,7 +74,7 @@ it("starts at the next open hour, says what is in the way of a taken one, and pl
 
 it("moves to the open hour with one press, and reads another day when the date changes", async () => {
   await open();
-  await type(field("input[type=time]"), "10:00");
+  await type(field(".plan-form input[type=time]"), "10:00");
   await act(() => button("Use 11:00 AM").click());
   expect(time()).toBe("11:00");
   m.answers[SCHEDULE] = { events: [{ title: "A private event", busy: true, start: `${later}T09:00`, end: `${later}T10:00` }] };
@@ -82,7 +82,7 @@ it("moves to the open hour with one press, and reads another day when the date c
   await settle();
   // Today and tomorrow are read together when the pane opens, another day when it is chosen.
   expect(sent(SCHEDULE)).toEqual([{ from: DAY, to: tomorrow, limit: 100 }, { from: later, to: later, limit: 100 }]);
-  await type(field("input[type=time]"), "09:30");
+  await type(field(".plan-form input[type=time]"), "09:30");
   expect(plain(field(".in-the-way p").textContent)).toBe("Something on your schedule is 9:00 AM to 10:00 AM.");
   await act(() => button("Use 10:00 AM").click());
   expect(time()).toBe("10:00");
@@ -224,7 +224,7 @@ it("offers what the others know when one app fails, and a suggestion does not fo
 
 it("shows nothing of the last workspace after a switch", async () => {
   await open();
-  await type(field("input[type=time]"), "10:00");
+  await type(field(".plan-form input[type=time]"), "10:00");
   expect(host.querySelector(".in-the-way")).not.toBeNull();
   m.answers = {}; m.ctx.workspace = "local:two";
   await act(async () => { for (const fn of m.handlers.context ?? []) fn(); });
