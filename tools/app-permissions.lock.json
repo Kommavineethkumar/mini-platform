@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.26.0",
+    "version": "0.27.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -373,7 +373,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.63.1",
+    "version": "1.64.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -437,8 +437,13 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.40.0",
+    "version": "1.41.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "*.linked.items.v1"
+        ]
+      },
       "activity.read": {},
       "condense": {},
       "host.git": {
@@ -581,7 +586,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.74.1",
+    "version": "0.75.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
