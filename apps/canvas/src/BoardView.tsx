@@ -80,6 +80,7 @@ import { freshSince, markerOf, newFromOthers, replay } from "./commentMotion";
 import { SessionNewsLine } from "./SessionNews";
 import { LineUpNote, type LineUpNoteProps } from "./LineUpNote";
 import { SketchSinceLine } from "./SketchSinceLine";
+import { openWords } from "./asks";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
 const AGENT_HUE = 5;
@@ -114,6 +115,9 @@ export interface BoardViewProps {
   cheer?: import("preact").ComponentChild;
   /** Tasks made from the board (MakeTask.tsx): the shape menu's row, and the dialog while it is open. */
   tasks?: Pick<import("./MakeTask").BoardTasks, "row" | "dialog">;
+  /** Asking a teammate to look (useAsks.ts), and what the board has to say since you last looked (SinceLine.tsx). */
+  asks?: import("./useAsks").Asks | null;
+  boardSince?: { key: string; node: JSX.Element; going: boolean } | null;
   /** Peek (Labs): the whole board while Z is held, with where letting go lands. */
   peek?: import("preact").ComponentChild;
   /** Board timer (Labs): the clock in the corner. */
@@ -465,6 +469,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
   if (inUse) lastShape.current = inUse;
   const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current);
+  const forYou = p.asks?.mine.size ?? 0;
   const toggleWorkshop = () => {
     if (!workshopOpen) setWorkshopOpen(true);
     else if (workshopCloseRequest.current) workshopCloseRequest.current(() => setWorkshopOpen(false));
@@ -645,7 +650,6 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const news = p.sessionNews ? { key: `session-news:${p.sessionNews.arrival}`, cls: "toast-wrap", node: <SessionNewsLine {...p.sessionNews} /> } : null;
   // Quieter still: what Builder changed on a sketch since you looked (Labs, Trail; SketchSinceLine.tsx).
   const since = p.sketchSince ? { key: `sketch-since:${p.sketchSince.frame}`, cls: "toast-wrap", node: <SketchSinceLine {...p.sketchSince} /> } : null;
-  const bottomNotice = useLeavingValue(notice ?? news ?? since, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
   // The notes under the toolbar share one slot, most urgent first; the rest wait behind "Show N more notes".
   const notes: { key: string; node: JSX.Element }[] = [];
@@ -712,6 +716,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     </p>
   ) });
 
+  // What teammates did here since you last looked waits for its turn too, and only while no note under the toolbar needs reading
+  // and, on a narrow pane, no panel lies where it would.
+  const covered = narrow && (feedbackOpen || chatOpen || workshopOpen || reviewOpen || layersOpen);
+  const boardSince = p.boardSince && !covered && (p.boardSince.going || notes.length === 0) ? { ...p.boardSince, cls: "toast-wrap" } : null;
+  const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
+
   // The More menu: what a person reaches for now and then, each row only when it applies. The rest waits behind "More…".
   const moreDaily: MoreRow[] = [];
   // With a selection, its words can go to another app (handoff.ts); the rows show only then, first, as they are about it.
@@ -732,7 +742,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (diagram.shown) moreDaily.push({ label: "Describe a diagram", icon: "wand", run: diagram.open });
   moreDaily.push({ label: "Layers", icon: "layers", check: layersOpen, run: () => setLayersOpen(!layersOpen) });
   // A narrow pane folds Comments and the zoom figure into More; wide, they are on the bar.
-  if (narrow && room) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openThreads > 0 ? `${openThreads} open` : undefined, run: toggleFeedback });
+  if (narrow && room) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openWords(openThreads, forYou) || undefined, run: toggleFeedback });
   if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
   if (team) moreDaily.push({ label: "Workshop", icon: "list", check: workshopOpen, run: toggleWorkshop });
   if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "edit", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
@@ -895,8 +905,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy} onSaveNotes={p.saveToNotes}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} team={() => mini.team ?? null} />}
           {room && !narrow && (
-            <Button size="sm" kind="ghost" icon="chat" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
-              <span class="bar-word">Comments</span>{openThreads > 0 && <span ref={countRef} class="fb-count"><Badge kind="progress">{openThreads}</Badge></span>}
+            <Button size="sm" kind="ghost" icon="chat" pressed={feedbackOpen} label={openThreads ? `Comments, ${openWords(openThreads, forYou)}` : "Comments"} onClick={toggleFeedback}>
+              <span class="bar-word">Comments</span>{openThreads > 0 && <span ref={countRef} class="fb-count"><Badge kind="progress">{forYou > 0 ? openWords(0, forYou) : openThreads}</Badge></span>}
             </Button>
           )}
           {chat.status !== "off" && chat.unread > 0 && !chatOpen && !narrow && (
@@ -1091,7 +1101,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         )}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
-          closeRequest={chatCloseRequest} onClose={() => setChatOpen(false)} />}
+          closeRequest={chatCloseRequest} opens={p.asks?.opener} onClose={() => setChatOpen(false)} />}
         {feedbackPane.mounted && room && feedbackMod && (
           <feedbackMod.FeedbackPanel key={feedbackOpenings.current} leaving={feedbackPane.leaving} room={feedback.room} state={fs} error={feedback.error} onRetryOpen={feedback.retry} views={views} focus={focus} frameName={commentFrameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
@@ -1099,7 +1109,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             {...(team && rs.status === "live" ? { reviewQueue: { board: room, current: reviewQueueCurrent,
               frameName: (id: ShapeId) => frameNo.has(id) ? commentFrameName(id) : undefined } } : {})}
             composeRequest={composeRequest} readRequest={readRequest} focusFromRead={focusFromRead} focusFromComment={focusFromComment} onShow={(id) => { if (id) showComment(id); else setSelection([]); }} onClose={closeFeedback} closeRequest={feedbackCloseRequest}
-            {...(tagBots.on ? { tagBots } : {})}
+            {...(tagBots.on ? { tagBots } : {})} asks={p.asks ?? null}
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}
         {reviewOn && room && reviewMod && (
