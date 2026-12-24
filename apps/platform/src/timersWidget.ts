@@ -43,7 +43,7 @@ export function timersWidget(all: readonly Row[], came: readonly Came[] = [], wa
     })),
     ...timers.map((r) => ({
       id: r.id, title: nameOf(r.text), icon: "clock", private: true as const,
-      ...(r.nextAt === null ? { badge: "Paused", subtitle: `${untilSaid(r.leftMs ?? 0)} left` } : { badge: untilSaid(r.nextAt - now), endsAt: Math.round(r.nextAt), time: r.nextAt }),
+      ...(r.nextAt === null ? { badge: `${untilSaid(r.leftMs ?? 0)} left`, subtitle: "Paused" } : { badge: untilSaid(r.nextAt - now), endsAt: Math.round(r.nextAt), time: r.nextAt }),
       action: hold(r), more: [longer(r), stop(r)],
     })),
     ...(counts ? [{
@@ -52,6 +52,6 @@ export function timersWidget(all: readonly Row[], came: readonly Came[] = [], wa
       more: [...(counts.from === null ? [] : [{ id: WATCH, label: "Lap", icon: "plus", input: { do: "lap" }, done: "Lap kept" }]), { id: WATCH, label: "Stop", icon: "stop", input: { do: "stop" }, done: "Stopwatch stopped" }],
     }] : []),
   ];
-  // The rows are more than their count: how many run is the figure, what rang waits above them.
-  return { ...base, kind: "list" as const, value: items.length, subtitle: items.length === 1 ? "timer" : "timers", items, actions: starts, ...ends, glance };
+  // With several running the rows need the room: the box starts one more ("5", "Pasta 9 min").
+  return { ...base, kind: "list" as const, value: items.length, subtitle: items.length === 1 ? "timer" : "timers", items, ...(n < 2 ? { actions: starts } : {}), ...ends, glance };
 }

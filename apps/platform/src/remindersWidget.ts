@@ -65,7 +65,7 @@ export function remindersWidget(all: readonly Row[], came: readonly Came[] = [],
     ...next.map((r) => {
       const once = oneTime(r), paused = r.leftMs !== undefined;
       return {
-        id: r.id, title: nameOf(r.text), ...(paused ? { subtitle: `${untilSaid(r.leftMs ?? 0)} left`, badge: "Paused" } : once || !r.when ? {} : { subtitle: repeatsOf(r) }), icon: r.timer ? "clock" : once ? "bell" : "refresh",
+        id: r.id, title: nameOf(r.text), ...(paused ? { subtitle: "Paused", badge: `${untilSaid(r.leftMs ?? 0)} left` } : once || !r.when ? {} : { subtitle: repeatsOf(r) }), icon: r.timer ? "clock" : once ? "bell" : "refresh",
         ...(r.nextAt === null ? {} : { time: r.nextAt, endsAt: Math.round(r.nextAt), badge: untilSaid(r.nextAt - now) }), private: true as const, open: OPEN,
         ...(known(r) ? { action: tick(r.id) } : {}),
         more: !known(r) ? [] : r.timer ? timerMore(r) : [...later(r.id, evening), ...(once ? [] : [{ id: MOVE, label: "Skip this one", icon: "right", input: { id: r.id, to: "next" }, done: "Skipped" }])],

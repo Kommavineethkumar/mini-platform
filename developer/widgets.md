@@ -69,6 +69,7 @@ return {
 - **`items[].more`** are at most four other things to do with the row, such as "Move to tomorrow". They sit in a menu behind the row's "More" button (and a right click), so keep the one thing most people came for in `action`. Give each an `icon`, a `done` and an `undo`, offer only what the person may do with that row, and leave out what would change nothing (a row that is due tomorrow already). When a label names a time in words, say which day it is in a short `hint` ("Mon 28 Dec", at most 24 characters): it stands quietly after "Move to next week".
 - **`actions`** are at most three buttons for the widget itself. The first is also offered on the widget's row in the menu bar, so put the most useful one first and keep its label to 24 characters. Pressing that row opens up to four of the widget's rows, its other buttons and its `add` box right there; rows you mark `private: true` are counted there and never named. The row cannot show what a button is about to act on, so that one should make sense on its own: "Pause", not "Done".
 - **`add`** is a box to type one line into. The words go to `field` of the action's input, with `input` beside it. When your action also takes a day, name that field in `day` (`day: "due"`): "Pay rent tomorrow" then shows "Tomorrow, Fri 25 Dec" in the box and arrives as `{ title: "Pay rent", due: "2026-12-25" }`. The person can leave the day in the words with a press, and an older Mini sends the words as they are, so do not count on it. Start the label with "Add" when each line is one thing: a list pasted into such a box is offered as several ("Add 6 to the list?") and your action runs once for each, so answer with `undo` to give the person one Undo for all of them.
+  Where every line has a time, name a field in `when` instead: "Water plants every Thursday" shows "Every Thursday at 9:00 AM" and arrives as `{ text: "Water plants", when: { at: "2026-12-31T09:00:00.000+01:00", timeZone: "Europe/Berlin", daily: "09:00", days: [4] } }`. `at` is always there, also for words that name no time (the next full hour, which the box says). Read it with `readWidgetWhen` from `@mini/types/widgetWhen`. For a timer name a field in `minutes`: "Pasta 9 min" arrives as `{ name: "Pasta", minutes: 9 }`. Use one of `day`, `when` and `minutes`.
 - **`done`** is what Mini says once the action worked (at most 80 characters), and **`undo`** names the action that takes it back. Give `undo` for anything that makes a row disappear.
 
 What `add` made is only known once it is made, so there the action itself says how to take it back. Answer with `undo`, the same field Mini's command bar reads:
@@ -95,6 +96,16 @@ return { kind: "progress", subtitle: "12 min left", progress: { value: 13, max: 
 ```
 
 Write the words as they are now; Mini changes only the time in them. It knows "12 min left", "8 min to go" and "Next in 8 min" in `subtitle`, `caption`, `progress.label` and `glance.text`, a number in `value` with a `unit` or `subtitle` that starts with "min", and a ring whose label says the time left (`max` in minutes). A row's own words are not changed: say "until 16:00" there. Leave `endsAt` out while the thing is paused. An older Mini shows your words as you wrote them.
+
+### Rows that count
+
+A row with `endsAt` says how long until then in its `badge` ("12 min", "2 h 5 min", "3 days") and the time itself on its second line, before your `subtitle`; Mini keeps both right. A row with `since` counts up like a stopwatch ("3:05"). Still write `badge` as of now. Leave both out while the thing is paused, and say "Paused" in the `subtitle`.
+
+```json
+{ "id": "r1", "title": "Water plants", "subtitle": "Every Thursday", "badge": "3 days", "endsAt": 1798740000000, "private": true }
+```
+
+A tick on something that repeats finishes this one time. Answer `next: { "at": 1798740000000 }` from its action, and Mini says "Done. Next: Dec 31, 7:00 PM".
 
 ## Show how it is going
 

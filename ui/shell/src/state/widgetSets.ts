@@ -9,8 +9,8 @@ export interface WidgetSet { id: string; title: string; sub: string; /** `appId/
 export const SETS_FIRST = 3;
 
 export const WIDGET_SETS: readonly WidgetSet[] = [
-  { id: "day", title: "Plan my day", sub: "What is next, what to remember, what is left to do, and a timer to do it with.",
-    widgets: ["dev.mini.schedule/next", "dev.mini.platform/reminders", "dev.mini.teamboard/my-open", "dev.mini.notes/todos", "dev.mini.focus/active"] },
+  { id: "day", title: "Plan my day", sub: "What is next, what is left to do, and a timer to do it with.",
+    widgets: ["dev.mini.schedule/next", "dev.mini.teamboard/my-open", "dev.mini.notes/todos", "dev.mini.focus/active"] },
   { id: "team", title: "Work with a team", sub: "What is due, how it is going, what waits for a yes.",
     widgets: ["dev.mini.teamboard/due-soon", "dev.mini.checkin/latest", "dev.mini.portal/approvals", "dev.mini.schedule/next"] },
   { id: "home", title: "Home and habits", sub: "Tonight's dinner, chores, bills and the habits you keep.",
@@ -19,8 +19,8 @@ export const WIDGET_SETS: readonly WidgetSet[] = [
     widgets: ["dev.mini.reader/continue", "dev.mini.browser/recent", "dev.mini.notes/recent", "dev.mini.flashcards/due"] },
   { id: "coding", title: "Coding", sub: "Your project, your terminals and the agent's work.",
     widgets: ["dev.mini.editor/project", "dev.mini.terminal/sessions", "dev.mini.agent/runs", "dev.mini.files/checkpoints"] },
-  { id: "people", title: "Friends and family", sub: "Who it is a good time to call, and the days to look forward to.",
-    widgets: ["dev.mini.people/yours", "dev.mini.keepintouch/coming", "dev.mini.schedule/days"] },
+  { id: "people", title: "Friends and family", sub: "Who it is a good time to call, a reminder to do it, and the days to look forward to.",
+    widgets: ["dev.mini.people/yours", "dev.mini.keepintouch/coming", "dev.mini.platform/reminders", "dev.mini.schedule/days"] },
   { id: "money", title: "Money", sub: "This month's spending, the next bills and shared costs.",
     widgets: ["dev.mini.spending/month", "dev.mini.bills/upcoming", "dev.mini.sharedcosts/balances"] },
 ];

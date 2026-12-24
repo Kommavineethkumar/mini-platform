@@ -8040,8 +8040,8 @@
             "id": "p2",
             "title": "Tea",
             "icon": "clock",
-            "badge": "Paused",
-            "subtitle": "2 min left",
+            "badge": "2 min left",
+            "subtitle": "Paused",
             "action": {
               "id": "platform.timer.change.v1",
               "label": "Resume",
@@ -8050,30 +8050,6 @@
                 "id": "p2",
                 "do": "resume"
               }
-            }
-          }
-        ],
-        "actions": [
-          {
-            "id": "platform.timer.start.v1",
-            "label": "5 min",
-            "input": {
-              "minutes": 5
-            },
-            "icon": "clock"
-          },
-          {
-            "id": "platform.timer.start.v1",
-            "label": "10 min",
-            "input": {
-              "minutes": 10
-            }
-          },
-          {
-            "id": "platform.timer.start.v1",
-            "label": "25 min",
-            "input": {
-              "minutes": 25
             }
           }
         ],

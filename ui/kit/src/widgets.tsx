@@ -344,8 +344,9 @@ function ListRow({ it, act, now, timeline, hot, under, wrap }: { it: WgItem; act
 /** Each row's words, for reckoning what fits beside its title. */
 const rowWords = (d: WgData, now: number): RowWords[] => (d.items ?? []).map((it) => {
   const timeline = d.kind === "timeline", due = typeof it.endsAt === "number" && !timeline, timed = typeof it.time === "number" && !due;
+  const button = it.action && it.action.icon !== "check" ? it.action : undefined, besides = !!it.badge || (timed && !timeline);
   return {
-    text: it.title,
+    text: it.title, ...(button && besides ? { pads: button.icon ? 32 : 16 } : {}),
     beside: [it.badge, it.action?.icon === "check" ? "" : it.action?.label, timed && !timeline ? wgAgo(it.time as number, now) : ""].filter(Boolean).join("   "),
     sub: [timed && timeline ? `  ${wgWhen(it.time as number, now)}` : due ? wgWhen(it.endsAt as number, now) : "", it.subtitle].filter(Boolean).join(" · "),
   };

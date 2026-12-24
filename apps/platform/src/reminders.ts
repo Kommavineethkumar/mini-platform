@@ -5,7 +5,7 @@ import { minutesAhead, wallAt, type InZone } from "@mini/types/reminderDays";
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { readWidgetWhen } from "@mini/types/widgetWhen";
 import { REMINDER_ACTION, REMINDER_PREFIX, bounded, coded, reminderAgain, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen } from "./core";
-import { CAME_KEY, CAME_MOST, EVENING, LATER, MIN, MISSED_MS, WATCH_KEY, after, goingTimer, isHabit, laterAt, longerTimer, moved, nextOf, passed, pausedTimer, readCame, readKept, readWatch, repeating, timerLength, timerWords, turnWatch, unknown, type Came, type Kept, type Later, type Watch } from "./reminderKeep";
+import { CAME_KEY, CAME_MOST, EVENING, LATER, MIN, MISSED_MS, WATCH_KEY, goingTimer, isHabit, laterAt, longerTimer, moved, nextOf, onward, passed, pausedTimer, readCame, readKept, readWatch, repeating, timerLength, timerWords, turnWatch, unknown, type Came, type Kept, type Later, type Watch } from "./reminderKeep";
 
 type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
 export type Reminder = {
@@ -253,7 +253,7 @@ export async function fireReminder(ctx: WorkerCtx, input: { id: string; due?: bo
     // The host's own repeat runs it, and has moved it on already.
     await tell(ctx, words, about);
     if (waits) await putCame(ctx, id, waits);
-    const next = after(k, now, now, zoneHere());
+    const next = onward(k, now, now, zoneHere());
     if (next?.at || (k.zone !== undefined && offsetFor(k, now) !== minutesAhead(now, k.zone))) await keep(ctx, id, next ?? k);
     return { shown: true };
   }
@@ -266,7 +266,7 @@ export async function fireReminder(ctx: WorkerCtx, input: { id: string; due?: bo
     try { await tell(ctx, words, about); } catch (e) { await waitFor(ctx, id, words, now); throw e; }
   }
   // Months it missed while Mini was closed are one reminder, not one each.
-  const next = after(k, at, now, zoneHere());
+  const next = onward(k, at, now, zoneHere());
   if (next) await keep(ctx, id, next);
   else await ctx.cap("storage.kv", "delete", { key: REMINDER_PREFIX + id });
   if (waits && !stale) await putCame(ctx, id, waits);

@@ -134,7 +134,7 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
                         <span class="rem-icon"><Icon name="bell" size={15} /></span>
                         <span class="rem-text"><span class="rem-name">{timerName(r.text)}</span><span class="muted rem-when">{wgAgo(r.at ?? now, now)}</span></span>
                         <span class="rem-acts" data-stay="">
-                          {r.about && <IconButton icon="right" label={`Open what ${timerName(r.text)} is about`} title="Open it" onClick={() => openAbout(r.about!)} />}
+                          {r.about && <IconButton icon="right" label={`Open what ${timerName(r.text)} is about`} title="Open it" onClick={() => { if (r.about) openAbout(r.about); }} />}
                           <Button size="sm" label={`Done: ${timerName(r.text)}`} onClick={() => void finish(r)}>Done</Button>
                         </span>
                       </li>
@@ -173,7 +173,7 @@ function Row({ r, now, onEdit, onTake }: { r: Reminder; now: number; onEdit: () 
   const live = counting(r, now), name = timerName(r.text);
   // Daily in the host's words or the reminder's own; one on chosen days also says which comes next.
   const said = r.repeat && r.at ? repeatSaid({ ...r, daily: r.daily ?? /^Daily at (\d\S*)/.exec(r.repeat)?.[1] }, r.movedFrom ?? r.at, timeSaid) : null;
-  const when = r.leftMs !== undefined ? `Paused, ${formatRemaining(r.leftMs)} left` : said && r.movedFrom && r.at ? `${said}, next ${nextSaid(r.at, now)}` : said && r.at ? `${said}${r.days ? `, next ${daySaid(r.at, now).split(",")[0]!.replace(/^T/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
+  const when = r.leftMs !== undefined ? `Paused, ${formatRemaining(r.leftMs)} left` : said && r.movedFrom && r.at ? `${said}, next ${nextSaid(r.at, now)}` : said && r.at ? `${said}${r.days ? `, next ${daySaid(r.at, now).split(",")[0]!.replace(/^T(?=oday|omorrow)/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
     : r.at === null || r.at <= now ? "Any moment now" : groupOf(r, now) === "Later" ? `${daySaid(r.at, now)}, ${timeSaid(r.at)}` : timeSaid(r.at);
   return <>
     <span class="rem-icon" data-live={live ? "" : undefined}><Icon name={r.repeat ? "refresh" : live ? "clock" : "bell"} size={15} /></span>

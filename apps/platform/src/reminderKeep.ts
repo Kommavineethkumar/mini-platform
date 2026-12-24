@@ -39,7 +39,7 @@ export function readKept(v: unknown): Kept | null {
     text: k.text, ...(isMs(k.at) ? { at: k.at } : {}), ...(isMs(k.from) ? { from: k.from } : {}),
     ...(typeof k.every === "string" && /^\d{1,4}[mhd]$/.test(k.every) ? { every: k.every } : {}),
     ...(typeof k.daily === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(k.daily) ? { daily: k.daily, ...(readDays(k.days) ? { days: readDays(k.days) } : {}), ...(isZone(k.zone) ? { zone: k.zone } : {}) } : {}),
-    ...(g && (g.repeats === "month" || g.repeats === "year") && isZone(g.zone) && Number.isInteger(g.day) && Number.isInteger(g.minute) ? { again: { repeats: g.repeats, day: g.day!, minute: g.minute!, zone: g.zone } } : {}),
+    ...(g && (g.repeats === "month" || g.repeats === "year") && isZone(g.zone) && Number.isInteger(g.day) && Number.isInteger(g.minute) ? { again: { repeats: g.repeats, day: Number(g.day), minute: Number(g.minute), zone: g.zone } } : {}),
     ...(isMs(k.timer) && k.timer <= TIMER_MOST ? { timer: k.timer } : {}), ...(isMs(k.left) && k.left <= TIMER_MOST ? { left: k.left } : {}), ...(about ? { about } : {}),
   };
 }
@@ -71,7 +71,7 @@ export function nextOf(k: Kept, shown: number, after: number, here: InZone): num
   return base + Math.max(1, Math.floor((after - base) / step) + 1) * step;
 }
 /** What is kept once it has been shown (or its time let go by), or null when that was all. `at` alone: the host's own repeat runs it. */
-export function after(k: Kept, shown: number, now: number, here: InZone): Kept | null {
+export function onward(k: Kept, shown: number, now: number, here: InZone): Kept | null {
   if (!repeating(k)) return null;
   const { at: _a, from: _f, ...rest } = k;
   const next = nextOf(k, shown, Math.max(now, k.from ?? shown), here);

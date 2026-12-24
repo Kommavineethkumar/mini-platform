@@ -159,7 +159,7 @@ try {
     await press(titled(await mine(), "Tea").action);
     await press(entry(titled(await mine(), "Pasta"), "Add a minute"));
     const two = await mine();
-    assert.deepEqual([titled(two, "Tea").badge, titled(two, "Tea").action.label, titled(two, "Pasta").badge], ["Paused", "Resume", "10 min"]);
+    assert.deepEqual([titled(two, "Tea").badge, titled(two, "Tea").action.label, titled(two, "Pasta").badge], ["3 min left", "Resume", "10 min"]);
     await invoke("platform.stopwatch.set.v1", { do: "start" });
     assert.equal(typeof titled(await mine(), "Stopwatch").since, "number");
     await press(entry(titled(await mine(), "Stopwatch"), "Stop"));

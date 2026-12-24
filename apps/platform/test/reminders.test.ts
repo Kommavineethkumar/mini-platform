@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { minutesAhead, nextInDays, nextOnDays, wallAt } from "@mini/types/reminderDays";
-import { after, goingTimer, laterAt, longerTimer, moved, nextOf, passed, pausedTimer, readKept, turnWatch, watched, type Kept } from "../src/reminderKeep";
+import { goingTimer, laterAt, longerTimer, moved, nextOf, onward, passed, pausedTimer, readKept, turnWatch, watched, type Kept } from "../src/reminderKeep";
 import { addReminder, changeTimer, doneReminder, fireReminder, moveReminder, remindersOf, removeReminder, restoreReminder, setReminder, setWatch, startTimer, waitingOf } from "../src/reminders";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -45,23 +45,23 @@ describe("one time of a repeating one", () => {
     const k = passed(THU, shown, NOW, "UTC");
     expect(k).toEqual({ ...THU, at: shown + 7 * DAY, from: shown + 7 * DAY });
     expect(passed(k as Kept, shown + 7 * DAY, NOW, "UTC")?.at).toBe(shown + 14 * DAY);
-    expect(after(k as Kept, shown + 7 * DAY, shown + 7 * DAY, "UTC")).toEqual(THU);
+    expect(onward(k as Kept, shown + 7 * DAY, shown + 7 * DAY, "UTC")).toEqual(THU);
   });
   it("moved to before its time, that time does not come as well", () => {
     const k = moved(THU, shown, NOW + HOUR);
-    expect(after(k, NOW + HOUR, NOW + HOUR, "UTC")).toEqual({ ...THU, at: shown + 7 * DAY, from: shown + 7 * DAY });
+    expect(onward(k, NOW + HOUR, NOW + HOUR, "UTC")).toEqual({ ...THU, at: shown + 7 * DAY, from: shown + 7 * DAY });
     // Moved to after it, the next is simply the next.
-    expect(after(moved(THU, shown, shown + 14 * HOUR), shown + 14 * HOUR, shown + 14 * HOUR, "UTC")).toEqual(THU);
+    expect(onward(moved(THU, shown, shown + 14 * HOUR), shown + 14 * HOUR, shown + 14 * HOUR, "UTC")).toEqual(THU);
   });
   it("on the last day of a month, moved into the next one, keeps its day", () => {
     const rent: Kept = { text: "Rent", at: Date.UTC(2026, 0, 31, 9), again: { repeats: "month", day: 31, minute: 540, zone: "UTC" } };
     const k = moved(rent, Date.UTC(2026, 0, 31, 9), Date.UTC(2026, 1, 1, 9));
-    expect(after(k, Date.UTC(2026, 1, 1, 9), Date.UTC(2026, 1, 1, 9), "UTC")).toEqual({ ...rent, at: Date.UTC(2026, 1, 28, 9) });
+    expect(onward(k, Date.UTC(2026, 1, 1, 9), Date.UTC(2026, 1, 1, 9), "UTC")).toEqual({ ...rent, at: Date.UTC(2026, 1, 28, 9) });
   });
   it("every two hours steps from the time it stood at", () => {
     const k: Kept = { text: "Drink", every: "2h" };
     expect(passed(k, NOW + MIN, NOW, "UTC")?.at).toBe(NOW + MIN + 2 * HOUR);
-    expect(after(k, NOW, NOW, "UTC")).toEqual(k);
+    expect(onward(k, NOW, NOW, "UTC")).toEqual(k);
   });
 });
 

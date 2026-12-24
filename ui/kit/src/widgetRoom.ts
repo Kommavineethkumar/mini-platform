@@ -8,7 +8,7 @@ export type RowForm = "line" | "two";
 export interface RowPlan { max: number; form: RowForm; under: boolean; more: boolean; footer: boolean; /** The rows whose title is long and has room for a second line: only these may wrap, so no row grows when its More button takes a little of its width. */ wraps: readonly number[] }
 export type Measure = (text: string, px: number) => number;
 /** A row's words: its title, what stands at the end of the title's line (a badge, a time, a button), and its second line. */
-export interface RowWords { text: string; beside?: string; sub?: string }
+export interface RowWords { text: string; beside?: string; sub?: string; /** Room that is not words, where more than one thing stands beside the title: the edges of a button and its icon. */ pads?: number }
 export interface RowAsk {
   size: "s" | "m" | "l" | "xl";
   /** Rows the widget has, and the whole count when it names a larger one. */
@@ -66,7 +66,7 @@ const reckon: Measure = (text, px) => {
 };
 /** Whether a title is longer than its line, after its mark and before what stands beside it. */
 function isLong(t: RowWords, width: number, scale: number, wide: Measure, alone = false): boolean {
-  return 27 + wide(t.text, 13 * scale) + (t.beside && !alone ? wide(t.beside, 11.5 * scale) + 28 : 0) > width;
+  return 27 + wide(t.text, 13 * scale) + (t.beside && !alone ? wide(t.beside, 11.5 * scale) + 28 + (t.pads ?? 0) : 0) > width;
 }
 /** The same on a row of one line, whose second line's words keep up to 80 px at its end (widgets.css). */
 const isLongInLine = (t: RowWords, width: number, scale: number, wide: Measure): boolean => isLong(t, width - (t.sub ? Math.min(80, wide(t.sub, 11.5 * scale)) + 10 : 0), scale, wide);

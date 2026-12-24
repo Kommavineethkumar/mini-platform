@@ -56,7 +56,7 @@ describe("the Reminders widget", () => {
       timersWidget([TEA, { ...TEA, id: "b", nextAt: null, leftMs: MIN }], [{ id: "y", text: "Y", at: NOW, timer: 5 * MIN }], { on: true, from: NOW, kept: 0, laps: [], set: NOW }, NOW)];
     for (const w of all) {
       expect(checkWidgetData(w)).toBeNull();
-      const own = [w.add, ...("actions" in w ? w.actions : []), ...("empty" in w && "action" in w.empty ? [w.empty.action] : []), ...items(w).flatMap((r) => [...(r.action ? [r.action] : []), ...r.more])];
+      const own = [w.add, ...("actions" in w ? w.actions ?? [] : []), ...("empty" in w && "action" in w.empty ? [w.empty.action] : []), ...items(w).flatMap((r) => [...(r.action ? [r.action] : []), ...r.more])];
       for (const a of own) {
         const props = Object.keys(manifest.actions.find((x) => x.id === a.id)?.input.properties ?? {});
         for (const key of Object.keys("input" in a ? a.input : {})) expect(props, a.id).toContain(key);
@@ -78,20 +78,20 @@ describe("the Timers widget", () => {
   it("with nothing running offers three lengths, a name and the stopwatch", () => {
     const w = timersWidget([MUM, WATER], [], null, NOW);
     expect(w).toMatchObject({ kind: "empty", empty: { action: { label: "Start the stopwatch" } }, add: { field: "name", minutes: "minutes" } });
-    expect(w.actions.map((a) => [a.label, "minutes" in a.input ? a.input.minutes : 0])).toEqual([["5 min", 5], ["10 min", 10], ["25 min", 25]]);
+    expect(("actions" in w && w.actions ? w.actions : []).map((a) => [a.label, "minutes" in a.input ? a.input.minutes : 0])).toEqual([["5 min", 5], ["10 min", 10], ["25 min", 25]]);
   });
   it("draws one alone as a ring that counts down, with what can be done with it", () => {
     const w = timersWidget([PASTA], [], null, NOW);
     expect(w).toMatchObject({ kind: "progress", subtitle: "4 min left", caption: "Pasta", progress: { value: 5, max: 9 }, endsAt: NOW + 4 * MIN, glance: { text: "4 min left" } });
-    expect("actions" in w && w.actions.map((a) => a.label)).toEqual(["Pause", "Add a minute", "Stop"]);
+    expect("actions" in w && w.actions?.map((a) => a.label)).toEqual(["Pause", "Add a minute", "Stop"]);
     const held = timersWidget([EGGS], [], null, NOW);
     expect(held).toMatchObject({ subtitle: "Paused, 2 min left", glance: { text: "Paused" } });
     expect(held).not.toHaveProperty("endsAt");
-    expect("actions" in held && held.actions[0]?.label).toBe("Resume");
+    expect("actions" in held && held.actions?.[0]?.label).toBe("Resume");
   });
   it("lists several by name, what rang first, the paused last, and the stopwatch counting up", () => {
     const w = timersWidget([EGGS, PASTA], [{ id: "tea", text: "Tea", at: NOW - 5_000, timer: 3 * MIN }, { id: "x", text: "Not a timer", at: NOW }], { on: true, from: NOW - 5_000, kept: 60_000, laps: [1], set: NOW }, NOW);
-    expect(items(w).map((r) => [r.title, r.badge ?? r.subtitle, r.action?.label])).toEqual([["Tea", "Time is up", "Done"], ["Pasta", "4 min", "Pause"], ["Eggs", "Paused", "Resume"], ["Stopwatch", "1:05", "Pause"]]);
+    expect(items(w).map((r) => [r.title, r.badge ?? r.subtitle, r.action?.label])).toEqual([["Tea", "Time is up", "Done"], ["Pasta", "4 min", "Pause"], ["Eggs", "2 min left", "Resume"], ["Stopwatch", "1:05", "Pause"]]);
     expect(items(w)[3]).toMatchObject({ since: NOW - 65_000, subtitle: "1 lap" });
     expect(w).toMatchObject({ value: 4, endsAt: NOW + 4 * MIN, glance: { text: "4 min left" } });
   });
