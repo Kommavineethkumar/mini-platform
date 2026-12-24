@@ -77,8 +77,11 @@ describe("manifest and code agree", () => {
     const handlers = makeHandlers({} as never, {} as never);
     expect(Object.keys(handlers).sort()).toEqual(declared);
   });
-  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews and its own sidebar rows", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api", "shell.views", "shell.sidebar"]);
+  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews, its own sidebar rows and the named actions of other apps", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api", "shell.views", "shell.sidebar", "actions.invoke"]);
+    // Each by its exact name, never a pattern (which ones: paper-places.test.ts), and the reason says when.
+    expect((manifest.capabilities[5] as { actions?: string[] }).actions?.every((a) => /^[a-z]+(?:\.[a-z]+)+\.v1$/.test(a))).toBe(true);
+    expect(manifest.capabilities[5]?.reason).toMatch(/when you press the button/);
     expect(manifest.capabilities[2]!.reason).toMatch(/reading PDFs works without it/);
     expect(manifest.capabilities[0]).toMatchObject({ roots: ["${workspace}"], mode: "r" });
     // Save PDF to Notes and Notes about this PDF open Notes, which needs the person's say-so like any other view.

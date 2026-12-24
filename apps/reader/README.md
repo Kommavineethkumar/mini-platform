@@ -30,6 +30,7 @@ src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
+src/paper/           put a PDF where it belongs (Labs): a tag on a bill, receipt, booking or recipe that adds it to another app
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
@@ -103,6 +104,25 @@ light goes with the next press on the page, or Escape. A pane that has the PDF o
 
 A selection may run from one page to the next: *Save selection to Notes*, *Ask the Agent* and *Copy citation* use the words of
 both pages (`selectionPages.ts`). The citation reads "pages 3 to 4"; the source kept with the words names the first.
+
+## Put a PDF where it belongs (Labs: `labsPaperTag`, `src/paper/`)
+
+A bill, a receipt, a booking or a recipe gets a small paper tag at the top of its first page: what it is, the one or two facts that
+matter, and the app it can go to. Pressed, it turns over: each thing that will be sent is one line to look over and change, and the
+line with the focus lights the words it was read from. **Add to Bills** (Spending, Belongings, Trips, Cookbook) sends those lines and
+stamps the tag; the stamp stays on that PDF and opens the thing in its app. *Not this one* puts the tag away for that file.
+
+* `kinds.ts` with `look.ts` and `names.ts`: the rules, on this device, in English, for PDFs of up to 12 pages (`limits.ts`), of which
+  the first four are read. They say nothing unless sure: the paper names itself at its head, several signs stand apart, and each fact
+  it needs is found once. A numeric date that can be read two ways is not used, unless another date of the same paper shows its
+  order. A flight there and back, two invoices in one file, or a bill with no day to pay by get no tag. `test/paper-nothing.test.ts`
+  lists the papers that must get none: add to it whenever a wrong tag is seen.
+* `places.ts`: which apps fit, the lines on the back, exactly what is sent, and how an answer and its way back are checked. The test
+  runs the real workers of the five apps on it. A payment that may come only once cannot be kept in Bills, so it is offered to Spending,
+  on the day the person paid it. Nothing is converted: when the app keeps another currency, the amount is left to the person.
+* `hang.ts`, `PageTag.tsx`: the tag hangs beside the page, in the page's empty top corner, or is one slim line at its top edge. It
+  is measured against the drawn words and picture, and is not drawn on the pages at all where none of these is free. `TagBack.tsx`
+  is its back, `desk.ts` the add and its Undo, `store.ts` what is remembered (per workspace, by path or by fingerprint, 200 PDFs).
 
 ## Study (Labs: `labsStudy`)
 

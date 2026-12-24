@@ -5,11 +5,12 @@ import { mini } from "@mini/sdk";
 
 /** The tools that open in the panel beside the page, one at a time. */
 export type LabKind = "compare" | "facts" | "terms" | "beside" | "tables";
-/** Those, and the ones that have no panel: what a reference points to, and review notes on the page (reviewMarks/). */
-export type LabSwitch = LabKind | "references" | "reviewMarks";
+/** Those, and the ones that have no panel: what a reference points to, review notes on the page (reviewMarks/), and the tag that
+ *  adds a bill or a receipt to another app (paper/). */
+export type LabSwitch = LabKind | "references" | "reviewMarks" | "paper";
 export type LabSwitches = Record<LabSwitch, boolean>;
 
-const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", references: "labsReferences", reviewMarks: "labsReviewMarks" };
+const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", references: "labsReferences", reviewMarks: "labsReviewMarks", paper: "labsPaperTag" };
 const KINDS = Object.keys(KEYS) as LabSwitch[];
 
 /** Anything but `true` is off. */

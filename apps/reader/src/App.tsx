@@ -44,6 +44,7 @@ import { copyHtml } from "./view/copyText";
 import { usePageFind } from "./view/usePageFind";
 import { lazyPanel } from "./lazyPanel";
 import { useReaderLabs } from "./labs/useReaderLabs";
+import { usePaperTag } from "./paper/usePaperTag";
 import { useStudy } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
 import { useAllStudies } from "./study/useAllStudies";
@@ -772,6 +773,8 @@ export function App() {
     tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice, closeFind: () => { if (layers.current.findOpen) closeFind(); },
     focusPage: () => scroller.current?.focus({ preventScroll: true }),
   }, s, { open: study.open || !!visibleReviewTools, close: () => { study.setOpen(false); if (visibleReviewTools) closeReviewTools(visibleReviewTools); } });
+  // Put a PDF where it belongs (Labs: the Reader's `labsPaperTag`; paper/): a tag at the top of a bill, a receipt, a booking or a recipe.
+  const paper = usePaperTag({ session, s, labs, root: rootRef, stage: scroller, quiet: presenting, tell: (t) => mini.ui.toast(t), say: (t) => say(t) });
   // Opened at a passage another app quoted: its words are looked for and lit (useArrival.ts).
   arrivalRef.current = useArrival({ session, view: () => ui.current.view(), light: labs.go, tell: (t) => mini.ui.toast(t), say: (t) => say(t) });
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
@@ -1538,6 +1541,7 @@ export function App() {
     if (view === "reflow") {
       if (reflowModel) return <>
         {s.textFailed && shownNotices.includes("partial") && <div class="notice partial"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
+        {paper.reading}
         <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} onTable={labs.on.tables ? labs.tables.showBlock : undefined} notes={marks} team={teamReading} />
       </>;
       if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
@@ -1546,7 +1550,7 @@ export function App() {
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
-    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : withTeam(recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on), recall.round ? [] : team?.marks ?? [], openCard)} over={labs.on.tables && !presenting ? overPage : undefined} overDrawn={overDrawn} handle={setPagesHandle} />;
+    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : withTeam(recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on), recall.round ? [] : team?.marks ?? [], openCard)} over={labs.on.tables && !presenting ? overPage : undefined} overDrawn={paper.over(overDrawn)} handle={setPagesHandle} />;
     if (!presenting || !presented) return scrollerEl;
     const current = () => layers.current.presenting && presented.visit === presentVisit.current
       && session.state.status === "ready" && presented.generation === session.state.generation && ui.current.view() === "page";
@@ -1781,6 +1785,7 @@ export function App() {
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
         {stageBody()}
       </main>
+      {paper.desk}
       {ready && !presenting && jump.page !== null && !labs.back && !recall.round && (
         <JumpBackButton api={jump} label={pageLabels?.[jump.page - 1] || String(jump.page)} after={() => scroller.current?.focus({ preventScroll: true })} />
       )}

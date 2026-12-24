@@ -422,8 +422,26 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.7.1",
+    "version": "1.8.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "bills.upcoming.v1",
+          "bills.add.v1",
+          "bills.restore.v1",
+          "spending.setup.v1",
+          "spending.add.v1",
+          "spending.delete.v1",
+          "belongings.search.v1",
+          "belongings.add.v1",
+          "belongings.delete.v1",
+          "trips.list.v1",
+          "trips.booking.add.v1",
+          "trips.remove.v1",
+          "cookbook.dish.add.v1",
+          "cookbook.undo.v1"
+        ]
+      },
       "host.fs": {
         "mode": "r",
         "roots": [

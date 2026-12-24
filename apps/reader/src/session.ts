@@ -275,6 +275,9 @@ export class ReaderSession {
     return this.state.status === "ready" && this.inThisWorkspace() ? this.stamp : null;
   }
 
+  /** The fingerprint a file from the person's computer is known by (filePlace.ts); null for every other document. */
+  filePrint(): Promise<string> | null { return this.filePlace?.id ?? null; }
+
   /** The open document's bytes when it was read whole (what sharing for review sends); null for a big file read in slices. */
   wholeBytes(): Uint8Array | null { return this.whole; }
 

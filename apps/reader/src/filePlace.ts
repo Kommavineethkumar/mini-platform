@@ -50,7 +50,7 @@ export async function fingerprint(bytes: Uint8Array): Promise<string> {
 /** One opened file's place, in the workspace it was opened in. */
 export class FilePlaces {
   private writes: Promise<void> = Promise.resolve();
-  constructor(private kv: PlaceKv | null, private workspace: string, private id: Promise<string>, private now: () => number = Date.now) {}
+  constructor(private kv: PlaceKv | null, private workspace: string, readonly id: Promise<string>, private now: () => number = Date.now) {}
 
   /** Where this file was left, when it still has as many pages; null for a new file, a refusal or an answer that is late. */
   async read(pages: number): Promise<FilePlace | null> {
