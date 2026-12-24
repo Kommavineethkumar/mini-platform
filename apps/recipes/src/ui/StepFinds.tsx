@@ -98,6 +98,14 @@ export function StepFinds({ n, at, finds, needsAnswer }: { n: number; at: number
   return null;
 }
 
+/** The same on a step's folded line. */
+export function foundWords(finds: Finds, at: number): string | undefined {
+  const s = finds.on ? finds.steps[at] : undefined;
+  if (s?.fate !== "read") return undefined;
+  const count = nothing(s.output) ? 0 : many(whatFound(s.output, s.input).list);
+  return count === undefined ? undefined : count ? `Finds ${count.toLocaleString("en-US")} now` : "Finds nothing now";
+}
+
 /** For a recipe opened to change: reading starts only when asked for. */
 export function ShowFinds({ finds }: { finds: Finds }) {
   return finds.on ? null : <Button size="sm" kind="ghost" icon="eye" title="Reads what the steps read now. It changes nothing" onClick={finds.start}>Show what they find</Button>;

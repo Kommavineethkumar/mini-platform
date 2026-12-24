@@ -34,7 +34,7 @@ export interface StepField {
 
 const LONG_KEYS = /^(?:.*(?:text|body|content|contents|markdown|html|message|prompt|instructions|description|notes|comment|code|script))$/i;
 /** Fields that Mini or the agent fills in by itself. They stay in the step's text and are not offered. */
-const OWN_KEYS: ReadonlySet<string> = new Set(["runId", "kinFrom", "kinPage"]);
+const OWN_KEYS: ReadonlySet<string> = new Set(["runId", "kinFrom", "kinPage", "expectedWorkspace", "expectedRevision", "trackRecent", "byteBudget"]);
 const LEAVE_OUT = /\bleave it out\b(?!,? and)|\bfilled in by mini\b/i;
 
 const plain = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -79,7 +79,7 @@ export function fieldsOf(schema: unknown): StepField[] | null {
         if (only === "integer") f.whole = true;
         if (typeof p.minimum === "number") f.min = p.minimum;
         if (typeof p.maximum === "number") f.max = p.maximum;
-        if (isMoment(p)) { f.kind = "moment"; if (f.hint) f.hint = f.hint.replace(/,? in milliseconds since 1 January 1970|,? \(?(?:unix )?ms(?: time)?\)?/gi, ""); }
+        if (isMoment(p)) { f.kind = "moment"; if (f.hint) f.hint = f.hint.replace(/,? in milliseconds(?: since 1 January 1970)?|,? \(?(?:unix )?ms(?: time)?\)?/gi, ""); }
       } else if (only === "array" && isRecord(p.items) && p.items.type === "string" && !p.items.enum) f.kind = "list";
       else if (required.has(key) && (only === "array" || (only === undefined && key === "items"))) { f.kind = "found"; delete f.hint; }
     }

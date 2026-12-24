@@ -48,9 +48,11 @@ it("puts an answer into the agent's text from a menu, by its own name, once ther
   await act(() => render(null, root));
   await show({ ...BASE, inputs: [{ name: "where", label: "Where are you going?", type: "text" }] });
   const press = async (label: string) => { await act(async () => { [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => b.textContent === label)?.click(); await new Promise((r) => setTimeout(r, 5)); }); };
-  await press("Insert an answer or a result");
+  await press("Insert");
   await press("Where are you going?");
-  expect([...document.querySelectorAll("textarea")].find((x) => x.value.includes("Say hello."))?.value).toContain("{{where}}");
+  // By its name, as in a step's fields; what is kept is the template.
+  expect([...document.querySelectorAll("textarea")].find((x) => x.value.includes("Say hello."))?.value).toBe("Say hello.[Where are you going?]");
+  expect(document.querySelector(".rc-tok-back mark")?.textContent).toBe("[Where are you going?]");
 });
 
 it("opens for a recipe with a category other than the default, or a picked icon", async () => {
@@ -90,8 +92,7 @@ it("names icons, actions and steps in words, keeping the ids in tooltips and val
   expect(labelled("All Files actions")?.textContent).toContain("Not installed");
   expect(labelled("old.thing.v1")?.textContent).toContain("Not installed");
 
-  const step = labelled("Step 1");
-  const select = step && document.getElementById(step.htmlFor) as HTMLSelectElement | null;
+  const select = document.querySelector<HTMLSelectElement>('select[aria-label="Step 1"]');
   const option = [...(select?.options ?? [])].find((o) => o.value === "notes.create.v1");
   expect(option?.textContent).toBe("Write a new note");
 });

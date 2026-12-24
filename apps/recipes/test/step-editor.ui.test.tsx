@@ -49,7 +49,7 @@ const all = <T extends HTMLElement>(sel: string) => [...document.querySelectorAl
 const card = (n: number) => { const c = all("[data-step]")[n - 1]; if (!c) throw new Error(`no step ${n}`); return c; };
 const field = <T extends HTMLElement = HTMLTextAreaElement>(n: number, label: string): T => {
   const id = [...card(n).querySelectorAll("label")].find((l) => l.textContent === label)?.htmlFor;
-  const el = id && document.getElementById(id);
+  const el = id ? document.getElementById(id) : card(n).querySelector(`[aria-label="${label}"]`);
   if (!el) throw new Error(`no field ${label} in step ${n}`);
   return el as T;
 };
@@ -66,6 +66,7 @@ const press = async (label: string) => {
   await act(() => { b.focus(); b.click(); });
   await settle();
 };
+const openStep = (n: number) => act(() => { const h = card(n).querySelector<HTMLElement>(".rc-step-h"); if (h?.getAttribute("aria-expanded") === "false") h.click(); });
 const saved = () => save.mock.calls[0]?.[0];
 
 describe("a recipe left as it was", () => {
@@ -104,7 +105,7 @@ describe("filling in a step", () => {
   it("shows a built-in recipe in words, and an edit of the words keeps the templates", async () => {
     const standup = BUILTIN.find((r) => r.id === "daily-standup") as Recipe;
     await open(standup);
-    expect(field<HTMLSelectElement>(1, "Day").selectedOptions[0]?.textContent).toBe("Use “Activity from”");
+    expect(field<HTMLSelectElement>(1, "Which day").selectedOptions[0]?.textContent).toBe("Use “Activity from”");
     const note = field(2, "Text (required)");
     expect(note.value).toBe("Standup [Today’s date]\n\nDone ([Activity from]):\n[Result of step 1: Collect activity]\n\nToday:\n[Today I'll focus on]");
     note.focus();
@@ -200,10 +201,12 @@ describe("the order of steps", () => {
 
   it("duplicates a step after itself, and says what lost its step when one is removed", async () => {
     await open(two);
+    await openStep(1);
     await press("Duplicate step 1");
     expect(all("[data-step]")).toHaveLength(3);
     expect(card(2).contains(document.activeElement)).toBe(true);
     expect(field(3, "Title (required)").value).toBe("[Result of step 1: Collect]");
+    await openStep(1);
     await press("Remove step 1");
     expect(card(2).textContent).toContain("“Title” uses the result of a step that was removed.");
     expect(document.body.textContent).toContain("The text for the agent uses the result of a step that was removed.");

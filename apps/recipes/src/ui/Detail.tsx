@@ -15,7 +15,7 @@ import { BeforeRun, Leaves } from "./Before";
 import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, type CatalogueStatus, RunNext, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
-import { ThenLines } from "./After";
+import { ThenLines, WhenLines } from "./After";
 import { EarlierRuns } from "./EarlierRuns";
 import { useHeld } from "./drafts";
 import { useLastAnswers, workspaceNow } from "./LastAnswers";
@@ -80,7 +80,7 @@ export function InputsForm({ recipe, values, onChange, onComposition, names, own
             onCompositionStart={onComposition && (() => onComposition(i.name, true))}
             onCompositionEnd={onComposition && (value => { set(value); onComposition(i.name, false); })}
             placeholder={i.placeholder ?? (i.type === "url" ? "https://…" : "")}
-            type={i.type === "url" ? "url" : "text"} mono={i.type === "path"} icon={i.type === "url" ? "link" : i.type === "path" ? "file" : undefined}
+            type={i.type === "url" ? "url" : i.type === "day" ? "date" : "text"} mono={i.type === "path"} icon={i.type === "url" ? "link" : i.type === "path" ? "file" : undefined}
             hint={i.type === "path" ? "A path inside the workspace; ${workspace} is its folder." : undefined} />
         );
       })}
@@ -111,7 +111,7 @@ const NO_ROUTINES: RoutineRow[] = [];
 const NO_ACTIONS: ActionInfo[] = [];
 const NO_THINGS: Picked["things"] = [];
 
-export function Detail({ recipe, presetInputs, picked, onOther, names, routines = NO_ROUTINES, allRoutines = NO_ROUTINES, onThen, onOpenRoutine, actions = NO_ACTIONS, model = null, onRunsChanged, installed, catalogue = "pending", team, onShared, onShareResult, onClose, onEdit, onOwn, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What another app handed over to run it on (../forThings.ts). */ picked?: Picked; /** Choose another recipe for them. */ onOther?: () => void; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** Every routine, for what runs after this recipe. */ allRoutines?: RoutineRow[]; /** "Then do…": choose what runs after it. */ onThen?: () => void; onOpenRoutine?: (r: RoutineRow) => void; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string, suggest?: boolean) => void; /** Look over what a run made before it goes to the team. */ onShareResult?: (recipe: Recipe, run: RunRecord) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; /** "Make it my own": a copy to change. */ onOwn?: () => void; onRoutine: (values: Record<string, string>) => void }) {
+export function Detail({ recipe, note, presetInputs, picked, onOther, names, routines = NO_ROUTINES, allRoutines = NO_ROUTINES, onThen, onOpenRoutine, actions = NO_ACTIONS, model = null, onRunsChanged, installed, catalogue = "pending", team, onShared, onShareResult, onClose, onEdit, onOwn, onRoutine, onHeld }: { recipe: Recipe; /** What did not work when it was saved. */ note?: string | undefined; presetInputs?: Record<string, string>; /** What another app handed over to run it on (../forThings.ts). */ picked?: Picked; /** Choose another recipe for them. */ onOther?: () => void; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** Every routine, for what runs after this recipe. */ allRoutines?: RoutineRow[]; /** "Then do…": choose what runs after it. */ onThen?: () => void; onOpenRoutine?: (r: RoutineRow) => void; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string, suggest?: boolean) => void; /** Look over what a run made before it goes to the team. */ onShareResult?: (recipe: Recipe, run: RunRecord) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; /** "Make it my own": a copy to change. */ onOwn?: () => void; onRoutine: (values: Record<string, string>) => void }) {
   // Several things handed over: a recipe with an input for several takes the ticked ones in one run, any other runs once for each.
   const way = picked ? wayFor(recipe, picked.things) : null, ticks = useTicks(picked?.things ?? NO_THINGS);
   const together = picked && way?.how === "together" ? way.input : undefined;
@@ -319,8 +319,9 @@ export function Detail({ recipe, presetInputs, picked, onOther, names, routines 
     setInputComposing(composing.current.size > 0);
   };
   return (<>
-    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (!list.keepOpen()) close(); }} label={`Recipe ${recipe.title}`}
+    <Sheet title={recipe.title} sub={recipe.description} width={460} start={!recipe.inputs.length && routines.length ? "footer" : undefined} onClose={() => { if (!list.keepOpen()) close(); }} label={`Recipe ${recipe.title}`}
       footer={list.on ? <RunListFooter list={list} disabled={inputComposing || missing.length > 0} /> : footer}>
+      {note && !result && <div class="rc-step-refs" role="alert">{note}</div>}
       {!list.on && sharing.line}
       {getApps.length > 0 && (
         <div class="rc-apps" aria-label="Apps this recipe uses">
@@ -355,6 +356,7 @@ export function Detail({ recipe, presetInputs, picked, onOther, names, routines 
         </>}
       </div>}
 
+      {!list.rows && onOpenRoutine && <WhenLines rows={routines} onOpen={onOpenRoutine} />}
       {!list.rows && onOpenRoutine && <ThenLines recipe={recipe} routines={allRoutines} onOpen={onOpenRoutine} />}
       {list.on ? <RunListPanel list={list} recipe={recipe} values={values} actions={actions} onChange={editValues} onComposition={compose} onClose={close} /> : <>
         {!picked && last.row}

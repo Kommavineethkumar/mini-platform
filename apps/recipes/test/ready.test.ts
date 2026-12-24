@@ -30,7 +30,7 @@ const actionOf = (id: string): Action | undefined => ACTIONS.find((a) => a.id ==
 
 /** Values a person could give each input: every option of a choice, and one for the rest. */
 const valuesFor = (r: Recipe): Record<string, string>[] => {
-  const one = Object.fromEntries(r.inputs.map((i) => [i.name, i.default ?? { text: "Words", url: "https://a.example", choice: i.options?.[0] ?? "", path: "docs/a.md", note: "n_1", folder: "docs", task: "tsk_1", event: "ev1@2026-12-24" }[i.type]]));
+  const one = Object.fromEntries(r.inputs.map((i) => [i.name, i.default ?? { text: "Words", url: "https://a.example", choice: i.options?.[0] ?? "", path: "docs/a.md", note: "n_1", folder: "docs", task: "tsk_1", event: "ev1@2026-12-24", day: "2026-12-24" }[i.type]]));
   return [one, ...r.inputs.flatMap((i) => (i.options ?? []).map((o) => ({ ...one, [i.name]: o })))];
 };
 /** Why a value does not fit a schema, as the host checks it and a little further; undefined when it does. `later`: it holds a result that is not there yet. */

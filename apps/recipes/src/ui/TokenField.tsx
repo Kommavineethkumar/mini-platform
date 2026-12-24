@@ -23,12 +23,12 @@ const MOST_ROWS = 10;
 /** Written in lower case: Preact asks the element whether it knows the event, and not every engine says so for this one. */
 const BEFORE = (fn: () => void) => ({ onbeforeinput: fn });
 
-export function TokenField({ label, name, value, onInput, place, offers, long, numeric, required, hint, error, trailing }: {
+export function TokenField({ label, name, value, onInput, place, offers, long, numeric, required, hint, error, trailing, placeholder, disabled }: {
   /** Shown above the field, with Insert beside it. Without one, `name` is said and Insert is at its end. */
   label?: string; name: string; value: string; onInput: (kept: string) => void; place: Place;
   /** What Insert offers. None: no Insert (a number). */
   offers?: () => Offers;
-  long?: boolean; numeric?: boolean; required?: boolean; hint?: ComponentChildren; error?: string; trailing?: ComponentChildren;
+  long?: boolean; numeric?: boolean; required?: boolean; hint?: ComponentChildren; error?: string; trailing?: ComponentChildren; placeholder?: string; disabled?: boolean;
 }) {
   const id = useFieldId();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -121,7 +121,7 @@ export function TokenField({ label, name, value, onInput, place, offers, long, n
     if (r) setMenu({ x: r.left, y: r.bottom + 4 });
   };
   const said = `Insert into ${name}`;
-  const button = offers && <Button size="sm" kind="ghost" icon="plus" label={said} haspopup="menu" expanded={!!menu} onClick={open}>Insert</Button>;
+  const button = offers && <Button size="sm" kind="ghost" icon="plus" label={said} haspopup="menu" expanded={!!menu} disabled={disabled} onClick={open}>Insert</Button>;
 
   return (
     <div class="rc-tok-field">
@@ -136,12 +136,12 @@ export function TokenField({ label, name, value, onInput, place, offers, long, n
           <div class="rc-tok-back" aria-hidden="true">
             {pieces.map((p, i) => ("text" in p ? p.text : <mark key={i} data-off={pathProblem(p.path, at, words) ? "" : undefined}>{p.shown}</mark>))}{"\u200b"}
           </div>
-          <textarea ref={box} id={id} rows={1} value={shown} inputMode={numeric ? "decimal" : undefined} spellcheck={!numeric}
+          <textarea ref={box} id={id} rows={1} value={shown} placeholder={placeholder} disabled={disabled} inputMode={numeric ? "decimal" : undefined} spellcheck={!numeric}
             aria-label={label ? undefined : name} aria-required={required || undefined} aria-invalid={error ? true : undefined} aria-describedby={error || hint ? `${id}-d` : undefined}
             onFocus={() => { used.current = true; }} onKeyDown={keys} onKeyUp={settle} onClick={settle}
             {...BEFORE(() => { const el = box.current; if (el && !inserting.current) was.current = { start: el.selectionStart, end: el.selectionEnd }; })}
             onInput={(e) => edited(e.currentTarget, String((e as unknown as InputEvent).inputType ?? "").startsWith("history"))}
-            onCopy={(e) => copy(e, false)} onCut={(e) => copy(e, true)} />
+            onCompositionEnd={(e) => edited(e.currentTarget, false)} onCopy={(e) => copy(e, false)} onCut={(e) => copy(e, true)} />
         </div>
         {!label && button}
         {trailing}

@@ -28,7 +28,7 @@ import { calendarProblem, calendarWords, daysBack, daysFrom, isCalendarKind, rea
  * `note` holds a note's id, `folder` a folder's path inside the workspace ("." is the workspace itself), `task` a Board task's id and
  * `event` a Schedule event's id, with `@` and its day for one time of a repeating one: all plain text in a run.
  */
-export type InputType = "text" | "url" | "choice" | "path" | "note" | "folder" | "task" | "event";
+export type InputType = "text" | "url" | "choice" | "path" | "note" | "folder" | "task" | "event" | "day";
 /** The ones that hold the id of something of the person's own, which means nothing to anyone else. */
 export const OWN_THINGS: ReadonlySet<InputType> = new Set(["note", "task", "event"]);
 /** The ones that can hold several, one on each line. */
@@ -495,7 +495,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const INPUT_RE = /^[a-z][a-zA-Z0-9_]{0,31}$/;
 const ACTION_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(v\d+|\*)$|^[a-z0-9-]+\.\*$/;
-const TYPES: InputType[] = ["text", "url", "choice", "path", "note", "folder", "task", "event"];
+const TYPES: InputType[] = ["text", "url", "choice", "path", "note", "folder", "task", "event", "day"];
 const CATS: Category[] = ["notes", "browser", "developer", "team", "other"];
 const MODES: Mode[] = ["ask", "full", "read"];
 
@@ -659,6 +659,7 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
     if (v && i.type === "note" && !NOTE_ID.test(v)) throw new Error(`${i.label} must be one of your notes. Choose it from the list.`);
     if (v && i.type === "task" && !TASK_ID.test(v)) throw new Error(`${i.label} must be a task on your Board. Choose it from the list.`);
     if (v && i.type === "event" && !EVENT_ID.test(v)) throw new Error(`${i.label} must be an event on your Schedule. Choose it from the list.`);
+    if (v && i.type === "day" && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v)) throw new Error(`${i.label} must be a day, like 2027-01-31.`);
     if (v && i.type === "folder") {
       const folder = folderPath(v);
       if (folder === null) throw new Error(`${i.label} must be a folder inside the workspace, like docs/plans.`);

@@ -64,8 +64,9 @@ it("removes only the selected Recipe input and step on rapid repeated clicks", a
   };
   try {
     await act(() => render(<Editor recipe={recipe} actions={[]} onClose={() => {}} onSaved={() => {}} />, root));
+    await act(() => root.querySelectorAll<HTMLButtonElement>(".rc-step-h")[1]?.click());
     await act(() => {
-      const input = remove("Remove input alpha");
+      const input = remove("Remove the question “alpha”");
       const step = remove("Remove step 2");
       input.click(); input.click(); step.click(); step.click();
     });
@@ -96,10 +97,14 @@ it("adds inputs with distinct default names after an input is removed", async ()
     await act(() => render(<Editor recipe={recipe} actions={[]} onClose={() => {}} onSaved={() => {}} />, root));
     const button = (label: string) => [...root.querySelectorAll("button")].find(control =>
       control.textContent?.trim() === label || control.getAttribute("aria-label") === label);
-    await act(() => { button("Remove input input2")?.click(); button("Add input")?.click(); button("Add input")?.click(); });
+    await act(() => { button("Remove the question “input2”")?.click(); button("Add a question")?.click(); button("Add a question")?.click(); });
+    await act(async () => { button("Save")?.click(); });
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe("Write what the new question should ask you, or remove it.");
+    const asks = [...root.querySelectorAll<HTMLInputElement>("[data-ask]")].map((row) => row.querySelector("input") as HTMLInputElement);
+    await act(() => { asks.forEach((el, i) => { el.value = i > 1 ? `日付 ${"ab"[i - 2]}` : el.value; if (i > 1) el.dispatchEvent(new Event("input", { bubbles: true })); }); });
     await act(async () => { button("Save")?.click(); });
     expect(save).toHaveBeenCalledTimes(1);
-    expect(save.mock.calls[0]?.[0].inputs.map(input => input.name)).toEqual(["input1", "input3", "input4", "input5"]);
+    expect(save.mock.calls[0]?.[0].inputs.map(input => input.name)).toEqual(["input1", "input3", "a", "b"]);
     expect(save.mock.calls[0]?.[0].prompt).toBe("Keep {{input3}}");
   } finally {
     await act(() => render(null, root));
