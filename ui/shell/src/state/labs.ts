@@ -3472,7 +3472,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "recipefile",
     name: "Share a recipe as a file",
-    sentence: "Save a recipe as a file, and look over one from someone else step by step before you add it. A file never runs or schedules anything, and it never brings Full mode.",
+    sentence: "Save a recipe as a file, and look over one from someone else step by step before you add it. A file never runs or schedules anything, and it never comes set to “Run every step”.",
     where: "Recipes, open a recipe: More, and More in the header › Open a recipe file…",
     switch: { kind: "app", app: RECIPES_APP, key: "labsRecipeFile" },
   },

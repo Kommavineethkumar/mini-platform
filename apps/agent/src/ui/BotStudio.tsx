@@ -75,13 +75,13 @@ function IdentityFields({ cfg, onChange, idPrefix, editing }: FieldProps & { edi
 
 /** How much the bot may do. Full access is offered under Behaviour (with a warning), and always shown on a bot that has it. */
 function ModeField({ cfg, onChange, idPrefix, allowFull }: FieldProps & { allowFull?: boolean }) {
-  const full = { value: "full" as Mode, label: "Full access", sub: allowFull ? "Acts without asking first. Mini still asks before anything external or destructive." : "Set outside the Studio. Pick another to make it stricter." };
+  const full = { value: "full" as Mode, label: "Make changes in Mini", sub: allowFull ? "Goes ahead inside Mini. Still asks before anything leaves Mini or is deleted." : "Set outside the Studio. Pick another to make it stricter." };
   const modes = cfg.mode === "full" || allowFull ? [...MODE_CHOICES, full] : MODE_CHOICES;
   return (
     <fieldset class="bs-group">
       <legend class="lbl">How much it may do</legend>
       {modes.map((m) => <Radio name={`${idPrefix}-mode`} checked={cfg.mode === m.value} onChange={() => onChange({ mode: m.value })} label={m.label} sub={m.sub} />)}
-      {cfg.mode === "full" && <div class="bs-badge warn" role="status"><Icon name="warn" size={12} />Full access: this bot changes things without asking you first.</div>}
+      {cfg.mode === "full" && <div class="bs-badge warn" role="status"><Icon name="warn" size={12} />This bot changes things in Mini without asking you first.</div>}
     </fieldset>
   );
 }

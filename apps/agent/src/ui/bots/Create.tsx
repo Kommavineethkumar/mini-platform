@@ -33,7 +33,7 @@ const STEPS: { value: Step; label: string }[] = [
 const FIELD_WORDS: Record<DraftField, string> = { name: "name", tagline: "tagline", role: "role", instructions: "instructions", persona: "tone", mode: "mode", scopes: "access", greeting: "greeting", starters: "starters" };
 const DRAFTED: readonly (keyof DraftedBot)[] = ["name", "tagline", "role", "instructions", "greeting", "starters"];
 const TONES: { value: BotPersonaPreset | ""; label: string }[] = [{ value: "", label: "Default" }, ...PERSONAS.filter((p) => p.value !== "custom")];
-const FULL_ACCESS = { value: "full" as Mode, label: "Full access", sub: "Acts without asking first. Mini still asks before anything external or destructive." };
+const FULL_ACCESS = { value: "full" as Mode, label: "Make changes in Mini", sub: "Goes ahead inside Mini. Still asks before anything leaves Mini or is deleted." };
 
 /** "a, b and c". */
 const listed = (words: readonly string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);

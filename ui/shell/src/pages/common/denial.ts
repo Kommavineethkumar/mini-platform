@@ -252,21 +252,21 @@ function wordsFor(d: Denial, o: DenialOptions): DenialWords {
       }
       if (yours === "read") return {
         kind: "mode", safe: SAFE, details,
-        happened: `The agent is in Read mode, which you chose in Agent and access, ${what}`,
-        todo: "Choose another mode if you meant to let it act.",
-        open: { label: "Open the agent’s mode", to: { section: "agent", row: "agent-mode" } },
+        happened: `The agent may only look, which you chose in Settings › Agent › Access, ${what}`,
+        todo: "Choose something else if you meant to let it act.",
+        open: { label: "See what it may do", to: { section: "agent", row: "agent-mode" } },
       };
       // "This task ran in Read" only once the policy where it ran was read and does not keep the agent to Read.
       if (yours && o.orgPolicy) return {
         kind: "mode", safe: SAFE, details,
-        happened: `This task ran in Read mode, ${what}`,
-        todo: "Start it again in Ask mode if you meant to let it act.",
+        happened: `This task was set to only look, ${what}`,
+        todo: "Start it again with “Ask first” if you meant to let it act.",
       };
       return {
         kind: "mode", safe: SAFE, details,
-        happened: `The agent was in Read mode, ${what}`,
-        todo: "You can see the agent’s mode in Agent and access.",
-        open: { label: "Open the agent’s mode", to: { section: "agent", row: "agent-mode" } },
+        happened: `The agent was set to only look, ${what}`,
+        todo: "You can see what the agent may do in Settings › Agent › Access.",
+        open: { label: "See what it may do", to: { section: "agent", row: "agent-mode" } },
       };
     }
   }

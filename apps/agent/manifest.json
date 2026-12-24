@@ -5224,8 +5224,8 @@
     {
       "key": "defaultMode",
       "type": "enum",
-      "title": "Default mode",
-      "description": "Mode the composer starts in. Mini's agent mode setting decides what is enforced.",
+      "title": "New chats start with",
+      "description": "ask: asks first. full: makes changes in Mini. read: looks only. What you chose in Settings › Agent › Access always comes first.",
       "options": [
         "ask",
         "full",

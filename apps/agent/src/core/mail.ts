@@ -142,7 +142,7 @@ export function mailSendPolicy(o: { mode: Mode; trigger?: MailTrigger; input: Ma
     if (input.replyTo === trigger.messageId || (!input.replyTo && inThread)) return { kind: "reply", replyTo: trigger.messageId, conversation: trigger.conversation, ask: !own && trigger.results !== "free" };
   }
   if (input.replyTo && !o.known) return { kind: "refuse", reason: `replyTo must be the id of a mail this bot received.` };
-  if (o.mode === "read") return { kind: "refuse", reason: "This bot works in Read mode: it sends no mail of its own. It can only answer mail in that mail's thread." };
+  if (o.mode === "read") return { kind: "refuse", reason: "This bot may only look: it sends no mail of its own. It can only answer mail in that mail's thread." };
   return { kind: trigger || o.mode === "ask" ? "ask" : "send" };
 }
 

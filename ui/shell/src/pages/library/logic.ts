@@ -416,7 +416,7 @@ export function settingsChanged(defs: SettingDef[], a: Record<string, string | b
 export function agentAccess(sideEffect: string): { text: string; kind: "ok" | "warn" | "danger" } {
   switch (sideEffect) {
     case "none": return { text: "Allowed", kind: "ok" };
-    case "local": return { text: "Asks in Ask mode", kind: "warn" };
+    case "local": return { text: "Asks first, unless you let it make changes", kind: "warn" };
     case "external": return { text: "Asks", kind: "warn" };
     default: return { text: "Asks, may go to admins", kind: "danger" };
   }

@@ -112,7 +112,7 @@ export function RecdoReview() {
             <ul>{d.left.map((l) => <li key={l}>{l}</li>)}</ul>
           </div>
         )}
-        <p class="rd-mode"><Icon name="shield" size={12} />Saved in Ask mode: changes inside Mini go ahead when it runs, and a step that sends something out or deletes is skipped unless you set the recipe to Full in Recipes. Your rules and approvals still apply.</p>
+        <p class="rd-mode"><Icon name="shield" size={12} />Saved as “Make changes in Mini”: a step that sends something out or deletes is skipped, unless you choose “Run every step” for it in Recipes. Your rules and approvals still apply.</p>
         {recdoError.value && <p class="rd-err" role="alert">{recdoError.value}</p>}
       </div>
     </Dialog>

@@ -543,7 +543,7 @@ export function AllowedLine({ c, run, request }: { c: Controller; run: Run; requ
           {n ? (
             <div class="chips">{run.grantsUsed.map((a) => <Pill key={a} kind="ok">{a.replace(/\.v\d+$/, "")}</Pill>)}</div>
           ) : (
-            <div class="pn-quiet">Nothing extra yet. {run.mode === "read" ? "Read mode: it can only read." : "Anything external or destructive asks you first."}</div>
+            <div class="pn-quiet">Nothing extra yet. {run.mode === "read" ? "Look only: it can read, and change nothing." : "Anything external or destructive asks you first."}</div>
           )}
           <LinkButton tone="muted" style={{ alignSelf: "flex-start" }} onClick={() => reviewRequest(c, request)}>Review requests</LinkButton>
         </div>
