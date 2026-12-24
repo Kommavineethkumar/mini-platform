@@ -18,7 +18,7 @@ export function clip(text: string, max: number): string {
 
 // RECIPE and LOOK are only in plans saved before STYLE: they are still headings, so their lines never run on into a part a
 // person reads, and nothing else reads them.
-const HEADINGS = ["DONE WHEN", "FEATURES", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "APP", "FOR", "TRY"] as const;
+const HEADINGS = ["DONE WHEN", "FEATURES", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "JOB", "APP", "FOR", "TRY"] as const;
 type Heading = (typeof HEADINGS)[number];
 const HEADING_LINE = new RegExp(`^\\s*(?:#+\\s*)?\\**(${HEADINGS.join("|")})\\**\\s*:\\**\\s*(.*)$`);
 
@@ -55,7 +55,7 @@ export function doneWhen(plan: string): string[] {
   const all = sections(plan)
     .filter((s) => s.heading === "DONE WHEN")
     .flatMap((s) => items(s.text))
-    .map((s) => clip(s, 300));
+    .map((s) => clip(s, 700));
   return [...new Set(all)].slice(-MAX_DONE_WHEN);
 }
 
@@ -165,7 +165,7 @@ export type TryStep =
   | { kind: "absent"; text: string };
 
 /** The most TRY steps the smoke run takes. */
-export const MAX_TRY_STEPS = 10;
+export const MAX_TRY_STEPS = 16;
 const QUOTED = `"([^"]{1,80})"`;
 const TRY_LINE: ReadonlyArray<[RegExp, (m: RegExpExecArray) => TryStep]> = [
   [new RegExp(`^press\\s+${QUOTED}$`, "i"), (m) => ({ kind: "press", name: m[1] })],

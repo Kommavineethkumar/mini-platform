@@ -149,6 +149,9 @@ export function MenuBarPopover() {
   const [mode, setMode] = useState<GlanceAskTo>("agent");
   // What is typed and not sent stays while the window is hidden: a click outside closes it, and must not lose the words.
   const [text, setText] = useState("");
+  // The desktop lets the hidden window go after a while, so what it is left with is handed to the main shell, and a new window starts
+  // from that. It is taken up once, before the person has done anything in this one.
+  const fresh0 = useRef(true);
   const { shown, snapshot: snap } = menubarSession.value;
   // The desktop learns of a lock before the main shell republishes: a model made for an unlocked session is not drawn then.
   const model = glance.value && (!snap.locked || glance.value.audience === "locked") ? glance.value : null;
@@ -159,6 +162,27 @@ export function MenuBarPopover() {
   const inPanel = view === "panel" && !!model && !locked;
   const now = modes.includes(mode) ? mode : modes[0] ?? "agent";
   useFit(root, shown);
+
+  const kept = model?.keep;
+  useEffect(() => {
+    if (!model || locked || !fresh0.current) return;
+    fresh0.current = false;
+    if (!kept) return;
+    if (kept.text) setText((t) => t || (kept.text ?? ""));
+    if (kept.to) setMode(kept.to);
+    if (kept.view === "panel") { rest.current = "panel"; setView((v) => (v === "home" ? "panel" : v)); }
+  }, [model, locked]);
+  const left = useRef({ text, mode, sent: "{}" });
+  left.current.text = text; left.current.mode = mode;
+  useEffect(() => {
+    if (shown || fresh0.current || locked) return;
+    const { text: words, mode: to } = left.current;
+    const keep = { ...(words.trim() ? { text: words, to } : {}), ...(rest.current === "panel" ? { view: "panel" as const } : {}) };
+    const json = JSON.stringify(keep);
+    if (json === left.current.sent) return;
+    left.current.sent = json;
+    void sendGlanceAct({ kind: "keep", keep });
+  }, [shown]);
 
   const write = (to: GlanceAskTo) => { show("home"); setMode(to); requestAnimationFrame(() => input.current?.focus()); };
   const back = () => write("agent");
