@@ -67,11 +67,21 @@
             "items": {
               "type": "object",
               "properties": {
-                "id": {"type": "string"},
-                "title": {"type": "string"},
-                "description": {"type": "string"},
-                "category": {"type": "string"},
-                "prompt": {"type": "string"}
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "prompt": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -491,6 +501,25 @@
               },
               "params": {
                 "type": "object"
+                }
+              }
+            },
+          "message": {
+            "type": "string",
+            "description": "What the bar says of it, in one line"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
               }
             }
           }
@@ -650,6 +679,10 @@
           "text": {
             "type": "string",
             "description": "The same in words"
+          },
+          "message": {
+            "type": "string",
+            "description": "What the bar says of it, in one line"
           }
         },
         "required": [
@@ -659,6 +692,85 @@
         ]
       },
       "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.run.undo.delete.v1",
+      "title": "Undo it all",
+      "description": "Takes back every step of a run that can be taken back, also those whose way back deletes what the step made. Only for the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "The run's id"
+          },
+          "recipeId": {
+            "type": "string",
+            "description": "The recipe, for a run started by hand"
+          },
+          "routineId": {
+            "type": "string",
+            "description": "The routine, for a run of a routine"
+          }
+        },
+        "required": [
+          "runId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "undone": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The steps taken back now, by index, in the order it was done"
+          },
+          "left": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "integer"
+                },
+                "why": {
+                  "type": "string"
+                },
+                "final": {
+                  "type": "boolean"
+                },
+                "partly": {
+                  "type": "boolean",
+                  "description": "A step that went through a list: some of what it did was taken back"
+                }
+              },
+              "required": [
+                "step",
+                "why"
+              ]
+            },
+            "description": "The steps left as they are, with why; final when another try can't help"
+          },
+          "text": {
+            "type": "string",
+            "description": "The same in words"
+          },
+          "message": {
+            "type": "string",
+            "description": "What the bar says of it, in one line"
+          }
+        },
+        "required": [
+          "undone",
+          "left",
+          "text"
+        ]
+      },
+      "sideEffect": "destructive",
       "handler": "worker",
       "timeoutMs": 600000
     },
@@ -1459,6 +1571,15 @@
             "type": "string",
             "title": "If there is nothing",
             "description": "What to write when every part is empty. Nothing when left out"
+          },
+          "level": {
+            "type": "integer",
+            "enum": [
+              2,
+              3
+            ],
+            "title": "Size of the headings",
+            "description": "3 for a text that goes under a heading of a note, 2 when left out"
           }
         },
         "required": [
@@ -2079,6 +2200,10 @@
                 "type": "string"
               }
             }
+          },
+          "message": {
+            "type": "string",
+            "description": "What the bar says of it, in one line"
           }
         }
       },
@@ -2119,6 +2244,10 @@
                 "type": "string"
               }
             }
+          },
+          "message": {
+            "type": "string",
+            "description": "What the bar says of it, in one line"
           }
         }
       },
@@ -2199,6 +2328,25 @@
           },
           "record": {
             "type": "object"
+          },
+          "message": {
+            "type": "string",
+            "description": "What the bar says of it, in one line"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
           }
         }
       },
@@ -2747,6 +2895,36 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.launcher.search.v1",
+      "title": "Find a recipe by what is typed",
+      "description": "What is typed in Mini's launcher, as recipes with their details filled in and commands for routines. To find a recipe, use recipes.find.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The typed words: a recipe's name, then what it is for"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.launcher.recipes.v1",
       "title": "Search recipes in the launcher",
       "description": "The recipes as a screen of Mini's launcher. To read them, use recipes.list.v1.",
@@ -2849,6 +3027,10 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "recipes.launcher.search.v1",
+      "title": "Recipes"
+    },
     "commands": [
       {
         "id": "recipes",
@@ -3271,7 +3453,7 @@
       "key": "labsRecipeIdeas",
       "type": "boolean",
       "title": "Labs: Ideas from what you repeat",
-      "description": "Recipes looks at the names of the actions you did yourself in the last two weeks, on this device, and offers up to three you repeat as a recipe to look at. It never uses what an agent or a routine did, and saves or runs nothing by itself. Off by default; also in Settings \u203a Labs.",
+      "description": "Recipes looks at the names of the actions you did yourself in the last two weeks, on this device, and offers up to three you repeat as a recipe to look at. It never uses what an agent or a routine did, and saves or runs nothing by itself. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.84.0",
+    "version": "1.85.1",
     "sha256": "c2ac1c7bb8d101eaa1922c1594608155cf9b9d9c1bf5754d3e8eff0aef3eca95",
     "size": 2492159,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.84.0",
+      "version": "1.85.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19118,14 +19118,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.80.0",
-    "sha256": "045f8f6fef5d035286b19ff9e3718b2db18a30051e12091040b50de05dea2827",
-    "size": 1690955,
+    "version": "1.81.0",
+    "sha256": "da9ab402ab83c1b7d9b7947920164625808330029f2991dfff24fc3bbe067e79",
+    "size": 1690900,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.80.0",
+      "version": "1.81.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61705,14 +61705,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.25.0",
+    "version": "0.27.0",
     "sha256": "52e2ccd8aa6de70ab114cd9fe6b3142c9690b159c5b8bf5366e3a32b45c502c2",
     "size": 370755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.25.0",
+      "version": "0.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
