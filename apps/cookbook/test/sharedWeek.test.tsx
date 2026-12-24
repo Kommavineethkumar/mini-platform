@@ -476,6 +476,56 @@ describe("filling the empty days", () => {
   });
 });
 
+describe("planning a week again", () => {
+  const last = async (): Promise<void> => {
+    await dinner("a1", "Dal", { date: "2026-12-17", serves: 4, from: "d1" }, dal); await dinner("a2", "Eating out", { date: "2026-12-19" }); await dinner("a3", "Soup", { date: "2026-12-20", serves: 2 }, { ...dal, name: "Soup" });
+    await put(cookKey("a1", "asha"), { name: "Asha" });
+  };
+  const ask = async (): Promise<void> => { await press("Seven days earlier"); await press("More"); await press("Plan these again"); };
+  const rows = (): string[] => [...document.querySelectorAll("[role=dialog] li")].map((li) => `${li.querySelector(".words")?.textContent} | ${li.querySelector(".muted")?.textContent}${li.querySelector("input")?.checked ?? li.querySelector("[aria-checked=true]") ? "" : " | off"}`);
+  it("puts last week's dinners on the same days of this one with their dishes, leaves who cooks open, shows them and takes them back", async () => {
+    await last(); await dinner("b1", "Soup", { date: "2026-12-27", serves: 2 });
+    await open(); await ask();
+    expect(rows()).toEqual(["Dal | Thursday 24 December", "Eating out | Saturday 26 December", "Soup | Sunday 27 December. Planned for that day already | off"]);
+    await press("Plan 2 dinners");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(meals()).toEqual(["Thursday: Dal, for 4", "Saturday: Eating out", "Sunday: Soup, for 2"]);
+    expect(has("I’ll cook Dal")).toBe(true); expect(text()).toContain("Planned 2 dinners."); expect(h.did).toHaveBeenCalledWith("planned 2 dinners");
+    const made = team.all("dinners").find((e) => e.value.name === "Dal" && e.value.date === TODAY);
+    expect(made?.value).toMatchObject({ serves: 4, from: "d1" }); expect(team.all("dinners").find((e) => e.id === made?.id.replace("d:", "r:"))?.value).toEqual(dal);
+    await press("Undo");
+    expect(meals()).toEqual(["Sunday: Soup, for 2"]);
+  });
+  it("lets a dinner be left out or planned twice, and another week be chosen", async () => {
+    await last(); await dinner("b1", "Soup", { date: "2026-12-27", serves: 2 });
+    await open(); await ask();
+    await press("Dal"); await press("Eating out"); await press("Soup"); expect(has("Plan 1 dinner")).toBe(true);
+    await act(async () => { const e = find("For which week") as HTMLSelectElement; e.value = "2026-12-31"; e.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+    expect(rows()).toEqual(["Dal | Thursday 31 December", "Eating out | Saturday 2 January 2027", "Soup | Sunday 3 January 2027"]);
+    await press("Dal"); await press("Eating out"); await press("Plan 1 dinner");
+    expect(text()).toContain("Planned Soup for 2, Sunday 3 January 2027."); expect(meals()).toEqual(["Sunday: Soup, for 2"]); expect(has("Today")).toBe(true);
+  });
+  it("keeps the dialog as it was with what went wrong", async () => {
+    await last(); await open(); await ask();
+    team.state.refuse = Object.assign(new Error("x"), { code: "collab_offline" });
+    const before = rows(); await press("Plan 3 dinners");
+    expect(text()).toContain("Mini cannot reach your team just now."); expect(rows()).toEqual(before); expect(ids().filter((id) => id.startsWith("d:"))).toHaveLength(3);
+  });
+  it("follows what teammates do meanwhile", async () => {
+    await last(); await open(); await ask();
+    await act(async () => { team.drop("dinners", dinnerKey("a2")); }); await settle(); await dinner("b1", "Dal"); await dinner("b2", "Pie", { date: "2026-12-27" });
+    expect(rows()).toEqual(["Dal | Thursday 24 December. Planned for that day already | off", "Soup | Sunday 27 December, next to Pie"]);
+    expect(has("Plan 1 dinner")).toBe(true);
+  });
+  it("is not offered on an empty week, on one's own, or to a viewer", async () => {
+    const offered = async (): Promise<boolean> => { await press("More"); const yes = has("Plan these again"); await press("More"); return yes; };
+    await last(); await open(); expect(await offered()).toBe(false);
+    await press("Seven days earlier"); expect(await offered()).toBe(true);
+    await press("Yours"); expect(await offered()).toBe(false);
+    team.say(team.scope({ role: "viewer" })); await open(); await press("Seven days earlier"); expect(await offered()).toBe(false);
+  });
+});
+
 describe("the morning reminder", () => {
   const dialog = (): HTMLElement | null => document.querySelector("[role=dialog]"), toggle = () => act(async () => { dialog()?.querySelector<HTMLElement>("[role=switch]")?.click(); });
   const ask = async (): Promise<void> => { await press("More"); await press("Remind me in the morning"); };
@@ -495,7 +545,7 @@ describe("the morning reminder", () => {
   it("stays off, and says why, when Mini does not allow it", async () => {
     h.host.revoke("schedule");
     await open(); await ask(); await toggle(); await press("Save");
-    expect(dialog()?.textContent).toContain("has not been allowed to use schedule"); expect(h.settings).toEqual({});
+    expect(dialog()?.textContent).toContain("is not allowed to use reminders and schedules"); expect(h.settings).toEqual({});
   });
   it("does not speak of a team in a personal workspace, and follows a change made in Settings", async () => {
     team.say({ ...team.scope(), kind: "personal" }); h.settings = { remind: true, remindAt: "09:00" };
