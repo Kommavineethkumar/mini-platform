@@ -1792,10 +1792,13 @@ export function hidePageNow(tabId: string) {
 /** The still drawn in place of the active native page while a pop-up of the Browser is open. */
 export const pageStill = signal<{ tabId: string; src: string } | null>(null);
 let ownHidden = false, occSeq = 0;
+/** The view's own pop-up is up and its page was put away for it: a live piece is put away too (ui/PieceSpot.tsx). */
+export const ownPagesAway = signal(false);
 const nextFrame = () => new Promise<void>((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => requestAnimationFrame(() => r())) : setTimeout(r, 32)));
 
 async function occludeOwnPage(on: boolean): Promise<void> {
   const seq = ++occSeq;
+  ownPagesAway.value = on;
   if (!on) {
     ownHidden = false;
     scheduleSync();

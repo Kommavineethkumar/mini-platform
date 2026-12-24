@@ -44,6 +44,8 @@ import { canCompare, compareOn, openCompare } from "../compareOpen";
 import { detailsDialog, detailsOffer, detailsOn, detailsPanel, detailsRow, openDetails, watchDetailsLab } from "../detailsGate";
 import { startSiteZoom, zoomTab } from "../siteZoom";
 import type { SiteCard } from "../core/siteCards";
+import { piecesOn } from "../pieces/piece";
+import { pieceMoving, pieces, piecesLabOn } from "../pieces/piecesLab";
 import { cardEditAsked, cardPartsAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
 import { findTabs } from "../findInTabs";
 import { FindInTabs, type TabHit } from "./FindInTabs";
@@ -103,6 +105,8 @@ const LazyNoticeSection = lazyModule(() => import("./NoticeSection").then((m) =>
 const LazyTranslateBar = lazyModule(() => import("./TranslateBar").then((m) => m.TranslateBar));
 const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) => m.ExtensionsPage));
 // Compare pages (Labs): mini://compare, the open tabs side by side. Fetched only when such a tab is shown.
+const LazyPieceDialog = lazyModule(() => import("./PieceDialog").then((m) => m.PieceDialog));
+const LazyPieceStrip = lazyModule(() => import("./PieceStrip").then((m) => m.PieceStrip));
 const LazyComparePages = lazyModule(() => import("./ComparePages").then((m) => m.ComparePages));
 // Fill in your details (Labs): the chip while a field asks for one, the list of what goes in, and the details themselves.
 const LazyDetailsChip = lazyModule(() => import("./DetailsPanel").then((m) => m.DetailsChip));
@@ -521,6 +525,8 @@ export function Main() {
   const warnedInfo = activeWarned.value;
   const stopped = !!blockedInfo || !!warnedInfo;
   const covered = !!internal || !!rd || !!waits;
+  // Live pieces (Labs): parts of other pages in a strip beside this one. Only where pages are drawn by the system, over this document.
+  const strips = piecesLabOn.value && web && !!tab && !covered && !stopped && !tab.private && !tab.agent && !tab.peek && mode.value !== "iframe" && piecesOn(pieces.value, tab.url).length > 0;
   const engInfo = activeEngine.value;
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
   const canTake = !stopped && canCollect(tab, info, engInfo);
@@ -562,6 +568,10 @@ export function Main() {
     stops.push(startSiteZoom());
     stops.push(watchDarkPages());
     stops.push(startSiteCards());
+    // Live pieces (Labs): its code loads the first time the switch is on.
+    let stopPieces: (() => void) | undefined;
+    stops.push(() => stopPieces?.());
+    stops.push(piecesLabOn.subscribe((on) => { if (on) void import("../pieces/pieces").then((m) => { stopPieces ??= m.startPieces(); }, () => {}); }));
     stops.push(startPendingSwitches());
     stops.push(startSitesWait());
     stops.push(startExtHole());
@@ -1422,6 +1432,7 @@ export function Main() {
     detailsRow: detailsOn.value ? detailsRow(tab) : undefined,
     detailsOffer: detailsHere ? { host: detailsHere.host } : undefined,
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
+    pieces: piecesLabOn.value,
     lassoRegion: !!tab && canLassoRegion(tab),
     followSite: canFollow(tab),
     openPdf: !!pdfInTab(tab),
@@ -1814,6 +1825,7 @@ export function Main() {
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
         {settings.value.labsPageChecks && <LazyPageChecks />}
+        {strips && <LazyPieceStrip url={tab.url} edge="top" />}
         <main class="br-page" ref={setContainer} data-fill-width={tab?.peek || agentDriving || tab?.agent ? undefined : ""}>
           {mode.value === "iframe" && Object.keys(iframeSrc.value).map((id) => {
             const src = iframeSrc.value[id];
@@ -1905,6 +1917,7 @@ export function Main() {
           {guideOn.value && guideBegun.value && <LazyGuideEditor />}
           {collectOn.value && collectBegun.value && <LazyCollectLayer />}
         </main>
+        {strips && <LazyPieceStrip url={tab.url} edge="bottom" />}
         {recent.view}
         <div class="quiet-toasts" aria-live="polite">
           {toasts.value.map((t) => (
@@ -2033,7 +2046,7 @@ export function Main() {
               window.open(source.url, "_blank", "noopener");
             }}>Open in system browser</MenuItem>
             {web && tab && !standalone && !tab.private && !tab.agent && <PipItem tabId={tab.id} onDone={() => setMenu(null)} />}
-            {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
+            {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>{piecesLabOn.value ? "Use part of this page…" : "Pop out part of page…"}</MenuItem>}
             {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
             {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="plus" onClick={() => { setMenu(null); void pickCard(tab.id); }}>Make a live card from parts of this page…</MenuItem>}
             {detailsOn.value && <MenuItem icon="user" onClick={() => { const { x, y } = menu; setMenu(null); openDetails(tab, x, y); }}>{detailsRow(tab)}</MenuItem>}
@@ -2122,6 +2135,7 @@ export function Main() {
       {practised && <LazyPracticeDialog />}
       {tablesTab.value && <LazyPageTablesDialog />}
       {siteSearchPanel.value && <LazySiteSearches />}
+      {pieceMoving.value && <LazyPieceDialog key={pieceMoving.value.id} piece={pieceMoving.value} onClose={() => { pieceMoving.value = null; }} />}
       {cardShown.value && <LazySiteCardDialog front={tab?.id} />}
       {menu?.kind === "downloads" && <LazyDownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </div>
@@ -2129,6 +2143,13 @@ export function Main() {
 
   /** Pick an element on the tab's page and open it in a window of its own. */
   async function popElement(tabId: string) {
+    // Live pieces (Labs): the same pick, then the question where the part goes.
+    if (piecesLabOn.peek()) {
+      const flow = await import("../pieces/pieces").catch(() => null), got = await flow?.takePiece(tabId).catch(() => null);
+      if (got?.state === "taken") pieceMoving.value = got.piece;
+      else if (got?.state !== "cancelled") (await import("./PieceDialog")).sayNotTaken(got?.state ?? "unavailable");
+      return;
+    }
     // The picker loads on first use; a load that fails reads like any other page that can't be popped out.
     const outcome = await import("../elementPop").then((m) => m.popOutElement(tabId)).catch((): "unavailable" => "unavailable");
     if (outcome === "unavailable") mini.ui.toastError("This page can't be popped out here.");

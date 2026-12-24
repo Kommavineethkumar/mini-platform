@@ -10,6 +10,7 @@ import { ownerOf } from "./core/ownership";
 import { outsideTabOf } from "./core/outsideTab";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { beginTransition, hostKv, storedOwners, type AtomicKv } from "./handoffClaim";
+import { pieceMoving, pieces } from "./pieces/piecesLab";
 import { elementView, validSelector } from "./elementView";
 import { rowOrder, tabIndexOf, tabPinnedOf } from "./core/tabPlace";
 import { openedByOfParams } from "./core/kinOpened";
@@ -159,6 +160,8 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
     return applyElementPop(params.url, params.popElement, opts);
   }
+  // Live pieces (Labs): Move… on a piece in the sidebar. Its question needs the room of this view (ui/PieceDialog.tsx).
+  if (typeof params.movePiece === "string") { if (!opts.resume) pieceMoving.value = pieces.peek().find((p) => p.id === params.movePiece) ?? null; return; }
   // The Open tabs widget's last line: open the Browser on the tab that was closed last, as Shift+Cmd+T does.
   if (params.reopen === "last" && params.tabId === undefined && params.url === undefined) {
     if (!opts.resume && !(await reopenClosedTab())) opts.say?.("There is no closed tab to bring back.");

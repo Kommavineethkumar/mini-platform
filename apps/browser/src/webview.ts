@@ -175,7 +175,8 @@ export const wv = {
     }
     return call("setBounds", { id, bounds, ...(scale ? { scale } : {}), ...(radius !== undefined ? { radius } : {}) });
   },
-  show: (id: string) => call("show", { id }),
+  /** `front`: above the window's other pages too (a live piece over the page it lies on). A desktop without it only shows the page. */
+  show: (id: string, opts?: { front?: boolean }) => call("show", opts?.front ? { id, front: true } : { id }),
   /** `reason: "occluded"`: the window is off screen or behind another; the host throttles the page and never hibernates it for that. */
   hide: (id: string, opts?: { reason?: "occluded" }) => call("hide", opts?.reason ? { id, reason: opts.reason } : { id }),
   back: (id: string) => call<NavigationResult>("back", { id }),
