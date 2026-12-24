@@ -17,13 +17,16 @@ import { AddSomeone, type Adding, hasTyped, NOTHING_TYPED } from "./AddSomeone";
 import { CardCode } from "./CardCode";
 import { ComingUp, COMING_DAYS, soonSaid } from "./ComingUp";
 import { copyText, saveFile } from "./device";
+import { saysPicture } from "./drawPhoto";
 import { isoDay } from "./days";
 import { partFrom, settleInto } from "./flight";
+import { covered, typing } from "./focus";
 import { ImportLook } from "./ImportLook";
 import { keepLeftAt, readLeftAt } from "./leftAt";
 import { type ListHandle, PeopleList } from "./PeopleList";
 import type { Form } from "./PersonFields";
 import { PersonPage } from "./PersonPage";
+import { changePhoto, fileWithPhotos } from "./photos";
 import { RecentChanges } from "./RecentChanges";
 import { SamePeople } from "./SamePeople";
 import { useWhileShown } from "./useWhileShown";
@@ -44,10 +47,9 @@ type Place =
   /** `there`: they come from Keep in touch, which holds this many. */
   | { at: "import"; fileName: string; read: FileRead; plan: ImportPlan; there?: number };
 
-const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-/** A menu, dialog or sheet is open: the keys are its own. */
-const covered = () => !!document.querySelector(".mini-menu, .mini-dialog, .mini-sheet");
 const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+/** Only pictures are held. A window that does not say what is held before it is dropped answers no. */
+const holdsPicture = (e: DragEvent) => { const held = [...(e.dataTransfer?.items ?? [])]; return held.length > 0 && held.every((i) => i.type.startsWith("image/")); };
 
 export function App() {
   const [people, setPeople] = useState<Contact[] | null>(null);
@@ -68,7 +70,7 @@ export function App() {
   const [toasts, setToasts] = useState<(StackToast & { change?: string })[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [changesOpen, setChangesOpen] = useState(false);
-  const [dropping, setDropping] = useState(false);
+  const [dropping, setDropping] = useState<false | "file" | "picture">(false);
   const [today, setToday] = useState(() => isoDay(new Date()));
   const [narrow, setNarrow] = useState(() => mini.view?.slot === "sidebar-panel" || (window.innerWidth || 1000) < NARROW);
   const root = useRef<HTMLDivElement>(null);
@@ -270,6 +272,10 @@ export function App() {
     } catch (e) { say(explain(e), { kind: "danger" }); }
   };
 
+  const setPhoto = async (c: Contact, files: File[] | null) => {
+    try { const r = await changePhoto(c.id, files); put(r.contact); if (r.change) say(r.change.label, { change: r.change }); } catch (e) { say(explain(e), { kind: "danger" }); }
+  };
+
   // ---- who belongs together
   const connect = async (of: Contact, who: { to?: string; name?: string }, word: string) => {
     const { change } = await call("people.connect.v1", { of: of.id, ...who, ...(word ? { word } : {}) });
@@ -371,8 +377,16 @@ export function App() {
     finally { bringing.current = false; setToasts((t) => t.filter((x) => x.id !== wait)); }
   };
   /** `bare`: only what is on these cards, for one that holds what the person ticked. */
-  const saveAs = (some: Contact[], name: string, bare?: true) => {
-    if (!saveFile(name, writeVcard(some, false, bare ? undefined : (c) => connected(c.id)), "text/vcard;charset=utf-8")) say("The file could not be saved from here.", { kind: "danger" });
+  const saveAs = async (some: Contact[], name: string, bare?: true) => {
+    const related = bare ? undefined : (c: Contact) => connected(c.id);
+    let parts: BlobPart[], missed = 0;
+    if (!related || !some.some((c) => c.photo)) parts = [writeVcard(some, false, related)];
+    else {
+      const wait = some.length > 1 ? say("Getting the photos…", { icon: "clock" }) : 0;
+      try { ({ parts, missed } = await fileWithPhotos(some, related)); } catch (e) { say(`The file was not saved. ${explain(e)}`, { kind: "danger" }); return; } finally { setToasts((t) => t.filter((x) => x.id !== wait)); }
+    }
+    if (!saveFile(name, parts, "text/vcard;charset=utf-8")) say("The file could not be saved from here.", { kind: "danger" });
+    else if (missed) say(`${missed === 1 ? "1 photo" : `${missed} photos`} could not be read and ${missed === 1 ? "is" : "are"} not in the file.`, { kind: "warn" });
   };
   const fileOf = (c: Contact) => `${shownName(c).replace(/[\\/:*?"<>|]+/g, " ").trim() || "contact"}.vcf`;
   const saveOne = (c: Contact) => saveAs([c], fileOf(c));
@@ -380,11 +394,13 @@ export function App() {
 
   // Files dropped anywhere on the app. Leaving is counted, since every element on the way says it too.
   const over = useRef(0);
+  /** Whose page a picture goes to: it is open, and in sight. */
+  const photoOn = contact && !forms[contact.id] && !picks.on && !showing ? contact : undefined;
   const drag = {
-    onDragEnter: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current++; setDropping(true); } },
+    onDragEnter: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current++; setDropping(photoOn && holdsPicture(e) ? "picture" : "file"); } },
     onDragOver: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } },
     onDragLeave: (e: DragEvent) => { if (hasFiles(e) && --over.current <= 0) { over.current = 0; setDropping(false); } },
-    onDrop: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current = 0; setDropping(false); void readFiles([...(e.dataTransfer?.files ?? [])]); } },
+    onDrop: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current = 0; setDropping(false); const files = [...(e.dataTransfer?.files ?? [])]; if (photoOn && files.length && files.every(saysPicture)) void setPhoto(photoOn, files); else void readFiles(files); } },
   };
 
   // ---- keys
@@ -431,13 +447,14 @@ export function App() {
   else if (contact) page = <PersonPage key={contact.id} contact={contact} today={today} tags={tags.map((t) => t.tag)} back={back}
     form={forms[contact.id] ?? null} onForm={(f) => setForms((was) => { const { [contact.id]: _gone, ...rest } = was; return f ? { ...rest, [contact.id]: f } : rest; })}
     onSave={saveContact} onReload={async () => { await load(); }} onRemove={() => void remove(contact)}
+    photo={{ over: dropping === "picture", onFiles: (files) => void setPhoto(contact, files), onRemove: () => void setPhoto(contact, null) }}
     onLost={(name, text) => say(`What you wrote about ${name} was not saved`, { kind: "danger", actions: [{ label: "Copy it", run: () => copyText(text) }] })}
     connected={{ people: all, list: links && connected(contact.id), onOpen: openPerson, onConnect: (who, word) => connect(contact, who, word),
       onDisconnect: (c) => void changeLink(() => call("people.disconnect.v1", { link: c.link.id }), loadLinks), onJoin: (c, to) => void changeLink(() => call("people.connect.v1", { of: contact.id, to, ...(c.word ? { word: c.word } : {}) }), loadLinks), onCard: (c) => void changeLink(() => call("people.connect.card.v1", { link: c.link.id }), load) }}
     onSaveFile={() => saveOne(contact)} onSay={say} mine={contact.id === mine?.id} onShowCode={() => setShowing(contact.id)}
     onMine={() => void (contact.id === mine?.id ? markMe(null, "No longer marked as you") : markMe({ id: contact.id }, "Marked as you. “Show my card” is under More, above the list"))}
     onYes={asking && !mine ? () => void markMe({ id: contact.id }, "Marked as you").then((ok) => { if (ok) setShowing(contact.id); }) : undefined} />;
-  else page = <ComingUp list={soon} onOpen={openPerson} back={back} />;
+  else page = <ComingUp list={soon} photoOf={(id) => all.find((c) => c.id === id)?.photo} onOpen={openPerson} back={back} />;
 
   const several = picks.on && <SeveralPeople picks={picks} shown={order.length} hiddenBy={wanted ? (tagNow ? "your search and the tag you chose" : "your search") : "the tag you chose"} tags={tags.map((t) => t.tag)} bar={narrow}
     onTag={tagSeveral} onCopy={copySeveral} onRemove={removeSeveral} onClose={() => stopPicking()} onSaveFile={() => { const [one] = picks.picked; if (one) saveAs(picks.picked, picks.picked.length === 1 ? fileOf(one) : `${peopleSaid(picks.picked.length)}.vcf`); }} />;
@@ -504,7 +521,7 @@ export function App() {
       )}
       {shown && <CardCode key={shown.id} contact={shown} mine={shown.id === mine?.id} show={shown.id === mine?.id ? me?.show : undefined} onShow={(show) => keepShown(shown.id, show)} onSaveFile={(card) => saveAs([card], fileOf(card), true)} onClose={() => setShowing(null)} />}
       {changesOpen && <RecentChanges onClose={() => setChangesOpen(false)} onUndo={async (c) => { const r = await call("people.undo.v1", { change: c.id }); setToasts((t) => t.filter((x) => x.change !== c.id)); await load(); if (r.kept) say(`${r.kept === 1 ? "1 card was" : `${r.kept} cards were`} edited since and ${r.kept === 1 ? "stays as it is" : "stay as they are"}`); }} />}
-      {dropping && <div class="pp-drop" aria-hidden="true"><span><Icon name="users" size={18} />Drop a contacts file to look it over</span></div>}
+      {dropping === "file" && <div class="pp-drop" aria-hidden="true"><span><Icon name="users" size={18} />{photoOn ? "Drop a contacts file, or a picture for this person" : "Drop a contacts file to look it over"}</span></div>}
       <ToastStack items={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} pauseOnHover pauseWhenHidden undoWindowMs={8000} />
     </div>
   );

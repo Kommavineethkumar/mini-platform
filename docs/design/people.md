@@ -13,6 +13,7 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
    has said what goes.
 2. **Nothing is guessed or gathered.** People never looks anyone up, never fills a card from mail, messages or the web, and never
    works out how close two people are. Every value was typed, pasted or imported by the person.
+   A photo is one too: it is never looked up by name or email, and a link to one in a file is not opened.
 3. **The Agent has no standing access.** Every action refuses a caller that is an agent, or any app but People itself (and the
    person, and Mini drawing People's launcher screen). Letting the Agent read contacts is the person's decision and is not
    built.
@@ -67,6 +68,8 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
   Never read off a phone number. A city in the card's own address is offered as "Stockholm time?" while editing, and nothing
   is kept before that press. All of it comes from this device's clock and the zones the engine has. It goes into a contacts file, and
   never into a code or to Keep in touch.
+- **A photo.** The round initials on a page take one: press them (or More, "Add a photo…"), paste a picture while the page is open, or
+  drop one. "Change photo…" and "Remove photo" are there after. It then stands wherever the initials did. See "Photos".
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
   Schedule, Notes and Board when the page is open. Each row says why it is there. Nothing of it is stored.
 - **Keep in touch.** One quiet strip above Together, only while that app is installed and on, and not on the person's own card.
@@ -88,6 +91,27 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
   in a code to scan or the file saved beside it, and never given to Keep in touch.
 - **Search** finds someone by a name on their page that has no card, last, like what is written under About. It does not find people
   through other cards: the row could not say why it is there.
+
+## Photos
+
+- **Made here, small and square.** A PNG, JPEG, WebP, GIF (its first frame) or, where the window can open it, HEIC is known by its bytes,
+  never by its name; an SVG is refused. It is drawn again at 256 by 256 pixels at most and 40 KB, as WebP or, where the window cannot
+  write that, JPEG, so the place and the camera in the file are left behind. The worker checks kind, size and square again.
+- **Cut without asking.** The middle of a wide picture, a bit toward the top of an upright one. There is no step to move or
+  zoom it: that would stand in the way each time, and Undo or another picture is one press.
+- **A card holds an id, never the picture.** The photo is `photo/<its own id>` and never changes; another photo is another key. So the
+  list is read as fast as without photos, and an edit, a merge, a removal and each Undo move an id and copy nothing. A merge
+  keeps the kept card's photo, else the other's.
+- **Gone when nobody needs it.** A change notes the photos it took off a card (`before/<change>/photos`). Once it can no longer be undone,
+  those that no card has are erased with it.
+- **Read when seen.** The view asks for the rows in sight and the open page, 40 at most in one call, and keeps the last 300. A
+  photo that is missing or cannot be drawn is the initials again.
+- **Contacts files.** The reader notes only where a photo stands in the file. The look before an import makes the small ones, two at a time, and
+  says how many come and how many could not be read. The button sends them ahead in calls of about 1 MB (`people.photos.keep.v1`),
+  since one request holds 8, and the import names them by id: one change, one Undo. Photos that no import took are erased with a
+  later change, an hour after. Someone here who has a photo keeps it. A contacts file is written with JPEG, which every
+  contacts app reads.
+- **Not handed on** in a code or the file saved beside it, to Keep in touch or in the launcher.
 
 ## How it lives beside Keep in touch
 
@@ -128,7 +152,8 @@ time come in as arguments).
 
 | File | Exports |
 | --- | --- |
-| `core/vcard.ts` | `readVcard(text, fileName): FileRead`; `writeVcard(people: Contact[], short?, relatedTo?): string` (3.0, which Apple, Google and Outlook all read; folded, one file; `short` for a code) |
+| `core/vcard.ts` | `readVcard(text, fileName): FileRead`; `writeVcard(people: Contact[], short?, relatedTo?, photoOf?): string` (3.0, which Apple, Google and Outlook all read; folded, one file; `short` for a code) |
+| `core/photo.ts` | `kindOf`, `readHead(bytes)`: what a picture is by its bytes; `cleanPhoto(value)`: the check before one is kept; `squareOf`; `pictureIn(raw)`: the photo of a contacts file |
 | `core/card.ts` | `partsOf(contact)`: what can be ticked; `startWith`, `pickCard`, `codeText`, `cardText`, `tooMuch`: the first choice, the card with only what is ticked, that card for a code and as text, and the sentence when it is too much |
 | `core/csv.ts` | `readCsv(text, fileName): FileRead` (Google, Outlook and Apple exports, and any file with plain headings) |
 | `core/file.ts` | `readContactsFile(bytes: Uint8Array, fileName): FileRead` (finds the text encoding, then which kind it is) |
@@ -145,6 +170,9 @@ time come in as arguments).
 | `core/zones.ts` | `zoneOf(value): string \| null` (a real zone, under the one name it is kept by), `zoneName(zone)`, `findPlaces(text)`, `placeInAddress(address)`; `timeThere(zone, here, now)` and `thereWords(...)`; `timesNow(...)`, `sharedHours(...)` for several people |
 | `core/places.ts` | the small table of countries, their zones and big cities, and the zone ids that were renamed |
 | `core/named.ts` | `nameOf(contact)`: what to call a card in a change, a message or a launcher row |
+| `store.ts`, `photoStore.ts` | the worker's reads and writes; keeping, reading and erasing photos |
+| `ui/drawPhoto.ts` | `drawPhoto(bytes)`: the small photo of a picture; `asJpeg(photo)` for a file |
+| `ui/photos.ts`, `ui/filePhotos.ts`, `ui/Photo.tsx` | the photos on screen; those of a file being imported; a face, and the one on a page |
 | `ask.ts` | asking another app once a minute, only while the view is on screen; `together-client.ts` and `keepintouch-client.ts` ask through it |
 | `ui/usePicks.ts`, `ui/several.ts` | who is selected, and the words and copied values of a selection |
 | `client.ts` | the view's typed calls to the worker |
