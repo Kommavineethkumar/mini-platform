@@ -262,6 +262,6 @@ it("takes a day plan back as one, but for a block that was moved since", async (
   expect(await putBackAsked(back?.undo?.input, null, r, s)).toMatchObject({ removed: true });
   expect([r.value("new")?.title, r.value("moved"), r.value("off")]).toEqual(["Report", after, undefined]);
   await r.update("moved", { ...after, start: at(6, 19), end: at(6, 20) });
-  expect(await putBackAsked(undo?.input, null, r, s)).toMatchObject({ removed: true, message: "1 of them changed since, so it was left." });
+  expect(await putBackAsked(undo?.input, null, r, s)).toMatchObject({ removed: true, leftCount: 1, text: "1 block was changed since, so it was left as it is. The rest is as it was before the plan." });
   expect([r.value("new"), r.value("moved")?.start, r.value("off")]).toEqual([undefined, at(6, 19), before.off]);
 });

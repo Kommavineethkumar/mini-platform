@@ -155,7 +155,7 @@ import type { Address, GitDiff, GitMerged, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
 import { keptChange, noteGroupUndone, putGroupBack, type MadeChange, type TogetherChange } from "../core/together";
-import { forgetMade } from "../core/together-run";
+import { leaveOff } from "../core/together-run";
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
@@ -8297,11 +8297,11 @@ export class Controller {
           return made;
         },
         onBack: (i) => {
-          const change = together.changes[i];
+          const change = together.changes[i], made = loaded.get(i);
+          if (made) leaveOff(next, made);
           back.push(change);
           const step = next.steps.find((x) => x.id === change.stepId);
           if (step) step.takenBack = true;
-          forgetMade(next, loaded.get(i));
         },
       });
       this.set({ runs: { ...this.state.runs, [runId]: next } });

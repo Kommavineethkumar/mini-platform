@@ -179,7 +179,11 @@ describe("changing a habit", () => {
   });
   it("keeps the order it is given, with the rest after", async () => {
     const [a, b, c] = [await add({ name: "A" }), await add({ name: "B" }), await add({ name: "C" })];
-    expect((await run("habits.order.v1", { ids: [c.id, "gone", c.id] })).ids).toEqual([c.id, a.id, b.id]);
+    const order = await run("habits.order.v1", { ids: [c.id, "gone", c.id] });
+    expect(order.ids).toEqual([c.id, a.id, b.id]);
+    expect((await run("habits.order.v1", order.undo?.input as { ids: string[] })).ids).toEqual([a.id, b.id, c.id]);
+    expect((await run("habits.order.v1", { ids: [a.id] })).undo).toBeNull();
+    await run("habits.order.v1", { ids: [c.id] });
     expect((await run("habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["C", "A", "B"]);
     await add({ name: "D" });
     expect((await run("habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["C", "A", "B", "D"]);

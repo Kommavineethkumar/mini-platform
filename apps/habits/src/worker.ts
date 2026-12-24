@@ -24,7 +24,7 @@ export type Actions = FileActions & {
   "habits.update.v1": { input: Update; output: OneHabit & { /** Left out in the rare case that one change cannot take it back. */ undo?: Undo | null } };
   "habits.tick.v1": { input: Which & TickInput & { date?: string }; output: Marked };
   "habits.skip.v1": { input: Which & { date?: string; skip?: boolean }; output: Marked };
-  "habits.order.v1": { input: { ids: string[] }; output: { ids: string[] } };
+  "habits.order.v1": { input: { ids: string[] }; output: { ids: string[]; undo: Undo | null } };
   "habits.delete.v1": { input: Which; output: { id: string; name: string; undo: Undo } };
   "habits.deleted.v1": { input: Record<string, never>; output: { habits: Deleted[] } };
   "habits.restore.v1": { input: { id: string }; output: OneHabit & { undo: Undo } };
@@ -117,7 +117,7 @@ export default defineWorker<Actions>({
     // Those not named keep their order after the ones that are.
     const first = [...new Set(wanted)].filter((id) => have.includes(id)), ids = [...first, ...have.filter((id) => !first.includes(id))];
     await writeOrder(ctx, ids);
-    return { ids };
+    return { ids, undo: ids.every((id, i) => id === have[i]) ? null : { action: "habits.order.v1", input: { ids: have }, title: "Put your habits back in the order they had" } };
   },
   async "habits.delete.v1"(input, ctx) {
     const h = findHabit(await readHabits(ctx), input ?? {});

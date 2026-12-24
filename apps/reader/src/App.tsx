@@ -886,7 +886,7 @@ export function App() {
   const webCard = webPdf.now && <WebPdfCard pdf={webPdf.now} onGet={webPdf.get} onStop={webPdf.stop}
     onBrowser={(url) => { webPdf.stop(); try { mini.ui.openView(sourceView({ kind: "page", url })); } catch { setNotice("The Browser could not be opened. Check that Browser is installed."); } }} />;
   const studied = s.sample ? { ...s, path: SAMPLE_PATH } : s; // the sample has no file, and keeps excerpts all the same
-  const study = useStudy({ session, pages: pagesHandle, selectedInText: () => readingExcerpt(session.doc, scroller.current), view: () => ui.current.view(), tell: (t) => mini.ui.toast(t), say: (t) => say(t),
+  const study = useStudy({ session, pages: pagesHandle, selectedInText: () => readingExcerpt(session.doc, scroller.current), view: () => ui.current.view(), narrow: () => widthRef.current > 0 && widthRef.current <= 760, tell: (t) => mini.ui.toast(t), say: (t) => say(t),
     seek: (quote, page, path) => void arrivalRef.current?.seek(quote, page, path) }, studied, !!teamScope, home.moves);
   studyRef.current = study;
   /** A teammate's card is among this PDF's, not in the list of every PDF's. */

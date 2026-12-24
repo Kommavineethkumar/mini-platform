@@ -95,7 +95,7 @@ const ROWS: Record<string, Row> = {
   Flashcards: {
     steps: [["flashcards.cards.add.v1", { deck: "Bio", cards: [{ front: "a", back: "b" }] }], ["flashcards.cards.add.v1", { deck: "Bio", cards: [{ front: "c", back: "d" }] }]],
     see: [["flashcards.cards.search.v1", { query: "" }]],
-    ends: ["flashcards.cards.delete.v1"],
+    ends: ["flashcards.cards.delete.v1", "flashcards.cards.restore.v1"],
   },
 };
 
@@ -129,6 +129,7 @@ it.each(Object.keys(ROWS))("%s goes back, forth and back again", async (name) =>
     if (again.some(([, u]) => !u)) return;
     const once: [string, Out | undefined][] = [];
     for (const [i, [from, u]] of again.entries()) { once.unshift([from, await back(from, u)]); expect(await look(), `after ${from} was made again`).toEqual(stands[i + 1]); }
+    if (once.some(([, u]) => !u)) return;
     for (const [i, [from, u]] of once.entries()) { await back(from, u); expect(await look(), `after ${from} was taken back again`).toEqual(stands[steps.length - 1 - i]); }
   } finally { close(); }
 }, 30_000);

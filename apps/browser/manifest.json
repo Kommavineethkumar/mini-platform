@@ -3985,7 +3985,7 @@
     {
       "id": "browser.page.use.v1",
       "title": "Add from this page…",
-      "description": "Opens a list of what Mini recognises on the page in front: events, recipes, people, addresses and tables, each with a button that hands it to the app that keeps it (Labs, Add from a page). It hands back nothing about the page. Not in the assistant's tabs. Only a person can run this, from the command bar.",
+      "description": "Takes what the page in front holds, like its dates or a booking, to the app that keeps it: straight to its form when there is one thing, else as a list to choose from. Events, recipes, people, addresses, bills and tables come with Add from a page in Labs. It hands back nothing about the page. Not in the assistant's tabs. Only a person can run this, from the command bar.",
       "input": {
         "type": "object",
         "properties": {}
@@ -4004,7 +4004,7 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Opens the list of what is on the page"
+        "template": "Shows what you can add from the page"
       },
       "sideEffect": "local",
       "handler": "ui"
@@ -5403,7 +5403,7 @@
       "key": "labsPageOffers",
       "type": "boolean",
       "title": "Labs: Add from a page: events, people, recipes, bills",
-      "description": "Lists what a page has on it, like an event, a recipe, a person, an address, a subscription, a bill or a table, each with one button that hands it to the app that keeps it, already filled in. The page is read on this device when you open the list, and nothing is sent until you press. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
+      "description": "“Add from this page…” finds dates and bookings. With this on it also finds events, recipes, people, addresses, subscriptions, bills and tables, and hands each to the app that keeps it, already filled in. The page is read on this device when you ask, and nothing is kept until you save it there. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -5,11 +5,11 @@
 // refused, whatever it names. The whole change is checked before anything is written, against the schedule as it is at that moment, and
 // it is one change with one Undo on the screen.
 import { localStamp } from "./agentEvents";
+import type { WayBack } from "./askedChange";
 import { projectIn } from "./about";
 import { NAMED_MOST, aboutOf, isPlanBlock, minuteIn } from "./dayPlan";
 import { write, type BlockRoom, type Change, type Written } from "./fitWrites";
 import { overlaps } from "./freeTime";
-import type { WayBack } from "./askedChange";
 import { waitForScreen } from "./joinAction";
 import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Span } from "./model";
 import { clean } from "./reminders";

@@ -2290,9 +2290,8 @@ export function App() {
       me, now: Date.now(), room: planWhere ? roomFor(planWhere === "private") : null, project: mini.context?.project?.split("/").at(-1) ?? "", remindersOn: remind, newId: () => crypto.randomUUID(),
       taking: (range) => expandEvents(stored, range).filter((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me)),
     });
-    if (!written.length) return answer;
-    fitWritten.current(written, said);
-    return { ...answer, ...await planWayBack(written, BEFORE) };
+    if (written.length) fitWritten.current(written, said);
+    return written.length ? { ...answer, ...await planWayBack(written, BEFORE) } : answer;
   };
   freer.current = () => (planWhere && (planWhere === "private" ? ps : rs).status === "loading" ? null
     : { room: planWhere ? roomFor(planWhere === "private") : null, place: scope.key });

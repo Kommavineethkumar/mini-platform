@@ -5,15 +5,17 @@ import { runTurn } from "../src/core/loop";
 import { findInterruptedRuns, OWNER_TIMEOUT_MS, resumeRun } from "../src/core/resume";
 import { AgentStore } from "../src/core/store";
 import { parseTogether, planTogether, saysNotDone, withValues, type Together } from "../src/core/together";
-import { forgetMade } from "../src/core/together-run";
+import { leaveOff } from "../src/core/together-run";
 import type { ActionInfo, CompleteRequest, InvokeResponse, Run } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool, type OkResponse } from "./fake";
 
 const says = (a: ActionInfo, properties: Record<string, unknown>): ActionInfo => ({ ...a, output: { type: "object", properties } }) as ActionInfo;
+/** An app that says in its manifest that its answer names an undo. */
+const goesBack = (a: ActionInfo, properties: Record<string, unknown> = {}): ActionInfo => says(a, { ...properties, undo: { type: "object" } });
 const ID = { type: "object", properties: { id: { type: "string" }, name: { type: "string" } } };
 const ACTIONS = [
-  action("trips.list.v1"), says(action("trips.add.v1", "local"), { trip: ID }), action("trips.remove.v1", "local"), action("trips.booking.add.v1", "local"), action("trips.booking.remove.v1", "local"),
-  action("bills.add.v1", "local"), action("bills.delete.v1", "local"), action("creative.board.add.v1", "local"), action("mail.send.v1", "external"), action("browser.click.v1", "local"),
+  action("trips.list.v1"), goesBack(action("trips.add.v1", "local"), { trip: ID }), action("trips.remove.v1", "local"), goesBack(action("trips.booking.add.v1", "local")), action("trips.booking.remove.v1", "local"),
+  goesBack(action("bills.add.v1", "local")), action("bills.delete.v1", "local"), action("creative.board.add.v1", "local"), action("mail.send.v1", "external"), action("browser.click.v1", "local"),
   action("notes.create.v1", "local"), action("notes.delete.v1", "local"), action("notes.get.v1"),
 ];
 const next = done("tool_use");
@@ -105,6 +107,14 @@ describe("all of it", () => {
     // The list itself is not a step of the work: only its changes count.
     expect(r.run.steps.filter((s) => s.kind === "tool" && s.countsTowardLimit !== false)).toHaveLength(4);
   });
+  it("calls a thing of the list by its name, never by an id nobody can read", async () => {
+    const { p, invoke } = setup([TRIP, ["trips__remove__v1", { id: "{{1.trip.id}}" }], ["bills__delete__v1", { id: "b_9f8e7d6c5b" }]]);
+    p.invokeImpl = invoke;
+    const r = await runTurn(p, { text: "plan", options: opts() });
+    const titles = listOf(r.run).together!.changes.map((c) => c.title);
+    expect(titles[1]).toContain("Lisbon");
+    expect(titles.join()).not.toMatch(/trips_1|b_9f8/);
+  });
   it("changes nothing when the person says no", async () => {
     const { p } = setup([TRIP, BILL]);
     p.waitImpl = () => ({ status: "denied", note: "Not this month" });
@@ -169,6 +179,12 @@ describe("or not at all", () => {
     expect(r.run.steps.filter((s) => s.takenBack)).toHaveLength(2);
     expect(staysDone({ [r.run.id]: r.run }, [r.run.id], () => new Set())).toEqual([]);
   });
+  it("puts the rest back when the person says no to the one that asks by itself, and names each by what it holds", async () => {
+    const { p } = setup([TRIP, ["creative__board__add__v1", { deck: "Portugal", cards: [] }]], { "creative.board.add.v1": { status: "denied", invocation: "", error: { code: "request_denied", message: "The person denied it." } } as InvokeResponse });
+    const r = await runTurn(p, { text: "plan", options: opts() });
+    expect(listOf(r.run).together).toMatchObject({ status: "none", changes: [{ state: "back" }, { state: "failed", title: expect.stringContaining("Portugal"), reason: "You said no." }] });
+  });
+
   it("puts a new note back from the copy Mini kept, and leaves none of it on the run", async () => {
     const { p, kept } = setup([["notes__create__v1", { text: "Packing" }], BILL], { "bills.add.v1": no });
     const r = await runTurn(p, { text: "plan Lisbon", options: opts() });
@@ -176,8 +192,18 @@ describe("or not at all", () => {
     expect(kept.size).toBe(0);
     expect(r.run.files ?? []).toEqual([]);
   });
+  it("says what stayed when an app could put back only a part", async () => {
+    const tidy = goesBack(action("files.tidy.move.v1", "local")), undo = action("files.tidy.undo.v1", "local");
+    const { p } = setup([["files__tidy__move__v1", { moves: [] }], BILL], {
+      "bills.add.v1": no, "files.tidy.move.v1": { status: "ok", output: { id: "t1", moved: ["a", "b"], undo: { action: undo.id, input: { id: "t1" } } } },
+      "files.tidy.undo.v1": { status: "ok", output: { putBack: 1, leftCount: 1, text: "1 file is back. b stayed: its old name is taken." } },
+    });
+    p.actions.push(tidy, undo);
+    const r = await runTurn(p, { text: "tidy up", options: opts() });
+    expect(listOf(r.run).together).toMatchObject({ status: "partly", changes: [{ state: "made", reason: "1 file is back. b stayed: its old name is taken." }, { state: "failed" }] });
+  });
   it("leaves an item an app made off the run too, once the app took it back", async () => {
-    const event = action("schedule.event.create.v1", "local"), undo = action("schedule.event.undo.v1", "local");
+    const event = goesBack(action("schedule.event.create.v1", "local")), undo = action("schedule.event.undo.v1", "local");
     const { p } = setup([["schedule__event__create__v1", { title: "Dentist" }], BILL], {
       "bills.add.v1": no, "schedule.event.create.v1": { status: "ok", output: { created: true, id: "e1", undo: { action: undo.id, input: { id: "e1", version: 1 } } } }, "schedule.event.undo.v1": { status: "ok", output: { removed: true } },
     });
@@ -228,7 +254,7 @@ describe("or not at all", () => {
 it("takes what was put back off the run's list of things it wrote, and nothing else", () => {
   const note = (id: string) => ({ app: "dev.mini.notes", appName: "Notes", action: "notes.create.v1", id, title: id });
   const run = { files: [note("n_1"), note("n_2")] } as unknown as Pick<Run, "files">;
-  forgetMade(run, { action: "notes.create.v1", app: "Notes", output: { id: "n_1", note: { id: "n_1", title: "Lamp" } }, files: [] });
+  leaveOff(run, { action: "notes.create.v1", app: "Notes", output: { id: "n_1", note: { id: "n_1", title: "Lamp" } }, files: [] });
   expect(run.files?.map((f) => f.id)).toEqual(["n_2"]);
 });
 
@@ -248,4 +274,41 @@ it("puts half a group back, once, when Mini was closed in the middle of it", asy
   expect(did(q)).toEqual(["trips.remove.v1"]);
   expect(kept.size).toBe(0);
   expect(states(listOf(r.run).together)).toEqual(["back", "unknown"]);
+});
+
+it.each([
+  ["not made", { state: "not_started" }, ["back", "not-made"], "none"],
+  ["made, though its answer is lost", { state: "done", outcome: "ok" }, ["back", "made"], "partly"],
+  ["failed", { state: "done", outcome: "error" }, ["back", "failed"], "none"],
+])("asks Mini what became of the change it was closed in: %s", async (_what, outcome, want, status) => {
+  const { p, invoke } = setup([TRIP, BILL]);
+  p.invokeImpl = (a, i) => (a === "bills.add.v1" ? new Promise<never>(() => {}) : invoke(a, i));
+  void runTurn(p, { text: "plan Lisbon", options: opts({ durable: true } as never) }).catch(() => undefined);
+  await vi.waitFor(() => expect(did(p)).toContain("bills.add.v1"));
+  const q = new FakePlatform({ actions: ACTIONS, script: [[text("Put back."), done()]], invoke }), keys: string[] = [];
+  q.store = Object.create(p.store) as typeof p.store;
+  q.answerWith(() => { throw new Error("It asked what to do"); });
+  (q as { callOutcome?: unknown }).callOutcome = async (_task: string, key: string) => { keys.push(key); return outcome; };
+  const [found] = await findInterruptedRuns(new AgentStore(q.store), Date.now() + OWNER_TIMEOUT_MS + 1);
+  const r = await resumeRun(q, found!.id), step = listOf(r.run);
+  expect(keys).toEqual([(p.invocations.at(-1) as unknown as { extra?: { idempotencyKey?: string } }).extra?.idempotencyKey ?? `${found!.id}:0:${step.id}:2`]);
+  expect([states(step.together), step.together!.status]).toEqual([want, status]);
+});
+
+it("knows that one which still waited for a yes was not made, when Mini was closed there", async () => {
+  const { p, kept, invoke } = setup([TRIP, MAIL]);
+  p.invokeImpl = (a, i) => (a === "mail.send.v1" ? ({ status: "pending", invocation: "", request: "req_mail", expiresAt: 9e12 } as InvokeResponse) : invoke(a, i));
+  let waits = false;
+  p.waitImpl = (id) => (id === "req_mail" ? new Promise<never>(() => { waits = true; }) : { status: "allowed", execution: "not_run" });
+  void runTurn(p, { text: "plan Lisbon", options: opts({ durable: true } as never) }).catch(() => undefined);
+  await vi.waitFor(() => expect(waits).toBe(true));
+  const q = new FakePlatform({ actions: ACTIONS, script: [[text("Put back."), done()]], invoke }), cancelled: string[] = [];
+  q.store = Object.create(p.store) as typeof p.store;
+  q.answerWith(() => { throw new Error("It asked what to do"); });
+  (q as { cancelRequest?: unknown }).cancelRequest = async (id: string) => { cancelled.push(id); return { status: "cancelled" }; };
+  const [found] = await findInterruptedRuns(new AgentStore(q.store), Date.now() + OWNER_TIMEOUT_MS + 1);
+  const r = await resumeRun(q, found!.id);
+  expect([cancelled, kept.size]).toEqual([["req_mail"], 0]);
+  expect(listOf(r.run).together).toMatchObject({ status: "none", changes: [{ state: "back" }, { state: "not-made", reason: "It still waited for a yes when Mini was closed." }] });
+  expect(said(q.requests[0]).content).toContain("Nothing of this list stays");
 });

@@ -54,7 +54,7 @@ export type Actions = FileActions & {
   "bills.resume.v1": { input: Which; output: Changed };
   "bills.delete.v1": { input: Which; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
   "bills.restore.v1": { input: { id: string; change?: number; again?: boolean }; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
-  "bills.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut } };
+  "bills.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut; undo: Undo | null } };
   "bills.spending.state.v1": { input: { id?: string }; output: SpendingState };
   "bills.spending.set.v1": { input: Which & { dates?: string[]; there?: boolean }; output: { id: string; dates: string[]; message: string; undo?: Undo } };
   "bills.spending.write.v1": { input: Record<string, never>; output: { written: number; message: string; more: boolean } };
@@ -327,7 +327,7 @@ export default defineWorker<Actions>({
       const seen = await values(ctx, [BOOK]), { cash, decided } = sure(readBook(seen[BOOK])), own = currencyOf(code).digits;
       // Amounts keep the decimals they have, so nothing is rounded on the way to another currency and back.
       const next = { code, scale: decided ? Math.max(own, cash.scale) : own };
-      if (await swap(ctx, seen, [BOOK], { [BOOK]: writeBook(next) })) return { currency: currencyOut(next, true) };
+      if (await swap(ctx, seen, [BOOK], { [BOOK]: writeBook(next) })) return { currency: currencyOut(next, true), undo: cash.code === code ? null : { action: "bills.currency.set.v1", input: { currency: cash.code }, title: `Back to ${currencyOf(cash.code).name}` } };
     }
     throw elsewhere();
   },
