@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KIND_ORDER, KIND_TITLE, type PaletteItem } from "../../state/rank";
 import { apps, contexts, layout, paletteOpen, paletteSeed, toasts } from "../../state/store";
+import { labBar, labCopyCall, labReel } from "../../state/labSignals";
 import { kindWord } from "./kind";
 
 vi.mock("../../api/client", async (load) => {
@@ -64,5 +65,31 @@ describe("a row", () => {
     const css = readFileSync(`${process.cwd()}/src/styles.css`, "utf8");
     expect(css).toMatch(/\.pal-item \.tl \.a \{ flex: 0 1 auto; min-width: 0;/);
     expect(css).toMatch(/\.pal-item \.tl \.b \{ flex: 1 1 0; min-width: 0;/);
+  });
+});
+
+describe("the foot", () => {
+  const foot = () => root.querySelector<HTMLElement>(".pal-root .pal-foot")!;
+  const hints = () => foot().querySelectorAll(":scope > :is(.pal-tip, .pal-tip-esc, button)");
+  it("leads with where the row is from, then at most five hints that end with Return and Actions", async () => {
+    for (const lab of [labBar, labCopyCall, labReel]) lab.value = true;
+    try {
+      for (const text of ["", "create a note", "settings"]) {
+        await type(text);
+        expect(foot().firstElementChild!.className).toBe("lp-foot-name");
+        expect(foot().firstElementChild!.textContent).not.toBe("");
+        expect(hints().length, text).toBeLessThanOrEqual(5);
+        const buttons = [...foot().querySelectorAll(":scope > button")].slice(-2);
+        expect(buttons[0]!.className).toBe("pal-foot-main");
+        expect(buttons[1]!.textContent).toMatch(/^Actions /);
+      }
+    } finally { for (const lab of [labBar, labCopyCall, labReel]) lab.value = false; }
+  });
+  it("offers nothing to run where there are no rows", async () => {
+    await act(async () => { root.querySelectorAll<HTMLElement>('.scopes [role="tab"]')[1]!.click(); }); await flush();
+    await type("zzzz nothing is called this");
+    expect(rows()).toHaveLength(0);
+    expect(foot().querySelectorAll("button")).toHaveLength(0);
+    expect(foot().textContent).toContain("Actions"); // the scope that is on
   });
 });

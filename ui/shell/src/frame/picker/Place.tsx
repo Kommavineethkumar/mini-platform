@@ -397,9 +397,9 @@ function Detail({ d, heading, wide }: { d: LauncherDetail; heading?: string; wid
 /** The foot of every place: where you are, what Return does, and the Actions menu. */
 export function Foot({ name, main, actions }: { name?: string; main?: { label: string; key: string; run: () => void; busy?: boolean }; actions?: () => void }) {
   return (
-    <div class="pal-foot lp-foot">
+    <div class="pal-foot">
       <span class="lp-foot-name">{name}</span>
-      {main && <button type="button" tabIndex={-1} disabled={main.busy} onMouseDown={(e) => e.preventDefault()} onClick={main.run}>{main.label} <Kbd>{main.key === "Enter" ? "↵" : formatShortcut(main.key)}</Kbd></button>}
+      {main && <button type="button" class="pal-foot-main" tabIndex={-1} disabled={main.busy} onMouseDown={(e) => e.preventDefault()} onClick={main.run}><span class="t">{main.label}</span> <Kbd>{main.key === "Enter" ? "↵" : formatShortcut(main.key)}</Kbd></button>}
       {actions && <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={actions}>Actions <Kbd>{formatShortcut("Mod+K")}</Kbd></button>}
     </div>
   );
