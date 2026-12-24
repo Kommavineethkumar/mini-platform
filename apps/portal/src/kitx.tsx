@@ -401,6 +401,23 @@ export function SearchBox({ value, onInput, placeholder = "Search", page = false
   );
 }
 
+/**
+ * A choice that reads as words in a sentence ("In every workspace, next date first") and opens as an ordinary select. The
+ * native control lies over its own words, so it is as wide as what is picked and not as wide as its longest option.
+ * `words` says the options the way the sentence needs them; without it the option's label is used.
+ */
+export function QuietSelect<T extends string>({ label, value, options, words, set = false, onChange }: { label: string; value: T; options: readonly { value: T; label: string }[]; words?: (label: string, value: T) => string; /** Picked by the person, so it stands out from its plain start. */ set?: boolean; onChange: (v: T) => void }) {
+  const now = options.find((o) => o.value === value)?.label ?? "";
+  return (
+    <span class={`portal-quiet${set ? " set" : ""}`}>
+      <span aria-hidden="true">{words ? words(now, value) : now}</span><Icon name="down" size={12} />
+      <select aria-label={label} value={value} onChange={(e) => onChange((e.target as HTMLSelectElement).value as T)}>
+        {options.map((o) => <option key={o.value} value={o.value} selected={o.value === value}>{o.label}</option>)}
+      </select>
+    </span>
+  );
+}
+
 export function useDebounced<T>(v: T, ms = 250): T {
   const [d, setD] = useState(v);
   useEffect(() => { const t = setTimeout(() => setD(v), ms); return () => clearTimeout(t); }, [v, ms]);

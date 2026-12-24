@@ -107,6 +107,17 @@
   min-width: 0;
 }
 
+/* A choice written as a sentence: "In every workspace, next date first". The select lies unseen over its words. */
+.portal-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--pt-fs-body); color: var(--muted); }
+.portal-sentence > button { margin-left: var(--sp-1); }
+.portal-quiet { position: relative; display: inline-flex; align-items: center; gap: var(--sp-05); max-width: 100%; min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-1); border-radius: var(--r-sm); color: var(--ink2); vertical-align: middle; transition: background-color var(--dur-fast) var(--ease); }
+.portal-quiet > [aria-hidden]:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.portal-quiet > svg { flex: none; color: var(--muted); }
+.portal-quiet.set { color: var(--ink); font-weight: var(--fw-semibold); }
+.portal-quiet:hover { background: var(--hover); color: var(--ink); }
+.portal-quiet:has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.portal-quiet > select { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: default; }
+
 .portal-list {
   list-style: none;
   margin: 0;
@@ -472,6 +483,7 @@
   .portal-choice { min-height: 44px; padding: 0 var(--sp-2); }
   .portal-page .mini-seg > button, .portal-page [role="tab"] { min-height: 40px; }
   .portal-row { padding: var(--sp-1) 0; }
+  .portal-quiet { min-height: 44px; }
 }
 
 /* The remove button on an email chip in the invite dialog. */
