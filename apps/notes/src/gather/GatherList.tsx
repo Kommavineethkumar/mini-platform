@@ -87,6 +87,7 @@ export function GatherList({ notes, openId, basis, text, shared, onAdd, onOpen, 
   const box = (list: readonly Gathered[], label: string, stopHere: boolean) => {
     const free = list.filter((g) => !used(g)), on = free.filter((g) => ticked.has(g.key)).length, all = free.length > 0 && on === free.length;
     return (
+      // biome-ignore lint/a11y/useSemanticElements: the box of a page is half ticked while some of its quotes are, and both are drawn as the note list's
       <button type="button" role="checkbox" class="gather-box" aria-checked={all ? true : on ? "mixed" : false} aria-label={label} disabled={!free.length} tabIndex={stopHere ? 0 : -1} onClick={() => tick(free, !all)}>
         <i class="pick-tick" aria-hidden="true" data-on={on ? "" : undefined}>{all ? <Icon name="check" size={11} /> : on ? <b /> : null}</i>
       </button>
