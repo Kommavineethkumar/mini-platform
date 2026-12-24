@@ -32,7 +32,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app div.cap-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); }
 .canvas-app div.cap-note > span { flex: 1 1 20em; }
 .canvas-app div.cap-note > details { flex-basis: 100%; }
-.canvas-app .cap-note > details.set-disc > summary { color: var(--ink2); }
 .canvas-app .cap-note > p { margin: 0 0 var(--sp-15); }
 .canvas-app .cap-note > textarea.inp { display: block; height: auto; min-height: 0; max-width: 60em; padding-block: var(--sp-15); line-height: 1.4; resize: none; }
 .canvas-app .cap-note > textarea.inp + .btn { margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
@@ -57,6 +56,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app :is(details.set-disc, details.chat-note) > summary::-webkit-details-marker { display: none; }
 .canvas-app :is(details.set-disc, details.chat-note) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-2) 0 var(--sp-05); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
 .canvas-app :is(details.set-disc, details.chat-note)[open] > summary::before { transform: rotate(45deg); }
+.canvas-app .cap-note > details.set-disc > summary { color: var(--ink2); }
 .canvas-app :is(details.set-disc, details.chat-note) > summary:hover { color: var(--ink); }
 /* One surface (labs): where else the selected sticky lives */
 .canvas-app .surface-strip { flex: none; margin: 0; min-inline-size: 0; border: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--ink2); font-size: var(--fs-sm); }
@@ -129,7 +129,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .layers button { display: flex; align-items: center; gap: var(--sp-2); width: calc(100% - 8px); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
 .canvas-app .layer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A connector named by what it joins gives each end its half of the row, so both ends can be read when neither fits. */
-.canvas-app .layer-ends { display: flex; flex: 1; gap: 0.3em; }
+.canvas-app .layer-ends { display: flex; flex: 1; gap: var(--sp-1); }
 .canvas-app .layer-ends > .layer-end { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
 .canvas-app .layers button:hover { background: var(--c-row-hov-c, var(--hover)); }
 .canvas-app .layers button[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); }
@@ -757,11 +757,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .focus-done:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 :root[data-motion="reduced"] .canvas-app .focus-pill { animation: none; }
 
-/* The Add pill (Labs, pour) shares the top middle with these notes: it waits under the note, not half hidden behind it.
-   The colour bar moves with the selection, so where it covers the pill the pill fades out until the bar has gone. */
-.canvas-app:has(:is(.vote-pill, .focus-pill, .follow-pill, .spotlight-pill, .find-bar)) .pour-dock { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); }
-.canvas-app:has(.focus-pill):has(.vote-pill) .pour-dock { top: calc(var(--sp-3) * 3 + (var(--row) + var(--sp-2)) * 2); }
-.canvas-app:has(.colour-bar[data-over-add]) .pour-dock:not([data-open], [data-thirsty], :focus-within) .pour-pill { opacity: 0; pointer-events: none; }
 /* Dot vote (Labs, vote.ts): the note at the top middle of the board while a vote runs; below the focus note when both show. */
 .canvas-app .vote-pill { position: absolute; left: 50%; top: var(--sp-3); z-index: 7; display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100% - 12rem); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--side); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transform: translateX(-50%); animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 matches the other board notes: over the bubbles (6), under the toasts (10) */
 /* The timer has the corner: the vote note keeps clear of it, beside it where there is room and under it where there is not. */
@@ -804,3 +799,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .board-name { max-width: 200px; padding: 0 var(--sp-2); height: 24px; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; font-weight: var(--fw-medium); cursor: text; }
 .board-name:hover { background: var(--hover); }
 .board-name-in { width: 180px; height: 24px; }
+/* The Add pill (Labs, pour) shares the top middle with these notes: it waits under the note, not half hidden behind it.
+   The colour bar moves with the selection, so where it covers the pill the pill fades out until the bar has gone. */
+.canvas-app:has(:is(.vote-pill, .focus-pill, .follow-pill, .spotlight-pill, .find-bar)) .pour-dock { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); }
+.canvas-app:has(.focus-pill):has(.vote-pill) .pour-dock { top: calc(var(--sp-3) * 3 + (var(--row) + var(--sp-2)) * 2); }
+.canvas-app:has(.colour-bar[data-over-add]) .pour-dock:not([data-open], [data-thirsty], :focus-within) .pour-pill { opacity: 0; pointer-events: none; }
