@@ -110,7 +110,7 @@ time of day follows the clock where the person is.
 * **Private tabs are never watched.** `private: true` or a `tabId` the worker cannot see is refused.
 * **Sites whose pages Mini never keeps** (mail, sign-in, bank, health, and the person's own "Never keep this site") are refused.
 * **Addresses on the person's own network** are refused, by the watcher and again by the host.
-  A page whose own script leads there, or to a site the organisation blocks, is closed at once and nothing of it is read. A redirect to
+  A page's own script cannot lead there either, nor to a site the organisation blocks: the engine does not ask for the address. A redirect to
   either is not followed. A page that ends up at a site Mini never keeps gives nothing of itself either (`never_kept`).
 * **Links that may let somebody in** (a one-time part, a token in the query) are refused: a check would use them up.
 * The page's text stays on the device. It goes to a model only for a `meaning` watch with `allowModel`, at most 24 times a day, at most
@@ -391,10 +391,11 @@ once before it takes this version.
 
 From a review of every way Mini opens or passes on a page by itself:
 
-* **The hidden page makes one request before it is closed** when its own script leads to a site the organisation blocks or to an address on
-  the person's own network. A redirect of the plain request does not: Mini takes those itself, one at a time. Stopping the other needs a
-  guard in the host: `host.webview create {stayOut: {ownNetwork, sites}}`, held to in the built-in engine's navigation handler
-  (`crates/mini-desktop/src/native/pages.rs`) and where the Chromium packs already pause a page's documents (`Fetch.requestPaused`).
+* **What keeps the hidden page from a blocked site and the person's own network** is the engine: `host.webview create {stayOut}` (CONTRACT
+  § 3.1), which only this page asks for. The address is refused before it is asked for, in the page and in a frame of it, and `list` says why
+  (`stayedOut`). It was tried on Linux in the built-in engine and in the Chromium pack; macOS and Windows share that code and were not tried. CEF never opens this
+  page, which is private, and refuses a `create` with `stayOut`. Still open: a public name that resolves to a private address, a page's own
+  pictures and requests (as in any browser), and an agent's list of allowed sites, which is asked only of the address it ends up at.
 * The same review found nothing to change in these: a recipe that a page started may not put the page's words into a command, and a Bot gets
   them marked as somebody else's; a notice's words are kept nowhere; `web.pdf` asks the organisation's rules again at each redirect; saving
   a page's files and page checks ask them of every address they open.
