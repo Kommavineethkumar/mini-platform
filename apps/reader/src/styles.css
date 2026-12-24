@@ -363,7 +363,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   overflow: hidden;
 }
 .recent li + li { border-top: 1px solid var(--hair); }
-.recent button {
+.recent li { display: flex; align-items: center; position: relative; }
+.recent .ropen {
   display: flex;
   align-items: center;
   gap: var(--sp-25);
@@ -376,8 +377,12 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   text-align: left;
   cursor: pointer;
 }
-.recent button:hover { background: var(--c-row-hov-c, var(--hover)); }
-.recent button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.recent li:hover { background: var(--c-row-hov-c, var(--hover)); }
+.recent .ropen:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The way off the list shows on the row in use, and always where there is no pointer to rest on it. */
+.recent .rgone { flex: none; margin-right: var(--sp-2); opacity: 0; }
+.recent li:hover .rgone, .recent li:focus-within .rgone { opacity: 1; }
+@media (hover: none) { .recent .rgone { opacity: 1; } }
 .doc-badge {
   width: 28px;
   height: 32px;
