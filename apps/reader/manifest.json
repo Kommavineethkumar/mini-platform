@@ -202,6 +202,28 @@
       "handler": "worker"
     },
     {
+      "id": "reader.launcher.continue.v1",
+      "title": "Continue reading in the launcher",
+      "description": "The recent PDFs as a screen of Mini's launcher, for the person only.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "reader.widget.continue.v1",
       "title": "Continue reading widget",
       "input": {
@@ -466,6 +488,24 @@
       "handler": "ui"
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "continue",
+        "title": "Continue reading a PDF",
+        "subtitle": "Your recent PDFs, at the page where you stopped",
+        "icon": "reader",
+        "keywords": [
+          "recent pdf",
+          "open pdf",
+          "book",
+          "paper"
+        ],
+        "mode": "screen",
+        "action": "reader.launcher.continue.v1"
+      }
+    ]
+  },
   "widgets": [
     {
       "id": "continue",
