@@ -172,6 +172,8 @@ describe("show only", () => {
     await flush();
     act(() => chip("Changed")?.click());
     expect(cmds()).toEqual(["closeView"]);
+    // The same dot a changed setting has, said in words too.
+    expect(root.querySelector('[data-cmd="closeView"] .set-changed')?.textContent?.trim()).toBe("Changed from default");
     expect(root.querySelector(".sc-count")?.textContent).toMatch(/^1 of \d+ actions match$/);
   });
 
