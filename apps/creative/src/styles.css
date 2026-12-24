@@ -389,7 +389,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A lane's hint ("Add to the shortlist") stays on the field's one line in a narrow lane, ending in "…" rather than cut in half. */
 .creative-app .card-input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The key hint inside an empty field has its own room, so a long hint ends in "…" before it instead of running under it. */
-.creative-app .card-field-box:has(> .card-field-trailing) > .card-input { padding-inline-end: calc(var(--sp-15) + 24px); }
+.creative-app .card-field-box:has(> .card-field-trailing) > .card-input { padding-inline-end: calc(var(--sp-15) + var(--sp-6)); }
 /* Shown only while the field is empty (one line), so it spans the field's height and stays centred on that line at any text size. */
 .creative-app .card-field-trailing { position: absolute; inset-inline-end: var(--sp-15); inset-block: 0; display: flex; align-items: center; }
 .creative-app .card-field-foot { display: flex; align-items: center; gap: var(--sp-15); min-height: 1.5em; margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-sm); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
