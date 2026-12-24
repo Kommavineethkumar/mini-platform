@@ -112,3 +112,16 @@ it("narrows the log to one kind of activity from a chip that counts it", async (
   await act(async () => { button("Show all kinds")?.click(); });
   expect(rows()).toHaveLength(1);
 });
+
+it("puts a heading over each day, with how many events it had", async () => {
+  const day = 86_400_000;
+  // Noon, so neither the minute before nor the last millisecond falls on another day.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 17, 12, 0) });
+  world.list.mockResolvedValue([{ ...event("b0", "member.remove", "user", "usr_sara") }, { ...event("b1", "invite.create", "invite", "inv_1"), at: Date.now() - 3 * day }, { ...event("b2", "invite.create", "invite", "inv_2"), at: Date.now() - 3 * day - 1 }]);
+  try {
+    await open();
+    const heads = [...root.querySelectorAll("h2")].map((h) => h.textContent);
+    expect(heads).toEqual(["Today 1 event", expect.stringMatching(/14.* 2 events$/)]);
+    expect([...root.querySelectorAll("section table")].map((t) => t.querySelectorAll("tbody tr").length)).toEqual([1, 2]);
+  } finally { vi.useRealTimers(); }
+});

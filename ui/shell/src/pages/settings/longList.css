@@ -1,0 +1,7 @@
+/* A long list in a settings card (LongList.tsx): what narrows it on one line, then its rows, then the way to the rest. Tokens only. */
+.set-long { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; }
+.set-long-f { flex: 1 1 200px; min-width: 0; max-width: 420px; }
+.set-long-n { font-size: var(--fs-sm); }
+.set-long-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair); }
+/* The rows sit in a box of their own, so the first one needs its line back when something stands above it in the card. */
+.set-long + .set-long-rows > .set-row:first-child, .set-row + .set-long-rows > .set-row:first-child { border-top: 1px solid var(--hair); }

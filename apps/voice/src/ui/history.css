@@ -27,3 +27,6 @@
 /* A new answer is a heavier line as well as a blue dot. */
 .voice .messages :is(.msg-who, .msg-state):has(> .msg-dot) { font-weight: var(--fw-semibold); color: var(--ink); }
 @media (forced-colors: active) { .voice .messages .msg-dot { background: Highlight; } }
+
+/* Fix and send again (FixWords.tsx): the words of a row in a box, in the row's own place. */
+.voice .history .fix { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }

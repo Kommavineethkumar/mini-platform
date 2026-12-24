@@ -4,7 +4,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, isWindowsPath, keepLineEndings as keepWindowsEndings, platformKind, usesCrlf, inShell, isApplePlatform, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, keepLineEndings as keepWindowsEndings, platformKind, usesCrlf, inShell, isApplePlatform, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
@@ -22,15 +22,23 @@ import { LazyLinesPanel, useLines } from "./lines/useLines";
 import { LazyParts } from "./parts/LazyParts";
 import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
-import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, folderHints, isMarkdownPath, join, kindLabel, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
+import { isFullPath } from "@mini/kit/src/workspacePath";
+import { fileToOpen, openPath } from "./openPath";
+import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, basename, dirname, extname, fileUrlPath, folderHints, isMarkdownPath, join, kindLabel, langOf, looksBinary, relPath, toHostPath, wrapsLines } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { type RecentFile, RecentStore } from "./recent";
+import { WelcomeFiles } from "./WelcomeFiles";
 import { copyText } from "./clipboard";
+import type { FindMemory } from "./findMemory";
+import { pathWithLine, useNeighbours } from "./handOff";
+import { PathRows } from "./PathRows";
 import { ChangeCount, ChangesCard } from "./changes/ChangesCard";
 import { useChanges } from "./changes/useChanges";
+import { useGitChanges } from "./gitchanges/useGitChanges";
+import { type ChangedFile, lineNow, nextFile } from "./gitchanges/model";
 import { countSelection, linesLabel, selectionLabel, type SelectionCount } from "./counts";
 import { autosaveOn, wrapLinesOn } from "./settings";
 import { AUTOSAVE_PAUSE_MS, Autosaver, autosaveHold } from "./autosave";
@@ -76,6 +84,9 @@ const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffVie
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
 const LazyQuickOpen = lazyModule(() => import("./QuickOpen").then((m) => m.QuickOpen));
 const LazyReviewPanel = lazyModule(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
+/** Changes since your last commit (Labs, ./gitchanges): the panel, and the file against that commit under Diff. */
+const LazyChangedFiles = lazyModule(() => import("./gitchanges/ChangedFiles").then((m) => m.ChangedFiles));
+const LazyCommitDiff = lazyModule(() => import("./gitchanges/CommitDiff").then((m) => m.CommitDiff));
 /** Write beside the preview (Labs, ./beside): loads the first time Both shows. */
 const LazyBesidePane = lazyModule(() => import("./beside/BesidePane").then((m) => m.BesidePane));
 /** Keep a second file in view (Labs, ./twofiles): loads the first time a file is kept beside. */
@@ -124,17 +135,6 @@ function createCursorTracker(): CursorTracker {
       return () => { listeners.delete(fn); };
     },
   };
-}
-
-/** The path inside the workspace of a file named by its full path: the same file, by size and time. Throws when it is not in there. */
-async function workspaceRel(abs: string): Promise<string> {
-  const [root, target] = await Promise.all([mini.fs.stat(WORKSPACE), mini.fs.stat(abs)]);
-  if (!target.exists) throw new Error(`${abs} does not exist.`);
-  for (const rel of relCandidates(abs, typeof root.name === "string" ? root.name : "")) {
-    const st = await fsx.stat(rel).catch(() => null);
-    if (st?.exists && st.size === target.size && st.mtime === target.mtime) return rel;
-  }
-  throw new Error(`${abs} is not inside your workspace folder.`);
 }
 
 /** Why this computer would refuse a new file at this path (a `:` or a name such as `aux` on Windows), or undefined. */
@@ -235,7 +235,8 @@ export function App() {
   const [compact, setCompact] = useState(false);
   const [showTree, setShowTree] = useState(true);
   const [mode, setMode] = useState<Mode>("edit");
-  const [diffBase, setDiffBase] = useState<"saved" | "checkpoint">("saved");
+  const [diffAgainst, setDiffBase] = useState<"saved" | "checkpoint" | "commit">("saved");
+  const [commitRows, setCommitRows] = useState<DiffRow[]>([]);
   const [checkpoint, setCheckpoint] = useState<CheckpointDiff | null>(null);
   const [checkpointAttempt, setCheckpointAttempt] = useState(0);
   const retriedCheckpoint = useRef<CheckpointDiff>();
@@ -302,9 +303,6 @@ export function App() {
   /** Tables as a grid (Labs): the grid edits the same document, so what is being typed in it goes in before the document is read. */
   const grid = useGridMode();
   const gridLink = grid.link;
-  /** See what you changed (Labs, ./changes): the text each open file started from, and the marks where it differs now. */
-  const textShows = useRef(false);
-  const changes = useChanges(view, activeRef, active, textShows);
   /** Say what is wrong in this file (Labs, ./problems): for the kinds of file it can be sure of, the one in front. */
   const problems = useProblems(view, activeRef, active, tabs.find((t) => t.path === active && t.kind === "text")?.name);
   /** Living seams (labs): this frame's session ids for files, so a copy's place names its file without its path (seams.ts). */
@@ -318,6 +316,7 @@ export function App() {
   const wsRef = useRef(mini.context.workspace);
   const contextSeq = useRef(0);
   const lastQuery = useRef("");
+  const findPlace = useRef<FindMemory | null>(null);
   const walked = useRef<{ at: number; ws: string; data: Awaited<ReturnType<typeof walkFiles>> } | null>(null);
   const askSeq = useRef(0);
   const mounted = useRef(true);
@@ -335,6 +334,12 @@ export function App() {
   const setTaken = useCallback((next: string[]) => { takenRef.current = next; paintTaken(next); }, []);
   const folderGone = taken.includes(FOLDER_CAP);
   const folderTaken = (): boolean => takenRef.current.includes(FOLDER_CAP);
+  /** See what you changed (Labs, ./changes): the text each open file started from, and the marks where it differs now. */
+  const textShows = useRef(false);
+  /** Changes since your last commit (Labs, ./gitchanges): what git says of the folder, only read, and the texts the marks count from. */
+  const frontFile = tabs.find((t) => t.path === active && t.kind === "text" && !t.draft && !t.unavailable)?.path ?? null;
+  const git = useGitChanges({ front: frontFile, files: tabs, taken: folderGone, other: quick || find !== null || parts !== null || lines.open, onShow: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); lines.close(); } });
+  const changes = useChanges(view, activeRef, active, textShows, git.bases);
   /**
    * Counts each time the folder was taken back or put back. A read begun under one count (Quick Open's index, Find in Files, a
    * pinned file's check) is dropped when it lands under another, so an answer sent before the word never shows after it.
@@ -432,7 +437,8 @@ export function App() {
 
   /** Keep a second file in view (Labs, ./twofiles): a file beside the one being edited, read only. */
   const two = useTwoFiles({ area: bodyRef, tabs, taken: folderGone, view, active: activeRef, docOf: (p) => stateOf(p)?.doc });
-  const fileMenu = useFileMenu(two);
+  const neighbours = useNeighbours();
+  const fileMenu = useFileMenu(neighbours.look);
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
     const seq = contextSeq.current;
@@ -654,7 +660,7 @@ export function App() {
   const openFile = useCallback(async (input: string, at?: Pos): Promise<string> => {
     const seq = contextSeq.current;
     let path: string;
-    try { path = isWindowsPath(input) ? await workspaceRel(input) : relPath(input); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
+    try { path = isFullPath(input) ? await openPath(input, (p) => mini.fs.stat(p)) : relPath(input); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
     setQuick(false); setFind(null);
     // Recent files (recent.ts): only the path, and not while the person has taken the Editor's storage back on Mini's map.
     const noteOpened = () => { if (!takenRef.current.includes(STORAGE_CAP)) void recentFiles.opened(wsRef.current, path); };
@@ -787,6 +793,7 @@ export function App() {
 
   const openMore = (at: { x: number; y: number }) => {
     setMoreMenu(at);
+    neighbours.look();
     void Promise.resolve(mini.addOns?.menu(COMMAND_POINT)).then((rows) => { if (rows) setAddOnRows(rows); }, () => {});
   };
 
@@ -1277,13 +1284,11 @@ export function App() {
     } finally { savingCopy.current = false; setCreating(false); }
   };
 
-  /** A file: URL → the workspace-relative path of the same file (same size and time), then open it. */
+  /** A file: URL of a file in the workspace folder. */
   const openFileUrl = async (url: unknown) => {
     const abs = fileUrlPath(url);
     if (!abs) { setError("Editor opens files on this computer (file: links) only."); return; }
-    let rel: string;
-    try { rel = await workspaceRel(abs); } catch (e) { setError(explain(e)); return; }
-    await openFile(rel).catch(() => {}); // it says itself what went wrong
+    await openFile(abs).catch(() => {}); // it says itself what went wrong
   };
 
   /** `{ path, line, column }` as view params (at open and on later hand-offs): open the file there. */
@@ -1988,8 +1993,11 @@ export function App() {
     const launch = mini.view.params;
     // The remembered tabs come back first; a file asked for at launch then lands in front of them.
     // The pinned files' sidebar rows are read and published after that, so the remembered tabs are not kept waiting.
-    if ((launch as { draft?: unknown } | null | undefined)?.draft) { act.current.openParams(launch); void loadDir("").then(() => act.current.restoreTabs(true)).finally(() => void act.current.refreshPlaces()); }
-    else void loadDir("").then(() => act.current.restoreTabs(false)).then(() => act.current.openParams(launch)).finally(() => void act.current.refreshPlaces());
+    // So does a file from an intent (`tabsBack`): its listener below hears the one this view was opened with too.
+    const draft = !!(launch as { draft?: unknown } | null | undefined)?.draft;
+    if (draft) act.current.openParams(launch);
+    const tabsBack = loadDir("").then(() => act.current.restoreTabs(draft)).catch(() => {});
+    void tabsBack.then(() => { if (!draft) act.current.openParams(launch); }).finally(() => void act.current.refreshPlaces());
     // Nothing is looked at while hidden; showing the app again catches up on everything missed.
     let hidden = false;
     // Open files are always probed on show (a change made while parked must show); the folder listings only when it was parked long enough for them to have moved.
@@ -2039,7 +2047,7 @@ export function App() {
       askSeq.current++;
       tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); changes.clear(); closed.current.clear(); dropped.current = null; lastRename.current = null; rowAfter.current = null; setRenaming(null); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
-      setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
+      setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = ""; findPlace.current = null;
       pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left
       setFind(null); setQuick(false); setParts(null); setAskMenu(null); setMoreMenu(null); setAddOnMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
@@ -2052,9 +2060,10 @@ export function App() {
       openedFrom.current.clear(); // so does where its files were opened from
       void loadDir("").then(() => act.current.restoreTabs(false)).finally(() => void act.current.refreshPlaces());
     });
-    // open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
+    // open.file, and open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
     const offIntent = mini.on("intent", (i) => {
-      if (i.intent === "open.url") void act.current.openFileUrl((i.data as { url?: unknown }).url);
+      if (i.intent === "open.url") void tabsBack.then(() => act.current.openFileUrl((i.data as { url?: unknown }).url));
+      else if (i.intent === "open.file") void tabsBack.then(() => act.current.openParams({ ...i, ...fileToOpen(i.data) })); // `i` itself says who sent it (Kin)
       else if (i.intent === "share.text") act.current.openDraft(i.data);
     });
     // New params for a view that is already open (the shell's search, another app's "open at line").
@@ -2110,6 +2119,7 @@ export function App() {
   onWatched.current = (listingMoved) => {
     if (listingMoved) reloadTree(false);
     void checkExternal();
+    void git.refresh();
   };
   useEffect(() => {
     let timer: number | undefined, listingMoved = false;
@@ -2184,6 +2194,8 @@ export function App() {
   const shown: Shown = plain === "edit" && grid.shows(tab) ? "table" : plain;
   if (shown === "table") modeRef.current = "table";
   const showEditor = isText && shown === "edit";
+  /** The last commit is a choice only where there is one. */
+  const diffBase = diffAgainst === "commit" && (!git.ready || !frontFile) ? "saved" : diffAgainst;
   const picked = view.current?.state.selection.main;
   const runnable = showEditor && (moreMenu || addOnMenu) ? rowsNow(addOnRows, !!picked && picked.to > picked.from) : [];
   const both = showEditor && isMd && beside.offered && beside.chosen && !two.second; // two sides at most: the kept file, or the page
@@ -2271,6 +2283,17 @@ export function App() {
     return () => { reading = false; };
   }, [shown, diffBase, active, tab?.mtime, checkpointAttempt]);
 
+  /** Open a file that changed since the last commit, at its first change; a new folder opens in Files. */
+  const openChanged = async (f: ChangedFile) => {
+    git.close();
+    if (f.kind === "folder") { mini.ui.openView({ app: "dev.mini.files", view: "main", params: { path: f.path.replace(/\/$/, "") } }); return; }
+    const seq = contextSeq.current, pick = picks.current, line = await git.placeOf(f);
+    if (!live(seq) || pick !== picks.current) return; // something else was opened meanwhile
+    const now = stateOf(f.path)?.doc, disk = saved.current.get(f.path);
+    await openFile(f.path, line ? { line: now && disk && !now.eq(disk) ? lineNow(disk.toString(), now.toString(), line) : line } : undefined).catch(() => {});
+  };
+  const nextChanged = git.ready && frontFile ? nextFile(git.files, frontFile) : undefined;
+
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
   const hints = useMemo(() => folderHints(tabs.filter((t) => !t.draft).map((t) => t.path)), [tabs]);
@@ -2281,7 +2304,7 @@ export function App() {
   const closingDir = closingTab && !closingTab.draft ? dirname(closingTab.path) : "";
   const crumbs = tab ? (tab.draft ? [tab.name] : tab.path.split("/")) : [];
   const cp = checkpoint && tab && checkpoint.path === tab.path ? checkpoint : null;
-  const diffRows = diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
+  const diffRows = diffBase === "commit" ? commitRows : diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
   // Round two hundred and eighty-seven: the checkpoint's added lines, what a write through Files brought in, are drawn with a
   // card or routing number masked (`checkpointShown`); the +/− counts are of the rows as Files gave them.
   const cpRows = cp && "rows" in cp ? cp.rows : undefined;
@@ -2386,7 +2409,7 @@ export function App() {
       {/* Over the file while the drawer is open: a press beside the list puts it away, as with any menu. */}
       {showTree && compact && <button type="button" class="tree-scrim" tabIndex={-1} aria-label="Close the file list" onClick={() => setShowTree(false)} />}
       {showTree && (
-        <aside class="tree-col" onKeyDown={(e) => { if (compact && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setShowTree(false); } }} aria-label="File explorer" onContextMenu={fileMenu.onMenu} data-mini-region="file-tree" data-mini-region-label="File explorer">
+        <aside class="tree-col" onKeyDown={(e) => { if (compact && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setShowTree(false); } }} aria-label="File explorer" onContextMenu={fileMenu.onMenu} onKeyDownCapture={fileMenu.onMenuKey} data-mini-region="file-tree" data-mini-region-label="File explorer">
           <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><span class="grow">Files</span>
             <IconButton icon="plus" label="New file" onClick={openNewFile} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
@@ -2412,7 +2435,7 @@ export function App() {
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
-          <ul ref={tabStrip} class="tabs" aria-label="Open files" onContextMenu={fileMenu.onMenu} {...tabRow.props} onWheel={(e) => {
+          <ul ref={tabStrip} class="tabs" aria-label="Open files" onContextMenu={fileMenu.onMenu} onKeyDownCapture={fileMenu.onMenuKey} {...tabRow.props} onWheel={(e) => {
             // The strip has no scrollbar, and an ordinary mouse wheel only turns up and down. On Windows the kit does this for every strip (windowsPointer.ts).
             if (platformKind() !== "windows" && e.deltaY && !e.deltaX && !e.shiftKey && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
           }} data-mini-region="tabs" data-mini-region-label="Open files">
@@ -2457,7 +2480,7 @@ export function App() {
           {both && <LazyBesidePane key={tab.path} name={tab.name} view={() => view.current} beside={beside} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} />}
           {two.second && <LazySecondFile file={two.second} two={two} front={active} onSwap={() => void two.swap(openFile)} onClose={() => { two.close(); view.current?.focus(); gridLink.focus(); }} />}
           {tab && tab.kind !== "text" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.kind === "binary" && fileIcon(tab.name) === "image" ? "This is a picture, and the Editor shows only text." : tab.note}
-            action={<Button size="sm" icon="folder" onClick={() => mini.ui.openView({ app: "dev.mini.files", view: "main", params: { path: tab.path } })}>Open in Files</Button>} /></div>}
+            action={<Button size="sm" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Open in Files</Button>} /></div>}
           {!tab && (
             <div class="center"><div class="welcome">
               <span class="welcome-icon" aria-hidden="true"><Icon name="code" size={20} /></span>
@@ -2473,15 +2496,8 @@ export function App() {
                 <div class="welcome-a">
                   <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
                 </div>
-                {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && recentShown.files.length > 0 && (
-                  <nav class="welcome-recent" aria-label="Recent files">
-                    <h3 class="welcome-rh">Recent</h3>
-                    {recentShown.files.map((f) => (
-                      <Button key={f.path} kind="ghost" size="sm" icon={fileIcon(basename(f.path))} class="welcome-rf" title={f.path} onClick={() => void openFile(f.path).catch(() => {})}>
-                        <span class="welcome-rn"><FileName name={basename(f.path)} /></span>{dirname(f.path) && <span class="welcome-rd">{dirname(f.path)}</span>}
-                      </Button>
-                    ))}
-                  </nav>
+                {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && (
+                  <WelcomeFiles recent={recentShown.files.map((f) => f.path)} onOpen={(path) => void openFile(path).catch(() => {})} />
                 )}
               </>}
             </div></div>
@@ -2501,13 +2517,13 @@ export function App() {
           {tab && shown === "diff" && (
             <div class="ed-pane">
               <div class="pane-bar">
-                <Segmented label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }]} value={diffBase} onChange={setDiffBase} />
-                <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
+                <Segmented label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }, ...(git.ready && frontFile ? [{ value: "commit" as const, label: "Last commit" }] : [])]} value={diffBase} onChange={setDiffBase} />
+                <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "commit" ? `Last commit → saved file${dirtyTab ? ", without your unsaved edits" : ""}` : diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
                 <span class="grow" />
                 {diffRows.length > 0 && <span class="num"><span class="add">+{stats.added}</span> <span class="del">−{stats.removed}</span></span>}
               </div>
               <div class="pane-body">
-                {diffBase === "saved" ? (
+                {diffBase === "commit" ? <LazyCommitDiff git={git} path={tab.path} from={git.files.find((f) => f.path === tab.path)?.from} name={tab.name} stamp={tab.mtime} onRows={setCommitRows} /> : diffBase === "saved" ? (
                   unsaved.length ? <LazyDiffView rows={unsaved} label={`Unsaved changes in ${tab.name}`} /> : <div class="center"><Empty icon="check" title="No unsaved changes" sub={`${tab.name} matches the saved file.`} /></div>
                 ) : !cp || "loading" in cp ? <div class="center"><Spinner color="var(--muted)" /></div>
                   : "error" in cp ? <div class="center"><Empty icon="warn" title="Can't compare with a checkpoint" sub={`Checkpoints are kept by the Files app. ${cp.error}`}
@@ -2533,8 +2549,9 @@ export function App() {
           )}
 
           {dryRun && <BarDryRunView run={dryRun} />}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} held={viewsHeld} onLibrary={openLibrary} onPick={(p) => void openFile(p).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
-          {find !== null && <LazyFindInFiles initial={find} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} held={viewsHeld} onLibrary={openLibrary} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          {git.shown && <LazyChangedFiles git={git} front={active} unsaved={dirtyPaths.size > 0} onLibrary={openLibrary} onOpen={(f) => void openChanged(f)} />}
+          {find !== null && <LazyFindInFiles initial={find} memory={findPlace} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
@@ -2545,7 +2562,7 @@ export function App() {
         </div>
       </main>
 
-      {showEditor && <ChangesCard changes={changes} />}
+      {showEditor && <ChangesCard changes={changes} next={nextChanged && { name: basename(nextChanged.path), path: nextChanged.path, go: () => void openChanged(nextChanged) }} />}
       {askMenu && (
         <Popover x={askMenu.x} y={askMenu.y} width={Math.min(330, window.innerWidth - 16)} label="Ask Agent" onClose={() => setAskMenu(null)}>
           <MenuItem icon="info" agent shortcut={formatShortcut("Mod+Shift+E")} sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
@@ -2553,10 +2570,11 @@ export function App() {
           <MenuItem icon="wand" agent shortcut={formatShortcut("Mod+Shift+X")} sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
         </Popover>
       )}
-      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} onOpen={onTreeOpen} onRename={openRename} onCloseTab={closeTab} onClose={fileMenu.close} />}
+      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} to={neighbours} draft={!!tabs.find((t) => t.path === fileMenu.at?.path)?.draft} onOpen={onTreeOpen} onRename={openRename} onCloseTab={closeTab} onClose={fileMenu.close} />}
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={248} label="More" onClose={() => setMoreMenu(null)}>
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
+          {git.offered && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>}
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
           {partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
           {showEditor && view.current && <MenuItem check={!!loadedEditorCore()?.tabLeaves(view.current)} shortcut={formatShortcut(isApplePlatform() ? "Shift+Alt+M" : "Ctrl+M")}
@@ -2567,15 +2585,15 @@ export function App() {
           {showEditor && changes.on && changes.count.now() > 0 && <>
             <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>
             <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>
-            <MenuItem onClick={() => { setMoreMenu(null); changes.beginHere(); }}>Start again from here</MenuItem>
+            {!changes.fromCommit() && <MenuItem onClick={() => { setMoreMenu(null); changes.beginHere(); }}>Start again from here</MenuItem>}
           </>}
           {two.on && tab && two.path !== tab.path && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.keep(tab.path); view.current?.focus(); }}>Keep this file beside</MenuItem>}
           {two.path && (!two.wide || two.path === tab?.path) && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.close(); }}>Close {two.name} beside</MenuItem>}
           <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
           {lastClosed && <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} onClick={() => { setMoreMenu(null); void reopenClosed(lastClosed.id); }}>Reopen {lastClosed.name}</MenuItem>}
           {tab && !tab.draft && !tab.unavailable && <MenuItem icon="edit" shortcut="F2" onClick={() => { setMoreMenu(null); openRename(tab.path); }}>Rename file</MenuItem>}
-          {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const p = tab.path; void copyText(p).then((ok) => { if (ok) mini.ui.toast("Copied the file's path"); else mini.ui.toastError("Could not copy the path. Your browser did not allow it."); }); }}>Copy path</MenuItem>}
-          {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const n = tab.name; void copyText(n).then((ok) => { if (ok) mini.ui.toast("Copied the file's name"); else mini.ui.toastError("Could not copy the name. Your browser did not allow it."); }); }}>Copy file name</MenuItem>}
+          {tab && !tab.draft && <PathRows path={tab.path} to={neighbours} run={(fn) => () => { setMoreMenu(null); fn(); }}
+            withLine={showEditor ? () => (view.current && activeRef.current === tab.path ? pathWithLine(tab.path, view.current.state) : undefined) : undefined} />}
           {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <>
             <MenuSep />
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
