@@ -80,6 +80,8 @@ it("tells the owner when it is done, once, and stays theirs when that can't be t
   expect(a.seen(chat.id)).toMatchObject({ is: "done", by: { name: "Ben" } });
   expect(a.tips.entries().map((e) => (e.value as { text: string }).text)).toEqual(["“Book the hall” is done.\n\nThe small one."]);
   expect(JSON.stringify(team.held(PARTS_ROOM))).not.toMatch(/hall|small/);
+  await givePart(b.desk, b.parts, b.seen(chat.id) as Part);
+  expect(b.seen(chat.id)?.is).toBe("on");
 });
 
 it("goes with the chat, from the owner's device and from their own", async () => {

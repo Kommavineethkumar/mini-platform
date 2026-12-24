@@ -28,7 +28,7 @@ export function PartLine({ host, chat, item, mine, now, onStart, onError }: Part
     onError("");
     try { await work(); moved.current = true; } catch (e) { onError(shareWords(e)); } finally { setBusy(false); }
   };
-  if (!part) return mine || host.readOnly ? null : <span ref={box} class="tc-part">
+  if (!part) return mine || host.readOnly ? null : <span ref={box} class="tc-part tc-open">
     <Button size="sm" disabled={off} label={`I'll do this: ${item.text}`} title="Teammates see that you are on it" onClick={() => void act(() => host.take(chat, item.text))}>I'll do this</Button>
   </span>;
   const who = own ? "You" : part.by.name, at = ago(part.at, now);

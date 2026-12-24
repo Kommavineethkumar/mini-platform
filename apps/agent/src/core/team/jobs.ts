@@ -317,13 +317,15 @@ export async function takePart(desk: Desk, room: ListRoom, chatId: string, text:
   catch (e) { throw codeOf(e) === "collab_conflict" ? new ShareProblem(FIRST) : codeOf(e) === "collab_too_large" ? new ShareProblem("There is no room for more here right now.") : e; }
 }
 
-/** Whoever has it gives it back, or the chat's owner clears it, so that someone else can take it. */
+/** Whoever has it gives it back, or the chat's owner clears it, so that someone else can take it. One said to be done is theirs to do again. */
 export async function givePart(desk: Desk, room: ListRoom, part: Part): Promise<void> {
   must(desk);
   must(desk, room);
   if (part.by.id !== desk.me.id && listed(desk, part.id.slice(0, part.id.indexOf("-"))).by.id !== desk.me.id) throw new ShareProblem("Only the person who took this, or the chat's owner, can change this.");
   const row = partAt(room, part.id);
-  if (row) await change(desk, { op: "del", id: part.id, ifSeq: row.seq ?? 0 }, room);
+  if (!row) return;
+  const again = part.is === "done" && part.by.id === desk.me.id;
+  await change(desk, again ? { op: "set", id: part.id, value: { ...part, at: nowOf(desk), is: "on" }, ifSeq: row.seq ?? 0 } : { op: "del", id: part.id, ifSeq: row.seq ?? 0 }, room);
 }
 
 /** Say that a part is done, and what came of it, to the chat's owner: a suggestion they can put in their own message box. */

@@ -10,7 +10,7 @@ export function Stands({ items, under }: { items: readonly StandItem[]; under?: 
     <span class="tc-box" aria-hidden="true">{i.state === "done" ? <Icon name="check" size={10} /> : i.state === "stuck" ? <Icon name="warn" size={10} /> : null}</span>
     <span>{i.text}
       {i.state === "now" || i.state === "stuck" ? <small>{SPOKEN[i.state]}{i.why ? `: ${i.why}` : ""}</small> : <span class="visually-hidden"> ({SPOKEN[i.state]})</span>}
-      {under?.(i)}
     </span>
+    {under?.(i)}
   </li>)}</ul>;
 }
