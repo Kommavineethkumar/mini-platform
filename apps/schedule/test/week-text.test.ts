@@ -7,7 +7,7 @@ import { lineWhen, linesOf, weekText } from "../src/weekText";
 const on = (d: number, h = 0, m = 0) => new Date(2024, 1, d, h, m).getTime();
 const now = on(6, 9);
 const host = { id: "u1", name: "Rico" };
-const at = (eventId: string, title: string, start: number, end: number, o: Partial<Occurrence> & { value?: Partial<ScheduleEvent> } = {}): Occurrence =>
+const at = (eventId: string, title: string, start: number, end: number, o: Partial<Omit<Occurrence, "value">> & { value?: Partial<ScheduleEvent> } = {}): Occurrence =>
   ({ id: `${eventId}/${start}`, eventId, day: "", repeating: false, private: false, readOnly: false, ...o, value: { title, kind: "meeting", start, end, host, attendees: [], notes: "a secret", link: "https://example.com/x", ...o.value } });
 const text = (all: Occurrence[], busyOnly = false) => weekText({ lines: linesOf(all), first: on(5), now, hour12: true, busyOnly });
 

@@ -19,7 +19,7 @@ const open = async () => {
 };
 const openPlan = async () => {
   await open();
-  await click(root.querySelector('button[aria-label="More"]'), "More");
+  await click(root.querySelector<HTMLElement>('button[aria-label="More"]'), "More");
   const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.includes("Copy a week’s plan"));
   await click(item, "Copy a week’s plan");
 };

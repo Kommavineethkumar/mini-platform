@@ -81,12 +81,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .elsewhere .t { max-width: 28ch; }
 /* What else the box answers, under it while it has the keyboard and nothing is typed. */
 .schedule-app .bar-search { position: relative; }
-.schedule-app .ask-hint { display: none; position: absolute; z-index: 5; top: calc(100% + var(--sp-1)); left: 0; width: max-content; margin: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--pop); color: var(--muted); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); pointer-events: none; }
+.schedule-app .ask-hint { display: none; position: absolute; z-index: calc(var(--z-dialog-scrim) - 1); top: calc(100% + var(--sp-1)); left: 0; width: max-content; margin: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--pop); color: var(--muted); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); pointer-events: none; }
 .schedule-app .bar-search:focus-within .ask-hint { display: block; }
 /* The answer to "thursday afternoon" in the search box (FreeAnswer.tsx). */
 .schedule-app .free-answer p { margin: 0; }
 .schedule-app .free-answer .free-says strong { font-weight: var(--fw-semibold); }
-.schedule-app .free-answer .free-more { flex: 1 1 60%; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.schedule-app .free-answer .free-foot { flex: 1 1 60%; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+@container sched-app (max-width: 640px) { .schedule-app .free-answer .free-foot { flex-basis: 100%; } }
+.schedule-app .free-answer .free-more { min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .schedule-app .free-answer .free-note { flex-basis: 100%; }
 
 /* ---------------------------------------------------------------- grid */

@@ -27,6 +27,7 @@ export function FreeAnswer({ ask, answer, now, hour12, notes, onAdd, onShow }: {
   const line = `${when}. ${says} ${times.map((s) => openSaid(s, ask, hour12)).join(", ")}${planned.length ? ` Planned: ${planned.join("; ")}.` : ""}`;
   useEffect(() => { const t = setTimeout(() => setRead(line), READ_MS); return () => clearTimeout(t); }, [line]);
   const [first] = answer.open;
+  const show = <Button size="sm" kind="ghost" onClick={onShow}>Show the day</Button>;
   return (
     <section class="elsewhere free-answer" aria-label="When you are free">
       <p class="sr-only" role="status">{read}</p>
@@ -34,8 +35,7 @@ export function FreeAnswer({ ask, answer, now, hour12, notes, onAdd, onShow }: {
       {times.map((s) => (onAdd ? <Chip key={s.start} icon="plus" title={`New event, ${rangeLabel(s.start, s.end, hour12)}`} onClick={() => onAdd(toAdd(s, ask))}>{openSaid(s, ask, hour12)}</Chip>
         : <span key={s.start}>{openSaid(s, ask, hour12)}</span>))}
       {answer.all && onAdd && first && <Chip icon="plus" onClick={() => onAdd(toAdd(first, ask))}>Add an event</Chip>}
-      {planned.length > 0 && <p class="free-more">Planned: {planned.join(" · ")}</p>}
-      <Button size="sm" kind="ghost" onClick={onShow}>Show the day</Button>
+      {planned.length > 0 ? <div class="free-foot"><p class="free-more">Planned: {planned.join(" · ")}</p>{show}</div> : show}
       {notes.map((n) => <p key={n} class="free-more free-note">{n}</p>)}
     </section>
   );
