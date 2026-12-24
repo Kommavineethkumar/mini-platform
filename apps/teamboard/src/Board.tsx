@@ -2117,7 +2117,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   if (data && roomAsked && !personal && !labs.room) notices.push({ key: "room", node: (
     <Banner key="room" icon="users" title="Who has room is off" onDismiss={() => setRoomAsked(false)} dismissLabel="Not now"
       action={<Button size="sm" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-whohasroom" } })}>Open Labs</Button>}>
-      <span class="muted">Turn it on in Settings, under Labs.</span>
+      <span class="muted">Turn it on in Settings › Advanced › Labs.</span>
     </Banner>
   ) });
   if (checkStore && unreadableChecks === checkStore) notices.push({ key: "recovery", node: (

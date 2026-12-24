@@ -13,7 +13,7 @@
 //
 // The one button only does what its label says, and only on a press: Try again runs the same save the person asked for, Save
 // a copy opens Editor's own "Save a copy" dialog (a new name, never replacing a file). Nothing widens what Editor or the Agent
-// may do: a missing write permission is named and left to the person in Settings › Apps.
+// may do: a missing write permission is named and left to the person in Library › Installed.
 
 export type SaveFailureKind = "full" | "readonly" | "readonlyDisk" | "appReadOnly" | "tooBig" | "gone" | "host" | "other";
 /** The card's one button: run the save again, or open Editor's "Save a copy" dialog. */
@@ -108,7 +108,7 @@ export function saveFailureCard({ name, error, wrote, kept, still }: SaveFailure
         "Copy your edits into a file on another disk, or ask whoever manages this disk to make it writable.");
     case "appReadOnly":
       return card("Editor has read-only access to your workspace folder, so it cannot save.",
-        "To save from Editor, allow “Open and save files in your workspace folder” for Editor in Settings › Apps.");
+        "To save from Editor, allow “Open and save files in your workspace folder” for Editor in Library › Installed.");
     case "tooBig":
       return card(`${name} is larger than the 10 MB Mini can save at once.`,
         "Make the file smaller, or split it into parts, then save again.");

@@ -527,7 +527,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
             {choices.length === 0 && s.contexts !== null && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1)" }}>There are no projects yet. Make one in Mini's sidebar.</div>}
             {choices.map((w) => (
               <div key={w.workspace}>
-                <div class="menu-head" style={{ padding: "var(--sp-1) var(--sp-05) 0", fontSize: "var(--fs-meta)" }}>{w.workspaceName}{w.org ? " · organization" : ""}</div>
+                <div class="menu-head" style={{ padding: "var(--sp-1) var(--sp-05) 0", fontSize: "var(--fs-meta)" }}>{w.workspaceName}{w.org ? " · organisation" : ""}</div>
                 {w.projects.map((p) => (
                   <button key={p.id} type="button" role="menuitemradio" aria-checked={cv.projectId === p.id} class="mrow" onClick={done(() => c.setProject(cv.id, { workspace: w.workspace, project: p.id, name: p.name }))}>
                     <span class="l"><Icon name="folder" size={14} />{p.name}</span>{cv.projectId === p.id && <Icon name="check" size={14} />}
@@ -1015,9 +1015,9 @@ function heroStarters(s: UiState, page: readonly PageStarter[] = []): HeroStarte
   const ids = [...new Set(s.actions.map((a) => a.id.replace(/\.v\d+$/, "")))];
   const has = (re: RegExp) => ids.some((id) => re.test(id));
   const out: HeroStarter[] = [...page];
-  if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarize what's in my notes" });
+  if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarise what's in my notes" });
   if (has(/^notes\.create$/)) out.push({ slug: "quick-note", label: "Make a note", prompt: "Make a note: " });
-  if (has(/^browser\./) && !page.length) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
+  if (has(/^browser\./) && !page.length) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarise the page I'm viewing in Browser" });
   // A chore that repeats: the Agent finds the ready-made recipe.
   if (has(/^recipes\.offer$/)) out.push({ slug: "weekly-chore", label: "Put my week in one note every Friday", prompt: "Every Friday, put my week in one note" });
   if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", label: "Sort my tasks", prompt: "Review open tasks and suggest priorities" });

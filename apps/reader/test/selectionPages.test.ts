@@ -96,4 +96,10 @@ describe("whole words", () => {
     const r = must(window.getSelection()).getRangeAt(0);
     expect([r.startOffset, r.endOffset]).toEqual([0, 5]);
   });
+  it("keep the way the selection was drawn, so Shift and an arrow go on from the end the person moved", () => {
+    const text = textIn(page(2)), selection = must(window.getSelection());
+    selection.setBaseAndExtent(text, 8, text, 2);
+    selectWholeWords(stage);
+    expect([selection.anchorOffset, selection.focusOffset]).toEqual([8, 0]);
+  });
 });

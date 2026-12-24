@@ -53,6 +53,8 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   "Asha asks you to do this" under the line, with "I'll do this" and "I can't". Saying that they can't tells the owner, who then asks someone
   else or clears it. Anyone else can still take the line on. The ask is over once someone has the line, or when an update has it done, gone
   or worded another way. Only the owner's word counts as an ask, only the asked person can say no for themselves, and nobody's agent starts.
+  The checklist or plan in the owner's own chat says it too: "You asked Ben", or "Ben can't do this" with a way to ask someone else. A chat
+  with a line this person has says "You are on 1 step" on the list, and an update that has that line done, gone or reworded ends it.
 - **“Ben shared …”** comes up in the message box of a new chat while its first message is typed, when a teammate already shared a chat about
   the same thing. A press opens that chat; what was typed stays. **Add to this chat** attaches it, and nothing is sent until the person
   sends it. It goes by the names of the shared chats: two words or more must match, and most of the name. What is typed stays on the

@@ -85,7 +85,7 @@ describe("the recipes, by chore", () => {
     expect(card("Pages I read").textContent).toContain("Needs Browser");
     expect(under("Reading and web").at(-1)).toBe("Pages I read");
     expect(card("Review a file").querySelector(".rc-tile.agent")).toBeNull();
-    expect(root.textContent).not.toMatch(/\d steps?\b|Full mode/);
+    expect(root.textContent).not.toMatch(/\d steps?\b|Full mode|Run every step/);
     expect(card("Daily log").querySelector(".desc")?.textContent).toBe("Daily log does it.");
     expect(card("Daily log").getAttribute("aria-label")).toBe("Daily log. Daily log does it. And more.");
   });

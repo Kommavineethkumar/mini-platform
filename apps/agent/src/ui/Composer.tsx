@@ -140,7 +140,7 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
 /** How much the agent asks before it changes anything. The ids are the stored `Mode` values; the words are what a person reads. */
 export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
   ask: { label: "Ask first", sub: "Asks before changing anything" },
-  full: { label: "Make changes in Mini", sub: "Changes Mini data; asks for external and destructive" },
+  full: { label: "Make changes in Mini", sub: "Goes ahead inside Mini. Still asks before anything leaves Mini or is deleted" },
   read: { label: "Look only", sub: "Only reads; never changes anything" },
 };
 
@@ -229,7 +229,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), m === "act" ? ACT_ROW : IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
-          <div class="s muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-15) var(--sp-2)" }}>Mini's own agent mode setting and your rules come first. Vibe goes on without asking only when that setting is Full.</div>
+          <div class="s muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-15) var(--sp-2)" }}>Settings › Agent › Access and your rules come first. Vibe goes on without asking only when “Make changes in Mini” is chosen there.</div>
           </>}
           {!hero && <>
             <div class="menu-head">Options</div>

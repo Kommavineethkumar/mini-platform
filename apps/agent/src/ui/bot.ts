@@ -356,7 +356,7 @@ export const KNOWN_SCOPES: readonly BotScope[] = [
   { id: "editor.*", label: "Editor", sub: "Documents and code you edit", icon: "edit" },
   { id: "calendar.*", label: "Calendar", sub: "Events and invitations", icon: "cal" },
   { id: "mail.*", label: "Mail", sub: "Messages and drafts", icon: "mail" },
-  { id: "portal.*", label: "Portal", sub: "Projects and people in your organization", icon: "org" },
+  { id: "portal.*", label: "Portal", sub: "Projects and people in your organisation", icon: "org" },
 ];
 
 /** Action families that belong to the Agent itself (its worker's own actions), never offered as a scope. */
@@ -396,8 +396,8 @@ const ANY_SCOPE: BotScope = { id: "*", label: "Any action", sub: "Every app the 
 export const scopeLabel = (id: string): string => (id === "*" ? ANY_SCOPE.label : KNOWN_SCOPES.find((x) => x.id === id)?.label ?? id.replace(/\.\*$/, ""));
 
 export const MODE_CHOICES: readonly { value: Mode; label: string; sub: string }[] = [
-  { value: "read", label: "Read only", sub: "Looks and reports; never changes anything." },
-  { value: "ask", label: "Ask before acting", sub: "Asks you in Requests before it changes anything." },
+  { value: "read", label: "Look only", sub: "Looks and reports; never changes anything." },
+  { value: "ask", label: "Ask first", sub: "Asks you in Requests before it changes anything." },
 ];
 
 export interface BotBlueprint {
@@ -421,7 +421,7 @@ export interface BotBlueprint {
 export const BLUEPRINTS: readonly BotBlueprint[] = [
   {
     id: "morning", name: "Morning briefing", title: "Morning briefing", icon: "cal", mode: "read", scopes: ["notes.*", "teamboard.*"],
-    blurb: "Summarizes Tasks, Notes and Board updates.",
+    blurb: "Summarises Tasks, Notes and Board updates.",
     role: "Daily briefing writer",
     instructions: "Each morning, read what changed since the last briefing in my tasks, notes and the Board. Write a short briefing: what is due today, what changed, what needs me. Lead with anything urgent. If nothing changed, say so in one line.",
     checkIn: { when: "Weekdays at 08:30", prompt: "Write this morning's briefing." },
@@ -549,7 +549,7 @@ function identityPart(stored: unknown): Pick<BotConfig, "identity"> {
 
 /** Plain words for what a bot may do. */
 export function accessLine(cfg: Pick<BotConfig, "mode" | "scopes">): string {
-  const mode = cfg.mode === "read" ? "Read only" : cfg.mode === "full" ? "Full access" : "Asks before acting";
+  const mode = cfg.mode === "read" ? "Look only" : cfg.mode === "full" ? "Make changes in Mini" : "Ask first";
   const scopes = cfg.scopes.length ? cfg.scopes.map(scopeLabel).join(", ") : "any app";
   return `${mode} · ${scopes}`;
 }
