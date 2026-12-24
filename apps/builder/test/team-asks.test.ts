@@ -87,6 +87,16 @@ describe("asking the team for an app", () => {
     await ben.making(one.id, "p");
     expect(team.of("team-apps").size).toBe(2);
   });
+  it("puts an ask that was taken back in its place again", async () => {
+    const { asha, ben } = await three();
+    await asha.ask("One");
+    const one = asha.asks()[0];
+    expect(await ben.unask(one.id)).toBeUndefined();
+    const back = await asha.unask(one.id);
+    expect(ben.asks()).toEqual([]);
+    await back?.();
+    expect(ben.asks()).toMatchObject([{ id: one.id, text: "One", by: "Asha" }]);
+  });
   it("asks for nothing without words, and cuts what is too long", async () => {
     const { asha } = await three();
     await asha.ask(" \n ");

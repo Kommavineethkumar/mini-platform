@@ -144,12 +144,14 @@ export function removeSet(s: MySets, id: string): MySets {
     ...(stays ? { place, ...(placeBack && placeBack !== id ? { placeBack } : {}) } : {}),
   };
 }
-/** The Undo of a removal: the set, where it was. */
-export function putBackSet(s: MySets, set: MySet, index: number, was: Pick<MySets, "on" | "back">): MySets {
+/** The Undo of a removal: the set, where it was, with what it was to come back for. */
+export function putBackSet(s: MySets, set: MySet, index: number, was: Omit<MySets, "sets" | "turn">): MySets {
   if (byId(s, set.id) || (set.auto ? s.sets.some((x) => x.auto) : setsFull(s))) return s;
   const sets = s.sets.slice();
   sets.splice(index, 0, set);
-  return { ...s, sets, ...(!s.on && was.on === set.id ? { on: set.id } : {}), ...(!s.back && was.back === set.id ? { back: set.id } : {}) };
+  const place = !s.place && bringer(was.place) === set.id ? { place: was.place, ...(was.placeBack && (was.placeBack === EMPTY || byId(s, was.placeBack)) ? { placeBack: was.placeBack } : {}) }
+    : s.place && s.place === was.place && !s.placeBack && was.placeBack === set.id ? { placeBack: set.id } : {};
+  return { ...s, sets, ...(!s.on && was.on === set.id ? { on: set.id } : {}), ...(!s.back && was.back === set.id ? { back: set.id } : {}), ...place };
 }
 
 // ---------------------------------------------------------------- switching

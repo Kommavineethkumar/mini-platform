@@ -580,7 +580,7 @@ describe("Canvas in a team workspace", () => {
       await tick();
       await pointer("pointerup", 80, 50);
       await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ x: 30, stroke: "danger" }));
-      expect(peerOf(asha, "usr_me")?.live).toBeUndefined();
+      await waitFor(() => expect(peerOf(asha, "usr_me")?.live).toBeUndefined());
     } finally { now.mockRestore(); }
   });
 

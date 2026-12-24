@@ -168,6 +168,25 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(m.mini.handle).toHaveBeenCalledWith("remote.focus.v1", expect.any(Function));
   });
 
+  it("says what the bar is for, and offers a phone in words until one is paired", async () => {
+    m.mini.view.slot = "dock";
+    const setTitle = vi.fn();
+    (m.mini as any).ui.setTitle = setTitle;
+    m.state.pairing = { ...m.state.pairing, devices: [] };
+    await mountDesktop();
+    expect(setTitle).toHaveBeenLastCalledWith("Buttons for Notes");
+    expect(byLabel("Pair a phone").textContent).toBe("Pair a phone");
+  });
+
+  it("with no other app shows only what can work", async () => {
+    m.state.snap = snapshot({ apps: [REMOTE_APP], sessions: [], agentRuns: [], requests: [] });
+    await mountDesktop();
+    expect(host.textContent).toContain("Add another app to Mini, and its buttons appear here.");
+    expect(host.querySelector(".follow-toggle")).toBeNull();
+    expect(host.textContent).not.toMatch(/Ask the Agent|Actions/);
+    expect(byLabel("What the agent may do").textContent).toBe("Look onlyAsk firstMake changes");
+  });
+
   it("switches the focused app from the App Switcher and back to Follow Active", async () => {
     await mountDesktop();
     await click(host.querySelector(".app-pill")!);

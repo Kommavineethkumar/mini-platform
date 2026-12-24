@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@mini/kit", () => ({}));
+vi.mock("@mini/kit", () => ({ watchProjectHere: () => () => {} }));
 vi.mock("../src/styles.css", () => ({}));
 vi.mock("../src/ui/App", () => ({ App: () => null }));
 vi.mock("../src/ui/Redacted", () => ({ wireAudience: () => {} }));

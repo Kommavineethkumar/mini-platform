@@ -52,7 +52,6 @@ export interface SharedPanelProps {
   onRead(s: TeamShare): void;
   onOpenBook(b: TeamRunbook): void;
   onNewBook(): void;
-  onBookOfCommands(): void;
   onShareLast(): void;
   onRetry(): void;
   onClose(): void;
@@ -96,7 +95,6 @@ export function SharedPanel(p: SharedPanelProps) {
     <SidePanel title="Shared by your team" over={p.over} focus={p.focus} onClose={p.onClose} note={all.length ? String(all.length) : undefined}
       bar={p.state === "offline" && <div class="spanel-bar sharebar" role="status"><Icon name="cloudoff" size={14} />You are offline, so the latest may be missing.</div>}
       footer={p.canShare && all.length > 0 && !shut && <>
-        <Button size="sm" icon="list" onClick={p.onBookOfCommands}>Make a runbook from commands…</Button>
         <Button size="sm" icon="plus" onClick={p.onNewBook}>New runbook…</Button>
         <Button size="sm" icon="users" onClick={p.onShareLast}>Share the last command…</Button>
       </>}>
@@ -109,7 +107,7 @@ export function SharedPanel(p: SharedPanelProps) {
         </>
         : notHere(p.state, p.onRetry) ?? <EmptyPanel icon="users" size="compact" title="Nothing shared yet"
             body={p.canShare ? "Share a command and what it printed, or write down the steps of a task, and your team finds it here. They see only what you send." : "When someone shares a command or a runbook, you find it here."}
-            {...(p.canShare ? { action: { label: "Share the last command…", onClick: p.onShareLast }, secondary: { label: "New runbook…", onClick: p.onNewBook }, actions: <Button size="sm" onClick={p.onBookOfCommands}>Make a runbook from commands…</Button> } : {})} />}</div>
+            {...(p.canShare ? { action: { label: "Share the last command…", onClick: p.onShareLast }, secondary: { label: "New runbook…", onClick: p.onNewBook } } : {})} />}</div>
     </SidePanel>
   );
 }

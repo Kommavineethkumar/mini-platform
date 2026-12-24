@@ -297,17 +297,24 @@ export const MAX_BOT_SKILL_CHARS = 8_000;
 export const MAX_BOT_SKILLS_TOTAL = 20_000;
 
 /** Skills a bot always works with, read in full (bounded). */
-export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSkills">, names: readonly string[] | undefined, listed?: SkillInfo[], scope?: RunContext): Promise<{ skills: BotSkill[]; unverified: string[] }> {
+export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSkills">, names: readonly string[] | undefined, listed?: SkillInfo[], scope?: RunContext): Promise<{ skills: BotSkill[]; unverified: string[]; waiting: string[]; off: string[] }> {
   const skills: BotSkill[] = [];
   const unverified: string[] = [];
-  if (!names?.length) return { skills, unverified };
+  /** Named for the bot, but someone else's words that the person has not read (core/skillChoices.ts). */
+  const waiting: string[] = [];
+  const off: string[] = [];
+  if (!names?.length) return { skills, unverified, waiting, off };
   // An empty catalog captured by the run is still a snapshot; do not replace it with a later list.
   const known = listed ?? await p.listSkills?.(scope).catch(() => []) ?? [];
   let total = 0;
   for (const raw of names.slice(0, MAX_BOT_SKILLS)) {
     const name = raw.replace(/^\/+/, "").trim();
     if (!name) continue;
-    const info = known.find(x => x.id === name) ?? known.find(x => !x.shadowed && x.name === name);
+    const info = known.find(x => x.id === name) ?? known.find(x => !x.shadowed && x.name === name) ?? known.find(x => x.name === name && x.state !== undefined && x.state !== "on");
+    if (info?.state && info.state !== "on") {
+      (info.state === "off" ? off : waiting).push(info.name);
+      continue;
+    }
     const body = await p.readSkill?.(info?.id ?? name, scope).catch(() => undefined);
     if (!matchesRunSkillRead({ name: info?.id ?? name }, body, known)) {
       unverified.push(info?.name ?? name);
@@ -319,7 +326,7 @@ export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSk
     skills.push({ name: body?.name || name, body: text, skill: body! });
     if (total >= MAX_BOT_SKILLS_TOTAL) break;
   }
-  return { skills, unverified };
+  return { skills, unverified, waiting, off };
 }
 
 /** A bot skill read into the system prompt; `skill` is the host's record of it (id, version), for the run's skill use. */

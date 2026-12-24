@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { loadedEditorCore } from "../editorCoreLazy";
-import { lineNow } from "../gitchanges/model";
+import { lineNow } from "../gitchanges/files";
 import type { ErrorField, RunCallbacks, RunMark } from "./errorField";
 import { counted, nextError, type RunError } from "./model";
 

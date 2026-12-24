@@ -1,7 +1,7 @@
 // Errors named by something outside the Editor, in the code: a wavy line under each place, a dot beside its line number, and what is
 // wrong there on hover, or under it once the person went to it (F8). The marks move with their lines; one whose own line was edited
 // goes, because what named it says nothing about the new line. Nothing is in a buffer's setup while there is nothing to show (its
-// `slot` is empty). Each source of errors has its own (the last run, ./runErrorsField; the page being built, ../site/siteField).
+// `slot` is empty). Each source of errors has its own (the page being built, ../site/siteField; the last run has marks that know of a run started here, ./runErrorsField).
 import { Compartment, type EditorState, type Extension, RangeSet, StateEffect, StateField, type Text } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, GutterMarker, gutterLineClass, hoverTooltip, keymap, showTooltip, type Tooltip } from "@codemirror/view";
 
@@ -40,8 +40,11 @@ function drawn(doc: Text, run: string, list: readonly Placed[], open: Placed | n
   };
 }
 
-/** `origin` says where an error (or a warning) is from, in the small line of its card. */
-export function errorField(origin: (warning: boolean) => string) {
+/**
+ * `origin` says where an error (or a warning) is from, in the small line of its card. `others`: how many places F8 goes to for
+ * something else in this text (../run/stops); it is theirs while there is one.
+ */
+export function errorField(origin: (warning: boolean) => string, others: (view: EditorView) => number) {
   const slot = new Compartment();
   const put = StateEffect.define<{ run: string; list: readonly Placed[] }>();
   const opened = StateEffect.define<Placed | null>();
@@ -91,10 +94,9 @@ export function errorField(origin: (warning: boolean) => string) {
       const s = shown(view.state), p = s?.list.find((x) => inside(x, pos));
       return p && p !== s?.open ? tip(p, true) : null;
     }, { hideOnChange: true }),
-    // After the file's own problems (../problems), which take F8 while they have one.
     keymap.of([
       { key: "Escape", run: (v) => { if (!shown(v.state)?.open) return false; v.dispatch({ effects: opened.of(null) }); return true; } },
-      { key: "F8", run: () => cb.onStep(1), shift: () => cb.onStep(-1) },
+      { key: "F8", run: (v) => others(v) === 0 && cb.onStep(1), shift: (v) => others(v) === 0 && cb.onStep(-1) },
     ]),
     EditorView.updateListener.of((u) => {
       const was = shown(u.startState), now = shown(u.state);
@@ -130,6 +132,9 @@ export function errorField(origin: (warning: boolean) => string) {
     return true;
   }
 
-  return { slot, shown: shownRun, show, place, goTo };
+  /** The card over the text goes: another file is about to take this one's place. */
+  const close = (view: EditorView): void => { if (shown(view.state)?.open) view.dispatch({ effects: opened.of(null) }); };
+
+  return { slot, shown: shownRun, show, place, goTo, close };
 }
 export type ErrorField = Omit<ReturnType<typeof errorField>, "slot">;

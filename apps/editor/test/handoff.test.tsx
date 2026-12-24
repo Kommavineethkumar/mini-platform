@@ -138,7 +138,7 @@ it("does not ask Agent directly about an old workspace when its hand-off fails l
   vi.mocked(mini.call).mockReset().mockImplementation(() => new Promise(resolve => { answer = () => resolve({ text: "Fixture response for the current selection" }); }));
   const ask = async () => {
     await act(() => editor().dispatch({ selection: { anchor: 0, head: editor().state.doc.length } }));
-    const openMenu = root.querySelector<HTMLButtonElement>('[aria-label="Ask Agent about the selection"]');
+    const openMenu = root.querySelector<HTMLButtonElement>('[aria-label="Ask the Agent about the selection"]');
     if (!openMenu) throw new Error("Missing Ask Agent control");
     await act(() => openMenu.click());
     const explain = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.startsWith("Explain"));
@@ -162,9 +162,9 @@ it("does not ask Agent directly about an old workspace when its hand-off fails l
     }));
     // The wait and the end of it are said by one line.
     const line = document.querySelector('[role="dialog"] [role="status"]');
-    expect(line?.textContent).toBe("Asking the agent…");
+    expect(line?.textContent).toBe("Asking the Agent…");
     await act(async () => { answer(); await new Promise(done => setTimeout(done, 0)); });
     expect(line?.isConnected).toBe(true);
-    expect(line?.textContent).toBe("The agent has answered.");
+    expect(line?.textContent).toBe("The Agent has answered.");
   } finally { finish(); }
 });

@@ -158,7 +158,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
     stopRuns: async (item) => { await ready().stopRuns(item.key); await mark(item, false); },
     ask: async (recipe, input, text, instead) => ready().ask(text, askedFor(recipe, input), instead.map((a) => a.key)),
     stopAsking: async (a) => ready().stopAsking(a.key),
-    reply: async (a, text) => ready().reply(a.key, text),
+    reply: async (a, text) => ready().reply(a.key, text, a.text),
     takeBack: async (a) => ready().takeBack(a.key),
     added: (item, copy) => keep(copy, { key: item.key, digest: item.digest, copy: recipeDigest(copy) }),
     relink: (recipe, { key, digest, copy }) => keep(recipe, { key, digest, copy }),

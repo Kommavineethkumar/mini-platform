@@ -56,7 +56,8 @@ The app's list stays the app's: neither side rewrites `app:reminders`. A reminde
   marks of reminders the app removed are cleared. At most 100 reminders are read, 200 characters each.
 - **Consent.** `interval` and `startup` triggers need no capability, but a package from outside Mini starts with its
   background work **off** (`developer/background.md`). Builder says so before "Add to my Mini", and Mini's install
-  review says "Does nothing until you turn it on in Settings, Running". Until then reminders show only while the app
+  review says "Does nothing until you turn it on in Settings, Running". The window that says it was added offers the switch
+  ([builder-settle-in.md](builder-settle-in.md)). Until then reminders show only while the app
   is open, and ones that came due meanwhile show when it is next opened.
 - Background work runs in the workspace it was turned on in, and never while Mini itself is quit.
 

@@ -4,6 +4,7 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, IconButton, MenuItem, useDelayed, useListMotion } from "@mini/kit";
+import { isNeeded, neededFirst, neededNow, neededWords } from "../core/teamNeeded";
 import { isNew, readersWords, teamPageName, type TeamRow } from "../core/teamPages";
 import { shortQuote, type TeamPassageRow } from "../core/teamPassages";
 import { searchTeam, searchWords } from "../core/teamSearch";
@@ -18,6 +19,8 @@ import { ROW_MENU_WIDTH, copyAddress, middleOpens, openPage, pageRowTitle, type 
 import { TeamGroups } from "./TeamGroups";
 import { TeamLinks } from "./TeamLinks";
 import { TeamSites } from "./TeamSites";
+import { TeamWatches } from "./TeamWatches";
+import { teamWatches } from "../teamWatches";
 import { addedWords } from "./teamWords";
 import "./TeamPages.css";
 
@@ -33,9 +36,9 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
   const all = teamPages.value, passages = teamPassages.value, status = teamPagesStatus.value, { readOnly, name: place } = teamPlace.value;
   const [search, setSearch] = useState("");
   const words = useMemo(() => searchWords(search), [search]), now = Date.now();
-  const lists = { pages: all, passages, groups: teamGroups.value, links: teamLinks.value, sites: teamSites.value.filter((s) => stillOn(s, now)) };
-  const total = all.length + lists.groups.length + lists.links.length + lists.sites.length;
-  const found = words.length ? searchTeam(lists, words) : { ...lists, count: total, only: undefined }, rows = found.pages;
+  const lists = { pages: all, passages, groups: teamGroups.value, links: teamLinks.value, sites: teamSites.value.filter((s) => stillOn(s, now)), watches: teamWatches.value };
+  const total = all.length + lists.groups.length + lists.links.length + lists.sites.length + lists.watches.length;
+  const found = words.length ? searchTeam(lists, words) : { ...lists, count: total, only: undefined }, rows = neededFirst(found.pages, now);
   const [said, setSaid] = useState<{ text: string; undo(): Promise<string | null> } | null>(null);
   const [problem, setProblem] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement } | null>(null);
@@ -139,7 +142,7 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
                   onContextMenu={(e) => { e.preventDefault(); setMenu({ id: x.id, x: e.clientX, y: e.clientY, opener: e.currentTarget }); }}>
                   <span class="ti" dir="auto">{news && <span class="sr-only">New: </span>}<Found text={name} words={words} /></span>
                   {x.why && <span class="tp-why" dir="auto"><Found text={x.why} words={words} /></span>}
-                  <span class="ho">{about}</span>
+                  <span class="ho">{isNeeded(x, now) && <><span class={`tp-needed${!x.mine && neededNow(x.needed, now) ? " now" : ""}`}>{neededWords(x.needed, now)}</span>{" · "}</>}{about}</span>
                 </button>
                 <span class="row-acts">
                   <IconButton icon="more" label={`More for ${name}`} size={13} haspopup="menu" expanded={menu?.id === x.id}
@@ -153,6 +156,7 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
           })}
         </ul>
       )}
+      <TeamWatches key={`${place} watches`} heading={heading} onOpen={onOpen} rows={found.watches} words={words} />
       <TeamLinks key={`${place} links`} heading={heading} onOpen={onOpen} rows={found.links} words={words} />
       <TeamSites key={`${place} sites`} heading={heading} onOpen={onOpen} rows={found.sites} words={words} />
       {dropping && <DropDialog row={dropping} onClose={() => setDropping(null)} onDrop={() => { setDropping(null); void drop(dropping); }} />}

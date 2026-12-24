@@ -29,7 +29,7 @@ import { useRun } from "./useRun";
 import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
-  DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isKnown, moveOps, newClientId, removeOps, toLocal,
+  DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, KIND_NAME, TOOL_ENTRIES, } from "./kinds";
@@ -39,6 +39,7 @@ import { commands, needsEditable, type CommandContext } from "./commands";
 import { fitViewport } from "./fit";
 import { setShapeUnder } from "./handleHover";
 import { lastCopyOf, nextCopyOps, sameShapes, type LastCopy } from "./copyStep";
+import { labelNudged, nudgesLabel } from "./connector";
 import { connectorBetween, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { readPalette } from "./palette";
 import { selectionBounds, type Palette } from "./render";
@@ -58,7 +59,10 @@ import { NewBoardDialog } from "./NewBoardDialog";
 import { TEAM_BOARD_ELSEWHERE, besideBoard, isTeamBoard } from "./teamBoards";
 import { boardAsked, teamCopyOps } from "./teamShare";
 import { useTeamBoards } from "./useTeamBoards";
-import { FRAME_LABEL, TEXT_SIZE } from "./textLayout";
+import { useLayoutParts } from "./KeptLayouts";
+import { placeLayout } from "./teamLayouts";
+import { useTeamLayouts } from "./useTeamLayouts";
+import { FRAME_LABEL, TEXT_SIZE, textPx } from "./textLayout";
 import { stickyShape, textOfShape } from "./surface";
 import { useSurface } from "./useSurface";
 import { intoView, usePointerInput } from "./usePointerInput";
@@ -78,7 +82,7 @@ import { lanternLab } from "./lantern";
 import { loopsLab } from "./loops";
 import { TALLY_SIZE, talliesLab, talliesOf, tallyWidth } from "./tallies";
 import { gapsLab } from "./gaps";
-import { FLAG_KEYS, flagNext, flagOps, flagWords, freeOf, isHidden, isLocked, selectable, stayedWords, type LayerFlag } from "./layerFlags";
+import { FLAG_KEYS, flagNext, flagOps, flagWords, freeOf, isHidden, isLocked, labelOff, selectable, stayedWords, type LayerFlag } from "./layerFlags";
 import { groupOps, type GroupStart } from "./groupResize";
 import { sproutLab } from "./sprout";
 import { turnLab, wrap, type Corner } from "./turn";
@@ -118,6 +122,7 @@ import { cardMeasureFor, cardName, cardOf, editCard, type CardChange } from "./c
 import { isChatBoard } from "./chatBoard";
 import { sweepGone } from "./chatGone";
 import { fontOf, measureFor } from "./textFit";
+import { sizableIn, sizeNow, sizeOf, sizeWords, TEXT_SIZES, textSizeOps, type SizeChoice } from "./textSize";
 import { kitInUse } from "./kits";
 import { outsideOn } from "./outside";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
@@ -126,7 +131,7 @@ import { createWordsFollow, landWords, wordsRefusal, wordsSwap, SEAM_SOURCE, SEA
 import { useMermaid } from "./mermaid";
 import { useDiagram } from "./diagram";
 import { alike, moreAlike, type Alike } from "./alike";
-import { frameAroundOps, unframeOps } from "./framing";
+import { frameAroundOps, removeUnlockedOps, unframeOps } from "./framing";
 import { canReshape, RESHAPE_KINDS, reshapable, reshapeOps, type ReshapeKind } from "./reshape";
 import { useBoardClipboard } from "./useBoardClipboard";
 import { pasteOps, pastePoint, type CopiedShapes } from "./boardClipboard";
@@ -135,7 +140,11 @@ import { layoutWithHeld, withHeld } from "./shapeSource";
 import { LINKS_MAX, linkCards, linkSource, linksWords, pastedLinks, siteOf, wordsCard, type Link } from "./linkCards";
 import { useBoardDrops } from "./useBoardDrops";
 import { usePageDrop } from "./usePageDrop";
-import { AGENT_PANEL, agentParams, boardWords, notesParams, WORDS_MAX } from "./boardWords";
+import { askParams } from "./askSources";
+import { AGENT_PANEL, boardWords, WORDS_MAX, type WordsBoard } from "./boardWords";
+import { againOn, againWords } from "./againNote";
+import { useWriteUp, WRITE_UP_LABEL } from "./WriteUpDialog";
+import { writeUp } from "./writeUp";
 import { scopeIds, type ExportScope } from "./exportScope";
 import { diagramOn } from "./diagramAsk";
 import { useMindMap } from "./mindmap";
@@ -181,6 +190,7 @@ import { settleOps, stretchOps, timelineOf, todayKey } from "./timeline";
 import { anyTimeline, clickedOn, dropOps, movedOnWords } from "./timelineAim";
 import { meetingView } from "./meetingFrames";
 import { usePlanTime, type PlanTime } from "./PlanTime";
+import { OUTCOMES, useOutcomes } from "./useOutcomes";
 import { NOTES_MOST } from "./teamTimes";
 import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, STUDY_LINKS_KEY, studyRefusal, studySentence, studyWays, type StudyArrival, type StudyWay } from "./studyArrival";
 import { treeToBoard } from "./graphBoard";
@@ -188,9 +198,14 @@ import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, p
 import type { LineUpNoteProps } from "./LineUpNote";
 import { listNotesLab } from "./listNotes";
 import { useListNotes } from "./useListNotes";
+import { outAndBackLab } from "./copies";
+import { useCopies } from "./useCopies";
+import { openedWith } from "./layAsk";
+import { useLayOut } from "./useLayOut";
 import { asTyped, linesPasted, pasteOffer, splitNoteOps } from "./pasteLines";
 import { speakerNotesLab } from "./speakerNotes";
 import { useSpeakerNotes } from "./useSpeakerNotes";
+import { useSaveToFiles } from "./useSaveToFiles";
 import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, startIndex, stepIndex, viewFor, type FindLook, type FindMatch } from "./find";
 import { FindBar } from "./FindBar";
 import { heldSketch } from "./sketchMade";
@@ -308,12 +323,13 @@ export function App() {
   const [feedbackOpen, setFeedbackOpenState] = useState(false);
   const [workshopOpen, setWorkshopOpenState] = useState(false);
   const [reviewOpen, setReviewOpenState] = useState(false);
+  const [outcomesOpen, setOutcomesOpenState] = useState(false);
   // One side panel at a time: let the mounted Workshop review any private draft before replacing it.
   const workshopCloseRequest = useRef<(after: () => void) => void>();
-  const only = (which: "chat" | "feedback" | "workshop" | "review", after?: () => void) => {
+  const only = (which: "chat" | "feedback" | "workshop" | "review" | "outcomes", after?: () => void) => {
     const show = () => {
       setChatOpenState(which === "chat"); setFeedbackOpenState(which === "feedback");
-      setWorkshopOpenState(which === "workshop"); setReviewOpenState(which === "review");
+      setWorkshopOpenState(which === "workshop"); setReviewOpenState(which === "review"); setOutcomesOpenState(which === "outcomes");
       after?.();
     };
     if (which !== "workshop" && workshopCloseRequest.current) workshopCloseRequest.current(show);
@@ -323,6 +339,7 @@ export function App() {
   const setFeedbackOpen = (on: boolean) => (on ? only("feedback") : setFeedbackOpenState(false));
   const setWorkshopOpen = (on: boolean) => (on ? only("workshop") : setWorkshopOpenState(false));
   const setReviewOpen = (on: boolean) => (on ? only("review") : setReviewOpenState(false));
+  const setOutcomesOpen = (on: boolean) => (on ? only("outcomes") : setOutcomesOpenState(false));
   const [composeRequest, setComposeRequest] = useState(0);
   // a mention opened from the shell's inbox while the canvas is already open asks for the chat again
   const [arrival, setArrival] = useState(() => { try { const message = mentionIn(mini.view.params); return message ? { message, n: 1 } : null; } catch { return null; /* not hosted yet */ } });
@@ -375,7 +392,8 @@ export function App() {
   // One listener for view params, so a host that keeps one handler per event still reaches every use.
   useEffect(() => mini.on("command", (c) => {
     if (c.name !== "view.params") return;
-    const args = (c as { args?: unknown }).args;
+    const args = openedWith((c as { args?: unknown }).args);
+    layAsked.current(args);
     surfaceShow.current(args);
     void seamActs.current(args);
     linkOpen.current(args);
@@ -385,6 +403,8 @@ export function App() {
     meetingAsked.current(args);
     if (!sentActs.current(args, false)) void arrivalActs.current(args);
   }), []);
+  /** "Lay out on a board…" pressed in Notes, Tables or Files (useLayOut.tsx). */
+  const layAsked = useRef<(params: unknown) => void>(() => {});
   /** A board for a meeting (MeetingBoard.tsx): "Open its board" pressed in Schedule while Canvas is open. */
   const meetingAsked = useRef<(params: unknown) => void>(() => {});
   /** Put on a board, for words and pages from any app (sentBoard.ts): set each render below. False for params that carry none. */
@@ -398,6 +418,8 @@ export function App() {
   /** Everyone sees the made mark (madeIn.ts): set each render below, once the board helpers exist. */
   const madeActs = useRef<(frame: ShapeId, name: string, board: string | undefined, sketched?: readonly SketchedPart[]) => Promise<boolean> | null>(() => null);
   // A hand-off the Canvas was opened with is in its first view params.
+  // One that came with the `canvas.open` intent (layAsk.ts) is a link inside it.
+  useEffect(() => { try { const sent = openedWith(mini.view.params); if (sent !== mini.view.params) linkOpen.current(sent); } catch { /* not hosted yet */ } }, []);
   useEffect(() => { try { inStepHint.current(mini.view.params); if (!sentActs.current(mini.view.params, true)) void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
   // Leave as one motion (Labs, Trail; trailArrive.ts): a way back that opened the Canvas says where it came from, around what it opens.
   useEffect(() => { try { const back = backArrived(mini.view.params, trailRef.current); if (back) setBoardArrival(back); } catch { /* not hosted yet */ } }, []);
@@ -491,6 +513,7 @@ export function App() {
   // Find on the board (Labs, find.ts): what is typed, the match in view, and how often the bar was asked for.
   const [findOn, setFindOn] = useState(() => { try { return findLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [listNotesOn, setListNotesOn] = useState(() => { try { return listNotesLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const [outAndBackOn, setOutAndBackOn] = useState(() => { try { return outAndBackLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [speakerNotesOn, setSpeakerNotesOn] = useState(() => { try { return speakerNotesLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const findOnRef = useRef(findOn);
   findOnRef.current = findOn;
@@ -571,7 +594,7 @@ export function App() {
   /** Study from Reader (Labs; StudyWays.tsx): the layer of "Open in Reader" buttons under selected nodes. */
   const studyPinsRef = useRef<HTMLDivElement>(null);
   /** Tasks made from the board (MakeTask.tsx): the layer of marks that say where they stand. */
-  const taskPinsRef = useRef<HTMLDivElement>(null);
+  const taskPinsRef = useRef<HTMLDivElement>(null), copyPinsRef = useRef<HTMLDivElement>(null);
   /** Meetings that have their frame here (MeetingBoard.tsx): the layer of the marks above them. */
   const meetingPinsRef = useRef<HTMLDivElement>(null);
   /** Where a frame stands (FrameState.tsx): the layer of the marks beside the frames' names, and the frames that have one. */
@@ -756,7 +779,7 @@ export function App() {
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
   const { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, meetingPinsRef, statePinsRef, markedRef, thingsRef: thingsNow, palette, canvasRect, frameReq, dirty,
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, copyPinsRef, meetingPinsRef, statePinsRef, markedRef, thingsRef: thingsNow, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), plain: () => nav.presenting, deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
@@ -780,6 +803,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => setFindOn(findLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setListNotesOn(listNotesLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setSpeakerNotesOn(speakerNotesLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setOutAndBackOn(outAndBackLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = focusLab(s); setFocusOn(on); if (!on && focusedRef.current) focusAct.current.leave(); }), []);
   useEffect(() => mini.on("settings", (s) => setTimerOn(timerLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setFacesOn(facesLab(s))), []);
@@ -962,6 +986,9 @@ export function App() {
     const { doc, tree } = store.current;
     const taken = [...doc.keys()].flatMap((k) => { const b = isBox(doc.get(k)) ? store.current.bounds(k) : undefined; return b ? [b] : []; });
     const placed = starterOps(id, { doc, tree, anchor: clearMiddle(viewMiddle(), starterRoom(id), taken), nextId });
+    landLayout(placed);
+  };
+  const landLayout = (placed: { ops: DocOp[]; top: ShapeId[]; bounds: Rect }) => {
     if (!commit(placed.ops)) return;
     for (const t of placed.top) arrive(t);
     setTool("select");
@@ -970,6 +997,18 @@ export function App() {
     if (w && h) easeTo(fitViewport(placed.bounds, { width: w, height: h, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
   };
   const [layoutPicker, setLayoutPicker] = useState(false);
+  // The layouts kept in this workspace or project (teamLayouts.ts): read once somebody could want one, placed as the ones above are.
+  const [savingLayout, setSavingLayout] = useState(false);
+  const layoutParts = useLayoutParts({
+    store: useTeamLayouts({ collab, wanted: layoutPicker || savingLayout || (!!room && !readOnly && rs.status === "live" && rs.entries.length === 0), tell }),
+    picked: () => ({ doc: store.current.doc, ids: selRef.current }), canEdit: !readOnly,
+    place: (l) => {
+      if (readOnly || mode.current.kind !== "idle" || !fits(l.drawing.doc.size)) return;
+      const placed = placeLayout(store.current, l.drawing, viewMiddle(), nextId);
+      if (placed) landLayout(placed);
+    },
+    openPicker: () => setLayoutPicker(true), onAsking: setSavingLayout, tell, done: tell, explain,
+  });
   // "Start from a layout…" and one command per layout, in the command menu as long as the board can be changed.
   const layoutAct = useRef(startLayout);
   layoutAct.current = startLayout;
@@ -1022,7 +1061,9 @@ export function App() {
   const wearLook = (look: Look | null) => {
     if (!borrowRef.current || readOnly || !look || !selRef.current.length) return false;
     const ops = borrowOps(store.current.doc, selRef.current, look);
-    if (!ops.length) { setToast("The selection already looks like that."); return true; }
+    // Locked shapes keep the look they have, and one line says so.
+    const free = freeNow();
+    if (!ops.length) { if (free.length) setToast("The selection already looks like that."); return true; }
     commit(ops);
     return true;
   };
@@ -1201,14 +1242,45 @@ export function App() {
   const reshape = (kind: ReshapeKind) => {
     if (readOnly || mode.current.kind !== "idle") return;
     const { doc } = store.current, ids = selRef.current.filter((id) => reshapable(doc.get(id)) && doc.get(id)?.kind !== kind), names = namesNow(ids);
+    if (ids.length) freeNow();
     if (commit(reshapeOps(doc, ids, kind))) sayEdit(`${names.length === 1 ? names[0] : `${names.length} shapes`} changed to ${KIND_NAME[kind].toLowerCase()}.`);
   };
+  /** Put the one selected line's label back in the middle of it. */
+  const centreLabel = () => {
+    const [id] = selRef.current;
+    if (readOnly || mode.current.kind !== "idle" || !id || !labelOff(store.current.doc, selRef.current)) return;
+    if (commit([{ op: "update", id, patch: { labelAt: undefined } as Partial<Shape> }])) sayEdit("Label in the middle of the line.");
+  };
+  const centreAct = useRef(centreLabel);
+  centreAct.current = centreLabel;
+  useEffect(() => commands.register({
+    id: "line.labelMiddle", label: "Put label in the middle", keywords: ["connector", "line", "centre", "center", "reset"],
+    enabled: (ctx) => !ctx.presenting && needsEditable(ctx) && labelOff(ctx.doc, ctx.selection), run: () => centreAct.current(),
+  }), []);
   const reshapeAct = useRef(reshape);
   reshapeAct.current = reshape;
   useEffect(() => {
     const undo = RESHAPE_KINDS.map((kind) => commands.register({
       id: `shape.${kind}`, label: `Change to ${KIND_NAME[kind].toLowerCase()}`, keywords: ["change shape", "turn into", "convert", "swap"],
       enabled: (ctx) => !ctx.presenting && needsEditable(ctx) && canReshape(ctx.doc, ctx.selection, kind), run: () => reshapeAct.current(kind),
+    }));
+    return () => { for (const u of undo) u(); };
+  }, []);
+  /** Draw the words of the selected shapes at another size (textSize.ts), as one undo step. A mind map makes room for them. */
+  const setTextSize = (size: SizeChoice) => {
+    if (readOnly || mode.current.kind !== "idle") return;
+    const { doc } = store.current, ids = sizableIn(doc, selRef.current).filter((id) => { const s = doc.get(id); return isBox(s) && sizeOf(s) !== size; });
+    const nodes = mind.textSize(ids, size === "normal" ? undefined : size), done = new Set(nodes.map((op) => op.id));
+    const font = fontOf(canvasRef.current), names = namesNow(ids);
+    if (ids.length) freeNow();
+    if (commit([...nodes, ...textSizeOps(doc, ids.filter((id) => !done.has(id)), size, (px) => measureFor(font, px))])) sayEdit(sizeWords(names, size));
+  };
+  const sizeAct = useRef(setTextSize);
+  sizeAct.current = setTextSize;
+  useEffect(() => {
+    const undo = TEXT_SIZES.map(([size, label]) => commands.register({
+      id: `text.${size}`, label: `Text size: ${label.toLowerCase()}`, keywords: ["font", "bigger", "smaller", "words", "heading"],
+      enabled: (ctx) => { const ids = sizableIn(ctx.doc, ctx.selection); return !ctx.presenting && needsEditable(ctx) && ids.length > 0 && sizeNow(ctx.doc, ids) !== size; }, run: () => sizeAct.current(size),
     }));
     return () => { for (const u of undo) u(); };
   }, []);
@@ -1220,11 +1292,12 @@ export function App() {
     return free;
   };
   const removeSelection = () => {
-    const { doc, tree } = store.current, free = freeOf(store.current, selRef.current), ids = topLevel(tree, free.free);
+    const { tree } = store.current, free = freeOf(store.current, selRef.current), ids = topLevel(tree, free.free);
     if (!ids.length) { freeNow(); return; }
-    const names = namesNow(ids), ops = removeOps(doc, tree, ids), gone = new Set(ops.map((op) => op.id));
+    const names = namesNow(ids), { ops, kept } = removeUnlockedOps(store.current, ids), gone = new Set(ops.flatMap((op) => (op.op === "delete" ? [op.id] : [])));
     // A locked line goes with the shape it is joined to, as there is nothing left for it to join.
-    const stay = free.stay.filter((id) => !gone.has(id));
+    // So does what a frame held, but for the locked shapes in it.
+    const stay = [...free.stay.filter((id) => !gone.has(id) && !kept.includes(id)), ...kept];
     if (!commit(ops)) return;
     sayEdit(`${deletedWords(names)}${stay.length ? ` ${stayedWords(stay.length)}` : ""}`);
     // What stayed is still selected, so it is plain which ones they are.
@@ -1291,6 +1364,15 @@ export function App() {
     if (!selRef.current.length) return;
     const free = freeNow();
     if (!free.length) return;
+    // A line held at both ends stays where its shapes are: the arrows slide its label along it.
+    const [only] = free, line = free.length === 1 && only ? store.current.doc.get(only) : undefined, along = only && isConnector(line) && nudgesLabel(line) ? store.current.path(only) : undefined;
+    if (only && along && isConnector(line)) {
+      const at = labelNudged(along.points, line.labelAt, { x: dx, y: dy });
+      if (at === null || !commit([{ op: "update", id: only, patch: { labelAt: at } as Partial<Shape> }])) return;
+      clearTimeout(nudgeRest.current);
+      nudgeRest.current = setTimeout(() => sayEdit(at === undefined ? "Label in the middle of the line." : "Label moved along the line."), NUDGE_REST_MS);
+      return;
+    }
     if (commit(moveOps(store.current, free, dx, dy, false))) {
       clearTimeout(nudgeRest.current);
       nudgeRest.current = setTimeout(() => {
@@ -2036,6 +2118,7 @@ export function App() {
       { id: "comments", label: "Comments", available: !!room, open: feedbackOpen, show: () => setFeedbackOpen(true) },
       { id: "inspect", label: "Inspect", available: reviewOn && !!room, open: reviewOpen, show: () => setReviewOpen(true) },
       { id: "workshop", label: "Workshop", available: team, open: workshopOpen, show: () => setWorkshopOpen(true) },
+      { id: "outcomes", label: OUTCOMES, available: team && !copyBoard, open: outcomesOpen, show: () => setOutcomesOpen(true) },
       { id: "chat", label: "Chat", available: chat.status !== "off", open: chatOpen, show: () => setChatOpen(true) },
     ],
   });
@@ -2431,8 +2514,8 @@ export function App() {
   };
   const arrivalReady = useRef<() => boolean>(() => false);
   arrivalReady.current = () => room !== null && room === roomRef.current && edits.current !== null;
-  const arrivalPut = useRef<(h: BoardArrival, seen: string[], k: Kv | undefined, trail: TrailStop[] | null, cards: string[][] | null) => void>(() => {});
-  arrivalPut.current = (h, seen, k, trail, cards) => {
+  const arrivalPut = useRef<(h: BoardArrival, seen: string[], k: Kv | undefined, trail: TrailStop[] | null, cards: string[][] | null, sure?: boolean) => void>(() => {});
+  arrivalPut.current = (h, seen, k, trail, cards, sure = false) => {
     const r = roomRef.current && roomRef.current.status !== "loading" && roomRef.current.status !== "closed" ? roomRef.current : null;
     const no = arrivalRefusal({
       status: r ? r.status : "none", readOnly: !r || r.readOnly, past: past.isOpen(), presenting: nav.presenting,
@@ -2442,6 +2525,18 @@ export function App() {
     if (mode.current.kind === "editingText" && editing) finishText(editing, draft);
     if (mode.current.kind !== "idle") { setToast(`Finish what you are doing on the board, then try again from ${APP_NAME[h.from]}.`); return; }
     const layout = store.current, { doc, tree } = layout;
+    // The same note again (againNote.ts): what is here already is said first, and only what is new is offered.
+    const again = h.from === "notes" && !sure ? againOn(h, doc, (id) => sources.current?.of(id) ?? null) : null;
+    if (again) {
+      const { fresh } = again, text = `From Notes: ${h.title}`, sub = againWords(again);
+      const put = (what: BoardArrival) => () => { setLanded(null); arrivalPut.current(what, seen, k, trail, cards, true); };
+      const no = () => void k?.set(HANDOFF_SEEN_KEY, addSeen(seen, h.id)).catch(() => { /* this pane still remembers it */ });
+      setDeleted(null);
+      setLanded({ text, sub, from: "notes", at: Date.now(), open: { label: "Add all of it again", act: put(h) },
+        ask: { label: fresh ? "Add what is new" : "Show it", act: fresh ? put(fresh) : () => { no(); setLanded(null); const bounds = boundsOfAll(store.current, again.shapes); if (bounds) showArrival({ top: [], bounds }, again.shapes); }, no } });
+      say(`${text}. ${sub}`);
+      return;
+    }
     const beside = boundsOfAll(layout, (tree.children.get("root") ?? []).filter((id) => layout.bounds(id)));
     const placed = arrivalOps(h, { doc, tree, beside, anchor: viewMiddle(), nextId, source: sourceLine(h.from, Date.now()) });
     if (!commit(placed.ops)) { setToast(`The board did not take what ${APP_NAME[h.from]} sent.`); return; }
@@ -2725,8 +2820,8 @@ export function App() {
     if (sent.ok && to === "builder" && reviewed?.board) void keepSketchSentIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, at: Date.now() });
     if (sent.ok && talkAgain) { void talkAgain.keep(); if (talk && roomRef.current === talkRoom) void markTalkInRoom(talkRoom, talk.frame, talkAgain.mark.key); }
   };
-  // Send to… (share.text, or share.url for a link's card): the selection's words as a list, without their source lines (Save to Notes and
-  // Ask the Agent carry those), to an app the person picks in the shell's chooser. The way back is a link to the shapes.
+  // Send to… (share.text, or share.url for a link's card): the selection's words as a list, without their source lines (Write up as a note
+  // and Ask the Agent carry those), to an app the person picks in the shell's chooser. The way back is a link to the shapes.
   const sendShare = async () => {
     const current = readableCopyTarget(), sel = selRef.current;
     if (!current?.() || !sel.length) return;
@@ -2755,29 +2850,46 @@ export function App() {
     const sent = await sendTo(stop.from, params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
     if (!sent.ok) { leaving?.cancel(); setToast(sent.message); }
   };
-  // The board's words leave with their sources (boardWords.ts): to Notes' own sheet, where the person presses Save, or to the Agent's
-  // panel, where they write the question. The board is only read. With no scope, the selection, else the whole board.
-  const readWords = (ids: readonly ShapeId[], max: number, o: { title?: string; plain?: boolean } = {}) => {
+  // The board's words leave with their sources (boardWords.ts): to the Agent's panel, where the person writes the question, or as a note
+  // they look over first (WriteUpDialog.tsx). The board is only read. With no scope, the selection, else the whole board.
+  const wordsBoard = (): WordsBoard => {
     const layout = store.current;
     // The nodes of a map from Reader's Study go back to their pages too (studyArrival.ts).
     const study = new Map(studyWays(studyBook, boardKey(roomRef.current), layout.doc, [...layout.doc.keys()], Infinity).map((w) => [w.shape, { kind: "document" as const, path: w.path, page: w.page }]));
-    return boardWords({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id), sourceOf: (id) => sources.current?.of(id) ?? study.get(id) ?? null, frameName }, ids, { max, ...o });
+    return { doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id), sourceOf: (id) => sources.current?.of(id) ?? study.get(id) ?? null, frameName };
   };
-  const sendWords = async (to: "notes" | "agent", scope?: ExportScope) => {
+  const readWords = (ids: readonly ShapeId[], max: number, o: { title?: string; plain?: boolean } = {}) => boardWords(wordsBoard(), ids, { max, ...o });
+  const askAgent = async () => {
     const current = readableCopyTarget();
     if (!current?.()) return;
-    const { doc, tree } = store.current, sel = selRef.current, whole = scope ? scope.kind === "board" : !sel.length;
-    const ids = whole ? scopeIds(doc, tree, { kind: "board" }) : scope?.kind === "frame" ? [scope.id] : [...(scope?.kind === "selection" ? scope.ids : sel)];
-    const words = readWords(ids, to === "notes" ? WORDS_MAX.note : WORDS_MAX.agent, whole ? { title: boards.title || placeName() } : {});
-    if (!words) { setToast(whole ? "There are no words on this board yet." : "Select a frame or shapes with words on them, then try again."); return; }
-    const sent = await sendTo(to, to === "notes" ? notesParams(words) : agentParams(words), {
+    const words = readWords(selRef.current, WORDS_MAX.agent);
+    if (!words) { setToast("Select a frame or shapes with words on them, then try again."); return; }
+    const ask = askParams(words, boards.title || boardPlace(roomRef.current?.scope, copyBoard));
+    const sent = await sendTo("agent", ask.params, {
       request: (m, path) => mini.request(m, path),
       openView: (o) => { if (current()) mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]); },
-    }, to === "notes" ? { view: "capture", slot: "pane" } : AGENT_PANEL);
-    if (current() && !sent.ok) setToast(sent.message);
+    }, AGENT_PANEL);
+    if (current() && (!sent.ok || ask.left)) setToast(sent.ok ? ask.left : sent.message);
   };
-  const wordsRef = useRef(sendWords);
-  wordsRef.current = sendWords;
+  const writing = useWriteUp({
+    request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]),
+    team: () => { try { return collabApi()?.scope().kind !== "personal"; } catch { return false; } }, workspace: () => mini.context?.workspace, explain,
+  });
+  const writeUpNote = (scope?: ExportScope) => {
+    const r = roomRef.current;
+    if (!readableCopyTarget()?.() || !r) return;
+    const { doc, tree } = store.current, sel = selRef.current, whole = scope ? scope.kind === "board" : !sel.length;
+    const ids = whole ? scopeIds(doc, tree, { kind: "board" }) : scope?.kind === "frame" ? [scope.id] : [...(scope?.kind === "selection" ? scope.ids : sel)];
+    const board = wordsBoard(), workspace = placeOf(contextNow())?.workspace ?? null, own = teamBoardTitle() ?? boards.title;
+    const draft = writeUp(board, ids, { ...(whole ? { title: own || placeName(), named: !!own } : {}), ...(running?.shown && marks ? { votes: new Map(marks.map((m) => [m.id, m.count])) } : {}) });
+    if (!draft) { setToast(whole ? "There are no words on this board yet." : "Select a frame or shapes with words on them, then try again."); return; }
+    const on = { board: copyBoard, title: boardTitle({ board: copyBoard, own, label: r.scope.label, workspace }) };
+    // More shapes than a link points to: the way back is the board.
+    const part = whole ? null : planWork(board, ids, on), plan = part?.ok ? part : planWork(board, null, on);
+    if (plan.ok) writing.open({ draft, board: on.title, back: plan.back });
+  };
+  const wordsRef = useRef({ askAgent, writeUpNote });
+  wordsRef.current = { askAgent, writeUpNote };
   // Add to a task… (addWork.ts): the selected shapes, or the whole board, as linked work on a task. Board opens with a title and
   // the way back here; the person picks the task there, and nothing is written until they do.
   const addToTask = async (what: "selection" | "board") => {
@@ -2806,8 +2918,8 @@ export function App() {
       commands.register({ id: "handoff.builder", label: "Make an app from this", keywords: ["builder", "app", "build", "make"], enabled: can, run: () => void sendRef.current("builder") }),
       commands.register({ id: "handoff.creative", label: "Start a session about this", keywords: ["creative", "session", "brainstorm", "vote", "workshop"], enabled: can, run: () => void sendRef.current("creative") }),
       commands.register({ id: "handoff.share", label: "Send to…", keywords: ["share", "send", "note", "task", "agent", "selection"], enabled: can, run: () => void shareRef.current() }),
-      commands.register({ id: "handoff.agent", label: "Ask the Agent about this", keywords: ["ai", "question", "explain", "chat", "sources"], enabled: can, run: () => void wordsRef.current("agent") }),
-      commands.register({ id: "handoff.notes", label: "Save to Notes", keywords: ["export", "note", "markdown", "sources", "write up"], enabled: (ctx) => !ctx.presenting && ctx.doc.size > 0, run: () => void wordsRef.current("notes") }),
+      commands.register({ id: "handoff.agent", label: "Ask the Agent about this", keywords: ["ai", "question", "explain", "chat", "sources"], enabled: can, run: () => void wordsRef.current.askAgent() }),
+      commands.register({ id: "handoff.notes", label: WRITE_UP_LABEL, keywords: ["export", "save to notes", "markdown", "sources", "outline", "summary"], enabled: (ctx) => !ctx.presenting && ctx.doc.size > 0, run: () => wordsRef.current.writeUpNote() }),
       commands.register({ id: "work.selection", label: ADD_WORK_LABEL, keywords: ["board", "link", "linked work", "selection"], enabled: can, run: () => void addWorkRef.current("selection") }),
       commands.register({ id: "work.board", label: ADD_BOARD_LABEL, keywords: ["whole", "link", "linked work"], enabled: (ctx) => !ctx.presenting, run: () => void addWorkRef.current("board") }),
     ];
@@ -2865,7 +2977,7 @@ export function App() {
     if (mindOps) return mindOps.length ? commit(mindOps) : true;
     if (s.kind === "text" && !text.trim()) return commit(removeOps(store.current.doc, store.current.tree, [id]));
     const lines = text.split("\n").length;
-    return commit([{ op: "update", id, patch: s.kind === "text" ? { text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) } : { text } }]);
+    return commit([{ op: "update", id, patch: s.kind === "text" ? { text, h: Math.max(s.h, Math.ceil(lines * textPx(s) * 1.3) + 8) } : { text } }]);
   };
   /** Take landing `token` back out (`put` null) or swap it for `put`, on the person's press in the seam's ledger. */
   const swapWords = async (token: unknown, put: string | null): Promise<SeamAnswer> => {
@@ -3095,6 +3207,13 @@ export function App() {
     },
     landed: (text, sub) => { setDeleted(null); setLanded({ text, sub, from: "canvas", icon: "cal", at: Date.now() }); },
   });
+  // What came of this board (useOutcomes.tsx): those tasks and the questions asked in comments, in one list.
+  const outcomes = useOutcomes({
+    scope: team && !copyBoard && roomBoard === copyBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" ? room?.scope : undefined, open: outcomesOpen, setOpen: setOutcomesOpen,
+    links: tasks.links, place: tasks.place, reading: tasks.reading, has: (id) => store.current.doc.has(id), views, comments: { status: fs.status, error: feedback.error, retry: feedback.retry }, workshop: ws.entries,
+    me: me.id, readOnly, online: rs.status === "live", chat,
+    show: showFrame, hidden: (id) => store.current.hidden.has(id), toast: setToast, focusBoard: () => canvasRef.current?.focus({ preventScroll: true }), openThread: (id) => asks?.open(id), openWorkshop: () => setWorkshopOpen(true), openChat: () => setChatOpen(true),
+  });
   // Where a frame stands (FrameState.tsx): on the team's boards and on a person's own first one, not on a copy or a chat's board.
   const nameWide = (text: string) => (measureFor(fontOf(canvasRef.current))(text) * FRAME_LABEL.size) / TEXT_SIZE;
   const tallied = useMemo(() => (talliesRef.current ? talliesOf(currentDoc) : null), [currentDoc, talliesRef.current]);
@@ -3124,8 +3243,27 @@ export function App() {
     placeMarks: () => placePins(moved()), say: sayDone, focus: () => canvasRef.current?.focus({ preventScroll: true }),
   });
   planTime.current = plan;
+  // A frame or the whole board kept as a note or a table, in step both ways (useCopies.tsx, Labs).
+  const keptBoard = room && roomBoard === copyBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" ? boardKey(room) : null;
+  const boardTitleNow = () => boards.title || boardPlace(roomRef.current?.scope, copyBoard) || "Board";
+  const copies = useCopies({
+    on: outAndBackOn, kv, board: keptBoard, workspace: workspaceNow,
+    title: boardTitleNow, shared: team && !ownBoard, readOnly, hidden: past.open || nav.presenting, layout: () => store.current, selection,
+    sourceOf: (id) => sources.current?.of(id) ?? null, frameName, marked: new Set((trailOn && madeHere ? madeHere : []).map((m) => m.frame)), tasked: { has: (id) => tasks.marked.has(id) || plan.under(id) > 0 },
+    layer: copyPinsRef, vp, place: () => placePins(moved()), nextId, commit: (ops) => commit(ops), undo: () => travel("undo"), history: historyLen, say: sayDone,
+  });
+  // One of the person's notes or tables laid out on the board, and kept in step from then on (useLayOut.tsx, Labs).
+  const layOut = useLayOut({
+    on: outAndBackOn, kv, board: keptBoard, workspace: workspaceNow, title: boardTitleNow, several: boards.several, asked: layAsked, shared: team && !ownBoard, readOnly,
+    hidden: past.open || nav.presenting, layout: () => store.current, viewMiddle, nextId, commit: (ops) => commit(ops), land: showArrival, say: sayDone,
+  });
+  // A frame or the board as a picture or slides in the workspace's files, and brought up to date later (useSaveToFiles.tsx, Labs).
+  const saveFiles = useSaveToFiles({
+    on: outAndBackOn, kv, board: keptBoard, workspace: workspaceNow, title: boardTitleNow, layout: () => store.current, selection, frameName, target: readableCopyTarget, say: sayDone,
+    palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null), things: () => thingsNow.current, team: () => mini.team ?? null,
+  });
   return (<>
-    <BoardView stands={stands} timelines={timelines} tasks={tasks} things={things} thingsNow={thingsNow} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={things} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
@@ -3199,21 +3337,22 @@ export function App() {
           openReview={(frame) => void sendSelection("creative", undefined, frame as ShapeId)}
           openTalk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards, open: true }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} under={(id) => planTime.current?.under(id) ?? 0} open={openInReader} />
-        {tasks.marks}{plan.marks}{meetings.marks}{stands.marks}
+        {tasks.marks}{plan.marks}{copies.marks}{meetings.marks}{stands.marks}
         {sources.current.node}{things.node}{dropping}
       </>}
       sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }
         : hint.quiet ? { arrival: `quiet:${hint.quiet}`, text: ALREADY_SHOWN } : null}
       asks={asks} boardSince={boardSince}
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
-      sendSelection={(to) => void sendSelection(to)} shareSelection={() => void sendShare()} askAgent={() => void sendWords("agent")} saveToNotes={(scope) => void sendWords("notes", scope)}
+      sendSelection={(to) => void sendSelection(to)} shareSelection={() => void sendShare()} askAgent={() => void askAgent()} saveToNotes={writeUpNote}
       addToTask={(what) => void addToTask(what)}
-      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape }}
+      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape, textSize: setTextSize, centreLabel }}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
       }}
     />
+    {writing.node}
     {boards.asking && <NewBoardDialog key={boards.asking.ask.kind} ask={boards.asking.ask} busy={boards.asking.busy} onMake={boards.asking.make} onClose={boards.asking.close} />}
     <TrailArrive arrival={trailOn ? boardArrival?.arrival : null} announce={boardArrival?.announce === true}
       rect={() => arrivedOnScreen(boardArrival?.ids ?? [], (id) => store.current.bounds(id as ShapeId), shownRef.current, stageRef.current?.getBoundingClientRect() ?? null)} />

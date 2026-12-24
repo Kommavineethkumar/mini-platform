@@ -61,7 +61,6 @@ it("is only an offer: one card can still be made of the text, and closing the lo
 
 it("says nothing for one person, in a form, or once the list is gone from the box", async () => {
   await mount(App, []);
-  await press("Add someone");
   await paste("Asha Rao\nEditor\nasha@example.com\nasha@home.example\n+91 98765 55501");
   expect(says()).not.toContain("This looks like");
   await paste(LIST);
@@ -86,7 +85,6 @@ it("says when all of them are here already, and is done with the text then", asy
 
 it("tells which lines are left out", async () => {
   await mount(App, []);
-  await press("Add someone");
   await paste(`Choir committee:\n${LIST}`);
   await press("Look at all 3");
   expect(says()).toContain("1 line names no one and is left out: “Choir committee:”.");
@@ -116,7 +114,6 @@ it("offers the same for text from another app, and leaves someone half added alo
 
 it("takes a longer list than one person's text, and says what the limits are", async () => {
   await mount(App, []);
-  await press("Add someone");
   expect(field(BOX).maxLength).toBe(LIST_TEXT);
   const some = Array.from({ length: 700 }, (_, i) => `a${i}@example.com`).join(", ");
   await paste(some);

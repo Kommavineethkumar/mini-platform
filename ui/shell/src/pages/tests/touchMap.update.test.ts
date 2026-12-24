@@ -29,7 +29,7 @@ describe("what an update changes", () => {
       { id: "schedule", on: true, isNew: true, change: "new" }, { id: "actions.invoke", on: true, isNew: true, change: "new" },
     ];
     expect(diffSentences(updateDiff(withDropped(next, ["storage.kv"])), "0.2.0", "0.1.0")).toEqual([
-      "0.2.0 adds Schedule and Other apps' actions.", "It also uses Notifications, which every app may use.", "0.1.0 already asked for its own storage.",
+      "0.2.0 adds Schedule and Other apps.", "It also uses Notifications, which every app may use.", "0.1.0 already asked for its own storage.",
     ]);
     // Notifications it did ask for before are still said to be so.
     expect(diffSentences(updateDiff(withDropped(next, ["storage.kv", "notify"])), "0.2.0", "0.1.0").at(-1)).toBe("0.1.0 already asked for its own storage and Notifications.");

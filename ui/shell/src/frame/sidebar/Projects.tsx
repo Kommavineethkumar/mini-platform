@@ -17,7 +17,7 @@ import { api } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { askingOf } from "../../state/askPulse";
 import { labProjects } from "../../state/labSignals";
-import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project } from "../../state/projects";
+import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, SCHEDULE_APP, shelvesOf, stripesOf, type Held, type Project, type Stripe } from "../../state/projects";
 import {
   addToProject, currentProject, editProject, enterProject, leaveProject, newProject, offeredRows, onlyYou, passOver, projectCarry, projectPick, projects, projectsLocked,
   removeFromProject, renamingProject, sharedKeys,
@@ -35,6 +35,7 @@ import { AddThings, ProjectMenu, type PanelAt } from "./ProjectPanels";
 import { closeRows } from "./pickedActs";
 import { openItem, openPages, pagesOf, showApp } from "./projectPages";
 import { EnvironmentLine } from "./ProjectEnvironment";
+import { ComingUp, type KeptHeld, useKeptRows } from "./ProjectEvents";
 import { LooseRow } from "./ProjectsLoose";
 import { askAboutProject, canAskAboutProject } from "./projectAsk";
 import { MakeNew, makeHere, makesFor } from "./ProjectMake";
@@ -66,8 +67,7 @@ export function ProjectTile({ p, size = 18 }: { p: Project; size?: number }) {
 }
 
 /** A project's band: a stretch per app in that app's colour, as wide as its share. */
-function Layers({ p }: { p: Project }) {
-  const parts = stripesOf(p);
+export function Layers({ parts }: { parts: readonly Stripe[] }) {
   return parts.length ? <span class="pj-layers" aria-hidden="true">{parts.map((l) => <i key={l.appId} style={{ flexGrow: l.n, background: l.color }} />)}</span> : null;
 }
 
@@ -94,7 +94,7 @@ function useGlide(id: string, box: { current: HTMLElement | null }) {
 }
 
 /** Open a project from a press on something that shows its tile. */
-function open(p: Project, from?: Element | null) {
+export function openProject(p: Project, from?: Element | null) {
   noteTile(p.id, from);
   enterProject(p.id);
   requestAnimationFrame(() => document.querySelector<HTMLElement>(".pj-head .pj-name")?.focus({ preventScroll: true }));
@@ -163,10 +163,10 @@ function ShelfRow({ p, onMenu }: { p: Project; onMenu: (at: PanelAt) => void }) 
   return (
     <div ref={box} class="sb-item pj-row" data-project={p.id} data-rest-scope="" {...dropProps(`project:${p.id}`, p, (rows) => { addToProject(p.id, rows); })}>
       <button type="button" class="sb-r" onContextMenu={(ev) => { ev.preventDefault(); menuAt(ev.clientX, ev.clientY); }} aria-label={[p.name, p.team ? "team project" : "", inside, calls ? "something new inside" : ""].filter(Boolean).join(", ")} title={`${p.name}\n${inside}`}
-        onClick={() => open(p, box.current)}
+        onClick={() => openProject(p, box.current)}
         onKeyDown={(ev) => { if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); menuAt(r.left, r.bottom); } }}>
         <ProjectTile p={p} />
-        <span class="pj-names"><span class="t">{p.name}</span><Layers p={p} /></span>
+        <span class="pj-names"><span class="t">{p.name}</span><Layers parts={stripesOf(p)} /></span>
         <span class="sb-right">
           {calls && <span class="sb-dot" aria-hidden="true" />}
           <span class="pj-apps" aria-hidden="true">{apps.slice(0, 3).map((id) => <AppIcon key={id} src={api.iconUrl(id)} size={14} fallback="box" />)}</span>
@@ -348,20 +348,20 @@ export function ProjectHead({ p }: { p: Project }) {
 }
 
 /** A thing whose app does not list it now: a page that was closed, a note while Notes is not open. A press opens it. */
-function KeptRow({ p, h }: { p: Project; h: Held }) {
+function KeptRow({ p, h }: { p: Project; h: KeptHeld }) {
   const i = h.item;
   // While someone else may be looking the name is not said, whichever app it is from.
   const title = onlyYou.value ? i.title : maskedTitle(i);
-  const site = i.kind === "tab" && onlyYou.value ? prettySite(domainOf(i.url)) : "";
+  const site = i.kind === "tab" && onlyYou.value ? prettySite(domainOf(i.url)) : "", sub = site || h.when;
   const icon = { appId: i.appId, id: i.id, kind: i.kind, title } as SbEntry;
   const share = shareMenuFor(p, i);
   return (
     <div class="sb-item pj-kept" data-rest-scope="" data-kept={itemKey(i)}>
-      <button type="button" class="sb-r" aria-label={[title, site, "not open"].filter(Boolean).join(", ")} title={[title, site].filter(Boolean).join("\n")} onClick={() => void openItem(p, i)}
+      <button type="button" class="sb-r" aria-label={[title, sub, i.appId === SCHEDULE_APP ? "" : "not open"].filter(Boolean).join(", ")} title={[title, sub].filter(Boolean).join("\n")} onClick={() => void openItem(p, i)}
         onKeyDown={(ev) => { if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); removeFromProject(p.id, new Set([itemKey(i)])); } }}>
         {site ? <span class="pj-site" aria-hidden="true">{site[0]?.toUpperCase()}</span> : <EntryIcon e={icon} />}
         <span class="t">{title}</span>
-        {site && <span class="sb-sub">{site}</span>}
+        {sub && <span class="sb-sub">{sub}</span>}
       </button>
       <span class="sb-hov">{share && <button type="button" class="sb-x" data-rest="hover" aria-label={`${share.words} ${title}`} title={share.words} onClick={share.run}><Icon name="share" size={12} /></button>}<button type="button" class="sb-x" data-rest="hover" aria-label={`Take ${title} out of ${p.name}`} title={`Take out of ${p.name}`} onClick={() => removeFromProject(p.id, new Set([itemKey(i)]))}><Icon name="x" size={12} /></button></span>
     </div>
@@ -378,7 +378,7 @@ function AppShelf({ p, appId, held, onMenu }: { p: Project; appId: string; held:
   const isOpen = useOpen(id);
   const app = appById.value.get(appId);
   const create = app ? sidebarCreateLabel(app.manifest) : null;
-  const live = held.flatMap((h) => (h.live ? [{ key: itemKey(h.item), entry: h.live }] : [])), kept = held.filter((h) => !h.live);
+  const live = held.flatMap((h) => (h.live ? [{ key: itemKey(h.item), entry: h.live }] : [])), kept = useKeptRows(p, appId, held.filter((h) => !h.live), isOpen);
   const early = kept.slice(0, KEPT_SHOWN), rest = kept.slice(KEPT_SHOWN);
   const more = `${id}:more`;
   return (
@@ -433,6 +433,7 @@ export function ProjectList({ p, onMenu }: { p: Project; onMenu: (m: MenuAt) => 
           <p>Go back to {activeLabel.value.workspace} and drop anything from the list on this project, or press P on it.</p>
         </div>
       )}
+      <ComingUp p={p} />
       <TeamShelf p={p} />
       <Offered p={p} rows={shelves.length ? offered : offered.filter((e) => !e.selected)} onMenu={onMenu} />
     </div>

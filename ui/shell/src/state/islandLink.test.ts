@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
+import { heartbeat, LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
 
 type Posted = Record<string, unknown>;
 class Fake {
@@ -172,6 +172,24 @@ describe("LinkBroker", () => {
     // Another app's frame cannot use what one said before it.
     b.ping("x1", "voice.session", "provider");
     expect(b.provider("voice.session")).toBeNull();
+  });
+
+  it("keeps the island app while this window was away: its silence then says nothing, and a real crash is still noticed", async () => {
+    const { fk, b, vf } = setup();
+    const seen: string[] = [];
+    b.onChange = () => { seen.push(b.provider("voice.session") ? "up" : "gone"); };
+    provide(b, vf); await tick();
+    const beat = heartbeat(b);
+    beat(fk.t); fk.t += 1000; b.ping("v1", "voice.session", "provider"); beat(fk.t);
+    seen.length = 0;
+    // An hour hidden or asleep, no ping, and the first thing to run is the sweep.
+    fk.t += 3_600_000; beat(fk.t);
+    expect(seen).toEqual([]);
+    expect(b.provider("voice.session")).not.toBeNull();
+    // It is awake and still says nothing: gone after the usual time.
+    for (let i = 0; i < 12; i += 1) { fk.t += 1000; beat(fk.t); }
+    expect(b.provider("voice.session")).toBeNull();
+    expect(seen.at(-1)).toBe("gone");
   });
 
   it("answers calls by relaying them to the provider, with an error when the link is down", async () => {

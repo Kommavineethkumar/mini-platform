@@ -109,7 +109,7 @@ describe("masking what the card shows (round two hundred and eighteen)", () => {
     const long = threadCardOf({
       id: "req_1", risk: "medium", detail: {
         card: {
-          v: 1, risk: "medium", title: "Pay", what: { text: "Change booking HF-2291-ZQ81 and pay with 5555 5555 5555 4444", source: "mini" },
+          v: 1, risk: "medium", title: "Pay", what: { text: "Change booking HF-2291-ZQ81 for two adults and a car and pay with 5555 5555 5555 4444", source: "mini" },
           where: { text: "Payments", source: "mini" }, undo: { text: "Can't be undone", state: "no", source: "mini" },
         },
       },

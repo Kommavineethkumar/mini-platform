@@ -8,6 +8,7 @@ import { Button, Field, useGrantReady } from "@mini/kit";
 import { approvalSaid } from "@mini/briefs/handover";
 import * as api from "../portal";
 import { useResource } from "../kitx";
+import { Reveal } from "../moves";
 import { useSession } from "../session";
 import { bare } from "../util";
 import { askerOf, checkDecision, decideTask, readable, reasonProblem, sentBackBody, underReview, type Decided, type TaskRead, type Verdict } from "../answerHere";
@@ -95,7 +96,7 @@ export function TaskApproval({ taskId, asked, since = 0, canTell, keep, onDecide
   const shut = <Button size="sm" kind="ghost" onClick={close}>Close</Button>;
   return <>{children({
     actions: <Actions at={at} />,
-    panel: <Under label="Review this task" onClose={close}>
+    panel: <Under label="Review this task" onClose={close}><Reveal shows={task ? "task" : "reading"}>
       {!seen || !task ? <div class="pt-answer-foot">
         <span class="muted" role="status">{review.error ? "Could not read this task. Nothing was decided." : "Reading the task…"}</span>
         {shut}{review.error && <Button size="sm" onClick={() => void review.reload()}>Try again</Button>}
@@ -108,6 +109,8 @@ export function TaskApproval({ taskId, asked, since = 0, canTell, keep, onDecide
           <span class="muted">{[seen.asked ? `Asked by ${seen.asked}` : task.createdBy ? `Made by ${task.createdBy.name}` : "", task.assigneeLabel ? `For ${task.assigneeLabel}` : "Nobody has this task yet", task.due ? `Due ${task.due}` : ""].filter(Boolean).join(" · ")}</span>
         </div>
         {failed || (!locked && !over && !a.decided && first.current !== undefined && first.current !== key && <p class="pt-answer-notice" role="status">This task just changed. Read it again before you decide.</p>)}
+        {/* What is to be decided stays where it is; only the part under it is another one. */}
+        <Reveal shows={over ? "over" : a.open === "back" || sentBack ? "back" : "read"}>
         {over ? <div class="pt-answer-foot"><span class="muted" role="status">{decidedAlready(task, bare(me), names)}</span>{shut}</div>
           : a.open === "back" || sentBack ? <>
             <Field label="Why are you sending it back?" value={a.text} disabled={locked} required error={problem} onInput={text => setAnswer(id, { text })} />
@@ -125,8 +128,9 @@ export function TaskApproval({ taskId, asked, since = 0, canTell, keep, onDecide
               <Button size="sm" kind="primary" busy={locked} disabled={locked || !ready} onClick={() => void decide("approved")}>{locked ? "Approving…" : "Approve"}</Button>
             </>}
           </div>}
+        </Reveal>
       </>}
-    </Under>,
+    </Reveal></Under>,
   })}</>;
 }
 

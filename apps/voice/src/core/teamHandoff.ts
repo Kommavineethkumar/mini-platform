@@ -226,19 +226,18 @@ export function namesMe(who: string, me: string): boolean {
 /** Whether it is meant for `me`: by the id when one was picked, else by the name, as an older Voice does it. */
 export const isForMe = (who: string | undefined, id: string | undefined, me: { id: string; name: string }): boolean => !!who && (id ? id === me.id : namesMe(who, me.name));
 
-/** What is still open in the handoffs and may be mine to do: what I took and what is for me first, then tasks to take, then questions. `others`: tasks that are not done and are somebody else's. */
-export function stillOpen(list: readonly TeamHandoff[]): { points: OpenPoint[]; others: number } {
+/** What is still open in the handoffs and may be mine to do: what I took and what is for me first, then tasks to take, then questions. */
+export function stillOpen(list: readonly TeamHandoff[]): OpenPoint[] {
   const by: Record<OpenPoint["why"], OpenPoint[]> = { mine: [], forMe: [], free: [], question: [] };
-  let others = 0;
   for (const h of list) {
     for (const t of h.tasks) {
       if (t.taken?.doneAt !== undefined) continue;
       const why = t.taken ? (t.taken.mine ? "mine" : null) : t.forMe ? "forMe" : t.for ? null : "free";
-      if (why) by[why].push({ handoff: h.key, point: pointOf("task", t.id), why, text: t.text, from: h.title, waiting: !!t.taken?.waiting }); else others++;
+      if (why) by[why].push({ handoff: h.key, point: pointOf("task", t.id), why, text: t.text, from: h.title, waiting: !!t.taken?.waiting });
     }
     for (const q of h.questions) if (q.open) by.question.push({ handoff: h.key, point: pointOf("question", q.id), why: "question", text: q.text, from: h.title, waiting: false });
   }
-  return { points: [...by.mine, ...by.forMe, ...by.free, ...by.question], others };
+  return [...by.mine, ...by.forMe, ...by.free, ...by.question];
 }
 
 /** Everything in the room that hangs under a handoff: its answers, marks and who took its tasks. */

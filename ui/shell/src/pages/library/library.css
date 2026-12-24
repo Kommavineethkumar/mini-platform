@@ -496,6 +496,10 @@
 /* App settings, Granted: the permission's name, and its exact id under it. */
 .lib-cap { display: inline-flex; flex-direction: column; line-height: var(--lh); padding: var(--sp-15) 0; }
 .lib-cap b { font-weight: var(--fw-semibold); }
+/* Which actions of other apps, one line for each app. */
+.lib-each dl { margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.lib-each dt { font-weight: var(--fw-medium); }
+.lib-each dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .lib-access .tbl td:first-child { white-space: normal; max-width: none; height: auto; }
 .lib-access .tbl td:not(:first-child) { width: 1%; }
 

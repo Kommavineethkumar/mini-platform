@@ -4,17 +4,23 @@ import { signal } from "@preact/signals";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TeamPress } from "../../../../apps/remote/src/teamcard";
 import { must } from "../testSupport";
+import { openWithDiscussion } from "./handed";
 import { answerThread } from "./itemThread";
 import { __resetPhoneTeamForTests, phoneTeamDigest, takeTeamFromPhone } from "./phoneTeam";
 import { answerInbox } from "./phoneInbox";
 import { apps } from "./store";
+import { seen as finishedSeen } from "./theyFinished";
 
-const h = vi.hoisted(() => ({ locked: { value: false }, waits: { value: [] as unknown[] }, asks: { value: new Map<string, unknown>() }, scope: { value: null as unknown }, said: { value: [] as unknown[] } }));
+const h = vi.hoisted(() => ({ locked: { value: false }, waits: { value: [] as unknown[] }, asks: { value: new Map<string, unknown>() }, scope: { value: null as unknown }, said: { value: [] as unknown[] }, done: { value: [] as unknown[] } }));
 vi.mock("./audience", async (real) => { h.locked = signal(false); return { ...(await real<typeof import("./audience")>()), lockedNow: h.locked }; });
 vi.mock("./handed", () => {
   h.waits = signal<unknown[]>([]);
   const gone = (x: unknown) => { h.waits.value = h.waits.value.filter((w) => w !== x); };
-  return { handedToMe: h.waits, openHanded: vi.fn(gone), putAway: vi.fn(gone) };
+  return { handedToMe: h.waits, openHanded: vi.fn(gone), openWithDiscussion: vi.fn(), putAway: vi.fn(gone) };
+});
+vi.mock("./theyFinished", () => {
+  h.done = signal<unknown[]>([]);
+  return { finishedForMe: h.done, seen: vi.fn(() => { h.done.value = []; }) };
 });
 vi.mock("./joinMe", () => {
   h.asks = signal(new Map<string, unknown>());
@@ -39,7 +45,7 @@ beforeEach(() => {
   apps.value = [{ id: CANVAS, enabled: true, scope: { kind: "local" }, manifest: { id: CANVAS, name: "Canvas", capabilities: [], views: [] } }] as never;
   h.scope.value = scope();
 });
-afterEach(() => { __resetPhoneTeamForTests(); h.waits.value = []; h.said.value = []; h.asks.value = new Map(); h.locked.value = false; vi.clearAllMocks(); });
+afterEach(() => { __resetPhoneTeamForTests(); h.waits.value = []; h.said.value = []; h.done.value = []; h.asks.value = new Map(); h.locked.value = false; vi.clearAllMocks(); });
 
 describe("what the phone gets", () => {
   it("is nothing while nothing waits", () => { expect(phoneTeamDigest.value).toBeNull(); });
@@ -137,5 +143,26 @@ describe("a press", () => {
     h.waits.value = [plan];
     h.said.value = [{ who: "Priya", item: `${CANVAS}|plan`, view: { item: { key: "k1" } } }];
     expect(phoneTeamDigest.value).toMatchObject({ count: 1, items: [{ kind: "handed" }] });
+  });
+});
+
+describe("what a teammate is done with", () => {
+  const f = { entry: { id: "e9", app: CANVAS, view: "main", key: "list", title: "Guest list" }, who: { id: "u_ben", name: "Ben" }, via: "Claude", at: 2000, resolved: false };
+  it("stands last, by who did it, and goes once the person says OK", async () => {
+    h.done.value = [f]; h.waits.value = [plan];
+    expect(phoneTeamDigest.value?.items).toMatchObject([{ kind: "handed" }, { kind: "done", who: "Ben via Claude", title: "Guest list", app: "Canvas", at: 2000 }]);
+    expect(JSON.stringify(phoneTeamDigest.value)).not.toContain("u_ben");
+    await press("later", must(phoneTeamDigest.value).items[1].id);
+    expect(vi.mocked(finishedSeen)).toHaveBeenCalledWith(f);
+    expect(openWithDiscussion).not.toHaveBeenCalled();
+    expect(phoneTeamDigest.value).toMatchObject({ count: 1, last: { ok: true, say: "Put away." } });
+  });
+  it("opens on the computer with its discussion, and takes no other press", async () => {
+    h.done.value = [f];
+    await press("reply"); await press("take");
+    expect(finishedSeen).not.toHaveBeenCalled();
+    await press("open");
+    expect(openWithDiscussion).toHaveBeenCalledWith(f.entry);
+    expect(phoneTeamDigest.value).toMatchObject({ last: { ok: true, say: "Guest list is open on your computer." } });
   });
 });

@@ -14,6 +14,7 @@ import { lassoSelection } from "../state/lasso";
 import { usageInfo } from "../state/usage";
 import { palettePins } from "./palette/pins";
 import { UNDO_TTL_MS, barUndo, barUndoAsk } from "./palette/barUndo";
+import { launcherChanges } from "../state/launcherUndo";
 import { Palette } from "./Palette";
 import { barAnswers } from "./palette/barAnswers";
 
@@ -82,7 +83,7 @@ async function arrowTo(text: string) {
   for (let i = 0; i < 40 && selected() !== text; i++) await press("ArrowDown");
   expect(selected()).toBe(text);
 }
-const mount = async () => { paletteOpen.value = true; act(() => render(h(Palette, {}), root)); await flush(); };
+const mount = async (standalone = false) => { paletteOpen.value = true; act(() => render(h(Palette, { standalone }), root)); await flush(); };
 const unmount = () => { act(() => render(null, root)); paletteOpen.value = false; };
 async function runFromBar(title: string) {
   await mount();
@@ -115,7 +116,7 @@ beforeEach(() => {
 afterEach(() => {
   unmount(); root.remove();
   labBar.value = false;
-  barUndo.value = null; barUndoAsk.value = null;
+  barUndo.value = null; barUndoAsk.value = null; launcherChanges.value = [];
   layout.value = emptyLayout();
   apps.value = [];
   localStorage.clear();
@@ -250,16 +251,16 @@ describe("one undo in the bar", () => {
     expect(sections()).not.toContain("Undo");
   });
 
-  it("a confirm step left open past the ten minutes runs nothing on its press", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+  it("a confirm step left open while another workspace came to the front runs nothing on its press", async () => {
     await runFromBar("Make a tidy copy");
     await mount();
     await undoKey();
     await flush();
-    const run = must(button("Run Delete a note"), "Run");
-    vi.setSystemTime(Date.now() + UNDO_TTL_MS + 1);
+    const run = must(button("Run Delete a note"), "Run"), before = contexts.value;
+    contexts.value = { local: [{ id: "local:other", name: "Other" }], accounts: [], active: { workspace: "local:other" } } as never;
     act(() => run.click());
     await flush();
+    contexts.value = before;
     expect(ran()).toEqual(["notes.tidy.v1"]);
     expect(toasts.value.some((x) => x.text === "That can no longer be undone from here.")).toBe(true);
   });
@@ -284,15 +285,98 @@ describe("one undo in the bar", () => {
     expect(ran()).toEqual(["notes.archive.v1"]);
   });
 
-  it("with the lab off, nothing is kept, shown or offered on the toast; switching it off forgets the undo", async () => {
+  it("with the lab off the bar lists nothing, and the toast still takes it back; switching it off forgets the undo", async () => {
     labBar.value = false;
     await runFromBar("Archive old notes");
     expect(barUndo.value).toBeNull();
-    expect(toasts.value.find((x) => x.text === "Archived 4 notes.")?.action).toBeUndefined();
+    await mount();
+    expect(sections()).not.toContain("Undo");
+    unmount();
+    await act(async () => { must(toasts.value.find((x) => x.text === "Archived 4 notes."), "toast").onAction?.(); });
+    await flush();
+    expect(ran()).toEqual(["notes.archive.v1", "notes.unarchive.v1"]);
+    // One that deletes opens the launcher to ask, as with the lab on.
+    await runFromBar("Make a tidy copy");
+    await act(async () => { must(toasts.value.find((x) => x.text === "Made a tidy copy."), "toast").onAction?.(); });
+    await flush();
+    await mount();
+    expect(sections()[0]).toBe("Undo");
+    act(() => must(button("Run Delete a note"), "Run").click());
+    await flush();
+    expect(ran().slice(2)).toEqual(["notes.tidy.v1", "notes.delete.v1"]);
+    unmount();
     labBar.value = true;
     await runFromBar("Archive old notes");
     expect(barUndo.value).not.toBeNull();
     labBar.value = false;
     expect(barUndo.value).toBeNull();
+  });
+});
+
+describe("undo by typing", () => {
+  beforeEach(() => { labBar.value = false; });
+
+  it("lists what was changed from the launcher, newest first, and Return takes that one back", async () => {
+    await runFromBar("Make a tidy copy");
+    await runFromBar("Archive old notes");
+    await mount();
+    await type("undo");
+    expect(sections()[0]).toBe("Take back");
+    expect(groupRows("Take back")).toEqual(["Archived 4 notes", "Made a tidy copy"]);
+    expect(selected()).toBe("Archived 4 notes");
+    await press("Enter");
+    await flush();
+    expect(ran().slice(2)).toEqual(["notes.unarchive.v1"]);
+    expect(toasts.value.at(-1)?.text).toBe("Brought back 4 notes.");
+    // Taken back: it is gone, and taking back is not one more change.
+    await mount();
+    await type("what did I just do?");
+    expect(groupRows("Take back")).toEqual(["Made a tidy copy"]);
+  });
+
+  it("still knows it when its notice and the bar's ten minutes are over, and asks before one that deletes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await runFromBar("Make a tidy copy");
+    vi.setSystemTime(Date.now() + 2 * UNDO_TTL_MS);
+    await mount();
+    await type("take it back");
+    expect(root.querySelector('[role="option"][aria-selected="true"]')?.textContent).toContain("20 min ago");
+    await press("Enter");
+    await flush();
+    expect(ran()).toEqual(["notes.tidy.v1"]);
+    act(() => must(button("Run Delete a note"), "Run").click());
+    await flush();
+    expect(ran()).toEqual(["notes.tidy.v1", "notes.delete.v1"]);
+  });
+
+  it("lists none that nothing takes back, that would send data out, or while there was no change", async () => {
+    await runFromBar("Leaky change");
+    await runFromBar("Borrowed undo");
+    await runFromBar("List notes");
+    await mount();
+    await type("undo");
+    expect(sections()).not.toContain("Take back");
+  });
+
+  it("says which change was taken back when the app does not", async () => {
+    const said = OUTPUT["notes.unarchive.v1"];
+    OUTPUT["notes.unarchive.v1"] = {};
+    await runFromBar("Archive old notes");
+    await mount();
+    await type("undo archived");
+    await press("Enter");
+    await flush();
+    OUTPUT["notes.unarchive.v1"] = said;
+    expect(toasts.value.at(-1)?.text).toBe("Taken back: Archived 4 notes.");
+  });
+
+  it("shows nothing in the floating launcher or before anything is typed", async () => {
+    await runFromBar("Archive old notes");
+    await mount();
+    expect(root.textContent).not.toContain("Archived 4 notes");
+    unmount();
+    await mount(true);
+    await type("undo");
+    expect(sections()).not.toContain("Take back");
   });
 });

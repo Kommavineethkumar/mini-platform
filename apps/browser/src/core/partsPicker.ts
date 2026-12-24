@@ -5,7 +5,7 @@
 // Enter is done and Escape stops. Without a pointer, the arrows walk from part to part (Up and Down out and in, Left and Right to the
 // one before and after), Space takes the one outlined, and each is said to a screen reader. The outlines are the only thing added to the page, in one element that takes no clicks, and
 // they leave with the pick. A form field or an editor is never taken: what somebody types is not for showing elsewhere.
-import { PATH_FN, validSelector } from "../elementView";
+import { PATH_FN, validSelector } from "./elementPath";
 import { outlineScript } from "./pagePartTree";
 import { COMMON } from "./siteCardScript";
 import { line } from "./siteCards";

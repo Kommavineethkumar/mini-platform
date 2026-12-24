@@ -826,7 +826,7 @@ it("keeps an unconfirmed result approval across reopening and checks without ano
   expect(topic()).toContain("No result approval is recorded.");
   // A late, exact receipt wins over explicitly dismissing a local check.
   recorded = { agreement, resultDigest, accepted: true, workStarted: false, acceptedAt: 2 };
-  await click("Dismiss local approval check"); await click("Confirm local dismissal");
+  await click("Stop checking this approval"); await click("Stop checking");
   await vi.waitFor(() => expect(topic()).toContain("Result approval recorded for agreement version 1."));
   expect(store.size).toBe(0);
   expect(writes()).toHaveLength(1);
@@ -931,9 +931,9 @@ it.skipIf(!process.env.MINI_P69_APPROVAL_CASE)("recipient explicitly accepts one
     await vi.waitFor(() => expect(topic()).toContain("No result approval is recorded."));
     expect(writes()).toHaveLength(1);
     expect(await readDecisionOnly()).toMatchObject({messageId, decision: null});
-    await click("Dismiss local approval check");
-    await click("Confirm local dismissal");
-    await vi.waitFor(() => expect(topic()).toContain("Local approval check dismissed. No approval was sent."));
+    await click("Stop checking this approval");
+    await click("Stop checking");
+    await vi.waitFor(() => expect(topic()).toContain("Mini stopped checking this approval. None was sent."));
     expect(writes()).toHaveLength(1);
     expect(await marker()).toBeUndefined();
     expect(opens()).toBe(openedForReview);
@@ -1215,38 +1215,38 @@ it.each(["empty", "late request", "replaced marker"] as const)(
     const key = [...store.keys()][0]!;
     const pending = store.get(key) as Record<string, unknown>;
     expect(pending).toMatchObject({ v: 2, resultDigest });
-    expect(button("Dismiss local change check")).toBeUndefined();
+    expect(button("Stop checking this change request")).toBeUndefined();
     await click("Check recorded changes");
-    await click("Dismiss local change check"); await click("Cancel");
+    await click("Stop checking this change request"); await click("Cancel");
     expect(store.get(key)).toEqual(pending);
     expect(calls("/result-change-status")).toHaveLength(2);
     expect(calls("/result-decision")).toHaveLength(1);
     if (outcome === "empty") {
-      await click("Dismiss local change check");
+      await click("Stop checking this change request");
       offline = true;
-      await click("Confirm local change dismissal");
+      await click("Stop checking the request");
       await vi.waitFor(() => expect(topic()).toContain("Portal could not verify the change request."));
       expect(store.get(key)).toEqual(pending);
-      expect(button("Dismiss local change check")).toBeUndefined();
+      expect(button("Stop checking this change request")).toBeUndefined();
       offline = false;
       await click("Check recorded changes");
     }
-    await click("Dismiss local change check");
+    await click("Stop checking this change request");
     if (outcome === "late request") saved = { agreement, resultDigest, requestedAt: 5, note, workStarted: false };
     const replacement = { ...pending, nonce: "12345678-abcd-abcd-abcd-123456789000" };
     if (outcome === "replaced marker") store.set(key, replacement);
     const beforeReads = calls("/result-change-status").length, beforeApprovals = calls("/result-decision").length;
-    await click("Confirm local change dismissal");
+    await click("Stop checking the request");
     if (outcome === "late request") {
       await vi.waitFor(() => expect(topic()).toContain("Change request recorded"));
       expect(topic()).toContain(note);
-      expect(topic()).not.toContain("Local check dismissed.");
+      expect(topic()).not.toContain("Mini stopped checking this change request.");
       await vi.waitFor(() => expect(store.has(key)).toBe(false));
     } else if (outcome === "replaced marker") {
-      await vi.waitFor(() => expect(topic()).toContain("The local change check changed."));
+      await vi.waitFor(() => expect(topic()).toContain("The saved check changed."));
       expect(store.get(key)).toEqual(replacement);
     } else {
-      await vi.waitFor(() => expect(topic()).toContain("Local check dismissed. No change request was sent again."));
+      await vi.waitFor(() => expect(topic()).toContain("Mini stopped checking this change request. None was sent again."));
       expect(store.has(key)).toBe(false);
       expect(button("Review change request")).toBeUndefined();
       expect(button("Open attached artifact")).toBeDefined();
@@ -1496,16 +1496,16 @@ it.each(["empty", "late approval", "new local marker", "offline"] as const)(
     await vi.waitFor(() => expect(topic()).toContain("Portal did not confirm revised result approval."));
     const original = stored()?.[1];
     expect(original).toMatchObject({version: 2, resultDigest, publishedAt: 5});
-    expect(button("Dismiss local version approval check")).toBeUndefined();
+    expect(button("Stop checking the approval of version 2")).toBeUndefined();
     await click("Check revised result approval");
-    await click("Dismiss local version approval check"); await click("Cancel");
+    await click("Stop checking the approval of version 2"); await click("Cancel");
     expect(reads).toBe(1);
     expect(stored()?.[1]).toEqual(original);
-    await click("Dismiss local version approval check"); await click("Confirm local version dismissal");
+    await click("Stop checking the approval of version 2"); await click("Stop checking version 2");
     const messages = {
-      "empty": "Local version approval check dismissed.",
+      "empty": "Mini stopped checking the approval of version 2.",
       "late approval": "Version 2 approval recorded",
-      "new local marker": "The local version approval check changed.",
+      "new local marker": "The saved check of version 2 changed.",
       "offline": "Portal did not confirm revised result approval.",
     };
     await vi.waitFor(() => expect(topic()).toContain(messages[outcome]));

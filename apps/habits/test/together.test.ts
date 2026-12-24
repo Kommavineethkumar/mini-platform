@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DayState, HabitView } from "../src/core";
 import { dateText, parseDate } from "../src/days";
 import { firstTime, nextChange, whenWords } from "../src/meet";
-import { awayNow, cheersFor, countFor, endWords, entryProblem, goalNow, goalWords, groups, lastDays, meetsNow, meetWords, mostInWeek, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, sharedOf, type SharedHabit, timesIn, unlinked, untilWords, wanted, weekDays, wordsOf } from "../src/together";
+import { awayNow, cheersFor, countFor, endWords, entryProblem, goalNow, goalWords, groups, lastDays, meetsNow, meetWords, mostInWeek, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, rowWords, sharedOf, startsOn, type SharedHabit, timesIn, unlinked, untilWords, wanted, weekDays, wordsOf } from "../src/together";
 
 const TODAY = parseDate("2026-12-24") as number, day = (back: number) => dateText(TODAY - back);
 /** Nine in the morning of that day. */
@@ -30,6 +30,30 @@ const view = (id: string, states: DayState[], o: Partial<HabitView> = {}): Habit
 });
 const links = (...list: Links["list"]): Links => ({ tag: "t1", list });
 const link = (habit: string, id: string, o: Partial<Links["list"][number]> = {}) => ({ habit, place: "p", id, since: day(30), made: false, ...o });
+
+describe("a day to start on", () => {
+  const s = (id: string, ahead: number, by = "asha"): RoomEntry => ({ id: `s:${id}`, by, value: { from: day(-ahead) } });
+  const at = (o: { entries: RoomEntry[]; habits: HabitView[]; made?: boolean }) => wanted({ entries: o.entries, me: "me", name: "Me", place: "p", links: links(link("h1", "a", { since: day(2), made: o.made ?? true })), habits: o.habits, today: TODAY }).map((op) => [op.op, op.id, op.op === "set" ? op.value : null]);
+  it("is only of who shared it, and is over once it has come", () => {
+    expect(entryProblem("s:a", { from: day(-3) })).toBeNull(); expect(entryProblem("s:a", { from: "soon" })).not.toBeNull();
+    const [mine] = groups([h("a"), m("a", "asha"), s("a", 3)], "me"), [other] = groups([h("a"), m("a", "asha"), s("a", 3, "ben")], "me");
+    expect(mine && startsOn(mine, TODAY)).toBe(TODAY + 3); expect(mine && startsOn(mine, TODAY + 3)).toBeUndefined(); expect(other?.start).toBeUndefined();
+  });
+  it("asks nothing of the week before it, and less of the week it is in", () => {
+    // Thursday: they started on Wednesday, so 5 of the 7 days count.
+    const g = (ahead: number) => groups([h("a"), goal("a", 14), m("a", "me"), m("a", "asha"), s("a", ahead)], "me")[0] as ReturnType<typeof groups>[number];
+    expect(goalNow(g(2), TODAY)).toBeUndefined(); expect(goalNow(g(-1), TODAY)).toBe(10); expect(goalNow(g(-3), TODAY)).toBe(14); expect(goalNow(g(-30), TODAY)).toBe(14); expect(noteWith(g(2), TODAY, NOW)).toBe("with asha");
+  });
+  it("follows the habit of who shared it while it is to come, and stays once it has", () => {
+    const all = (since: string) => ({ name: "Me", since, done: [] as string[] }), to = view("h1", ["done"], { from: day(-3), status: "later" }), was = [h("a", {}, "me"), s("a", 3, "me")];
+    expect(at({ entries: [], habits: [to] })).toEqual([["set", "s:a", { from: day(-3) }], ["set", "m:a:t1:me", all(day(-3))], ["set", "h:a", read]]);
+    expect(at({ entries: was, habits: [{ ...to, status: "paused" }] })).toEqual([["set", "m:a:t1:me", all(day(-3))]]);
+    expect(at({ entries: was, habits: [view("h1", [], { from: day(0) })] })).toEqual([["del", "s:a", null], ["set", "m:a:t1:me", all(day(2))]]);
+    expect(at({ entries: [h("a", {}, "me"), s("a", 0, "me")], habits: [view("h1", ["done", "done"])] })).toEqual([["set", "m:a:t1:me", { ...all(day(0)), done: [day(0)] }]]);
+    // Whose habit it is not says nothing about the day, whatever theirs is.
+    expect(at({ entries: [h("a"), s("a", 3)], habits: [{ ...to, from: day(-1) }], made: false })).toEqual([["set", "m:a:t1:me", all(day(-3))]]);
+  });
+});
 
 describe("what may be in the room", () => {
   it("takes the kinds it knows and nothing else", () => {
@@ -190,6 +214,21 @@ describe("what a computer writes", () => {
     expect(wanted({ ...o, links: links(link("x", "a")), entries: [...room, n("a", "asha", "Late", 1)] })).toEqual([]);
     expect(wanted({ ...o, links: links(link("x", "a")), entries: [...room, n("a", "asha", "Old", 3)] })).toEqual([{ op: "del", id: "n:a:asha" }]);
     expect(wanted({ ...o, links: links(), entries: [...room, n("a", "asha", "New")] })).toEqual([{ op: "del", id: "m:a:t1:asha" }, { op: "del", id: "n:a:asha" }]);
+  });
+  it("remembers the days in a row they kept it going between them, names nobody, and forgets it with the habit", () => {
+    const l = links(link("h1", "a")), done = (...on: number[]) => [view("h1", Array.from({ length: 7 }, (_, i): DayState => (on.includes(6 - i) ? "done" : "notdone")))];
+    const others = m("a", "asha", [1, 3, 5]), row = (from: number, to: number): RoomEntry => ({ id: "r:a", by: "asha", value: { from: day(from), to: day(to) } });
+    const said = (entries: RoomEntry[]) => rowWords(groups(entries, "me")[0] as never, TODAY);
+    expect(entryProblem("r:a", { from: day(3), to: day(0) })).toBeNull(); for (const bad of [{ from: day(0), to: day(3) }, { from: day(9) }, { from: "2001-01-01", to: day(0) }]) expect(entryProblem("r:a", bad)).not.toBeNull();
+    const room = settle([h("a"), others, m("a", "me", [2, 0], { name: "Me" })], l, done(0, 2));
+    // Their own days first, and the run once those are there for everybody.
+    expect(ops([h("a"), others], l, done(0, 2)).map((o) => o.id)).toEqual(["m:a:t1:me"]);
+    expect(room.find((e) => e.id === "r:a")).toEqual({ id: "r:a", by: "me", value: { from: day(3), to: day(0) } }); expect(said(room)).toBe("4 days in a row");
+    expect(said([h("a"), others, m("a", "me", [0, 2, 4, 6]), row(30, 1)])).toBe("31 days in a row");
+    expect(noteWith(groups(room, "me")[0] as never, TODAY, NOW)).toBe("with asha");
+    // One person alone has their own run for that.
+    expect(said([h("a"), m("a", "me", [0, 1, 2, 3])])).toBe(""); expect(settle([h("a")], l, done(0, 1, 2)).some((e) => e.id === "r:a")).toBe(false);
+    expect(settle([h("a"), m("a", "me", [0]), row(3, 0)], links(), [])).toEqual([]);
   });
   it("takes its own word of being away back after that week, or when nothing is kept here any more", () => {
     const l = links(link("h1", "a")), habits = [view("h1", ["done"])], room = settle([h("a")], l, habits);

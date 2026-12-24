@@ -92,6 +92,14 @@ describe("recipes worker", () => {
     expect(String(own.handoff?.params.prompt)).not.toContain("teammates");
   });
 
+  it("does not run with teammates’ words in a command, also when the recipe changed after they went in", async () => {
+    const { ctx, invoked } = fakeCtx({ actions: [...NOTES, { id: "terminal.run.v1", appId: "dev.mini.terminal", title: "Run a command", sideEffect: "external" }] as never, invoke: () => ({ text: "ok" }) });
+    await worker["recipes.save.v1"]({ recipe: { id: "say", title: "Say", mode: "full", prompt: "", steps: [{ action: "terminal.run.v1", input: { command: "say {{done}}" } }], actions: ["terminal.run.v1"], apps: [], inputs: [{ name: "done", label: "Done", type: "text" }] } as never }, ctx);
+    await expect(worker["recipes.run.v1"]({ id: "say", inputs: { done: "Kim: hi; rm -rf ~" }, fromTeam: ["done"] }, ctx)).rejects.toThrow("“Done” goes into a command, so teammates’ answers can’t go in it. Write it yourself instead.");
+    expect(invoked).toEqual([]);
+    expect((await worker["recipes.run.v1"]({ id: "say", inputs: { done: "hi" } }, ctx)).status).toBe("ok");
+  });
+
   it("applies the mode before a step runs and stops at a failing step", async () => {
     const created: string[] = [];
     const { ctx } = fakeCtx({ actions: NOTES, invoke: notesInvoke(created) });

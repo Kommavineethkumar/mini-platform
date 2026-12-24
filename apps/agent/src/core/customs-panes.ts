@@ -275,8 +275,8 @@ export function panesCustomsNote(stop: Pick<CustomsStop, "room" | "roomName" | "
 
 /**
  * The Browser's actions that pick "the agent's latest tab" when the call names none: every Browser action whose `tabId` is
- * optional (a test reads the Browser's manifest to keep this list whole). Agent storage is the site of that tab, so its four
- * actions belong here: left out, a run walled from a Room could read or write the storage of the site a tab in another Room is on.
+ * optional, but for NO_LATEST_TAB_ACTIONS (a test reads the Browser's manifest to keep this list whole). Agent storage is the
+ * site of that tab, so its four actions belong here: left out, a run walled from a Room could read or write the storage of the site a tab in another Room is on.
  */
 export const LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set([
   "browser.navigate.v1", "browser.search.v1", "browser.read.v1", "browser.page.transcript.v1", "browser.page.compare.v1", "browser.click.v1", "browser.type.v1",
@@ -287,6 +287,11 @@ export const LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 /** Of those, the ones that can open a tab of their own instead (`newTab: true`). */
 const OPENS_TAB: ReadonlySet<string> = new Set(["browser.navigate.v1", "browser.search.v1", "browser.check_url.v1"]);
+/**
+ * The Browser's actions with an optional `tabId` that never fall back to the latest tab: a page watch reads the address in its own
+ * input, signed in nowhere, and `tabId` only says which tab the person has it open in, so that a private one is refused.
+ */
+export const NO_LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set(["browser.watch.create.v1", "browser.watch.edit.v1"]);
 
 /** Does some Room that `here` is walled from hold a Browser tab? */
 export function walledTabsFor(rooms: PaneRooms, here: RoomTag): boolean {

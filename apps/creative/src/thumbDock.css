@@ -8,7 +8,7 @@
   grid-column: 1 / -1; justify-self: center; box-sizing: border-box; width: min(100%, 440px);
   display: flex; align-items: center; gap: var(--sp-1); padding: calc(var(--sp-1) + 1px);
   border: 0; border-radius: var(--r-3xl);
-  background: color-mix(in srgb, var(--pop) 86%, transparent); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  background: var(--pop); /* solid: the cards it floats over would show through its words where nothing blurs them */
   box-shadow: var(--card-lift);
   transition: transform var(--dur-enter) var(--ease), opacity var(--dur-base) var(--ease);
 }
@@ -33,6 +33,10 @@
 .creative-app .thumb-dot.fresh { background: var(--k); box-shadow: 0 0 0 2px color-mix(in srgb, var(--k) 30%, transparent); /* style-ok: a soft halo round a lit dot */ }
 /* Writing a card (the add field or a card being edited) or carrying one: the dock steps down out of the way. */
 .creative-app .work:has(.lane-add:focus-within, .card-edit, .lanes[data-carrying]) > .thumb-dock { transform: translateY(calc(100% + var(--sp-4) + var(--safe-bottom))); opacity: 0; pointer-events: none; }
+/* Say something (Labs) opens its field in the dock's own place: the dock steps down for it as it does for a card. */
+.creative-app:has(.play-saybox) .thumb-dock { transform: translateY(calc(100% + var(--sp-4) + var(--safe-bottom))); opacity: 0; pointer-events: none; }
+/* On the narrowest phones the button says what it adds; the tabs above already name the lane. */
+@media (max-width: 360px) { .creative-app .thumb-add-lane { display: none; } }
 @keyframes creative-dock-in { from { opacity: 0; transform: translateY(calc(100% + var(--sp-4))); } to { opacity: 1; transform: none; } }
 @keyframes creative-thumb-in { from { opacity: 0; transform: translateX(calc(14px * var(--thumb-from, 1))); } to { opacity: 1; transform: none; } }
 @keyframes creative-dot-glow { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }

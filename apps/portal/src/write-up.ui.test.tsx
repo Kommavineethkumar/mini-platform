@@ -124,6 +124,6 @@ it("sends nothing from a pane of another workspace, nothing that looks like a pa
 
 it("is not offered on a project that is finished", async () => {
   await show({ status: "completed" });
-  expect(find("Open board")).toBeTruthy();
+  expect(root.textContent).toContain("Next up");
   expect(find("Write it up…")).toBeUndefined();
 });

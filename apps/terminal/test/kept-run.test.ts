@@ -1,7 +1,7 @@
 // What was run last in a pane, kept for when its shell is gone (lastRun.ts).
 import { expect, it } from "vitest";
 import type { CmdEntry } from "../src/cmdLog";
-import { keepRuns, lastRunOf, readRuns, runWords } from "../src/keptRun";
+import { commandName, endedName, keepRuns, lastRunOf, readRuns, runWords } from "../src/keptRun";
 
 const now = new Date(2026, 11, 24, 9, 0).getTime(), yesterday = new Date(2026, 11, 23, 18, 40).getTime();
 const cmd = (o: Partial<CmdEntry> = {}) => ({ n: 1, command: "npm test", untold: null, cwd: "/w", startedAt: yesterday - 12_000, endedAt: yesterday, running: false, exit: 1, ...o }) as CmdEntry;
@@ -32,4 +32,17 @@ it("reads back what is sound, without the words when the setting is off", () => 
   expect(readRuns(raw, true)).toEqual({ a: { exit: 2, at: 5, took: 7, command: "ls" }, d: { exit: null, at: 9, running: true } });
   expect(readRuns(raw, false).a).toEqual({ exit: 2, at: 5, took: 7 });
   expect(readRuns(null, true)).toEqual({});
+});
+it("names a command by its program and what it was told to do", () => {
+  const names = ["git log --oneline -4", "npm run dev -- --port 3000", "NODE_ENV=test sudo ./node_modules/.bin/vitest run", "cat notes.txt", "ls /etc | head", "python3 train.py", "cd ~/work", "clear", "", "for i in 1 2; do echo $i; done", "$(whoami)"].map(commandName);
+  expect(names).toEqual(["git log", "npm run dev", "vitest run", "cat notes.txt", "ls", "python3 train.py", "", "", "", "", ""]);
+  expect(commandName("a-program-with-a-very-long-name-indeed go").length).toBeLessThanOrEqual(24);
+  expect(commandName(undefined)).toBe("");
+});
+it("calls a tab whose shell is gone by its folder and what ran there last, unless it has a name", () => {
+  const run = lastRunOf(cmd({ command: "npm run dev" }), true)!;
+  expect(endedName({ cwd: "/w/site" }, "site", run)).toBe("site · npm run dev");
+  expect(endedName({ cwd: "/w/site", name: "Server" }, "site", run)).toBe("Server");
+  expect(endedName({ cwd: "/w/site" }, "site", lastRunOf(cmd({ command: "npm run dev" }), false)!)).toBe("site");
+  expect(endedName(undefined, "", undefined)).toBe("shell");
 });

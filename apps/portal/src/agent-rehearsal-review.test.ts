@@ -203,10 +203,10 @@ it("keeps an unconfirmed reviewer decision locked across reopening and reads bac
   await vi.waitFor(() => expect(evidence()?.textContent).toContain("Decision not confirmed"));
   expect(buttonInEvidence("Acknowledge")).toBe(false);
   await click("Check exact rehearsal");
-  await vi.waitFor(() => expect(evidence()?.textContent).toContain("Dismiss local decision check"));
+  await vi.waitFor(() => expect(evidence()?.textContent).toContain("Stop checking this decision"));
   expect(text()).toContain("The original request might still arrive.");
   recorded = true;
-  await click("Dismiss local decision check");
+  await click("Stop checking this decision");
   await vi.waitFor(() => expect(evidence()?.textContent).toContain("Changes requested"));
   expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(1);
   await vi.waitFor(() => expect(fx.receipts.size).toBe(0));
@@ -550,7 +550,7 @@ if (base) it("keeps the preview private and shares once after exact confirmation
     await click("Check exact share");
     await vi.waitFor(() => expect(text()).toContain("Portal has no receipt for this request yet"));
     expect(await marker()).toBeDefined();
-    await click("Dismiss local check");
+    await click("Stop checking this share");
     await vi.waitFor(async () => expect(await marker()).toBeUndefined());
     expect(await readReceived()).toEqual(newReceived);
     expect(fx.request.mock.calls.filter(call => call[1] === "POST" && String(call[2]).endsWith("/rehearsals"))).toHaveLength(2);
@@ -594,7 +594,7 @@ if (base) it("keeps the preview private and shares once after exact confirmation
       expect(await marker()).toEqual(exactMarker);
       expect(decisions).toBe(1);
       expect((await recipientRequest("GET", `/agent-service-rehearsals/${shared.publication.id}`)).decision).toBeNull();
-      await click("Dismiss local decision check");
+      await click("Stop checking this decision");
       await vi.waitFor(() => expect(buttonInEvidence("Acknowledge")).toBe(true));
       expect(await marker()).toBeUndefined();
       expect(decisions).toBe(1);

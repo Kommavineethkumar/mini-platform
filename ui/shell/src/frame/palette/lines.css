@@ -1,0 +1,6 @@
+/* One matching line in the launcher (palette/LineParts.tsx). */
+.pal-line-n { flex: none; min-width: 24px; display: inline-flex; justify-content: flex-end; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* As in the preview beside the list: a wash, and a line under it so the match shows without colour too. The row's own ink, so it reads on any selected row. */
+.pal-item .tl mark { background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; border-radius: var(--r-2xs); text-decoration: underline; text-underline-offset: 2px; }
+:where(:root:not([data-look~="row-sel-ink"])) .pal-item[aria-selected="true"] .pal-line-n { color: inherit; }
+@media (forced-colors: active) { .pal-item .tl mark { background: transparent; } }

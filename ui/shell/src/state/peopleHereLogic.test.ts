@@ -119,6 +119,16 @@ describe("who is here", () => {
   });
 });
 
+describe("a name that hides or reorders text", () => {
+  it("is shown as plain words, from a heartbeat and from another room", () => {
+    const evil = "\u202eevil\u2066 \u200bPriya\u061c\u3164\n";
+    expect(here(bookOf(beat({ name: evil })))[0]?.name).toBe("evil Priya");
+    expect(peopleIn(new Map(), active as never, NOW, appOf, [{ id: "bo", name: evil, seenAt: 1 }])[0]?.name).toBe("evil Priya");
+    expect(here(bookOf(beat({ name: "\u3164\u2800" })))[0]?.name).toBe("A teammate");
+    expect(here(bookOf(beat({ name: "O'Néill-பிரியா 🚀" })))[0]?.name).toBe("O'Néill-பிரியா 🚀");
+  });
+});
+
 describe("who is at an item", () => {
   const plan = { appId: CANVAS, key: "plan" };
   const all = () => here(bookOf(beat({ live: live() }), beat({ id: "leo", name: "Leo", live: live() }), beat({ id: "bo", name: "Bo", live: live({ key: "budget" }) }), beat({ id: "cy", name: "Cy", live: { v: 1, since: 1 } })));

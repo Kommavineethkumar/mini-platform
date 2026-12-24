@@ -1,5 +1,5 @@
 // "What it can touch", agents on an app's own page. Settings, Privacy and data already maps what agents may reach without
-// asking (round twenty-seven), but there every yes that runs an app's actions lands on one tile, "Other apps' actions", and
+// asking (round twenty-seven), but there every yes that runs an app's actions lands on one tile, "Other apps", and
 // an app's Library page says only what each action asks by default ("Asks", "Asks in Ask mode"). A standing yes in the Trust
 // ledger ("Let the agent do anything in Notes", "Let the agent delete (notes.delete)") means the Agent, a guest or anyone
 // runs those actions without asking, so the page's "Asks" would not be the whole truth. This file reads which of this app's

@@ -181,7 +181,7 @@ await run(async () => {
 
   await check("Lee gets the app as a file, and a later file is an update that keeps his records", async () => {
     const save = async () => {
-      await toBuilder(); await asha.share(); await asha.press("Someone outside?");
+      await toBuilder(); await asha.share(); await asha.press("Send as a file");
       const [download] = await Promise.all([asha.view.waitForEvent("download"), asha.press("Save the file")]);
       const file = join(tmp, `${Date.now()}-${download.suggestedFilename()}`); await download.saveAs(file); await asha.press("Done"); return file;
     };
