@@ -12,28 +12,17 @@ import { REPEAT_LABEL, REPEAT_UNIT } from "./model";
 import type { Draft } from "./form";
 
 /** Every button about the event as a whole. */
-<<<<<<< HEAD
-export type ActId = "notes" | "sharedNotes" | "followUp" | "makeTasks" | "sendLeft" | "focus" | "links" | "board" | "recipe" | "makeApp" | "away" | "duplicate" | "send" | "toTask" | "toProject" | QuestionId;
-=======
-export type ActId = "notes" | "agent" | "followUp" | "makeTasks" | "sendLeft" | "focus" | "links" | "board" | "recipe" | "makeApp" | "away" | "duplicate" | "send" | "toTask" | "toProject" | QuestionId;
->>>>>>> origin/main
+export type ActId = "notes" | "sharedNotes" | "agent" | "followUp" | "makeTasks" | "sendLeft" | "focus" | "links" | "board" | "recipe" | "makeApp" | "away" | "duplicate" | "send" | "toTask" | "toProject" | QuestionId;
 /** What the form may ask, one at a time: whether a meeting is there already, whether these are several events, whether others should pick the time. */
 export type QuestionId = "readyThere" | "several" | "askTimes";
 
 /** The most buttons in the row. */
 export const ROW_MAX = 3;
 /** What may stand in the row, the likeliest first: a meeting that is over leads on, one to come is got ready for. */
-<<<<<<< HEAD
-const ROW: readonly ActId[] = ["notes", "followUp", "makeTasks", "sendLeft", "sharedNotes", "focus", "links", "board"];
+const ROW: readonly ActId[] = ["notes", "agent", "followUp", "makeTasks", "sendLeft", "sharedNotes", "focus", "links", "board"];
 /** The same list goes on in the menu, after what is done with the event itself. */
 const OWN: readonly ActId[] = ["duplicate", "away", "focus", "send", "toTask", "toProject"];
-const MENU: readonly ActId[] = ["readyThere", "several", "askTimes", "notes", "sharedNotes", "followUp", "makeTasks", "sendLeft", "links", "board", "recipe", "makeApp"];
-=======
-const ROW: readonly ActId[] = ["notes", "agent", "followUp", "makeTasks", "sendLeft", "focus", "links", "board"];
-/** The same list goes on in the menu, after what is done with the event itself. */
-const OWN: readonly ActId[] = ["duplicate", "away", "focus", "send", "toTask", "toProject"];
-const MENU: readonly ActId[] = ["readyThere", "several", "askTimes", "notes", "agent", "followUp", "makeTasks", "sendLeft", "links", "board", "recipe", "makeApp"];
->>>>>>> origin/main
+const MENU: readonly ActId[] = ["readyThere", "several", "askTimes", "notes", "sharedNotes", "agent", "followUp", "makeTasks", "sendLeft", "links", "board", "recipe", "makeApp"];
 const QUESTIONS: readonly QuestionId[] = ["readyThere", "several", "askTimes"];
 
 /** `here`: what can stand in the row right now. `shown`: what does. A button keeps its place, whatever an app answers later. */

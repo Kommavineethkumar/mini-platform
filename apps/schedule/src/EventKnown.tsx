@@ -90,11 +90,7 @@ export function useMeetingActs(meeting: EventMeeting | null, changed: boolean, e
     acts, settled: asked || waited,
     /** Under the row: what is to be brought up, and who sees the notes. */
     line: bring || about ? <>{bring && <span class="mn-bring" id={`${id}-bring`}>{bring}</span>}{about && <span class="mn-said" id={`${id}-about`}>{about}</span>}</> : null,
-<<<<<<< HEAD
-    failure: notes.failure ?? shared.failure ?? board.failure, said: makeApp.refused ? WHY_NOT_BUILDER : recipe.refused ? WHY_NOT : null,
-=======
-    failure: notes.failure ?? board.failure, said: agent.refused ? WHY_NOT_AGENT : makeApp.refused ? WHY_NOT_BUILDER : recipe.refused ? WHY_NOT : null,
->>>>>>> origin/main
+    failure: notes.failure ?? shared.failure ?? board.failure, said: agent.refused ? WHY_NOT_AGENT : makeApp.refused ? WHY_NOT_BUILDER : recipe.refused ? WHY_NOT : null,
     last: found && last ? { id: `${id}-last`, said: lastSaid(found), open: () => notes.open(last.noteId) } : null,
   };
 }
