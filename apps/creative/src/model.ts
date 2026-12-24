@@ -11,6 +11,7 @@ import { PLAN_ID, planProblem, type Plan } from "./hostPlan";
 import { FLOOR_ID, floorProblem, type Floor } from "./floor";
 import { LEAD_ID, leadProblem, type Lead } from "./lead";
 import { kudosProblem, type Kudos } from "./kudos";
+import { alongPlaceProblem, alongProblem, isAlongKind, type Along, type AlongMe, type AlongShow } from "./along";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -228,7 +229,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -290,6 +291,8 @@ export function itemProblem(x: unknown): string | null {
   if (isTogetherKind(x.t)) return togetherProblem(x);
   // Kudos (Labs; kudos.ts): a thank-you from one person to another, kept in the session.
   if (x.t === "kudos") return kudosProblem(x);
+  // Build-alongs (Labs; along.ts): the host's steps, each person's place and the tries they show.
+  if (isAlongKind(x.t)) return alongProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -396,6 +399,11 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (together !== null) return together;
   // Kudos live under ids of their own ("kd:…"), and those ids hold nothing else.
   if (((value as { t?: unknown }).t === "kudos") !== id.startsWith("kd:")) return id.startsWith("kd:") ? "This place holds kudos." : "Kudos have their own place in a session.";
+  // Build-alongs: each kind has its own place, and those places hold nothing else.
+  if (isAlongKind((value as { t?: unknown }).t) || id === "along" || id.startsWith("af:") || id.startsWith("as:")) {
+    const along = alongPlaceProblem(id, value as { t?: unknown });
+    if (along !== null) return along;
+  }
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;

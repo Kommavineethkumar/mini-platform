@@ -62,6 +62,8 @@ import { FloorControls, useGiveFloorLab } from "./SessionFloor";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
 import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
+import { BuildAlong, useAlongLab } from "./BuildAlong";
+import { ALONG_ID, type Along } from "./along";
 
 import { KudosLayer, useKudosSwitch, type KudosOpener } from "./KudosLayer";
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
@@ -2268,6 +2270,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const dimmed = dimmable && dim;
   // Fan out (Labs): a build session's To build cards, sent to Builder to be made one app each.
   const toBuild = useMemo(() => (fanOut ? toBuildOf(board, kind) : []), [fanOut, board, kind]);
+  // Build-alongs (Labs, along.ts): Creative's own `labsBuildAlong` setting, followed live. Off, the session has no
+  // build-along panel and its entries are left alone.
+  const alongLabOn = useAlongLab();
+  const [alongSetup, setAlongSetup] = useState(false);
+  const closeAlongSetup = useCallback(() => setAlongSetup(false), []);
+  const alongRunning = useMemo(() => alongLabOn && rs.entries.some((e) => e.id === ALONG_ID && e.value.t === "along" && !(e.value as Along).done), [alongLabOn, rs.entries]);
+  const alongHere = useMemo(() => peers.map((p) => ({ id: p.id, name: p.name, hue: p.hue })), [peers]);
+  const alongSuggested = useMemo(() => (alongLabOn && kind === "build" ? (board.lanes.find((l) => l.lane.id === "todo")?.cards ?? []).map((c) => c.card.text.split(/\r?\n/)[0]) : []), [alongLabOn, kind, board]);
   // A board with nothing on it yet, once the room has loaded: it offers a few first cards.
   const fresh = board.cards === 0 && rs.status !== "loading" && rs.room === room;
   // The board has been empty on this screen: its first card brings the recap row in (RecapPanel `arrive`).
@@ -3548,6 +3558,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {sortOn && stacks && stacks.piles.size > 1 && (allStacksOpen
             ? <MenuItem icon="up" onClick={() => { setMenu(null); setOpenStacks(NONE); setSaid(foldedText(stacks.piles.size)); }}>Close all stacks</MenuItem>
             : <MenuItem icon="down" onClick={() => { setMenu(null); setOpenStacks(new Set(stacks.piles.keys())); setSaid(unfoldedText(stacks.piles.size)); }}>Open all stacks</MenuItem>)}
+          {canRun && alongLabOn && <MenuItem icon="flag" onClick={() => { setMenu(null); setAlongSetup(true); }}>{alongRunning ? "Edit the build-along" : "Run a build-along"}</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -3621,6 +3632,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && kind === "build" && (
         <BuildTogether room={room} entries={rs.entries} board={board} kind={kind} me={me} peers={peers} session={opening.session} title={opening.title} readOnly={rs.readOnly}
           onPart={aboutOpen ? startAbout : undefined} pointing={aboutOpen ? aboutAsk?.about : undefined} />
+      )}
+      {room && !loading && alongLabOn && (
+        <BuildAlong room={room} entries={rs.entries} session={opening.session} me={me} canRun={canRun} readOnly={rs.readOnly} here={alongHere}
+          suggested={alongSuggested} setup={alongSetup} onSetupClose={closeAlongSetup} onSay={setSaid} />
       )}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
