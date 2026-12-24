@@ -19,7 +19,7 @@ Three views of one window.
   With bots, the name on top is a button: Mini, or a bot that can answer now (`agent.bots.list.v1`, read when the window opens). A bot is written to in its own chat, and the window shows what was said since it was picked.
 - **Control panel.** Switches first (Pause work, Do Not Disturb, Presenting), then Chat, New app, New note, Talk, Search, Background tasks and the pinned actions, then what waits and what is at work, then the apps pinned to the sidebar (nine at most) and All apps. The window opens on home or on the panel, whichever was used last (my call).
 
-The next event, the focus timer and my tasks each have a row under status while there is something to say (D123).
+The next event, the focus timer and my tasks each have a row under status while there is something to say (D123). A widget's row also offers the widget's first button ("Pause", "Lock now"), pressed without opening Mini, and Undo in its place for a few seconds after one that can be taken back (`GlanceWidget.button`, act `widget`; `docs/CONTRACT.md` § 3.7).
 
 Pause, Background tasks, Customize this window…, Settings and Quit are under More. Escape goes one step back, then closes. Typing anywhere writes in the box. Unsent words and the view used last stay when the window closes, also after the desktop lets the hidden window go (the main shell holds them in memory; a lock forgets the words).
 

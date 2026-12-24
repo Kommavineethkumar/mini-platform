@@ -67,6 +67,16 @@ describe("publishing the glance model", () => {
     expect(post).toHaveBeenCalledTimes(2);
   });
 
+  it("sends what waits at once when asked to, and only once", () => {
+    const post = vi.fn();
+    const p = createGlancePublisher(post);
+    p.flush();
+    p.offer(model(1)); p.flush();
+    expect(post).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(GLANCE_PUBLISH_MS * 2);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it("publishes while the document is hidden", () => {
     // No animation frames run in a hidden window; the publisher must not depend on them.
     vi.stubGlobal("document", { hidden: true });
@@ -162,6 +172,25 @@ describe("doing what a presenter asked", () => {
     const m = model(0, { activities: [{ key: "app/a", id: "a", appId: "app", appName: "App", kind: "progress", title: "T", actions: [{ id: "stop", label: "Stop" }] } as never] });
     expect(await performGlanceAct(m, { kind: "activity", key: "app/a", action: "stop" }, env({ routeActivity: () => "ignored" }))).toEqual({ ok: false, message: "No longer available" });
     expect(await performGlanceAct(m, { kind: "activity", key: "app/a", action: "stop" }, env())).toEqual({ ok: true });
+  });
+});
+
+describe("a widget row's button", () => {
+  const m = model(0, { widgets: [{ appId: "app", widget: "w", title: "W", text: "1", button: { id: "a.pause.v1", label: "Pause" } }] });
+  const press = { kind: "widget", appId: "app", widget: "w", id: "a.pause.v1", label: "Pause" };
+
+  it("is handed on with what the row showed, and nothing the presenter added", async () => {
+    const e = env({ pressWidget: vi.fn(async () => {}) });
+    expect(await performGlanceAct(m, { ...press, input: { x: 1 } }, e, "menubar")).toEqual({ ok: true });
+    expect(e.pressWidget).toHaveBeenCalledExactlyOnceWith("app", "w", { id: "a.pause.v1", label: "Pause" });
+  });
+
+  it("does nothing for a press the row does not offer, or from the island, and says a refusal in its own words", async () => {
+    const e = env({ pressWidget: vi.fn(async () => { throw new Error("Focus is not running."); }) });
+    expect(await performGlanceAct(m, { ...press, label: "Resume" }, e, "menubar")).toEqual({ ok: false, message: "No longer available" });
+    expect(await performGlanceAct(m, press, e, "island")).toEqual({ ok: false, message: "No longer available" });
+    expect(e.pressWidget).not.toHaveBeenCalled();
+    expect(await performGlanceAct(m, press, e, "menubar")).toEqual({ ok: false, message: "Focus is not running." });
   });
 });
 

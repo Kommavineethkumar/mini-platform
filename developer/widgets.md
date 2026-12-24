@@ -24,7 +24,7 @@ Use a widget for something worth a glance. Use a [status line](surfaces.md) for 
 }
 ```
 
-- **`placements`** says where the widget may go: `sidebar`, `dashboard` or `topbar`. Without it the widget is for the Dashboard only. The Widget Gallery will not place a widget where it lists no placement.
+- **`placements`** says where the widget may go: `sidebar`, `dashboard` or `topbar`. Without it the widget is for the Dashboard only. The Widget Gallery will not place a widget where it lists no placement. In the top bar a widget is a chip with its `glance`; pressing the chip opens a card with the whole widget, its buttons and its box.
 - **`preview`** is sample `WidgetData` of up to 8 KB. The Widget Gallery shows it, also for an app the person has not installed yet, so it must be static and believable. Mini never calls your action to draw a gallery card.
 - **`detail`** (`{"view": "main", "params": {}}`) opens a view of your app when the widget is clicked; **`detailAction`** names a second `none` action that returns `WidgetData` for a sheet. Give at most one.
 - **`needs`** lists capabilities a run of this widget may use. It can only be a subset of what your app declares. A widget with no `needs` can use whatever the app has.
@@ -60,13 +60,13 @@ return {
     action: { id: "board.complete.v1", label: "Done", icon: "check", input: { id: t.id },
               done: "Marked done", undo: { id: "board.reopen.v1", input: { id: t.id } } },
   })),
-  actions: [{ id: "board.today.plan.v1", label: "Plan my day", icon: "sparkle" }],
+  actions: [{ id: "board.today.plan.v1", label: "Plan my day", icon: "wand" }],
   add: { id: "board.create.v1", label: "Add a task", field: "title", input: { due: today }, done: "Task added" },
 };
 ```
 
 - **`items[].action`** is one button for the row.
-- **`actions`** are at most three buttons for the widget itself. The first is also offered on the widget's row in the menu bar, so put the most useful one first.
+- **`actions`** are at most three buttons for the widget itself. The first is also offered on the widget's row in the menu bar, so put the most useful one first and keep its label to 24 characters. The row cannot show what a button is about to act on, so that one should make sense on its own: "Pause", not "Done".
 - **`add`** is a box to type one line into. The words go to `field` of the action's input, with `input` beside it.
 - **`done`** is what Mini says once the action worked (at most 80 characters), and **`undo`** names the action that takes it back. Give `undo` for anything that makes a row disappear.
 

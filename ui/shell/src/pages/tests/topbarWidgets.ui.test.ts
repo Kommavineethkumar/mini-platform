@@ -158,9 +158,10 @@ describe("the top bar widget chips", () => {
     }
   });
 
-  it("does not announce a menu its press does not open; the options menu is on Shift+F10", async () => {
+  it("announces the card its press opens, and not a menu; the options menu is on Shift+F10", async () => {
     await mountBar();
-    expect(chips()[0]?.hasAttribute("aria-haspopup")).toBe(false);
+    expect(chips()[0]?.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(chips()[0]?.getAttribute("aria-expanded")).toBe("false");
     expect(chips()[0]?.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
   });
 
