@@ -3,10 +3,12 @@
 // The Dashboard is a normal app (`app:dev.mini.dashboard`); the host picks it for a fresh profile and the
 // organisation can fix it (`dashboard.startPage`, D4), in which case it reports `general.startPageLocked`.
 
-export const DASHBOARD_APP_ID = "dev.mini.dashboard";
+import * as MINI from "@mini/types/appIds";
+
+export const DASHBOARD_APP_ID = MINI.dashboard;
 export const DASHBOARD_START = `app:${DASHBOARD_APP_ID}`;
 /** "New tab" (flow ACC-22): the Browser opens with a blank tab of its own, ready to type into. */
-export const BROWSER_APP_ID = "dev.mini.browser";
+export const BROWSER_APP_ID = MINI.browser;
 export const NEW_TAB_START = "newtab";
 
 export type StartOption = { value: string; label: string };
