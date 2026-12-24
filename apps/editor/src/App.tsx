@@ -1132,7 +1132,7 @@ export function App() {
     if (!t) return;
     const buffer = stateOf(path), baseline = saved.current.get(path);
     const dirty = buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
-    if (dirty) setConfirmClose({ path });
+    if (dirty || together.now.current?.losing(path)) setConfirmClose({ path });
     else doClose(path);
   };
 
@@ -1147,6 +1147,8 @@ export function App() {
       return;
     }
     if (activeRef.current !== review.path) activate(review.path);
+    const shared = tabsRef.current.find((t) => t.path === review.path && t.live);
+    if (shared) { setSaveAs({ token: Symbol(), path: review.path, name: shared.name, closeAfter: true, copy: true }); return; }
     if (activeRef.current === review.path) void save(true).then(clean => { if (clean) doClose(review.path); });
   };
 
@@ -1459,6 +1461,7 @@ export function App() {
       void forgetMakers(new Set([path])); // the person made this file: a maker kept for a file once at this path is not its own
       if (copy) {
         setSaveAs(null); refreshTree(); mini.ui.toast(`Saved a copy as ${basename(path)}`);
+        if (closeAfter) doClose(draftPath);
         return;
       }
       const current = activeRef.current === draftPath ? view.current?.state : states.current.get(draftPath);
@@ -2509,7 +2512,8 @@ export function App() {
   const together = useTogether({
     view: () => view.current, front: () => activeRef.current, state: stateOf, change: changeBuffer, workspace: () => wsRef.current,
     tab: () => { const t = tabsRef.current.find((x) => x.path === activeRef.current); return t?.kind === "text" ? { path: t.path, name: t.name, file: !t.draft && !t.unavailable && saved.current.has(t.path) } : null; },
-    open: (path) => openFile(path), addTab: addLiveTab, show: (path) => activate(path), closeTab: doClose,
+    open: (path) => openFile(path), addTab: addLiveTab, show: (path) => activate(path), closeTab: (path, ask) => { if (ask) setConfirmClose({ path }); else doClose(path); },
+    keepTab: (path) => { patchTab(path, { live: false, dirty: true }); tabsRef.current = tabsRef.current.map((t) => t.path === path ? { ...t, live: false, dirty: true } : t); },
     saveCopy: (path) => setSaveAs({ token: Symbol(), path, name: tabsRef.current.find((t) => t.path === path)?.name ?? "", closeAfter: false, copy: true }),
   }, active);
   /** The last commit is a choice only where there is one. */
@@ -3037,9 +3041,9 @@ export function App() {
         </Dialog>
       )}
       {confirmClose && (
-        <Dialog title={`Save changes to ${closingName}?`} sub="Your edits will be lost if you don't save them." width={420} onClose={() => resolveClose(confirmClose, "cancel")}
+        <Dialog title={closingTab?.live ? `Save a copy of ${closingName}?` : `Save changes to ${closingName}?`} sub={closingTab?.live ? "What you typed last reached nobody. It will be lost if you don't save a copy." : "Your edits will be lost if you don't save them."} width={420} onClose={() => resolveClose(confirmClose, "cancel")}
           footer={<><Button kind="danger" onClick={() => resolveClose(confirmClose, "discard")}>Don't save</Button><Button onClick={() => resolveClose(confirmClose, "cancel")}>Cancel</Button>
-            <Button kind="primary" onClick={() => resolveClose(confirmClose, "save")}>Save</Button></>}>
+            <Button kind="primary" onClick={() => resolveClose(confirmClose, "save")}>{closingTab?.live ? "Save a copy…" : "Save"}</Button></>}>
           {closingDir && <span class="muted">In {closingDir}</span>}
         </Dialog>
       )}

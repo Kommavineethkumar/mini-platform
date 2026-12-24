@@ -306,3 +306,15 @@ describe("App with Start", () => {
     expect(root.querySelector('[role="log"]')?.textContent).toContain("A habit tracker");
   });
 });
+
+it("with apps of the person's own, a narrow window shows two ideas until More ideas is pressed", async () => {
+  const css = (await import("node:fs")).readFileSync("src/styles.css", "utf8");
+  expect(css).toMatch(/@media \(max-width: 720px\) \{ \.bd-start-col:has\(> \.bd-apps\) > \.bd-start-ideas:not\(\[data-more\]\) \.bd-start-cards > li:nth-child\(n \+ 3\) \{ display: none; \} \}/);
+  const at = document.body.appendChild(document.createElement("div"));
+  await act(async () => { render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, apps: [{ id: "a", name: "Tally", blueprint: "quick", updatedAt: 1 }] }), at); });
+  const ideas = () => at.querySelector(".bd-start-ideas");
+  expect(ideas()?.hasAttribute("data-more")).toBe(false);
+  await act(async () => { [...at.querySelectorAll("button")].find((b) => b.textContent === "More ideas")?.click(); });
+  expect(ideas()?.hasAttribute("data-more")).toBe(true);
+  render(null, at); at.remove();
+});

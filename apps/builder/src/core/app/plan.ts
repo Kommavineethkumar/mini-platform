@@ -2,7 +2,7 @@
 // show it to the person in plain words, plan a large change against it, and check the finished app against its DONE WHEN
 // list. The meta-prompt that writes the first plan is in prompt.ts; everything here reads or extends that plan.
 // Pure: no DOM, no Preact.
-import { notesText } from "../appnotes";
+import { type Minded, notesText } from "../appnotes";
 import { MAX_CHANGE_PLAN_CHARS } from "./history";
 import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer } from "./planread";
 import { jobsOf, jobWords } from "./jobs";
@@ -177,7 +177,7 @@ export function changeSystemPrompt(): string {
  * what the app may read from other apps (`catalogText`), when the change is about any of it. `now` is what the app's file holds
  * today (`appNow`), which the plan may have fallen behind.
  */
-export function changePlanMessages(brief: string, change: string, notes?: readonly string[], catalog?: string, now = ""): PromptMessage[] {
+export function changePlanMessages(brief: string, change: string, notes?: Minded, catalog?: string, now = ""): PromptMessage[] {
   const asked = `${now ? `${now}\n\n` : ""}The change the person asked for:\n${change}${notesText(notes)}${catalog ? `\n\n${catalog}` : ""}\n\nWrite the change plan.`;
   const intro = "The plan the app was built from:";
   const fitted = fitBrief(brief, estimateTokens(CHANGE_SYSTEM_PROMPT) + estimateTokens(intro) + estimateTokens(asked) + CHANGE_PLAN_MAX_TOKENS);

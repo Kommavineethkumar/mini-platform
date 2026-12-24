@@ -54,11 +54,13 @@ export async function portal<T = Record<string, unknown>>(ctx: Pick<WorkerCtx, "
 }
 export const refusedFor = (e: unknown, reason: string): boolean => (e as Failed | null)?.status === 403 && (e as Failed).reason === reason;
 
+/** Whether this call works in a team's workspace. */
+export const inTeam = ({ context: c }: Pick<WorkerCtx, "context">): boolean => !!c.account && !!c.org && !!c.workspace && !String(c.workspace).startsWith("local:");
 /** The team place this call works in. A personal workspace has no team, and the caller is told so. */
 export async function placeOf(ctx: Pick<WorkerCtx, "cap" | "context">): Promise<Place> {
   const { account, org, workspace, project } = ctx.context;
   const ws = String(workspace ?? "");
-  if (!account || !org || !ws || ws.startsWith("local:")) throw coded("invalid_input", "This is a personal workspace, so there is no team here. Switch to a team workspace in Mini, then try again.");
+  if (!account || !org || !inTeam(ctx)) throw coded("invalid_input", "This is a personal workspace, so there is no team here. Switch to a team workspace in Mini, then try again.");
   const wsId = ws.startsWith(`${account}/`) ? ws.slice(account.length + 1) : ws;
   type Named = { id?: unknown; name?: unknown };
   const answer = await portal<{ user?: Named; orgs?: (Named & { workspaces?: (Named & { projects?: Named[] })[] })[] }>(ctx, "GET", "me");

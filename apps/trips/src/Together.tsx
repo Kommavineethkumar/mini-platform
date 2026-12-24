@@ -3,17 +3,12 @@ import { Avatar, BusyButton, Button, Checkbox, Dialog, ErrorNote, Icon } from "@
 import { useState } from "preact/hooks";
 import type { SharedRow, TripRow } from "./core";
 import { useSaving } from "./parts";
+import { names } from "./people";
 import { attempt, type Desk, type Sharing } from "./shared";
 import type { BookingOut } from "./worker";
 
 const FACES = 5;
 
-/** "you, Asha and 3 more". */
-export function names(all: readonly string[], most = 3): string {
-  const some = all.length > most ? [...all.slice(0, most - 1), `${all.length - most + 1} more`] : [...all];
-  const last = some.pop() ?? "";
-  return some.length ? `${some.join(", ")} and ${last}` : last;
-}
 export const goingText = (s: SharedRow): string => {
   const all = [...(s.iGo ? ["you"] : []), ...s.going];
   if (!all.length) return "Nobody is going yet";

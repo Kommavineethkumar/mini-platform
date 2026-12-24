@@ -301,6 +301,22 @@ describe("reviewing", () => {
     expect((await list()).ready).toBe(10);
     await expect(run("flashcards.review.undo.v1", undo)).rejects.toThrow("That card changed since, so it was left as it is.");
   });
+  it("tells how much was answered on each of the last 7 days, and in which decks, but never how it went", async () => {
+    const at0 = async () => (await run("flashcards.answered.v1", {})).days;
+    expect((await at0()).map((d) => d.answers)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    await add("A", 3); await add("B", 1);
+    const [item] = await review("A");
+    if (!item) throw new Error("nothing to review in A");
+    const { card } = await answer(item, "again");
+    for (const other of (await review("B")).slice(0, 1)) await answer(other, "easy");
+    expect((await at0())[0]).toMatchObject({ date: "2026-12-24", answers: 2, decks: [{ name: "A", answers: 1 }, { name: "B", answers: 1 }] });
+    await run("flashcards.review.undo.v1", { deck: item.deck, card: item.card.id, before: item.card.plan, after: card.plan });
+    expect((await at0())[0]).toMatchObject({ answers: 1, decks: [{ name: "B" }] });
+    host.clock.advance(3 * DAY);
+    expect((await at0()).map((d) => d.answers)).toEqual([0, 0, 0, 1, 0, 0, 0]);
+    host.clock.advance(4 * DAY);
+    expect((await at0()).every((d) => d.answers === 0)).toBe(true);
+  });
   it("two windows do not answer the same card twice", async () => {
     await add("A", 1);
     const item = await first();

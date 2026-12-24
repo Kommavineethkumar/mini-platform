@@ -144,7 +144,7 @@ export function arrivalLine(a: Arrival): string {
 export function crossedLine(a: Arrival): string {
   return a.fresh
     ? `This chat began fresh from ${fromWords(a)}: nothing crossed.`
-    : `This chat began with your customs note from ${fromWords(a)}: ${chars(a.chars)}, and nothing else from there.`;
+    : `This chat began with your note from ${fromWords(a)}: ${chars(a.chars)}, and nothing else from there.`;
 }
 
 /** The customs note's third press: start an empty chat in the other Room, with nothing from here. */

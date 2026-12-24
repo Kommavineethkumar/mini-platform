@@ -1,0 +1,18 @@
+/* Handing work over: the dialog (frame/HandWorkDialog.tsx) and what the teammate finds on Home (frame/HandedWorkCard.tsx). The card is
+   work, not a guess of Mini's, so its edge is whole and the suggestions wait while it is up. */
+.hand-part { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+.hand-part legend { padding: 0; }
+.hand-all { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit); color: var(--muted); font-size: var(--fs-sm); }
+.hand-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+
+.handed { display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; box-sizing: border-box; padding: var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); color: var(--ink); }
+.handed-top { display: flex; align-items: center; gap: var(--sp-3); }
+.handed-head { min-width: 0; overflow-wrap: anywhere; }
+.handed-head h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; }
+.handed-head p { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.handed-words { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-body); line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
+.handed-things { background: transparent; box-shadow: none; border: var(--bw) solid var(--hair-0); }
+.handed-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+:is(.new-here, .handed, .first-day) ~ .work-left, .work-left ~ :is(.season-card, .mise, .next-thing:not(.work-left), .starter-offer) { display: none; }
+.handed ~ :is(.first-day, .season-card, .mise, .next-thing, .starter-offer) { display: none; }
+@media (forced-colors: active) { .handed { border: var(--bw) solid CanvasText; } }
