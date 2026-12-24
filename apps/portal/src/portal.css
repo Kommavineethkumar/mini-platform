@@ -512,7 +512,7 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
   color: var(--muted); font-size: var(--fs-meta); font-weight: var(--c-label-wt, var(--fw-semibold)); letter-spacing: .01em;
 }
 .portal-shell > nav .row.portal-navadmin-head:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
-.portal-page .card, .portal-stats > *, .portal-provider {
+.portal-page .card, .portal-stats > * {
   background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--c-card-r, var(--r-lg));
@@ -593,7 +593,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 @keyframes portal-pulse { 0% { opacity: .25; transform: scale(.8); } 100% { opacity: 1; transform: none; } }
 
 @media (forced-colors: active) {
-  .portal-page .card, .portal-stats > *, .portal-provider, .portal-cardbtn, .portal-table, .portal-roadmap, .portal-chip, .portal-callout { border: 1px solid CanvasText; box-shadow: none; }
+  .portal-page .card, .portal-stats > *, .portal-cardbtn, .portal-table, .portal-roadmap, .portal-chip, .portal-callout { border: 1px solid CanvasText; box-shadow: none; }
   .portal-shell > nav .row[aria-current="page"] { outline: 1px solid CanvasText; box-shadow: none; }
   .portal-cardbtn[aria-pressed="true"], .portal-cardbtn[aria-current="true"], .portal-rowbtn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   /* Drawn fills carry the data here, so they keep a system colour (a meter's level) or their own (the roadmap's legend). */
