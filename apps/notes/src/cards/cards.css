@@ -1,0 +1,116 @@
+/* "See your notes as cards" (labs, labsCards). None of these classes is drawn while the switch is off. The sizes a card is
+   built of are the ones model.ts counts with (SIZE): change both. */
+
+/* The cards take the pane; their ground is the page's, so that the cards stand on it. */
+.notes .list.cards-wide { flex: 1; width: auto; min-width: 0; border-right: 0; background: var(--ground); }
+.notes .cards-wide .list-head { gap: var(--sp-2); padding: var(--sp-25) var(--sp-4) var(--sp-2); }
+.notes .cards-wide .list-head .grow { max-width: 420px; margin-right: auto; }
+.notes .cards-wide .list-head .btn { flex: none; }
+.notes .cards-by { gap: var(--sp-15); color: var(--ink2); }
+.notes .cards-by svg { color: var(--muted); }
+.cards-cap { padding: var(--sp-15) var(--sp-2) var(--sp-05); }
+.notes .cards-wide > .scroll { padding: 0; overflow-x: hidden; overflow-anchor: none; }
+.notes.compact .list.cards-wide .list-head { gap: var(--sp-15); }
+
+/* The ways into the other pages and the filters: one row that wraps, in place of a column as wide as the pane. */
+.notes .cards-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: 0 var(--sp-4) var(--sp-2); }
+.notes .cards-strip:empty { display: none; }
+.notes .cards-strip > [class$="-way"] { padding: 0; margin: 0; }
+.notes .cards-strip > [class$="-way"] .rail-row { width: auto; padding: 0 var(--sp-2); }
+.notes .cards-strip > .tags { max-width: 100%; padding: 0; margin: 0; }
+.notes .cards-strip > .pad { flex: 1 0 100%; padding: var(--sp-1) 0; }
+
+/* ---------------------------------------------------------------- the page */
+.notes .cards { padding: 0 var(--sp-4) var(--sp-4); transition: opacity var(--dur-base) var(--ease); }
+.notes .cards[data-stale] { opacity: .6; }
+.notes .cards-page { position: relative; }
+.notes .cards-group { position: absolute; }
+.notes .cards-rows { position: absolute; inset: 0; margin: 0; padding: 0; list-style-type: ""; pointer-events: none; }
+.notes .cards-head { position: sticky; top: 0; z-index: 2; /* style-ok: over the cards that pass under it */ display: flex; align-items: center; gap: var(--sp-15); box-sizing: border-box; height: calc(28px * var(--text-scale)); margin: 0 calc(-1 * var(--sp-4)); padding: var(--sp-05) var(--sp-4) 0; background: var(--ground); font-family: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); letter-spacing: -0.008em; color: var(--ink); }
+/* Cards go under it softly, and not along a line. */
+.notes .cards-head::after { content: ""; position: absolute; inset: 100% 0 auto; height: var(--sp-15); background: linear-gradient(var(--ground), transparent); pointer-events: none; }
+.notes .cards-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .cards-n { flex: none; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.notes .cards-end { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 420px; margin: var(--sp-5) auto 0; color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+.notes .cards-end .num { font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- a card */
+.notes li.card-cell { position: absolute; top: 0; left: 0; pointer-events: auto; }
+.notes .card-cell > .peer-outline { height: 100%; }
+.notes .item.note-card { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); cursor: pointer; font-size: var(--fs-sm); transition: box-shadow var(--dur-base) var(--ease), background-color var(--dur-fast) var(--ease); }
+.notes .item.note-card:hover { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.notes .item.note-card:active { background: var(--c-card-c, var(--raised2)); }
+.notes .item.note-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.notes .card-in { flex: 1; min-height: 0; display: flex; flex-direction: column; box-sizing: border-box; padding: var(--sp-35) var(--sp-35) var(--sp-3); }
+.notes .card-top { flex: none; display: flex; align-items: flex-start; gap: var(--sp-15); }
+.notes .item.note-card .title { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-semibold); text-align: start; line-height: calc(19px * var(--text-scale)); letter-spacing: -0.01em; }
+.notes .item.note-card .pin, .notes .item.note-card .since-dot { height: calc(19px * var(--text-scale)); align-items: center; }
+.notes .item.note-card .since-dot { height: 7px; margin-top: var(--sp-15); }
+.notes .card-body { flex: 1; min-height: 0; display: block; margin-top: 5px; /* style-ok: SIZE.bodyTop */ overflow: hidden; color: var(--ink2); text-align: start; line-height: calc(18px * var(--text-scale)); }
+.notes .card-body[data-cut] { -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent); /* style-ok: a mask, no colour is drawn */ }
+/* A note of a few words has the card to itself. */
+.notes .item.note-card[data-short] .title { -webkit-line-clamp: 5; font-size: var(--fs-lead); font-weight: var(--fw-medium); line-height: calc(22px * var(--text-scale)); }
+.notes .card-foot { flex: none; display: flex; align-items: center; gap: var(--sp-15); height: calc(26px * var(--text-scale)); box-sizing: border-box; padding-top: var(--sp-25); color: var(--muted); font-size: var(--fs-meta); }
+.notes .item.note-card .kind { color: var(--muted); }
+.notes .item.note-card .when { white-space: nowrap; }
+.notes .card-tags { flex: 1; min-width: 0; display: flex; justify-content: flex-end; gap: var(--sp-1); }
+.notes .card-tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.notes .card-more { flex: none; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- the words of a note, drawn small and calm */
+.notes .cb { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.notes .cb-gap { margin-top: 5px; /* style-ok: SIZE.block */ }
+.notes .cb-h { font-weight: var(--fw-semibold); color: var(--ink); -webkit-line-clamp: 1; }
+.notes .cb-quote { padding-inline-start: var(--sp-25); border-inline-start: 2px solid var(--hair2); color: var(--muted); }
+.notes .cb-item { display: flex; gap: var(--sp-15); }
+.notes .cb-words { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.notes .cb-mark { flex: none; min-width: calc(12px * var(--text-scale)); color: var(--muted); font-style: normal; text-align: center; font-variant-numeric: tabular-nums; }
+.notes .cb-box { position: relative; flex: none; display: grid; place-items: center; box-sizing: border-box; width: calc(12px * var(--text-scale)); height: calc(12px * var(--text-scale)); margin-top: calc(3px * var(--text-scale)); border-radius: 3.5px; /* style-ok: a small kit check box */ box-shadow: inset 0 0 0 1.25px var(--ctl-line); /* style-ok: the ring of the kit check box */ }
+.notes .cb-task[data-done] .cb-box { background: var(--muted); box-shadow: none; color: var(--raised); }
+.notes .cb-task[data-done] .cb-words { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--hair3); }
+/* Room for a finger about the box, and none of the card's own press in it. */
+.notes .cb-box[data-tick]::after { content: ""; position: absolute; inset: -5px -6px -5px -8px; }
+.notes .cb-box[data-tick]:hover { box-shadow: inset 0 0 0 1.5px var(--ink); /* style-ok: the ring of the kit check box */ }
+.notes .note-card:focus-visible .cb-box[data-next] { box-shadow: inset 0 0 0 1.5px var(--focus-ring); /* style-ok: the box Space ticks */ }
+.notes .cb-code { display: block; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); background: var(--fill); color: var(--muted); font-family: var(--mono); font-size: var(--fs-micro); text-align: left; }
+.notes .cb-code > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.notes .cb-table { display: grid; position: relative; column-gap: var(--sp-3); }
+.notes .cb-table[data-wide] { -webkit-mask-image: linear-gradient(to right, #000 70%, transparent); mask-image: linear-gradient(to right, #000 70%, transparent); /* style-ok: a mask, no colour is drawn */ }
+.notes .cb-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: inset 0 -1px 0 var(--hair-0); font-variant-numeric: tabular-nums; }
+.notes .cb-th { color: var(--muted); }
+.notes .card-body :is(strong) { font-weight: var(--fw-semibold); color: var(--ink); }
+.notes .card-body code { font-family: var(--mono); font-size: var(--fs-meta); color: var(--muted); }
+.notes .card-body .cw-link { color: var(--ink2); text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 2px; }
+.notes .card-body .cw-tag { color: var(--muted); }
+
+/* ---------------------------------------------------------------- its picture */
+.notes .card-pic { flex: none; position: relative; display: flex; align-items: center; justify-content: center; gap: var(--sp-15); height: 104px; padding: 0 var(--sp-35); background: var(--fill); color: var(--muted); font-size: var(--fs-sm); }
+.notes .card-pic.ready { padding: 0; }
+.notes .card-pic::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--hair-0); }
+.notes .card-pic img { display: block; width: 100%; height: 100%; object-fit: cover; animation: mini-fade var(--dur-enter) var(--ease); }
+.notes .card-pic-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- picking (labsPickNotes): the box stands in the card's corner */
+.notes .card-cell .pick-box { right: var(--sp-15); top: var(--sp-05); }
+.notes .card-cell[data-picked] .note-card { background: var(--c-card-c, var(--raised)); box-shadow: 0 0 0 2px var(--ink-fill); /* style-ok: a picked card is told by its ring and its box */ }
+.notes .scroll[data-picking] .card-cell .pick-box { height: 32px; }
+.notes .card-cell.pickable .item.note-card .when { visibility: visible; margin-right: 0; }
+.notes .card-cell.pickable .pin { transition: opacity var(--dur-fast) var(--ease); }
+.notes [data-picking] .card-cell .pin { opacity: 0; }
+.notes .card-cell.pickable:is(:hover, [data-picked], :has(.item:focus-visible)) .pin { opacity: 0; }
+
+/* Under cards the picked notes' line is as wide as the pane: its buttons are not. */
+.notes .cards-wide .pick-bar { padding: var(--sp-15) var(--sp-4) var(--sp-25); }
+.notes:not(.compact) .cards-wide .pick-acts .btn { flex: 0 0 auto; min-width: 116px; }
+.notes .cards-wide .list-foot { padding-inline: var(--sp-2); }
+
+/* While the notes are read. */
+.notes .cards-wait { display: grid; grid-template-columns: repeat(auto-fill, minmax(216px, 1fr)); gap: var(--sp-3); padding: var(--sp-8) var(--sp-4) var(--sp-4); }
+.notes .cards-ghost { display: flex; flex-direction: column; gap: var(--sp-25); min-height: 132px; box-sizing: border-box; padding: var(--sp-35); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+
+@media (prefers-contrast: more) { .notes .item.note-card { box-shadow: inset 0 0 0 1px var(--hair3); } }
+@media (forced-colors: active) {
+  .notes .item.note-card { border: 1px solid CanvasText; }
+  .notes .card-cell[data-picked] .note-card { outline: 2px solid Highlight; }
+  .notes .cb-box { border: 1px solid CanvasText; }
+}

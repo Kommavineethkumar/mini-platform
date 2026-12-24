@@ -19,6 +19,7 @@ import { walkRows } from "../shelf/ShelfRail";
 import { MoreNotesLine, type MoreNotes } from "./moreNotes";
 import type { PurgeChoice, Ref, Sel } from "./types";
 import type { Picking } from "../picknotes/usePickNotes";
+import type { Cards } from "../cards/useCards";
 
 type Hits = { query: string; kind: NoteKind | null; list: SearchHit[]; error?: string };
 type Shown = NoteView & { snippet?: string };
@@ -62,10 +63,12 @@ export interface NoteListProps {
   backChip?: ComponentChildren; backDays?: ReadonlyMap<string, string>;
   /** Pick several notes (labs): each row's box and whether it is picked. */
   pick?: Picking;
+  /** See your notes as cards (labs): the choice beside the order, and while the cards show, how they are arranged. */
+  cards?: Cards["head"];
 }
 
 /** Inside the header of the notes: search, the sort (my own in a room) and New note. */
-export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew, ask }: NoteListProps) {
+export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew, ask, cards, compact }: NoteListProps) {
   return (
     <>
     {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Mod+Enter; the row under it is the button */}
@@ -74,8 +77,11 @@ export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOn
       <Field value={query} onInput={setQuery} placeholder={ask?.placeholder ?? "Search notes"} icon="search" trailing={query ? undefined : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
     </div>
     {/* "sliders", not the funnel: the chips below are the filters, and this one changes the order. Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
-    <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />
-    <IconButton icon={readOnly ? "lock" : "plus"} label="New note" title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly} />
+    {cards?.wide ? cards.arrange : <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />}
+    {cards?.toggle}
+    {cards?.wide && !compact
+      ? <Button kind="primary" icon={readOnly ? "lock" : "plus"} title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly}>New note</Button>
+      : <IconButton icon={readOnly ? "lock" : "plus"} label="New note" title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly} />}
     </>
   );
 }
