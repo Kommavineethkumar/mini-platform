@@ -144,10 +144,12 @@ export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = ""
 
 /**
  * The preview iframe's sandbox. An html app may use `alert` / `confirm` / `prompt`, so it also gets `allow-modals`, and it may
- * save a file it made itself (a Blob behind `a[download]`), so it gets `allow-downloads` as the installed frame does. Nothing
- * here lets it navigate, open a window or reach the network: the CSP below still has `default-src 'none'`.
+ * save a file it made itself (a Blob behind `a[download]`), so it gets `allow-downloads` as the installed frame does. It also has
+ * `allow-forms`, as the installed frame does: without it the browser drops a form's submit before the app hears it, so Save and
+ * Enter do nothing here. Nothing lets it send, navigate, open a window or reach the network: the CSP below still has
+ * `default-src 'none'` and `form-action 'none'`.
  */
-export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow-scripts allow-modals allow-downloads" : "allow-scripts");
+export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow-scripts allow-forms allow-modals allow-downloads" : "allow-scripts");
 
 export interface AppPreviewOptions {
   theme: "light" | "dark";

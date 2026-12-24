@@ -159,7 +159,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
       ) : (
         sections.map((s) => (
           <div key={s.label || "all"}>
-            {s.label && <div class="sec">{s.label}</div>}
+            {s.label && <div class="sec" data-flip-key={`sec:${s.label}`}>{s.label}</div>}
             {s.items.map((n) => (
               <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} />
             ))}
