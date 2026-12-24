@@ -42,7 +42,7 @@ describe("Checkbox", () => {
   });
 
   it("has its ring and ticked state in CSS, and no new rule keys on :checked", () => {
-    expect(css).toMatch(/\.mini-check > \.box \{[^}]*border-radius: var\(--r-xs\);[^}]*box-shadow: inset 0 0 0 1\.5px var\(--hair3\);[^}]*transition: background-color var\(--dur-fast\) var\(--ease\), box-shadow var\(--dur-fast\) var\(--ease\);/);
+    expect(css).toMatch(/\.mini-check > \.box \{[^}]*border-radius: var\(--r-xs\);[^}]*box-shadow: inset 0 0 0 1\.5px var\(--ctl-line\);[^}]*transition: background-color var\(--dur-fast\) var\(--ease\), box-shadow var\(--dur-fast\) var\(--ease\);/);
     expect(css).toContain(".mini-check > .box[data-checked] { background-color: var(--accent-fill); color: var(--on-accent); box-shadow: none; }");
     expect(css.match(/\.mini-check > input:checked/g)).toBeNull();
   });
