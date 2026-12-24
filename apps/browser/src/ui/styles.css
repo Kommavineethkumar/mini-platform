@@ -281,7 +281,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dl-undo-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* Each download is a named group (a fieldset), drawn as a plain row: no frame, and free to shrink so long names truncate. */
 .dl-row { position: relative; display: flex; align-items: flex-start; gap: var(--sp-25); min-width: 0; margin: 0; border: 0; padding: var(--sp-15) var(--sp-1) var(--sp-15) var(--sp-2); border-radius: var(--c-row-r, 7px); }
-.dl-row:is(:hover, :focus-within) { background: var(--c-row-hov-c, var(--hover)); }
+.dl-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.dl-row:focus-within { background: var(--hover); }
 .dl-file { width: 30px; height: 30px; flex: none; border-radius: var(--c-tile-r, 7px); background: var(--fill2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .dl-main { flex: 1; min-width: 0; }
 .dl-name { font-size: var(--fs-body); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
@@ -332,7 +333,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .bm-layout { display: flex; gap: var(--sp-6); align-items: flex-start; }
 .bm-folder { display: flex; align-items: center; }
 .bm-nav { width: 100%; border: 0; background: transparent; text-align: start; font-weight: var(--fw-regular); }
-.bm-nav:hover, .bm-folder:is(:hover, :focus-within) .bm-nav { background: var(--c-row-hov-c, var(--hover)); }
+.bm-nav:hover, .bm-folder:hover .bm-nav { background: var(--c-row-hov-c, var(--hover)); }
+.bm-folder:focus-within .bm-nav { background: var(--hover); }
 .bm-nav[aria-current="page"], .bm-folder .bm-nav[aria-current="page"] { background: var(--sel); font-weight: var(--fw-semibold); }
 .bm-folders { width: 200px; flex: none; display: flex; flex-direction: column; gap: var(--sp-05); }
 .bm-new { margin-top: var(--sp-2); }
@@ -377,7 +379,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .hist-rows { list-style-type: ""; margin: 0; padding: 0; }
 .hist-row { display: flex; align-items: center; gap: var(--sp-25); height: 34px; padding: 0 var(--sp-2); border-radius: var(--c-row-r, 7px); }
 /* The keyboard lights a row as the pointer does: its buttons arrive on that ground, and stood on a lone patch of it. */
-.hist-row:is(:hover, :focus-within) { background: var(--c-row-hov-c, var(--hover)); }
+.hist-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.hist-row:focus-within { background: var(--hover); }
 /* The keyboard is on the page's name: the ring goes round the row, not round a box that the row's own buttons cut through. */
 .hist-row:has(> .lnk:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .hist-row > .lnk:focus-visible { outline: none; }
@@ -436,7 +439,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 /* Where rows take a pointer, the hidden controls of a page in History, a bookmark, a folder or a download keep no room for themselves: the name uses the
    whole row, and they arrive over its end on the row's own ground. */
 @media (hover: hover) {
-  .dl-row .row-acts { position: absolute; right: var(--sp-1); top: var(--sp-15); border-radius: var(--r-sm); background: linear-gradient(var(--hover), var(--hover)), var(--c-pop-c, var(--menu-bg)); }
+  .dl-row .row-acts { position: absolute; right: var(--sp-1); top: var(--sp-15); border-radius: var(--r-sm); background-color: var(--c-pop-c, var(--menu-bg)); background-image: linear-gradient(var(--hover), var(--hover)); }
   :is(.hist-rows .hist-row, .bm-layout .hist-row, .bm-folder):not(.renaming) { position: relative; }
   :is(.hist-rows .hist-row, .bm-layout .hist-row, .bm-folder):not(.renaming) .row-acts { position: absolute; right: var(--sp-1); }
   :is(.hist-rows, .bm-layout) .hist-row:not(.renaming) .row-acts { inset-block: var(--sp-05); border-radius: var(--c-row-r, 7px); padding-left: var(--sp-2); background: linear-gradient(var(--hover), var(--hover)), var(--ground); }
@@ -1163,6 +1166,13 @@ p.err { color: var(--danger-ink); }
 .prompt-bar.wt-bar { flex-wrap: wrap; justify-content: flex-end; row-gap: var(--sp-1); }
 .wt-bar > .prompt-t { flex: 1 1 240px; }
 .wt-line > .btn { min-width: calc(var(--sp-8) * 2); }
+/* Walkthroughs teammates have open now: a row each, on the new tab page and in the dialog. */
+.wt-now, .start-walks { list-style: none; margin: 0; padding: 0; }
+.wt-now { display: flex; flex-direction: column; gap: var(--sp-2); }
+.wt-now > li, .start-walks > li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.wt-now .t, .start-walks .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-now .t > .muted { margin-inline-start: var(--sp-2); }
+.start-picks.start-walks { margin-top: var(--sp-6); padding-inline: var(--sp-1); font-size: var(--fs-sm); color: var(--ink); }
 /* Recently closed on the start page (StartClosed.tsx): a quiet row of chips, one press brings a page back. */
 .start-closed-title, .start-picks-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .start-closed-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }

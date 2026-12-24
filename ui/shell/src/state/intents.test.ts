@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
-import { choiceDoing, choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentOne, intentVerb, linkAddress, linkChoices, linkKind, intentPress, noAppWords, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
+import { choiceDoing, choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentOne, intentVerb, linkAddress, linkChoices, linkKind, intentPress, noAppWords, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, sentPreview, summarize, withDefault } from "./intents";
 import { parseAppMessage } from "./bridgeMsg";
 
 const h = (id: string, extra: Partial<IntentHandler> = {}): IntentHandler => ({ id, intent: "open.url", appId: id.split("/")[0]!, appName: id, title: id, kind: "view", icon: "", ...extra });
@@ -176,6 +176,10 @@ describe("files, folders and terminals from other apps", () => {
     expect(summarize("show.changes", { paths: ["/w/a.ts", "/w/b.ts", 3] })).toBe("2 files");
     expect(summarize("show.changes", {})).toBe("Everything changed since your last commit");
     expect(noAppWords("show.changes", {})).toBe("No app here shows what changed in your files yet. Get one in the Library.");
+    for (const [intent, words] of [["show.note", "notes"], ["show.task", "tasks"], ["show.event", "events"]] as const) {
+      expect(noAppWords(intent, { id: "x" })).toBe(`No app here opens ${words} yet. Get one in the Library.`);
+      expect(intentVerb(intent)).toBe("Open in");
+    }
     expect(noAppWords("open.places", { text: "a.ts:1" })).toBe("No app here opens the places a text names yet. Get one in the Library.");
     expect(noAppWords("find.text", { text: "price" })).toBe("No app here finds text in your files yet. Get one in the Library.");
     expect(summarize("find.text", { text: "price" })).toBe("price");
@@ -214,5 +218,14 @@ describe("an intent in words", () => {
     expect(onlyView([h("com.acme.x/view:main")])).toBe(false);
     expect(onlyView([h("dev.mini.agent/view:panel"), h("dev.mini.notes/view:capture")])).toBe(false);
     expect(onlyView([])).toBe(false);
+  });
+});
+
+describe("a picture on its way (share.file)", () => {
+  it("is shown as itself, with its name and the site it is from, and only when it is one", () => {
+    const data = { name: "Harbour.jpg", mime: "image/jpeg", base64: "/9j/AAAA", title: "Harbour at dawn" };
+    expect(sentPreview("share.file", data)).toEqual({ title: "Harbour at dawn", picture: "data:image/jpeg;base64,/9j/AAAA" });
+    expect(sentPreview("share.file", { ...data, url: "https://port.example/guide" }).also).toBe("From port.example");
+    for (const bad of [{ mime: "image/svg+xml" }, { mime: "text/vcard" }, { base64: '"onerror="x' }]) expect(sentPreview("share.file", { ...data, ...bad })).toEqual({ title: "Harbour.jpg" });
   });
 });

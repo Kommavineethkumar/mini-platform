@@ -36,9 +36,9 @@ beforeEach(() => {
   setUp(on(5, 7));
   lab.settings = { labsBring: true };
   lab.apps = [{ id: "dev.mini.notes" }, { id: "dev.mini.browser" }, { id: "dev.mini.reader" }];
-  lab.actions = ["notes.search.v1", "notes.list.v1", "browser.tabs.list.v1", "reader.library.list.v1"].map((id) => ({ id }));
+  lab.actions = ["notes.search.v1", "notes.list.v1", "browser.tabs.list.v1", "editor.files.recent.v1"].map((id) => ({ id }));
   lab.call.mockImplementation(async (action) => (action.startsWith("notes.") ? { notes: [{ id: "n1", title: "Launch plan" }, { id: "n2", title: "Old numbers" }] }
-    : action === "browser.tabs.list.v1" ? { tabs: [{ url: "https://a.example/spec", title: "Launch spec" }] } : { documents: [{ path: "papers/launch.pdf", title: "Launch paper" }] }));
+    : action === "browser.tabs.list.v1" ? { tabs: [{ url: "https://a.example/spec", title: "Launch spec" }] } : { files: [{ path: "papers/launch.pdf" }] }));
   lab.shared.rows = [row("a", { title: "Workshop", start: on(6, 9), end: on(6, 11), attendees: [asha, ben] }), row("w", { title: "Standup", start: on(5, 10), end: on(5, 11), repeat: "daily", host: asha, attendees: [me] })];
   lab.mine.rows = [row("a", { title: "Dentist", start: on(7, 9), end: on(7, 10) })];
 });
@@ -64,7 +64,7 @@ it("finds things in the other apps from the keyboard, keeps them for this event 
   await press("Add something to have ready");
   await settle();
   expect(document.activeElement).toBe(field());
-  expect(options().map((o) => o.textContent)).toEqual(["Launch planNotes", "Old numbersNotes", "Launch speca.example", "Launch paperpapers"]);
+  expect(options().map((o) => o.textContent)).toEqual(["Launch planNotes", "Old numbersNotes", "Launch speca.example", "launch.pdfpapers"]);
   await typeIn("launch");
   await key("ArrowDown");
   expect(field().getAttribute("aria-activedescendant")).toBe(options()[1]?.id);

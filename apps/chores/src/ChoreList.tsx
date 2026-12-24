@@ -1,5 +1,5 @@
 // The list, in groups that show only when they hold something. Each row opens its chore, marks it done, or opens its menu.
-import { Button, Disclosure, Icon, IconButton, ListRow, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Disclosure, Icon, IconButton, ListRow, listStep, useKeepFocus, useListMotion } from "@mini/kit";
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { compareRows, type ChoreRow, type Status } from "./core";
@@ -36,14 +36,16 @@ function Row({ row, held, open, showPlace, folded, look, onOpen, onDone, onResum
 
 const GROUPS: readonly { status: Status; title: string }[] = [{ status: "due", title: "Due" }, { status: "soon", title: "Soon" }, { status: "later", title: "Later" }];
 
-/** Up and Down go to the same control of the next row (rowStops.ts has the Tab stops). */
-function moveRows(e: KeyboardEvent): void {
-  if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
+/** Up and Down go to the same control of the next row, or to its first; Home and End to the first and last row (rowStops.ts has the Tab stops). */
+export function moveRows(e: KeyboardEvent): void {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]");
   const row = from?.closest("li");
   if (!from || !row) return;
-  const rows = [...(e.currentTarget as HTMLElement).querySelectorAll("li")].filter((li) => li.getClientRects().length > 0);
-  const to = rows[rows.indexOf(row) + (e.key === "ArrowDown" ? 1 : -1)]?.querySelector<HTMLElement>(`[data-col="${from.dataset.col}"]`);
+  const rows = [...(e.currentTarget as HTMLElement).querySelectorAll("li")].filter((li) => li.getClientRects().length > 0 && li.querySelector("[data-col]"));
+  const next = rows[listStep(e.key, rows.indexOf(row), rows.length) ?? -1];
+  if (!next || next === row) return;
+  const to = next.querySelector<HTMLElement>(`[data-col="${from.dataset.col}"]`) ?? next.querySelector<HTMLElement>("[data-col]");
   if (!to) return;
   e.preventDefault();
   (to.matches("button") ? to : to.querySelector<HTMLElement>("button"))?.focus();

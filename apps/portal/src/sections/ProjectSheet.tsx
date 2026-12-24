@@ -33,7 +33,7 @@ import { StartLike } from "./StartLike";
 import { NotSaid, TellLine, notSaid, saidWords, telling, useTellChannels, whyNot, type Unsaid } from "./TellChannel";
 import { WorkspaceHome } from "./WorkspaceHome";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
-import { Panel, Rows } from "../moves";
+import { Panel, Rows, List } from "../moves";
 import { SEEN_AT_ONCE, SeenByLine } from "./SeenByLine";
 import { SinceLooked, milestoneByMe } from "./SinceLooked";
 
@@ -157,7 +157,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
       <Section title="Open tasks" sub={open.length ? `${open.length}` : undefined}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div>
           : open.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing open here.</div> : (
-          <ul class="portal-list" aria-label={`Open tasks in ${row.name}`}>
+          <List class="portal-list" aria-label={`Open tasks in ${row.name}`}>
             {open.slice(0, 10).map((t) => (
               <li key={t.id} class="portal-row">
                 <button type="button" class="portal-rowbtn" onClick={() => openBoard(s, { ...row, task: t.id })} aria-label={`${t.title}. ${assigneeName(t)}${t.due ? `. ${dueText(t.due, today)}` : ""}. Open on the board`}>
@@ -172,7 +172,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
                 </button>
               </li>
             ))}
-          </ul>
+          </List>
         )}
         {open.length > 10 && <div class="hint">{open.length - 10} more on the board.</div>}
       </Section>
@@ -554,10 +554,10 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
           {(offer || canUndo) && <Button size="sm" disabled={busy || unfinished} describedBy={foundId} onClick={(e) => { if (e.detail < 2) (canUndo ? takeBack : start)(); }}>{canUndo ? "Undo" : "Start from what happened"}</Button>}
         </div>
         <div id={foundId} class="hint" role="status" style={{ margin: "var(--sp-1) 0 var(--sp-15)" }}>{line}</div>
-        <TextArea ariaLabel="Update" disabled={busy} rows={Math.min(14, Math.max(7, body.split("\n").length + 1))} value={body} onInput={(v) => { edit({ body: v }); setSecret(false); typedBody(v); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
+        <TextArea ariaLabel="Update" required invalid={secret || (show && !!errors.body)} describedBy="checkin-body-e" disabled={busy} rows={Math.min(14, Math.max(7, body.split("\n").length + 1))} value={body} onInput={(v) => { edit({ body: v }); setSecret(false); typedBody(v); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
-          {secret ? <span role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
-            : show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>
+          {secret ? <span id="checkin-body-e" role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
+            : show && errors.body ? <span id="checkin-body-e" role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>
             : <span>Never put passwords, tokens or keys in a check-in.</span>}
           <span class="num" style={{ marginLeft: "auto", color: body.length > UPDATE_MAX_BODY ? "var(--danger-ink)" : undefined }}>{body.length} of {UPDATE_MAX_BODY}</span>
         </div>
@@ -730,7 +730,7 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
     <Dialog title={m ? `Edit ${m.title}` : `New milestone in ${row.name}`} width={460} onClose={dismiss}
       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || descriptionUnfinished || (!!m && !Object.keys(changedFields(draft)).length)} onClick={save}>{m ? "Save milestone" : "Add milestone"}</Button></>}>
       <div role="status">{dismissBlocked && `Unsaved milestone changes. Choose ${m ? "Save milestone" : "Add milestone"} or Cancel.`}</div>
-      <Field label="Name" value={draft.title} autoFocus disabled={busy} onInput={title => edit({ title })}
+      <Field label="Name" required value={draft.title} autoFocus disabled={busy} onInput={title => edit({ title })}
         onCompositionStart={() => { composingName.current = true; }}
         onCompositionEnd={title => { edit({ title }); composingName.current = false; }}
         onEnter={save} placeholder="Beta" error={show ? errors.title : undefined} />

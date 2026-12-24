@@ -4,11 +4,12 @@ import { mini, type VaultItemMeta } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindIcon, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
-import { Change, type ChangeHost } from "./changeFlow";
+import { AWAY_MS, Change, type ChangeHost } from "./changeFlow";
+import { besideParams, loginFromParams } from "./beside";
 import { ChangePassword, KeptNote, generatedStore as newGeneratedStore, type GeneratedStore } from "./ChangePassword";
 import { CheckPassphrase } from "./CheckPassphrase";
 import { clearCopied, copyText } from "./clipboard";
@@ -20,6 +21,7 @@ import { nameList, tidyGroups, type TidyRow } from "./tidyCore";
 import { LAST_IMPORT_KEY, readLastImport } from "./importUndo";
 import { focusFell, useFocusBack } from "./focus";
 import { heldDelete } from "./heldDelete";
+import { NewPassword } from "./NewPassword";
 import { NoteFields } from "./NoteFields";
 import { missingField, noteForm, noteText, suggestedName, type NoteFormId, type NoteValues } from "./noteForms";
 import { KeptByMini } from "./KeptByMini";
@@ -371,6 +373,8 @@ export function App() {
   // The login whose password is being changed, in place of its details (ChangePassword.tsx).
   const [changing, paintChanging] = useState<Change | null>(null);
   const changeNow = useRef<Change | null>(null);
+  /** The item that was open when Vault was hidden: its id and when, nothing of what it holds. It opens again on return. */
+  const openAway = useRef<{ id: string; at: number }>();
   /** The change that was open when Vault was hidden (changeFlow.ts). In memory only; it opens again on return. */
   const changeAway = useRef<Change | null>(null);
   const setChanging = (change: Change | null) => { changeNow.current = change; paintChanging(change); };
@@ -378,6 +382,11 @@ export function App() {
   const changeStays = () => changeOpen.current && !!changeNow.current?.hold();
   const changeOpen = useRef(false);
   const changeWanted = useRef<string | null>(null);
+  const besideWanted = useRef<string | null>(null);
+  /** The login on screen was handed over on the way to its site: its details say how to go on there. */
+  const [signingIn, setSigningIn] = useState("");
+  /** The login something was copied from in the main area, where the copy goes as soon as another app is opened. */
+  const [copiedFrom, setCopiedFrom] = useState("");
   /** How a change ended while nobody could see it. Names the login, never the password. */
   const [changeNote, setChangeNote] = useState("");
   /** Beside "Your vault is locked": the login whose new password has its copy in there. */
@@ -385,10 +394,14 @@ export function App() {
   /** The kept copies whose line above the list was sent away, until Vault opens again. */
   const [quietCopies, setQuietCopies] = useState<ReadonlySet<string>>(new Set());
   const onScreen = useRef(true);
+  /** The id that `signingIn` and `copiedFrom` are about. */
+  const lastOpen = useRef<string>();
   const setDetail = (item: Item | null) => {
     selectedDetail.current = item;
     if (changeNow.current && changeNow.current.login.id !== item?.id) { changeNow.current.end(); setChanging(null); }
     setDeleteId("");
+    if (item?.id !== lastOpen.current) { setSigningIn(""); setCopiedFrom(""); }
+    lastOpen.current = item?.id;
     paintDetail(item);
   };
   const [hideSignal, setHideSignal] = useState(0);
@@ -454,9 +467,15 @@ export function App() {
       const change = changeNow.current;
       setChanging(null);
       if (change?.away()) changeAway.current = change;
+      openAway.current = selectedDetail.current ? { id: selectedDetail.current.id, at: Date.now() } : undefined;
       request.current++; setDetail(null); setBrought(null); setSaid(""); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1);
     };
-    const back = () => { onScreen.current = true; void refresh(); };
+    const back = () => {
+      onScreen.current = true;
+      const was = openAway.current;
+      openAway.current = undefined;
+      void refresh(was && Date.now() - was.at < AWAY_MS ? was.id : undefined);
+    };
     const syncVisibility = () => {
       const next = bridgeVisible && docVisible;
       if (next === wasVisible) return;
@@ -516,9 +535,21 @@ export function App() {
   // A change handed over from the main area: it opens once the list is here to find the login in.
   const [, wantTick] = useState(0);
   function wantChange(params: unknown) {
-    const id = changeFromParams(params);
-    if (id) { changeWanted.current = id; wantTick(n => n + 1); }
+    const id = changeFromParams(params), login = loginFromParams(params);
+    if (id) changeWanted.current = id;
+    if (login) besideWanted.current = login;
+    if (id || login) wantTick(n => n + 1);
   }
+  // A login handed over from the main area on the way to its site. What is being typed or changed here stays.
+  useEffect(() => {
+    const id = besideWanted.current;
+    if (!id || vault.status !== "unlocked") return;
+    besideWanted.current = null;
+    const item = vault.items.find(i => i.id === id && i.kind === "login");
+    if (!item || changeStays() || (formOpen && holdsTyped(currentForm.current))) return;
+    closeForm(); setPanel(null); setDetail(item); setSigningIn(id);
+    setSaid(`Showing details of ${item.name}.`);
+  });
   useEffect(() => {
     const id = changeWanted.current;
     if (!id || vault.status !== "unlocked") return;
@@ -655,6 +686,17 @@ export function App() {
   async function openSite(url: string) {
     const result = await Promise.resolve().then(() => mini.intents.send({ intent: "open.url", data: { url } })).catch(() => null);
     if (!result || (!result.ok && result.status === "error")) setMessage("Could not open the site from here. Copy its address into your browser.");
+  }
+
+  /** To the site of a login, or only to the side: from the main area Vault opens beside it first, on this login. */
+  function openBeside(item: Item, url: string | null) {
+    if (item.kind === "login" && inMainArea()) mini.ui.openView({ view: "main", slot: "sidebar-panel", params: { ...besideParams(item.id) } });
+    if (url) void openSite(url);
+  }
+  async function copyFromLogin(item: Item, text: string): Promise<boolean> {
+    const ok = await copyAndReport(text);
+    if (ok && inMainArea() && selectedDetail.current?.id === item.id) setCopiedFrom(item.id);
+    return ok;
   }
 
   async function saveItem(e: Event) {
@@ -997,12 +1039,9 @@ export function App() {
               <label class="field site-field">Site<input required aria-invalid={siteError} aria-describedby={siteError ? "vault-site-error" : undefined} inputMode="url" autoCapitalize="none" spellcheck={false} value={form.site} onInput={e => { setSiteError(false); setForm(current => ({ ...current, site: e.currentTarget.value })); }} placeholder="e.g. example.com" /></label>
               {siteError && <p id="vault-site-error" class="error" role="alert">Give the site as a web address, such as example.com.</p>}
               <label class="field">Username<input autoComplete="username" value={form.username} onInput={e => setForm(current => ({ ...current, username: e.currentTarget.value }))} /></label>
-              <label class="field">Password
-                <div class="input-action">
-                  <input required type="password" autoComplete="new-password" aria-describedby={easy ? "vault-easy" : undefined} value={form.password} onFocusOut={() => setPasswordTyped(!!currentForm.current.password)} onInput={e => setForm(current => ({ ...current, password: e.currentTarget.value }))} />
-                  <UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />
-                </div>
-              </label>
+              <NewPassword value={form.password} describedBy={easy ? "vault-easy" : undefined} hideSignal={hideSignal} fleeting={inMainArea()} onCopy={copyAndReport}
+                onLeave={() => setPasswordTyped(!!currentForm.current.password)} onInput={password => setForm(current => ({ ...current, password }))}
+                suggest={<UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />} />
               <p id="vault-easy" class="easy-note" role="status">{easy && `Easy to guess: ${easy}. Suggest password makes a strong one.`}</p>
               <Disclosure id="vault-more-details" title="More details" sub="2FA setup key, notes" open={detailsOpen} onToggle={setDetailsOpen}>
                 <label class="field">2FA setup key<input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Setup key (Base32) or otpauth:// link" /><small>The key or link from the site's 2FA setup page.</small></label>
@@ -1029,7 +1068,7 @@ export function App() {
           <ul class="item-list" role="list" aria-label="Items" ref={listRef}>
             {drawnItems.map((item, index) => <li key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
               <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); if (changeStays()) return; fromTidy.current = undefined; setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
-                <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={16} /></span>
+                <span class="item-icon"><Icon name={kindIcon(item.kind)} size={16} /></span>
                 <span class="item-text">
                   <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {kindLabel(item.kind)}, </span>}
                   <small>{item.site ? siteLabel(item.site) : item.username || kindLabel(item.kind)}</small>
@@ -1049,7 +1088,7 @@ export function App() {
           {detail && <section class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) showDetail(null); }}>
             <span class="detail-close"><IconButton icon="x" label="Close item details" onClick={() => showDetail(null)} /></span>
             <div class="detail-head">
-              <span class="item-icon lg" aria-hidden="true"><Icon name={detail.kind === "login" ? "globe" : detail.kind === "api_key" ? "key" : "note"} size={16} /></span>
+              <span class="item-icon lg" aria-hidden="true"><Icon name={kindIcon(detail.kind)} size={16} /></span>
               <div class="detail-title">
                 <h3>{detail.name}</h3>
                 <p>{kindLabel(detail.kind)}{detail.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}</p>
@@ -1063,10 +1102,10 @@ export function App() {
             {isKept(detail) && <p class="changed-note">The new password from a password change that was not finished. To read it, open Settings, Vault, find this note under Notes and press Show. Delete it once the login has it, or if you never used it on the site.</p>}
             <dl class="fields">
               {detail.site && <div><dt>{detail.kind === "api_key" ? "Provider" : "Site"}</dt><dd class="mono copyable"><span class="field-text" title={detail.site}>{siteLabel(detail.site)}</span>
-                {detailUrl && <IconButton icon="popout" size={13} label={`Open ${siteLabel(detail.site)}`} title="Open site" onClick={() => void openSite(detailUrl)} />}
+                {detailUrl && <IconButton icon="popout" size={13} label={`Open ${siteLabel(detail.site)}`} title={detail.kind === "login" && inMainArea() ? "Open site, with Vault beside it" : "Open site"} onClick={() => openBeside(detail, detailUrl)} />}
               </dd></div>}
               {detail.username && <div><dt>Username</dt><dd class="mono copyable"><span class="field-text">{detail.username}</span>
-                <IconSwapButton key={detail.id} icon="copy" activeIcon="check" size={13} label="Copy username" activeLabel="Username copied" kind="ghost" onClick={() => copyAndReport(detail.username ?? "")} />
+                <IconSwapButton key={detail.id} icon="copy" activeIcon="check" size={13} label="Copy username" activeLabel="Username copied" kind="ghost" onClick={() => copyFromLogin(detail, detail.username ?? "")} />
               </dd></div>}
               <div>
                 <dt>{detail.kind === "api_key" ? "Key" : detail.kind === "note" ? "Note" : "Password"}</dt>
@@ -1077,18 +1116,20 @@ export function App() {
                 </dd>
               </div>
             </dl>
+            {signingIn === detail.id && <p class="beside-note">To sign in with Mini’s Browser, press the username box on the page, then “Use saved login” beside the address. You can also copy the username here.</p>}
             {detail.updatedAt !== undefined && <p class="changed-note" title={new Date(detail.updatedAt).toLocaleDateString(undefined, { dateStyle: "long" })}>Last changed {changedAgo(detail.updatedAt)}
               {isOldLogin(detail) && <small>Any change counts, such as a new name, so the password can be older.</small>}</p>}
             {reused.has(detail.id) && <p class="reuse-note">
               <Icon name="warn" size={13} />
               <span>Uses the same password as {nameList((reused.get(detail.id) ?? []).flatMap(id => own.find(item => item.id === id)?.name ?? []))}. A different password for each site is safer. <small>Vault compares only passwords added while it is open.</small></span>
             </p>}
-            {detail.kind !== "portal_token" && <div class="detail-actions">
+            <div class="detail-actions">
               {detail.kind === "login" && <Button size="sm" icon="key" class="change-open" onClick={() => startChange(detail, false)}>Change password</Button>}
-              <Button size="sm" kind="ghost" icon="edit" title="Opens Settings, Vault, where items are shown and edited" onClick={openVaultSettings}>{detail.kind === "note" ? "Read or edit in Settings" : "Edit in Settings"}</Button>
-            </div>}
+              <Button size="sm" kind="ghost" icon="edit" title="Opens Settings, Vault, where items are shown and edited" onClick={openVaultSettings}>{detail.kind === "note" ? "Read or edit in Settings" : "Show or edit in Settings"}</Button>
+            </div>
             </>}
-            {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={copyAndReport} onMessage={setMessage} />}
+            {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={text => copyFromLogin(detail, text)} onMessage={setMessage} />}
+            {copiedFrom === detail.id && <p class="beside-note" role="status">Copied for as long as Vault is in view. To paste it in Mini, move Vault to the side and copy it there. <button type="button" class="change-link" onClick={() => openBeside(detail, null)}>Move Vault to the side</button></p>}
             {!isChanging && <div class="delete-area">
               {deleteReview?.id === detail.id
                 ? <><span>Delete this item permanently?</span><Button size="sm" kind="danger" onClick={() => removeItem(deleteReview)}>Confirm delete</Button><Button size="sm" kind="ghost" onClick={() => setDeleteId("")}>Cancel</Button></>
