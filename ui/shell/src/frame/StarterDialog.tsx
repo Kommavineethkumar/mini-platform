@@ -1,13 +1,15 @@
 // Start a workspace or project with a set of first items (docs/design/project-starters.md): choose the set, say what it is about and
 // when, and see every item it would add before any is made. One press adds them; the notice after it, and the command bar for a
-// day, take them out again.
+// day, take them out again. The team's own sets (state/savedSets.ts) are in the list too.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Radio, ago } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { AppIcon } from "../pages/common/ui";
 import { announce } from "../state/announce";
 import { appById, toast } from "../state/store";
-import { closeStarters, placeName, placeWord, readStarted, starterAppHere, starterSheet, undoStarter, type Started } from "../state/starters";
+import { closeStarters, openShape, placeName, placeWord, readStarted, starterAppHere, starterOffer, starterSheet, undoStarter, type Started } from "../state/starters";
+import { putSetBack, removeSet, savedSets } from "../state/savedSets";
+import type { SavedSet } from "../state/shapeOf";
 import { STARTER_APPS, STARTER_KINDS } from "../state/starterApps";
 import { NAME_MAX, STARTER_SETS, firstDate, itemLine, planStarter } from "../state/starterSets";
 import { focusFrontView } from "./focusReturn";
@@ -23,7 +25,8 @@ const count = (n: number): string => `${n} ${n === 1 ? "item" : "items"}`;
 function Starter({ scope }: { scope: CollabScope }) {
   const now = useRef(Date.now()).current, place = placeName(scope);
   const [setId, setSetId] = useState(STARTER_SETS[0].id);
-  const set = STARTER_SETS.find((s) => s.id === setId) ?? STARTER_SETS[0];
+  const [ours, setOurs] = useState<SavedSet[]>([]);
+  const own = ours.find((s) => s.set.id === setId), set = own?.set ?? STARTER_SETS.find((s) => s.id === setId) ?? STARTER_SETS[0];
   const [name, setName] = useState("");
   // The day as typed; until then the one the set starts out with.
   const [typed, setTyped] = useState<string | null>(null);
@@ -31,9 +34,10 @@ function Starter({ scope }: { scope: CollabScope }) {
   const [started, setStarted] = useState<Started | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
-  const live = useRef(true);
+  const live = useRef(true), radios = useRef<HTMLFieldSetElement>(null);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => { readStarted(scope).then((s) => { if (live.current) setStarted(s); }, () => { /* the press asks again */ }); }, []);
+  useEffect(() => { savedSets(scope).then((l) => { if (live.current) setOurs(l); }, () => { /* Mini's own sets are there */ }); }, []);
 
   const date = typed ?? firstDate(set, now);
   const plan = useMemo(() => planStarter(set, { name: name.trim() || place, date, now }), [set, name, date]);
@@ -56,7 +60,18 @@ function Starter({ scope }: { scope: CollabScope }) {
       if (live.current) { setError(why); setBusy(false); } else toast(why, { icon: "warn" });
     }
   };
-  const choose = (id: string) => { setSetId(id); setTyped(null); setOff(new Set()); announce(`${STARTER_SETS.find((s) => s.id === id)?.name}. The list below has changed.`); };
+  const choose = (id: string, title: string) => { setSetId(id); setTyped(null); setOff(new Set()); announce(`${title}. The list below has changed.`); };
+  const takeOut = async (s: SavedSet) => {
+    if (busy) return;
+    setBusy(true); setError(undefined);
+    try {
+      const gone = await removeSet(scope, s);
+      if (gone) toast(`“${s.set.name}” is taken out for everyone in ${scope.label.workspace}`, { action: "Undo", undo: true, onAction: () => { putSetBack(scope, s).catch((e: Error) => toast(e.message, { icon: "warn" })); } });
+      const now = await savedSets(scope).catch(() => ours.filter((x) => x !== s));
+      if (live.current) { setOurs(now); choose(STARTER_SETS[0].id, STARTER_SETS[0].name); radios.current?.querySelector("input")?.focus(); }
+    } catch (e) { if (live.current) setError((e as Error).message); }
+    if (live.current) setBusy(false);
+  };
 
   return (
     <Dialog class="starter" title={`Start ${place} with a set`} sub={`First items for everyone in this ${placeWord(scope)}. Nothing is added until you say so.`} width={600} onClose={busy ? undefined : closeStarters} footer={<>
@@ -64,9 +79,16 @@ function Starter({ scope }: { scope: CollabScope }) {
       <Button kind="primary" onClick={() => void make()} disabled={busy || !chosen.length || !!dateError}>{busy ? "Adding…" : chosen.length ? `Add ${count(chosen.length)}` : "Add items"}</Button>
     </>}>
       {started && <p class="starter-was">{started.by.id === scope.self?.id ? "You" : started.by.name} started this {placeWord(scope)} with “{started.name}” {ago(started.at)}. Another set is added beside what is there.</p>}
-      <fieldset class="starter-sets" disabled={busy}>
+      <fieldset ref={radios} class="starter-sets" disabled={busy}>
         <legend class="lbl">Set</legend>
-        {STARTER_SETS.map((s) => <Radio key={s.id} name="starter-set" checked={s.id === setId} onChange={() => choose(s.id)} label={s.name} sub={s.blurb} disabled={busy} />)}
+        {STARTER_SETS.map((s) => <Radio key={s.id} name="starter-set" checked={s.id === setId} onChange={() => choose(s.id, s.name)} label={s.name} sub={s.blurb} disabled={busy} />)}
+        {ours.map(({ set: s, by }) => <Radio key={s.id} name="starter-set" checked={s.id === setId} onChange={() => choose(s.id, s.name)} label={s.name} sub={`${s.blurb}. Saved by ${by.id === scope.self?.id ? "you" : by.name}`} disabled={busy} />)}
+        {(own || starterOffer.value?.key !== scope.key) && (
+          <div class="starter-own">
+            {own && <Button size="sm" kind="ghost" onClick={() => void takeOut(own)}>Take out this set</Button>}
+            {starterOffer.value?.key !== scope.key && <Button size="sm" kind="ghost" onClick={() => { closeStarters(); openShape(scope); }}>Save this {placeWord(scope)} as a set…</Button>}
+          </div>
+        )}
       </fieldset>
       <div class="starter-asks">
         <Field label={set.nameLabel} value={name} placeholder={place} onInput={(v) => setName([...v].slice(0, NAME_MAX).join(""))} disabled={busy} />
