@@ -173,7 +173,7 @@ describe("Agent widgets and intent", () => {
     expect(fleetPreview?.items?.[0]?.subtitle).toBe(botStateLine({ why: "circuit" }));
   });
 
-  it("Bots: an empty state that points to Bot Studio", () => {
+  it("Bots: an empty state that points to Bots", () => {
     const empty = botsWidget([], undefined, NOW);
     expect(checkWidgetData(empty)).toBeNull();
     expect(empty).toMatchObject({ kind: "empty", title: "Bots", empty: { text: "No bots yet. A bot does a job for you by itself. Make one in Bots." } });
