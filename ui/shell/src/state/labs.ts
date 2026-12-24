@@ -264,9 +264,7 @@ export type LabId =
   | "jsonview"
   | "logview"
   | "database"
-  | "readaloud"
-  | "formblanks"
-  | "chaptertime"
+  | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
   | "findtime"
   | "holdfocus"
@@ -362,6 +360,8 @@ export type LabId =
   | "player"
   | "translate"
   | "comparepages"
+  | "pagelinks"
+  | "videonotes"
   | "newsshort"
   | "pageguide"
   | "siteswait"
@@ -468,7 +468,6 @@ export type LabId =
   | "bring"
   | "taskseverywhere"
   | "branchwork"
-  | "pagelinks"
   | "sametab"
   | "keepwidget"
   | "appdates"
@@ -490,6 +489,9 @@ export type LabId =
   | "makeapp"
   | "darkpages"
   | "filldetails"
+  | "typedkept"
+  | "pagewords"
+  | "hideparts"
   | "workspacehistory"
   | "lookphotos"
   | "pdfpages"
@@ -3265,7 +3267,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "linecomments",
     name: "Comments on a line",
-    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. Name someone with @, or make a task of a comment. The file is not sent, only the lines you see in the box. While a file has comments, teammates can see its name and that you have it open.",
+    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. Or ask teammates to look at a change you made: they comment on its lines and say if it looks good. Only the lines you are shown are sent, not the file. Teammates see a commented file's name and that you have it open.",
     where: "Editor, in a team workspace: More, \"Comment on this line\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsComments" },
   },
@@ -3866,6 +3868,15 @@ export const LABS: readonly Lab[] = [
     where: "Browser, beside the address",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageLinks" },
   },
+  // Notes on a video (docs/design/video-notes.md): the Browser's own setting (apps/browser videoNotesGate.ts, videoNotes.ts,
+  // core/videoNotes*, ui/VideoNotes.tsx). Off, no page is looked at for a video and nothing is kept.
+  {
+    id: "videonotes",
+    name: "Notes on a video",
+    sentence: "Write notes beside a long video while it plays. Each keeps its time, and a press takes the video there. Set the speed, repeat a part, keep a picture, or put it all in Notes. Notes stay on this device; a private tab keeps nothing, and the Agent's tabs are never read.",
+    where: "Browser, beside the address while a page has a video longer than three minutes; Browser menu: \"Notes on this video\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsVideoNotes" },
+  },
   // A link goes to the page you already have open (docs/design/page-links.md): the Browser's own setting (apps/browser core/sameTab.ts,
   // sameTab.ts). Off, a link matches only a tab at the very same address, or opens one more.
   {
@@ -3901,6 +3912,33 @@ export const LABS: readonly Lab[] = [
     sentence: "Keep your name, address, phone and email once, as one set or a few, like Home and Work. When a form asks for them, see exactly what goes where, untick what you don't want to give, and fill it in with one press. Undo puts back what was there. They stay on this device, sealed: no Agent or other app can read them there. Card numbers, birth dates, ID numbers and passwords are never kept or filled.",
     where: "Browser, beside the address while a form asks for them; Browser menu: \"Fill in your details…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDetails" },
+  },
+  // Keep what you type (docs/design/typed.md): the Browser's own setting (apps/browser typedGate.ts, typed.ts, core/typed*,
+  // ui/Typed*.tsx). Off, nothing typed is read, nothing is offered and nothing is kept.
+  {
+    id: "typedkept",
+    name: "Keep what you type",
+    sentence: "A long reply isn't lost when a page reloads or a tab closes: Mini offers your words back. Text in larger boxes is kept on this device, sealed, for 14 days. Never passwords, cards, codes, ID numbers, sign-in or payment forms, private tabs or the Agent's tabs. Turning this off deletes what was kept.",
+    where: "Browser, beside the address when you come back to a page; Browser menu: \"Things you typed…\"; Site information, for one site",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsTyped" },
+  },
+  // Find pages by what they said (docs/design/find-by-words.md): the Browser's own setting (apps/browser pageWordsLab.ts, pageWords.ts,
+  // core/pageWords*, ui/PageWords*.tsx). Off by default: it keeps the text of pages. Turning it off deletes what it kept.
+  {
+    id: "pagewords",
+    name: "Find pages by what they said",
+    sentence: "Search History for a phrase and open the page that said it. The words of pages you read stay on this device, sealed, and go with their history or when you turn this off. Never from private tabs, the Agent's tabs, sign-in, mail, bank or health pages. No Agent or other app can read them.",
+    where: "Browser: History's search, and Site information",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageWords" },
+  },
+  // Hide parts of a site (docs/design/hide-parts.md): the Browser's own setting (apps/browser hidePartsLab.ts, hideParts.ts, hidePartsPick.ts,
+  // core/hideParts*, ui/Hide*.tsx). Off by default: it changes how other people's pages look. Off, no page is touched.
+  {
+    id: "hideparts",
+    name: "Hide parts of a site",
+    sentence: "Press a bar, a chat bubble or a box on a page, and it stays away on that site. A mark by the address shows it again. Password and payment forms, and parts that ask you to subscribe or sign in always stay. Kept on this device; in a private tab only until it closes.",
+    where: "Browser menu: \"Hide parts of this page…\"; the mark by the address, and Site information",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsHideParts" },
   },
   // History by workspace (docs/design/history-by-workspace.md): the Browser's own setting (apps/browser core/historyWhere.ts, historyWhere.ts,
   // ui/HistoryWhere.tsx). Off, History lists every workspace's pages together, no visit says its workspace, and the shell tells the
