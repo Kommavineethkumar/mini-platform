@@ -4,16 +4,18 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, ListRow, Segmented, Select, Skeleton, Toggle, agoInline } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { RULES_MAX, forNobody, isStanding, missingIn, ruleWords, startsByDay, startsWithTask, stepsFor, undoable, withNames, type Rule, type Run, type When } from "@mini/types/teamRules";
+import { RULES_MAX, forNobody, isStanding, missingIn, ruleWords, startsByDay, startsWithTask, stepsFor, undoable, withNames, type Rule, type RuleWords, type Run, type When } from "@mini/types/teamRules";
+import { SaidWhenSettled } from "../pages/common/said";
 import { openItemOf } from "../state/itemDiscussions";
-import { EACH, appChoices, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eachOf, eventDay, firstDay, hourChoices, ideas, stillChoices, labelChoices, maySay, newDraft, newStep, ruleOf, sameDraft, setChoices, setOf, typedLabel, typedQuestion, typedText, typedTitle, withOn, withSet, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
+import { EACH, appChoices, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eachOf, eventDay, firstDay, hourChoices, ideas, stillChoices, labelChoices, labelsOf, maySay, newDraft, newStep, ruleOf, sameDraft, setChoices, setOf, typedLabel, typedQuestion, typedText, typedTitle, withOn, withSet, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
 import { placesNear } from "../state/ruleElsewhere";
 import { openLooks } from "../state/lookBackStore";
 import { openPolls } from "../state/pollsStore";
 import { placeName, placeWord } from "../state/starters";
 import { toast } from "../state/store";
 import { closeRules, rulesHeard, rulesSheet } from "../state/teamRulesOpen";
-import { dropRule, keepRule, readLabels, readRules, rulesForMe, turnRule, undoRule, type Kept, type Rules } from "../state/teamRulesStore";
+import { dropRule, keepRule, readBoard, readRules, rulesForMe, turnRule, undoRule, type Kept, type Rules } from "../state/teamRulesStore";
+import { NOW_MAX, already, alreadyWords, doForThese, idFor, saidOn, type Found } from "../state/teamRulesAlready";
 import { undoRun } from "../state/teamRulesRun";
 import { TEAMBOARD_APP } from "../state/inboxLogic";
 import { focusFrontView } from "./focusReturn";
@@ -37,6 +39,7 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
   const place = placeName(scope), word = placeWord(scope), may = scope.capabilities.canWrite;
   const [read, setRead] = useState<Rules | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0), [tab, setTab] = useState<"rules" | "did">(did ? "did" : "rules");
   const [form, setForm] = useState<{ was: Rule | null; from: Draft; draft: Draft } | null>(null), [taking, setTaking] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>();
+  const [board, setBoard] = useState<unknown>(null), [found, setFound] = useState<{ what: string; tasks: Found[] } | null>(null), [too, setToo] = useState(false);
   const live = useRef(true), box = useRef<HTMLDivElement>(null), go = useRef("");
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const again = async () => { const r = await readRules(scope).catch(() => null); if (live.current && r) setRead(r); return r; };
@@ -67,20 +70,28 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
       setError((e as Error).message);
     } finally { if (live.current) setBusy(false); }
   };
-  const write = (was: Rule | null, draft: Draft) => { setError(undefined); go.current = ".rules-when select"; setForm({ was, from: draft, draft }); };
+  const write = (was: Rule | null, draft: Draft) => {
+    // Without the tasks the form still works: it offers the label the rule has, and says nothing of what is there.
+    setFound(null); setToo(false); readBoard(scope).then((b) => { if (live.current) setBoard(b); }, () => undefined);
+    setError(undefined); go.current = ".rules-when select"; setForm({ was, from: draft, draft });
+  };
   const back = () => { setError(undefined); go.current = form?.was ? `[data-rule="${form.was.id}"] h3` : FIRST; setForm(null); };
 
   if (taking && read) return <RulesTake scope={scope} place={read.place} have={read.rules} onBack={() => { go.current = ".rules-from"; setTaking(false); }} onClose={closeRules} onTaken={again} />;
   if (form && read) {
-    const all = choices(read.place, form.was), made = ruleOf(form.draft, all), changed = !sameDraft(form.draft, form.from);
+    const all = choices(read.place, form.was), made = ruleOf(form.draft, all), here = made && found?.what === JSON.stringify(made) ? found.tasks : [], changed = !sameDraft(form.draft, form.from);
+    const inWords = made ? `${ruleWords(withNames(made, all))}.` : "Fill in what is missing, and the rule stands here in words.";
     return (
       <Dialog class="rules" title={form.was ? "Change this rule" : `A rule for ${place}`} width={600} typed={changed} onClose={busy ? undefined : closeRules} footer={<>
         <Button onClick={back} disabled={busy}>Back</Button>
-        <Button kind="primary" disabled={busy || !made || (!!form.was && !changed)} onClick={() => made && void act(() => keepRule(scope, made, form.was), form.was ? "Rule changed" : onFor(made.when), `[data-rule="$"] h3`)}>{busy ? "Saving…" : "Save rule"}</Button>
+        <Button kind="primary" disabled={busy || !made || (!!form.was && !changed)} onClick={() => made && void act(async () => { const kept = await keepRule(scope, made, form.was); if (too && here.length) void doForThese(scope, kept.id, here); return kept; }, form.was ? "Rule changed" : onFor(made.when), `[data-rule="$"] h3`)}>{busy ? "Saving…" : "Save rule"}</Button>
       </>}>
         <div ref={box}>
-          <Form scope={scope} draft={form.draft} place={all} busy={busy} me={scope.self?.id ?? ""} onChange={(draft) => { setForm({ ...form, draft }); setError(undefined); }} />
-          <p class="rules-says" role="status">{made ? `${ruleWords(withNames(made, all))}.` : "Fill in what is missing, and the rule stands here in words."}</p>
+          <Form board={board} draft={form.draft} place={all} busy={busy} me={scope.self?.id ?? ""} onChange={(draft) => { setForm({ ...form, draft }); setError(undefined); if (startOf(draft) !== startOf(form.draft)) setToo(false); }} />
+          <p class="rules-says">{inWords}</p>
+          {/* Heard once a name is typed, not again for each of its letters. */}
+          <SaidWhenSettled text={inWords} />
+          {made && !read.off && form.was?.on !== false && <Already scope={scope} rule={made} was={form.was} board={board} place={all} runs={read.runs} busy={busy} found={here} on={too} onFound={setFound} onChange={setToo} />}
           {form.was && <Button class="rules-out" size="sm" kind="ghost" icon="trash" disabled={busy} onClick={() => void act(() => dropRule(scope, form.was as Rule), "Rule taken out. What it did stays", FIRST)}>Take this rule out</Button>}
         </div>
         <ErrorNote error={error} />
@@ -141,6 +152,22 @@ function MoreIdeas({ ideas: all, busy, onPick }: { ideas: Idea[]; busy: boolean;
     : <Button class="rules-out rules-from" size="sm" kind="ghost" icon="zap" disabled={busy} onClick={() => setOpen(true)}>Ideas for more rules…</Button>;
 }
 
+/** Which tasks a rule is for: with another start, a tick for the ones it had is no word for these. */
+const startOf = (d: Draft): string => JSON.stringify([d.on, d.column, d.still, d.label]);
+/** What is so already. A rule is for what comes after it, so doing it for these too is for whoever saves it to say. */
+function Already({ scope, rule, was, board, place, runs, busy, found, on, onFound, onChange }: { scope: CollabScope; rule: RuleWords; was: Rule | null; board: unknown; place: Place; runs: readonly Run[]; busy: boolean; found: readonly Found[]; on: boolean; onFound: (f: { what: string; tasks: Found[] }) => void; onChange: (on: boolean) => void }) {
+  const said = useRef(new Map<string, Promise<number>>()), what = JSON.stringify(rule);
+  useEffect(() => {
+    let live = true;
+    const ask = (id: string) => { const had = said.current.get(id) ?? saidOn(scope, id); said.current.set(id, had); return had; };
+    already(rule, idFor(rule, was), board, place, runs, ask).then((tasks) => { if (live) onFound({ what, tasks }); }, () => undefined);
+    return () => { live = false; };
+  }, [what, board]);
+  if (!found.length) return null;
+  const names = found.slice(0, NOW_MAX).map((f) => `“${f.title}”`), more = names.length - 3;
+  return <Checkbox checked={on} disabled={busy} label={`Do this once for ${alreadyWords(rule, found.length)}`} sub={`${more > 1 ? `${names.slice(0, 3).join(", ")} and ${more} more` : new Intl.ListFormat("en").format(names)}. Without this, the rule leaves ${found.length === 1 ? "it" : "them"} as ${found.length === 1 ? "it is" : "they are"}.`} onChange={onChange} />;
+}
+
 function One({ rule, place, last, me, may, busy, onTurn, onChange }: { rule: Rule; place: Place; last?: Run; me: string; may: boolean; busy: boolean; onTurn: (on: boolean) => void; onChange: () => void }) {
   const words = rule.newer ? "A rule from a newer Mini" : ruleWords(withNames(rule, place)), gone = rule.newer ? null : missingIn(rule, place);
   // Who added it is what the rule says; who changed it last is what the Portal says.
@@ -179,7 +206,7 @@ const SHOWN = 20;
 function Did({ scope, runs, busy, onUndo }: { scope: CollabScope; runs: readonly Run[]; busy: boolean; onUndo: (r: Run) => void }) {
   const [all, setAll] = useState(false), me = scope.self?.id;
   if (!runs.length) return <Empty icon="history" title="No rule has done anything yet" sub="What each one does is listed here, for everybody." />;
-  const how = (r: Run): string => (r.day === "time" || r.day === "free" ? `${r.day === "free" ? "Nobody had it. The rule" : "It"} ran in ${r.who.id === me ? "your" : `${r.who.name}’s`} Mini` : r.day ? `${r.day === "still" ? "Nothing happened to it" : `It was ${r.day === "late" ? "late" : "due soon"}`}, and ${r.who.id === me ? "you" : r.who.name} had it. The rule ran` : r.who.id === me ? "You set it off" : `${r.who.name} set it off`);
+  const how = (r: Run): string => (r.asked ? `It was there before the rule. ${r.who.id === me ? "You" : r.who.name} had the rule see to it` : r.day === "time" || r.day === "free" ? `${r.day === "free" ? "Nobody had it. The rule" : "It"} ran in ${r.who.id === me ? "your" : `${r.who.name}’s`} Mini` : r.day ? `${r.day === "still" ? "Nothing happened to it" : `It was ${r.day === "late" ? "late" : "due soon"}`}, and ${r.who.id === me ? "you" : r.who.name} had it. The rule ran` : r.who.id === me ? "You set it off" : `${r.who.name} set it off`);
   return <>
     <ul class="rules-list" aria-label="What the rules did">{(all ? runs : runs.slice(0, SHOWN)).map((r) => (
       <li key={r.id} class="rules-one" data-run={r.id} data-off={r.state === "undone" ? "" : undefined}>
@@ -218,14 +245,12 @@ function EachDay({ draft, busy, onChange }: { draft: Draft; busy: boolean; onCha
   </>;
 }
 
-function Form({ scope, draft, place, busy, me, onChange }: { scope: CollabScope; draft: Draft; place: Place; busy: boolean; me: string; onChange: (d: Draft) => void }) {
+function Form({ board, draft, place, busy, me, onChange }: { board: unknown; draft: Draft; place: Place; busy: boolean; me: string; onChange: (d: Draft) => void }) {
   const people: Option[] = place.people.map((p) => ({ value: p.id, label: p.id === me ? `${p.name} (you)` : p.name }));
   // Finishing a task is a person's to say: a rule cannot move one there, and "is finished" is what starts one.
   const columns = (has: string): Option[] => place.columns.filter((c) => c.id !== place.done || c.id === has).map((c) => ({ value: c.id, label: c.name }));
   const step = (key: number, to: Partial<StepDraft>) => onChange({ ...draft, steps: draft.steps.map((s) => (s.key === key ? { ...s, ...to } : s)) });
-  const [labels, setLabels] = useState<string[]>([]);
-  // Without them the form still works: it offers the one the rule has.
-  useEffect(() => { let on = true; readLabels(scope).then((l) => { if (on) setLabels(l); }, () => undefined); return () => { on = false; }; }, [scope.key]);
+  const labels = labelsOf(board);
   const sets = setChoices(place, labels, draft.label);
   const list = useRef<HTMLOListElement>(null), [focus, setFocus] = useState<number | null>(null);
   useEffect(() => { if (focus !== null) { list.current?.querySelector<HTMLElement>(`[data-step="${focus}"] select`)?.focus(); setFocus(null); } }, [focus]);

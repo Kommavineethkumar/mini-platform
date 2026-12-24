@@ -190,7 +190,7 @@ export const offFor = (entries: readonly CoreEntry[], person: string): CoreEntry
 // ---------------------------------------------------------------- in words
 
 /** "a day", "3 days", "a week" */
-const forDays = (n: number): string => (n === 1 ? "a day" : n === 7 ? "a week" : n === 14 ? "2 weeks" : `${n} days`);
+export const forDays = (n: number): string => (n === 1 ? "a day" : n === 7 ? "a week" : n === 14 ? "2 weeks" : `${n} days`);
 /** "a task is finished", "a task labelled Design is finished" */
 export function whenWords(w: When): string {
   const label = whenLabel(w), task = label ? `a task labelled ${label}` : "a task", app = whenApp(w), it = app ? `something in ${app.name}` : "something";
@@ -345,11 +345,12 @@ export interface Run {
   item: RunItem; steps: StepDone[]; /** "doing": claimed; its Mini may have been closed in the middle. */ state: "doing" | "done" | "undone";
   /** It ran because the task was late, due soon or standing still, and `who` had it; or because nobody took it or a day came, in `who`'s Mini. They did nothing to set it off. */ day?: Day | "free" | "time";
   /** Since when nothing had happened to the task. */ since?: number;
+  /** It was so before the rule was set, and whoever saved the rule had it do this once for what was there. */ asked?: true;
   who: Actor; at: number; seq: number;
 }
 /** The same thing done once has the same run in every Mini that hears of it, so only the first to write it goes on. */
 export const runId = (rule: string, what: string): string => `${RUN}${shortHash(`${rule}\u0000${what}`)}`;
-export const runValue = (r: Omit<Run, "id" | "seq">): Record<string, unknown> => ({ v: 1, rule: r.rule, words: r.words, item: r.item, steps: r.steps, state: r.state, who: r.who, at: r.at, ...(r.day ? { [r.day]: true } : {}), ...(r.since ? { since: r.since } : {}) });
+export const runValue = (r: Omit<Run, "id" | "seq">): Record<string, unknown> => ({ v: 1, rule: r.rule, words: r.words, item: r.item, steps: r.steps, state: r.state, who: r.who, at: r.at, ...(r.day ? { [r.day]: true } : {}), ...(r.since ? { since: r.since } : {}), ...(r.asked ? { asked: true } : {}) });
 
 const text = (v: unknown, max = 128): string | null => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
 function parseBack(v: unknown): Back | undefined {
@@ -379,7 +380,7 @@ export function parseRun(e: CoreEntry): Run | null {
   });
   const state = v.state === "undone" ? "undone" : v.state === "done" ? "done" : "doing";
   // Taking it back writes it again: it ran when it ran.
-  return { id: e.id, rule: v.rule, words, item: { app, key, title }, steps, state, ...(v.late === true ? { day: "late" as const } : v.soon === true ? { day: "soon" as const } : v.time === true ? { day: "time" as const } : v.still === true || v.free === true ? { day: v.still === true ? "still" as const : "free" as const, ...(typeof v.since === "number" && v.since > 0 ? { since: v.since } : {}) } : {}), who, at: state === "undone" && typeof v.at === "number" && v.at <= e.at && v.at > e.at - RUNS_MS ? v.at : e.at, seq: e.seq };
+  return { id: e.id, rule: v.rule, words, item: { app, key, title }, steps, state, ...(v.late === true ? { day: "late" as const } : v.soon === true ? { day: "soon" as const } : v.time === true ? { day: "time" as const } : v.still === true || v.free === true ? { day: v.still === true ? "still" as const : "free" as const, ...(typeof v.since === "number" && v.since > 0 ? { since: v.since } : {}) } : {}), ...(v.asked === true ? { asked: true as const } : {}), who, at: state === "undone" && typeof v.at === "number" && v.at <= e.at && v.at > e.at - RUNS_MS ? v.at : e.at, seq: e.seq };
 }
 /** Newest first. */
 export const runsOf = (entries: readonly CoreEntry[]): Run[] => entries.flatMap((e) => parseRun(e) ?? []).sort((a, b) => b.at - a.at || b.seq - a.seq);

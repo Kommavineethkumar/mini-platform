@@ -363,11 +363,12 @@ type MadeLink = { value: string; word: "link" | "code" };
 const EXPIRY = [{ value: "1", label: "In 1 day" }, { value: "3", label: "In 3 days" }, { value: "7", label: "In 7 days" }, { value: "14", label: "In 14 days" }, { value: "30", label: "In 30 days" }];
 
 /** One read-only value with its Copy button. Module-level on purpose: declared inside the dialog it was a new component type on every render, so the input and the button remounted each time the session refreshed and a click on Copy could land on a detached node. */
-export function CodeRow({ label, value, copy }: { label: string; value: string; copy?: string }) {
+export function CodeRow({ label, value, copy, message }: { label: string; value: string; copy?: string; /** The same in words to send as they are. */ message?: string }) {
   return (
-    <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
       <span class="muted" style={{ flex: "none", minWidth: 80, whiteSpace: "nowrap", fontSize: "var(--fs-sm)" }}>{label}</span>
-      <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: "var(--fs-sm)" }} /><CopyButton text={value} label={copy} />
+      <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ flex: "1 1 160px", width: "auto", minWidth: 0, fontSize: "var(--fs-sm)" }} /><CopyButton text={value} label={copy} />
+      {message && <CopyButton text={message} label="Copy message" />}
     </div>
   );
 }
@@ -395,6 +396,15 @@ export const invitesMade = (made: number, total: number): string =>
 /** One line for each person, their address and then what to send them, for a sheet or a note to work from. */
 export const shareLines = (entries: { reviewed: { email: string }; issued?: { url?: string; token?: string } }[]): string =>
   entries.map((e) => `${e.reviewed.email}: ${e.issued?.url ?? e.issued?.token ?? ""}`).join("\n");
+
+/** The invitation in words to send as they are: what it is, where it goes and until when. Mini reads the whole message where it asks
+    for an invite (`parseInvite` in ui/shell/src/pages/settings/accountsLogic.ts). */
+export const inviteMessage = (o: { org: string; url?: string; token: string; portal?: string; until?: number | null }): string => {
+  const day = fmtDate(o.until), only = `is only for you${day ? ` and works until ${day}` : ""}.`;
+  return o.url
+    ? `Join ${o.org} in Mini: ${o.url}\n\nThe link ${only} If you have Mini already, open Settings › Accounts › Join an organisation, choose “I have an invite” and paste it there.`
+    : `Join ${o.org} in Mini.\n\n${o.portal ? `Portal address: ${o.portal}\n` : ""}Invite code: ${o.token}\n\nIn Mini, choose “I have an invite” during setup, or in Settings › Accounts › Join an organisation. Paste this whole message there. The code ${only}`;
+};
 
 /** What the people will get, said before anything is made. */
 export const inviteGives = (o: { people: number; org: string; role: OrgRole; workspaces: string[]; projects: number; days: number }): string => {
@@ -800,12 +810,13 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
           const c = entry.issued;
           const email = entry.reviewed.email;
           const status = c?.invite?.status ?? c?.invite?.state;
+          const message = c?.token ? inviteMessage({ org: s.org.name, url: c.url, token: c.token, portal: s.portalOrigin, until: c.invite?.expiresAt }) : undefined;
           const canReplace = !!c?.invite && !c.token && status === "pending" && !entry.replacementFor;
           return <div key={entry.reviewed.operationId} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflowWrap: "anywhere" }}>{email}</div>
-            {c?.url && <CodeRow label="Invite link" value={c.url} copy="Copy link" />}
+            {c?.url && <CodeRow label="Invite link" value={c.url} copy="Copy link" message={message} />}
             {c?.token && (c.url ? <details class="adm-tech"><summary>Use a code instead</summary><CodeRow label="Invite code" value={c.token} copy="Copy code" /></details>
-              : <CodeRow label="Invite code" value={c.token} copy="Copy code" />)}
+              : <CodeRow label="Invite code" value={c.token} copy="Copy code" message={message} />)}
             {!c?.token && !entry.refused && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>
               {entry.replacementFor ? "The new link is not confirmed." : status === "pending" ? "The invitation is there, but its link cannot be shown again."
                 : status === "accepted" ? "They already joined." : status === "revoked" || status === "expired" ? `This invitation is ${status}.`

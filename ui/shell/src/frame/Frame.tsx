@@ -79,6 +79,7 @@ import { effect } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { Button, useExit } from "@mini/kit";
 import { focusNewFields } from "@mini/kit/src/fieldFocus";
+import { keepFocusInView } from "@mini/kit/src/focusInView";
 import { columns, sidePanelOf } from "../state/layout";
 import {
   apps, dragging, finishOnboarding, skipOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
@@ -399,6 +400,7 @@ export function Frame() {
   useEffect(() => installFocusKeeper(), []);
   useEffect(() => installPageBack(), []);
   useEffect(() => focusNewFields(), []);
+  useEffect(() => keepFocusInView(), []);
   // The first run opened the Agent: its frame takes keyboard focus once (the Agent then moves it into its message box), so a new
   // person can type straight away. A cold first load can take longer than a switch, so the wait is longer than the default.
   const focusAgent = firstRunFocusAgent.value;

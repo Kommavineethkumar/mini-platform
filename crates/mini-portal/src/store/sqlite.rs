@@ -1564,6 +1564,15 @@ CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, reci
     Migration { name: "looks_asked", hooks: &[notifications_shape], sql: "SELECT 1;" },
     // Tasks a team deleted, kept for 30 days so they can be brought back (docs/design/shared-history.md § Board).
     Migration { name: "deleted_tasks", hooks: &[], sql: deleted_tasks::SCHEMA },
+    // Who an entry of a core room has named, so an Undo can put a teammate's name back (service/collab_actors.rs).
+    Migration { name: "collab_named", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS collab_named(
+  org_id TEXT NOT NULL, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL, app_id TEXT NOT NULL, room TEXT NOT NULL,
+  key TEXT NOT NULL, named_json TEXT NOT NULL,
+  PRIMARY KEY(org_id, scope_kind, scope_id, app_id, room, key),
+  FOREIGN KEY(org_id, scope_kind, scope_id, app_id, room)
+    REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
+"# },
     // What a removal or a deletion ends from now on, for the ones before it: open invites to and from a removed member,
     // their portfolio seats, and the snapshots of a deleted project or workspace.
     Migration { name: "ended_with_their_scope", hooks: &[], sql: r#"
@@ -8081,9 +8090,31 @@ impl SqliteTx<'_> {
     }
     pub fn collab_purge_tombstones(&mut self, k: &CollabRoomKey, before: i64) -> MiniResult<u64> {
         self.exec(
+            &format!(
+                "DELETE FROM collab_named WHERE {COLLAB_ROOM_WHERE} AND key IN \
+                 (SELECT key FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND ns = 'e' AND tomb = 1 AND at < ?6)"
+            ),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, before],
+        )?;
+        self.exec(
             &format!("DELETE FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND tomb = 1 AND at < ?6"),
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, before],
         )
+    }
+    pub fn collab_named(&mut self, k: &CollabRoomKey, key: &str) -> MiniResult<Option<String>> {
+        self.one(
+            &format!("SELECT named_json FROM collab_named WHERE {COLLAB_ROOM_WHERE} AND key = ?6"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, key],
+            |r| r.get(0),
+        )
+    }
+    pub fn collab_put_named(&mut self, k: &CollabRoomKey, key: &str, named: &str) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO collab_named(org_id, scope_kind, scope_id, app_id, room, key, named_json) VALUES (?1,?2,?3,?4,?5,?6,?7) \
+             ON CONFLICT(org_id, scope_kind, scope_id, app_id, room, key) DO UPDATE SET named_json = excluded.named_json",
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, key, named],
+        )?;
+        Ok(())
     }
     pub fn collab_delete_room(&mut self, k: &CollabRoomKey) -> MiniResult<bool> {
         // entries go with the room (ON DELETE CASCADE)

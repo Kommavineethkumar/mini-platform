@@ -6,7 +6,7 @@ import { Button, motionLevel, Popover } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Card } from "./model";
 import {
-  ANON_NAME, justSigned, loadMine, NAMES_OFF_ASIDE, NAMES_OFF_LINES, NAMES_OFF_PILL, namesLab, rememberMine, signedTitle,
+  ANON_NAME, justSigned, loadMine, NAMES_OFF_ASIDE, NAMES_OFF_LINES, NAMES_OFF_PILL, NAMES_PARTLY_LINES, namesLab, rememberMine, signedTitle,
   smallRoomText, TURN_ON, UNMASK_MS,
 } from "./namesOff";
 import { onDevice } from "./kept";
@@ -86,7 +86,7 @@ export function AddMask() {
  * The header's "Names off" pill, shown while the session's names are off. It opens a short note on what that means;
  * whoever runs the session also gets the small-room caution and Turn names back on.
  */
-export function NamesPill({ canRun, people, onTurnOn }: { canRun: boolean; people: number; onTurnOn: () => void }) {
+export function NamesPill({ canRun, people, full = true, onTurnOn }: { canRun: boolean; people: number; full?: boolean; onTurnOn: () => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const caution = canRun ? smallRoomText(people) : null;
@@ -105,7 +105,7 @@ export function NamesPill({ canRun, people, onTurnOn }: { canRun: boolean; peopl
         <Popover x={at.x} y={at.y} width={300} label={NAMES_OFF_PILL} role="dialog" onClose={close}>
           <div class="names-note">
             <p class="names-note-head"><MaskGlyph size={16} /><strong>{NAMES_OFF_PILL}</strong></p>
-            {NAMES_OFF_LINES.map((l) => <p key={l}>{l}</p>)}
+            {(full ? NAMES_OFF_LINES : NAMES_PARTLY_LINES).map((l) => <p key={l}>{l}</p>)}
             <p class="muted">{NAMES_OFF_ASIDE}</p>
             {caution && <p class="names-caution">{caution}</p>}
             {canRun && <Button size="sm" onClick={() => { setAt(null); onTurnOn(); }}>{TURN_ON}</Button>}

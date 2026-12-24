@@ -41,7 +41,7 @@ import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
 import { CombinedReview } from "../common/CombinedReview";
 import { ConnectFields, ConnectProgress, useConnect } from "../settings/Accounts";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, doorApplies, useDoorGate } from "../settings/Door";
-import { connectDoneText, connectLabel, isLoopbackIp, parseInvite, type ConnectForm } from "../settings/accountsLogic";
+import { connectDoneText, connectLabel, inviteFields, isLoopbackIp, parseInvite, type ConnectForm } from "../settings/accountsLogic";
 import { asMode, AGENT_MODES, type AgentMode, saveSetting } from "../settings/core";
 import { currentEngineId, onboardingCards, pickLabel, pickPlan, platformOf } from "../settings/engineLogic";
 import { switchWatcher } from "../settings/engineLive";
@@ -979,7 +979,7 @@ function Account(c: Ctx & { /** The invite link that opened Mini. */ arrived?: s
   const [byHand, setByHand] = useState(false);
   // "I have an invite": the invite is read first, and the full form is one press away.
   const short = c.short === true && !byHand && !labDoor.value;
-  const pasteInvite = <PasteInvite version={() => conn.editVersion.current} onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />;
+  const pasteInvite = <PasteInvite version={() => conn.editVersion.current} onPaste={(text) => { const found = !!parseInvite(text); if (found) conn.set(inviteFields(text)); return found; }} />;
   const working = busyAfter && <p role="status">{opening ? "Opening your team workspace…" : "Checking your team workspace…"}</p>;
   const join = useJoinInvite({
     conn, busy: busyAfter, arrived: c.arrived, onBack: back, paste: pasteInvite, progress: <>{working}<ErrorNote error={problem} /></>,
