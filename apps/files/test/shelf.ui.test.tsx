@@ -192,23 +192,30 @@ it("offers to update only once the person's own file changed, also after a renam
   await mount();
   await openShare("server.txt"); await press(button(share(), "Share file")); await settle(20);
   await openShelf(); await pick("server.txt");
-  expect(button(pane(), "Update shared copy")).toBeNull();
+  expect(button(pane(), "Update shared copy…")).toBeNull();
   await press(button(sheet(), "Close")); await settle();
 
   const { default: worker } = await import("../src/worker");
   await worker["files.rename.v1"]({ path: "server.txt", name: "greeting.txt" }, disk.fake.ctx);
   await openShelf(); await pick("server.txt"); await settle();
-  expect(button(pane(), "Update shared copy")).toBeNull();
+  expect(button(pane(), "Update shared copy…")).toBeNull();
   // Changed in another app while the shared copy is open: noticed when the person comes back.
   disk.fake.files.set("greeting.txt", { content: "hello again", kind: "file", mtime: 999 });
   await act(() => { window.dispatchEvent(new Event("focus")); }); await settle();
   expect(pane()?.textContent).toContain("Updating replaces the copy that teammates see.");
-  await press(button(pane(), "Update shared copy")); await settle(20);
+  await press(button(pane(), "Update shared copy…")); await settle(12);
+  // What is different comes first. Nothing went out yet.
+  const review = [...document.body.querySelectorAll<HTMLElement>(".mini-dialog")].at(-1) ?? null;
+  expect([...(review?.querySelectorAll(".cmp-t.right") ?? [])].map((el) => el.textContent)).toEqual([expect.stringContaining("hello again")]);
+  expect(server.names().filter((n) => n.startsWith("shelf-copy-"))).toHaveLength(1);
+  await type(review?.querySelector("input") ?? null, "Said again");
+  await press(button(review, "Update shared copy")); await settle(24);
   expect(pane()?.textContent).toContain("Updated. Teammates see the new version now.");
   expect(pane()?.querySelector("pre.code")?.textContent).toBe("hello again");
-  expect(button(pane(), "Update shared copy")).toBeNull();
-  // The old version's bytes are gone.
-  expect(server.names().filter((n) => n.startsWith("shelf-copy-"))).toHaveLength(1);
+  expect(button(pane(), "Update shared copy…")).toBeNull();
+  expect(pane()?.querySelector(".shelf-version")?.textContent).toContain("Version 2: Said again");
+  // The version before stays, and no more than that.
+  expect(server.names().filter((n) => n.startsWith("shelf-copy-"))).toHaveLength(2);
   expect(everything()).not.toContain("greeting");
 });
 

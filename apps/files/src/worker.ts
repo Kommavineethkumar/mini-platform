@@ -6,7 +6,7 @@ import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WOR
 import { type FilesWidget, type RecentFile, checkpointable, checkpointsWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
-import { MINE_PREFIX } from "./shelf/shelf";
+import { KEPT_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { tidyActions, type TidyActions } from "./tidyActions";
 import { type FilesUndo, undoBookmark, undoCopy, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 import { writeManyActions, type WriteManyActions } from "./writeMany";
@@ -228,15 +228,16 @@ const retrack = (ctx: WorkerCtx, from: string, to: string): Promise<boolean> =>
 /** The same for many at once: `moved` answers where a path is now. */
 async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> {
   try {
-    const [bookmarks, recent, rows, shared] = await Promise.all([
+    const [bookmarks, recent, rows, shared, kept] = await Promise.all([
       kv.get<string[]>(ctx, BOOKMARK_KEY),
       kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
       checkpointRows(ctx),
       kv.keys(ctx, MINE_PREFIX),
+      kv.keys(ctx, KEPT_PREFIX),
     ]);
     const writes: Promise<unknown>[] = [];
-    // Which file is behind something the person shared (shelf/), noted on this device only.
-    for (const key of shared) {
+    // Which file is behind something the person shared, and where their copy of a shared file is (shelf/), noted on this device only.
+    for (const key of [...shared, ...kept]) {
       const own = await kv.get<Record<string, { path?: unknown } | null>>(ctx, key);
       const next = Object.fromEntries(Object.entries(own ?? {}).map(([id, file]) => [id, typeof file?.path === "string" ? { ...file, path: moved(file.path) } : file]));
       if (own && JSON.stringify(next) !== JSON.stringify(own)) writes.push(kv.set(ctx, key, next));
