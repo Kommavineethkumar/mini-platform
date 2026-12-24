@@ -255,10 +255,18 @@ export interface BoardReads {
   read: BoardRead | null;
 }
 /** Coming back to the board twice in this time reads once. */
-const AGAIN_MS = 3000;
+export const AGAIN_MS = 3000;
 /** Answers that say this person may not read the Board (any more): what it said before is not shown either. */
-const REFUSED = new Set(["forbidden", "not_found", "unauthenticated", "capability_not_granted"]);
+export const REFUSED = new Set(["forbidden", "not_found", "unauthenticated", "capability_not_granted"]);
 export const onScreen = (): boolean => { try { return (mini as { visible?: boolean }).visible !== false && !(typeof document !== "undefined" && document.hidden); } catch { return true; } };
+
+/** Runs `back` when the person comes back to this view: it is shown again, or its window has the keyboard. Returns what stops it. */
+export function whenBack(back: () => void): () => void {
+  let first = true, off = () => {};
+  try { off = (mini as Partial<typeof mini>).onActive?.((active) => { if (active && !first) back(); first = false; }) ?? off; } catch { /* not hosted yet */ }
+  window.addEventListener("focus", back);
+  return () => { off(); window.removeEventListener("focus", back); };
+}
 
 /**
  * Where these tasks stand on the Board at `place`: read once for all of them when it opens, when there is one it has not read
@@ -297,13 +305,7 @@ export function useBoardReads(place: TaskPlace | undefined, tasks: readonly stri
   }, []);
   useEffect(() => { self.start(); return self.stop; }, [self]);
   useEffect(() => { void self.load("new"); }, [self, here, want]);
-  useEffect(() => {
-    const back = () => { void self.load("back"); };
-    let first = true, off = () => {};
-    try { off = (mini as Partial<typeof mini>).onActive?.((active) => { if (active && !first) back(); first = false; }) ?? off; } catch { /* not hosted yet */ }
-    window.addEventListener("focus", back);
-    return () => { off(); window.removeEventListener("focus", back); };
-  }, [self]);
+  useEffect(() => whenBack(() => { void self.load("back"); }), [self]);
   const mine = state.here === here ? state : null;
   return { installed: mine?.installed ?? false, tried: (task) => mine?.tried.has(task) === true, read: mine?.read ?? null };
 }

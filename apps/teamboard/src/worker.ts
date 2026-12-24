@@ -23,7 +23,7 @@ import type { Chosen, TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
 import { boardPageLinks } from "./pageLinks";
 import { boardReport, type BoardReport } from "./report";
-import { keepWork, madeAsked, privateLinks, roomEntries, sharedLinks, tasksOfWork, workAsked, workGiven, type LinkStore, type WorkTasks } from "./workTasks";
+import { keepWork, linkedAsked, linkedWork, madeAsked, privateLinks, roomEntries, sharedLinks, tasksOfWork, workAsked, workGiven, type LinkedWork, type LinkStore, type WorkTasks } from "./workTasks";
 import { changePrivate, privateKey, readPrivate } from "./privateWork";
 import type { LauncherAnswer, WidgetChoice } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
@@ -46,6 +46,7 @@ export type Actions = {
   "teamboard.task.get.v1": { input: { id: string }; output: OneTask };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.work.tasks.v1": { input: { from?: string; back: Record<string, unknown>; tasks?: string[] }; output: WorkTasks };
+  "teamboard.work.linked.v1": { input: { from: string; board?: string }; output: LinkedWork };
   "teamboard.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
@@ -521,6 +522,12 @@ export default defineWorker<Actions>({
     // On a personal board also the tasks made of it through "Send to…", which this device remembers beside them (origins.ts).
     const sent = isPersonal(ctx) ? sentBy(await workerStore(ctx).get(ORIGINS).catch(() => null), work) : [];
     return tasksOfWork(work, links, async () => (await (await readOnly(ctx, undefined))?.board()) ?? null, [...sent, ...madeAsked(input)]);
+  },
+
+  /** What of one canvas board is on a task, all of it in one read (workTasks.ts), for the marks on that board. The room and the Board as the person asking may see them; what they linked for themselves alone is not in it. */
+  async "teamboard.work.linked.v1"(input, ctx) {
+    const asked = linkedAsked(input);
+    return linkedWork(asked, sharedLinks(roomEntries(await workRoom(ctx))), async () => (await (await readOnly(ctx, undefined))?.board()) ?? null);
   },
 
   /** `page.links` v1 (pageLinks.ts): the tasks that name a web page, for the Browser acting for the person and nobody else. One read of the board, and it never makes the first personal one. */

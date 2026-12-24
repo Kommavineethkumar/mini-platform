@@ -1,7 +1,7 @@
 // Make a task from a sticky, a shape with words or a frame (boardTasks.ts): the small dialog, and everything the board needs for it
 // in one hook, `useBoardTasks`: the shared room of links, where their tasks stand, the marks (TaskMark.tsx), the menu row and the
 // two commands. It is there only on a team's own board where the Board app is installed; anywhere else nothing shows and nothing
-// is read. Someone who may only view the board sees the marks and can open the tasks, and is not offered to make one.
+// is read. The frames and shapes that were added to a task from here (linkedTasks.ts) have the same marks. Someone who may only view the board sees the marks and can open the tasks, and is not offered to make one.
 import type { RefObject } from "preact";
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
@@ -18,6 +18,7 @@ import {
   type LinkRoom, type LinkValue, type NewTask, type Outcome, type ShapeTask,
 } from "./boardTasks";
 import { thingOf } from "./things";
+import { useLinkedTasks, withLinked } from "./linkedTasks";
 import { shownTasks, TaskMarks } from "./TaskMark";
 import "./taskMark.css";
 
@@ -148,6 +149,7 @@ export function useBoardTasks(o: {
   const scope = canvas?.scope, place = useMemo(() => taskPlace(scope), [scope?.key, scope?.account]);
   const [seen, setSeen] = useState<readonly string[]>([]);
   const reads = useBoardReads(place, seen);
+  const linked = useLinkedTasks(place, canvas?.name);
   const room = useTaskRoom(o.collab, reads.installed && place ? canvas : null);
   const state = useCollabRoom<LinkValue, never>(room);
   const entries = room && state.room === room ? state.entries : [], ready = !!room && state.room === room && (state.status === "live" || state.status === "offline");
@@ -219,7 +221,10 @@ export function useBoardTasks(o: {
   // Marks that are there when the board opens do not move: they wait for the first look at the Board, and arrive only after it.
   const looked = useRef<TaskRoom | null>(null);
   if (ready && doc.size > 0 && wanted.every(reads.tried)) looked.current = room;
-  const tasks = ready && looked.current === room ? shownTasks(links, (id) => doc.has(id) && !thingOf(doc.get(id), false), (task) => (reads.tried(task) ? standing(reads.read, task) : undefined)) : null;
+  const mayShow = (id: ShapeId) => doc.has(id) && !thingOf(doc.get(id), false);
+  const made = ready && looked.current === room ? shownTasks(links, mayShow, (task) => (reads.tried(task) ? standing(reads.read, task) : undefined)) : null;
+  // What was put on a task that was there already has the same mark (linkedTasks.ts).
+  const tasks = withLinked(made, linked, mayShow);
   const askingHere = asking && asking.canvas === canvas ? asking : null;
   return {
     row,
