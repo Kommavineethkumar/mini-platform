@@ -42,6 +42,8 @@ export function moreRow(root: ParentNode, text: string): HTMLButtonElement | nul
     for (const other of root.querySelectorAll<HTMLButtonElement>('[aria-haspopup="menu"][aria-expanded="true"]')) other.click();
   });
   act(() => { button.click(); });
+  // The rarer rows wait behind "More…" in the same menu.
+  if (!menuItem(text) && menuItem("More…")) act(() => { menuItem("More…")!.click(); });
   return menuItem(text);
 }
 
