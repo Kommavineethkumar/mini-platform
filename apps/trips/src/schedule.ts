@@ -18,7 +18,7 @@ export async function addToSchedule(event: Planned): Promise<void> {
 }
 
 const call: Invoke = (action, input) => mini.call(action, input);
-const LABELS = { none: "Add to Schedule", same: "Take off Schedule", other: "Move on Schedule" } as const;
+const LABELS = { none: "Add to Schedule", same: "Take off Schedule", other: "Update on Schedule" } as const;
 
 /** The trip's days on the person's Schedule, as its menu offers them: `label` is what a press does now, and nothing without Schedule, or
  *  dates. It is read again each time, so days that were moved or deleted there are never shown as they were. */
@@ -34,7 +34,7 @@ export function useOnSchedule(trip: TripRow, today: string): { label: string | u
     try {
       if (at === "same") { if (!(await takeOff(call, id)).off) throw new Error("Its days could not be taken off your Schedule. Try again."); return "Taken off your Schedule"; }
       if (!await putOn(call, { id, name, ...(from && to ? { from, to } : {}) }, today)) throw new Error("Schedule did not take it. Try again.");
-      return at === "other" ? "Moved on your Schedule" : "On your Schedule";
+      return at === "other" ? "Updated on your Schedule" : "On your Schedule";
     } finally { look(); }
   };
   return { label: at && LABELS[at], press, look };
