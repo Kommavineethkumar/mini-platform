@@ -28,7 +28,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "storage.docs": return { id, title: "Its own search index", sentence: "Search its own documents in this workspace", sensitive: false };
     case "host.fs":
       return { id, title: rw ? "Files (read and change)" : "Files (read)", sentence: `${rw ? "Read and change" : "Read"} files in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
-    case "host.git": return { id, title: rw ? "Git (read and change)" : "Git (read)", sentence: `${rw ? "See and change (stage, commit, worktrees)" : "See (status, diffs, history)"} git repositories in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
+    case "host.git": return { id, title: rw ? "Git (read and change)" : "Git (read)", sentence: `${rw ? "See and change (stage, commit, worktrees, fetch and push)" : "See (status, diffs, history)"} git repositories in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
     case "host.pty": return { id, title: "Terminal", sentence: "Open terminal sessions on this computer", sensitive: true };
     case "host.process": return { id, title: "Run programs", sentence: cmds.length ? `Run programs on this computer: ${join(cmds)}` : "Run programs on this computer", sensitive: true };
     case "net.fetch": {
@@ -91,7 +91,8 @@ type CapId = (typeof CAPABILITY_IDS)[number];
  * What each known capability can lead to, for the two "rules out" claims in `capabilitySummary`. `local`: nothing it does
  * sends data over the network. `programs`: it can lead to a program running (a terminal, a process or service, git with
  * its hooks and filters, another app's actions, which may hold a terminal). `host.fs` leads to programs only with write
- * access (a written script or config), see `canRunPrograms`. The table covers every id, so a new capability that is not
+ * access (a written script or config), see `canRunPrograms`; `host.git` reaches the network only with write access (fetch,
+ * pull and push), see `staysLocal`. The table covers every id, so a new capability that is not
  * classified here fails to compile; a claim is never made for an id this version does not know.
  */
 export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean }> = {
@@ -113,6 +114,8 @@ export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean
   "shell.launcher": { local: true, programs: true },
 };
 const reachOf = (id: string) => (Object.hasOwn(CAPABILITY_REACH, id) ? CAPABILITY_REACH[id as CapId] : undefined);
+/** Whether nothing this request allows sends data over the network. False for an id this version does not know. */
+const staysLocal = (r: { id: string; mode?: unknown }): boolean => Boolean(reachOf(r.id)?.local) && !(r.id === "host.git" && r.mode === "rw");
 /** Whether this request can lead to a program running. Unknown ids are not ruled out by the caller, so this is only asked of known ones. */
 const canRunPrograms = (r: { id: string; mode?: unknown }): boolean => Boolean(reachOf(r.id)?.programs) || (r.id === "host.fs" && r.mode === "rw");
 /** `Its own storage` reads as `its own storage` after "Uses"; names (AI, Mini) keep their capital. */
@@ -134,7 +137,7 @@ export function capabilitySummary(requests: readonly { id: string; reason?: stri
   const known = requests.every((r) => reachOf(r.id));
   // Only what the app asked for is described. What a program it runs does later is outside the manifest, so the sentence never says "no network" outright.
   const notAsked: string[] = [];
-  if (requests.every((r) => reachOf(r.id)?.local)) notAsked.push("network access");
+  if (requests.every(staysLocal)) notAsked.push("network access");
   if (known && !requests.some(canRunPrograms)) notAsked.push("a terminal", "programs");
   const out = `Asks to use ${join(titles.map(lowerFirst), 4)}.`;
   if (!notAsked.length) return out;

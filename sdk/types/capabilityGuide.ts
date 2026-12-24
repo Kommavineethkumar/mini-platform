@@ -53,7 +53,7 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     when: "See what changed (status, diff, log) before and after editing files, and commit when the person asks. Never commit unasked.",
     tools: ["platform.git.status.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.git.commit.v1"],
     // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder
-    build: '{"id":"host.git","roots":["${workspace}"],"mode":"r"|"rw","reason":"…"}; ctx.cap("host.git","status"|"diff"|"log"|"branches"|"stage"|"commit"|…,{repo?,…}).',
+    build: '{"id":"host.git","roots":["${workspace}"],"mode":"r"|"rw","reason":"…"}; ctx.cap("host.git","status"|"diff"|"log"|"show"|"blame"|"branches"|"stage"|"commit"|…,{repo?,…}).',
   },
   "host.pty": {
     id: "host.pty", title: "Terminal", does: "Interactive terminal sessions a person can watch and type into.",

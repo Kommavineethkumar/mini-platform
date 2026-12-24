@@ -205,11 +205,19 @@ export function App() {
     if (home) try { mini.ui.setTitle("Creative"); } catch { /* a host without titles */ }
   }, [home]);
 
+  // A way back carries only the session, its title then and its kind (a task on Board keeps one for weeks). One the list already
+  // has opens as it is listed, so an old link never puts back an old title or takes the times off. Schedule sends the times,
+  // and those are the newest word on them.
   useEffect(() => {
     const room = index.room;
     if (!sent || !room || list.status === "loading" || room.scope.key !== sent.scope || mini.collab.scope().key !== sent.scope) return;
     setSent(null);
     const have = room.get(sent.opening.session)?.value;
+    if (have && sent.opening.starts === undefined) {
+      const { session } = sent.opening, { title, kind, starts, ends } = have;
+      setOpen((o) => (o?.scope === sent.scope && o.opening.session === session ? { ...o, opening: { session, title, kind, ...(starts !== undefined && ends !== undefined ? { starts, ends } : {}) } } : o));
+      return;
+    }
     if (list.readOnly || sameSession(have, sent.opening)) return;
     const { session, ...rest } = sent.opening;
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
