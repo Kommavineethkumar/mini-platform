@@ -5,6 +5,7 @@ import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mi
 import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
+import { backKey } from "./bringback/model";
 import { sentKey, wayKey } from "./board/send";
 import { decisionOrigin } from "./board/origin";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
@@ -17,7 +18,7 @@ import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
 import { rewordIn, undoReword } from "./todos/move";
-import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
+import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, noteChoices, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
 import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { aboutAnswer, aboutAsk, mayAskAbout, meetingDays, todosAbout, type AboutFound } from "./todos/about";
 import { MEETING_KEY } from "./meeting/record";
@@ -457,12 +458,13 @@ async function forgetSpot(ctx: WorkerCtx, id: string) {
   try { await ctx.cap("storage.kv", "delete", { key: placesKey(id) }); } catch (e) { ctx.log("places not removed", String((e as Error)?.message ?? e)); }
 }
 
-/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board and where it came from. */
+/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board, where it came from and the day it was to come back on. */
 async function forgetHeld(ctx: WorkerCtx, id: string) {
   for (const key of [sentKey(id), wayKey(id)]) {
     try { await ctx.cap("storage.kv", "delete", { key }); } catch (e) { ctx.log("board record or way back not removed", String((e as Error)?.message ?? e)); }
   }
   try { await ctx.cap("storage.kv", "delete", { key: heldKey(id) }); } catch (e) { ctx.log("held edits not removed", String((e as Error)?.message ?? e)); }
+  try { await ctx.cap("storage.kv", "delete", { key: backKey(id) }); } catch (e) { ctx.log("day to come back not removed", String((e as Error)?.message ?? e)); }
 }
 
 /**
@@ -555,6 +557,13 @@ async function recentTodos(ctx: WorkerCtx, today: string): Promise<{ todos: Todo
     }
   }
   return { todos, more: seen < keys.length || (page?.total ?? all.length) > keys.length };
+}
+
+/** The note a widget was chosen to show, while it is there and not in Trash. */
+async function chosenNote(ctx: WorkerCtx, id: unknown): Promise<Note | null> {
+  if (typeof id !== "string" || !id || id.length > 200) return null;
+  const n = await kv.get(ctx, id);
+  return n && !isTrashed(n) && typeof n.text === "string" ? n : null;
 }
 
 /** The live notes among one window's rows. */
@@ -792,9 +801,19 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
 
   /** Open to-dos across the notes edited last: today's and overdue first, each with a box that ticks its line. */
   async "notes.widget.todos.v1"(input, ctx) {
-    const today = dayOf(new Date());
+    const today = dayOf(new Date()), limit = clampLimit(input?.limit, 8, 20);
+    const one = await chosenNote(ctx, input?.note);
+    if (one) return todosWidget(todosIn([one], today), today, { limit, note: { id: one.id, title: titleOf(one.text) } });
     const { todos, more } = await recentTodos(ctx, today);
-    return todosWidget(todos, today, { limit: clampLimit(input?.limit, 8, 20), more });
+    return todosWidget(todos, today, { limit, more, gone: !!input?.note });
+  },
+
+  /** What "Choose what it shows…" offers for that widget: the notes edited last that have open to-dos, and the one chosen now. */
+  async "notes.widget.todoNotes.v1"(input, ctx) {
+    const today = dayOf(new Date());
+    const [{ todos }, one] = [await recentTodos(ctx, today), await chosenNote(ctx, input?.note)];
+    const choices = noteChoices(todos);
+    return { choices: one && !choices.some((c) => c.value === one.id) ? [{ value: one.id, label: titleOf(one.text), hint: "0 open" }, ...choices.slice(0, 99)] : choices };
   },
 
   /** Tick (or untick) one line of a note, by its words: a note that no longer has them is left as it is. */
@@ -823,6 +842,15 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
   /** One more to-do in the note kept for them; that note is made on the first one, and again if it was put in Trash. */
   async "notes.todo.add.v1"(input, ctx) {
     const words = todoWords(input?.text);
+    // To a note that is named, as the widget does when it shows one note: only there, never in the To-dos note instead. The manifest does
+    // not list `id`: the command bar draws every listed field as a box, and nobody can type one.
+    if (input?.id !== undefined) {
+      const named = await kv.get(ctx, requireId(input.id), input.expectedWorkspace);
+      if (!named) throw new Error("That note is no longer here.");
+      if (isTrashed(named)) throw new Error(IN_TRASH);
+      const { note, undo } = await worker["notes.update.v1"]({ id: named.id, text: withTodo(named.text, words), expectedUpdatedAt: named.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
+      return undo ? { note, undo } : { note };
+    }
     const kept = (await ctx.cap<{ value?: { id?: unknown } | null }>("storage.kv", "get", { key: TODO_NOTE_KEY }))?.value?.id;
     const cur = typeof kept === "string" ? await kv.get(ctx, kept, input.expectedWorkspace) : null;
     if (cur && !isTrashed(cur)) {

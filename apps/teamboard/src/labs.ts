@@ -25,6 +25,9 @@ export const HERE_LAB = "labsHereAlready";
 /** Tasks that come round: work that comes back every week or month (comesRound.ts, useRounds.ts, ComesRoundView.tsx). */
 export const ROUND_LAB = "labsComesRound";
 
+/** My tasks everywhere: open tasks from every workspace in one list (everywhere.ts, digest.ts, EverywhereList.tsx). */
+export const EVERYWHERE_LAB = "labsEverywhere";
+
 /** Conversations as briefs: the Inbox's list, letters and answers to one line (@mini/briefs). */
 export const INBOX_LAB = "labsInboxBrief";
 

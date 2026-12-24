@@ -102,7 +102,7 @@ export function JournalList() {
         <Popover x={menu.x} y={menu.y} width={250} onClose={() => setMenu(null)} label="Journal options">
           <MenuItem icon="gear" onClick={() => { setMenu(null); openCore("settings", "privacy"); }}>Journal settings…</MenuItem>
           <MenuSep />
-          <MenuItem icon="trash" danger onClick={() => { setMenu(null); forgetJournal(); }}>Forget the journal</MenuItem>
+          <MenuItem icon="trash" danger onClick={() => { setMenu(null); forgetJournal(); }}>Delete the journal</MenuItem>
         </Popover>
       )}
     </div>

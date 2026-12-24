@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, parseIntentBack, serveWorkHere, sourceView, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type MiniSidebar, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts } from "@mini/sdk";
 import { doorwayLab, frameHidden, keepTrail, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, TrailArrive, armTrailSendOff, trailSendOff, useCollabRoom, useDoorway, useTrailHere, withTrail, withTrailFrom, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
-import { mentionIn, wantsChat } from "./chat";
+import { chatRoomOf, conversationIn, mentionIn, wantsChat } from "./chat";
 import { useAsks } from "./useAsks";
 import { namesHere, useBoardSince } from "./useBoardSince";
 import type { WorkshopEntry } from "./workshop";
@@ -53,6 +53,10 @@ import { usePins } from "./usePins";
 import { useBoardViews } from "./useBoardViews";
 import { useBoards } from "./useBoards";
 import { BoardName } from "./BoardName";
+import { NewBoardDialog } from "./NewBoardDialog";
+import { TEAM_BOARD_ELSEWHERE, besideBoard, isTeamBoard } from "./teamBoards";
+import { boardAsked, teamCopyOps } from "./teamShare";
+import { useTeamBoards } from "./useTeamBoards";
 import { TEXT_SIZE } from "./textLayout";
 import { stickyShape, textOfShape } from "./surface";
 import { useSurface } from "./useSurface";
@@ -256,9 +260,11 @@ function useLazyPanel<T>(load: () => Promise<T>, open: boolean): T | null {
 const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) });
 
 export function App() {
-  /** A copy board this pane was opened on (Passing paper's Copy, duplicate.ts): a room on this device, or null for the shared board. */
+  /** The board this pane is on, by its room: one of this device (a copy, duplicate.ts; a chat's), a team board (teamBoards.ts), or null for the shared board. */
   // A link names its board itself and navigation.tsx goes there, the same way whether the Canvas was open or not.
-  const [copyBoard, setCopyBoard] = useState(() => { try { return linkOfParams(mini.view.params) ? null : copyBoardOf(mini.view.params); } catch { return null; /* not hosted yet */ } });
+  const [copyBoard, setCopyBoard] = useState(() => { try { return linkOfParams(mini.view.params) ? null : boardAsked(mini.view.params); } catch { return null; /* not hosted yet */ } });
+  /** The same, only for a board of this device: what is beside it (comments, versions, tasks) is not a team's. */
+  const ownBoard = isTeamBoard(copyBoard) ? null : copyBoard;
   const [room, setRoom] = useState<CanvasRoom | null>(null);
   // The board the open room is: while another board is opening (a link to it), the room on screen is still the old one.
   const [roomBoard, setRoomBoard] = useState<string | null | undefined>(undefined);
@@ -313,7 +319,13 @@ export function App() {
     const { args } = c as { args?: unknown }, message = mentionIn(args);
     if (wantsChat(args)) setChatOpen(true);
     if (message) setArrival((a) => ({ message, n: (a?.n ?? 0) + 1 }));
+    void mentionOpen.current(args);
   }), []);
+  /** A mention opens the board it was made on (set each render below, once navigation exists). */
+  const mentionOpen = useRef<(params: unknown) => Promise<void>>(async () => {});
+  const boardNow = useRef(copyBoard);
+  boardNow.current = copyBoard;
+  useEffect(() => { try { void mentionOpen.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
   /** Living seams (labs): what "Go to where it came from" does here (set each render below, once the board helpers exist). */
   const seamActs = useRef<(params: unknown) => Promise<void>>(async () => {});
   /** Living seams (labs): a quote put on the board, and the seam's Undo of one (set each render below). */
@@ -341,6 +353,8 @@ export function App() {
   const linkOpen = useRef<(params: unknown) => void>(() => {});
   /** "Start a brainstorm" (startWith.ts): set below, once the board helpers exist. */
   const startAsked = useRef<(params: unknown) => void>(() => {});
+  /** Found in Mini's launcher while the Canvas is open: a board of the person's own list (set below, with the boards). */
+  const boardFound = useRef<(params: unknown) => void>(() => {});
   /** Update from the session (sessionUpdate.ts): set below, once New cards from the session exists. */
   const inStepHint = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
@@ -355,6 +369,7 @@ export function App() {
     void seamActs.current(args);
     linkOpen.current(args);
     startAsked.current(args);
+    boardFound.current((args as { params?: unknown } | null | undefined)?.params);
     inStepHint.current(args);
     meetingAsked.current(args);
     if (!sentActs.current(args, false)) void arrivalActs.current(args);
@@ -573,6 +588,7 @@ export function App() {
     copyBoard, makeWay: (board) => makeWay.current(board), collabApi, explain, store, mode, selRef, history, gesture, frameReq,
     setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast,
     retirePresentation: () => retirePresentation.current(), invalidate: () => invalidate(),
+    leaveTeamBoard: (personal) => { setCopyBoard(null); if (personal) setToast(TEAM_BOARD_ELSEWHERE); },
   });
   // Trail (Labs): who is working on a stop right now (`work.here`, docs/design/trail.md "Who is there now"). With the lab on,
   // Canvas answers for the board it has open, from the presence it already holds; and the trail it shows asks Canvas and
@@ -591,15 +607,20 @@ export function App() {
   const readOnly = !room || rs.readOnly;
   const team = !!room && room.scope.kind !== "personal";
   const [messages] = useState(messagesApi);
-  const chat = useCanvasChat(team ? messages : undefined, room?.scope, CANVAS_ROOM, rs.peers, rs.status === "live");
+  const chat = useCanvasChat(team ? messages : undefined, room?.scope, team && room ? room.name : CANVAS_ROOM, rs.peers, rs.status === "live");
   const [collab] = useState(collabApi);
+  const teamBoards = useTeamBoards({ collab, start: !!room, tell: setToast });
+  /** What the team board on screen is called; undefined on any other. */
+  const teamBoardTitle = () => (isTeamBoard(copyBoard) ? teamBoards.find(copyBoard)?.title ?? "Team board" : undefined);
+  /** Where the person is, for an app they go on to (Trail). */
+  const placeName = () => teamBoardTitle() ?? boardPlace(roomRef.current?.scope, copyBoard);
   // A copy board has no comments or versions of its own: the shared board's would point at its shapes, not the copy's.
-  const feedback = useFeedbackRoom(collab, copyBoard ? null : room);
+  const feedback = useFeedbackRoom(collab, ownBoard ? null : room);
   const fs = useCollabRoom<Note, never>(feedback.room);
   // Feedback comes home (Labs, Trail): the comments on what a Builder app put on the shared board go back to that app over
   // `work.feedback.canvas` (feedbackLink.ts), read without joining any room's presence. Off, nothing answers.
   useServeBoardFeedback(trailOn, () => ({
-    collab: collabApi(), kv: kvApi(), feedbackRoom: feedback.room,
+    collab: collabApi(), kv: kvApi(), feedbackRoom: copyBoard ? null : feedback.room,
     doc: !copyBoard && roomRef.current && roomRef.current.status !== "loading" ? store.current.doc : null,
     // Changes drawn on the sketch (sketchChanges.ts) are dated by the shape's last write in the board's room.
     editedAt: (id) => (copyBoard ? undefined : roomRef.current?.get(id)?.at),
@@ -607,7 +628,7 @@ export function App() {
     update: (u, until) => inStepActs.current(u, until),
     ask: (q, until) => askActs.current(q, until),
     // The sketch knows its app (sketchMade.ts): a `made` that names a copy board is kept only while it is the board open here.
-    copy: copyBoard && roomRef.current && roomRef.current.status !== "loading" ? { board: copyBoard, doc: store.current.doc } : null,
+    copy: ownBoard && roomRef.current && roomRef.current.status !== "loading" ? { board: ownBoard, doc: store.current.doc } : null,
     mark: (frame, name, board, sketched) => madeActs.current(frame, name, board, sketched),
   }));
   const views = useMemo(
@@ -648,17 +669,17 @@ export function App() {
   const askNames = useRef<string[]>([]);
   const tagBots = useBoardBots({
     on: tagBotsSwitch, mini, room: feedback.room, entries: fs.entries, me, kv, frameName: (id) => frameNameRef.current(id),
-    board: (frame, pinned) => frameBoard(store.current, frame, pinned), people: () => askNames.current,
+    board: (frame, pinned) => frameBoard(store.current, frame, pinned), people: () => askNames.current, canvas: copyBoard ?? CANVAS_ROOM,
   });
   const asks = useAsks({
-    room: feedback.room, scope: copyBoard ? undefined : room?.scope, views, me, chat, request, bots: tagBots.bots, arrival,
+    room: feedback.room, scope: ownBoard ? undefined : room?.scope, board: teamBoardTitle(), views, me, chat, request, bots: tagBots.bots, arrival,
     frameName: (id) => frameTitle(store.current.doc.get(id), frameNameRef.current(id)), go: (frame) => { if (frame) showFrame(frame); else setSelection([]); setFeedbackOpen(true); },
   });
   askNames.current = Array.isArray(asks?.people) ? asks.people.map((x) => x.label) : [];
   const workshopMod = useLazyPanel(loadWorkshopPanel, workshopOpen && team);
   const reviewMod = useLazyPanel(loadReviewPanel, reviewOpen && reviewOn);
   // Review round's next version: the board's lineage of versions, and the one draft this device is waiting on or holding.
-  const versions = useVersionsRoom(collab, copyBoard ? null : room, reviewOn);
+  const versions = useVersionsRoom(collab, ownBoard ? null : room, reviewOn);
   const reviewRooms = useRef({ versions: versions.room, feedback: feedback.room });
   reviewRooms.current = { versions: versions.room, feedback: feedback.room };
   const vs = useCollabRoom<Version, never>(versions.room);
@@ -688,7 +709,7 @@ export function App() {
   const dupDeps = useRef<DuplicateDeps | null>(null);
   dupDeps.current = {
     refusal: () => { const r = roomRef.current; return !r || r.status === "loading" ? "The board is still opening." : r.status === "closed" ? "The board is closed." : null; },
-    source: () => { const r = roomRef.current; return r ? { doc: withHeld(readRoom(r).doc, sources.current?.held ?? new Map()), label: isChatBoard(copyBoard) ? "this chat's board" : copyBoard ? "the copy" : r.scope.label.project ?? r.scope.label.workspace } : null; },
+    source: () => { const r = roomRef.current; return r ? { doc: withHeld(readRoom(r).doc, sources.current?.held ?? new Map()), label: isChatBoard(copyBoard) ? "this chat's board" : ownBoard ? "the copy" : teamBoardTitle() ?? r.scope.label.project ?? r.scope.label.workspace } : null; },
     open: async (name) => {
       const c = collabApi();
       if (!c) throw new Error("This version of Mini cannot make a copy of the board.");
@@ -1770,11 +1791,12 @@ export function App() {
     setToast, say, setViewport, setSelection, commit,
   });
 
-  // More boards (boards.ts): the person's own, beside the shared one, each a row in Mini's sidebar.
+  // More boards (boards.ts, teamBoards.ts): the team's others and the person's own, beside the shared one, each a row in Mini's sidebar.
   const boards = useBoards({
-    room, roomRef, copyBoard, openBoard: setCopyBoard, openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
+    room, roomRef, copyBoard, openBoard: setCopyBoard, team: teamBoards, shareOps: () => { const src = (dupDeps.current as DuplicateDeps).refusal() ? null : dupDeps.current?.source(); return src ? teamCopyOps(src.doc) : null; }, openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
     kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, explain,
   });
+  boardFound.current = (params) => { const p = params as { board?: unknown; listed?: unknown } | null | undefined; if (p?.listed === true && typeof p.board === "string") boards.open(p.board); };
   // A deleted chat's board that was still open, and written again, goes when Canvas shows another one (chatGone.ts).
   useEffect(() => {
     const k = kvApi(), ws = workspaceNow();
@@ -1907,7 +1929,7 @@ export function App() {
     commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     skipStillPending: id => roomRef.current?.get(id)?.pending === true,
     // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.
-    place: () => placeOf(contextNow()), boardOnDevice: (board) => boardOnDevice(collabApi(), board), openBoard: setCopyBoard,
+    place: () => placeOf(contextNow()), boardOnDevice: async (board) => (isTeamBoard(board) ? (await teamBoards.ready()) && !!teamBoards.find(board) : boardOnDevice(collabApi(), board)), openBoard: setCopyBoard,
     linkCopyTarget: readableCopyTarget,
     inlineLinkHold: editing !== null || cardOpen ? "editing"
       : inlineTextWrites.some(write => write.room === room && write.epoch === boardEpoch.current) ? "saving"
@@ -1938,9 +1960,18 @@ export function App() {
   // The dot grid leaves with the board's other furniture while a slide shows, and is back as the show ends.
   useEffect(() => invalidate(), [nav.presenting]);
   // Leave as one motion (Labs, Trail; trailArrive.ts): a way back that says where it came from arrives around what it opens.
+  // A mention made in a team board's chat opens that board, whichever is on screen (chat.ts): Mini knows only the conversation.
+  mentionOpen.current = async (params) => {
+    const id = conversationIn(params), c = collabApi(), scope = c?.scope();
+    if (!id || !messages || !scope?.account || scope.kind === "personal") return;
+    const chatRoom = await messages.at({ account: scope.account, org: scope.orgId }).get(id).then((conversation) => chatRoomOf(conversation, scope), () => null);
+    if (!chatRoom || c?.scope().key !== scope.key || (chatRoom !== CANVAS_ROOM && !isTeamBoard(chatRoom))) return;
+    const board = chatRoom === CANVAS_ROOM ? null : chatRoom;
+    if (board !== boardNow.current) nav.openParams({ params: board ? { board } : {} });
+  };
   linkOpen.current = (params) => { nav.openParams(params); const back = backArrived(params, trailRef.current); if (back) setBoardArrival(back); };
   retirePresentation.current = nav.retirePresentation;
-  useSharedBoard({ room, board: copyBoard === null ? roomBoard : copyBoard, team: () => { const c = collabApi(); return !!c && c.scope().kind !== "personal"; }, openShared: () => { if (copyBoard !== null) nav.openParams({ params: {} }); }, toast: setToast });
+  useSharedBoard({ room, board: copyBoard === null ? roomBoard : copyBoard, title: boards.removed ? null : boards.title, team: () => { const c = collabApi(); return !!c && c.scope().kind !== "personal"; }, openShared: (board) => { if (copyBoard !== board) nav.openParams({ params: board ? { board } : {} }); }, toast: setToast });
   const describeShape = (id: ShapeId) => {
     const s = store.current.doc.get(id), b = store.current.bounds(id);
     // A kind this build does not know is not described to the Agent: there is nothing true to say about it but its box.
@@ -2004,7 +2035,7 @@ export function App() {
     const scope = collab?.scope();
     if (!scope) return;
     const name = copyBoard ?? CANVAS_ROOM;
-    const key = copyBoard ? collabScopeKey("personal", scope) : scope.key;
+    const key = ownBoard ? collabScopeKey("personal", scope) : scope.key;
     const r = await boardReady();
     if (!r || roomRef.current !== r || r.name !== name || r.scope.key !== key || collab?.scope().key !== scope.key ||
       blockSeamReturn() || mode.current.kind !== "idle") return;
@@ -2239,7 +2270,7 @@ export function App() {
       fits: capacity(store.current.doc.size + sentSize(b) - 1).state !== "full",
     }, app);
     if (no || !r) { keep(); setToast(no ?? "The board is not open."); return; }
-    if (r.scope.kind !== "personal" && copyBoard === null && !sure) {
+    if (r.scope.kind !== "personal" && !sure) {
       const sub = "Everyone on this board will see it.";
       setDeleted(null);
       setLanded({ text, sub, icon, at: Date.now(), ask: { label: "Put on this board", act: () => { setLanded(null); sentPut.current(h, b, name, keep, true); }, no: keep } });
@@ -2497,7 +2528,7 @@ export function App() {
   });
   // Since you last looked (useBoardSince.tsx): what teammates did on the team's own board while the person was away.
   const boardSince = useBoardSince({
-    board: team && copyBoard === null ? newsBoard : null, me, kv, stand: { shapes: rs.entries, notes: fs.entries, timeline: past.timeline },
+    board: team ? newsBoard : null, me, kv, stand: { shapes: rs.entries, notes: fs.entries, timeline: past.timeline },
     whole: (fs.status === "live" || fs.status === "offline" || !!feedback.error) && !past.reading, blocked: past.open || nav.presenting,
     ...namesHere({ names: chat.names, peers: rs.peers, notes: fs.entries, scope: room?.scope, request }),
     layout: () => ({ doc: store.current.doc, tree: store.current.tree, bounds: (id) => store.current.bounds(id), frameName: (id) => frameTitle(store.current.doc.get(id), frameName(id)) }),
@@ -2525,7 +2556,7 @@ export function App() {
   const openBack = async (back: Back) => {
     // Leave as one motion (Labs, Trail; trailArrive.ts): the send-off on the press, and the board's name for the arrival there.
     const leaving = trailRef.current ? trailSendOff(back.app) : null;
-    const params = trailRef.current ? withTrailFrom(back.params, "canvas", boardPlace(roomRef.current?.scope, copyBoard)) : back.params;
+    const params = trailRef.current ? withTrailFrom(back.params, "canvas", placeName()) : back.params;
     const sent = await sendTo(back.app, params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
     if (!sent.ok) { leaving?.cancel(); setToast(sent.message); }
   };
@@ -2608,7 +2639,7 @@ export function App() {
   const openStop = async (stop: TrailStop) => {
     if (!stop.back) return;
     const leaving = trailRef.current ? trailSendOff(stop.from) : null;
-    const params = trailRef.current ? withTrailFrom(stop.back, "canvas", boardPlace(roomRef.current?.scope, copyBoard)) : stop.back;
+    const params = trailRef.current ? withTrailFrom(stop.back, "canvas", placeName()) : stop.back;
     const sent = await sendTo(stop.from, params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
     if (!sent.ok) { leaving?.cancel(); setToast(sent.message); }
   };
@@ -2641,10 +2672,10 @@ export function App() {
     if (!readableCopyTarget()?.() || !r) return;
     const { doc, tree } = store.current, sel = selRef.current, whole = scope ? scope.kind === "board" : !sel.length;
     const ids = whole ? scopeIds(doc, tree, { kind: "board" }) : scope?.kind === "frame" ? [scope.id] : [...(scope?.kind === "selection" ? scope.ids : sel)];
-    const board = wordsBoard(), workspace = placeOf(contextNow())?.workspace ?? null;
-    const draft = writeUp(board, ids, { ...(whole ? { title: boards.title || boardPlace(r.scope, copyBoard), named: !!boards.title } : {}), ...(running?.shown && marks ? { votes: new Map(marks.map((m) => [m.id, m.count])) } : {}) });
+    const board = wordsBoard(), workspace = placeOf(contextNow())?.workspace ?? null, own = teamBoardTitle() ?? boards.title;
+    const draft = writeUp(board, ids, { ...(whole ? { title: own || placeName(), named: !!own } : {}), ...(running?.shown && marks ? { votes: new Map(marks.map((m) => [m.id, m.count])) } : {}) });
     if (!draft) { setToast(whole ? "There are no words on this board yet." : "Select a frame or shapes with words on them, then try again."); return; }
-    const on = { board: copyBoard, title: boardTitle({ board: copyBoard, own: boards.title, label: r.scope.label, workspace }) };
+    const on = { board: copyBoard, title: boardTitle({ board: copyBoard, own, label: r.scope.label, workspace }) };
     // More shapes than a link points to: the way back is the board.
     const part = whole ? null : planWork(board, ids, on), plan = part?.ok ? part : planWork(board, null, on);
     if (plan.ok) writing.open({ draft, board: on.title, back: plan.back });
@@ -2876,8 +2907,8 @@ export function App() {
     return doc.has(shape) && frameOf(doc, tree, shape) === frame;
   };
   const reviewQueueCurrent = () => !!queueScope && !!collab && !!room && !!queueComments &&
-    roomBoard === null && copyBoard === null && roomRef.current === room && reviewRooms.current.feedback === queueComments &&
-    boardEpoch.current === queueEpoch && room.name === CANVAS_ROOM && queueComments.name === FEEDBACK_ROOM &&
+    roomBoard === copyBoard && !ownBoard && roomRef.current === room && reviewRooms.current.feedback === queueComments &&
+    boardEpoch.current === queueEpoch && room.name === (copyBoard ?? CANVAS_ROOM) && queueComments.name === besideBoard(FEEDBACK_ROOM, room.name) &&
     room.status === "live" && queueComments.status === "live" && room.capabilities.canRead && queueComments.capabilities.canRead &&
     reviewIdentity(room.scope) === queueScope && reviewIdentity(queueComments.scope) === queueScope && reviewIdentity(collab.scope()) === queueScope;
   const textConflicts = room && roomRef.current === room && room.capabilities.canRead &&
@@ -2945,7 +2976,7 @@ export function App() {
   });
   // A task from a sticky, a shape or a frame, and where it stands (MakeTask.tsx): on the team's own board only.
   const tasks = useBoardTasks({
-    collab, room: team && !copyBoard && roomBoard === copyBoard && rs.status !== "loading" ? room : null, doc: store.current.doc, selection, readOnly: readOnly || past.open,
+    collab, room: team && !ownBoard && roomBoard === copyBoard && rs.status !== "loading" ? room : null, doc: store.current.doc, selection, readOnly: readOnly || past.open,
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
   });
   // Time on the person's own Schedule for a shape (Labs, PlanTime.tsx): on any board, and nothing of it is written there.
@@ -3036,8 +3067,9 @@ export function App() {
         trail: trailOn && landed.trail && <Trail stops={landed.trail.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(landedHere[i] ? { here: landedHere[i] } : {}), ...(s.back ? { onOpen: () => void openStop(s) } : {}) }))}
           here={{ app: "Canvas", icon: TRAIL_APP_ICON.canvas, title: landed.title ?? landed.text }} />,
       }}
-      boardName={boards.title && roomBoard === copyBoard ? <BoardName key={copyBoard} title={boards.title} naming={boards.naming} onRename={boards.rename} onDone={() => { boards.named(); canvasRef.current?.focus(); }} /> : null}
+      boardName={boards.title && roomBoard === copyBoard ? <BoardName key={copyBoard} title={boards.title} naming={boards.naming} fixed={!boards.canRename} onRename={boards.rename} onDone={() => { boards.named(); canvasRef.current?.focus(); }} /> : null}
       {...(boards.can ? { newBoard: () => void boards.create() } : {})}
+      {...(boards.createForTeam ? { newTeamBoard: boards.createForTeam } : {})} {...(boards.share ? { shareBoard: boards.share } : {})} removed={roomBoard === copyBoard ? boards.removed : null}
       undoLanded={landed?.ask ? landed.ask.act : undoArrival} dismissLanded={() => { landed?.ask?.no(); setLanded(null); }} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       boardDock={<>{runView.layer}{filmView.node ?? boardTalk}</>}
       cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard}
@@ -3064,6 +3096,7 @@ export function App() {
       }}
     />
     {writing.node}
+    {boards.asking && <NewBoardDialog key={boards.asking.ask.kind} ask={boards.asking.ask} busy={boards.asking.busy} onMake={boards.asking.make} onClose={boards.asking.close} />}
     <TrailArrive arrival={trailOn ? boardArrival?.arrival : null} announce={boardArrival?.announce === true}
       rect={() => arrivedOnScreen(boardArrival?.ids ?? [], (id) => store.current.bounds(id as ShapeId), shownRef.current, stageRef.current?.getBoundingClientRect() ?? null)} />
   </>);
