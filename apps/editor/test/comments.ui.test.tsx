@@ -1034,7 +1034,9 @@ describe("a task from a comment", () => {
     expect(tasks[0]).toMatchObject({ assignee: "user:u-ben", notes: expect.stringContaining("beta line two") });
   });
   it("still says that no task was made when the form was closed on the way", async () => {
-    const tasks = board(), id = await start(), answer = mocks.call.getMockImplementation();
+    const tasks = board();
+    await start();
+    const answer = mocks.call.getMockImplementation();
     let fail = () => {};
     mocks.call.mockImplementation((what: string, input: unknown) => (what === CREATE ? new Promise((_, no) => { fail = () => no(Object.assign(new Error("no"), { code: "forbidden" })); }) : answer?.(what, input)));
     await press(button("Make task"));
