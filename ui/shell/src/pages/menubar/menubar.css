@@ -1410,11 +1410,13 @@ html.mini-linux .mb-pop { background: var(--sheet); }
   flex: 1 0 100%;
 }
 
-/* With less motion the bars still show that Mini hears, and the face keeps still. */
-:root[data-motion="reduced"] .mb-face[data-mood="listening"] .mb-face-petals { transform: none; }
+/* With less motion the bars still show that Mini hears, at their new height at once, and the face keeps still. */
+:root[data-motion="reduced"] .mb-face[data-mood="listening"] .mb-face-petals { transform: none; transition: none; }
+:root[data-motion="reduced"] .mb-meter i { transition: background-color var(--dur-fast) var(--ease); }
 :root[data-motion="reduced"] .mb-meter[data-phase="speaking"] i { transform: scaleY(.4); }
 
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .mb-face[data-mood="listening"] .mb-face-petals { transform: none; }
+  :root:not([data-motion="full"]) .mb-face[data-mood="listening"] .mb-face-petals { transform: none; transition: none; }
+  :root:not([data-motion="full"]) .mb-meter i { transition: background-color var(--dur-fast) var(--ease); }
   :root:not([data-motion="full"]) .mb-meter[data-phase="speaking"] i { transform: scaleY(.4); }
 }

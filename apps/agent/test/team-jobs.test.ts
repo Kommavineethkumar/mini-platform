@@ -28,7 +28,7 @@ it("shares, reads, updates and stops, and leaves no words in a room or on a read
   const first = await shareChat(mine, parcel(says("Is Tuesday right?", "Yes.".repeat(9000)), { note: "The end matters" }));
   await calm();
   expect(chatRows(his.list.entries())).toMatchObject([{ title: "Launch plan", note: "The end matters", by: { id: "usr_amy", name: "Amy" }, turns: 2, version: 1 }]);
-  expect(await reads(his, first)).toEqual(says("Is Tuesday right?", "Yes.".repeat(9000)));
+  expect(await reads(his, first)).toEqual({ turns: says("Is Tuesday right?", "Yes.".repeat(9000)) });
   await his.device.forget(copyRoom(first.copy));
   expect(ben.kv.keys().filter((k) => k.includes("chat-copy-"))).toEqual([]);
   expect(amy.kv.keys().filter((k) => k.includes("chat-copy-"))).toEqual([]);
@@ -40,7 +40,7 @@ it("shares, reads, updates and stops, and leaves no words in a room or on a read
   await calm();
   expect(next).toMatchObject({ version: 2, at: first.at });
   expect(copies()).toEqual([copyRoom(next?.copy ?? "")]);
-  expect(await reads(his, chatRows(his.list.entries())[0] as SharedChat)).toEqual(says("Is Tuesday right?", "No, Wednesday."));
+  expect(await reads(his, chatRows(his.list.entries())[0] as SharedChat)).toEqual({ turns: says("Is Tuesday right?", "No, Wednesday.") });
   // Nothing differed, so nothing is sent and no one is told of an update.
   expect(await updateChat(mine, first.id, parcel(says("Is Tuesday right?", "No, Wednesday.")))).toBeUndefined();
   // A new name keeps the words where they are.

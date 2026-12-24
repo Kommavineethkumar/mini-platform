@@ -8,7 +8,7 @@ import { presenting } from "./audience";
 import { activityState, buildPresented, routeAct, sweepNow, withoutShellActivities, type RouteEnv } from "./islandActivities";
 import { readReminderTimers, timerKeys, wireReminderTimers } from "./reminderTimers";
 import { ADD_MS, NEAR_MS, TIMERS_MAX, nearTimers, nextLook, readTimers, remindersChanged, timerActivity, type Timer } from "./reminderTimersModel";
-import { apps, eventTaps, paletteOpen, paletteSeed, toasts } from "./store";
+import { apps, eventTaps, layout, toasts } from "./store";
 
 const MIN = 60_000, T0 = 1_800_000_000_000;
 const t = (id: string, at: number, text = id): Timer => ({ id, at, text });
@@ -76,7 +76,7 @@ describe("the entry in the top bar", () => {
     wireReminderTimers();
     await readReminderTimers();
   });
-  afterEach(async () => { list = []; await readReminderTimers(); presenting.value = false; toasts.value = []; paletteOpen.value = false; paletteSeed.value = ""; vi.restoreAllMocks(); vi.useRealTimers(); });
+  afterEach(async () => { list = []; await readReminderTimers(); presenting.value = false; toasts.value = []; vi.restoreAllMocks(); vi.useRealTimers(); });
 
   it("counts down to it, in this window only", () => {
     expect(entry("tea")).toMatchObject({ title: "Tea", kind: "timer", endsAt: T0 + 5 * MIN });
@@ -146,9 +146,8 @@ describe("the entry in the top bar", () => {
     expect(entry("tea")?.title).toBe("Tea");
   });
 
-  it("opened, it shows the day in the search bar", () => {
+  it("opened, it goes to Reminders", () => {
     routeAct(env, "open", "core.timer/tea");
-    expect(paletteOpen.value).toBe(true);
-    expect(paletteSeed.value).toBe("today");
+    expect(layout.value.items.some((i) => i.viewId === "reminders")).toBe(true);
   });
 });
