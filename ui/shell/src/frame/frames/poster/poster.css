@@ -64,6 +64,8 @@
 :root[data-frame="poster"] .po-num { display: block; min-height: 1em; font-size: 15cqi; font-weight: 800; line-height: var(--lh-flat); letter-spacing: -.06em; }
 :root[data-frame="poster"] .po-head { min-height: calc(21cqi * .86); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); }
 :root[data-frame="poster"] .po-name { margin: 0; min-width: 0; font-size: 21cqi; font-weight: 800; line-height: .86; letter-spacing: -.065em; overflow-wrap: anywhere; }
+/* A single long word ("Dashboard") is set a little smaller rather than broken before its last letter; never under 15cqi, where it does break. */
+@media (min-width: 721px) and (min-height: 781px) { :root[data-frame="poster"] .po-name { font-size: clamp(15cqi, calc(172cqi / var(--po-word, 8)), 21cqi); } }
 :root[data-frame="poster"] .po-field .po-lbtn { display: none; }
 
 :root[data-frame="poster"] .po-body { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: var(--sp-6); }
@@ -276,6 +278,7 @@
    44px (number over name, tight padding), which hands the list 120px more. */
 @media (min-width: 721px) and (max-height: 660px) {
   :root[data-frame="poster"] .po-field .po-blk { height: 44px; padding-block: var(--sp-1); }
+  :root[data-frame="poster"] .po-blk :is(b, span) { line-height: var(--lh-tight); }
 }
 /* Shorter than 540px nothing more can give: the list keeps its one row and "More", and the field itself scrolls, so the foot and the
    app blocks stay clear of each other and everything stays reachable. */
