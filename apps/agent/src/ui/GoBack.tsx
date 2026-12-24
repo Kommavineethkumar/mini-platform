@@ -115,7 +115,7 @@ export function GoBackDialog({ c, itemId, text, label, locked, onClose }: GoBack
   const left = others.length + refused.length + lost.length + (scope?.untracked ? 1 : 0);
 
   const go = async () => {
-    if (working.current || !scope || locked) return;
+    if (working.current || !latest.current || !scope || locked) return;
     working.current = true;
     setBusy(true);
     setError("");
@@ -130,7 +130,8 @@ export function GoBackDialog({ c, itemId, text, label, locked, onClose }: GoBack
     if (r.files.errors.length) toastError(c, shownMasked(`Some things stayed as they are. ${r.files.errors.join(" ")}`));
     onClose(r);
   };
-  const cancel = () => { if (!working.current) onClose(); };
+  // Closed is closed: a press that was already on its way to Go back does nothing.
+  const cancel = () => { if (working.current) return; latest.current = undefined; onClose(); };
 
   return (
     <Dialog class="ag-back" width={520} onClose={cancel}

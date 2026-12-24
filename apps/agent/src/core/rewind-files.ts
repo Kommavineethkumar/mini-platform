@@ -187,9 +187,9 @@ export async function restoreSnapshots(
       before = await snapshotBefore(p.store, first);
       step = { path, action, op: "restore", ...(title ? { title } : {}) };
       if (before === undefined) {
-        if (isUnsafeSnapshot(first)) conflict(step, "truncated_legacy", "Only a shortened copy was kept; restoring it would lose text.");
+        if (isUnsafeSnapshot(first)) conflict(step, "truncated_legacy", "Only part of how it was is kept, so putting it back would lose text.");
         else {
-          result.plan.push({ ...step, op: "skip", reason: "No copy of the file from before the run was kept." });
+          result.plan.push({ ...step, op: "skip", reason: "No copy of how it was is kept." });
           result.skipped++;
         }
         continue;
@@ -199,7 +199,7 @@ export async function restoreSnapshots(
       step = { path, action, op: "delete", input: first.id ? { id: first.id } : { path: first.path }, ...(title ? { title } : {}) };
     }
     if (!has(step.action)) {
-      conflict(step, "missing_restore_action", `This host has no ${step.action}.`);
+      conflict(step, "missing_restore_action", "Mini can't put this back here.");
       continue;
     }
     // Has anyone changed it since the run? Compare what is there now with what the run left behind.
@@ -211,7 +211,7 @@ export async function restoreSnapshots(
     }
     const expected = await expectedAfterHash(p, last);
     if (current.state === "unknown" || (current.state === "text" && expected === undefined)) {
-      const reason = "Cannot verify whether the file changed since the run.";
+      const reason = "Mini could not check whether it was changed since.";
       result.plan.push({ ...step, op: "skip", reason });
       result.errors.push(`${path}: ${reason}`);
       result.skipped++;
@@ -226,7 +226,7 @@ export async function restoreSnapshots(
     }
     const approved = opts.reviewed?.find(file => file.path === path && file.action === step.action);
     if (approved && approved.sha256 !== sha256) {
-      const reason = "It changed since review. Review the file again.";
+      const reason = "It was changed again since you looked. Check it again.";
       conflict(step, "modified_since_run", reason);
       result.errors.push(`${path}: ${reason}`);
       continue;
@@ -235,7 +235,7 @@ export async function restoreSnapshots(
     if (modified && !approved) {
       result.reviewedFiles ??= [];
       result.reviewedFiles.push({ path, action: step.action, sha256 });
-      conflict(step, "modified_since_run", sha256 === null ? "It was removed after the run." : "It was changed after the run.");
+      conflict(step, "modified_since_run", sha256 === null ? "It was removed later." : "It was changed later.");
       continue;
     }
     result.plan.push(step);

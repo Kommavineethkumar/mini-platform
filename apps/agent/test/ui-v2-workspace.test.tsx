@@ -747,6 +747,10 @@ describe("6 · Inspector", () => {
     return r;
   };
   const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
+  /** Undo beside a change in "Changes you can undo". */
+  const undoOf = (el: ParentNode) => byLabel("Undo this reply's changes to 1 file: Before the edit", el as HTMLElement);
+  const undoes = (c: Controller) => vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (_id, o) => (o?.dryRun
+    ? { restored: 0, errors: [], steps: [{ path: "src/a.ts", action: "editor.write.v1", op: "restore" as const }] } : { restored: 1, errors: [] }));
   const tab = (name: string) => must([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name), `the ${name} tab`);
   // The sections that are not tabs are rows of the Inspector's "More sections" menu.
   const sectionRows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More sections"] [role="menuitem"]')];
@@ -770,38 +774,47 @@ describe("6 · Inspector", () => {
     expect(body.textContent).toContain("Mode" + "Work");
     await click(btn("See steps", body));
     expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "r1" } });
-    expect(must(body.querySelector(".ag-checkpoint-list"), "the checkpoint list").textContent).toContain("Before the edit");
-    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    await click(byLabel("Restore files of checkpoint Before the edit", body));
+    expect(must(body.querySelector(".ag-checkpoint-list"), "the changes you can undo").textContent).toContain("Before the edit");
+    const restore = undoes(c);
+    // As under the reply: the press only checks, and asks once.
+    await click(undoOf(body));
     await settle();
-    expect(restore).toHaveBeenCalledWith("cp_1");
-    expect(body.textContent).toContain("Restored 1 file.");
+    expect(restore.mock.calls).toEqual([["cp_1", { dryRun: true }]]);
+    await click(btn("Yes, undo", body));
+    await settle();
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { targets: [{ path: "src/a.ts", action: "editor.write.v1" }] });
+    expect(body.textContent).toContain("Put back 1 file.");
     await click(byLabel("Close inspector", pane()));
     expect(root.querySelector(".ag-inspector")).toBeNull();
   });
 
-  it("Run: claims one checkpoint restore before repaint", async () => {
+  it("Run: claims one undo before repaint", async () => {
     const { c } = await openOn();
-    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    const button = byLabel("Restore files of checkpoint Before the edit", pane());
-    assert(button, "Missing checkpoint restore button");
-    await act(() => { button.click(); button.click(); });
+    const restore = undoes(c);
+    await click(undoOf(pane()));
     await settle();
-    expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
-    expect(pane().textContent).toContain("Restored 1 file.");
+    const yes = must(btn("Yes, undo", pane()), "the confirmation");
+    await act(() => { yes.click(); yes.click(); });
+    await settle();
+    expect(restore.mock.calls.filter(([, o]) => !o?.dryRun)).toHaveLength(1);
+    expect(pane().textContent).toContain("Put back 1 file.");
   });
 
-  it("Run: a checkpoint button is retired as soon as Inspector closes", async () => {
+  it("Run: an undo waiting for its answer is retired as soon as Inspector closes", async () => {
     const { c } = await openOn();
-    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    const close = byLabel("Close inspector", pane());
-    const stale = byLabel("Restore files of checkpoint Before the edit", pane());
-    assert(close && stale, "Missing inspector close or restore button");
-    await act(() => { close.click(); stale.click(); });
-    expect(restore).not.toHaveBeenCalled();
+    const restore = undoes(c);
+    const writes = () => restore.mock.calls.filter(([, o]) => !o?.dryRun);
+    await click(undoOf(pane()));
+    await settle();
+    const stale = must(btn("Yes, undo", pane()), "the confirmation");
+    await click(byLabel("Close inspector", pane()));
+    await act(() => { stale.click(); });
+    expect(writes()).toEqual([]);
     await click(await headerAction("Details"));
-    await click(byLabel("Restore files of checkpoint Before the edit", pane()));
-    expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
+    await click(undoOf(pane()));
+    await settle();
+    await click(btn("Yes, undo", pane()));
+    expect(writes()).toHaveLength(1);
   });
 
   it("Plan and Files: the chat's plan with its actions, and what the run changed", async () => {

@@ -172,7 +172,7 @@ export async function reapplyScopeFiles(p: Pick<AgentPlatform, "invoke" | "store
     const after = mine.includes(path) ? await loadSnapshotText(p.store, last.mineRef) : (await loadSnapshotText(p.store, last.afterRef)) ?? last.afterContent;
     if (after === undefined) { skip(path, "No copy of what was there was kept."); continue; }
     const action = first.path ? (PATH_WRITERS.has(first.action) ? first.action : `${prefix}.write.v1`) : `${prefix}.update.v1`;
-    if (!has(action)) { skip(path, `This host has no ${action}.`); continue; }
+    if (!has(action)) { skip(path, "Mini can't put this back here."); continue; }
     // Still as the rewind left it? Before the runs' content, or absent for a file they made.
     const current = await readCurrent(p, last, task, ctx, has);
     let untouched: boolean | undefined;

@@ -7865,6 +7865,23 @@ export class Controller {
    * `paths` or `targets` narrow it to selected files. `restored` counts everything put back (rewritten or removed).
    */
   async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
+    if (opts.dryRun) return this.putFilesBack(checkpointId, opts);
+    return this.oneUndo(() => this.putFilesBack(checkpointId, opts), (error) => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] }));
+  }
+
+  /** Chats an Undo, Redo or Go back is writing files for right now. */
+  private readonly undoing = new Set<string>();
+
+  /** Undo, Redo and Go back run one at a time in a chat: two at once could put the same file back and forth. */
+  private async oneUndo<T>(run: () => Promise<T>, busy: (error: string) => T): Promise<T> {
+    const id = this.state.conv?.id;
+    if (!id) return run();
+    if (this.undoing.has(id)) return busy("Wait for the last undo to finish first.");
+    this.undoing.add(id);
+    try { return await run(); } finally { this.undoing.delete(id); }
+  }
+
+  private async putFilesBack(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
     const none = (error: string): RestoreFilesResult => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] });
     const conv = this.state.conv;
     if (!conv?.checkpoints?.some((c) => c.id === checkpointId)) return none("That checkpoint is no longer kept.");
@@ -7897,7 +7914,11 @@ export class Controller {
    * Redo: write the files Undo put back again as the run left them (or as the person had them, for one they chose to
    * replace), each only while it is still as Undo left it. One changed since is left alone and named.
    */
-  async redoCheckpointFiles(checkpointId: string): Promise<ReapplyResult> {
+  redoCheckpointFiles(checkpointId: string): Promise<ReapplyResult> {
+    return this.oneUndo(() => this.writeFilesAgain(checkpointId), (error) => ({ changed: [], skipped: [], errors: [error] }));
+  }
+
+  private async writeFilesAgain(checkpointId: string): Promise<ReapplyResult> {
     const none = (error: string): ReapplyResult => ({ changed: [], skipped: [], errors: [error] });
     const conv = this.state.conv;
     const cp = conv?.checkpoints?.find((c) => c.id === checkpointId);
@@ -8004,12 +8025,12 @@ export class Controller {
    * ones the person chose to keep as they are (`choice.keep`).
    */
   rewindToMessage(itemId: string, choice?: RewindChoice): Promise<RewindOutcome> {
-    return rewindToMessage(this.replayHost(), itemId, choice);
+    return this.oneUndo<RewindOutcome>(() => rewindToMessage(this.replayHost(), itemId, choice), (error) => ({ ok: false, error }));
   }
 
   /** Take the last rewind back (until a message is sent): the turns it set aside and the files as the runs left them. */
   undoRewind(): Promise<UndoOutcome> {
-    return undoRewind(this.replayHost());
+    return this.oneUndo<UndoOutcome>(() => undoRewind(this.replayHost()), (error) => ({ ok: false, error }));
   }
 
   /** Forget the open chat's rewind record: Undo is no longer offered for it (the set-aside turns stay in its branches). */

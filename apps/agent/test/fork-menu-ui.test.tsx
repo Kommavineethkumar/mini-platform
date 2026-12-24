@@ -112,7 +112,7 @@ describe("The ⋯ menu on a message and an answer", () => {
     expect(msgMenus[0]?.getAttribute("aria-haspopup")).toBe("menu");
     await click(msgMenus[0]);
     expect(msgMenus[0]?.getAttribute("aria-expanded")).toBe("true");
-    expect(menuItems()).toEqual(["Copy", "Quote in reply", "Save as a prompt", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy", "Quote in reply", "Save as a prompt", "Go back to before this…", "Fork from here"]);
     expect(document.querySelector('[role="menu"]')?.textContent).not.toMatch(/delete/i);
     await key("Escape");
     expect(document.querySelector('[role="menu"]')).toBeNull();
