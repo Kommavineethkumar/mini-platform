@@ -3,7 +3,8 @@
 
 /** `mac`: where a Mac has another key for it. */
 export interface KeyRow { does: string; keys: string; mac?: string }
-export const EDIT_KEYS: readonly (readonly [group: string, rows: readonly KeyRow[]])[] = [
+type Groups = readonly (readonly [group: string, rows: readonly KeyRow[]])[];
+export const EDIT_KEYS: Groups = [
   ["Lines", [
     { does: "Move the line up or down", keys: "Alt+Up Alt+Down" },
     { does: "Copy the line up or down", keys: "Shift+Alt+Up Shift+Alt+Down" },
@@ -23,7 +24,7 @@ export const EDIT_KEYS: readonly (readonly [group: string, rows: readonly KeyRow
     { does: "Find in files", keys: "Mod+Shift+F" },
     { does: "Open a file", keys: "Mod+P" },
     { does: "Go to line", keys: "Mod+G" },
-    { does: "Next merge conflict, or the one before", keys: "F8 Shift+F8" },
+    { does: "Next merge conflict or error, or the one before", keys: "F8 Shift+F8" },
     { does: "Next place from a pasted error, or the one before", keys: "Alt+F8 Shift+Alt+F8" },
     { does: "Back to where you were, or forward again", keys: "Alt+Left Alt+Right", mac: "Ctrl+- Ctrl+Shift+-" },
     { does: "Go to the matching bracket", keys: "Mod+Shift+\\" },

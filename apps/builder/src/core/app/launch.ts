@@ -45,7 +45,7 @@ const line = (v: string, max: number): string => {
   return /[\p{L}\p{N}\p{P}\p{S}]/u.test(out) ? out.trim() : "";
 };
 const an = (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`);
-const words = (name: string) => name.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+const words = (name: string) => name.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const must = (f: TableField) => f.required && f.type !== "choice" && f.type !== "yesno";
 

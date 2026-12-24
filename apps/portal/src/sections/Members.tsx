@@ -118,7 +118,7 @@ export function Members() {
     const review = inviteReview.current;
     if (review && !canRevoke(review)) review.controller.abort();
   }, [inviteGeneration, inv.data, tab]);
-  useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite]);
+  useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite, s.nav.params.at]);
 
   const pendingCount = !inv.loading && !inv.error && inv.data?.countKnown
     ? inv.data.rows.filter(i => i.state === "pending").length : undefined;
@@ -321,7 +321,7 @@ export function Members() {
       {(tab === "active" || removedTab) && pager}
       </Panel>
 
-      {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
+      {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} workspace={s.nav.params.inviteTo} onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
       {opened && <MemberPage key={opened.userId} org={org} member={opened} onClose={() => setOpened(null)} onSaved={async () => { await Promise.all([list.reload(), s.reloadPeople()]); }}
         manage={manage ? { rowOf: (id) => rows.find((m) => m.userId === id), selfId: s.me.user.id, busy,
           onRole: changeRole, onOffboard: (m) => { setOpened(null); setOffboard(m); }, onDevices: () => { setOpened(null); s.go("devices"); }, onDecided: s.refreshBadges,
@@ -382,13 +382,13 @@ export const inviteGives = (o: { people: number; org: string; role: OrgRole; wor
   return `${o.people > 1 ? `${o.people} people join` : "They join"} ${o.org} as ${ROLE_LABEL[o.role].toLowerCase()}${where}. ${o.people > 1 ? "Each link works" : "The link works"} for ${plural(o.days, "day")}.`;
 };
 
-type InviteFlowCallbacks = { onClose: () => void; onSent: () => void };
+type InviteFlowCallbacks = { onClose: () => void; onSent: () => void; /** The workspace it was opened for, ticked to begin with. */ workspace?: string };
 export function InviteDialog(props: InviteFlowCallbacks) {
   const s = useSession();
   return <InviteFlow s={s} {...props} />;
 }
 
-export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlowCallbacks & {
+export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }: InviteFlowCallbacks & {
   s: Pick<Session, "account" | "org" | "me" | "portalOrigin">;
   checkOnly?: boolean;
 }) {
@@ -406,7 +406,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const [role, paintRole] = useState<OrgRole>("member");
   const currentRole = useRef<OrgRole>("member");
   type InviteAccess = { wsIds: string[]; projectIds: string[] };
-  const [access, paintAccess] = useState<InviteAccess>({ wsIds: [], projectIds: [] });
+  const [access, paintAccess] = useState<InviteAccess>(() => ({ wsIds: workspace && s.org.workspaces.some((w) => bare(w.id) === workspace) ? [workspace] : [], projectIds: [] }));
   const currentAccess = useRef(access);
   const { wsIds, projectIds } = access;
   const [days, paintDays] = useState("7");
