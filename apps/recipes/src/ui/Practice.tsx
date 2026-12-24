@@ -138,8 +138,8 @@ function Would({ input, names }: { input: unknown; names?: Readonly<Record<strin
 }
 
 /** What a step found, as it reads; the whole answer is with its details. */
-function Found({ output }: { output: unknown }) {
-  const f = whatFound(output);
+function Found({ output, asked }: { output: unknown; asked?: unknown }) {
+  const f = whatFound(output, asked);
   if (f.list) return f.list.length ? <><div class="pr-cap">Found {f.list.length.toLocaleString("en-US")}</div><ReadableValue value={f.list} /></> : <span class="rc-sub">Found nothing.</span>;
   if (f.text === undefined && isEmpty(f.facts)) return <><div class="pr-cap">What it found</div><ReadableValue value={output} /></>;
   return <>
@@ -166,7 +166,7 @@ function StepRow({ s, n, names }: { s: PracticeStep; n: number; names?: Readonly
       </div>
       {!quiet && why ? <div class="rc-sub">{why}</div> : s.fate === "held" && howOften(why) ? <div class="rc-sub">{howOften(why)}</div> : null}
       {SENDS.has(s.fate) && !isEmpty(s.input) && <div class="pr-body"><Would input={s.input} names={names} /></div>}
-      {s.fate === "read" && <div class="pr-body"><Found output={s.output} /></div>}
+      {s.fate === "read" && <div class="pr-body"><Found output={s.output} asked={s.input} /></div>}
       {details && (
         <details class="rc-more"><summary>Details</summary>
           <div class="pr-body">

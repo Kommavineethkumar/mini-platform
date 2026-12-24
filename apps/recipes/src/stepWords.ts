@@ -13,7 +13,7 @@ const TEMPLATE = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
 const GONE = "removed";
 
 const DATE_WORDS: Readonly<Record<string, string>> = {
-  today: "Today’s date", yesterday: "Yesterday’s date", weekday: "Day of the week", now: "Date and time now",
+  today: "Today’s date", yesterday: "Yesterday’s date", weekday: "Day of the week", now: "Date and time now", time: "Time now",
   nowMs: "Time now, as a number", weekAgoMs: "A week ago, as a number",
   tomorrow: "Tomorrow’s date", weekAgo: "The date a week ago", monthAgoMs: "A month ago, as a number",
   dayStartMs: "Start of today, as a number", dayEndMs: "End of today, as a number", weekEndMs: "End of this week, as a number",

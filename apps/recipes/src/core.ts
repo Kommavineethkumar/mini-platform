@@ -251,6 +251,7 @@ export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] =
 
 export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.notes": { name: "Notes", icon: "note" },
+  "dev.mini.files": { name: "Files", icon: "folder" },
   "dev.mini.browser": { name: "Browser", icon: "globe" },
   "dev.mini.terminal": { name: "Terminal", icon: "term" },
   "dev.mini.editor": { name: "Editor", icon: "code" },
@@ -597,7 +598,7 @@ export function dateVars(now: number, tz: number): Record<string, string> {
   const p = localParts(now, tz);
   const [dayStart, dayEnd] = dayRange("today", now, tz);
   return {
-    today: ymd(p), yesterday: ymd(localParts(now - DAY_MS, tz)), now: `${ymd(p)} ${pad(p.h)}:${pad(p.min)}`, weekday: DAYS[p.wd]!, nowMs: String(now), weekAgoMs: String(now - 7 * DAY_MS),
+    today: ymd(p), yesterday: ymd(localParts(now - DAY_MS, tz)), now: `${ymd(p)} ${pad(p.h)}:${pad(p.min)}`, time: `${pad(p.h)}:${pad(p.min)}`, weekday: DAYS[p.wd]!, nowMs: String(now), weekAgoMs: String(now - 7 * DAY_MS),
     tomorrow: ymd(localParts(now + DAY_MS, tz)), weekAgo: ymd(localParts(now - 7 * DAY_MS, tz)), monthAgoMs: String(now - 30 * DAY_MS),
     // The day and the week (Monday to Sunday) as they are where the person is; each ends where the next one starts.
     dayStartMs: String(dayStart), dayEndMs: String(dayEnd), weekEndMs: String(dayEnd + ((7 - p.wd) % 7) * DAY_MS),
@@ -640,7 +641,7 @@ const ITEM_TEXT_MAX = 2_000_000;
 /**
  * One text of a step's input, filled in. As `render`, except where the text is one template and nothing else:
  *   a time ({{weekAgoMs}}) arrives as a number, as other apps take one
- *   {{item.content}} of a step that goes through a list arrives whole
+ *   {{item.content}} of a step that goes through a list, and a text a step before it gave, arrive whole
  *   Recipes' own actions get the value itself, a list as a list
  * and the words of `recipes.text.list.v1` keep their {{item…}}, which that action fills in for each line.
  */
@@ -653,7 +654,7 @@ export function fillText(text: string, vars: Record<string, unknown>, action: st
     const v = lookup(vars, path);
     if (isOwn(action)) return v ?? "";
     if (typeof v === "number" && path.endsWith("Ms") && !path.includes(".")) return v;
-    if (/^item(?:\.|$)/.test(path)) return asText(v).slice(0, ITEM_TEXT_MAX);
+    if (/^item(?:\.|$)/.test(path) || (typeof v === "string" && path.startsWith("steps."))) return asText(v).slice(0, ITEM_TEXT_MAX);
   }
   return render(text, vars);
 }
@@ -1248,6 +1249,13 @@ export function handoffFor(prompt: string, recipe: Recipe, steps: StepResult[]):
   return { app: AGENT_APP, view: "panel", params: { prompt, send: true, source: "recipes", recipe: recipe.id, mode: recipe.mode, attachments } };
 }
 
+/** Actions that work on many things at once and say in one line what came of it: "Moved 12 files in “Downloads” into 4 folders." */
+const SAYS: ReadonlySet<string> = new Set(["files.tidy.apply.v1", "files.write.many.v1"]);
+function saidOf(s: StepResult): string {
+  const text = SAYS.has(s.action) && s.status === "ok" && isRecord(s.output) ? s.output.text : undefined;
+  return typeof text === "string" ? (text.split("\n", 1)[0] ?? "").slice(0, 200) : "";
+}
+
 export function summarizeRun(status: RunRecord["status"], steps: StepResult[], recipe: Recipe): string {
   const ok = steps.filter((s) => s.status === "ok").length;
   const bad = steps.filter((s) => (s.status === "error" || s.status === "denied") && (!s.passedOver || status === "error"));
@@ -1265,7 +1273,7 @@ export function summarizeRun(status: RunRecord["status"], steps: StepResult[], r
       const notes = [...passed, ...listed(true), ...skipped, ...bad.map((b) => (b.times?.done ? `${stepName(b)}: ${b.note}` : `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`)), ...again];
       return `${notes.join("; ") || head}${notes.length && head ? ` (${head})` : ""}`;
     }
-    default: { const notes = [...listed(false), ...again]; return notes.length ? `${notes.join("; ")} (${head})` : head || "Done"; }
+    default: { const notes = [...listed(false), ...again], said = steps.map(saidOf).filter(Boolean).join(" "); if (said && !notes.length) return said; return notes.length ? `${notes.join("; ")} (${head})` : head || "Done"; }
   }
 }
 
