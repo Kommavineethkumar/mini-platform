@@ -1827,10 +1827,6 @@
           "changed"
         ]
       },
-      "preview": {
-        "kind": "text",
-        "template": "Gives the routines that run on a file you moved its new place"
-      },
       "sideEffect": "local",
       "handler": "worker"
     }

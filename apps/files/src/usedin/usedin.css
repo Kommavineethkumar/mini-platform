@@ -2,28 +2,30 @@
    sheet's own paper, joined to it at the top, so it reads as stuck on the document and not as a toolbar. */
 .used { position: relative; flex: none; min-width: 0; border-top: 1px solid var(--hair); background: var(--wash); }
 .used-tabs { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--sp-1); min-width: 0; padding: 0 var(--sp-3) var(--sp-15); overflow: hidden; }
-.used-tab { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; min-height: var(--hit-sm); margin-top: -3px; padding: var(--sp-1) var(--sp-25) var(--sp-05) var(--sp-2);
+.used-tab { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; min-height: var(--hit-sm); margin-top: calc(var(--sp-05) * -1); padding: var(--sp-1) var(--sp-25) var(--sp-05) var(--sp-2);
   border: 0; border-radius: 0 0 var(--r-md) var(--r-md); background: var(--ground-solid); box-shadow: 0 0 0 1px var(--hair); color: var(--ink2); font: inherit; font-size: var(--fs-sm); line-height: 1.3; cursor: pointer;
   transform-origin: 50% 0; transition: transform var(--dur-layout) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
   /* Two sheets fan into one: the tabs arrive spread from the middle of the row and close up against the page, one after another. */
   animation: used-fan var(--dur-slow) var(--ease) calc(var(--i) * 2 * var(--t-stagger)) backwards; }
 .used-tab:hover, .used-tab[aria-expanded="true"] { color: var(--ink); }
 /* A tab under the pointer comes out from the sheet a little, as one does when it is taken between two fingers. */
-.used-tab:hover { transform: translateY(2px); }
-.used-tab[aria-expanded="true"] { background: var(--pop); font-weight: var(--fw-medium); transform: translateY(2px); }
+.used-tab:hover { transform: translateY(1px); }
+.used-tab[aria-expanded="true"] { background: var(--pop); font-weight: var(--fw-medium); transform: translateY(1px); }
 .used-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .used-app { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .used-count { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 @keyframes used-fan { from { opacity: 0; transform: translateY(-70%) rotate(calc((var(--i) - 1) * 5deg - 7deg)); } }
 
+/* The page's own layers (a table's fixed heading) stay under the slip. */
+.preview-content:has(+ .used) { isolation: isolate; }
 /* The slip drawn up by its tab, over the foot of the page, so nothing on the page moves. */
-.used-slip { position: absolute; right: var(--sp-3); bottom: 100%; left: var(--sp-3); z-index: 2; max-width: 30rem; max-height: min(18rem, 45vh); padding: var(--sp-1); overflow: auto; border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--pop); box-shadow: var(--pop-shadow); transform-origin: 50% 100%; animation: used-draw var(--dur-enter) var(--ease); }
+.used-slip { position: absolute; right: var(--sp-3); bottom: 100%; left: var(--sp-3); max-width: 30rem; max-height: min(18rem, 45vh); padding: var(--sp-1); overflow: auto; border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--pop); box-shadow: var(--pop-shadow); transform-origin: 50% 100%; animation: used-draw var(--dur-enter) var(--ease); }
 @keyframes used-draw { from { opacity: 0; transform: translateY(var(--sp-3)); } }
 .used-slip > ul { margin: 0; padding: 0; list-style: none; }
 .used-place { display: flex; align-items: flex-start; gap: var(--sp-2); width: 100%; min-width: 0; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
 .used-place:hover { background: var(--hover); }
 .used-place:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.used-place > svg { flex: none; margin-top: 2px; color: var(--muted); }
+.used-place > svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
 .used-what { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.4; }
 .used-what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .used-what > strong { font-weight: var(--fw-medium); }

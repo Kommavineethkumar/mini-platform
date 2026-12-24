@@ -1827,10 +1827,6 @@
           "changed"
         ]
       },
-      "preview": {
-        "kind": "text",
-        "template": "Makes the notes that point at a file you moved say where it is now"
-      },
       "sideEffect": "local",
       "handler": "worker"
     }
