@@ -3,7 +3,7 @@
 // (spending.ts). Pure.
 import { type Bill, byHand, isCancelled, type Payment, paymentsIn, toPay } from "./core";
 import { compareDays, daysBetween, isDay } from "./days";
-import { type Cash, toDecimal } from "./money";
+import { type Cash, toDecimal } from "@mini/sdk/money";
 
 export type Standing = "paid" | "waiting" | "coming";
 export interface PaymentOut {

@@ -4,7 +4,7 @@
 import type { BillInput } from "./core";
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayOfMonth, fullDate, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
-import { type Cash, readMoney, toDecimal } from "./money";
+import { type Cash, readMoney, toDecimal } from "@mini/sdk/money";
 
 export type LineReading =
   | { ok: true; bill: BillInput & { name: string; amount: number; howOften: string; next: string }; /** The day was typed, not assumed. */ dated: boolean; varies: boolean; often: string }

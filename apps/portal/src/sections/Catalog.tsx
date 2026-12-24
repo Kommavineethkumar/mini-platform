@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, FilePicker, LinkButton, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
-import { Async, EmptyState, Note, Page, SaidWith, SearchBox, StatusPill, confirmDialog, toast, useResource, PageHead, QuietSelect } from "../kitx";
+import { Async, confirmDialog, EmptyState, Failed, Note, Page, PageHead, QuietSelect, SaidWith, SearchBox, StatusPill, toast, useResource } from "../kitx";
 import { mayTry } from "../perms";
 import { FitTable, useNarrow } from "../fitTable";
 import { useSession } from "../session";
@@ -290,10 +290,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
     <Sheet title={pending ? "Review request" : "Listing"} sub={`Catalog › ${name}`} width={460} onClose={() => { if (retire()) onClose(); }}
       footer={pending ? <><Button kind="danger" disabled={busy || unfinishedNote} onClick={() => decide("block")}>Block</Button><Button disabled={busy || unfinishedNote} onClick={() => decide("reject")}>Reject</Button><Button kind="primary" disabled={busy || unfinishedNote} onClick={() => decide("approve")}>Approve for {scopeName.replace(/^.* · /, "")}</Button></>
         : listing.status === "approved" ? <Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button> : undefined}>
-      {listing.versionBlockedAt ? <Note icon="lock" tone="err">
-        <div>Version {listing.version} is blocked on this whole portal since {fmtDate(listing.versionBlockedAt)}. Nobody can install or update to it.{s.isOperator ? "" : " Only the portal operator can unblock it."}</div>
-        {s.isOperator && <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" disabled={busy} onClick={() => void unblock()}>Unblock version</Button></div>}
-      </Note> : null}
+      {listing.versionBlockedAt ? <Note icon="lock" tone="err" action={s.isOperator && <Button size="sm" disabled={busy} onClick={() => void unblock()}>Unblock version</Button>}>Version {listing.version} is blocked on this whole portal since {fmtDate(listing.versionBlockedAt)}. Nobody can install or update to it.{s.isOperator ? "" : " Only the portal operator can unblock it."}</Note> : null}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
         <Tile icon="box" size={36} svg={listing.icon ?? undefined} />
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -523,7 +520,7 @@ function PublishedOnboardingSettings({ account, org, workspace, current }: {
     <p class="muted">Shows where the published settings come from, separately from your draft. It does not show why an app is required or whether teammates can receive or install it.</p>
     <Button size="sm" disabled={state === "reading"} onClick={() => void check()}>Check published onboarding settings</Button>
     {state === "reading" && <p role="status">Checking published onboarding settings…</p>}
-    {state === "unknown" && <p role="alert">Published onboarding settings could not be confirmed.</p>}
+    {state === "unknown" && <Failed error="Published onboarding settings could not be confirmed." />}
     {Array.isArray(state) && (state.length ? <ul>{state.map(row =>
       <li key={row.packageId}><strong>{row.name ?? "App name unavailable"}</strong> · {onboardingSourceWords[row.source]}</li>,
     )}</ul> : <p role="status">No published onboarding apps were returned for this workspace.</p>)}
@@ -567,7 +564,7 @@ function WorkspaceListingEvidence({ account, org, workspace, pins, nameOf, curre
     <p>Compare saved requirements with approved, unblocked listings directly in this workspace. Inherited offers and member eligibility aren’t checked. This is not an install check.</p>
     <Button size="sm" disabled={state === "reading"} onClick={() => void check()}>{state === "idle" ? "Check workspace listing versions" : "Check again"}</Button>
     {state === "reading" && <p role="status">Checking workspace listing evidence…</p>}
-    {state === "unknown" && <p role="alert">Workspace listing evidence is unknown. Check again.</p>}
+    {state === "unknown" && <Failed error="Workspace listing evidence is unknown. Check again." />}
     {Array.isArray(state) && <ul>{pins.map(pin => {
       const versions = state.filter(row => row.packageId === pin.packageId).map(row => row.version);
       const match = pin.version
@@ -731,9 +728,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
       </div>}
       {creation.kind === "loading" && <p role="status">Checking saved template creation…</p>}
       {creation.kind === "unavailable" && (supportsSavedCheck || !existing) &&
-        <Note>This Mini cannot safely check a new template creation on this device.{" "}
-          {supportsSavedCheck && <Button size="sm" onClick={() => void readCreation()}>Retry saved template check</Button>}
-        </Note>}
+        <Note action={supportsSavedCheck && <Button size="sm" onClick={() => void readCreation()}>Retry saved template check</Button>}>This Mini cannot safely check a new template creation on this device.</Note>}
       {conflict && <div role="status">
         <p>{triedRefresh && !changed ? "Portal has not returned a newer version. Your draft is still here." :
           "Portal refused the old version. Refresh the current template before trying again."}</p>
