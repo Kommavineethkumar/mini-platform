@@ -59,7 +59,7 @@ import { packById, themePackPref } from "../state/themePack";
 import { frameSupports } from "./frames/capabilities";
 import { isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
-import { TITLE_NAME_MAX, centredRoom, titleTaken } from "./voice/geometry";
+import { TITLE_NAME_MAX, centredRoom, pillShift, titleTaken } from "./voice/geometry";
 import { SeasonChip } from "./SeasonChip";
 import { TabletRoomsButton } from "./TabletRooms";
 
@@ -398,6 +398,7 @@ export function TopBand() {
     let lastRight = -1;
     let lastRoom = -1;
     let lastTitle = "";
+    let lastShift = 0;
     const pill = band?.querySelector<HTMLElement>(".tb-center > *");
     const write = (entries?: ResizeObserverEntry[]) => {
       if (band?.parentElement?.classList.contains("sb-anim")) return;
@@ -436,12 +437,20 @@ export function TopBand() {
           lastRoom = room;
           band.style.setProperty("--tb-room-w", `${room}px`);
         }
+        // Beside a long row of an app's own buttons the band's middle is taken: the pill then stands just before them.
+        const c = pill?.parentElement?.getBoundingClientRect();
+        const shift = c && pill ? pillShift(c.left + c.width / 2, f, pill.getBoundingClientRect().width) : 0;
+        if (shift !== lastShift) {
+          lastShift = shift;
+          if (shift) band.style.setProperty("--tb-pill-x", `${shift}px`);
+          else band.style.removeProperty("--tb-pill-x");
+        }
       }
     };
     write();
     measureTitle.current = () => write([]);
     // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the shell.
-    const clear = () => { shell.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); band?.style.removeProperty("--tb-title-w"); measureTitle.current = null; };
+    const clear = () => { shell.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); band?.style.removeProperty("--tb-pill-x"); band?.style.removeProperty("--tb-title-w"); measureTitle.current = null; };
     const onSettled = () => write();
     window.addEventListener("mini:sidebar-settled", onSettled);
     if (typeof ResizeObserver === "undefined") return () => { window.removeEventListener("mini:sidebar-settled", onSettled); clear(); };
