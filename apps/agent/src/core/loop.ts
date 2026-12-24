@@ -53,6 +53,7 @@ import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, 
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
+import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
@@ -527,6 +528,11 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
 // An external agent can act on behalf of a delegate. Its parent and siblings must stop before
 // the parent can retry the work or release a bot claim. This signal lives only for this run tree.
 async function runLinkedTurn(p: AgentPlatform, input: TurnInput, providerLoss: AbortController): Promise<TurnResult> {
+  if (input.options.dryRun) {
+    // Before anything starts: an outside agent's own tools are real even when Mini's are only simulated.
+    await refuseOutsideAgent(p, input.options.provider, input.options.model);
+    p = rehearsalPlatform(p);
+  }
   const deadline = new AbortController();
   const link = anySignal(input.signal, deadline.signal, providerLoss.signal);
   const timer = p.deadlineAt === undefined ? undefined : setTimeout(() => deadline.abort(), Math.max(0, p.deadlineAt - Date.now() - 5_000));
@@ -1007,6 +1013,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
   const startCounts = { items: conv.items.length, history: conv.history.length };
   if (!isSub && opts.interactionMode) conv.interactionMode = interaction;
+  // The person's Chat, Work or Vibe choice stays with the chat it was sent in; null: back to their default.
+  if (!isSub && opts.keepPermission) conv.permission = opts.keepPermission;
+  else if (!isSub && opts.keepPermission === null) delete conv.permission;
   const rawPlan = interaction === "act" && !isSub ? opts.activePlan ?? (conv.activePlan && (conv.activePlan.status === "approved" || conv.activePlan.status === "executing") ? conv.activePlan : undefined) : undefined;
   const executingPlan = rawPlan?.status === "approved" ? { ...rawPlan, status: "executing" as const } : rawPlan;
   if (!isSub && executingPlan) conv.activePlan = executingPlan;

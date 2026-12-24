@@ -57,6 +57,22 @@ afterEach(async () => {
   if (el) { await act(() => render(null, el)); el.remove(); root = null; }
 });
 
+describe("a call", () => {
+  it("can be started from the talk card, and shows who it is with, how long and one way to hang up", async () => {
+    const calls: unknown[][] = [];
+    voice.call = async (...a: unknown[]) => { calls.push(a); return undefined; };
+    const rest = await mount({});
+    await act(async () => { must(rest.querySelector<HTMLButtonElement>('button[aria-label="Call Mini"]')).click(); });
+    expect(calls).toEqual([["start", { source: "home", call: { id: "", title: "Mini", kind: "agent" } }]]);
+    await act(() => render(null, rest)); rest.remove();
+    const el = await mount({ phase: "listening", face: "listening", status: "Listening", call: { title: "Scout", kind: "bot", since: Date.now() - 65_000 } });
+    expect(el.textContent).toContain("On a call with Scout 1:05");
+    expect(buttonByText(el, "Send")).toBeUndefined();
+    await act(async () => { must(buttonByText(el, "Hang up")).click(); });
+    expect(calls.at(-1)).toEqual(["end"]);
+  });
+});
+
 describe("Live screen at rest", () => {
   it("has one mode switch and one way to Settings, and nothing else in the header", async () => {
     const el = await mount({});

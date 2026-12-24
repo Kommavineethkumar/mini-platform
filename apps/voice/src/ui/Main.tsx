@@ -16,7 +16,8 @@ import type { VoiceInfo } from "../platform/tts";
 import { ShortcutRecorder } from "./Recorder";
 import { useBots } from "./useBots";
 import { useVoice, type VoiceView } from "./useVoice";
-import { ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
+import { CallClock, ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
+import { MAIN_AGENT, type CallWith } from "../core/call";
 import { copyWords, keepView } from "../core/liveBits";
 
 /** "Keep in Notes": Notes' sheet with what was heard, as a transcript; nothing is saved until the person presses Save there. */
@@ -245,6 +246,10 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
   const down = v.status.state === "down";
   const idle = s.phase === "off";
   const setup = idle && s.engineLabel === "No voice model";
+  // Who Call rings: whoever Talk to names.
+  const bot = bots.find((b) => b.id === target);
+  const who: CallWith = bot ? { id: bot.id, title: bot.title, kind: "bot" } : MAIN_AGENT;
+  const call = s.phase === "error" ? null : s.call;
   // What the talk card's sub line no longer prints: the engine, and why the shortcut is limited to this window.
   const talkTip = [s.engineLabel && `Speech recognition: ${s.engineLabel}`, !s.shortcut.supported && (s.shortcut.reason || "System-wide shortcuts do not work in this session.")].filter(Boolean).join(" · ");
 
@@ -271,6 +276,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
               <div class="title">Tap to talk</div>
               <div class="sub" title={talkTip || undefined}>or hold <Kbd>{label}</Kbd> and let go to send.{s.shortcut.supported ? "" : " Works while Mini is the active window."}</div>
             </div>
+            <Button size="sm" icon="phone" label={`Call ${who.title}`} title="Talk back and forth, hands-free, until you hang up" onClick={() => void v.call("start", { source: "home", call: who })}>Call</Button>
           </div>
         </section>
       )}
@@ -282,16 +288,19 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
               {s.phase === "thinking" ? <Spinner size={20} /> : <Icon name={s.speaking ? "speaker" : "mic"} size={22} />}
             </Orb>
             <div class="grow">
-              <div class="state-row"><div class="state-line" title={s.engineLabel || undefined}>{s.status}</div>{s.phase === "listening" && <ListenTimer key={s.n} />}</div>
+              {call && call.since > 0 && <div class="sub call-with">On a call with {call.title} <CallClock since={call.since} /></div>}
+              <div class="state-row"><div class="state-line" title={s.engineLabel || undefined}>{s.status}</div>{s.phase === "listening" && !call && <ListenTimer key={s.n} />}</div>
               {s.phase === "listening" && <Meter level={v.level} on />}
             </div>
             <Button size="sm" onClick={() => void v.call("mute")}>{s.muteLabel}</Button>
-            <Button size="sm" icon="stop" onClick={() => void v.call("done")}>{s.phase === "listening" ? "Send" : "End"}</Button>
+            {call
+              ? <Button size="sm" kind="danger" icon="hangup" onClick={() => void v.call("end")}>Hang up</Button>
+              : <Button size="sm" icon="stop" onClick={() => void v.call("done")}>{s.phase === "listening" ? "Send" : "End"}</Button>}
           </div>
           <p class={s.soft ? "quote faint" : "quote"} aria-live="polite" data-mini-region="talk/words" data-mini-region-label="Words heard and spoken">{s.phase === "listening" && s.interim ? <>“{s.interim}”</> : s.text}</p>
           {s.phase === "thinking" && s.heard && <p class="said">“{s.heard}”</p>}
           {s.phase === "answering" && <Button size="sm" onClick={() => void openAgent(true)}>Open in Agent</Button>}
-          <div class="hints"><span><Kbd>{label}</Kbd> hold to talk</span><span><Kbd>esc</Kbd> ends</span></div>
+          <div class="hints"><span><Kbd>{label}</Kbd> hold to talk</span><span><Kbd>esc</Kbd> {call ? "hangs up" : "ends"}</span></div>
         </section>
       )}
 

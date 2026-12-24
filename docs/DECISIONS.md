@@ -2,6 +2,20 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: Calls (see `docs/design/chat-modes-and-calls.md`)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D95 | A call is a voice session that rings | Call (Voice) is an ordinary voice session with three differences: it rings while speech gets ready (at most 4 s), every turn goes to the same chat, and it listens again after each answer until the person hangs up. "Getting ready" is `speech/warm`: it reads the installed engine and models into the system's file cache and starts nothing, so on-device speech still runs once per request with no server and nothing left running (CONTRACT § 3.0.2). Only a person's press can start one: it is a call of the `voice.session` link between app views, not an action, so no agent and no run can turn the microphone on. | A model that stays loaded between turns would answer sooner still, but needs a speech server and a few hundred megabytes held for the length of a call, which that section rules out; it stays the owner's to change. Hanging up lets work already asked for finish in the Agent, where stopping a turn any other way still stops its run. What a call may do is the headless rule: never more than the person's default permission, whatever mode the chat is in. |
+
+## 2026-12-23: Chat, Work and Vibe (see `docs/design/chat-modes-and-calls.md`)
+
+The owner asked for the existing chat features to be refined, made to work better and made simpler to use, with the design left to the builder. The calls below are the builder's, taken under that.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D94 | Chat, Work and Vibe are presets | The three modes set the two settings a chat already has, together: Chat is Act with Look only, Work is Act with Ask first (the default, as before), Vibe is Act with Make changes in Mini. The mode on screen is read back from those two (`apps/agent/src/core/chat-mode.ts`); there is no third setting. Plan, Review and the settings on their own stay in the same menu under "More ways to work". How much a chat asks is now kept with the chat (`Conversation.permission`), as Act, Plan or Review already was, and a new chat starts in the person's defaults. | Nobody's chat changes what it may do by itself, and nothing new is allowed: Vibe is a choice people already had, by name. Vibe picked in one chat no longer carries into the next one. A chat kept in Chat mode stays that strict when Voice, a schedule or the command line asks in it. Chat and Vibe start a turn's steps and the checklist folded to one live line; a step waiting on the person always shows. |
+
 ## 2026-12-16: Everyday basics (see `docs/superpowers/specs/2026-12-16-everyday-basics-design.md`)
 
 A code audit on 2026-12-16 found basics missing that people expect from the tools Mini replaces. The owner approved closing all of them ("all of them"), one lane per owner path.
