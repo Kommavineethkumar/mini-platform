@@ -36,6 +36,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 }
 /* On a phone the "/" key is not there to press, and the word needs its room. The views begin where the lines above and under them do. */
 @container sched-app (max-width: 420px) { .schedule-app .bar > .grow { display: none; } .schedule-app .bar-search .kbd { display: none; } .schedule-app .bar-search .inp { padding-right: var(--sp-25); } }
+/* The smallest phones: with three or more people here their faces left Search one letter wide. The team button beside them names everyone. */
+@container sched-app (max-width: 360px) { .schedule-app .bar > .presence-stack:has(> li:nth-child(3)) { display: none; } }
 /* The smallest phones: the week's number alone took a whole line. */
 @container sched-app (max-width: 340px) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
@@ -293,6 +295,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .join-alt { opacity: 1; }
 }
 .schedule-app .ov-body:focus-visible, .schedule-app .ov-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.schedule-app .allday-cell .ov-chip:focus-visible { outline-offset: 0; } /* The last day ends where the pane does. */
 
 .schedule-app .grid-allday { flex: none; display: flex; border-bottom: 1px solid var(--hair); background: var(--ground); }
 /* Many whole days scroll in themselves, a row cut to show there is more, so the hours keep their room. */
