@@ -65,7 +65,7 @@ try {
     const at = `${pad(Math.min(22, Math.max(9, new Date().getHours() + 1)))}:00`;
     await cal.page.evaluate((a) => window.__shell.send({ type: "command", name: "schedule.event.create.v1", id: "e1", args: a }), { title: "Private lunch", date: iso(0), time: at, minutes: 45 });
     await cal.page.waitForFunction(() => window.__shell.messages.some((m) => m.type === "commandResult" && m.re === "e1"));
-    await cal.page.close();
+    // it stays open: Schedule adds and takes back events in its own page, which Mini's window opens by itself and this one does not
   }
 
   const { page, frame } = await board();

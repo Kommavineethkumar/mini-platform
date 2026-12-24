@@ -33,6 +33,7 @@ try {
   await check("the task detail edits title, status, priority and description and saves", async () => {
     await openCard("Buy milk");
     await frame.getByLabel("Task title").fill("Buy oat milk");
+    await frame.locator("summary", { hasText: "More details" }).click(); // priority is folded away until a task has one
     await frame.getByRole("button", { name: "Urgent" }).click();
     await frame.getByPlaceholder("Add details, links or acceptance criteria").fill("two cartons");
     await frame.locator("select").filter({ has: frame.locator("option", { hasText: "Doing" }) }).first().selectOption({ label: "Doing" });
@@ -85,7 +86,7 @@ try {
     await frame.getByRole("button", { name: "Delete" }).click();
     const confirm = frame.getByRole("button", { name: /^(Delete|Yes|Confirm)/ });
     if (await confirm.count()) await confirm.last().click().catch(() => {});
-    await frame.waitForFunction(() => !/Buy oat milk/.test(document.body.textContent), null, { timeout: 10000 });
+    await frame.locator("[data-task]", { hasText: "Buy oat milk" }).waitFor({ state: "detached", timeout: 10000 }); // its name is still in the line with Undo
     await reopen();
     await frame.getByText("Explore the files in this workspace").waitFor({ timeout: 20000 });
     assert.doesNotMatch(await body(), /Buy oat milk/);

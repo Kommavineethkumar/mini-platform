@@ -101,11 +101,20 @@ try {
   await check("the table says it too, and nested steps stand under their own", async () => {
     await frame.getByRole("button", { name: /^Clean up/ }).first().click();
     await rows.nth(3).waitFor();
+    // nothing but steps: the same lines are not shown twice, and the text is one press away
+    assert.equal(await frame.locator("#ts-notes").isVisible(), false);
     await snap(page, "sheet-nested");
+    await frame.getByRole("button", { name: "Edit as text" }).click();
+    assert.equal(await frame.locator("#ts-notes").inputValue(), "- [ ] Old folders\n  - [x] 2023\n  - [ ] 2024\n- [ ] Shared photos");
+    await snap(page, "sheet-as-text");
     await page.keyboard.press("Escape");
     await page.keyboard.press("v");
     await frame.locator(".tv .steps-badge").first().waitFor();
     await snap(page, "table-light");
+    // the view is kept, so the next windows open on the board again
+    await page.keyboard.press("v"); await page.keyboard.press("v");
+    await card("Clean up").waitFor();
+    await page.waitForTimeout(500);
   });
   await page.close();
 

@@ -38,3 +38,6 @@ button.step-text { cursor: text; }
 
 .steps-badge { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
 .steps-badge[data-done] { color: var(--ok-ink); font-weight: var(--fw-medium); }
+/* Notes that are only steps: their text is folded away, in line with the rows above. */
+.notes-fold .mini-disc-head { margin-left: calc(-1 * var(--sp-25)); font-weight: var(--fw-regular); color: var(--ink2); }
+.notes-fold .mini-disc-body { padding: var(--sp-1) 0 0; }

@@ -40,7 +40,7 @@ document.body.classList.toggle("dark", theme === "dark");
   window.__shell.setTheme = (t) => { theme = t; document.body.classList.toggle("dark", t === "dark"); frame.contentWindow.postMessage({ mini: 1, type: "theme", theme: t }, "*"); };
   window.__shell.send = (m) => frame.contentWindow.postMessage({ mini: 1, ...m }, "*");
   const ws = new WebSocket(location.origin.replace("http", "ws") + "/api/v1/events?token=" + shellToken);
-  ws.onmessage = (e) => { const ev = JSON.parse(e.data); if ((ev.type === "__command" || ev.type === "action.ui_invoke") && ev.appId === appId) frame.contentWindow.postMessage({ mini: 1, type: "command", name: ev.name ?? ev.action, args: ev.args ?? ev.input, id: "c" + Math.random().toString(36).slice(2), invocation: ev.invocation }, "*"); /* __command: the dev host; action.ui_invoke: the Rust host */ else if (ev.type === "view.open") { window.__shell.opened = ev; log("view.open", ev); } };
+  ws.onmessage = (e) => { const ev = JSON.parse(e.data); if ((ev.type === "__command" || ev.type === "action.ui_invoke") && ev.appId === appId) frame.contentWindow.postMessage({ mini: 1, type: "command", name: ev.name ?? ev.action, args: ev.args ?? ev.input, actor: ev.actor, context: ev.context, id: "c" + Math.random().toString(36).slice(2), invocation: ev.invocation }, "*"); /* __command: the dev host; action.ui_invoke: the Rust host */ else if (ev.type === "view.open") { window.__shell.opened = ev; log("view.open", ev); } };
   frame.src = `/apps/${app.id}/${app.version}/ui/index.html?view=${view}&instance=i1`;
 })();
 </script></body></html>
