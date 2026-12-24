@@ -31,6 +31,11 @@ vi.mock("@mini/sdk", async (actual) => {
     },
   };
 });
+import type { MiniCollab } from "@mini/sdk";
+import { cardOf } from "../src/cards";
+import { chatBoard } from "../src/chatBoard";
+import type { CanvasRoom } from "../src/collab";
+import type { Shape } from "../src/model";
 import type { Run } from "../../agent/src/core/types";
 import worker from "../../agent/src/worker";
 import { boardPane } from "../../agent/src/ui/boardModel";
@@ -79,7 +84,7 @@ const type = async (text: string) => {
   await act(async () => { el.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
 };
 
-const DRAW = { board: MOVE };
+const DRAW = { board: MOVE }, BOARD = chatBoard(CHAT) as string;
 const face = () => decodeURIComponent($<HTMLImageElement>(".dock-face img, .dock-back img")?.src ?? "");
 const note = () => [...(join.pane()?.querySelectorAll(".run-note") ?? [])].map((n) => n.textContent);
 const keys = () => [...(join.pane()?.querySelectorAll(".run-key") ?? [])].map((k) => k.textContent);
@@ -138,5 +143,31 @@ describe("running the agent from its board", () => {
     expect(calls.filter((c) => c.action !== GET).map((c) => [c.action, c.input.resume])).toEqual([[PAUSE, undefined], [PAUSE, true], [CANCEL, undefined]]);
     await until("it says that it has stopped", () => bubble().startsWith("I've stopped."));
     expect($('[aria-label="Pause the agent"]')).toBeNull();
+  });
+
+  it("what is said about a picked card stands on paper beside it, and is marked once the run has it", { timeout: 60_000 }, async () => {
+    const real = mocks.collab as MiniCollab;
+    let room: CanvasRoom | undefined, heard = "";
+    mocks.collab = { ...real, room: async (name: string, o: never) => { const r = await real.room(name, o); if (name === BOARD) room = r as unknown as CanvasRoom; return r; } };
+    await join.closePane(); await join.openPane();
+    joined();
+    const out = await run(async (args, n) => {
+      if (n === 0) return call("t0", "board_draw", DRAW);
+      if (n === 1) {
+        await openBoard();
+        await until("the pill is there", () => !!$(".board-dock"));
+        const card = (room?.entries() ?? []).find((e) => cardOf(e.value as unknown as Shape)?.id === "reader");
+        await act(async () => { for (const fn of mocks.commands) fn({ name: "view.params", args: { go: card?.id, board: BOARD, ws: "ws_1" } }); });
+        await until("the card is picked", () => !!$('[aria-label="Stop talking about Reader"]'));
+        await type("use 4");
+        await until("the paper is there", () => note().length === 1);
+        expect(note()[0]).toBe("use 4Takes it at the next step");
+        return call("t1", "notes__create__v1", { text: "x" });
+      }
+      if (n === 2) { heard = JSON.stringify(args.messages); await until("it is taken", () => note()[0] === "use 4Taken"); }
+      return say("Done.");
+    });
+    expect(out.status).toBe("done");
+    expect(JSON.parse(`"${heard.replace(/\\?"/g, "'")}"`)).toContain("To the board, about 'Reader' (reader): use 4");
   });
 });
