@@ -15,7 +15,7 @@ import { FrameInbox } from "./Inbox";
 vi.mock("../state/inbox", async (orig) => ({ ...(await orig<typeof import("../state/inbox")>()), wireInbox: vi.fn(), refreshInbox: vi.fn(async () => {}) }));
 
 const HOUR = 3_600_000;
-let root: HTMLElement, comments: Record<string, unknown>[], holder: string, posts: string[], reads: number;
+let root: HTMLElement, comments: Record<string, unknown>[], holder: string, posts: string[], reads: number, more: boolean | undefined;
 const panel = () => must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Inbox"]'));
 const aside = () => panel().querySelector<HTMLElement>("#inbox-given");
 const button = (words: string) => [...must(aside()).querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === words);
@@ -25,11 +25,11 @@ const show = async () => { act(() => render(h(FrameInbox, {}), root)); act(() =>
 const unfold = async () => { act(() => must(must(aside()).querySelector<HTMLElement>("button[aria-expanded], summary")).click()); await settle(); };
 
 beforeEach(() => {
-  root = document.createElement("div"); document.body.appendChild(root); comments = []; holder = "user:ben"; posts = []; reads = 0;
+  root = document.createElement("div"); document.body.appendChild(root); comments = []; holder = "user:ben"; posts = []; reads = 0; more = undefined;
   vi.spyOn(api, "portal").mockImplementation((async (_a: string, method: string, path: string, body?: { body: string }) => {
     if (path === "orgs/org_1/tasks/given") {
       reads++;
-      return { tasks: [{ id: "t_1", title: "Send the poster", workspaceId: "ws_1", projectId: null, due: null, assignee: "user:ben", holder: { id: "ben", name: "Ben Osei" }, given: { at: Date.now() - 50 * HOUR, said: comments } }] };
+      return { tasks: [{ id: "t_1", title: "Send the poster", workspaceId: "ws_1", projectId: null, due: null, assignee: "user:ben", holder: { id: "ben", name: "Ben Osei" }, given: { at: Date.now() - 50 * HOUR, said: comments } }], more };
     }
     if (path === "tasks/t_1") return { task: { assignee: holder, assignedBy: "user:u" }, comments };
     if (path === "tasks/t_1/comments" && method === "POST") { posts.push(must(body).body); comments.push({ id: `c${posts.length}`, author: { id: "u", name: "U" }, body: must(body).body, createdAt: Date.now() }); return {}; }
@@ -50,6 +50,13 @@ it("reads the list when the inbox is open, and again when something came", async
   act(() => { inboxItems.value = []; });
   await settle();
   expect(reads).toBe(before + 1);
+});
+
+it("says that older ones are left out when the list is full", async () => {
+  await show(); await unfold();
+  expect(must(aside()).textContent).not.toContain("older ones");
+  more = true; act(() => { inboxItems.value = []; }); await settle();
+  expect(must(aside()).textContent).toContain("These are the 1 you gave last; older ones are on their boards.");
 });
 
 it("asks where it is: words to send as they are or write over, once, and the row then says so", async () => {
