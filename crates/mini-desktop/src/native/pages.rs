@@ -800,6 +800,7 @@ fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bou
     let scratch = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let view = builder.build_gtk(&scratch)?;
     crate::gtk_window::enable_spell_checking(&view);
+    crate::gtk_window::name_page_menu(&view);
     let gw = view.webview();
     scratch.remove(&gw);
     gw.set_widget_name(id);

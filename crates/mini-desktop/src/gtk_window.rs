@@ -241,6 +241,37 @@ pub fn current_text_scale() -> f64 {
     gtk::Settings::default().map_or(1.0, |s| text_scale(s.gtk_xft_dpi()))
 }
 
+// ---------------------------------------------------------------- a page's own menu
+
+/// What a page's right-click menu says for a stock item that would name a window: Mini opens those pages as tabs.
+fn page_menu_label(action: webkit2gtk::ContextMenuAction) -> Option<&'static str> {
+    use webkit2gtk::ContextMenuAction as A;
+    match action {
+        A::OpenLinkInNewWindow => Some("Open Link in New Tab"),
+        A::OpenImageInNewWindow => Some("Open Image in New Tab"),
+        A::OpenVideoInNewWindow => Some("Open Video in New Tab"),
+        A::OpenAudioInNewWindow => Some("Open Audio in New Tab"),
+        A::OpenFrameInNewWindow => Some("Open Frame in New Tab"),
+        _ => None,
+    }
+}
+
+/// Make the right-click menu of a page say what Mini does with it.
+pub fn name_page_menu(view: &wry::WebView) {
+    use webkit2gtk::{ContextMenuExt as _, ContextMenuItem, ContextMenuItemExt as _, WebViewExt as _};
+    use wry::WebViewExtUnix as _;
+    view.webview().connect_context_menu(|_, menu, _, _| {
+        for (at, item) in menu.items().into_iter().enumerate() {
+            let action = item.stock_action();
+            if let (Some(label), Ok(at)) = (page_menu_label(action), i32::try_from(at)) {
+                menu.remove(&item);
+                menu.insert(&ContextMenuItem::from_stock_action_with_label(action, label), at);
+            }
+        }
+        false
+    });
+}
+
 // ---------------------------------------------------------------- spell checking
 
 /// The dictionaries to try for the person's languages (`glib::language_names`: `en_IN.UTF-8`, `en_IN`, `en`, `C`), then
@@ -315,6 +346,14 @@ mod tests {
         assert_eq!(text_scale(120 * 1024), 1.25);
         assert_eq!(text_scale(144 * 1024), 1.5);
         assert_eq!(text_scale(-1), 1.0, "unset");
+    }
+
+    #[test]
+    fn a_pages_menu_names_tabs_not_windows() {
+        use webkit2gtk::ContextMenuAction as A;
+        assert_eq!(page_menu_label(A::OpenLinkInNewWindow), Some("Open Link in New Tab"));
+        assert_eq!(page_menu_label(A::Reload), None);
+        assert_eq!(page_menu_label(A::CopyLinkToClipboard), None);
     }
 
     #[test]
