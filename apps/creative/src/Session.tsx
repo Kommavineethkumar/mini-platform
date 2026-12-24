@@ -81,6 +81,7 @@ import { useSessionWhere } from "./SessionWhereChip";
 import { OnTasksChip, useOnTasks, type OnBoard } from "./OnTasks";
 import { answerLines } from "./answers";
 import { AnswersProvider, CardAnswers, LaneOpen, startAnswer, useAnswers } from "./CardAnswers";
+import { CardTaskChip, CardTasksProvider, useCardTasks, type CardTasks, type CardTaskStep } from "./CardTask";
 import { takeLanding } from "./landing";
 import { useLanding, useLooked } from "./WaitingLine";
 import { AboutChip, AboutDraftChip, AboutLab } from "./AboutChip";
@@ -224,6 +225,8 @@ interface CardActions {
   labelMany(label: Label | null): void;
   removeMany(): void;
   copyMany(): Promise<boolean>;
+  /** What the card can do about its task now (CardTask.tsx): open it on the Board, or make one. Null for neither. */
+  task(c: CardView): CardTaskStep | null;
   /** Make an app from this card: its words go to Builder's prompt box (handoff.ts). */
   app(c: CardView): void;
   /** Card stacks (Labs): puts the card (and any stack under it) into the stack `onto` is in, or under `onto`. */
@@ -540,6 +543,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     (row?.closest<HTMLElement>(enabled) ?? labelRow.current?.closest('[role="menu"]')?.querySelector<HTMLElement>(enabled))?.focus();
   }, [menuView, menu]);
   const showMenu = (v: typeof menuView) => () => { switched.current = menuView; setMenuView(v); };
+  // Its task on the Board (CardTask.tsx): open it or make one, read only while its menu is open.
+  const taskStep = menu ? act.task(view) : null;
   // Card stacks (Labs): the cards this one could go into a stack with, read only while its menu is open.
   const choices = menu && choicesFor && !tucked ? choicesFor(view.id) : NO_CHOICES;
   // A card dragged over the middle of this one goes into a stack with it; over its top or bottom edge, the lane takes it.
@@ -609,6 +614,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     if (next !== undefined) { e.preventDefault(); next?.focus(); return; }
     const k = e.key.toLowerCase();
     if (k === KEYS.pick && !e.repeat) { e.preventDefault(); act.pick(view, e.shiftKey); return; }
+    if (k === KEYS.task && !e.repeat && !e.shiftKey) { const step = act.task(view); if (step) { e.preventDefault(); step.run(); } return; }
     if (readonly || e.repeat) return;
     if (k === KEYS.vote) { e.preventDefault(); act.vote(view, true); }
     else if (k === KEYS.edit) { e.preventDefault(); startEdit(); }
@@ -677,7 +683,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     <li
       ref={el} style={hold !== null || reveal !== undefined || turn !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}), ...(turn !== undefined ? { "--ti": Math.min(turn, 16) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${told ? " told" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}${turn !== undefined ? " turning" : ""}${picked ? " picked" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined}
       onAnimationEnd={onAnimationEnd}
-      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={`ArrowUp ArrowDown ArrowLeft ArrowRight ${ariaKeyShortcuts(COPY_KEYS) ?? ""}${readonly ? " X" : " X V E L 1 2 3 Delete Alt+ArrowUp Alt+ArrowDown"}`}
+      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={`ArrowUp ArrowDown ArrowLeft ArrowRight ${ariaKeyShortcuts(COPY_KEYS) ?? ""}${readonly ? " X T" : " X T V E L 1 2 3 Delete Alt+ArrowUp Alt+ArrowDown"}`}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
       onDragEnter={stackable ? onStackOver : undefined} onDragOver={stackable ? onStackOver : undefined} onDragLeave={stackable ? onStackLeave : undefined} onDrop={stackable ? onStackDropHere : undefined}
       onMouseDown={(e) => { if ((e.shiftKey || modPressed(e)) && picks(e)) e.preventDefault(); /* no words selected on the way */ }} onClick={onPress}
@@ -730,6 +736,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       )}
       {/* Answers (CardAnswers.tsx): what people answered on a card that asks something, and Answer. */}
       <CardAnswers id={view.id} text={card.text} />
+      {/* The task this card became (CardTask.tsx), and where it stands on the Board. */}
+      <CardTaskChip id={view.id} />
       {reactions && reactions.length > 0 && (
         <ul class="card-reacts" aria-label={`Reactions to ${short}`}>
           {reactions.map((r) => (
@@ -859,6 +867,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {tucked && <MenuItem icon="layers" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem>}
           {stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
           {stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}
+          {taskStep && <MenuItem icon={TASK_ICON} shortcut={KEYS.task.toUpperCase()} onClick={pick(taskStep.run)}>{taskStep.label}</MenuItem>}
           <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
@@ -2099,7 +2108,7 @@ function untouched(r: Room<Item>, made: readonly { id: string; card: Card }[], m
     const now = r.get(id)?.value;
     if (now?.t !== "card") continue;
     const gone = removalOf(entries, id);
-    const answered = gone.some((o) => { const v = r.get(o.id)?.value; return v !== undefined && v.t !== "card" && "by" in v && v.by?.id !== me; });
+    const answered = gone.some((o) => { const v = r.get(o.id)?.value; return v !== undefined && (v.t === "task" || (v.t !== "card" && "by" in v && v.by?.id !== me)); });
     if (answered || now.text !== card.text || now.lane !== card.lane || (now.label ?? null) !== (card.label ?? null)) kept++;
     else { ops.push(...gone); ids.push(id); }
   }
@@ -2847,6 +2856,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       track(r.update(stackNameId(top.id), { t: "stackname", card: top.id, name: clean, by: self, at: Date.now() }))
         .then(() => { retried(top.id, STACK_FAILED); setSaid(namedText(clean)); }, failed(STACK_FAILED, top.id));
     },
+    task: (c) => cardTaskNow.current?.act(c.id) ?? null,
     remove(c) {
       const { room: r, entries, spot: sp, canShow: cs, live: lv } = ctxRef.current;
       if (!r) return;
@@ -3029,6 +3039,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     track, failed, offerUndo, dropUndo, said: setSaid, lost: (id, text, reason) => setDrafts((previous) => [...previous, { id, text, reason }]),
     focus: (card) => lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(card)}"]`)?.focus(),
   });
+  // The tasks cards became (cardTasks.ts): given down to the cards, and the dialog that makes one.
+  const cardTasks = useCardTasks({
+    room, entries: rs.entries, ready: ready && rs.room === room, title: opening.title, me, readonly: rs.readOnly,
+    said: setSaid, tell: (text) => setNotice({ tone: "ok", text }), failed: (text) => setNotice({ tone: "error", text }),
+    focus: (card) => lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(card)}"]`)?.focus(),
+  });
+  const cardTaskNow = useRef<CardTasks | null>(null);
+  cardTaskNow.current = cardTasks.value;
   const draft = drafts[0];
   const showDraft = !!draft && !rs.readOnly && canCopy();
   // Being offline is one calm line at the top, yielding to anything that needs the person's attention more.
@@ -3706,6 +3724,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // Cards about a part show their chips in a build session with Build an app together on, whose stage starts them.
     <AboutLab.Provider value={togetherOn}>
     <AnswersProvider value={answers}>
+    <CardTasksProvider value={cardTasks.value}>
     <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}`}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
@@ -3940,6 +3959,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>
+    {cardTasks.dialog}
+    </CardTasksProvider>
     </AnswersProvider>
     </AboutLab.Provider>
   );

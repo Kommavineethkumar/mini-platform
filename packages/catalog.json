@@ -26630,14 +26630,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "sha256": "8afb7becd69d192123b0c6a97966a1c8f4b34cd1312d096a8f6c1241f32f330b",
     "size": 401038,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26676,10 +26676,13 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap. Read only.",
+          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Make a task on Board from a card when you press Create task, and read who is there to give it to.",
           "actions": [
             "schedule.live.upcoming.v1",
-            "teamboard.work.tasks.v1"
+            "teamboard.work.tasks.v1",
+            "teamboard.tasks.list.v1",
+            "teamboard.project.people.v1",
+            "teamboard.task.create.v1"
           ]
         }
       ],
