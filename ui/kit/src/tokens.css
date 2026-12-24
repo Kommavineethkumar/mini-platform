@@ -745,6 +745,9 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-menu .sb-sec, .mini-menu .sec { padding: 4px 10px 2px; font-size: var(--fs-meta); }
 .mi { min-height: var(--menu-row); flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;
   border-radius: calc(var(--c-pop-r, var(--r-md)) - var(--sp-1)); white-space: nowrap; font-size: var(--fs-body); color: var(--ink); }
+/* A label keeps room for a word or two: with large text a long shortcut goes under it, at the end, instead of squeezing it to letters. */
+.mi:has(> .mi-k) { flex-wrap: wrap; row-gap: 0; }
+.mi:has(> .mi-k) > .t { flex-basis: 6em; }
 .mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A finger has no tooltip to read a cut label with, so there it takes a second line. */
 :root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; line-height: var(--lh-tight); overflow-wrap: anywhere; }
@@ -761,7 +764,7 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) { white-space: normal; align-items: flex-start; padding-block: var(--sp-1); }
 .mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) > :is(.mi-ic, .mi-k) { min-height: calc(var(--fs-body) * var(--lh-tight, 1.25)); display: flex; align-items: center; }
 .mini-menu-rows:has(.mi-stack) .mi .mi-sub { display: block; margin-left: 0; }
-.mi .mi-k { margin-left: 16px; color: var(--muted); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.mi .mi-k { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .mi.sel { background: var(--sel); }
 /* One row is lit at a time. The pointer moving over a row gives it focus (components.tsx, PopoverBody), so the row the keys
    were on lets go; and once the keys move, the row the pointer rests on is no longer lit until the pointer moves again
