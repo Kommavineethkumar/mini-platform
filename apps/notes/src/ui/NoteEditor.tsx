@@ -41,6 +41,7 @@ import { useFollowUp } from "../followup/useFollowUp";
 import { useBoardSend } from "../board/useBoardSend";
 import type { Todos } from "../todos/useTodos";
 import { TickedMenu, type useListAgain } from "../todos/TickedMenu";
+import { useAgainWeekly } from "../todos/againWeekly";
 import { tickedCount } from "../todos/listAgain";
 import { SourceBar } from "../sources/SourceBar";
 import { hasBody, noteBoard, putNoteOnBoard } from "../sources/board";
@@ -210,6 +211,7 @@ export function NoteEditor({
   // The two do not both fit beside the text: the outline is behind its button meanwhile.
   const outlineShown = gather.column && outline.shown ? { ...outline, shown: "button" as const } : outline;
   const templates = useTemplates({ refs: { selRef, taRef, workspace }, sel, current, draft, text: previewDraft, notes, personal: !room && !team, readOnly, blocked: locked || readOnly || !!conflict || !!previewing, writing: writable && showWrite && !previewing, visit: shown.current.visit, startFrom, onInput, menu: { startKind, onImport: files.pick } });
+  const again = useAgainWeekly({ noteId: sel.kind === "note" && current && writable && !conflict && !previewing ? sel.id : null, draft, shared: !!room || (team && !personalCopy), taRef });
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   const selected = () => { const ta = taRef.current; return showWrite && ta && ta.value === draft ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : ""; };
   /** Send to…: the note is saved first, so that a new one can be opened again from where it was sent. */
@@ -282,9 +284,10 @@ export function NoteEditor({
           {(actionItems.length > 0 || ticked) && (
             <div class="collaboration" data-mini-region="editor/collaboration" data-mini-region-label="Hand-off bar">
               {actionItems.length > 0 && <><span>{actionItems.length} open {actionItems.length === 1 ? "to-do" : "to-dos"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace} title="Opens the Agent with these to-dos written in its box. Nothing is sent until you send it.">Give to the Agent</Button></>}
-              {ticked && <TickedMenu key={ticked} noteId={ticked} text={draft} onChange={changeTicked} />}
+              {ticked && <TickedMenu key={ticked} noteId={ticked} text={draft} onChange={(id, before, after, said) => { changeTicked(id, before, after, said); again.changed(id, before, after); }} />}
             </div>
           )}
+          {again.line}
           {taskTitleCopy}
           {sharedChanges}
           <HistoryPanel history={history} workspace={workspace} />

@@ -32,6 +32,13 @@ describe("when it runs, in words", () => {
     expect(whenOf([monday(), monday("09:00", "America/New_York")])).toBe("Every Monday at 9:00 AM (Eastern Time) and every Monday at 9:00 AM (India Standard Time)");
     expect(whenOf(["01:00", "02:00", "03:00", "04:00"].map((at) => monday(at)))).toMatch(/3:00 AM and at other times \(India Standard Time\)$/);
   });
+  it("names no other recipe of the person’s, and reads right for a teammate", () => {
+    const after = { recipeId: "own", title: "Private salary sheet" };
+    const next = routine({ kind: "event" }, { triggerOnEvent: "recipes.recipe.finished", after });
+    expect(whenOf([next])).toBe("When another recipe has finished");
+    expect(whenOf([{ ...next, after: { ...after, gone: true } }])).toBe("");
+    expect(whenOf([routine({ kind: "event" }, { triggerOnEvent: "platform.item.handed" })])).toBe("When a teammate hands something over");
+  });
   it("is nothing for routines that are paused or wait for nothing", () => {
     expect(whenOf([])).toBe("");
     expect(whenOf([{ ...monday(), enabled: false }, routine({ kind: "event" })])).toBe("");

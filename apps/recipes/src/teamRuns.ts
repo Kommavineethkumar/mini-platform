@@ -21,7 +21,7 @@ const TIMES_MOST = 3;
 
 // ---------------------------------------------------------------- when, in words
 
-type Runs = Pick<Routine, "schedule" | "triggerOnEvent" | "tzOffsetMinutes">;
+type Runs = Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "tzOffsetMinutes">;
 const cleanWhen = (v: unknown): string => (typeof v === "string" ? [...seen(v.slice(0, WHEN_MOST * 4)).replace(/\s+/g, " ").trim()].slice(0, WHEN_MOST).join("") : "");
 /** As it stands inside a sentence: "every Monday at 9:00 AM". */
 export const inside = (when: string): string => when.charAt(0).toLowerCase() + when.slice(1);
@@ -46,8 +46,9 @@ function zoneWords(r: Runs): string {
 
 /** When these routines run: "Every Monday at 9:00 AM (India Standard Time)". Empty when none of them runs by itself. */
 export function whenOf(routines: readonly (Runs & Pick<Routine, "enabled">)[]): string {
-  const rows = routines.filter((r) => r.enabled && (r.schedule.kind !== "event" || r.triggerOnEvent)).map((r) => ({
-    words: r.schedule.kind === "cron" ? startWords(r).replace("On its own schedule", "On a custom schedule") : startWords({ ...r, schedule: { ...r.schedule, at: clock(r.schedule.at) } }),
+  const rows = routines.filter((r) => r.enabled && (r.schedule.kind !== "event" || (r.triggerOnEvent && !r.after?.gone))).map((r) => ({
+    // The recipe it runs after is the person's own, so its name stays out; and the words are read by others.
+    words: startWords({ ...r, after: undefined, schedule: { ...r.schedule, at: clock(r.schedule.at) } }).replace("On its own schedule", "On a custom schedule").replace("hands you something", "hands something over"),
     // Every 5 minutes is the same everywhere, and a custom schedule names no time.
     zone: ["minutes", "hours", "event", "cron"].includes(r.schedule.kind) ? "" : zoneWords(r),
   }));
