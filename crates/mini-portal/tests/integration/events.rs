@@ -1170,6 +1170,10 @@ fn what_you_gave_a_teammate_is_listed_until_it_is_done() {
     assert_eq!(rows.len(), 1);
     let t = &rows[0];
     assert_eq!((t["id"].as_str(), t["title"].as_str(), t["due"].as_str()), (Some(later.as_str()), Some("Given later"), Some("2030-01-02")));
+    // The date is in the inbox of whoever has it too.
+    let inbox = p.ok(p.get(&format!("/orgs/{org}/notifications"), &bob));
+    let row = inbox["notifications"].as_array().unwrap().iter().find(|n| n["taskId"] == later.as_str()).unwrap();
+    assert_eq!((row["kind"].as_str(), row["due"].as_str()), (Some("task_assigned"), Some("2030-01-02")), "{row}");
     assert_eq!((&t["assignee"], t["holder"]["id"].as_str(), t["projectId"].as_str()), (&to_bob, Some(bob_id.as_str()), Some(c.w.project.as_str())));
     let said = t["given"]["said"].as_array().unwrap();
     assert!(t["given"]["at"].is_number() && said.len() == 1 && said[0]["author"]["id"] == bob_id.as_str(), "{t}");

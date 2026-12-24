@@ -340,6 +340,7 @@ export type LabId =
   | "scripts"
   | "runerrors"
   | "codeleftoff"
+  | "branchwork"
   | "noteconnections"
   | "asknotes"
   | "notetemplates"
@@ -379,7 +380,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage";
+  | "collectpage" | "earliertimes";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1939,6 +1940,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsGetReady" },
   },
   {
+    id: "earliertimes",
+    name: "Earlier times of a meeting",
+    sentence: "A repeating meeting keeps its thread: what was decided on earlier dates, what was to happen next and what nobody got to. One press talks about something again this time.",
+    where: "Schedule, in a repeating event: \"Earlier\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsEarlier" },
+  },
+  {
     id: "todos",
     name: "To-dos in one place",
     sentence: "Every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line.",
@@ -2280,6 +2288,13 @@ export const LABS: readonly Lab[] = [
     sentence: "After a few hours away or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button prepares a question for the Agent to catch you up. At most once a day.",
     where: "Editor, when you come back to it after a break",
     switch: { kind: "app", app: EDITOR_APP, key: "labsCodeLeftOff" },
+  },
+  {
+    id: "branchwork",
+    name: "Files for each branch",
+    sentence: "When you change branch, the Editor offers the files you had open on it. Files with unsaved changes stay open. The branch in the status bar lists the others: choose one and the command waits in Terminal for you to start.",
+    where: "Editor, when the branch of your folder changes, and the branch in the status bar",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsBranchWork" },
   },
   {
     id: "runerrors",

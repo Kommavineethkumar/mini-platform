@@ -301,6 +301,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   filechanges: "Marks beside the lines you changed, with what they said before.",
   gitchanges: "See which files changed since your last commit, and have the Agent review them.",
   codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
+  branchwork: "Change branch, and the Editor offers the files you had open on it.",
   runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   // Dashboard
   wrapup: "A late afternoon card that lists what got done and moves what did not to tomorrow.",
@@ -396,6 +397,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
   appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  earliertimes: "Shows what earlier dates of a repeating meeting decided and left to do, one press from today’s list.",
   getready: "Says who is coming, what to talk about and what last time left, shortly before a meeting.",
   // Tests
   testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",

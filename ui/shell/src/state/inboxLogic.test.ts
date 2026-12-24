@@ -77,6 +77,14 @@ describe("inbox rows", () => {
     expect(one(said("a", 5, "Ready for review. @{zed}\ncc @{u}"))).toMatchObject({ in: "new", what: "mentioned you in" });
     expect(one(said("a", 5, "Ready for review. @{u}"), said("b", 9, "Finished. @{u}"))).toMatchObject({ in: "new", what: "finished" });
   });
+  it("says the date of what waits on the reader, and puts what is due today or late first", () => {
+    const now = new Date(2026, 11, 24, 12).getTime();
+    const due = (id: string, at: number, day?: string, more: object = {}) => ({ ...task(id, at), kind: "task_assigned", assignee: "user:u", taskId: id, title: id, commentId: undefined, ...(day ? { due: day } : {}), ...more }) as unknown as OrgNotification;
+    const [yours, news] = group(tree, items(due("later", 50, "2026-12-25"), due("plain", 40), due("today", 30, "2026-12-24"), due("late", 20, "2026-12-22"), task("m", 10), { ...task("n", 5), due: "2026-12-24", taskId: "n" } as unknown as OrgNotification), now);
+    expect(yours.items.map((v) => [v.title, v.due?.late])).toEqual([["late", true], ["today", false], ["later", false], ["plain", undefined]]);
+    expect([yours.items[1].due?.words, yours.items[2].label.includes("Due tomorrow. ")]).toEqual(["Due today", true]);
+    expect(news.items.map((v) => v.due)).toEqual([undefined, undefined]); // a mention asks nothing by that date
+  });
   it("falls back to the organisation when the place is unknown", () => {
     const v = group(null, items(msg), 0)[0].items[0];
     expect(v.where).toBe("Acme");
