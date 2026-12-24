@@ -1,6 +1,6 @@
 // Mark up a page (Labs, `labsMarkup`): the picture that leaves, drawn on a canvas. Covers are burned in first, square and solid, into whole
 // output pixels (model.ts `coverPixels`), then the marks: what is under a cover is not in the file in any form.
-import { covers, badgePlaces, arrowShape, coverPixels, numbered, BADGE, HALO, LINE, type Doc, type Rect } from "./model";
+import { covers, badgePlaces, arrowShape, coverPixels, numbered, BADGE, HALO, LINE, NUMBER_SIZE, type Doc, type Rect } from "./model";
 import type { Picture } from "./out";
 
 /** The colours marks are drawn in, read once from the editor's own stylesheet so the sent picture looks like the one on screen. */
@@ -49,7 +49,7 @@ export function flatten(img: CanvasImageSource & { naturalWidth: number }, shot:
       c.fill();
     }
   }
-  c.textAlign = "center"; c.textBaseline = "middle"; c.font = `700 ${13 * px}px ${inks.font}`;
+  c.textAlign = "center"; c.textBaseline = "middle"; c.font = `700 ${NUMBER_SIZE * px}px ${inks.font}`;
   for (const { n, mark } of list) {
     const p = places.get(mark.id);
     if (!p) continue;

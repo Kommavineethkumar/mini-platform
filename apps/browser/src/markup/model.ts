@@ -150,6 +150,8 @@ export function markInMiddle(tool: "arrow" | "box" | "cover", id: string, view: 
 
 /** Sizes in drawn pixels. */
 export const LINE = 3, HALO = 1.75, BADGE = 12;
+/** The number's own size: it fits the badge's fixed circle and is the same in the sent picture, so it does not follow Settings > Text size. */
+export const NUMBER_SIZE = 13;
 
 /** An arrow with its point exactly at `to`: where the line stops (inside the head) and the head's corners. `u`: one drawn pixel in page pixels. */
 export function arrowShape(from: Point, to: Point, u: number): { end: Point; head: [Point, Point, Point] } {
