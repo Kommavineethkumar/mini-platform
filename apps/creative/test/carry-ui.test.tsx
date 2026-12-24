@@ -87,7 +87,7 @@ describe("sending", () => {
     await press("More");
     await pick("a");
     await press("Move to");
-    expect(items()).toEqual(["Ideas", "Shortlist", "Decided"]);
+    expect(items()).toEqual(["Shortlist", "Decided"]);
   });
 
   it("takes the picked cards' words, and nobody's name", async () => {

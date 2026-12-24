@@ -194,7 +194,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
   const to = form && known(form.to);
   return {
     top: shown && <div ref={top} class="ho" tabIndex={-1}>{shown}</div>,
-    button: canHand ? <div><Button size="sm" kind="ghost" haspopup="dialog" disabled={sending || locked} onClick={() => open({ mode: "over", to: first, stands: "", next: "", why: "" })}>Hand over with a note</Button></div> : null,
+    button: canHand ? <div class="hand-line"><Button size="sm" kind="ghost" haspopup="dialog" disabled={sending || locked} onClick={() => open({ mode: "over", to: first, stands: "", next: "", why: "" })}>Hand over with a note</Button></div> : null,
     dialog: on && form ? (
       <Dialog title={form.mode === "back" ? `Give this back to ${to?.name ?? "them"}` : "Hand over this task"} sub={task.title} width={420} onClose={leave}
         footer={asking
