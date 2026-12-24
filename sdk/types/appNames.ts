@@ -12,6 +12,7 @@ export const MINI_APP_NAMES: Readonly<Record<string, string>> = {
   "dev.mini.sharedcosts": "Shared costs",
   "dev.mini.sysmon": "System Monitor",
   "dev.mini.teamboard": "Board",
+  "dev.mini.testing": "Tests",
 };
 
 /** Said after the name of an app Mini did not make, wherever its name alone could pass for one of Mini's. */
