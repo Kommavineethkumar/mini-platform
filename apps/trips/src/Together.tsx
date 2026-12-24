@@ -30,7 +30,7 @@ export function SharedLines({ shared: s, sharing, desk }: { shared: SharedRow; s
       <p class="muted tr-shared"><Icon name="users" size={13} /><span>{`Shared with ${s.with} by ${s.mine ? "you" : s.by}${more ? `. ${more}` : ""}`}</span></p>
       {!s.unread && <div class="tr-going">
         {s.going.length > 0 && <span class="tr-faces" aria-hidden="true">{s.going.slice(0, FACES).map((n, i) => <span key={`${n} ${i}`}><Avatar name={n} size={22} /></span>)}</span>}
-        <p class="tr-grow" aria-live="polite">{goingText(s)}</p>
+        <p aria-live="polite">{goingText(s)}</p>
         {!s.iGo && sharing.canWrite && <BusyButton size="sm" busy={busy} busyLabel="Joining…" onClick={() => void join()}>I’m going</BusyButton>}
       </div>}
     </div>

@@ -2,8 +2,10 @@
 // Two people and one who may only look, with a real Portal and a real Mini each: what one does with a shared thing, and what the others
 // then read. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
 import type { Mini } from "@mini/sdk";
+import type { WorkerCtx } from "@mini/sdk/worker";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
+import type { Value } from "../src/equipment";
 
 const APP = "dev.mini.belongings";
 const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ");
@@ -105,6 +107,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await asha.anywhere("Book it");
     await until("both bookings", () => (room.entries()[0]?.value as { next?: object[] } | undefined)?.next?.length === 2);
     await until("her form closed", () => !document.querySelector("[role=dialog]"));
+
+    // What Mini on Ben's computer keeps of the list is enough for his morning reminder, which runs without the page.
+    const [{ readCopies }, { entryProblem, morningOf }] = await Promise.all([import("../src/teamCopy"), import("../src/equipment")]);
+    const copy = await until("Ben's copy with both bookings", async () => {
+      const [c] = await readCopies<Value>({ cap: ben.mini.cap } as unknown as WorkerCtx, "equipment", entryProblem, days(0)), v = c?.entries[0]?.value;
+      return v?.kind === "item" && v.next?.length === 2 ? c : undefined;
+    });
+    expect(copy.me).toBe(id("Ben"));
+    expect(morningOf(copy.entries, copy.me, days(22))).toEqual({ back: 0, mine: 0, wanted: 1 });
 
     // Asha stops sharing it, and takes that back: it comes back for everyone as it was.
     await asha.press("More for Projector");
