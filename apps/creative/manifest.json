@@ -182,6 +182,13 @@
       "default": false
     },
     {
+      "key": "labsBreakout",
+      "type": "boolean",
+      "title": "Labs: Breakout groups",
+      "description": "Breakout groups in a Creative session: whoever runs it opens More › Breakout groups, picks 2 to 6 tables and 5, 10 or 15 minutes, and people are dealt to tables with a shuffle (the host can float between tables instead of sitting at one, and each table can start from a voted card). While the tables are on, each person's board shows the shared cards and their own table's new ones in the table's colour, a bar says who sits with them and the time left, and each table's row fills as it writes. The host can visit any table, add two minutes, send a note to every table or bring everyone back. Then each table's cards land on the shared board in turn, keeping a tag with their table's name, and a strip says what each table brought. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",
