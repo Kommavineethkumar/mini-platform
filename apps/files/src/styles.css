@@ -326,7 +326,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
   background: var(--c-card-c, var(--raised));
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
-/* The card opens its checkpoint: it answers the pointer as a row does. Trash's cards open nothing, and stay still. */
+/* The card opens its checkpoint, or shows what an item in Trash is: it answers the pointer as a row does. */
 .checkpoint-card:has(> button.checkpoint-main:hover) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .checkpoint-card.inspected { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 /* Restore shows on the card in use (hover, focus, inspected); it stays in the tab order and clickable at rest. */
@@ -398,7 +398,10 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 }
 
 /* Trash and the folder chooser (Move to…, Copy to…). */
-.trash-main { cursor: default; }
+.trash-card { flex-wrap: wrap; }
+.trash-look { flex-basis: 100%; min-width: 0; }
+.trash-look > * { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.trash-look pre { max-height: 12em; overflow: auto; padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); white-space: pre-wrap; }
 .picker-where { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); min-width: 0; }
 .picker-where .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .picker-where:focus { outline: none; }

@@ -21,6 +21,7 @@ export type FilesActions = TidyActions & WriteManyActions & {
   "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.trash.v1": { input: { path: string; expectedRevision?: string; expectedState?: string }; output: { item: TrashItem; undo?: FilesUndo } };
   "files.trash.list.v1": { input: undefined; output: { items: TrashItem[] } };
+  "files.trash.look.v1": { input: { id: string }; output: TrashLook };
   "files.trash.restore.v1": { input: { id: string }; output: { path: string; from: string; keptBoth: boolean } };
   "files.trash.empty.v1": { input: undefined; output: { removed: number } };
   "files.copy.v1": { input: { path: string; to?: string; addToName?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number; undo?: FilesUndo } };
@@ -39,6 +40,9 @@ export type FilesActions = TidyActions & WriteManyActions & {
   "files.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
 };
 
+/** What one item in Trash is: the start of a file's text, or the names a folder holds. Neither for a file that is not text. */
+export type TrashLook = { id: string; kind: "file"; text?: string; more?: boolean } | { id: string; kind: "dir"; names: string[]; more: boolean };
+const LOOK_CHARS = 1200, LOOK_NAMES = 20, LOOK_BYTES = 1_000_000;
 type SearchHit = { path: string; kind: string; size: number; mtime?: number; snippet?: string; match: "name" | "text" };
 type EntryWire = { name: string; kind: string; size: number; mtime?: number | null };
 type StoredCheckpoint = Checkpoint & { pending?: true };
@@ -357,6 +361,21 @@ async function trashRows(ctx: WorkerCtx): Promise<TrashItem[]> {
     .sort((a, b) => b.trashedAt - a.trashedAt || (a.id < b.id ? -1 : 1));
 }
 
+/** An item that is in Trash, by its id. The row is Files' own, but it is checked like any other path before it is used. */
+async function heldInTrash(ctx: WorkerCtx, id: unknown) {
+  const gone = () => coded("not_found", "That item is no longer in Trash.");
+  if (typeof id !== "string" || !TRASH_ID.test(id)) throw gone();
+  const item = await kv.get<TrashItem>(ctx, TRASH_PREFIX + id);
+  if (!item || item.id !== id) throw gone();
+  const from = requireItemPath(item.from, "That item is no longer in Trash.");
+  const name = item.name;
+  if (typeof name !== "string" || !name || /[\\/]/.test(name) || name.includes("\0") || name === "." || name === "..") throw gone();
+  const slot = `${TRASH_DIR}/${item.id}`, at = `${slot}/${name}`;
+  const held = await stat(ctx, at);
+  if (!held.exists) { await kv.remove(ctx, TRASH_PREFIX + item.id); throw gone(); }
+  return { item, from, name, slot, at, held };
+}
+
 /** A new place in Trash. Each item gets its own folder, so two items with one name never meet. */
 async function newSlot(ctx: WorkerCtx): Promise<{ id: string; slot: string; at: number }> {
   const id = `t_${crypto.randomUUID()}`;
@@ -640,18 +659,22 @@ export default defineWorker<FilesActions>({
     return { items: await trashRows(ctx) };
   },
 
+  async "files.trash.look.v1"(input, ctx) {
+    const { item, held, at } = await heldInTrash(ctx, input?.id);
+    if ((held.kind ?? item.kind) === "dir") {
+      const names = (await listWire(ctx, at)).filter((entry) => !entry.name.startsWith(".")).map((entry) => entry.name);
+      return { id: item.id, kind: "dir", names: names.slice(0, LOOK_NAMES), more: names.length > LOOK_NAMES };
+    }
+    if (isImage(item.name) || isPdf(item.name) || holdsNoWords(item.name) || (held.size ?? 0) > LOOK_BYTES) return { id: item.id, kind: "file" };
+    let content: string;
+    try { ({ content } = await readWire(ctx, at)); }
+    catch (error) { if (/not valid UTF-8 text\b/i.test(String((error as { message?: unknown } | null)?.message))) return { id: item.id, kind: "file" }; throw error; }
+    if (content.includes("\0")) return { id: item.id, kind: "file" };
+    return { id: item.id, kind: "file", text: content.slice(0, LOOK_CHARS).replace(/[\uD800-\uDBFF]$/, ""), more: content.length > LOOK_CHARS };
+  },
+
   async "files.trash.restore.v1"(input, ctx) {
-    const gone = () => coded("not_found", "That item is no longer in Trash.");
-    if (typeof input?.id !== "string" || !TRASH_ID.test(input.id)) throw gone();
-    const item = await kv.get<TrashItem>(ctx, TRASH_PREFIX + input.id);
-    if (!item || item.id !== input.id) throw gone();
-    // The row is Files' own, but it is still checked like any other path before it is used.
-    const from = requireItemPath(item.from, "That item is no longer in Trash.");
-    const name = item.name;
-    if (typeof name !== "string" || !name || /[\\/]/.test(name) || name.includes("\0") || name === "." || name === "..") throw gone();
-    const slot = `${TRASH_DIR}/${item.id}`;
-    const held = await stat(ctx, `${slot}/${name}`);
-    if (!held.exists) { await kv.remove(ctx, TRASH_PREFIX + item.id); throw gone(); }
+    const { item, from, name, slot, held } = await heldInTrash(ctx, input?.id);
     const folder = parentPath(from);
     if (folder) {
       const parent = await stat(ctx, folder);

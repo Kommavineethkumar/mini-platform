@@ -16,6 +16,7 @@ export const api = {
   rename: (path: string, name: string) => files.call("files.rename.v1", { path, name }),
   trashItem: (path: string) => files.call("files.trash.v1", { path }),
   trash: () => files.call("files.trash.list.v1", undefined),
+  lookInTrash: (id: string) => files.call("files.trash.look.v1", { id }),
   restoreTrash: (id: string) => files.call("files.trash.restore.v1", { id }),
   emptyTrash: () => files.call("files.trash.empty.v1", undefined),
   /** Leave `to` out to duplicate beside the original. */

@@ -33,6 +33,7 @@ vi.mock("../src/api", () => {
       bookmarks: () => worker["files.bookmark.list.v1"](undefined, ctx()),
       trashItem: (path: string) => worker["files.trash.v1"]({ path }, ctx()),
       trash: () => worker["files.trash.list.v1"](undefined, ctx()),
+      lookInTrash: (id: string) => worker["files.trash.look.v1"]({ id }, ctx()),
       restoreTrash: (id: string) => worker["files.trash.restore.v1"]({ id }, ctx()),
       emptyTrash: () => worker["files.trash.empty.v1"](undefined, ctx()),
       copy: (path: string, to?: string) => worker["files.copy.v1"](to === undefined ? { path } : { path, to }, ctx()),
@@ -210,4 +211,37 @@ it("leaves Delete and F2 to the filter while it is typed in", async () => {
   need(root.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]'), "filter").focus();
   expect((await key("Delete")).defaultPrevented).toBe(false);
   expect(rows()).toEqual(["a.txt"]);
+});
+
+const trash = () => need(document.querySelector<HTMLElement>('[aria-label="Items in Trash"]'), "Trash");
+const inTrash = (name: string) => need([...trash().querySelectorAll<HTMLElement>(".checkpoint-main")].find((b) => b.querySelector("strong")?.textContent === name), name);
+
+it("shows what an item in Trash is before it is put back, and finds one among many", async () => {
+  await mount({ ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`export-${i}.txt`, `row ${i}`])), "Old/plan.md": "x", "photo.png": "p" });
+  for (const path of [...Array.from({ length: 9 }, (_, i) => `export-${i}.txt`), "Old", "photo.png"]) await worker["files.trash.v1"]({ path }, disk.fake.ctx);
+  await act(async () => { await sdk.handlers.get("files.trash.open.v1")?.(); });
+  await vi.waitFor(() => expect(trash().querySelectorAll(".checkpoint-main")).toHaveLength(11));
+  expect(inTrash("export-3.txt").querySelector("small")?.textContent).toBe("just now · from the workspace folder · 5 B");
+  await press(inTrash("export-3.txt"));
+  await vi.waitFor(() => expect(trash().querySelector(".trash-look")?.textContent).toBe("row 3"));
+  await press(inTrash("Old"));
+  await vi.waitFor(() => expect(trash().querySelector(".trash-look")?.textContent).toBe("Holds plan.md."));
+  await press(inTrash("photo.png"));
+  await vi.waitFor(() => expect(trash().querySelector(".trash-look")?.textContent).toContain("not text"));
+  expect(trash().querySelectorAll(".trash-look")).toHaveLength(1);
+  await typeIn(need(trash().querySelector("input"), "find"), "export-7");
+  expect([...trash().querySelectorAll("strong")].map((e) => e.textContent)).toEqual(["export-7.txt"]);
+  await press(button("Put back export-7.txt"));
+  await vi.waitFor(() => expect([...disk.fake.files.keys()]).toContain("export-7.txt"));
+  expect(trash().textContent).toContain("Nothing in Trash matches “export-7”");
+  await press(button("Clear search"));
+  expect(trash().querySelectorAll(".checkpoint-main")).toHaveLength(10);
+});
+
+it("has no search in a short Trash", async () => {
+  await mount({ "a.txt": "a" });
+  await worker["files.trash.v1"]({ path: "a.txt" }, disk.fake.ctx);
+  await act(async () => { await sdk.handlers.get("files.trash.open.v1")?.(); });
+  await vi.waitFor(() => expect(trash().querySelectorAll(".checkpoint-main")).toHaveLength(1));
+  expect(trash().querySelector("input")).toBeNull();
 });

@@ -624,3 +624,15 @@ describe("Files search and what it could not read", () => {
     expect((await worker["files.search.v1"]({ query: "plan", folders: true }, ctx)).results.map((r) => [r.path, r.kind])).toEqual(expect.arrayContaining([["plans", "dir"], ["plan.png", "file"]]));
   });
 });
+
+it("looks at an item in Trash by its id only, and changes nothing", async () => {
+  const { ctx, files, unreadable } = fakeCtx({ "long.txt": "a".repeat(3000), "odd.dat": "?", "d/one.txt": "1", "keep.txt": "secret" });
+  const { item } = await worker["files.trash.v1"]({ path: "long.txt" }, ctx);
+  const before = [...files.keys()];
+  expect(await worker["files.trash.look.v1"]({ id: item.id }, ctx)).toMatchObject({ kind: "file", text: "a".repeat(1200), more: true });
+  expect([...files.keys()]).toEqual(before);
+  for (const id of ["../keep.txt", "t_none", `${item.id}/../../keep.txt`]) await expect(worker["files.trash.look.v1"]({ id }, ctx)).rejects.toThrow("no longer in Trash");
+  const odd = (await worker["files.trash.v1"]({ path: "odd.dat" }, ctx)).item;
+  unreadable.add(`.mini-trash/${odd.id}/odd.dat`);
+  expect(await worker["files.trash.look.v1"]({ id: odd.id }, ctx)).toEqual({ id: odd.id, kind: "file" });
+});
