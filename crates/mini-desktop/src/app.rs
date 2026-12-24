@@ -1576,6 +1576,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             }
             Event::UserEvent(UserEvent::Tray(cmd)) => match cmd {
                 TrayCommand::Open => bgrt.open(&native, target),
+                TrayCommand::MenuBar => native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())),
                 TrayCommand::Settings => {
                     bgrt.open(&native, target);
                     let _ = proxy.send_event(UserEvent::Menu(MenuAction::Settings));

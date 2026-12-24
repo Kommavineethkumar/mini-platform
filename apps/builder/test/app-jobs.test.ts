@@ -11,7 +11,7 @@ import { deriveCaps } from "../src/core/app/permissions";
 import { appBootSource } from "../src/core/app/runtime";
 import { sanitize } from "../src/core/app/sanitize";
 import { smokeDoc } from "../src/core/app/smoke";
-import { appWorkerSource, surfaceManifest, surfacesOf } from "../src/core/app/surfaces";
+import { appWorkerSource, surfaceManifest, surfaceNotes, surfacesOf } from "../src/core/app/surfaces";
 import { draftToManifest } from "../src/core/generate";
 import { installPackage } from "../src/core/package";
 import { buildAppDoc } from "../src/core/preview";
@@ -131,6 +131,10 @@ describe("reading the jobs of a page", () => {
     expect(caps.sites).toEqual(["api.example.org"]);
     expect(usedActions(html).ids).toEqual(["notes.list.v1"]);
     expect(surfacesOf(html).widget).toBe(true);
+  });
+
+  it("is the first thing said about the app before it is added", () => {
+    expect(surfaceNotes({ html: page(TABLES + block(), 'mini.table("leads").all(); localStorage.setItem("app:widget", "1");') })[0]).toContain("It works by itself, also while it is closed");
   });
 
   it("gives a job the kit helpers it calls", () => {

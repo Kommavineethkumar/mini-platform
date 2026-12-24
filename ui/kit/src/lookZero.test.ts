@@ -150,6 +150,11 @@ const ADDED_RULES: readonly string[] = [
   "@media (max-resolution: 1.99dppx){.mini-trail-story-line{left: 7px;width: 1px;}}",
   "@media (max-resolution: 1.99dppx){.wg, .wg-themed{--wg-rim: var(--wgl-rim, inset 0 1px 0 var(--highlight), inset 0 0 0 1px var(--hair-0));--wg-pane-rim: var(--wgl-pane-rim, inset 0 0 0 1px var(--hair-0));}}",
   ".wg-chip > .wg-chip-t:first-child{padding-left: 7px;}",
+  // Choosing between kept versions of the same text (versions.tsx).
+  ".versions-line{color: var(--ink2);}",
+  ".versions{list-style: none;margin: 0;padding: 0;display: grid;gap: var(--sp-35);}",
+  ".versions-head{display: flex;align-items: center;justify-content: space-between;gap: var(--sp-2);margin-bottom: var(--sp-1);color: var(--ink2);font-size: var(--fs-sm);}",
+  ".versions-text{margin: 0;padding: var(--sp-2) var(--sp-3);border: 1px solid var(--hair);border-radius: var(--r-md);color: var(--ink);white-space: pre-wrap;overflow-wrap: anywhere;max-height: 12em;overflow: auto;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

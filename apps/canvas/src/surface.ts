@@ -22,11 +22,8 @@ export function surfaceShapeParam(params: unknown): ShapeId | null {
   return typeof v === "string" && SHAPE_ID.test(v) ? (v as ShapeId) : null;
 }
 
-/** What the board is called on the other side ("Also on: Launch canvas"). */
-export function boardWhere(title: string | undefined): string {
-  const t = (title ?? "").trim() || "Personal";
-  return /canvas$/i.test(t) ? t : `${t} canvas`;
-}
+/** What the board is called on the other side ("Also on: Launch canvas"); the shell uses the same words when it is renamed. */
+export { boardWhere } from "@mini/types/oneSurface";
 
 export interface SurfaceBoardState { team: boolean; copy: boolean; readOnly: boolean; status: string; full: boolean }
 
