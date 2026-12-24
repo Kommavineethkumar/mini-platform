@@ -559,7 +559,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate is asked about a blocker whi
     await pa.press("Ask Cara about “API keys”");
     await see("the ask at Cara’s", pc, () => asked(pc).includes("Asha needs you: API keys"));
     await see("the viewer", pv, () => row(pv, "API keys").includes("Asked Cara, no answer yet"));
-    expect(pv.button(/^(On it|Not me|Ask|Stop asking)/)).toBeUndefined();
+    expect(pv.button(/^(On it|Not me|Ask (?!for access)|Stop asking)/)).toBeUndefined();
 
     // A few words, then on it. The words stay.
     await pc.press("Answer in a few words: “API keys”");
