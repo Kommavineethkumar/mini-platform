@@ -144,6 +144,8 @@ export interface Turn {
   plan?: string;
   /** A turn that changed the app's name or icon: both as they were and as they became, so undo and redo carry them (core/naming.ts). */
   naming?: { from: import("./naming").Naming; to: import("./naming").Naming };
+  /** A turn that took in a version of this app from another workspace, as it was or put together with what was here (core/carry.ts). */
+  took?: import("./carried").Took;
 }
 
 /** An html app draft: the current source, its header, and the history undo moves through. */

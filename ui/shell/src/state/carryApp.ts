@@ -12,9 +12,18 @@ export const COPIES = "builder.app.copies.v1";
 export interface CarryParcel {
   project: string; name: string; about: string; picture: string; icon?: Record<string, unknown>; header: Record<string, unknown>; html: string;
   number: number; version: string; keeps: boolean; uses: string[]; fromTeam: boolean; shown: boolean;
+  /** The app in another workspace that this one was copied from. */
+  origin?: { workspace: string; app: string };
+  /** What it has taken in from other workspaces. Each of them is told only what came from itself (`knownTo`). */
+  took?: Took[]; since?: number;
+  /** Builder is making a change to it now. */
+  busy?: boolean;
 }
-/** A copy that the other workspace has already, as its Builder answers. */
-export interface CopyRow { project: string; name: string; number: number; version: string; changed: boolean }
+interface Took { workspace: string; app: string; number: number; version: string; page: string; time: number }
+/** What the other workspace has of this app already, as its Builder answers: a copy, or (`source`) the app that this one was copied from.
+ *  `changed`: it was changed there since the two were last the same; `news`: this one was, here. `now` and `at` are the version it has now.
+ *  `both`: the two sets of changes fit in one page. `newer`: the app as it is there, when only that one was changed. */
+export interface CopyRow { project: string; name: string; number: number; version: string; changed: boolean; news?: boolean; now?: number; at?: string; source?: boolean; both?: boolean; newer?: CarryParcel }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -27,11 +36,21 @@ const MAX_PICTURE = 256 * 1024;
 const sizeOf = (v: unknown): number => { try { return JSON.stringify(v)?.length ?? Infinity; } catch { return Infinity; } };
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 99_999;
 
+const PROJECT = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,99}$/;
+const isWorkspace = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200 && !/\s/.test(v);
+const isApp = (v: unknown): v is string => typeof v === "string" && PROJECT.test(v);
+const isSha = (v: unknown): v is string => typeof v === "string" && SHA.test(v);
+function readTook(raw: unknown): Took[] {
+  return (Array.isArray(raw) ? raw.slice(-100) : []).flatMap((t) => (isRecord(t) && isWorkspace(t.workspace) && isApp(t.app) && isNumber(t.number) && isSha(t.version) && isSha(t.page) && typeof t.time === "number" && Number.isFinite(t.time)
+    ? [{ workspace: t.workspace, app: t.app, number: t.number, version: t.version, page: t.page, time: t.time }] : []));
+}
+
 /** The parcel, with nothing in it but what is named here; null when any of it is not what it says. */
 export function readParcel(v: Record<string, unknown>): CarryParcel | null {
-  if (typeof v.project !== "string" || !/^[A-Za-z0-9][A-Za-z0-9:_-]{0,99}$/.test(v.project)) return null;
+  if (!isApp(v.project)) return null;
   if (typeof v.html !== "string" || !v.html.trim() || v.html.length > MAX_PAGE || !isRecord(v.header) || sizeOf(v.header) > MAX_HEADER) return null;
-  if (!isNumber(v.number) || typeof v.version !== "string" || !SHA.test(v.version)) return null;
+  if (!isNumber(v.number) || !isSha(v.version)) return null;
+  const origin = isRecord(v.origin) ? v.origin : {}, took = readTook(v.took);
   return {
     project: v.project, name: text(v.name, 40) || "Untitled app", about: text(v.about, 400),
     // Drawn as an image, where nothing in it can run or load anything.
@@ -39,7 +58,14 @@ export function readParcel(v: Record<string, unknown>): CarryParcel | null {
     ...(isRecord(v.icon) && sizeOf(v.icon) <= 500 ? { icon: v.icon } : {}), header: v.header, html: v.html, number: v.number, version: v.version,
     keeps: v.keeps === true, fromTeam: v.fromTeam === true, shown: v.shown === true,
     uses: Array.isArray(v.uses) ? [...new Set(v.uses.filter((id): id is string => typeof id === "string" && id.length <= 120 && ACTION.test(id)))].slice(0, 16) : [],
+    ...(isWorkspace(origin.workspace) && isApp(origin.app) ? { origin: { workspace: origin.workspace, app: origin.app } } : {}),
+    ...(took.length ? { took } : {}), ...(typeof v.since === "number" && Number.isFinite(v.since) && v.since > 0 ? { since: v.since } : {}), ...(v.busy === true ? { busy: true } : {}),
   };
+}
+
+/** What the Builder of `workspace` is told of what the two apps had in common: only what came from there. */
+export function knownTo(p: Pick<CarryParcel, "took" | "since">, workspace: string): { took: Took[]; since?: number } {
+  return { took: (p.took ?? []).filter((t) => t.workspace === workspace), ...(p.since ? { since: p.since } : {}) };
 }
 
 /** A workspace the app can go to: its name, and whose it is ("Personal", or the organisation's name). */
@@ -52,15 +78,23 @@ export function carryPlaces(tree: ContextsTree | null | undefined, here: string 
   });
 }
 
-/** The answer of `builder.app.copies.v1`, newest first. */
+/** The answer of `builder.app.copies.v1`: the app it was copied from, then the copies, newest first. */
 export function readCopies(raw: unknown): CopyRow[] {
   const list = isRecord(raw) && Array.isArray(raw.copies) ? raw.copies : [];
-  return list.flatMap((c) => (isRecord(c) && typeof c.project === "string" && c.project && isNumber(c.number) && typeof c.version === "string"
-    ? [{ project: c.project, name: text(c.name, 80), number: c.number, version: c.version, changed: c.changed === true }] : []));
+  return list.flatMap((c): CopyRow[] => {
+    if (!isRecord(c) || typeof c.project !== "string" || !c.project || !isNumber(c.number) || typeof c.version !== "string") return [];
+    const newer = isRecord(c.newer) ? readParcel(c.newer) : null;
+    return [{
+      project: c.project, name: text(c.name, 80), number: c.number, version: c.version, changed: c.changed === true, ...(typeof c.news === "boolean" ? { news: c.news } : {}),
+      ...(isNumber(c.now) ? { now: c.now } : {}), ...(isSha(c.at) ? { at: c.at } : {}), ...(c.source === true ? { source: true } : {}), ...(c.both === true ? { both: true } : {}), ...(newer && newer.project === c.project ? { newer } : {}),
+    }];
+  });
 }
 
 /** What goes along. */
 export const goesWords = (p: Pick<CarryParcel, "number">): string[] => [`The app as it is now, version ${p.number}`, "Its name and icon", "What is written in the app itself"];
+/** What comes here, when this app is brought to the version there. */
+export const comesWords = (p: Pick<CarryParcel, "number">, place: string): string[] => [`The app as it is in ${place}, version ${p.number}`, "Its name and icon", "What is written in the app itself"];
 /** What stays in this workspace. */
 export const staysWords = (p: Pick<CarryParcel, "keeps" | "shown">): string[] =>
   [...(p.keeps ? ["What people put in it"] : []), "Your chat with Builder and earlier versions", ...(p.shown ? ["What the team said about it"] : [])];
@@ -94,14 +128,32 @@ export function carryNotes(p: Pick<CarryParcel, "fromTeam">, place: Pick<CarryPl
   ];
 }
 
-/** What is said about the copy that is there already, and whether it can be brought up to this version. */
-export function copyWords(copies: readonly CopyRow[], p: Pick<CarryParcel, "version">, place: string): { said: string; same: boolean; changed: string } {
-  const latest = copies[0];
-  if (!latest) return { said: "", same: false, changed: "" };
-  const same = !latest.changed && latest.version === p.version;
+/** What the press does: put both sets of changes in one version there, bring the app there to this version, bring this one to the version there, or make one more copy. */
+export type How = "both" | "bring" | "fetch" | "another";
+export interface Choice { how: How; label: string; press: string; sub?: string }
+
+/** What is said about the app that is there already, and what can be done with it: the first choice is the one Mini would make. Nothing where there is none. */
+export function copyChoices(rows: readonly CopyRow[], p: Pick<CarryParcel, "version" | "number">, place: string): { said: string; choices: Choice[] } {
+  const row = rows[0];
+  if (!row) return { said: "", choices: [] };
+  const { source, changed } = row, news = row.news ?? row.version !== p.version;
+  const again: Choice = { how: "another", label: "Make another copy", press: "Make another copy" };
+  if (!changed && !news) return { said: source ? `${place} has this version already, in the app this was copied from.` : `${place} has a copy of this version already.`, choices: [again] };
+  const copies = rows.filter((r) => !r.source).length;
+  const bring: Choice = {
+    how: "bring", label: source ? "Bring that app to this version" : `Bring that copy to version ${p.number}`, press: source ? "Bring it to this version" : `Bring it to version ${p.number}`,
+    ...(changed ? { sub: "It was changed there since. Your version goes on top, and Undo there brings the changes back." } : {}),
+  };
+  const copy: Choice = { ...again, press: `Copy to ${place}` };
+  if (row.newer) return {
+    said: `${source ? `The app this was copied from was changed in ${place}` : `The copy in ${place} was changed`}, and nothing is new here.`,
+    choices: [{ how: "fetch", label: `Bring this app to version ${row.newer.number} of ${place}’s`, press: `Bring this app to version ${row.newer.number}`, sub: "Undo here goes back to what you have now." }, bring, copy],
+  };
   return {
-    same,
-    said: same ? `${place} has a copy of this version already.` : copies.length > 1 ? `${place} has ${copies.length} copies. The latest is from version ${latest.number}.` : `${place} has a copy from version ${latest.number}.`,
-    changed: latest.changed ? "It was changed there since. Your version goes on top, and Undo there brings the changes back." : "",
+    said: source ? `${place} has the app this was copied from.` : copies > 1 ? `${place} has ${copies} copies. The latest is from version ${row.number}.` : `${place} has a copy from version ${row.number}.`,
+    choices: [
+      ...(changed && row.both ? [{ how: "both" as const, label: "Put both together", press: "Put both together", sub: "One new version there, with what was changed there and here. Try it there before you use it: Mini can’t check that both changes work well together." }] : []),
+      bring, copy,
+    ],
   };
 }
