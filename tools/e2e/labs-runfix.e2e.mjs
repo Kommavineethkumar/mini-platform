@@ -225,7 +225,7 @@ try {
     const b = await openFile("src/price.js", { w: 420 });
     await b.page.keyboard.press("Shift+F9"); await b.frame.waitForSelector(".run-res");
     await snap(b.page, "runfix-list-narrow");
-    await b.page.keyboard.type("npm test"); await b.page.keyboard.press("Enter"); await ends(b.frame, "Failed");
+    await b.page.keyboard.type("npm test"); await b.page.keyboard.press("Enter"); await b.frame.waitForSelector('.run-panel h2:has-text("Failed")', { timeout: 20_000 }); // the open results say it, the bar does not say it again
     await snap(b.page, "runfix-narrow");
     await b.page.keyboard.press("F8"); await b.frame.waitForSelector(".ed-run-says");
     await snap(b.page, "runfix-narrow-error");

@@ -7,11 +7,11 @@
 const MOVES = /^(Arrow|Home$|End$|Page|Enter$|Backspace$|Delete$|Tab$|Escape$)/;
 let drop: (() => void) | null = null;
 
-/** Focus `el`; when that is refused, the first key of the person does it and still counts. A press or another focus ends the wait. */
-export function focusOrFirstKey(el: HTMLElement | null | undefined): void {
+/** Focus `el`; when that is refused, the first key of the person does it and still counts. A press or another focus ends the wait. `take`: the place's own way to it. */
+export function focusOrFirstKey(el: HTMLElement | null | undefined, take: () => void = () => el?.focus({ preventScroll: true })): void {
   drop?.();
   if (!el) return;
-  el.focus({ preventScroll: true });
+  take();
   const free = () => !document.activeElement || document.activeElement === document.body;
   if (!free()) return;
   const end = () => { removeEventListener("keydown", key, true); removeEventListener("pointerdown", end, true); removeEventListener("focusin", end, true); if (drop === end) drop = null; };
@@ -20,7 +20,7 @@ export function focusOrFirstKey(el: HTMLElement | null | undefined): void {
     if (/^(Shift|Control|Alt|Meta)$/.test(e.key)) return;
     end();
     if (!el.isConnected || !free()) return;
-    el.focus({ preventScroll: true });
+    take();
     if (free() || e.isComposing || !MOVES.test(e.key)) return;
     e.stopImmediatePropagation();
     if (!el.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, keyCode: e.keyCode, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, repeat: e.repeat, bubbles: true, cancelable: true } as KeyboardEventInit))) e.preventDefault();

@@ -1152,7 +1152,7 @@ export class LiveSession {
     this.el.classList.add("hidden");
     this.renderer.suspend();
   }
-  focus(): void { this.term.focus(); focusOrFirstKey(this.term.textarea); }
+  focus(): void { focusOrFirstKey(this.term.textarea, () => this.term.focus()); }
   /** The scheme's colours. A match the find bar selected keeps its match colour: the grey of a selection without the keyboard hid which one is current. */
   private theme() {
     const t = schemeTheme(this.scheme, this.dark);
