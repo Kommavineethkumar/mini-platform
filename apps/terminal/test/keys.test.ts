@@ -82,6 +82,9 @@ describe("tab, split and integration shortcuts", () => {
   it("Windows and Linux: Ctrl+Shift chords, Ctrl+PageUp/PageDown, Alt+Shift+arrows", () => {
     expect(shortcutFor(k("T", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("newTab");
     expect(shortcutFor(k("E", { ctrlKey: true, shiftKey: true }), "win", false)).toBe("splitDown");
+    expect(shortcutFor(k("Enter", { ctrlKey: true, shiftKey: true }), "win", false)).toBe("fillPane");
+    expect(shortcutFor(k("Enter", { metaKey: true, shiftKey: true }), "mac", false)).toBe("fillPane");
+    expect(shortcutFor(k("Enter", { metaKey: true }), "mac", false)).toBeNull();
     expect(shortcutFor(k("PageDown", { ctrlKey: true }), "linux", false)).toBe("nextTab");
     expect(shortcutFor(k("PageUp", { ctrlKey: true }), "win", false)).toBe("prevTab");
     expect(shortcutFor(k("ArrowRight", { altKey: true, shiftKey: true }), "linux", false)).toBe("focusRight");
@@ -103,5 +106,16 @@ describe("the command list's shortcut", () => {
     expect(shortcutFor(k("o", { metaKey: true }), "mac", false, true)).toBeNull();
     expect(shortcutFor(k("o", { ctrlKey: true }), "linux", false, true)).toBeNull();
     expect(shortcutLabel("commands", "mac")).toBe("⌘⇧O");
+  });
+});
+
+describe("run the last command again", () => {
+  it("is Cmd+Shift+Y, or Ctrl+Shift+Y, and leaves every other Y to the shell", () => {
+    expect(shortcutFor(k("y", { metaKey: true, shiftKey: true }), "mac", false)).toBe("runAgain");
+    for (const os of ["win", "linux"] as const) expect(shortcutFor(k("y", { ctrlKey: true, shiftKey: true }), os, false)).toBe("runAgain");
+    for (const os of ["mac", "win", "linux"] as const) {
+      for (const mods of [{}, { shiftKey: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) expect(shortcutFor(k("y", mods), os, false)).toBeNull();
+      expect(shortcutLabel("runAgain", os)).toBe(os === "mac" ? "⌘⇧Y" : "Ctrl+Shift+Y");
+    }
   });
 });
