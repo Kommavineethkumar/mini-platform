@@ -540,10 +540,11 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   } else if (s.kind === "sticky" && s.fill !== "none" && pal.hair && maxPx >= 40) {
     // Without depth (a picture, an export, or a theme with no shade), a sticky note still sits a little above the
     // board: a soft shadow in the theme's hairline colour (the screen's own pixels, so it is as soft at any zoom).
-    // Only where it is big enough to see, as drawing a shadow costs more than a fill.
+    // Only where it is big enough to see, as drawing a shadow costs more than a fill. Cast by ground, as on the board:
+    // cast by the see-through fill, the note was painted twice and stood out twice as strong as on the board.
     g.save();
     g.shadowColor = pal.hair; g.shadowBlur = 8 * dpr; g.shadowOffsetY = 2 * dpr;
-    g.fillStyle = fill; g.fill();
+    g.fillStyle = pal.ground; g.fill();
     g.restore();
   }
   else if (px && s.fill !== "none" && s.fill !== "neutral") {
