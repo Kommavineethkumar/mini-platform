@@ -188,6 +188,24 @@ describe("PageView", () => {
     expect(canvas().width).toBe(200);
   });
 
+  it("draws the same page twice at once under two names, and taking one away leaves the other's draw alone", async () => {
+    const { at, draws } = setup();
+    at(1); // sets the stand-ins up; what follows draws its own two
+    await flush();
+    const { doc, draws: two } = slowDoc(), queue = new RenderQueue(), box: PageBox = { page: 1, row: 0, x: 0, y: 0, w: 100, h: 150, scale: 1 };
+    const view = (slot?: string) => <PageView key={slot ?? "page"} doc={doc} box={box} rotation={0} live label="1" queue={queue} gen={1} priority={0} onSize={() => {}} slot={slot} />;
+    render(<>{view()}{view("beside")}</>, host);
+    await flush();
+    expect(two).toHaveLength(2);
+    render(<>{view()}{null}</>, host);
+    await flush();
+    expect(two.map((d) => d.cancelled)).toEqual([false, true]);
+    must(two[0]).finish();
+    await flush();
+    expect(host.querySelectorAll(".page.drawn")).toHaveLength(1);
+    expect(draws).toHaveLength(1);
+  });
+
   it("keeps the old picture through a redraw at a new scale and swaps in the new one in one turn", async () => {
     const { at, canvas, drawn, draws, drawImage, cssSize } = setup();
     at(1);

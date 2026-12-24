@@ -4,15 +4,16 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 
 /** The tools that open in the panel beside the page, one at a time. */
-export type LabKind = "compare" | "facts" | "terms";
+export type LabKind = "compare" | "facts" | "terms" | "beside" | "tables";
 export type LabSwitches = Record<LabKind, boolean>;
 
-const KEYS: Record<LabKind, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms" };
+const KEYS: Record<LabKind, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable" };
+const KINDS = Object.keys(KEYS) as LabKind[];
 
 /** Anything but `true` is off. */
 export const labSwitches = (settings: unknown): LabSwitches => {
   const s = settings && typeof settings === "object" ? (settings as Record<string, unknown>) : {};
-  return { compare: s[KEYS.compare] === true, facts: s[KEYS.facts] === true, terms: s[KEYS.terms] === true };
+  return Object.fromEntries(KINDS.map((k) => [k, s[KEYS[k]] === true])) as LabSwitches;
 };
 
 const settingsNow = (): unknown => { try { return mini.settings; } catch { return undefined; } };
@@ -25,6 +26,7 @@ export function useLabSwitches(): LabSwitches {
     try { off = mini.on("settings", (v) => setOn(labSwitches(v))); } catch { return undefined; }
     return typeof off === "function" ? () => { (off as () => void)(); } : undefined;
   }, []);
-  const { compare, facts, terms } = on;
-  return useMemo(() => ({ compare, facts, terms }), [compare, facts, terms]);
+  // The same object while nothing changed, so a settings event about something else redraws nothing.
+  const which = KINDS.filter((k) => on[k]).join();
+  return useMemo(() => on, [which]);
 }
