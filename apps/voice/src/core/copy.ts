@@ -19,6 +19,7 @@ export function copyFor(s: Session, f: Face, wake: Wake): Copy {
   const call = s.call;
   if (call && f === "starting") return { status: `Calling ${call.title}`.slice(0, 40), text: "Getting the voice ready…", soft: true, action: null, muteLabel };
   if (call && f === "ready") return { status: "On a call", text: "I didn't catch that. Tap the orb to talk again.", soft: true, action: null, muteLabel };
+  if (s.leaving && f === "listening") return { status: `Message for ${s.leaving.title}`.slice(0, 40), text: s.interim || "Say your message, then press Send.", soft: !s.interim, action: null, muteLabel };
   switch (f) {
     case "off": return { status: "", text: "", soft: true, action: null, muteLabel };
     case "starting": return { status: "Starting", text: "Getting ready…", soft: true, action: null, muteLabel };

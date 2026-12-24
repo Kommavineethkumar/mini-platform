@@ -220,8 +220,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .pick-model-ic { display: none; }
 /* "Review context" (there only while a draft is typed and nothing runs) is a quiet text button. In the compact composer
    it is pushed to the right end of the chips row above the box, and takes that row's height, so a first keystroke adds no line. */
-.composer .btn.composer-review { min-width: 0; padding: 0 var(--sp-15); color: var(--muted); font-weight: var(--fw-regular); }
-.composer .btn.composer-review:hover:not(:disabled) { color: var(--ink); }
+.composer .btn.composer-review, .composer .btn.composer-talk { min-width: 0; padding: 0 var(--sp-15); color: var(--muted); font-weight: var(--fw-regular); }
+.composer .btn.composer-review:hover:not(:disabled), .composer .btn.composer-talk:hover:not(:disabled) { color: var(--ink); }
 .composer .chips > .chips-end { margin-inline-start: auto; min-height: 0; }
 /* Research and Double-check keep only their icons (their word stays their name and tooltip) below 840px, so a model's
    name ("mock-agent-large", "Sonnet 4.5") has room to show whole in a chat-width composer while a run goes, rather than
@@ -236,7 +236,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 }
 @container ag-composer (max-width: 360px) {
   .composer:not(.hero) .bar { --ag-send-gap: var(--sp-1); column-gap: var(--sp-1); }
-  .composer:not(.hero) .bar .pick, .composer:not(.hero) .bar > .composer-review { padding: 0 var(--sp-15); }
+  .composer:not(.hero) .bar .pick, .composer:not(.hero) .bar > .composer-review, .composer:not(.hero) .bar > .composer-talk { padding: 0 var(--sp-15); }
   .composer:not(.hero) .bar .meter-bar { display: none; }
   .composer:not(.hero) .bar:has(> .send.stop) > .pick-model { flex: none; min-width: 0; }
   .composer:not(.hero) .bar:has(> .send.stop) > .pick-model :is(.pick-label, .pick-sep) { display: none; }

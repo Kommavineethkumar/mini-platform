@@ -15,6 +15,7 @@ import type { InputDevice } from "../platform/recorder";
 import type { VoiceInfo } from "../platform/tts";
 import { ShortcutRecorder } from "./Recorder";
 import { useBots } from "./useBots";
+import { MessageList, useMessages } from "./Messages";
 import { useVoice, type VoiceView } from "./useVoice";
 import { CallClock, ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
 import { MAIN_AGENT, type CallWith } from "../core/call";
@@ -250,6 +251,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
   const bot = bots.find((b) => b.id === target);
   const who: CallWith = bot ? { id: bot.id, title: bot.title, kind: "bot" } : MAIN_AGENT;
   const call = s.phase === "error" ? null : s.call;
+  const messages = useMessages();
   // What the talk card's sub line no longer prints: the engine, and why the shortcut is limited to this window.
   const talkTip = [s.engineLabel && `Speech recognition: ${s.engineLabel}`, !s.shortcut.supported && (s.shortcut.reason || "System-wide shortcuts do not work in this session.")].filter(Boolean).join(" · ");
 
@@ -277,6 +279,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
               <div class="sub" title={talkTip || undefined}>or hold <Kbd>{label}</Kbd> and let go to send.{s.shortcut.supported ? "" : " Works while Mini is the active window."}</div>
             </div>
             <Button size="sm" icon="phone" label={`Call ${who.title}`} title="Talk back and forth, hands-free, until you hang up" onClick={() => void v.call("start", { source: "home", call: who })}>Call</Button>
+            <IconButton icon="voicemail" label={`Leave a message for ${who.title}`} onClick={() => void v.call("start", { source: "home", message: who })} />
           </div>
         </section>
       )}
@@ -322,6 +325,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
         )
       )}
 
+      <MessageList list={messages} call={v.call} busy={!idle && s.phase !== "answering"} />
       <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} empty={!setup && agentOk !== false} />
     </div>
   );
