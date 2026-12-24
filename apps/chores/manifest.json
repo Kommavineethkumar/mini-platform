@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Remembers when you last did the things that come round again, and says what is due.",
+  "description": "Remembers when you last did the things that come round again, and says what is due. In a team, share chores and take turns.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
