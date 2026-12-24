@@ -100,9 +100,17 @@ describe("once, now", () => {
     await vi.runAllTimersAsync();
     expect(await got).toMatchObject({ answer: { says: "unsure", late: true } });
   });
-  it.each([[{ status: 401 }, "sign_in"], [{ status: 404 }, "gone"], [{ status: 503 }, "site_error"], [{ body: "<body><h1>Sign in</h1><form><input name=u><input type=password></form></body>" }, "sign_in"], [Object.assign(new Error("slow"), { code: "timeout" }), "offline"]] as const)("a page that cannot be read says why: %o", async (site, problem) => {
+  it.each([[{ status: 401 }, "sign_in"], [{ status: 404 }, "gone"], [{ status: 503 }, "site_error"], [{ body: "<body><h1>Sign in</h1><form><input name=u><input type=password></form></body>" }, "sign_in"], [Object.assign(new Error("slow"), { code: "timeout" }), "slow"]] as const)("a page that cannot be read says why: %o", async (site, problem) => {
     const h = host({ site: site as Site });
     await expect(now(h, { ask: "the price" })).rejects.toMatchObject({ code: "upstream_error", detail: { problem } });
+  });
+  it("leaves alone what the organisation's rules block, also when the address leads there", async () => {
+    const policy = { browser: { blockedDomains: ["blocked.example"] } }, ask = (h: ReturnType<typeof host>, url: string) => answerActions["browser.page.answer.v1"]({ url, ask: "price of a day pass" }, { ...h.ctx(), policy });
+    const h = host();
+    await expect(ask(h, "https://blocked.example/")).rejects.toMatchObject({ detail: { problem: "blocked" } });
+    expect(h.did("net.fetch", "request")).toEqual([]);
+    h.state.site = { url: "https://blocked.example/prices", body: "<body><h1>Baths</h1><p>Day pass £4.00</p></body>" };
+    await expect(ask(h, URL_)).rejects.toMatchObject({ detail: { problem: "blocked" } });
   });
   it("reads what the person's own tab shows instead, also behind a sign-in, and asks the site for nothing", async () => {
     const h = host({ site: { status: 401 } }), page = { ready: "complete", bytes: 1, url: URL_, title: "My baths", text: "Day pass £4.00\nHello", extra: [], data: [], password: false };
@@ -182,7 +190,7 @@ describe("on a schedule", () => {
     expect(h.rows()).toEqual([]); // no row to say it on: the person removed it
     h.state.site = price("£8.50");
     await later(h);
-    expect(h.toasts()).toHaveLength(1);
+    expect(h.toasts().map((t: { text?: string }) => t.text)).toEqual(["Mini can’t check “baths.example”. baths.example is not working right now.", "price of a day pass: “£8.50” (Baths)"]);
     expect(h.rows()).toMatchObject([{ answer: "£8.50" }]);
     h.state.site = { status: 404 };
     for (let i = 0; i < 3; i++) await later(h);

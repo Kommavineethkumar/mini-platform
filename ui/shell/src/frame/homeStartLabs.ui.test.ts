@@ -10,7 +10,7 @@ import { cairnState, resetCairnForTest } from "../state/cairnStore";
 import { gravityWeights } from "../state/gravity";
 import { emptyLayout } from "../state/layout";
 import { layoutMode } from "../state/layoutModeModel";
-import { LABS, labCairn, labDeskHour, labFork, labGravity, labMise, labNextThing, labRecall, labSeasons, labTape } from "../state/labs";
+import { LABS, labAcrossDay, labCairn, labDeskHour, labFork, labGravity, labKeptOnHome, labMise, labNextThing, labRecall, labSeasons, labTape } from "../state/labs";
 import { NOTES_APP, SCHEDULE_APP } from "../state/mise";
 import { __resetMiseForTests, miseEvents } from "../state/miseStore";
 import { __resetNextForTests, nextEvents } from "../state/nextThingStore";
@@ -30,7 +30,7 @@ vi.mock("../state/sidebar", async (orig) => {
 });
 vi.mock("./layer/FrameLayer", () => ({ FrameSlot: () => null, FrameLayer: () => null }));
 
-const HISTORY = { recall: labRecall, cairn: labCairn, mise: labMise, tape: labTape, nextthing: labNextThing, deskhour: labDeskHour, fork: labFork };
+const HISTORY = { recall: labRecall, cairn: labCairn, mise: labMise, tape: labTape, nextthing: labNextThing, deskhour: labDeskHour, fork: labFork, acrossday: labAcrossDay, keptonhome: labKeptOnHome };
 const MIN = 60_000;
 // Wednesday 9 December 2026, 9:40 local time.
 const NOW = new Date(2026, 11, 9, 9, 40).getTime();

@@ -4,7 +4,7 @@ import { JOBS_KEPT, readJobs, type Job } from "../core/jobs";
 import { tabWriter } from "../core/tabStore";
 import { KV } from "../core/types";
 import { everyWords } from "../watch/core/cadence";
-import { problemWords } from "../watch/core/health";
+import { problemWords } from "../watch/core/trouble";
 import type { Watch, WatchEvent } from "../watch/core/types";
 import { jobOfWatch, notRead, onTop, saidBy } from "./core/job";
 

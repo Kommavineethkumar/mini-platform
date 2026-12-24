@@ -1,11 +1,11 @@
 // "Get one thing from a page", once and now: the Browser's worker reads the page, out of sight or as the open tab shows it, and answers
 // with what the person asked for. The loading, its limits and what may be read are the page watcher's (watch/); an answer on a schedule
 // is a watch with the rule `answer`. Nothing of the page is kept but the answer. docs/design/page-answers.md.
-import { problemWords } from "../watch/core/health";
+import { problemWords } from "../watch/core/trouble";
 import { clean, readAnswer } from "../watch/core/page";
 import { ASK_MAX, type ProblemCode, type Reading } from "../watch/core/types";
 import { loadPage } from "../watch/load";
-import { ownerOf, pageToWatch, readerOf, withinLimits, type Ctx } from "../watch/worker";
+import { blockedFor, ownerOf, pageToWatch, readerOf, withinLimits, type Ctx } from "../watch/worker";
 import { ROUNDS } from "./core/ask";
 import { enoughFor, readFor, whole } from "./read";
 
@@ -17,12 +17,16 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 export interface AnswerInput { url?: unknown; ask?: unknown; allowModel?: unknown; private?: unknown; tabId?: unknown; page?: unknown }
 
 async function outOfSight(ctx: Ctx, url: string, ask: string): Promise<Reading> {
+  const blocked = blockedFor(ctx, ownerOf(ctx)), refused = () => fail("upstream_error", problemWords("blocked"), { problem: "blocked" satisfies ProblemCode });
+  if (blocked(url)) throw refused();
   const until = Date.now() + TURN_MS;
   for (;;) {
-    const got = await withinLimits(ctx, { id: "answer", byPerson: true }, (allowed) => loadPage(ctx, url, { allowed, enough: enoughFor(ask) }));
+    const got = await withinLimits(ctx, "answer", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, drawn: enoughFor(ask) }); return { out: page, bytes: page.bytes }; });
     if (!("held" in got)) {
-      if (got.ok) return got.reading;
-      throw fail("upstream_error", problemWords(got.problem), { problem: got.problem });
+      if (!got.out.ok) throw fail("upstream_error", problemWords(got.out.problem), { problem: got.out.problem });
+      // Asked again of the address it ended up at, as the watcher does.
+      if (blocked(got.out.reading.url)) throw refused();
+      return got.out.reading;
     }
     if (Date.now() > until || got.held - Date.now() > TURN_MS) throw fail("conflict", "Mini is busy with other pages. Try again in a moment.", { reason: "held", retryAt: got.held });
     await wait(LOOK_MS);

@@ -3,6 +3,7 @@
 
 import { BACKGROUND_LIMITS } from "../../core/backgroundLimits";
 import type { PageAnswer, Speak } from "../../pageAnswer/core/types";
+import type { ShopPage } from "../../shop/core/read";
 
 /** What a watch waits for, as Mini understood the person's words (core/rule.ts). */
 export type Rule =
@@ -20,25 +21,40 @@ export type WatchStatus = "on" | "paused" | "done" | "ended";
 
 /** Why a page could not be checked. Codes for programs; core/health.ts `problemWords` has the sentence for each. */
 export type ProblemCode =
+  | "no_connection"  // no site answers: the computer has no connection
   | "offline"        // the site did not answer
+  | "no_site"        // no site has this name
+  | "unsafe"         // its security certificate cannot be trusted
+  | "slow"           // it did not finish in the time a check has
   | "site_error"     // it answered that it is not working (5xx)
   | "gone"           // there is no page at the address any more (404, 410)
-  | "refused"        // it does not let Mini read the page (403, 451, a robot check)
+  | "moved"          // the address leads to another page now
+  | "refused"        // it does not let Mini read the page (403, 451)
+  | "human_check"    // a "prove you are human" page stands before it. Mini never answers one
   | "slow_down"      // it asked to be checked less often (429)
   | "sign_in"        // the page is behind a sign-in
   | "not_a_page"     // a file, a picture, letters Mini cannot read
   | "too_large"
   | "empty"          // no words on it
   | "looks_wrong"    // far less on it than usual: perhaps half loaded
+  | "part_gone"      // the page is there, the part of it that is watched is not
   | "not_public"     // an address on the person's own network
+  | "blocked"        // the organisation's policy does not let it open
+  | "not_allowed"    // the person or a rule took from the Browser what a check needs
+  | "mini_error"     // Mini itself could not finish the check
   | "no_model"       // the words need a model, and none is set up or allowed
   | "model_failed";
 
 export interface Problem {
   code: ProblemCode;
-  /** When it was first seen in this run of failures. */
+  /** When it was first seen in this run of failures, and how many times in a row. */
   since: number;
+  n: number;
+  /** When this run of failures began, whatever the reason was then. */
+  first: number;
   at: number;
+  /** `moved`: where the address leads now. */
+  to?: string;
   /** The `trouble` event was kept, so it is said once. */
   told?: true;
 }
@@ -88,9 +104,13 @@ export interface Watch {
   lastOkAt?: number;
   /** When something worth showing last changed. */
   lastChangeAt?: number;
+  /** The last stretch in which checks were missed: Mini was closed or locked, the computer asleep, or the page could not be read. */
+  gap?: { from: number; to: number };
   /** Failed checks in a row. */
   fails: number;
   problem?: Problem;
+  /** The last notice that this page cannot be checked (core/trouble.ts). `over`: it could be checked again after it. */
+  noticed?: { at: number; lasting: boolean; times: number; over?: true };
   /** Whether what was asked for held at the last good check. Absent before the first. */
   met?: boolean;
   matches: number;
@@ -155,13 +175,23 @@ export interface Reading {
   extra: string[];
   /** What the page says about itself for search engines (JSON-LD), as written. For readers of prices, dates and stock. */
   data: string[];
+  /** What a reader of shop pages needs beside the lines (shop/core/read.ts). Of an opened page also the lines, as an open tab gives them. */
+  shop?: Omit<Partial<ShopPage>, "url" | "title">;
   /** There is a box for a password on it. */
   password: boolean;
+  /** A check that you are human. "page": it is the whole page. "box": there is one on it, as on many ordinary forms. */
+  check?: "page" | "box";
   via: Via;
 }
 
 /** What a watch remembers of the page between checks. */
-export interface Memory { lines: string[]; at: number; via: Via }
+export interface Memory {
+  lines: string[];
+  at: number;
+  via: Via;
+  /** Where the address led when it first showed this page: some lead on to another page every time. */
+  url?: string;
+}
 
 export const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** Minutes. The shortest pace is what a background page may cost (core/backgroundLimits.ts). */

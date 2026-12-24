@@ -56,9 +56,40 @@ describe("the start screen", () => {
   it("says what to do when there is nothing to open", async () => {
     host.files.clear();
     await mount();
-    expect(root.textContent).toContain("No tables yet");
-    expect(root.textContent).toContain("Put a CSV or Excel file in your workspace folder");
+    expect(root.textContent).toContain("Ask a table a question");
+    expect(root.textContent).toContain("Files in your workspace folder show up here.");
     expect(button("Open a file from this computer")).toBeTruthy();
+  });
+
+  it("answers a first question about an example, which says what it is and goes with one press", async () => {
+    host.files.clear();
+    await mount();
+    await press("Try an example"); await wait(60);
+    expect(host.title).toContain("Example: bakery sales");
+    expect(document.querySelector<HTMLInputElement>(".ask input")?.value).toBe("Income by item");
+    expect(document.querySelector(".answer")?.textContent).toContain("Carrot cake");
+    expect(line()).toContain("This is an example to try things on.");
+    await press("Remove the example"); await wait(40);
+    expect(root.textContent).toContain("Ask a table a question");
+    // It is gone, not kept with the tables that wait to be saved.
+    unmount(); for (const p of everyPlace()) p.desk.flush(); forgetPlaces(); await mount();
+    expect(root.textContent).toContain("Ask a table a question");
+  });
+
+  it("knows the example again after a restart", async () => {
+    host.files.clear();
+    await mount(); await press("Try an example"); await wait(60);
+    unmount(); for (const p of everyPlace()) p.desk.flush(); await wait(1); forgetPlaces(); await mount(); await wait();
+    await act(async () => { all(".files-open")[0]?.click(); }); await wait(40);
+    expect(button("Remove the example")).toBeTruthy();
+  });
+
+  it("has the first step ready when Mini asks for it, and leaves an open table and a list of files alone", async () => {
+    host.params = { startWith: "first" };
+    await mount();
+    expect(all(".files-open")).toHaveLength(2); expect(document.activeElement).toBe(document.body);
+    host.files.clear(); unmount(); await mount(); await wait();
+    expect(document.activeElement?.textContent).toBe("Open a file from this computer");
   });
 
   it("opens a file dropped on it, to read, and saves a copy of it in the workspace", async () => {

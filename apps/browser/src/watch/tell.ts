@@ -6,6 +6,7 @@
 import { cut, hostName } from "./core/page";
 import { answerNotice } from "../pageAnswer/core/answer";
 import { showAnswer } from "../pageAnswer/show";
+import { troubleNotice } from "./core/trouble";
 import type { Watch, WatchEvent } from "./core/types";
 
 export interface TellCtx {
@@ -34,6 +35,13 @@ export async function notify(ctx: TellCtx, matched: readonly { event: WatchEvent
   const text = one ? noticeText(event, watch) : `${matched.length} pages you watch have news: ${matched.slice(0, 3).map((m) => cut(m.watch.title || hostName(m.watch.url), 30)).join(", ")}${matched.length > 3 ? " and more" : ""}.`;
   const params = { url: event.watch.url, ...(one && event.quote ? { quote: event.quote.replace(/^…|…$/g, "") } : {}) };
   await ctx.cap("notify", "toast", { text, action: "Open", view: { appId: BROWSER, viewId: "main", params }, deliver: true });
+}
+
+/** One notice for every page that cannot be checked. It opens the page when it is about one. */
+export async function notifyTrouble(ctx: TellCtx, watches: readonly Watch[]): Promise<void> {
+  const first = watches[0];
+  if (!first) return;
+  await ctx.cap("notify", "toast", { text: troubleNotice(watches), action: "Open", view: { appId: BROWSER, viewId: "main", params: watches.length === 1 ? { url: first.url } : {} }, deliver: true });
 }
 
 /**

@@ -13,7 +13,7 @@ import { answersScripts, evalIn, type PageInfo } from "../pages";
 import { tabs, uid } from "../state";
 import { activate, openTab } from "../tabActions";
 import { everyWords } from "../watch/core/cadence";
-import { problemWords } from "../watch/core/health";
+import { problemWords } from "../watch/core/trouble";
 import { READ_SCRIPT, readAnswer, watchUrl } from "../watch/core/page";
 import type { Check, Watch } from "../watch/core/types";
 import { jobOfWatch, notRead, onTop, saidBy } from "./core/job";
