@@ -113,6 +113,27 @@ it("a run that fails marks the lines, F8 goes through both files, and one that p
   expect(marked()).toEqual([]);
 }, 20_000);
 
+it("Stop and Run again leave the keyboard where the run is told", async () => {
+  await mount(); await open("a.js"); await run();
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  // As a browser does: a control that goes, or is turned off, loses the keyboard (happy-dom leaves it on one that is off).
+  const press = async (b: HTMLButtonElement | undefined) => {
+    if (!b) throw new Error("nothing to press");
+    await act(async () => { b.focus(); b.click(); });
+    if (b.disabled) { b.removeAttribute("disabled"); b.blur(); b.setAttribute("disabled", ""); }
+    await settle();
+  };
+  await press($(".ed-run-stop") as HTMLButtonElement);
+  expect($(".ed-run-stop")).toBeNull();
+  await say("task.follow", ended(130));
+  expect(document.activeElement).toBe($(".status .ed-run"));
+  await act(async () => { ($(".status .ed-run") as HTMLButtonElement).click(); });
+  await vi.waitFor(() => expect($(".run-panel")).not.toBeNull(), slow);
+  await press([...root.querySelectorAll<HTMLButtonElement>(".run-acts button")].find((b) => b.textContent === "Run again"));
+  await say("task.run", { started: true, sessionId: "pty_1", mark: "1:1", cwd: "/w", shellIntegration: true, reused: true });
+  expect(document.activeElement?.closest(".run-acts")).not.toBeNull();
+}, 20_000);
+
 it("the marks move with the text, and with a file read again from the disk; what was typed during the run is counted", async () => {
   await mount(); await open("a.js"); await run();
   const v = editor();
