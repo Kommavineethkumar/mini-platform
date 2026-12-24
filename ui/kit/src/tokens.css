@@ -777,6 +777,10 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 /* The bar is positioned, so it paints over this fill; a selected tab takes no press (the bar already marks it). */
 .mini-tabs > button:active:not([aria-selected="true"]) { background-color: var(--press); }
 .mini-tabs > button:focus-visible { outline-offset: -2px; border-radius: var(--r-xs); }
+/* Room at the sides for that ring, which the scrolling strip would clip outside the button: at 1px it cut into the first and last letter.
+   The gap gives back what the padding takes, so the words stand as far apart as before. */
+.mini-tabs { gap: 14px; }
+.mini-tabs > button { padding-inline: 3px; }
 .mini-tabs .bar { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ink); transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
 .mini-tabs:not(.ready) .bar { transition: none; }
 
