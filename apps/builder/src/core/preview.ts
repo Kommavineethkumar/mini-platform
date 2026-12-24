@@ -2,7 +2,10 @@
 // `mini`: the person's code talks to the pretend SDK of previewRuntime.ts. An html app (`draft.app`) is previewed as its own page
 // instead, by `buildAppDoc` (build plan §1.9).
 import { deriveCaps } from "./app/permissions";
-import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
+import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
+import { jobPageScripts } from "./app/jobs";
+import { readSamples } from "./app/samples";
+import { toolPageScripts } from "./app/tools";
 import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { surfacesOf } from "./app/surfaces";
@@ -144,10 +147,12 @@ export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = ""
 
 /**
  * The preview iframe's sandbox. An html app may use `alert` / `confirm` / `prompt`, so it also gets `allow-modals`, and it may
- * save a file it made itself (a Blob behind `a[download]`), so it gets `allow-downloads` as the installed frame does. Nothing
- * here lets it navigate, open a window or reach the network: the CSP below still has `default-src 'none'`.
+ * save a file it made itself (a Blob behind `a[download]`), so it gets `allow-downloads` as the installed frame does. It also has
+ * `allow-forms`, as the installed frame does: without it the browser drops a form's submit before the app hears it, so Save and
+ * Enter do nothing here. Nothing lets it send, navigate, open a window or reach the network: the CSP below still has
+ * `default-src 'none'` and `form-action 'none'`.
  */
-export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow-scripts allow-modals allow-downloads" : "allow-scripts");
+export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow-scripts allow-forms allow-modals allow-downloads" : "allow-scripts");
 
 export interface AppPreviewOptions {
   theme: "light" | "dark";
@@ -201,6 +206,9 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
     answers: Boolean(o.answers) && !o.smoke,
     away: o.smoke ? { fetch: SMOKE_FETCH_MESSAGE, ask: SMOKE_ASK_MESSAGE } : { fetch: PREVIEW_FETCH_MESSAGE, ask: PREVIEW_ASK_MESSAGE },
     waitMs: PREVIEW_ASK_WAIT_MS,
+    // The smoke run's Started fresh pass (the dark one, smoke.ts `themeOf`) goes without: an app must cope when a site is away.
+    samples: o.smoke && o.theme === "dark" ? [] : readSamples(page).samples,
+    sampleNote: o.smoke ? "" : PREVIEW_SAMPLE_NOTE,
   };
   const reach = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;
   const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach})`;
@@ -213,7 +221,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
     ? `\n(${inScript(bootPointAt.toString())})(window, ${asJson({ channel })}, ${inScript(partWords.toString())}, ${inScript(readPointAt.toString())}, ${inScript(findParts.toString())});`
     : "";
   const fit = o.fit && !o.smoke ? `\n(${inScript(bootFit.toString())})(window, ${asJson({ channel, phone: o.fit.phone, minTap: MIN_TAP, maxWords: MAX_PART_WORDS })});` : "";
-  const boot = `${inScript(appBootSource(surfacesOf(page)))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${watch}${pointAt}${fit}`;
+  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${watch}${pointAt}${fit}`;
   return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
 }
 
@@ -228,6 +236,9 @@ export function appPage(page: string, head: string): string {
   const script = runnableScript(page);
   const afterHead = open ? open.index + open[0].length : 0;
   const cut = script && script.start < afterHead ? script.start : afterHead;
+  // The app's tools and scheduled jobs (app/tools.ts, app/jobs.ts), as functions the page can run too.
+  head += toolPageScripts(page, page.slice(0, cut) + head);
+  head += jobPageScripts(page, page.slice(0, cut) + head);
   if (!script) return page.slice(0, cut) + head + page.slice(cut);
   const before = `${page.slice(0, cut)}${head}${page.slice(cut, script.start)}<script${script.module ? ' type="module"' : ""}>__mb.start(function(localStorage,sessionStorage,mini){\n`;
   // The model's script sat inside a <script> already, so it holds no closing tag of its own.
@@ -244,8 +255,8 @@ const lines = (text: string) => text.split("\n").length - 1;
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
 function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string }, reach?: unknown) {
-  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>): unknown };
-  const store = mb.memory(cfg.kv);
+  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>, sampleUse?: unknown): unknown };
+  const store = mb.memory(cfg.kv, (reach as { sampleUse?: unknown } | undefined)?.sampleUse);
   mb.kv(store, { notify: cfg.notify, reach, use: cfg.use, uses: cfg.uses });
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {

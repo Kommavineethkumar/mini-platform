@@ -1,14 +1,17 @@
-// Arc-style ("Browser") layout: favourites grid, the workspace's tabs (folders, lineage, "Earlier today"), then
-// Tasks, Sessions, Chats and runs and each app's items. Sections show only when they have entries.
+// Arc-style ("Browser") layout: favourites grid, a row per open app with its items under it (OpenApps.tsx), then what the apps
+// that are not open have published: tabs (folders, lineage, "Earlier today"), Tasks, Sessions, Chats and runs and each app's
+// items. Sections show only when they have entries.
 import { useRef } from "preact/hooks";
 import { Icon, useBump } from "@mini/kit";
-import { buildArc, flatten, keyOf, type Folder, type Node, type SbEntry, type Section } from "../../state/sidebarModel";
+import { buildArc, flatten, keyOf, rowsByApp, type ArcModel, type Folder, type Node, type SbEntry, type Section } from "../../state/sidebarModel";
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, now, rowShow, toggleFold } from "../../state/sidebar";
 import { closedToday } from "../../state/sidebarHistory";
 import { ClosedToday } from "./ClosedTabs";
 import { EarlierFold, EntryIcon, EntryRow, SectionHead, tileLabel, useOpen, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
 import { GroupMenuHost } from "./GroupMenu";
+import { openRows } from "../../state/openApps";
+import { OPEN_SECTION, OpenAppRows, type AppItems } from "./OpenApps";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
@@ -59,25 +62,61 @@ function EarlierRow({ nodes, label, closed, onMenu }: { nodes: Node[]; label: st
 }
 
 export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
-  const m = buildArc(entries.value, now.value, appName);
-  const closed = closedToday(closedRows.value, now.value);
+  const open = openRows.value;
+  // Each open app's rows are under the app; what the other apps have published keeps its own section below them.
+  const { of, rest } = rowsByApp(entries.value, open.map((r) => r.appId));
+  const m = buildArc(rest, now.value, appName);
+  const allClosed = closedToday(closedRows.value, now.value);
+  const closed = allClosed.filter((e) => !of.has(e.appId));
+  const sectionOpen = useOpen(OPEN_SECTION);
+  const itemsOf = (appId: string): AppItems | undefined => {
+    const mine = buildArc(of.get(appId) ?? [], now.value, appName, true);
+    const gone = allClosed.filter((e) => e.appId === appId);
+    const live = [...mine.tabs.flatMap((r) => (r.type === "tab" ? flatten([r.node]) : flatten(r.folder.nodes))), ...flatten(mine.earlier), ...mine.sections.flatMap((s) => [...flatten(s.nodes), ...flatten(s.earlier)])];
+    if (!live.length && !gone.length) return undefined;
+    const kinds = new Set(live.map((e) => e.kind));
+    const noun = kinds.size === 1 ? NOUN[live[0]!.kind] : "item";
+    return {
+      count: live.length, selected: live.some((e) => e.selected), calls: live.some((e) => e.state?.unread || e.state?.asks), noun,
+      body: () => (
+        <>
+          <ArcTabs m={mine} closed={gone} onMenu={onMenu} />
+          {mine.sections.map((s) => <ArcSection key={s.id} s={s} onMenu={onMenu} bare={mine.sections.length === 1} />)}
+        </>
+      ),
+    };
+  };
   const tabsOpen = useOpen("tabs");
   const hasTabs = m.tabs.length > 0 || m.earlier.length > 0 || closed.length > 0;
   return (
     <>
       <PlacesSection />
+      {open.length > 0 && (
+        <>
+          <SectionHead id={OPEN_SECTION} title="Open apps" count={sectionOpen ? undefined : open.length} />
+          {sectionOpen && <OpenAppRows itemsOf={itemsOf} />}
+        </>
+      )}
       {hasTabs && (
         <>
           <SectionHead id="tabs" title="Tabs" />
-          {tabsOpen && (
-            <>
-              {m.tabs.map((r) => (r.type === "tab" ? <EntryRow key={keyOf(r.node.entry)} node={r.node} onMenu={onMenu} sibs="tabs" /> : <FolderRow key={`f${r.folder.id}`} f={r.folder} onMenu={onMenu} />))}
-              {(m.earlier.length > 0 || closed.length > 0) && <EarlierRow nodes={m.earlier} label={m.earlier.length ? m.earlierLabel : "Earlier today"} closed={closed} onMenu={onMenu} />}
-            </>
-          )}
+          {tabsOpen && <ArcTabs m={m} closed={closed} onMenu={onMenu} />}
         </>
       )}
       {m.sections.map((s) => <ArcSection key={s.id} s={s} onMenu={onMenu} />)}
+    </>
+  );
+}
+
+/** What one row of each kind is called, for the count on a folded app. */
+const NOUN: Record<SbEntry["kind"], string> = { tab: "tab", task: "task", session: "session", chat: "chat", run: "run", item: "item" };
+
+/** A list of tabs: folders and single tabs, then the ones left alone and today's closed ones. */
+function ArcTabs({ m, closed, onMenu }: { m: ArcModel; closed: SbEntry[]; onMenu: (m: MenuAt) => void }) {
+  return (
+    <>
+      {m.tabs.map((r) => (r.type === "tab" ? <EntryRow key={keyOf(r.node.entry)} node={r.node} onMenu={onMenu} sibs="tabs" /> : <FolderRow key={`f${r.folder.id}`} f={r.folder} onMenu={onMenu} />))}
+      {(m.earlier.length > 0 || closed.length > 0) && <EarlierRow nodes={m.earlier} label={m.earlier.length ? m.earlierLabel : "Earlier today"} closed={closed} onMenu={onMenu} />}
     </>
   );
 }
@@ -86,17 +125,18 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
  * Chats, tasks and sessions past the first few fold into one "Earlier" row, closed until opened; its memory id is shared
  * with Classic, and the section id ("chat", "task", "session") is the noun heard with the count.
  */
-function ArcSection({ s, onMenu }: { s: Section; onMenu: (m: MenuAt) => void }) {
-  const open = useOpen(s.id);
+function ArcSection({ s, onMenu, bare }: { s: Section; onMenu: (m: MenuAt) => void; /** Under its app's own row, the only section there: no heading of its own. */ bare?: boolean }) {
+  const unfolded = useOpen(s.id);
+  const open = bare || unfolded;
   const fold = `earlier:${s.id}`;
   const foldOpen = useOpen(fold, false);
   const sibs = `sec:${s.id}`;
   return (
     <>
-      <SectionHead id={s.id} title={s.title} count={s.count} />
+      {!bare && <SectionHead id={s.id} title={s.title} count={s.count} />}
       {open && s.nodes.map((n) => <EntryRow key={keyOf(n.entry)} node={n} onMenu={onMenu} sibs={sibs} />)}
       {open && s.earlier.length > 0 && (
-        <EarlierFold label={s.earlierLabel} count={s.earlier.length} noun={s.id} open={foldOpen} onToggle={() => toggleFold(`open:${fold}`)}>
+        <EarlierFold label={s.earlierLabel} count={s.earlier.length} noun={s.id.startsWith("item:") ? "item" : s.id} open={foldOpen} onToggle={() => toggleFold(`open:${fold}`)}>
           {s.earlier.map((n) => <EntryRow key={keyOf(n.entry)} node={n} level={1} onMenu={onMenu} dim sibs={sibs} />)}
         </EarlierFold>
       )}

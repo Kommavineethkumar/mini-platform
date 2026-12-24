@@ -13,7 +13,7 @@ pub struct ReactionInput {
     pub emoji: String,
 }
 
-pub fn add(tx: &mut dyn Tx, user: &User, task: &str, input: CommentInput) -> MiniResult<Value> {
+pub fn add(tx: &mut Tx<'_>, user: &User, task: &str, input: CommentInput) -> MiniResult<Value> {
     if let Some(parent) = &input.parent_id {
         let t = find_task(tx, task)?;
         require(tx, user, Perm::WriteTasks, &Scope::of_task(&t))?;
@@ -35,7 +35,7 @@ pub fn add(tx: &mut dyn Tx, user: &User, task: &str, input: CommentInput) -> Min
     Ok(answer)
 }
 pub(super) fn mentions(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     task: &TaskRow,
     comment: &TaskComment,
@@ -54,7 +54,7 @@ pub(super) fn mentions(
     Ok(())
 }
 pub fn react(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     task: &str,
     comment: &str,
@@ -81,7 +81,7 @@ pub fn react(
     )?;
     tx.discussion_meta(comment)
 }
-pub fn inbox(tx: &mut dyn Tx, user: &User, org: &str) -> MiniResult<Value> {
+pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut visible = Vec::new();
@@ -138,7 +138,7 @@ pub fn inbox(tx: &mut dyn Tx, user: &User, org: &str) -> MiniResult<Value> {
     Ok(json!({"notifications":visible}))
 }
 /// An explicit read of one current review note, not a read marker or review action.
-pub fn open_assigned_plan_change(tx: &mut dyn Tx, user: &User, org: &str, id: &str) -> MiniResult<Value> {
+pub fn open_assigned_plan_change(tx: &mut Tx<'_>, user: &User, org: &str, id: &str) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let absent = || MiniError::not_found("This Agent plan notice is no longer available.");
@@ -157,7 +157,7 @@ pub fn open_assigned_plan_change(tx: &mut dyn Tx, user: &User, org: &str, id: &s
     }))
 }
 
-pub fn open_assigned_plan_revision(tx: &mut dyn Tx, user: &User, org: &str, id: &str) -> MiniResult<Value> {
+pub fn open_assigned_plan_revision(tx: &mut Tx<'_>, user: &User, org: &str, id: &str) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let absent = || MiniError::not_found("This revised Agent plan notice is no longer available.");
@@ -171,7 +171,7 @@ pub fn open_assigned_plan_revision(tx: &mut dyn Tx, user: &User, org: &str, id: 
     }))
 }
 
-pub fn open_assigned_plan_outcome(tx: &mut dyn Tx, user: &User, org: &str, id: &str) -> MiniResult<Value> {
+pub fn open_assigned_plan_outcome(tx: &mut Tx<'_>, user: &User, org: &str, id: &str) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let absent = || MiniError::not_found("This revised Agent plan outcome is no longer available.");
@@ -186,14 +186,14 @@ pub fn open_assigned_plan_outcome(tx: &mut dyn Tx, user: &User, org: &str, id: &
     }))
 }
 
-fn current_v2_notice(tx:&mut dyn Tx, user:&User, task:&TaskRow, original:&str)
+fn current_v2_notice(tx:&mut Tx<'_>, user:&User, task:&TaskRow, original:&str)
     -> MiniResult<Option<crate::tasks::AssignedAgentRevisionDecision>> {
     let Some(outcome) = crate::tasks::assigned_plan_revision_outcome(tx,user,task,original)? else { return Ok(None); };
     if tx.has_assigned_plan_published_child(&outcome.draft_id)? { return Ok(None); }
     Ok(Some(outcome))
 }
 
-pub fn open_assigned_plan_successor(tx:&mut dyn Tx, user:&User, org:&str, id:&str, decision:bool) -> MiniResult<Value> {
+pub fn open_assigned_plan_successor(tx:&mut Tx<'_>, user:&User, org:&str, id:&str, decision:bool) -> MiniResult<Value> {
     let org = crate::service::find_org(tx,org)?;
     perm::require(tx,user,Perm::ReadOrg,&Target::Org(org.id.clone()))?;
     let absent = || MiniError::not_found("This version 3 review notice is no longer current.");
@@ -221,7 +221,7 @@ pub fn open_assigned_plan_successor(tx:&mut dyn Tx, user:&User, org:&str, id:&st
     Ok(reply)
 }
 
-pub fn mark_read(tx: &mut dyn Tx, user: &User, org: &str, id: &str) -> MiniResult<Value> {
+pub fn mark_read(tx: &mut Tx<'_>, user: &User, org: &str, id: &str) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     tx.notification_read(&org.id, &user.id, id)?;

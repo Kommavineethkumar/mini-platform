@@ -86,7 +86,7 @@ describe.each([["the Day thread's tray", thread], ["the Stacks layout", stacks]]
 
   it("names its buttons for a screen reader and is not an alert", () => {
     draw(view());
-    expect(q(".tidy-offer-go").getAttribute("aria-label")).toBe("Tidy: review stacks for the untouched tabs");
+    expect(q(".tidy-offer-go").getAttribute("aria-label")).toBe("Tidy: review groups for the untouched tabs");
     expect(q(".tidy-offer-not").getAttribute("aria-label")).toBe("Not now, ask again in a week");
     expect(root.querySelector(".tidy-offer [role='alert'], .tidy-offer [role='status'], .tidy-offer [aria-live]")).toBeNull();
   });
@@ -146,7 +146,7 @@ describe.each([["the Day thread's tray", thread], ["the Stacks layout", stacks]]
     expect(offer()).not.toBeNull();
     expect([...root.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Tidy")).toHaveLength(1);
     expect(root.querySelector(".sb-tidy")).toBeNull();
-    expect(root.textContent).not.toContain("Sort these into piles by task");
+    expect(root.textContent).not.toContain("Sort these into groups by task");
   });
 
   it("the Tidy button opens the card for all the loose tabs once the line is gone", () => {

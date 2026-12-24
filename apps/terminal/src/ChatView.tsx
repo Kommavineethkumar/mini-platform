@@ -76,12 +76,15 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
     setDraft("");
     toLatest();
   };
-  const lastMine = () => { for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === "user") return items[i].text; return ""; };
+  const lastMine = () => { for (let i = shown.length - 1; i >= 0; i--) if (shown[i].kind === "user") return shown[i].text; return ""; };
   const name = p.agent?.label ?? "the agent";
   const working = p.agent?.status === "working";
   const waiting = p.agent?.status === "waiting";
   // The agent's own numbered choices, read off the screen; without them, a plain yes or no for a permission question.
   const options = waiting ? choices.list : [];
+  // The numbered choices also read as a last message from the person (the CLI's pointer looks like its prompt): they are the buttons below.
+  const last = items[items.length - 1];
+  const shown = options.length && last?.kind === "user" && last.text.startsWith(`${options[0].key}. `) ? items.slice(0, -1) : items;
   const asks = waiting && (options.length > 0 || p.agent?.reason === "permission");
 
   return (
@@ -96,7 +99,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
               <p>{p.agent ? "Write a message below. It goes to the same session you see in the terminal." : "Start Claude Code in this terminal (type claude and press Enter), then chat with it here."}</p>
             </div>
           )}
-          {items.map((it, i) => it.kind === "user"
+          {shown.map((it, i) => it.kind === "user"
             ? <div key={i} class="chat-msg user"><div class="chat-bubble">{it.text}</div></div>
             : it.kind === "tool"
               ? (

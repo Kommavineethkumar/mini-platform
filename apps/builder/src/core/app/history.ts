@@ -9,6 +9,7 @@
 // refused before it is ever stored. The first and the current sources are never pruned.
 // Pure apart from `commit`, which hashes with Web Crypto. No DOM, no Preact.
 import type { AppHeader, AppPermission } from "./format";
+import { isTeamKey, newTeamKey } from "./team";
 import type { AppDraft, Draft, Turn, TurnStatus } from "../types";
 import { reviveUses } from "./uses";
 
@@ -27,7 +28,7 @@ export const MAX_SOURCE_BYTES = 96 * 1024;
 /** The most of a new app's plan (its build brief, on the first turn) that is stored or read back, in characters. */
 export const MAX_PLAN_CHARS = 12000;
 /** The most of a later change's plan that is stored or read back, so a hundred turns of plans stay well inside the budget. */
-export const MAX_CHANGE_PLAN_CHARS = 1500;
+export const MAX_CHANGE_PLAN_CHARS = 2400;
 const planOf = (plan: string, first: boolean): string => plan.trim().slice(0, first ? MAX_PLAN_CHARS : MAX_CHANGE_PLAN_CHARS);
 
 /** What one finished turn adds. `header` is required for the first turn and replaces the old one when given. */
@@ -172,7 +173,7 @@ export function prune(app: AppDraft): AppDraft {
 /** Put an html app on a draft. A draft is either a visual project or an html app, never both. */
 export function withApp(draft: Draft, app: AppDraft): Draft {
   if (draft.visual) throw new Error("This draft was made in the visual studio, so it cannot also hold an html app.");
-  return { ...draft, app };
+  return { ...draft, app, teamKey: isTeamKey(draft.teamKey) ? draft.teamKey : newTeamKey() };
 }
 
 const PERMISSIONS: ReadonlySet<string> = new Set<AppPermission>(["storage.kv", "notify", "net.fetch", "model"]);

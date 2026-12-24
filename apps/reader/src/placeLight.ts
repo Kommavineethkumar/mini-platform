@@ -14,6 +14,7 @@
 //
 // The switch is a core setting the Reader cannot read: the shell says `labs.gravity {on}` to Reader frames
 // (ui/shell/src/frame/gravityBrowser.ts), as it does to the Browser, Notes, Schedule and the Editor.
+import { createLabSwitch } from "@mini/kit";
 import type { Rotation } from "./core";
 import type { PdfSpot, Resolved } from "./place";
 
@@ -24,27 +25,11 @@ export const PLACE_LIT_MS = 2400;
 /** How long the fade takes (none under reduced motion: it just goes). */
 export const PLACE_LIT_FADE_MS = 600;
 
-let on = false;
-const subs = new Set<(on: boolean) => void>();
-
 /** Whether the shell said Gravity is on. */
-export const gravityLab = {
-  get on(): boolean { return on; },
-  set(next: boolean): void {
-    if (next === on) return;
-    on = next;
-    for (const fn of [...subs]) fn(on);
-  },
-  subscribe(fn: (on: boolean) => void): () => void { subs.add(fn); return () => { subs.delete(fn); }; },
-};
+export const gravityLab = createLabSwitch(GRAVITY_COMMAND);
 
 /** Follow the shell's `labs.gravity` command; returns a function that stops it. Safe to call before the handshake. */
-export function watchGravity(m: { on(ev: "command", fn: (cmd: { name: string; args?: unknown }) => void): () => void }): () => void {
-  return m.on("command", (cmd) => {
-    if (cmd?.name !== GRAVITY_COMMAND) return;
-    gravityLab.set((cmd.args as { on?: unknown } | undefined)?.on === true);
-  });
-}
+export const watchGravity = gravityLab.watch;
 
 /** A rectangle on one page: fractions of the page's box (0..1 from its left and top), as drawn at rotation `rot`. */
 export interface PageRect { page: number; x: number; y: number; w: number; h: number; rot: Rotation }

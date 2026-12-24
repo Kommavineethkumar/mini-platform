@@ -52,6 +52,22 @@ it("Your apps: a renamed app keeps the keyboard, and a deleted one passes it to 
   await press(button("Delete…"));
   await press(button("Delete app"));
   expect(at().textContent).toContain("Gamma");
+  for (const name of ["Gamma", "Alpha"]) {
+    await press(button(`More for ${name}`));
+    await press(button("Delete…"));
+    await press(button("Delete app"));
+  }
+  expect(root.querySelector(".bd-app")).toBeNull();
+  expect(at()).toBe(root.querySelector(".bd-start-box textarea"));
+});
+
+it("the chat: Go back hands the keyboard to the box when it goes with the press", async () => {
+  const turns: Turn[] = ["a", "b"].map((id) => ({ id, at: 1, ask: `Change ${id}`, sha: id, status: "done", fixes: 0, added: [] }));
+  const Host = () => { const [head, set] = useState(1); return <Thread turns={turns} head={head} onSend={() => {}} onStop={() => {}} canGoTo={(i) => i !== head} onGoTo={set} />; };
+  await act(async () => { render(<Host />, root); });
+  await press(button("Go back to this version"));
+  expect(root.querySelector('[aria-current="step"]')?.textContent).toContain("Change a");
+  expect(at()).toBe(root.querySelector(".bd-thread-composer textarea"));
 });
 
 it("Compare: Escape gives the keyboard back to its button", async () => {

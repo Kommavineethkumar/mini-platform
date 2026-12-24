@@ -6,9 +6,9 @@ import { bare } from "./util";
 
 // ---------------------------------------------------------------- snapshots
 
-export const SNAPSHOT_KINDS: SnapshotKind[] = ["board", "run", "note", "dashboard", "report"];
-export const SNAPSHOT_LABEL: Record<SnapshotKind, string> = { board: "Board", run: "Agent run", note: "Note", dashboard: "Dashboard", report: "Report" };
-export const SNAPSHOT_ICON: Record<SnapshotKind, string> = { board: "kanban", run: "agent", note: "note", dashboard: "chart", report: "note" };
+export const SNAPSHOT_KINDS: SnapshotKind[] = ["page", "board", "run", "note", "dashboard", "report"];
+export const SNAPSHOT_LABEL: Record<SnapshotKind, string> = { board: "Board", run: "Agent run", note: "Note", dashboard: "Dashboard", report: "Report", page: "Page" };
+export const SNAPSHOT_ICON: Record<SnapshotKind, string> = { board: "kanban", run: "agent", note: "note", dashboard: "chart", report: "note", page: "globe" };
 export const snapshotLabel = (k: string) => SNAPSHOT_LABEL[k as SnapshotKind] ?? k.charAt(0).toUpperCase() + k.slice(1);
 export const snapshotIcon = (k: string) => SNAPSHOT_ICON[k as SnapshotKind] ?? "file";
 
