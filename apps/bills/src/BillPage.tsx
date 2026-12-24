@@ -1,6 +1,6 @@
 // One bill: where it stands, what can be done about it, its facts, the prices it has had and its past payments. Beside the list
 // where there is room (App.tsx), else in a sheet over it.
-import { AsideTime, Button, ErrorNote, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion, RollingFigures } from "@mini/kit";
+import { AsideTime, Button, EmptyPanel, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion, RollingFigures } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
@@ -24,7 +24,7 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
   const m = useMoney();
   const [page, setPage] = useState<Page | null>(null);
   const [all, setAll] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(""), [tries, setTries] = useState(0);
   const beside = spending.there && spending.ready;
   useEffect(() => {
     let live = true;
@@ -40,7 +40,7 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
       } catch (e) { if (live) setError(explain(e)); }
     })();
     return () => { live = false; };
-  }, [bill.id, version, beside]);
+  }, [bill.id, version, beside, tries]);
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
 
@@ -82,7 +82,7 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k} data-flip-key={`fact ${k}`}><dt>{k}</dt><dd>{k === "In a year" || k === "So far this year" ? <RollingFigures text={String(v)} /> : v}</dd></div>)}</dl>
       {bill.note && <section><h3 class="bi-group">Note</h3><p class="bi-note">{bill.note}</p></section>}
       {bill.pricePage && <PricePagePart bill={bill} page={bill.pricePage} watches={watches} today={today} {...on} />}
-      {error ? <ErrorNote error={error} /> : !page ? <Skeleton height={34} /> : <>
+      {error ? <EmptyPanel size="compact" kind="error" title="Prices and past payments could not be read" body={error} action={{ label: "Try again", onClick: () => setTries((n) => n + 1) }} /> : !page ? <Skeleton height={34} /> : <>
         {page.prices.length > 0 && (
           <section>
             <h3 class="bi-group">Prices</h3>
