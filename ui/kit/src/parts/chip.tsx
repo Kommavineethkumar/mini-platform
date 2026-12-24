@@ -24,6 +24,7 @@
 import { ComponentChildren, JSX } from "preact";
 import { useRef } from "preact/hooks";
 import { Icon } from "../components";
+import { focusPlace, giveBack } from "../focusPlace";
 import { IconName } from "../icons";
 import { RollingTally } from "../roll";
 import "./chip.css";
@@ -76,9 +77,14 @@ export function Chip(props: { children?: ComponentChildren; tone?: ChipTone; siz
     if (disabled || !onRemove) return;
     const chip = ref.current;
     const next = neighbour(chip);
+    const place = chip?.contains(document.activeElement) ? focusPlace(document.activeElement) : null;
     onRemove();
     // The caller drops the chip on its next render; focus moves on only once it is gone (a confirm may keep it).
-    setTimeout(() => { if (chip && !chip.isConnected && next?.isConnected) next.focus(); }, 0);
+    // One that leaves later (the server had to agree) takes the keyboard with it unless its neighbour gets it then.
+    setTimeout(() => {
+      if (chip && !chip.isConnected) { if (next?.isConnected) next.focus(); }
+      else if (place && document.activeElement === place.el) giveBack(place);
+    }, 0);
   };
   const keys = (e: KeyboardEvent) => {
     if (!onRemove || (e.key !== "Delete" && e.key !== "Backspace")) return;
