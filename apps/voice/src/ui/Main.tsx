@@ -378,7 +378,7 @@ function SetupCard({ host, onDownload }: { host: Pick<Host, "packs">; onDownload
   return (
     <section class="vcard setup">
       <Empty icon="mic" title={<h2 style={{ font: "inherit", margin: 0 }}>{NEEDS_MODEL}</h2>}
-        sub={canDownload ? "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Download one and your voice never leaves this computer, or use an AI service you already have." : "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Add one in Settings › Models, such as OpenAI or Whisper on this computer."}
+        sub={canDownload ? "With one, say what you need and your words go to the Agent. Download one and your voice never leaves this computer, or use an AI service you already have." : "With one, say what you need and your words go to the Agent. Add one in Settings › Models, such as OpenAI or Whisper on this computer."}
         action={canDownload
           ? <div class="btns"><Button kind="primary" icon="download" onClick={onDownload}>Download a speech model</Button><Button icon="gear" onClick={openModels}>Open Settings › Models</Button></div>
           : <Button kind="primary" icon="gear" onClick={openModels}>Open Settings › Models</Button>} />
