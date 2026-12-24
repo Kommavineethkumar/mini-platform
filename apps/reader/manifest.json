@@ -735,6 +735,13 @@
       "title": "Labs: Review notes on the page",
       "description": "While a review is open, each passage with a comment is underlined, with a numbered marker in the margin, in the pages and in the reading view. Choose a marker to open its comment, or a comment to see its mark. Comments on the same passage share one. A comment on a whole page, or on words that are not found exactly, has its marker at the top of the page. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsTeamMarks",
+      "type": "boolean",
+      "title": "Labs: Team highlights",
+      "description": "In a team workspace, share the passages you highlight in a PDF, and your notes on them. Teammates who have the same file and share theirs see each other's highlights on the page, in the reading view and in the Study panel, each in the person's colour with a mark of its own, and can reply. What came since you last looked is marked new. Nothing is sent until you choose to share, and the file itself never is. PDFs only. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "capabilities": [

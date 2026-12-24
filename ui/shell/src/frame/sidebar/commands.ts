@@ -270,3 +270,14 @@ export async function sidebarQuery(appId: string, cmd: SidebarCmd, args: Record<
     return res.error ? null : res.output ?? null;
   }
 }
+
+/** Ask every open view of an app, for what each view knows about its own pages. Views that don't answer are left out. */
+export async function sidebarQueryEach(appId: string, args: Record<string, unknown>, only?: string, ms = 1500): Promise<{ view: string; out: unknown }[]> {
+  if (!appById.value.get(appId)?.enabled) return [];
+  const views = locate(appId).filter((f) => f.ctx.ready && (!only || f.instance === only));
+  const got = await Promise.all(views.map(async (f) => {
+    const res = await callFrame(f.ctx, "sidebar.action", args, ms).catch(() => null);
+    return res && !res.error ? [{ view: f.instance, out: res.output as unknown }] : [];
+  }));
+  return got.flat();
+}

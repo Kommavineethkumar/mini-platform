@@ -1,5 +1,5 @@
 // One dish: what it needs, for as many people as asked, and how it is made.
-import { Button, ErrorNote, IconButton, LinkButton, NumberField, Skeleton } from "@mini/kit";
+import { Button, ErrorNote, IconButton, LinkButton, NumberField, Skeleton, useDelayed } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import { call, copyText, type Desk, linesOf, words } from "./api";
@@ -18,6 +18,25 @@ export function Ingredients({ dish }: { dish: DishOut }) {
   );
 }
 
+/** What it takes and where it came from. */
+export function About({ dish, copy }: { dish: DishOut; copy: (text: string, done: string) => Promise<void> }) {
+  if (!dish.minutes && !dish.tags.length && !dish.source) return null;
+  return (
+    <div class="about muted">
+      {(dish.minutes || dish.tags.length > 0) && <p>{[dish.minutes ? minutesText(dish.minutes) : "", dish.tags.join(", ")].filter(Boolean).join(" · ")}</p>}
+      {dish.source && (
+        <p class="from"><span>From</span> <a href={dish.source} target="_blank" rel="noopener noreferrer" title={dish.source}>{shortLink(dish.source)}</a>
+          <IconButton icon="copy" size={14} label="Copy the link" onClick={() => void copy(dish.source ?? "", "Copied the link.")} /></p>
+      )}
+    </div>
+  );
+}
+
+export const Steps = ({ steps }: { steps: readonly string[] }) => <ol class="steps">{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>;
+/** A dish as text to paste somewhere. */
+export const textOfDish = (dish: DishOut): string => dishText({ v: 1, id: dish.id, name: dish.name, serves: dish.servings, ingredients: linesOf(dish), steps: dish.steps, tags: [], at: 0, ...(dish.minutes ? { minutes: dish.minutes } : {}), ...(dish.notes ? { notes: dish.notes } : {}), ...(dish.source ? { source: dish.source } : {}) });
+export const copying = (desk: Desk) => async (text: string, done: string): Promise<void> => { if (await copyText(text)) desk.tell(done); else desk.fail(new Error("This window could not copy it.")); };
+
 export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: string; name: string; servings?: number; stamp: number; desk: Desk; onBack: () => void }) {
   const [dish, setDish] = useState<DishOut | null>(null), [error, setError] = useState("");
   /** For how many the person asked, or null for as many as the dish is saved for. */
@@ -31,17 +50,17 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
     return () => { live = false; };
   }, [id, valid, stamp]);
 
+  // Read in a moment as a rule: a skeleton for two frames would only flash inside the page that settles.
+  const slow = useDelayed(!dish);
   if (!dish) {
     return (
       <>
         <Top title={name || "Dish"} back={{ label: "All dishes", go: onBack }} />
-        {error ? <><ErrorNote error={error} /><div><Button onClick={onBack}>Go to your dishes</Button></div></> : <div class="waiting"><Skeleton width="50%" height={16} /><Skeleton height={120} radius={8} /></div>}
+        {error ? <><ErrorNote error={error} /><div><Button onClick={onBack}>Go to your dishes</Button></div></> : slow && <div class="waiting"><Skeleton width="50%" height={16} /><Skeleton height={120} radius={8} /></div>}
       </>
     );
   }
-  const other = dish.servings !== dish.serves;
-  const copy = async (text: string, done: string): Promise<void> => { if (await copyText(text)) desk.tell(done); else desk.fail(new Error("This window could not copy it.")); };
-  const asText = (): string => dishText({ v: 1, id, name: dish.name, serves: dish.servings, ingredients: linesOf(dish), steps: dish.steps, tags: [], at: 0, ...(dish.minutes ? { minutes: dish.minutes } : {}), ...(dish.notes ? { notes: dish.notes } : {}), ...(dish.source ? { source: dish.source } : {}) });
+  const other = dish.servings !== dish.serves, copy = copying(desk);
   return (
     <>
       <Top title={dish.name} back={{ label: "All dishes", go: onBack }}>
@@ -50,19 +69,11 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
         <More label="More" items={[
           { label: "Add to shopping", icon: "plus", sub: other ? `For ${dish.servings}` : undefined, onSelect: () => void desk.shopFor(dish, valid) },
           { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(id) },
-          { label: "Copy as text", icon: "copy", onSelect: () => void copy(asText(), `Copied ${dish.name}.`) },
+          { label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(dish), `Copied ${dish.name}.`) },
           { label: "Delete dish", icon: "trash", danger: true, onSelect: () => void desk.deleteDish(dish) },
         ]} />
       </Top>
-      {(dish.minutes || dish.tags.length > 0 || dish.source) && (
-        <div class="about muted">
-          {(dish.minutes || dish.tags.length > 0) && <p>{[dish.minutes ? minutesText(dish.minutes) : "", dish.tags.join(", ")].filter(Boolean).join(" · ")}</p>}
-          {dish.source && (
-            <p class="from"><span>From</span> <a href={dish.source} target="_blank" rel="noopener noreferrer" title={dish.source}>{shortLink(dish.source)}</a>
-              <IconButton icon="copy" size={14} label="Copy the link" onClick={() => void copy(dish.source ?? "", "Copied the link.")} /></p>
-          )}
-        </div>
-      )}
+      <About dish={dish} copy={copy} />
       <div class="dish">
         <section class="dish-needs" aria-labelledby="needs">
           <h2 id="needs">Ingredients</h2>
@@ -75,7 +86,7 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
         </section>
         <section class="dish-steps" aria-labelledby="steps">
           <h2 id="steps">Steps</h2>
-          {dish.steps.length > 0 ? <ol class="steps">{dish.steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol> : <p class="muted">None written down. <LinkButton size="inline" onClick={() => desk.editDish(id)}>Add them</LinkButton></p>}
+          {dish.steps.length > 0 ? <Steps steps={dish.steps} /> : <p class="muted">None written down. <LinkButton size="inline" onClick={() => desk.editDish(id)}>Add them</LinkButton></p>}
           {dish.notes && <div class="notes"><h2>Notes</h2><p dir="auto" class="words lines">{dish.notes}</p></div>}
         </section>
       </div>

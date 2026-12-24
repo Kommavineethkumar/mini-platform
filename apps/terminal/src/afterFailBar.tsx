@@ -27,16 +27,20 @@ export interface AfterFailDeps {
   open(link: FileLink, cwd: string): void;
   ask(): void;
   again(): void;
+  /** Opens the list of every error (Labs, Errors you can open); null while that lab is off. */
+  list(): (() => void) | null;
   /** The drawn terminal moved. */
   moved(): void;
+  /** The line came or went: what the tab bar shows of the same errors depends on it. */
+  shown(): void;
 }
 
 type Rules = typeof import("./afterFail");
 type Shown = { say: Said; entry: CmdEntry; ms: number; found: Found | null };
 
-interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; cover: boolean; onOpen(): void; onAsk(): void; onAgain(): void; onClose(): void }
+interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; cover: boolean; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onClose(): void }
 
-function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, cover, onOpen, onAsk, onAgain, onClose }: LineProps) {
+function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, cover, onOpen, onList, onAsk, onAgain, onClose }: LineProps) {
   if (say.kind === "fixed") return <div class="after-line" role="status"><span class="after-said" data-kind="ok"><Icon name="check" size={12} />{rules.fixedWords(say.tries)}</span></div>;
   const errors = found && rules.errorWords(found, say.left), next = found && rules.nextProblem(found, at);
   const message = next ? (cover ? maskedText(next.problem.message) : next.problem.message) : "";
@@ -50,6 +54,7 @@ function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, co
         <Button size="sm" onClick={onOpen} title={`${next.file.name}, line ${next.problem.line}: ${message}`}
           label={at < 0 ? `${errors}. Open the first one` : `Open error ${next.at + 1} of ${next.of}`}>{at < 0 || next.of === 1 ? errors : `Next: ${next.at + 1} of ${next.of}`}</Button>
       )}
+      {onList && next && next.of > 1 && <IconButton icon="list" label="Show all of them in a list" size={14} onClick={onList} />}
       <span class="after-acts">
         {canAsk && <Button size="sm" kind="ghost" icon="agent" label="Ask the Agent" title="Ask the Agent about this command" onClick={onAsk}><span class="after-fold">Ask the Agent</span></Button>}
         {entry.command !== null && <Button size="sm" kind="ghost" icon={several ? "term" : "refresh"} label={again} title={again} onClick={onAgain}><span class="after-fold">{again}</span></Button>}
@@ -80,6 +85,9 @@ export class AfterFail {
     this.offs = [term.onWriteParsed(again), term.onCursorMove(again), term.onScroll(again), term.onResize(again)];
   }
 
+  /** The line offers the errors now, so nothing else needs to. */
+  get offersErrors(): boolean { return this.shown?.say.kind === "failed" && !!this.shown.found?.total; }
+
   /** The shell sent a mark. */
   changed(): void {
     const e = this.last.entry;
@@ -106,6 +114,7 @@ export class AfterFail {
     this.at = -1;
     this.shown = { say, entry: e, ms, found };
     this.draw();
+    this.d.shown();
     if (say.kind === "fixed") this.timer = setTimeout(() => this.clear(), FIXED_MS);
   }
 
@@ -123,7 +132,8 @@ export class AfterFail {
       this.box = box;
     }
     this.host.classList.add("has-after");
-    render(<AfterFailLine shown={s} rules={rules} at={this.at} canAsk={this.d.canAsk()} cover={this.d.covering()} onOpen={() => this.open()}
+    const list = this.d.list();
+    render(<AfterFailLine shown={s} rules={rules} at={this.at} canAsk={this.d.canAsk()} cover={this.d.covering()} onOpen={() => this.open()} onList={list && (() => { this.d.went(); list(); })}
       onAsk={() => { this.d.went(); this.d.ask(); }} onAgain={() => { this.d.went(); this.d.again(); }} onClose={() => this.clear()} />, this.box);
     this.fit();
   }
@@ -167,7 +177,9 @@ export class AfterFail {
   clear(): void {
     if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
     if (this.frame) { cancelAnimationFrame(this.frame); this.frame = 0; }
+    const was = this.shown;
     this.shown = null;
+    if (was) this.d.shown();
     if (!this.box) return;
     const held = this.box.contains(document.activeElement);
     render(null, this.box);

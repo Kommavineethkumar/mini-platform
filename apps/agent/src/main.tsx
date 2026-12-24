@@ -23,6 +23,7 @@ import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
 import { watchCopyCall } from "./ui/copyCall";
 import { watchGravity } from "./ui/gravity";
+import { watchProjectNames } from "./ui/projectNames";
 import { watchLook } from "./ui/look";
 
 /** The views whose component is, or holds, a <main> element (the chat beside its list, and two that are one). */
@@ -46,6 +47,8 @@ async function boot() {
   watchCopyCall(mini);
   // Gravity (labs): the shell says whether the lab is on; with it on, the sidebar tells it where pinned chats' spots are.
   watchGravity(mini);
+  // Projects (labs): the shell says whether there are projects whose names the Agent may look up.
+  watchProjectNames(mini);
   // The look (settings `look*`): on the root before any view draws, and followed from then on.
   watchLook(mini, init.settings);
   const view = init.view?.id ?? viewParam ?? "main";

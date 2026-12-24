@@ -11,12 +11,16 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | The question | Asks the Agent, as many lines as it takes (Shift+Enter for a new one), sent as the command bar sends it, in this pane | The Agent app | No Agent is installed |
 | Right now | Requests waiting for an answer, rows that wait on the person, runs that stopped early, chats and sessions that finished and were not looked at since, then what is at work, with the step it is on. Four, then "Show more" | `pendingRequests` and the sidebar's rows | Nothing is going on |
 | With your team | What teammates did in this workspace or project since the person last looked: who has a shared item open now, discussions with new messages, unread inbox rows of this place, a changed team layout. Four, then "Show more" | Who is here, the discussions' index, the inbox and the team layout, which Mini keeps already | A personal workspace, or no news |
+| Team shelf | The first three things on the shelf of this workspace or project, one line each: its name, then the line a teammate wrote, or its app and who kept it. "See the shelf" when it has more | The team shelf (`shelfRows`), which Mini keeps already | A personal workspace, an empty shelf, or nothing on it that opens here and is not on the page already |
 | Today | The day's list, only with The desk at this hour on | See `docs/design/mini-vision/SHELL-IDEAS-BUILT.md` | The lab is off, or the day is clear |
 | Pick up where you left off | Up to six tabs, chats, notes and sessions, most recent first, then views closed lately | The sidebar's rows and `recents` | There is nothing to go back to |
 | Apps | The first eight apps and Library, opened in this pane | The installed apps | Never |
 
 The cards other labs put on the start page (Seasons, Mise en place, The next thing) sit under the question. A suggestion (Mise en
-place, The next thing) lies along the page, words on the left and answers on the right, so the apps stay in sight below it.
+place, The next thing) lies along the page, words on the left and answers on the right, so the apps stay in sight below it. In a
+team's workspace or project where nobody has made anything yet, the suggestion is to start it with a set of first items
+(`project-starters.md`); it waits while another is shown. Someone who has just been added there gets a welcome instead, and every
+suggestion waits for it.
 
 ## Rules
 
@@ -24,7 +28,8 @@ place, The next thing) lies along the page, words on the left and answers on the
   is not drawn, so first use is the greeting, the question and the apps.
 * **One thing, one row.** A request stands for its run, a run for its chat, and what is in Right now is not in Pick up. One app
   takes at most three places in Pick up while another has something to show. What is in Right now is not in With your team, and
-  what is in With your team is not in Pick up. There an item is one row too: its discussion says who is at it now.
+  what is in With your team is not in Pick up. There an item is one row too: its discussion says who is
+  at it now. The team shelf leaves out what those two show, and Pick up leaves out what the shelf shows.
 * **News is what was not seen here.** With your team keeps a mark for each workspace or project on this computer. A row is seen
   once it was in view for two seconds and the person still moved, typed or pressed after that; the mark is written when the page
   is left (something opens in its pane, the window is hidden or locked, another workspace), so nothing goes while it is being
@@ -33,6 +38,9 @@ place, The next thing) lies along the page, words on the left and answers on the
   a mark, news goes back a week. The person's own messages, bots and team layout are never news to them.
 * **A teammate is live, not news.** Someone at a shared item is shown for as long as they are there, first, and in at most two of
   the four places while there is other news. The row goes there, so a teammate with nothing shared open has no row.
+* **The shelf is there from the start.** It is drawn from what this computer saw last, so the page does not move when the Portal
+  answers. The first time in a workspace there is nothing to draw from, and it comes in once the Portal has answered. A viewer
+  sees the same rows; keeping, moving and taking off are in the sheet.
 * **Teammates' words are checked.** Who is here and the discussions' index are written by other people's computers: every field is
   parsed, names and titles are cut and cleaned, a time ahead of ours is now, and an app is only ever given an item's key.
 * **One primary action:** asking. Everything else is a quiet row or tile.
@@ -63,6 +71,7 @@ one press away). The ideas are theirs to share; the layout, drawing and words ar
 ## Code
 
 `ui/shell/src/state/home.ts` (what is on it, pure), `frame/Home.tsx`, `frame/HomeSection.tsx`, `frame/home.css`; With your
-team is `state/homeTeam.ts` (rows and marks, pure), `state/homeTeamStore.ts` and `frame/HomeTeam.tsx`; the pane itself is
+team is `state/homeTeam.ts` (rows and marks, pure), `state/homeTeamStore.ts` and `frame/HomeTeam.tsx`; the shelf's rows are
+`shelfShown` in `state/homeTeam.ts` and `frame/HomeShelf.tsx`; the pane itself is
 `EmptySlot` in `frame/Panes.tsx`. Tests: `state/home.test.ts`, `frame/home.ui.test.ts`,
-`frame/firstRunPane.ui.test.ts`, `state/homeTeam.test.ts`, `frame/homeTeam.ui.test.ts`.
+`frame/firstRunPane.ui.test.ts`, `state/homeTeam.test.ts`, `frame/homeTeam.ui.test.ts`, `frame/homeShelf.ui.test.ts`.

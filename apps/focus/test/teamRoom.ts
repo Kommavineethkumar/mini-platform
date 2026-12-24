@@ -66,6 +66,8 @@ export function createTeam() {
     /** `who` is in the plan `tag`. */
     plan: (who: string, tag: string, v: { start: number; minutes?: number; words?: string; name?: string }, o: { id?: string; at?: number } = {}) =>
       apply(roomKey("w:acc/org/ws", "focus-plans"), { op: "set", id: o.id ?? `${tag}:${who}`, value: { minutes: 45, words: "", name: "", ...v } }, who, undefined, o.at),
+    /** Any entry of the plans' room, as `by` wrote it: a plan that repeats, or what someone says of one. */
+    entry: (by: string, id: string, value: unknown, at?: number) => apply(roomKey("w:acc/org/ws", "focus-plans"), { op: "set", id, value }, by, undefined, at),
     drop: (id: string, key = "w:acc/org/ws", name: Name = "in-focus") => apply(roomKey(key, name), { op: "del", id }, id),
     setStatus: (s: string) => { state.status = s; for (const r of [...rooms]) r.emit("status", { status: s }); },
     reset: () => { places.clear(); rooms.clear(); heard.clear(); Object.assign(state, { scope: undefined, opened: 0, writes: [], refuse: undefined, gate: undefined, status: "live", unreachable: false }); },

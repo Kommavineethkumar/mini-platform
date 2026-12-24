@@ -67,6 +67,21 @@ describe("which time of the event", () => {
     expect(texts(all, events)).toEqual(["Point 1"]);
     expect(texts(all, only(weekly()), next)).toEqual(["Point 2"]);
   });
+  it("goes with every later date when those became a series of their own, twice too, and back when that is undone", () => {
+    const [first, second, third] = [1, 2, 3].map((n) => weeksOn(at(6, 10), n)) as [number, number, number];
+    const all = [point(1), point(2, { start: first }), point(3, { start: second }), point(4, { start: third }), entry(linkId("n"), { event: "e", start: first, of: at(6, 10), onwards: true })];
+    const from = (n: number, h: number) => weekly({ start: at(6 + 7 * n, h), end: at(6 + 7 * n, h + 1) });
+    const events = new Map([["e", weekly({ count: 1 })], ["n", from(1, 16)]]);
+    expect(texts(all, events)).toEqual(["Point 1"]);
+    expect([1, 2, 3].map((n) => texts(all, events, at(6 + 7 * n, 16), "n"))).toEqual([["Point 2"], ["Point 3"], ["Point 4"]]);
+    const again = [...all, entry(linkId("m"), { event: "n", start: at(27, 16), of: at(13, 16), onwards: true })];
+    const both = new Map([...events, ["m", from(3, 9)] as const]);
+    expect(texts(again, both, at(20, 16), "n")).toEqual(["Point 3"]);
+    expect(texts(again, both, at(27, 9), "m")).toEqual(["Point 4"]);
+    expect(texts(all, only(weekly()), second)).toEqual(["Point 3"]);
+    // Kept as long as that series is there, since its dates go on.
+    expect(staleTalk(again, "u1", weeksOn(at(6, 10), 9), both, (id) => both.has(id))).not.toContain(linkId("n"));
+  });
   it("shows nothing of an event that is gone", () => { expect(readTalk([point(1)], new Map()).all).toEqual([]); });
 });
 

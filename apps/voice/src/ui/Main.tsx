@@ -17,9 +17,10 @@ import { ShortcutRecorder } from "./Recorder";
 import { useKeepFocus as useKeepPlace } from "./keepFocus";
 import { useBots } from "./useBots";
 import { MessageList, useMessages } from "./Messages";
+import { useHandoffs, type HandoffsView } from "./useHandoffs";
 import { useRecent } from "./useRecent";
 import { useChats } from "./useChats";
-import { useWordFixes } from "./useWordFixes";
+import { useTeamWords, useWordFixes } from "./useWordFixes";
 import { WordFixSettings } from "./WordFixList";
 import { useVoice, type VoiceView } from "./useVoice";
 import { CallClock, ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
@@ -75,7 +76,7 @@ const loadDebrief = () => debriefModPromise ??= Promise.all([
   import("../platform/debrief-host"),
 ]).then(([d, h]) => ({ Debrief: d.Debrief, createDebriefPlatform: h.createDebriefPlatform }));
 
-function LazyDebrief() {
+function LazyDebrief({ handoffs, asked, onAsked }: { handoffs: HandoffsView; asked: string | null; onAsked: () => void }) {
   const [mod, setMod] = useState<DebriefMod | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -90,7 +91,7 @@ function LazyDebrief() {
   if (err) return <div class="vbody"><Banner tone="warn" role="alert">{err}</Banner></div>;
   if (!mod || !platform) return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>Loading debrief…</span></div></div>;
   const DebriefView = mod.Debrief;
-  return <DebriefView platform={platform} />;
+  return <DebriefView platform={platform} handoffs={handoffs} asked={asked} onAsked={onAsked} />;
 }
 
 export function Main({ host, settings }: { host: Host; settings: { current: VoiceSettings } }) {
@@ -101,6 +102,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const [focusRow, setFocusRow] = useState<SettingsRow | null>(null);
   /** Where Settings' Done goes back to: the mode it was opened from. */
   const [back, setBack] = useState<"live" | "debrief">("live");
+  const handoffs = useHandoffs();
   const { bots, target, setTarget, pictures } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -121,6 +123,12 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   }, [section]);
   const openSettings = (row?: SettingsRow) => { setBack(section === "debrief" ? "debrief" : "live"); setFocusRow(row ?? null); setSection("settings"); };
   useKeepFocus(".vhead, .settings .caprow", ".settings .caprow button, .vhead > button", section);
+  // Mini opens a teammate's handoff here (a mention, one handed on). Words half written in this section would go with it, so then it asks.
+  const [asked, setAsked] = useState<string | null>(null);
+  useEffect(() => mini.shared?.onOpen((key) => {
+    setAsked(key);
+    if (![...root.current?.querySelectorAll<HTMLInputElement>(".vbody textarea, .vbody input.inp") ?? []].some((el) => el.value.trim())) setSection("debrief");
+  }), []);
   const held = useRef(false);
   const platform = detectPlatform();
   const s = v.state;
@@ -176,17 +184,20 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     return find(".settings .caprow button") ?? (gone.closest(".settings") ? find(".vhead > button") : undefined)
       ?? (row ?? messages[Math.min(at, messages.length - 1)])?.querySelector<HTMLElement>("button:not(:disabled)")
       ?? find("button.orb") ?? find(".vcard .btns button") ?? find(".vhead > button");
-  }, { rows: ".messages li", only: ".vhead, .settings > .caprow, .vcard, .msg-gone, .ask-more" });
+  }, { rows: ".messages li", only: ".vhead, .settings > .caprow, .vcard:not(.ho-card), .msg-gone, .ask-more" });
   return (
     <main ref={root} class="voice mini-root" data-state={s.face} data-section={section}>
       <h1 class="sr-only">Voice</h1>
       {section !== "settings" && (
         <div class="vhead">
-          <ModeNav section={section} onSection={setSection} />
+          <ModeNav section={section} fresh={handoffs.fresh} onSection={setSection} />
           <IconButton icon="gear" label="Voice settings" onClick={() => openSettings()} />
         </div>
       )}
-      {section === "debrief" ? <LazyDebrief /> : section === "live"
+      {asked && section !== "debrief" && (
+        <div class="vask"><Banner role="status" onDismiss={() => setAsked(null)} action={<Button size="sm" onClick={() => setSection("debrief")}>Open the handoff</Button>}>A handoff is waiting. Opening it clears what you are writing here.</Banner></div>
+      )}
+      {section === "debrief" ? <LazyDebrief handoffs={handoffs} asked={asked} onAsked={() => setAsked(null)} /> : section === "live"
         ? <Live v={v} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} />
         : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onDone={() => { setFocusRow(null); setSection(back); }} />}
     </main>
@@ -194,10 +205,10 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
 }
 
 /** Talk to Mini / Team debrief: a quiet kit segmented switch (tabs; the chosen one is `aria-selected`). */
-export function ModeNav({ section, onSection }: { section: "live" | "settings" | "debrief"; onSection: (s: "live" | "debrief") => void }) {
+export function ModeNav({ section, fresh, onSection }: { section: "live" | "settings" | "debrief"; /** A teammate shared a handoff since the last look. */ fresh?: boolean; onSection: (s: "live" | "debrief") => void }) {
   return (
     <Segmented label="Voice mode" value={section === "debrief" ? "debrief" : "live"} onChange={onSection}
-      items={[{ value: "live", label: "Talk to Mini" }, { value: "debrief", label: "Team debrief" }]} />
+      items={[{ value: "live", label: "Talk to Mini" }, { value: "debrief", label: fresh ? <span class="ho-tab">Team debrief<span class="ho-new" aria-hidden="true" /><span class="sr-only">, new handoff</span></span> : "Team debrief" }]} />
   );
 }
 
@@ -542,12 +553,12 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   const sc = v.state.shortcut;
   // A choice of one is not a choice; the row still shows when a card asked for it ("Choose input device").
   const showDevice = inputs.length > 1 || cfg.inputDevice !== "" || focus === "device";
-  const fixes = useWordFixes();
+  const fixes = useWordFixes(), words = useTeamWords();
   const speaking = !!tts && (cfg.speakReplies || cfg.speakProvider !== "");
   const autoOpen = focus === "device"
     || focus === "packs" || (looked && providers.length === 0 && !!packs && installable(packs))
     || installing || !!packs?.items.some((p) => p.state === "failed") || !!packErr
-    || !!fixes?.list.length || FOLDED.some((k) => cfg[k] !== DEFAULTS[k]);
+    || !!fixes?.list.length || !!words?.list.length || FOLDED.some((k) => cfg[k] !== DEFAULTS[k]);
   const [moreOpen, setMoreOpen] = useState(autoOpen);
   useEffect(() => { if (autoOpen) setMoreOpen(true); }, [autoOpen]);
   // Opened for one setting (a card's button): bring it into view and put the keyboard on its control, once, as soon as it is shown
@@ -590,7 +601,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
               <SettingRow title="Input device" sub="Microphone to record from." control={<Select label="Input device" width={190} value={cfg.inputDevice} options={deviceOptions} onChange={(x) => save({ inputDevice: x })} />} />
             </div>
           )}
-          {fixes && <WordFixSettings fixes={fixes} />}
+          {fixes && <WordFixSettings fixes={fixes} team={words} />}
           {speaking && (
             <>
               <h3 class="packs-h vgroup-h">Speaking</h3>

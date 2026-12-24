@@ -44,7 +44,12 @@ the Agent adding a lead and the person adding another cannot lose either. The la
 
 `mini.table("leads")` gives `all()`, `get(id)`, `add(fields)`, `update(id, fields)`, `remove(id)`, `restore(record)`,
 `onChange(fn)` and `examples(list)`. All records are read before the app's script starts, so reads are plain values, not
-promises; writes are saved a moment later and tried again when Mini could not be reached.
+promises; writes are saved a moment later and tried again until Mini takes them.
+
+When a save does not go through, for a record, a file or a value in localStorage, one notice at the foot of the app says so
+until it does ("Your latest changes aren't saved."), with Try again. It says it too when what was saved could not be read:
+then localStorage writes nothing back. A value over the 1 MB Mini keeps under one key is refused at once, as a full browser
+does it: `setItem` throws a `QuotaExceededError`, and what was kept before stays (`runtime.ts`).
 
 - A value that does not fit is an `Error` whose message is a sentence for the person ("Give the company of the lead.").
 - `onChange` runs once per turn after any change, whoever made it, so an app draws from one place.
