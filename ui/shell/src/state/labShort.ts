@@ -339,7 +339,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",
   askfolder: "Finds where your files talk about a question, and answers from there.",
-  picturesready: "Makes small copies of your photos that don\'t say where they were taken.",
+  picturesready: "Makes small copies of your photos that don't say where they were taken.",
   zipfiles: "See and use what is in a zip without unpacking it, or make one.",
   cleanpapers: "Makes one clean PDF from photos of papers, on this device.",
   // Editor
