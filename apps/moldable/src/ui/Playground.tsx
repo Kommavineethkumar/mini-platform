@@ -91,7 +91,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
   // A data file, chosen or dropped: it opens in the inspector and is a variable for the scripts from then on.
   const picker = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  const [data, setData] = useState<{ said?: string; error?: string; asText?: () => void }>({});
+  const [data, setData] = useState<{ said?: string; name?: string; error?: string; asText?: () => void }>({});
   const pasted = useRef(0);
   const openData = async (file: File | null | undefined) => {
     if (!file) return;
@@ -99,7 +99,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
     try {
       const value = readData(file.name, await file.text());
       const name = session.addData(file.name, value);
-      setData({ said: `${file.name} is open. Scripts can use it as ${name}.` });
+      setData({ said: `${file.name} is open. Scripts can use it as`, name });
       inspect(value, name);
     } catch (e) { setData({ error: `Couldn't open ${file.name}. ${e instanceof Error ? e.message : ""}`.trim() }); }
   };
@@ -110,7 +110,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
     pasted.current += 1;
     const name = session.addData(pasted.current > 1 ? `pasted${pasted.current}` : "pasted", rows), was = text.current ?? "";
     setData({
-      said: `Your pasted table is open, ${rows.length} ${rows.length === 1 ? "row" : "rows"}. Scripts can use it as ${name}.`,
+      said: `Your pasted table is open, ${rows.length} ${rows.length === 1 ? "row" : "rows"}. Scripts can use it as`, name,
       asText: () => { edit(was.slice(0, from) + cells + was.slice(to)); setData({}); },
     });
     inspect(rows, name);
@@ -174,7 +174,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
         </MenuButton>
       </Toolbar>
       {data.error && <ErrorNote error={data.error} />}
-      {data.said && <p role="status" class="mo-note">{data.said}{data.asText && <> <Button size="sm" kind="ghost" onClick={data.asText}>Paste as text instead</Button></>}</p>}
+      {data.said && <p role="status" class="mo-note">{data.said} <code>{data.name}</code>.{data.asText && <> <Button size="sm" kind="ghost" onClick={data.asText}>Paste as text instead</Button></>}</p>}
       <Coach services={services} running={running} onLead={setExampleLeads} onExample={openExample}
         onLoadSample={async () => { await services.loadSample(); onOpenSurface("notebook"); }} />
       {source === null ? <Skeleton height={200} /> : <Editor value={source} onChange={edit} onRun={run} onPaste={pasteTable}
