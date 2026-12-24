@@ -34,11 +34,12 @@ function Save({ aside, ask: { files, all, total, idea } }: { aside: SetAside; as
       {some && <Button disabled={aside.unsaved().length > 0} onClick={everything}>Set all {total.toLocaleString("en-US")} aside</Button>}
       <Button kind="primary" disabled={late.length > 0 || !!why} title={some ? "Nothing runs until you press Enter there" : undefined} onClick={go}>{some ? "Put the command in Terminal" : "Set aside"}</Button>
     </>}>
-      <div class="sa-form" onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); go(); } }}>
+      <div class="sa-form">
         <p>{some ? `These go out of the folder and are kept for later: ${names(files.map((f) => f.path))}. The Editor can only set aside all changes at once, so for these alone it puts the command in Terminal, for you to start.`
           : "Your changes go out of the folder and are kept for later, new files too. The folder then reads as it did at the last commit, until you bring them back."}</p>
         <label for={id}>A few words to know it by <span class="opt">(optional)</span></label>
-        <input id={id} class="inp" value={words} maxLength={200} placeholder={idea ? `For example: ${idea}` : ""} autocomplete="off" onInput={(e) => { setWords(e.currentTarget.value); setWhy(""); }} />
+        <input id={id} class="inp" value={words} maxLength={200} placeholder={idea ? `For example: ${idea}` : ""} autocomplete="off" onInput={(e) => { setWords(e.currentTarget.value); setWhy(""); }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat) { e.preventDefault(); go(); } }} />
         {late.length > 0 && <div class="sa-note" role="status"><p>{saveFirst(late, "or they would not be set aside.")}</p><Button size="sm" onClick={() => { for (const p of late) aside.save(p); }}>{late.length === 1 ? "Save it" : "Save them"}</Button></div>}
         {why && <div class="sa-note" role="status"><p>{why}</p></div>}
       </div>

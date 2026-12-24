@@ -85,7 +85,7 @@ export function useSetAside(d: SetAsideDeps): SetAside {
       // Set aside or brought back in Terminal meanwhile: what the last press here did is no longer the news.
       const { host } = now.current.commits, was = listRef.current;
       if (got && was && !host.state().busy && got.map((s) => s.sha).join() !== was.map((a) => a.sha).join()) host.hush();
-      put(got && got.map(({ sha, branch: b, message, at }) => ({ sha, branch: b, message, at, files: files.current.get(sha) })));
+      put(got?.map(({ sha, branch: b, message, at }) => ({ sha, branch: b, message, at, files: files.current.get(sha) })) ?? null);
       await Promise.all((got ?? []).slice(0, READ).map((s) => readFiles(s.sha)));
     };
     running.current = (async () => { do { again.current = false; await once(); } while (again.current); })().finally(() => { running.current = null; });
