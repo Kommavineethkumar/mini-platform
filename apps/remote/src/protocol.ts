@@ -23,6 +23,7 @@ import type { PadDigest } from "./phonepad";
 import type { StatusDigest } from "./mystatus";
 import type { CheckinDigest } from "./checkinpad";
 import type { MatesDigest } from "./mates";
+import type { ChangesDigest } from "./changes";
 import type { TeamDigest } from "./teamcard";
 
 // ------------------------------------------------------------------ Shell <-> Host Sync
@@ -335,6 +336,8 @@ export interface RemoteSnapshot {
   mates?: MatesDigest | null;
   /** The project the person can check in to, and a draft once asked for. Taken out of `shell.statusItems` (as `CHECKIN_STATUS`). */
   checkin?: CheckinDigest | null;
+  /** What teammates did, and what of it is new. Taken out of `shell.statusItems` (as `CHANGES_STATUS`). */
+  changes?: ChangesDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands
