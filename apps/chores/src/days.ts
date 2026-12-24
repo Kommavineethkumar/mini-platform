@@ -49,6 +49,8 @@ export function dateText(day: string, today: string): string {
   const [y, m, d] = parts(day);
   return Math.abs(daysBetween(day, today)) > 300 ? `${d} ${SHORT[m - 1]} ${y}` : `${d} ${SHORT[m - 1]}`;
 }
+/** "Mon 28 Dec". */
+export function weekdayDate(day: string): string { const [y, m, d] = parts(day); return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${SHORT[m - 1]}`; }
 /** "2 November 2026". */
 export function fullDate(day: string): string { const [y, m, d] = parts(day); return `${d} ${MONTHS[m - 1]} ${y}`; }
 

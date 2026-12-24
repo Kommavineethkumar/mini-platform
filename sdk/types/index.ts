@@ -255,6 +255,8 @@ export interface WidgetAction {
   icon?: string;
   /** Said once it worked ("Marked done"), at most 80 characters. With `undo`, the notice also offers Undo. */
   done?: string;
+  /** Only in a row's `more`: a few quiet words after the label, at most 24 characters, such as the day "next week" is ("Mon 28 Dec"). */
+  hint?: string;
   /** What takes the press back: another action of the same app. */
   undo?: { id: string; input?: unknown };
 }
@@ -294,7 +296,7 @@ export interface WidgetData {
    * write them as of now ("12 min left", "8 min to go"): an older Mini shows them as they are. Leave it out while paused.
    */
   endsAt?: number;
-  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). */
+  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). An empty text ("") shows no figure, for rows that nobody counts (settings): the subtitle stands in its place. */
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   /** list, timeline */
   items?: WidgetItem[];

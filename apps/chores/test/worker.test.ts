@@ -215,7 +215,7 @@ describe("looking", () => {
     await add("Clean the oven", "1 month", { lastDone: "2026-11-26" });
     const before = await run("chores.widget.due.v1", {});
     const row = (title: string) => before.items?.find((i) => i.title === title);
-    expect(row("Water the plants")?.more?.map((a) => [a.label, a.input])).toMatchObject([["Put off a day", { to: "2026-12-25" }], ["Put off a week", { by: "week" }]]);
+    expect(row("Water the plants")?.more?.map((a) => [a.label, a.hint, a.input])).toMatchObject([["Put off a day", "Fri 25 Dec", { to: "2026-12-25" }], ["Put off a week", "Thu 31 Dec", { by: "week" }]]);
     expect(row("Clean the oven")?.more?.[0]?.input).toMatchObject({ to: "2026-12-27" });
     for (const [n, due] of [[0, "2026-12-25"], [1, "2026-12-31"]] as const) {
       const a = row("Water the plants")?.more?.[n];

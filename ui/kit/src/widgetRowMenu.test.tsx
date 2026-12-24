@@ -41,6 +41,15 @@ describe("a row's More menu", () => {
     expect(rows()).toHaveLength(0);
   });
 
+  it("says which day a move means after its label, quietly", () => {
+    const hinted: WgData = { kind: "list", items: [{ title: "Read", more: [{ ...later, label: "Move to next week", hint: "Mon 28 Dec" }] }] };
+    act(() => render(<WidgetBody data={hinted} act={{ run: () => true }} />, root));
+    press(get("button.wv-etc"));
+    expect(rows()[0]?.querySelector(".mi-sub")?.textContent).toContain("Mon 28 Dec");
+    expect(rows()[0]?.textContent).toBe("Move to next week, Mon 28 Dec");
+    press(rows()[0] as HTMLElement);
+  });
+
   it("opens by a right click on the row, which no card behind it hears, and by the context-menu key", () => {
     const heard = vi.fn();
     root.addEventListener("contextmenu", heard);

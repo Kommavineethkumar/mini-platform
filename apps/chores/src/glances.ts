@@ -1,7 +1,7 @@
 // What other parts of Mini show of the chores: the "Due" widget and the launcher's "Mark a chore done". Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
-import { compareRows, summaryText, type ChoreRow } from "./core";
-import { addDays, capital } from "./days";
+import { compareRows, putOffTo, summaryText, type ChoreRow } from "./core";
+import { addDays, capital, weekdayDate } from "./days";
 import { type TeamCopy, teamSection, teamWaiting } from "./teamGlance";
 
 const APP = "dev.mini.chores";
@@ -26,6 +26,7 @@ export function dueWidget(rows: readonly ChoreRow[], today: string, team?: TeamC
   }
   // A card draws how many rows there are, large, with `subtitle` after it: "3" and "due or soon".
   const subtitle = due === all ? "due" : due ? "due or soon" : "due soon";
+  const dayOn = (r: ChoreRow) => addDays(r.due && r.due > today ? r.due : today, 1);
   const room = WIDGET_ROWS - waits.length, more = all - waits.length - Math.min(room, now.length);
   return {
     kind: "list", title: "Chores", subtitle, glance,
@@ -36,8 +37,8 @@ export function dueWidget(rows: readonly ChoreRow[], today: string, team?: TeamC
       action: { id: "chores.done.v1", label: "Mark done", icon: "check", input: { id: r.id, date: today }, done: "Marked done", undo: { id: "chores.entry.remove.v1", input: { id: r.id, date: today } } },
       // "Not now": from today, or from its own day when that is still ahead. Its rhythm stays, and the answer says how to bring it back.
       more: [
-        { id: "chores.putoff.v1", label: "Put off a day", icon: "clock", input: { id: r.id, to: addDays(r.due && r.due > today ? r.due : today, 1) }, done: "Put off a day" },
-        { id: "chores.putoff.v1", label: "Put off a week", icon: "clock", input: { id: r.id, by: "week" }, done: "Put off a week" },
+        { id: "chores.putoff.v1", label: "Put off a day", hint: weekdayDate(dayOn(r)), icon: "clock", input: { id: r.id, to: dayOn(r) }, done: "Put off a day" },
+        { id: "chores.putoff.v1", label: "Put off a week", hint: weekdayDate(putOffTo(r, "week", today)), icon: "clock", input: { id: r.id, by: "week" }, done: "Put off a week" },
       ],
     }))],
     ...(more > 0 ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),

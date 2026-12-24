@@ -2415,6 +2415,7 @@
               {
                 "id": "notes.todo.reword.v1",
                 "label": "Move to tomorrow",
+                "hint": "Fri 25 Dec",
                 "icon": "cal",
                 "input": {
                   "id": "n_b",
@@ -2427,6 +2428,7 @@
               {
                 "id": "notes.todo.reword.v1",
                 "label": "Move to next week",
+                "hint": "Mon 28 Dec",
                 "icon": "cal",
                 "input": {
                   "id": "n_b",

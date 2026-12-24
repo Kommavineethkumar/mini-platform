@@ -23,6 +23,9 @@ export const WIDGET_ACTIONS_MAX = 3;
 const WIDGET_ENDS_AT_MAX = 4_102_444_800_000;
 /** Most entries a row's "More" menu may have (`items[].more`). */
 export const WIDGET_ROW_MORE_MAX = 4;
+/** Longest `hint` of such an entry, in characters. */
+export const WIDGET_HINT_MAX = 24;
+const goodHint = (v: unknown) => v === undefined || v === null || (typeof v === "string" && Array.from(v).length <= WIDGET_HINT_MAX);
 
 /** Why `v` is not valid `WidgetData`, or null when it is. Mirrors `mini-host/src/widgets.rs`. */
 export function checkWidgetData(v: unknown): string | null {
@@ -44,7 +47,10 @@ export function checkWidgetData(v: unknown): string | null {
       if (!goodAction(it.action)) return `items[${i}].action needs id and label`;
       if (it.more !== undefined && it.more !== null) {
         if (!Array.isArray(it.more) || it.more.length > WIDGET_ROW_MORE_MAX) return `items[${i}].more must be a list of at most ${WIDGET_ROW_MORE_MAX}`;
-        for (const [j, a] of it.more.entries()) if (!isObj(a) || !goodAction(a)) return `items[${i}].more[${j}] needs id and label`;
+        for (const [j, a] of it.more.entries()) {
+          if (!isObj(a) || !goodAction(a)) return `items[${i}].more[${j}] needs id and label`;
+          if (!goodHint(a.hint)) return `items[${i}].more[${j}].hint must be at most ${WIDGET_HINT_MAX} characters`;
+        }
       }
     }
   }

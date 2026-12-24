@@ -28,7 +28,7 @@ export interface TodosWidget {
     id: string; title: string; subtitle?: string; tint?: "warn" | "danger"; icon: string; private: true;
     open: { app: string; view: string; params: { noteId: string; todo?: string } };
     action?: { id: string; label: string; icon: "check"; input: TodoTick; done: string; undo: { id: string; input: TodoTick } };
-    more?: { id: string; label: string; icon: string; input: TodoWords; done: string }[];
+    more?: { id: string; label: string; hint: string; icon: string; input: TodoWords; done: string }[];
   }[];
   empty?: { text: string };
   add: { id: string; label: string; field: string; placeholder: string; done: string };
@@ -42,6 +42,10 @@ function dayLabel(day: string, today: string): string {
   const year = day.slice(0, 4) === today.slice(0, 4) || day <= addDays(today, 183) ? "" : ` ${d.getFullYear()}`;
   return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}`;
 }
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** "Mon 28 Dec": the day itself, beside "next week". */
+const weekdayLabel = (day: string): string => { const d = dateOf(day); return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`; };
 
 /** How late something is, in the words every widget uses (developer/widgets.md): "Overdue 3 days", "Overdue 2 weeks". */
 const overdue = (days: number): string => { const [n, one] = days < 14 ? [days, "day"] : days < 60 ? [Math.floor(days / 7), "week"] : [Math.floor(days / 30), "month"]; return `Overdue ${n} ${one}${n === 1 ? "" : "s"}`; };
@@ -63,7 +67,7 @@ function moves(t: Todo, today: string): NonNullable<TodosWidget["items"]>[number
   const { tomorrow, monday } = laterDays(today), due = t.due;
   const to = (day: string, name: string) => {
     const words = due < day ? movedWords(t.text, today, day) : null;
-    return words === null ? [] : [{ id: "notes.todo.reword.v1", label: `Move to ${name}`, icon: "cal", input: { id: t.noteId, line: t.line, text: t.text, words }, done: `Moved to ${name}` }];
+    return words === null ? [] : [{ id: "notes.todo.reword.v1", label: `Move to ${name}`, hint: weekdayLabel(day), icon: "cal", input: { id: t.noteId, line: t.line, text: t.text, words }, done: `Moved to ${name}` }];
   };
   const out = [...to(tomorrow, "tomorrow"), ...(monday === tomorrow ? [] : to(monday, "next week"))];
   return out.length ? out : undefined;

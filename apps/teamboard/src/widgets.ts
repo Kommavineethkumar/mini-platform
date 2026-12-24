@@ -7,6 +7,7 @@ import { lengthWords } from "./todayPicks";
 import type { ListedToday } from "./todayPicks";
 import { isUntouchedStarter } from "./personal";
 import { addDays, weekStart } from "./plan";
+import { dayWords } from "./report";
 import { blockedByServer } from "./triage";
 import { waitingColumns } from "./waiting";
 
@@ -18,7 +19,7 @@ type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
 interface TickAction { id: string; label: string; icon: "check"; input: { id: string; column: string }; done: string; undo: { id: string; input: { id: string; column: string } } }
 type Change = { id: string; due: string | null } | { id: string; column: string };
 /** An entry of a row's "More" menu. */
-interface RowAction { id: string; label: string; icon: string; input: Change; done: string; undo: { id: string; input: Change } }
+interface RowAction { id: string; label: string; hint?: string; icon: string; input: Change; done: string; undo: { id: string; input: Change } }
 export interface TaskWidget {
   kind: "list" | "empty"; title: string; subtitle?: string; updatedAt: number;
   /** How many there are, also when fewer are listed. `subtitle` is the word for it. */
@@ -67,7 +68,7 @@ function moreFor(t: Task, data: BoardData, today: string): RowAction[] {
   if (!data.can.write) return [];
   const tomorrow = addDays(today, 1), monday = addDays(weekStart(today), 7);
   const to = (due: string, words: string): RowAction[] => (t.due && t.due >= due ? [] : [{
-    id: UPDATE, label: `${t.due ? "Move to" : "Due"} ${words}`, icon: "cal", input: { id: t.id, due }, done: `${t.due ? "Moved to" : "Due"} ${words}`, undo: { id: UPDATE, input: { id: t.id, due: t.due ?? null } },
+    id: UPDATE, label: `${t.due ? "Move to" : "Due"} ${words}`, hint: dayWords(due), icon: "cal", input: { id: t.id, due }, done: `${t.due ? "Moved to" : "Due"} ${words}`, undo: { id: UPDATE, input: { id: t.id, due: t.due ?? null } },
   }]);
   const done = boardDoneColumn(data.board), waits = waitingColumns(data.board.columns, done);
   const begin = data.board.reviewWorkflow || blockedByServer(t) || !waits.has(t.column) ? undefined : data.board.columns.find((c) => !waits.has(c.id) && c.id !== done);

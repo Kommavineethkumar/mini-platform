@@ -105,6 +105,7 @@ describe("Board widgets", () => {
       ["Move to tomorrow", { id: "late", due: "2026-11-08" }, { id: "late", due: "2026-11-05" }],
       ["Move to next week", { id: "late", due: "2026-11-09" }, { id: "late", due: "2026-11-05" }], start("late"),
     ]);
+    expect(w.items?.find((i) => i.id === "late")?.more?.map((a) => a.hint)).toEqual(["Sun 8 Nov", "Mon 9 Nov", undefined]);
     expect(more(w, "begun")?.map((a) => a[0])).toEqual(["Move to tomorrow", "Move to next week"]);
     expect(more(w, "next")?.map((a) => a[0])).toEqual(["Move to next week", "Start"]);
     expect(more(w, "far")).toEqual([start("far")]);
