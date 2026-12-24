@@ -21,7 +21,7 @@ The portal serves the effective values, and an app reaches the portal only throu
 
 ## Can I build an app outside the Mini repository?
 
-Not yet in the sense of `npm install @mini/sdk`: `@mini/sdk`, `@mini/kit` and `@mini/types` are private packages of the repository's workspace. Develop your app inside a checkout (as `apps/<name>`), where `tools/create-app.mjs` sets everything up. The **output** is just a `.minipkg`, which you can build in the checkout and share.
+Yes. Pack Mini's three app packages once with `node tools/pack-sdk.mjs --out DIR` and start the project with `mini app new <name> --sdk DIR`: it is then an ordinary npm project in a folder of its own. See [Build outside the repository](outside.md). They are not on a public registry yet, so `npm install @mini/sdk` by name does not work.
 
 ## Can I use React, Vue or plain JavaScript?
 
