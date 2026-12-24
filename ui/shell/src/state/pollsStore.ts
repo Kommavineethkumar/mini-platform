@@ -58,7 +58,6 @@ export const shownPolls = computed<Shown | null>(() => {
   const told = p.over.filter((c) => t - (c.ended ?? 0) < TOLD_MS && !c.tally.lost && (c.tally.people > 0 || c.poll.by === scope.self?.id) && !book.value.includes(mark(scope, c)));
   return open.length || told.length ? { scope, open, told } : null;
 });
-export const pollsWaiting = computed<number>(() => { const it = shownPolls.value; return it ? it.open.filter((c) => waitsForMe(c, it.scope)).length : 0; });
 
 // ------------------------------------------------------------------ the dialog
 
@@ -154,9 +153,11 @@ export async function dropPoll(scope: CollabScope, key: string): Promise<{ undo:
 
 // ------------------------------------------------------------------ while Home is not in front
 
+/** How many Homes are on screen: a new poll shows there, so the line below would only say it twice. */
+export const homesUp = { n: 0 };
 /** A teammate asked something just now: one quiet line, with the way there. Not while Mini is locked or shown to others. */
 function tell(scope: CollabScope, entries: readonly CoreEntry[]): void {
-  if (activeTeamScope.peek()?.key !== scope.key || pollsSheet.peek() || lockedNow.peek() || audienceContext.peek().presenting || !mayAnswer(scope)) return;
+  if (activeTeamScope.peek()?.key !== scope.key || pollsSheet.peek() || homesUp.n || lockedNow.peek() || audienceContext.peek().presenting || !mayAnswer(scope)) return;
   for (const e of entries) {
     const p = parsePoll(e);
     // One that was put back, or opened again, was told before.
@@ -168,4 +169,4 @@ let wired = false;
 export function wirePolls(): void { if (!wired) { wired = true; askedNews.add(tell); } }
 
 /** For tests: forget everything this window holds. */
-export function resetPollsForTests(): void { making.value = new Map(); sending.clear(); wanted.clear(); drafts.clear(); pollsSheet.value = null; book.value = readBook() ?? []; }
+export function resetPollsForTests(): void { making.value = new Map(); sending.clear(); homesUp.n = 0; wanted.clear(); drafts.clear(); pollsSheet.value = null; book.value = readBook() ?? []; }

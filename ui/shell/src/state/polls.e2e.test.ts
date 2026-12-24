@@ -6,6 +6,8 @@ import { expect, it, vi } from "vitest";
 import type { ContextsTree } from "@mini/types";
 import { team } from "../../../../tools/e2e/two-people";
 
+/** How many open polls wait for whoever is here. */
+const waiting = () => { const it = shownPolls.value; return it ? it.open.filter((c) => waitsForMe(c, it.scope)).length : 0; };
 type Call = (method: string, path: string, body?: unknown) => Promise<unknown>;
 const as = vi.hoisted(() => ({ call: null as Call | null }));
 vi.mock("../api/client", async (orig) => {
@@ -21,7 +23,7 @@ import { pollKey, pollPickId, pollPickValue, pollValue } from "@mini/types/teamP
 import { askedRoom, loadAsked, resetAskedForTests, wireAsked } from "./askedRoom";
 import { writeCoreRoom } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
-import { answerPoll, askPoll, closePoll, dropPoll, pollsHere, pollsWaiting, reopenPoll, resetPollsForTests } from "./pollsStore";
+import { answerPoll, askPoll, closePoll, dropPoll, pollsHere, reopenPoll, resetPollsForTests, shownPolls, waitsForMe } from "./pollsStore";
 import { apps, connection, contexts } from "./store";
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("one asks, two answer, one reads, and nobody answers for another", async () => {
@@ -42,17 +44,17 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one asks, two answer, one reads, and no
 
     let scope = await be(asha);
     const key = await askPoll(scope, { text: "Which day for the review?", answers: ["Tuesday", "Thursday", ""], several: false }, "Asha", Date.now() + 3_600_000);
-    expect(pollsWaiting.value).toBe(1);
+    expect(waiting()).toBe(1);
 
     scope = await be(ben);
     const [seen] = (await now(scope)).open;
     expect(seen.poll).toMatchObject({ key, byName: "Asha", by: asha.id });
-    expect(pollsWaiting.value).toBe(1);
+    expect(waiting()).toBe(1);
     // Two quick presses end as the last one.
     const [a, b] = await Promise.all([answerPoll(scope, seen.poll, [0]), answerPoll(scope, seen.poll, [1])]);
     expect([a, b]).toEqual([null, null]);
     expect((await now(scope)).open[0].tally.picked).toEqual([[], [ben.id]]);
-    expect(pollsWaiting.value).toBe(0);
+    expect(waiting()).toBe(0);
     // Answers in Cy's name, and Asha's poll closed for her: the Portal takes the words, and nobody counts them.
     await writeCoreRoom(scope, "asked", "e2e-forged", [
       { op: "set", id: pollPickId(seen.poll, cy.id), value: pollPickValue(seen.poll, [0]) },
@@ -64,13 +66,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one asks, two answer, one reads, and no
     await expect(closePoll(scope, key)).rejects.toThrow(/not here any more/);
 
     scope = await be(cy);
-    expect(pollsWaiting.value).toBe(1);
+    expect(waiting()).toBe(1);
     expect(await answerPoll(scope, (await now(scope)).open[0].poll, [1])).toBeNull();
 
     // Vera reads all of it, and cannot answer or ask.
     scope = await be(vera);
     const hers = (await now(scope)).open[0];
-    expect([scope.capabilities.canWrite, hers.tally.picked, pollsWaiting.value]).toEqual([false, [[], [ben.id, cy.id]], 0]);
+    expect([scope.capabilities.canWrite, hers.tally.picked, waiting()]).toEqual([false, [[], [ben.id, cy.id]], 0]);
     expect(await answerPoll(scope, hers.poll, [0])).toBe("You can look at this workspace but not change it.");
     await expect(askPoll(scope, { text: "Mine?", answers: ["Yes", "No"], several: false }, "Vera")).rejects.toThrow(/not change it/);
     expect((await now(scope)).open[0].tally.people).toBe(2);

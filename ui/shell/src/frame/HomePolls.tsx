@@ -1,9 +1,9 @@
 // "Polls" on the home page: a question a teammate asked everybody here, to answer with one press, and what came of one that closed
 // (docs/design/collaboration-framework.md, "A poll for everyone"). Nothing is drawn while there is neither.
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { closesWords, outcomeWords } from "../state/itemQuestionLogic";
-import { openPolls, sawPolls, shownPolls, waitsForMe } from "../state/pollsStore";
+import { homesUp, openPolls, sawPolls, shownPolls, waitsForMe } from "../state/pollsStore";
 import { HomeSection } from "./HomeSection";
 import { keepHomeFocus } from "./NextThingCard";
 import { PollCard, answeredWords, askerWords } from "./PollCard";
@@ -14,6 +14,7 @@ const SHOWN = 3;
 export function HomePolls({ quiet }: { quiet: boolean }) {
   // The one a person has answered stays as it is for as long as they stay here: it would jump away under the pointer.
   const [front, setFront] = useState<string | null>(null);
+  useEffect(() => { homesUp.n++; return () => { homesUp.n = Math.max(0, homesUp.n - 1); }; }, []);
   const it = shownPolls.value;
   if (!it || quiet) return null;
   const { scope, told } = it, card = it.open.find((c) => c.poll.key === front) ?? it.open.find((c) => waitsForMe(c, scope));

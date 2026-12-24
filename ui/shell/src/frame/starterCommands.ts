@@ -21,7 +21,7 @@ import { askAbout, asks, openAsk } from "../state/whoToAskStore";
 import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, placeWord, undoStarter, undoable } from "../state/starters";
 import { guestsScope, openGuests } from "../state/guestsStore";
 import { canKick, openKick } from "../state/kickOffStore";
-import { openPolls, pollsWaiting, shownPolls } from "../state/pollsStore";
+import { openPolls, shownPolls } from "../state/pollsStore";
 import { newRecap, openWeek } from "../state/weekRecapStore";
 import { canWrap, openWrap } from "../state/wrapUpStore";
 import { shareable } from "./discussionCommands";

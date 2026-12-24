@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { parsePoll, pollKey, pollPickId, pollPickValue, pollValue, type PollWords } from "@mini/types/teamPolls";
 import { onAskedEvent, resetAskedForTests, wireAsked } from "../state/askedRoom";
-import { openPolls, pollsSheet, resetPollsForTests, wirePolls } from "../state/pollsStore";
+import { homesUp, openPolls, pollsSheet, resetPollsForTests, wirePolls } from "../state/pollsStore";
 import { readAnew } from "../state/sameRead";
 import { contexts, layout, status, toasts } from "../state/store";
 import { HomePolls } from "./HomePolls";
@@ -124,6 +124,10 @@ describe("on Home", () => {
   });
   it("tells of a teammate's new poll once, and never of one's own or an old one", async () => {
     await enter();
+    // Home is in front, and shows it already.
+    await heard(asks("first"));
+    expect(toasts.value).toEqual([]);
+    homesUp.n = 0;
     await heard(asks("a"));
     expect(toasts.value.map((t) => [t.text, t.action, t.private])).toEqual([[`Asha asks: ${DAY.text}`, "Answer", true]]);
     await act(async () => { must(toasts.value[0].onAction)(); }); await flush();

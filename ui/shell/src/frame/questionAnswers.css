@@ -13,6 +13,6 @@ button.idisc-ans:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 /* Positioned, so that the words are drawn over the bar that comes before them. */
 .idisc-ans > :not(.idisc-ans-bar) { position: relative; }
 .idisc-ans-t { flex: 1; min-width: 0; }
-.idisc-ans-n { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-variant-numeric: tabular-nums; }
+.idisc-ans-n { flex: none; align-self: center; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-variant-numeric: tabular-nums; }
 .idisc-ans-w { flex-basis: 100%; color: var(--ink2); }
 .idisc-answers { display: flex; flex-direction: column; gap: var(--sp-1); }
