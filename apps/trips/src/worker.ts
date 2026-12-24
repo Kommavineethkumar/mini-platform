@@ -1,4 +1,5 @@
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { nextWidget, openScreen, type Glimpse } from "./cards";
@@ -8,6 +9,7 @@ import {
 } from "./core";
 import { addDays, dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
 import { datesOut, type DatesOut } from "./dates";
+import { tripDates } from "./forSchedule";
 import { keptTrips } from "./kept";
 import { nextTrip, type NextOut } from "./nextTrip";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
@@ -62,6 +64,7 @@ export type Actions = {
   "trips.remove.v1": { input: Which & { items: string[] }; output: { removed: string[]; undo: Undo } };
   "trips.putback.v1": { input: { trip: string; key: string }; output: { trip: string } };
   "trips.kept.list.v1": { input: KeptListInput; output: KeptList };
+  "trips.dates.list.v1": { input: DatesInput; output: DatesList };
   "trips.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "trips.widget.next.v1": { input: Record<string, never>; output: WidgetData };
   "trips.launcher.open.v1": { input: { query?: string }; output: LauncherAnswer };
@@ -363,6 +366,14 @@ export default defineWorker<Actions>({
   async "trips.kept.list.v1"(input, ctx) {
     const day = today();
     return keptTrips((await readTrips(ctx)).map((t) => rowOf(t, day)).sort(compareTrips), input);
+  },
+
+  async "trips.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input);
+    // Only what is inside the trips that touch these days is opened.
+    const trips = (await readTrips(ctx)).filter((t) => t.from && t.to && t.from <= range.to && t.to >= range.from), inside = await readIn(ctx, trips.map((t) => t.id));
+    return { icon: "map", dates: datesInRange(tripDates(trips.map((trip) => ({ trip, contents: inside.get(trip.id) ?? emptyContents() }))), range) };
   },
 
   async "trips.remind.v1"(_input, ctx) {

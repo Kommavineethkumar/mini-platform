@@ -133,7 +133,7 @@ export function parseHandWire(raw: unknown): HandWire | null {
 // ---------------------------------------------------------------- the digest (Mac → phone)
 
 /** The status item that carries the Mac's answer in its Remote state; the phone's top bar never shows it. */
-export const handItem = (d: HandDigest) => ({ appId: REMOTEHAND_STATUS, appName: "Remote hand", icon: "cursor", remotehand: d });
+export const handItem = (d: HandDigest) => ({ appId: REMOTEHAND_STATUS, appName: "Phone trackpad", icon: "cursor", remotehand: d });
 
 /** A digest read back defensively (it crossed the host and the relay). Null when it is not one. */
 export function parseHandDigest(raw: unknown): HandDigest | null {
