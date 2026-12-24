@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.95.0",
+    "version": "1.96.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -358,7 +358,7 @@
     "permissions": {}
   },
   "dev.mini.keepintouch": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -612,7 +612,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.82.0",
+    "version": "0.83.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -679,7 +679,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.49.0",
+    "version": "1.50.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
