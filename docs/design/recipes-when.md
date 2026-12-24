@@ -17,6 +17,8 @@ schedule", "When something happens"), the same way to take an answer from what h
 | A download finishes | the Browser (`recipes.trigger.event.v1`), never for a private tab | file name, site |
 | Something in an app | the app, as in cross-app-flow.md | what that app sends |
 
+A page that is watched is one of those: it needs no lab, and has rules of its own ([recipes-page-change.md](recipes-page-change.md)).
+
 With the lab on, "When something happens" shows these four and the sheet reads as one sentence: "When a PDF arrives in Invoices, do
 Review a file". The fourth is the picker everybody has, and keeps what it always kept. With the lab off the sheet has only that
 picker; a routine made with the lab on keeps working and its own sheet still shows the four.
@@ -153,5 +155,5 @@ the form's place in the same sheet, and Back, Close and Escape give the form bac
 
 ## Later
 
-Page changes, and one note per meeting shared with "Take notes" in
+One note per meeting shared with "Take notes" in
 Schedule (`notes.meeting.start.v1` needs exact times and a list of people, which a step can't pass on yet).

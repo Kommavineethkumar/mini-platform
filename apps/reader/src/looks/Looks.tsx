@@ -6,10 +6,11 @@ import { Button, Icon, LinkButton, peerHue, peerShape } from "@mini/kit";
 import { useSteady } from "../live/panelHooks";
 import { didReview } from "../live/useSharedReview";
 import type { Note, ReviewClient, ReviewView } from "../review";
+import { stillOpen } from "../tasks/resolve";
 import { hueOf } from "../team/model";
 import { AskDialog } from "./AskDialog";
 import { type LineDraft, lineUnsent } from "./line";
-import { answerOp, askOp, factsOf, LIMITS, type Look, nextOpen, NOT_YET, openComments, overdue, readLooks, roundDay, SAYS, type Says, summaryWords, tally } from "./model";
+import { answerOp, askOp, factsOf, LIMITS, type Look, NOT_YET, overdue, readLooks, roundDay, SAYS, type Says, summaryWords, tally } from "./model";
 import { useLooksRoom, useLooksScope, useManagers, useToday, why } from "./useLooks";
 
 const ICON: Record<Says | "none", string> = { good: "check", changes: "edit", none: "clock" };
@@ -19,6 +20,8 @@ export interface LooksProps {
   view: ReviewView;
   /** The revision on screen. */
   revision: number;
+  /** How many comments nobody has resolved; undefined while that cannot be told. */
+  open?: number;
   /** Go to a comment of the revision on screen, or show the row of another one. */
   onNote(note: Note): void;
   /** Kept by the panel, so that it is still there after the form was away: offline, or while another revision opens. */
@@ -124,6 +127,8 @@ export function Looks(p: LooksProps) {
         : (
           <div class="look-mine" ref={answers}>
             <p class="note-status">{mine ? `Your answer for revision ${latest}: ${SAYS[mine.says].toLowerCase()}.` : `Have you read revision ${latest}? Everyone in ${room.where} sees your answer.`}</p>
+            {/* Said before and after "Looks good", which goes through all the same. */}
+            {!!p.open && mine?.says !== "changes" && <p class="note-status" role="status">{stillOpen(p.open)}</p>}
             {line !== null ? <ChangesForm opened={opened} line={line} onLine={(text) => p.onDraft({ text, was: p.draft?.was ?? "", rev: p.draft?.rev ?? latest })} onSend={() => answer("changes", line)} onCancel={() => { p.onDraft(null); finished(); }} /> : (
               <div class="look-acts">
                 {mine?.says !== "good" && <Button size="sm" icon="check" onClick={() => void answer("good")}>Looks good</Button>}
@@ -177,19 +182,5 @@ function ChangesForm(p: { opened: { current: boolean }; line: string; onLine(lin
         <Button size="sm" kind="ghost" onClick={p.onCancel}>Cancel</Button>
       </div>
     </form>
-  );
-}
-
-/** For whoever may revise: the comments whose last word is somebody else's, one after the other. */
-export function NextOpen(p: { view: ReviewView; revision: number; current: Note | undefined; onNote(note: Note): void }) {
-  const scope = useLooksScope(p.view.review.projectId);
-  const me = scope?.self?.id;
-  if (!me || !p.view.review.canRevise || !p.view.comments.some((n) => n.author.id !== me || n.replies.length)) return null;
-  const open = openComments(p.view.comments, me, p.revision), at = p.current ? open.indexOf(p.current) : -1;
-  return (
-    <div class="open-bar">
-      {open.length ? <Button size="sm" onClick={() => { const n = nextOpen(open, p.current, p.revision); if (n) p.onNote(n); }}>Next open comment ({open.length})</Button> : <p class="note-status">No open comments.</p>}
-      <p class="note-status" role="status">{at >= 0 && p.current ? `${at + 1} of ${open.length}: ${p.current.author.name}, ${p.current.revision === p.revision ? "" : `revision ${p.current.revision}, `}page ${p.current.anchor.page}` : open.length ? "Open: you have not had the last word." : ""}</p>
-    </div>
   );
 }

@@ -94,7 +94,7 @@ export function RemixLine({ source, board, votesShown, loaded, hooks }: { source
 
   const from = info?.from;
   return (
-    <div class="remix-line">
+    <div class={from || remixes > 0 || fresh ? "remix-line" : "remix-line remix-plain"}>
       {from && (
         <button type="button" class={`remix-credit ${from.kind}`} onClick={() => setTree(true)} aria-haspopup="dialog">
           <Icon name="branch" size={13} />

@@ -11,6 +11,7 @@
     "test:browser": "node ../editor/test/run-browser.mjs src/engines/offscreen.browser.mjs src/pageImage.browser.mjs src/core/tabImport.browser.mjs src/core/openGroup.browser.mjs src/core/mediaScript.browser.mjs src/core/transcriptScript.browser.mjs src/core/partsPicker.browser.mjs src/shop/core/shopScript.browser.mjs"
   },
   "dependencies": {
+    "@mini/bring": "workspace:*",
     "preact": "10.29.8",
     "@preact/signals": "^2.5.0",
     "@mini/kit": "workspace:*",

@@ -7,7 +7,7 @@
 import "./rooms.css";
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
+import { Icon, MenuItem, MenuSep, Popover, agoInline } from "@mini/kit";
 import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
 import { labKin, labLanes } from "../../state/labs";
@@ -267,7 +267,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
 
   const roomRow = (r: Room, k: number) => {
     const fork = forkLine(r);
-    const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${ago(r.visitedAt).toLowerCase()}.`;
+    const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${agoInline(r.visitedAt)}.`;
     const today = strips.stays[r.id] ?? [];
     return (
       <RoomRow key={r.id} r={r} meta={meta} today={today} todayWords={today.length ? `Here today ${staysWords(today, now, clock)}.` : ""} why={drift.why[r.id]} flip={flip} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}

@@ -35,17 +35,20 @@ export function useFileMenu(onOpen?: () => void) {
   return { at, onMenu, onMenuKey, close: () => setAt(null) };
 }
 
-export function FileMenu({ at, two, to, draft, onOpen, onRename, onCloseTab, onClose }: { at: MenuAt; two: TwoFiles; to: Neighbours; /** Not a file yet: nowhere to go with it. */ draft?: boolean; onOpen: (path: string) => void; onRename: (path: string, folder: boolean) => void; onCloseTab: (path: string) => void; onClose: () => void }) {
+export function FileMenu({ at, two, to, draft, onOpen, onRename, onNew, onTrash, onCloseTab, onCloseOthers, onClose }: { at: MenuAt; two: TwoFiles; to: Neighbours; /** Not a file yet: nowhere to go with it. */ draft?: boolean; onOpen: (path: string) => void; onRename: (path: string, folder: boolean) => void; /** Start a new file in this folder. */ onNew?: (folder: string) => void; /** Absent where Files, which keeps Trash, is not there. */ onTrash?: (path: string) => void; onCloseTab: (path: string) => void; /** Absent while it is the only one open. */ onCloseOthers?: (path: string) => void; onClose: () => void }) {
   const run = (fn: () => void) => () => { onClose(); fn(); };
   const { path, tab, folder } = at;
   return (
     <Popover x={at.x} y={at.y} width={220} label={tab ? "Tab" : folder ? "Folder" : "File"} onClose={onClose}>
       {!tab && !folder && <MenuItem icon="file" onClick={run(() => onOpen(path))}>Open</MenuItem>}
+      {folder && onNew && <MenuItem icon="plus" onClick={run(() => onNew(path))}>New file here</MenuItem>}
       {two.on && !folder && (two.path === path ? <MenuItem icon="beside" check onClick={run(two.close)}>Keep beside</MenuItem>
         : <MenuItem icon="beside" shortcut={tab ? undefined : formatShortcut("Mod+Click")} onClick={run(() => two.keep(path))}>Keep beside</MenuItem>)}
       {!draft && <MenuItem icon="edit" shortcut="F2" onClick={run(() => onRename(path, folder))}>Rename</MenuItem>}
       {!draft && <><GoRows path={path} folder={folder} to={to} run={run} /><CopyPathRow path={path} folder={folder} run={run} /></>}
-      {tab && <>{(!draft || two.on) && <MenuSep />}<MenuItem icon="x" onClick={run(() => onCloseTab(path))}>Close</MenuItem></>}
+      {tab && <>{(!draft || two.on) && <MenuSep />}<MenuItem icon="x" onClick={run(() => onCloseTab(path))}>Close</MenuItem>
+        {onCloseOthers && <MenuItem icon="layers" onClick={run(() => onCloseOthers(path))}>Close others</MenuItem>}</>}
+      {!tab && onTrash && <><MenuSep /><MenuItem icon="trash" onClick={run(() => onTrash(path))}>Move to Trash</MenuItem></>}
     </Popover>
   );
 }

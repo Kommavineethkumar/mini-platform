@@ -124,7 +124,7 @@ describe("whose dishes", () => {
     expect(h.show).toHaveBeenLastCalledWith({ key: "dishes", title: "Dishes" });
     h.show.mockClear();
     await press("Yours");
-    expect(text()).toContain("No dishes yet");
+    expect(text()).toContain("What is for dinner this week?");
     expect(h.show.mock.calls.every(([what]) => what === null)).toBe(true);
   });
   it("opens what the launcher or a widget names, on the side it belongs to", async () => {

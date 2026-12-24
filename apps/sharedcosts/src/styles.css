@@ -11,8 +11,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .waiting { display: grid; gap: var(--sp-4); }
 /* A group is read in a few frames: grey bars for that long would only blink. */
 .waiting { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-slow) backwards; }
-.starters { justify-content: center; }
-.starters + p { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
+/* Before there is a group: one cost, and who owes whom under it. */
+.first-cost { box-sizing: border-box; width: min(440px, 100%); margin-inline: auto; text-align: start; }
+.first-says { display: grid; gap: var(--sp-1); min-height: calc(var(--fs-title) * 1.5); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); text-align: center; }
+.first-says ul { list-style: none; }
+.first-says .problem { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.first-acts { display: flex; justify-content: center; }
+.first-more { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
 .figure { white-space: nowrap; }
 .reveal { display: contents; }
 
@@ -78,7 +83,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Two sides of one line: to the right is money to get back, to the left money owed. */
 /* How much of the budget is spent; the words under it say the same. */
 .budget { display: block; height: 6px; margin-top: var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
-.budget > span { display: block; width: calc(100% * var(--part)); min-width: 2px; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--dur) var(--ease); }
+.budget > span { display: block; width: calc(100% * var(--part)); min-width: 2px; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--dur-base) var(--ease); }
 .budget > [data-over] { background: var(--warn); }
 .scale { position: relative; height: 8px; border-radius: var(--r-pill); background: linear-gradient(to right, transparent calc(50% - .5px), var(--ctl-line) 0 calc(50% + .5px), transparent 0), var(--fill2); overflow: hidden; }
 .scale > span { position: absolute; inset-block: 0; width: calc(50% * var(--part)); min-width: 2px; }

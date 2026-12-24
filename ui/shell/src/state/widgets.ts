@@ -4,7 +4,7 @@
 // Refresh is the host's: this file only says which widgets are on screen (`watch`, per holder) and reads their state; a widget nobody
 // watches is not refreshed (hiding a placement stops its refresh). `widget.changed` events carry the news, so there is no polling here
 // besides a clock that keeps "Updated 14 min ago" honest.
-import { batch, computed, effect, signal, untracked } from "@preact/signals";
+import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals";
 import { PLACEMENT_LABEL, type MiniEvent, type WidgetState } from "@mini/types";
 import { api, explain, HostError } from "../api/client";
 import { sameContext } from "./contextSwitch";
@@ -12,15 +12,16 @@ import { GLANCE_WIDGETS_MAX } from "./glanceModel";
 import { addMenubarWidget, hasMenubarWidget, menubarPrefs, menubarChoices, menubarWidgetsFull, saveMenubar } from "./menubarPrefs";
 import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, failToast, toast } from "./store";
 import {
-  addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle, setWidgetInput,
+  addSidebarWidget, addTopbarWidget, instanceKey, moveShownWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle, setWidgetInput,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
-  TRAY,
+  MINIS_OWN, TRAY,
 } from "./widgetsModel";
 import { SIDEBAR_STACK_KEY } from "./widgetNow";
 import { MY_SETS_KEY, NO_SETS, parseMySets, type MySets } from "./mySets";
 import { KEPT_WIDGETS_KEY, parseKept, serializeKept, type KeptWidget } from "./keptModel";
 import { unfold, WIDGETS_FOLD } from "./sidebar";
 import { visibleInterval } from "./visibleInterval";
+import { windowSlot } from "./windowSlot";
 import { labTouch } from "./labSignals";
 import { checkWidgetRefusal, plainRefusal, recheckWidgetsTaken, widgetsTaken, widgetTakenNow } from "./widgetsTaken";
 
@@ -134,30 +135,59 @@ export async function resumeWidget(w: WidgetRef): Promise<void> {
   }
 }
 
+/** Holders whose widgets are seen in another window than this one, whether or not this one is: the menu bar's (glanceBoot.ts). */
+const OTHER_WINDOW = new Set(["menubar"]);
+/** Nobody sees what this holder shows: its window is hidden, so the host need not refresh it. */
+const unseen = (holder: string): boolean => typeof document !== "undefined" && document.visibilityState === "hidden" && !OTHER_WINDOW.has(holder);
+const askedOf = (holder: string): WidgetRef[] => (unseen(holder) ? [] : askable(holders.get(holder) ?? []));
+/** Calls that are out for a holder, and whether two of them were at once. */
+const out = new Map<string, { n: number; crossed: boolean }>();
+
+/** Tell the host what a holder shows now. */
+async function send(holder: string): Promise<void> {
+  // A second window of Mini has holders of its own: the host keeps one list for each name, and would drop the first window's.
+  const slot = windowSlot(), name = `${holder}${typeof slot === "string" ? slot : await slot}`;
+  const live = askedOf(holder), calls = out.get(holder) ?? { n: 0, crossed: false };
+  if (holders.has(holder)) sent.set(holder, sigOf(live)); else sent.delete(holder);
+  if (calls.n++) calls.crossed = true;
+  out.set(holder, calls);
+  try { await api.widgetWatch(name, live); } finally {
+    if (!--calls.n) {
+      out.delete(holder);
+      // Which of two that were out at once the host took last is not known, so it hears the last word once more.
+      if (calls.crossed) void send(holder).catch(() => { /* host gone or restarting */ });
+    }
+  }
+}
+
 /**
  * Say which widgets are on screen. Holder names are the caller's own: `""` clears the list (the host stops refreshing what nobody
- * watches). The first read of each is immediate, then the host pushes `widget.changed`.
+ * watches). The first read of each is immediate, then the host pushes `widget.changed`. In a hidden window the host is told of
+ * none, and they are watched and read when it is shown (`wireWidgets`).
  */
 export async function watchWidgets(holder: string, list: WidgetRef[]): Promise<void> {
   if (list.length) holders.set(holder, list);
   else holders.delete(holder);
   const version = contextVersion;
   pruneStates();
-  const live = askable(list);
-  if (list.length) sent.set(holder, sigOf(live));
-  else sent.delete(holder);
   try {
-    await api.widgetWatch(holder, live);
+    await send(holder);
     if (holders.get(holder) !== list || version !== contextVersion) return;
-    await Promise.all(live.map((w) => readWidget(w)));
+    await Promise.all(askedOf(holder).map((w) => readWidget(w)));
   } catch (e) { console.warn("[mini] could not watch widgets", e); }
 }
-export const unwatchWidgets = (holder: string) => {
+export async function unwatchWidgets(holder: string): Promise<void> {
   holders.delete(holder);
   sent.delete(holder);
   pruneStates();
-  return api.widgetWatch(holder, []).catch(() => { /* host gone or restarting */ });
-};
+  // A list that goes for another one (its component draws again) is one call, the new list's.
+  await Promise.resolve();
+  if (!holders.has(holder)) await send(holder).catch(() => { /* host gone or restarting */ });
+}
+/** Watch again what this window shows, and read it: the window was shown again, the host is a new process, or the context changed. */
+function rewatchAll(which: (holder: string) => boolean = () => true): void {
+  for (const [holder, list] of holders) if (which(holder)) void watchWidgets(holder, list);
+}
 
 /**
  * Tell the host again what each holder shows when an area was taken back or came back (or the switch, the context or the app
@@ -166,14 +196,11 @@ export const unwatchWidgets = (holder: string) => {
  */
 function rewatchTaken(): void {
   for (const [holder, list] of holders) {
-    const live = askable(list);
-    const sig = sigOf(live);
-    const was = sent.get(holder);
-    if (sig === was) continue;
+    const live = askedOf(holder), was = sent.get(holder);
+    if (sigOf(live) === was) continue;
     const before = new Set((was ?? "").split("|"));
-    sent.set(holder, sig);
     const version = contextVersion;
-    api.widgetWatch(holder, live).then(() => {
+    send(holder).then(() => {
       if (holders.get(holder) !== list || version !== contextVersion) return;
       for (const w of live) if (!before.has(keyOf(w))) void readWidget(w, true);
     }, (e: unknown) => { console.warn("[mini] could not watch widgets", e); });
@@ -183,106 +210,126 @@ function rewatchTaken(): void {
 // ---------------------------------------------------------------- the sidebar list
 
 let settingsGeneration = 0;
-let pendingSidebarSaves = 0;
-let reloadAfterSidebarSave = false;
-let sidebarSaveQueue = Promise.resolve();
-let confirmedSidebarWidgets: SidebarWidget[] = [];
+let pendingSaves = 0;
+let reloadAfterSave = false;
+let saveQueue = Promise.resolve();
 const SYSMON_MIGRATED = "sysmonSummaryMigrated";
 /** The settings were read once, so an empty list is the person's and not one still on its way. */
 export const sidebarLoaded = signal(false);
+
+/** Everything the person placed that is kept in the core settings: one read, and one line of saves. */
+interface Placed { side: SidebarWidget[]; top: SidebarWidget[]; one: boolean; sets: MySets; kept: KeptWidget[] }
+type Part = keyof Placed;
+const placed: { [P in Part]: Signal<Placed[P]> } = { side: sidebarWidgets, top: topbarWidgets, one: sidebarStack, sets: mySets, kept: keptWidgets };
+const PARTS = Object.keys(placed) as Part[];
+const placedNow = (): Placed => ({ side: sidebarWidgets.peek(), top: topbarWidgets.peek(), one: sidebarStack.peek(), sets: mySets.peek(), kept: keptWidgets.peek() });
+/** What the host is known to hold, for putting back what it refused; and the save of each part that is still to be answered. */
+let stored: Placed = placedNow();
+const lastSave: Partial<Record<Part, symbol>> = {};
+function show(next: Partial<Placed>): void {
+  const set = <P extends Part>(p: P) => {
+    const v = next[p];
+    // Assign only a change: a new, equal array would wake every effect that reads the list (the wiring effect below reloads when the
+    // lists are empty, so an unconditional assignment made it request the settings again and again).
+    if (v !== undefined && JSON.stringify(v) !== JSON.stringify(placed[p].peek())) placed[p].value = v as Placed[P];
+  };
+  batch(() => { for (const p of PARTS) set(p); });
+}
+
+function readPlaced(settings: Record<string, unknown>): Placed {
+  const rawSide = SIDEBAR_WIDGETS_KEY in settings ? settings[SIDEBAR_WIDGETS_KEY] : (settings.sidebar as Record<string, unknown> | undefined)?.widgets;
+  const sysmon = appById.peek().get("dev.mini.sysmon");
+  const available = sysmon?.enabled && sysmon.manifest.widgets?.some((w) => w.id === "summary" && w.placements?.includes("sidebar"));
+  let side = rawSide === undefined && available
+    ? [{ id: MINIS_OWN, app: "dev.mini.sysmon", widget: "summary", size: "m" as const }]
+    : parseSidebarWidgets(rawSide);
+  // ponytail: keep the default in memory until an explicit edit; a load cannot safely rewrite a concurrent settings update.
+  const kept = rawSide && typeof rawSide === "object" && !Array.isArray(rawSide) ? rawSide as Record<string, unknown> : null;
+  const items = Array.isArray(rawSide) ? rawSide : kept?.items;
+  if (available && Array.isArray(items) && items.length > 0 && !kept?.[SYSMON_MIGRATED] && items.length < SIDEBAR_WIDGETS_MAX && !side.some((w) => w.app === "dev.mini.sysmon" && w.widget === "summary")) {
+    let id: string = MINIS_OWN;
+    for (let i = 1; side.some((w) => w.id === id); i++) id = `${MINIS_OWN}-${i}`;
+    side = [...side, { id, app: "dev.mini.sysmon", widget: "summary", size: "m" }];
+  }
+  const read = (key: string): unknown => readSetting<unknown>(settings, key, null);
+  return { side, top: parseTopbarWidgets(read(TOPBAR_WIDGETS_KEY)), one: read(SIDEBAR_STACK_KEY) === true, sets: parseMySets(read(MY_SETS_KEY)), kept: parseKept(read(KEPT_WIDGETS_KEY)) };
+}
 export async function loadSidebarWidgets(): Promise<void> {
-  if (pendingSidebarSaves) { reloadAfterSidebarSave = true; return; }
+  if (pendingSaves) { reloadAfterSave = true; return; }
   const generation = ++settingsGeneration;
   try {
     const s = await api.coreSettings();
     if (generation !== settingsGeneration) return;
-    // Assign only a change: a new, equal array would wake every effect that reads the list (the wiring effect below reloads when the
-    // lists are empty, so an unconditional assignment made it request the settings again and again).
-    const settings = s as Record<string, unknown>;
-    const rawSide = SIDEBAR_WIDGETS_KEY in settings ? settings[SIDEBAR_WIDGETS_KEY] : (settings.sidebar as Record<string, unknown> | undefined)?.widgets;
-    const sysmon = appById.peek().get("dev.mini.sysmon");
-    const available = sysmon?.enabled && sysmon.manifest.widgets?.some((w) => w.id === "summary" && w.placements?.includes("sidebar"));
-    let side = rawSide === undefined && available
-      ? [{ id: "sysmon-summary", app: "dev.mini.sysmon", widget: "summary", size: "m" as const }]
-      : parseSidebarWidgets(rawSide);
-    // ponytail: keep the default in memory until an explicit edit; a load cannot safely rewrite a concurrent settings update.
-    const stored = rawSide && typeof rawSide === "object" && !Array.isArray(rawSide) ? rawSide as Record<string, unknown> : null;
-    const items = Array.isArray(rawSide) ? rawSide : stored?.items;
-    if (available && Array.isArray(items) && items.length > 0 && !stored?.[SYSMON_MIGRATED] && items.length < SIDEBAR_WIDGETS_MAX && !side.some((w) => w.app === "dev.mini.sysmon" && w.widget === "summary")) {
-      let id = "sysmon-summary";
-      for (let i = 1; side.some((w) => w.id === id); i++) id = `sysmon-summary-${i}`;
-      side = [...side, { id, app: "dev.mini.sysmon", widget: "summary", size: "m" }];
-    }
-    const top = parseTopbarWidgets(readSetting<unknown>(s as Record<string, unknown>, TOPBAR_WIDGETS_KEY, null));
-    if (JSON.stringify(side) !== JSON.stringify(sidebarWidgets.peek())) sidebarWidgets.value = side;
-    if (JSON.stringify(top) !== JSON.stringify(topbarWidgets.peek())) topbarWidgets.value = top;
-    sidebarStack.value = readSetting<unknown>(settings, SIDEBAR_STACK_KEY, false) === true;
-    const sets = parseMySets(readSetting<unknown>(settings, MY_SETS_KEY, null));
-    if (JSON.stringify(sets) !== JSON.stringify(mySets.peek())) mySets.value = sets;
-    const kept = parseKept(readSetting<unknown>(settings, KEPT_WIDGETS_KEY, null));
-    if (JSON.stringify(kept) !== JSON.stringify(keptWidgets.peek())) keptWidgets.value = kept;
+    show(readPlaced(s as Record<string, unknown>));
     sidebarLoaded.value = true;
   } catch { /* offline: keep what is shown */ }
 }
 
-function save(next: SidebarWidget[]): void {
-  ++settingsGeneration;
-  if (!pendingSidebarSaves) confirmedSidebarWidgets = sidebarWidgets.peek();
-  sidebarWidgets.value = next;
-  queueSidebarSave(next);
+/** A change made before the settings were read knew of nothing that is stored: what it holds joins that, after it. */
+function joined(had: Placed, next: Partial<Placed>): Partial<Placed> {
+  const add = (list: SidebarWidget[], more: SidebarWidget[], max: number) => { const there = new Set(list.map(keyOf)); return parseSidebarWidgets([...list, ...more.filter((w) => !there.has(keyOf(w)))]).slice(0, max); };
+  return {
+    ...next,
+    ...(next.side ? { side: add(had.side, next.side, SIDEBAR_WIDGETS_MAX) } : {}), ...(next.top ? { top: add(had.top, next.top, TOPBAR_WIDGETS_MAX) } : {}),
+    ...(next.sets ? { sets: parseMySets({ ...had.sets, ...next.sets, sets: [...had.sets.sets, ...next.sets.sets] }) } : {}),
+    ...(next.kept ? { kept: parseKept(serializeKept([...had.kept, ...next.kept])) } : {}),
+  };
 }
+const asSettings = (o: Partial<Placed>): Record<string, unknown> => ({
+  ...(o.side ? { [SIDEBAR_WIDGETS_KEY]: { ...serializeSidebarWidgets(o.side), [SYSMON_MIGRATED]: true } } : {}), ...(o.top ? { [TOPBAR_WIDGETS_KEY]: serializeSidebarWidgets(o.top) } : {}),
+  ...(o.one !== undefined ? { [SIDEBAR_STACK_KEY]: o.one } : {}), ...(o.sets ? { [MY_SETS_KEY]: o.sets } : {}), ...(o.kept ? { [KEPT_WIDGETS_KEY]: serializeKept(o.kept) } : {}),
+});
 
-const sidebarSetting = (items: SidebarWidget[]) => ({ [SIDEBAR_WIDGETS_KEY]: { ...serializeSidebarWidgets(items), [SYSMON_MIGRATED]: true } });
-
-function queueSidebarSave(next: SidebarWidget[]): void {
-  queueSave(sidebarSetting(next), () => { confirmedSidebarWidgets = next; }, () => { if (sidebarWidgets.peek() === next) sidebarWidgets.value = confirmedSidebarWidgets; });
+/**
+ * Show a change at once and keep it: one save after the other, whatever it holds, so the last press is the one that stays. One that is
+ * refused goes back to what the host has, unless the same was changed again since.
+ */
+function keep(next: Partial<Placed>): void {
+  ++settingsGeneration; // a read on its way holds the earlier list
+  if (!pendingSaves) stored = placedNow();
+  const early = !sidebarLoaded.peek(), mine = Symbol(), parts = PARTS.filter((p) => next[p] !== undefined);
+  for (const p of parts) lastSave[p] = mine;
+  const latest = (o: Partial<Placed>): Partial<Placed> => Object.fromEntries(parts.filter((p) => lastSave[p] === mine).map((p) => [p, o[p]])) as Partial<Placed>;
+  batch(() => { for (const p of parts) (placed[p] as Signal<unknown>).value = next[p]; });
+  let shown = placedNow();
+  ++pendingSaves;
+  saveQueue = saveQueue.then(async () => {
+    let to = next;
+    if (early) {
+      if (!sidebarLoaded.peek()) {
+        stored = readPlaced(await api.coreSettings() as Record<string, unknown>);
+        // What the person has not touched is shown as it is kept; the rest comes with its own save.
+        show(Object.fromEntries(PARTS.filter((p) => !lastSave[p]).map((p) => [p, stored[p]])) as Partial<Placed>);
+        sidebarLoaded.value = true;
+      }
+      to = joined(stored, next);
+      show(latest(to));
+      shown = placedNow();
+    }
+    await api.saveCoreSettings(asSettings(to));
+    stored = { ...stored, ...to };
+  }).catch((e: unknown) => {
+    const back = latest(stored);
+    for (const p of parts) if (placed[p].peek() !== shown[p]) delete back[p];
+    show(back);
+    failToast(e);
+  }).finally(() => {
+    for (const p of parts) if (lastSave[p] === mine) delete lastSave[p];
+    if (--pendingSaves === 0 && reloadAfterSave) { reloadAfterSave = false; void loadSidebarWidgets(); }
+  });
 }
-
-/** One save after the other, whatever part of the sidebar's widgets it holds. */
-function queueSave(settings: Record<string, unknown>, saved: () => void, refused: () => void): void {
-  ++pendingSidebarSaves;
-  sidebarSaveQueue = sidebarSaveQueue.then(() => api.saveCoreSettings(settings))
-    .then(saved, (e) => { refused(); failToast(e); })
-    .finally(() => { if (--pendingSidebarSaves === 0 && reloadAfterSidebarSave) { reloadAfterSidebarSave = false; void loadSidebarWidgets(); } });
-}
+const save = (side: SidebarWidget[]): void => keep({ side });
 
 /** Change the person's sets and, with `show`, the sidebar's whole list, as one save: neither is ever kept without the other. */
-export function saveMySets(sets: MySets, show?: { items: SidebarWidget[]; one: boolean }): void {
-  ++settingsGeneration;
-  if (!pendingSidebarSaves) confirmedSidebarWidgets = sidebarWidgets.peek();
-  const was = { sets: mySets.peek(), one: sidebarStack.peek() };
+export function saveMySets(sets: MySets, shown?: { items: SidebarWidget[]; one: boolean }): void {
   // Read back as the next load will read it, so the same sets are not taken for changed ones.
-  const next = parseMySets(sets);
-  batch(() => { mySets.value = next; if (show) { sidebarWidgets.value = show.items; sidebarStack.value = show.one; } });
-  queueSave({ [MY_SETS_KEY]: next, ...(show ? { ...sidebarSetting(show.items), [SIDEBAR_STACK_KEY]: show.one } : {}) },
-    () => { if (show) confirmedSidebarWidgets = show.items; },
-    () => batch(() => {
-      if (mySets.peek() === next) mySets.value = was.sets;
-      if (show && sidebarWidgets.peek() === show.items) { sidebarWidgets.value = confirmedSidebarWidgets; sidebarStack.value = was.one; }
-    }));
+  keep({ sets: parseMySets(sets), ...(shown ? { side: shown.items, one: shown.one } : {}) });
 }
-
-/** Keep the list of widgets on screen; one save after the other, so a move and a fold in quick succession both stay. */
-export function saveKept(next: KeptWidget[]): void {
-  ++settingsGeneration;
-  if (!pendingSidebarSaves) confirmedSidebarWidgets = sidebarWidgets.peek();
-  const was = keptWidgets.peek();
-  keptWidgets.value = next;
-  queueSave({ [KEPT_WIDGETS_KEY]: serializeKept(next) }, () => {}, () => { if (keptWidgets.peek() === next) keptWidgets.value = was; });
-}
-
-function saveTopbar(next: SidebarWidget[]): void {
-  const before = topbarWidgets.value;
-  topbarWidgets.value = next;
-  api.saveCoreSettings({ [TOPBAR_WIDGETS_KEY]: serializeSidebarWidgets(next) }).catch((e) => { topbarWidgets.value = before; failToast(e); });
-}
+/** Keep the list of widgets on screen. */
+export const saveKept = (kept: KeptWidget[]): void => keep({ kept });
+const saveTopbar = (top: SidebarWidget[]): void => keep({ top });
 /** Show the sidebar's widgets one at a time, or all of them. */
-export function setSidebarStack(on: boolean): void {
-  ++settingsGeneration; // a read on its way holds the earlier choice
-  const before = sidebarStack.peek();
-  sidebarStack.value = on;
-  api.saveCoreSettings({ [SIDEBAR_STACK_KEY]: on }).catch((e) => { sidebarStack.value = before; failToast(e); });
-}
+export const setSidebarStack = (one: boolean): void => keep({ one });
 export const addToTopbar = (w: { app: string; widget: string; input?: Record<string, unknown> }) => saveTopbar(addTopbarWidget(topbarWidgets.value, w));
 export const removeFromTopbar = (id: string) => saveTopbar(topbarWidgets.value.filter((x) => x.id !== id));
 export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }) => { unfold(WIDGETS_FOLD); return save(addSidebarWidget(sidebarWidgets.value, w)); };
@@ -302,13 +349,8 @@ export function removeAllFromSidebar(ids: string[]): void {
 }
 export const removeFromSidebar = (id: string) => save(removeSidebarWidget(sidebarWidgets.value, id));
 export function moveInSidebar(id: string, delta: number) {
-  const stored = sidebarWidgets.value;
-  const visible = stored.filter((w) => appById.value.has(w.app));
-  const moved = moveSidebarWidget(visible, id, delta);
-  if (moved === visible) return;
-  // Only reorder the visible slots. Widgets from other workspaces keep their positions.
-  let i = 0;
-  save(stored.map((w) => appById.value.has(w.app) ? moved[i++] ?? w : w));
+  const next = moveShownWidget(sidebarWidgets.value, id, delta, (w) => appById.value.has(w.app));
+  if (next !== sidebarWidgets.value) save(next);
 }
 /** The per-widget theme control: `patch` is `{mode?, tint?, split?, preset?}` (`tint: null` removes the tint), `null` resets to the default look. */
 export const styleInSidebar = (id: string, patch: Parameters<typeof setSidebarWidgetStyle>[2]) => { const next = setSidebarWidgetStyle(sidebarWidgets.value, id, patch); if (next !== sidebarWidgets.value) save(next); };
@@ -334,10 +376,10 @@ export function addAnotherToSidebar(w: { app: string; widget: string; input?: Re
 // ---------------------------------------------------------------- the add flow
 
 /** Install the app of a catalogue-only widget through the Library's flow; resolves when it is installed. Set by the page that owns the dialog. */
-export interface PlaceRequest { widget: GalleryWidget; target: Target; size: "s" | "m" | "l" | "xl" }
+export interface PlaceRequest { widget: GalleryWidget; /** Home keeps its own (state/homeWidgetsStore.ts). */ target: Exclude<Target, "home">; size: "s" | "m" | "l" | "xl" }
 
 /** The Dashboard (an app) turns these into tiles: the shell asks its headless action, which queues them in its inbox. Answers the tile's id. */
-async function addToDashboard(r: Pick<PlaceRequest, "widget" | "size">): Promise<string | undefined> {
+export async function addToDashboard(r: { widget: Pick<GalleryWidget, "appId" | "widget">; size: PlaceRequest["size"] }): Promise<string | undefined> {
   const res = await api.invoke({ action: "dashboard.tile.add.v1", input: { kind: "widget", app: r.widget.appId, widget: r.widget.widget, size: r.size } });
   if (res.status === "denied") throw new Error(res.error.message);
   if (res.status === "pending") throw new Error("The Dashboard needs your approval first. Check Requests.");
@@ -357,11 +399,20 @@ export async function addAllToDashboard(ws: Pick<PlaceRequest, "widget" | "size"
 }
 /** Take out exactly these; one that was on the Dashboard before stays. */
 export async function takeOffDashboard(ids: string[]): Promise<void> {
-  try {
-    const res = await api.invoke({ action: TILE_REMOVE, input: { ids } });
-    if (res.status === "denied") throw new Error(res.error.message);
-    if (res.status === "pending") throw new Error("The Dashboard needs your approval first. Check Requests.");
-  } catch (e) { failToast(e); }
+  try { await removeFromDashboard(ids); } catch (e) { failToast(e); }
+}
+/** The same, for a caller that says itself why it did not work. */
+export async function removeFromDashboard(ids: string[]): Promise<void> {
+  const res = await api.invoke({ action: TILE_REMOVE, input: { ids } });
+  if (res.status === "denied") throw new Error(res.error.message);
+  if (res.status === "pending") throw new Error("The Dashboard needs your approval first. Check Requests.");
+}
+/** Whether this widget is on the Dashboard as it was last kept. A tile that waits for the Dashboard to open is not counted. */
+export async function onDashboard(app: string, widget: string): Promise<boolean> {
+  const res = await api.invoke({ action: "dashboard.widgets.list.v1", input: {} });
+  if (res.status !== "ok") return false;
+  const list = (res.output as { widgets?: unknown } | undefined)?.widgets;
+  return Array.isArray(list) && list.some((w) => (w as { source?: unknown } | null)?.source === `${app} widget ${widget}`);
 }
 
 /** The active organisation, when the person may change its team layout (D4: the portal's Dashboard layout). */
@@ -434,7 +485,8 @@ export function wireWidgets(): void {
       ++contextVersion;
       requests.clear();
       widgetStates.value = {};
-      for (const w of watchedWidgets().values()) void readWidget(w);
+      // The host refreshes the widgets of the context they were watched in, so the new one is told too.
+      rewatchAll();
     });
   });
   eventTaps.add((ev: MiniEvent) => {
@@ -454,6 +506,8 @@ export function wireWidgets(): void {
       for (const w of watchedWidgets().values()) void readWidget(w, w.app === back);
     }
     // A newer yes or a line put back from the Trust ledger sends no word that an area is back; the grants say so.
+    // The stream is open again, or events were lost: a new host watches nothing yet, and a changed setting may have gone unsaid.
+    if (ev.type === "hello" || ev.type === "events.lagged") { rewatchAll(); void loadSidebarWidgets(); }
     if (ev.type === "trust.changed" || ev.type === "request.decided" || ev.type === "apps.changed") void recheckWidgetsTaken();
   });
   effect(() => {
@@ -470,6 +524,8 @@ export function wireWidgets(): void {
     // The lists are read untracked: this effect runs when the shell, the workspace or the app list changes, never because a list did.
     untracked(() => { void loadSidebarWidgets(); });
   });
+  // A hidden window costs the host nothing: it is told that nothing is on screen, and again what is once the window is shown.
+  document.addEventListener("visibilitychange", () => { rewatchAll((holder) => !OTHER_WINDOW.has(holder)); });
   // Nobody reads "Updated 14 min ago" in a hidden window: the clock stops, and moves at once on show if it is behind.
   visibleInterval(() => { widgetNow.value = Date.now(); }, 30_000);
 }

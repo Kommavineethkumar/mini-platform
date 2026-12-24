@@ -78,6 +78,7 @@ export function sandboxPlatform(p: AgentPlatform, kv: SandboxKv): AgentPlatform 
     saveSkill: undefined,
     updateSkill: undefined,
     resetSkill: undefined,
+    removeSkill: undefined,
     ...(p.bgStart ? { bgStart: async () => { throw new Error("Dry run: no background command was started."); }, bgKill: async () => { throw new Error("Dry run: no background command was stopped."); } } : {}),
     emit: () => undefined,
     invoke: async (...args: Parameters<AgentPlatform["invoke"]>) => {

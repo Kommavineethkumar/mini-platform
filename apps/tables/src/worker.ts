@@ -1,8 +1,10 @@
-// The headless half: the launcher's list of table files and its search, the widget with the ones opened lately, and taking one off that list. Reading, changing and saving a table happens in the
-// view, on the person's own press; no action here (or in the view) answers with what is in a file. The one thing written from here
-// is a log the person set up in another app of Mini: rows at the end of the CSV file they chose (append.ts), never by an agent.
+// The headless half: the launcher's list of table files and its search, the widget with the ones opened lately, taking one off that list, and
+// what Mini's Agent hears of a table when the person asks it something (agentAnswers.ts). Changing and saving a table happens in the
+// view, on the person's own press. The one thing written from here is a log the person set up in another app of Mini: rows at the end
+// of the CSV file they chose (append.ts), never by an agent.
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { type AnswerInput, type Answered, answerFor, type Looked, type LookInput, look, type Unclear } from "./agentAnswers";
 import { type Added, appendRows, appendWords, createTable, type Known, namesOf, readRows } from "./append";
 import { diskOver, plainBase64 } from "./diskOver";
 import { Keep, pathKey, type Recent, readRecent, type Store } from "./keep";
@@ -24,6 +26,8 @@ export type TablesActions = {
   /** The tables a log can go into, by name, for that same app's own list. */
   "tables.files.v1": { input: Record<string, never> | undefined; output: { files: { path: string; name: string; folder: string }[] } };
   "tables.widget.recent.v1": { input: Record<string, never> | undefined; output: WidgetData };
+  "tables.look.v1": { input: LookInput; output: Looked };
+  "tables.answer.v1": { input: AnswerInput; output: Answered | Unclear };
 };
 
 /** The launcher waits 10 s for an answer, and a list that is there at once beats a complete one. */
@@ -117,4 +121,7 @@ export default defineWorker<TablesActions>({
   async "tables.widget.recent.v1"(_input, ctx) {
     return recentTables(isPerson(ctx) ? await new Keep(storeOf(ctx)).recents(false) : [], Date.now());
   },
+
+  "tables.look.v1": (input, ctx) => look(ctx, input, (path) => new Keep(storeOf(ctx)).recent(path)),
+  "tables.answer.v1": (input, ctx) => answerFor(ctx, input, (path) => new Keep(storeOf(ctx)).recent(path)),
 });

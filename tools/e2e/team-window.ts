@@ -7,8 +7,9 @@ const NOTES = "dev.mini.notes";
 const MIN = 60_000;
 
 /** The team, its notes, and what Mini itself shares about them (`core/people`, `core/items`, `core/shelf`). */
-export async function teamWindow({ apps = [NOTES], empty = false }: { apps?: string[]; empty?: boolean } = {}) {
-  const t = await team({ people: [{ name: "Asha", window: true }, "Ben", "Priya"], apps });
+/** `as`: what the person whose window it is may do here; a member when left out. */
+export async function teamWindow({ apps = [NOTES], empty = false, as }: { apps?: string[]; empty?: boolean; as?: "admin" | "viewer" | "guest" } = {}) {
+  const t = await team({ people: [{ name: "Asha", window: true, ...(as ? { role: as } : {}) }, "Ben", "Priya"], apps });
   const asha = t.of("Asha"), ben = t.of("Ben"), priya = t.of("Priya");
   type Person = typeof asha;
   await asha.call("PUT", "/settings", { onboarding: { done: true } });

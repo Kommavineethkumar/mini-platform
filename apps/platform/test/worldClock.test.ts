@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
+import { createTestHost } from "@mini/sdk/testing";
 import manifest from "../manifest.json";
+import worker from "../src/worker";
 import { MAX_CITIES, cityOf, readCities, withCity, withoutCity, worldClock, type City } from "../src/worldClock";
 
 const T0 = Date.UTC(2026, 2, 1, 12, 0);
@@ -31,13 +33,30 @@ describe("world clock", () => {
   it("adds once, moves to the top and takes off, also two names in one zone", () => {
     const two = withCity(withCity([], TOKYO), PARIS);
     expect(withCity(two, TOKYO)).toEqual([TOKYO, PARIS]);
-    expect(withCity(two, { zone: "Europe/Paris", label: "Paris" }, true)).toEqual([PARIS, TOKYO]);
+    expect(withCity(two, { zone: "Europe/Paris", label: "Paris" }, 0)).toEqual([PARIS, TOKYO]);
     const both = withCity([DELHI], { zone: "Asia/Kolkata", label: "Mumbai" });
     expect(both.map((c) => c.label)).toEqual(["Delhi", "Mumbai"]);
     expect(withoutCity(both, "Asia/Kolkata", "Delhi").map((c) => c.label)).toEqual(["Mumbai"]);
     const full = Array.from({ length: MAX_CITIES }, (_, i) => ({ zone: "UTC", label: `C${i}` }));
     expect(() => withCity(full, TOKYO)).toThrow("Take one off first");
     expect(readCities([TOKYO, null, { zone: 1 }, "x"])).toEqual([TOKYO]);
+  });
+
+  it("moves and takes off the city of the row that was pressed, and Undo puts it back in its place", async () => {
+    const host = createTestHost({ manifest, now: T0 });
+    type Add = { city: string; label?: string };
+    for (const c of [{ city: "Tokyo" }, { city: "Delhi" }, { city: "Asia/Kolkata", label: "Grandma" }, { city: "Paris" }] as Add[]) await host.run(worker, "platform.clock.add.v1", c);
+    const clock = async () => worldClock(readCities(host.kv.get("clock:cities")), T0), rows = async () => { const d = await clock(); return "items" in d ? d.items : []; };
+    const names = async () => (await rows()).map((r) => r.title), before = await names();
+    const grandma = (await rows())[2]?.more ?? [];
+    await host.run(worker, grandma[1]?.id ?? "", grandma[1]?.input);
+    expect(await names()).toEqual(["Tokyo", "Delhi", "Paris"]);
+    const off = grandma[1] as { done?: string; undo?: { id: string; input: unknown } };
+    expect(off.done).not.toContain("Grandma");
+    await host.run(worker, off.undo?.id ?? "", off.undo?.input);
+    expect(await names()).toEqual(before);
+    await host.run(worker, grandma[0]?.id ?? "", grandma[0]?.input);
+    expect(await names()).toEqual(["Grandma", "Tokyo", "Delhi", "Paris"]);
   });
 
   it("makes data Mini can draw, empty or not, as its preview is", () => {

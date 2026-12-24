@@ -336,13 +336,19 @@ export function saysCost(card: { kind?: unknown; title?: unknown; cost?: Partial
 
 // ---------------------------------------------------------------- copy helpers (spec 5.5)
 
-/** Middle ellipsis so a path keeps its file name and an address keeps its domain. */
+/**
+ * Middle ellipsis so a path keeps its file name and an address keeps its domain. Between words the cut falls on a space, so no part of
+ * a word is left on either side of it; a path, an address or a long word has none near and is cut where it is. Never longer than `max`.
+ */
 export function middleEllipsis(s: string, max = 40): string {
   const t = String(s ?? "");
   if (t.length <= max) return t;
   const keep = max - 1;
   const tail = Math.ceil(keep * 0.6);
-  return `${t.slice(0, keep - tail)}…${t.slice(t.length - tail)}`;
+  let head = keep - tail, end = t.length - tail;
+  if (t[head] !== " ") { const i = t.lastIndexOf(" ", head - 1); if (i > 0 && i * 2 >= head) head = i; }
+  if (t[end - 1] !== " ") { const i = t.indexOf(" ", end); if (i >= 0 && (i - end) * 2 <= tail) end = i; }
+  return `${t.slice(0, head).replace(/ +$/, "")}…${t.slice(end).replace(/^ +/, "")}`;
 }
 
 export { looksLikeSecret };

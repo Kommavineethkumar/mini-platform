@@ -87,6 +87,7 @@ try {
   await until("the group closed", async () => (await state()).tabs.length === 1, 5_000);
   await page.getByTestId("band-more").first().click();
   await page.getByRole("menuitem", { name: "More…" }).click();
+  await page.getByRole("menuitem", { name: /^Opens by itself/ }).click();
   await sleep(300);
   await page.screenshot({ path: join(SHOTS, "page-sets-3-more.png") });
   await page.getByRole("menuitem", { name: /^Morning/ }).click();

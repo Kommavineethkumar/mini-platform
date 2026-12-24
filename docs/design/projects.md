@@ -52,7 +52,7 @@ press opens one and leaves the tray where it is. One that is gone says "Moved or
 project's environment has a folder inside the workspace's own, that comes first, as "Project folder"; Files is told it as a path in
 the workspace, and nothing of a folder anywhere else. Coming into a project opens nothing and goes nowhere.
 
-The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
+The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`; the Dashboard has none, see below),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 The Browser also hears the folder of the project's environment, as a path from the workspace's folder and only when it is in there, so a
 copy of a download from one of the project's pages can go in its `downloads` folder.
@@ -85,7 +85,8 @@ added while the filter is on is not put in the project; Board says that it does 
 History, Bookmarks, Read later and Downloads can show only the project's. While the person is in a project and the list has something of
 it, one row over the list offers "In <its name>" and "Everything", with how many there are. It starts on Everything until the person
 chooses, and then as they last left it. Search, days, folders and kinds work inside it. Leaving the project, presenting or locking shows
-everything again at once.
+everything again at once. With History by workspace on (Labs), History asks one question on that row instead of two: "In <its name>", "This
+workspace" or "All workspaces" ([history-by-workspace.md](history-by-workspace.md)).
 
 * **What belongs.** The project's own pages, and pages visited, bookmarked, put in Read later or downloaded in one of its tabs, or in a
   tab opened from those, while the person was in the project. A tab they opened by itself does not count until it is put in.
@@ -101,6 +102,28 @@ everything again at once.
   "Clear these" and takes only the files that show.
 
 Code: `apps/browser/src/core/projectTrail.ts` (pure), `projectTrail.ts` (storage), `ui/ProjectOnly.tsx` (the row).
+
+### A project's own widgets on the Dashboard
+
+A widget can be kept for one project: "Only in <its name>" in its menu while the person is in the project, or in the notice after adding one.
+It shows while they are in that project and steps aside everywhere else. In the project its own widgets come first, in a band of their
+own under one line with the project's colour and name, and the rest follow. "Only these" sets the rest aside until "Show the rest" is
+pressed, and is remembered for each project. A project with no widgets of its own has the Dashboard as it always is.
+
+* **What the Dashboard is told.** Which project the person is in (`key`; a team's project keeps the team's id), its name and its colour, and
+  nothing else: not what is in it, how much, what it is for or its environment. The word is taken back while presenting, locked or watched, as for every
+  app, and what is kept for the project steps aside at once.
+* **What is kept.** By widget, the project's key and the name it was last heard with, in this workspace's storage beside the layout. Never in the
+  layout, so an export, a team's layout and what the Agent can list of the Dashboard say nothing of it. The note of drawn widgets
+  that the Browser's new tab page and the Agent can read leaves out what is kept for a project, also while the person is in it.
+* **Nothing can be lost.** While editing, every widget shows where the layout has it, and one kept for a project carries the project's name.
+  "Show everywhere" in Edit widget or the menu lets it go, also when the project was deleted or the lab is off: the Dashboard is not
+  told of either, so its widgets stay aside until then. While presenting or locked they do not show while editing either.
+* **Needs you** is where people are waited for. It cannot be kept for a project, and "Only these" leaves it.
+* **With the parts of the day.** A widget with both a part of the day and a project shows when both hold.
+* A dashboard the organization fixed shows everything and offers none of this.
+
+Code: `apps/dashboard/src/core/projectTiles.ts` (pure), `projectTilesState.ts` (which tiles, and what is kept), `ui/ProjectTiles.tsx`.
 
 **Reader's shelf.** In a project, Reader's start screen shows every PDF of the project as a book on a shelf, each where the project has
 it, so a book keeps its place. A spine is wider the more pages it has, and a ribbon hangs as far down as the person has read. The

@@ -22,6 +22,6 @@ it("fits what the shell takes with every other row on, and leaves no title over 
   expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
   expect(full).toContain(COLLECT_ITEM);
   expect(full).toContain("menu:closePrivate");
-  expect(full.includes("t2")).toBe(full.some((id) => id.startsWith("unsnooze:")));
-  expect(full.includes("t3")).toBe(full.some((id) => id.startsWith("pageSet:")));
+  expect(full.includes("g:snoozed")).toBe(full.some((id) => id.startsWith("unsnooze:")));
+  expect(full.includes("g:sets")).toBe(full.some((id) => id.startsWith("pageSet:")));
 });

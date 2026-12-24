@@ -10,7 +10,7 @@ export function office(d: Draft) {
   const rooms = new Map<string, { head: number; entries: Record<string, { value?: unknown; tomb?: true; seq: number; at: number; by: string }> }>();
   const people: { send(data: Record<string, unknown>): void }[] = [];
   const portal: string[] = [];
-  function person(id: string, role = "member", o: { team?: boolean; kv?: [string, unknown][] } = {}) {
+  function person(id: string, role = "member", o: { team?: boolean; kv?: [string, unknown][]; version?: string } = {}) {
     const win = new Window({ url: "http://127.0.0.1:7561/apps/x/ui/index.html" });
     const kv = new Map<string, unknown>(o.kv), saved: { text(): Promise<string> }[] = [], toShell: Record<string, unknown>[] = [];
     const shell = { postMessage: (m: Record<string, unknown>) => { toShell.push(m); } };
@@ -66,7 +66,7 @@ export function office(d: Draft) {
     new Function("window", "document", ...Object.keys(more), files["ui/records.js"] ?? "")(win, win.document, ...Object.values(more));
     const context = o.team === false ? { workspace: "local:w" } : { workspace: "ws_1", account: "acc_1", org: "org_1" };
     const write = role !== "viewer";
-    send({ type: "init", hostUrl: "http://127.0.0.1:7561", token: `token-of-${id}`, app: { id: "acme.deals", version: "0.1.0" }, context, ...(o.team === false ? {} : { collab: { kind: "workspace", key: "w:acc_1/org_1/ws_1", account: "acc_1", orgId: "org_1", workspaceId: "ws_1", label: { workspace: "Sales", org: "Acme" }, role, capabilities: { canRead: true, canWrite: write, canArrange: write, isPersonal: false }, self: { id, name: id } } }) });
+    send({ type: "init", hostUrl: "http://127.0.0.1:7561", token: `token-of-${id}`, app: { id: "acme.deals", version: o.version ?? "0.1.0" }, context, ...(o.team === false ? {} : { collab: { kind: "workspace", key: "w:acc_1/org_1/ws_1", account: "acc_1", orgId: "org_1", workspaceId: "ws_1", label: { workspace: "Sales", org: "Acme" }, role, capabilities: { canRead: true, canWrite: write, canArrange: write, isPersonal: false }, self: { id, name: id } } }) });
     const el = (s: string) => win.document.querySelector(s) as unknown as HTMLElement & { value: string };
     const self = {
       win, kv, saved, toShell, send, el,

@@ -86,7 +86,7 @@ export interface OpenFile {
   edits: Edits;
   notice: Notice | null;
   /** A table that is no file yet, and where it was read. It has no path, and is kept under its key until it is saved. */
-  made: { key: string; source?: Source } | null;
+  made: { key: string; source?: Source; example?: true } | null;
   refused: Refused | null;
   /** Finding out whether a workbook can lose a row. */
   checking: boolean;
@@ -186,11 +186,11 @@ export class Desk {
   /** An empty table to type into. */
   begin(): Promise<OpenFile> { return this.make({ name: "New table", ...EMPTY }); }
   /** A table made of cells: pasted, handed over by another app, or kept here from last time. */
-  async make(from: Making & { name: string; key?: string; source?: Source }): Promise<OpenFile> {
+  async make(from: Making & { name: string; key?: string; source?: Source; example?: true }): Promise<OpenFile> {
     const key = from.key ?? newKey(), id = `new:${key}`, here = this.files.find((f) => f.id === id);
     if (here) { this.show(here); return here; }
     const f = this.add(id, "", from.name);
-    f.made = { key, ...(from.source ? { source: from.source } : {}) };
+    f.made = { key, ...(from.source ? { source: from.source } : {}), ...(from.example ? { example: true } : {}) };
     this.tell();
     await this.load(f, async () => ({ bytes: new Uint8Array(), stamp: { size: 0, mtime: 0 } }), undefined, () => newTable(from, this.dayFirst()));
     this.typed(f);
@@ -201,7 +201,7 @@ export class Desk {
     const v = f.sheets.get(0);
     if (!f.made || f.status !== "ready" || !v || !holdsAnything(v.shown)) return null;
     const s = v.shown;
-    return { key: f.made.key, name: f.name, at: this.now(), ...(f.made.source ? { source: f.made.source } : {}), columns: s.columns.map((c) => (c.unnamed ? "" : c.name)), rows: all(s.rows).map((r) => s.columns.map((_, c) => s.text(r, c))) };
+    return { key: f.made.key, name: f.name, at: this.now(), ...(f.made.source ? { source: f.made.source } : {}), ...(f.made.example ? { example: true } : {}), columns: s.columns.map((c) => (c.unnamed ? "" : c.name)), rows: all(s.rows).map((r) => s.columns.map((_, c) => s.text(r, c))) };
   }
   /** Writes the table to a new file of the workspace, and goes on in it. Words for the person when it could not be. */
   async saveMade(name: string, f = this.front): Promise<{ ok: true; path: string } | { ok: false; words: string }> {
@@ -398,6 +398,8 @@ export class Desk {
     this.drop(f);
     this.tell();
   }
+  /** A table that is no file goes for good, unlike one that is closed. */
+  discard(f: OpenFile): void { if (!f.made) return; const { key } = f.made; this.drop(f); void this.d.keep.dropMade(key).catch(() => {}); this.tell(); }
   private drop(f: OpenFile): void {
     this.stops.get(f)?.abort();
     clearTimeout(this.waits.get(`draft:${f.id}`));
@@ -467,6 +469,28 @@ export class Desk {
     this.inOrder(v, asked);
     Object.assign(v, { asked, only, chosen: null, byModel: how.byModel, talk: { words: how.words ?? "", note: how.note, sent: how.sent } });
     this.counted(f, v);
+  }
+  /**
+   * Opens a file at an answer the Agent gave from it (agentAnswers.ts), with the rows behind it gathered. The question is counted
+   * again over the table as it is now, so what stands here is always true of it; one that no longer fits is said, not bent.
+   */
+  async openAt(input: unknown, sheet: unknown, kept: unknown): Promise<OpenFile> {
+    const f = await this.open(input);
+    if (f.status !== "ready" || this.front !== f) return f;
+    if (typeof sheet === "string" && sheet) {
+      const i = f.table?.sheets.findIndex((s) => s.name === sheet) ?? -1;
+      if (i < 0) { this.d.toastError(`${f.name} has no sheet called “${sheet.slice(0, 60)}” any more.`); return f; }
+      if (i !== f.sheet) await this.setSheet(i, f);
+    }
+    const v = this.view(f);
+    if (!v || !kept) return f;
+    const { asked, only } = unpackAsk(v.shown, kept);
+    if (!asked) { this.d.toastError("This table changed since that answer, so its question no longer fits. Ask it again here."); return f; }
+    // The answer was over all of the rows, not over the ones the table was narrowed to by hand.
+    Object.assign(v, { hand: [], words: "" });
+    this.ask({ ...asked, only }, {}, f, v);
+    this.choose("all");
+    return f;
   }
   /** One of the questions to start with, or one from a heading's menu. */
   start(q: Question): void { const v = this.view(), now = v && fits(v.shown, q); if (now) this.ask(now); }

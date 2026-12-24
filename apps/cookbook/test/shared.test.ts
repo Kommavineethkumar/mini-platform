@@ -1,6 +1,6 @@
 // The rules of the shared shopping list, without a page or a room.
 import { describe, expect, it } from "vitest";
-import { backTo, entryProblem, gotKey, lineKey, opsBetween, readShared, type SharedEntry, type SharedValue, sharedOut, signed } from "../src/shared";
+import { backTo, entryProblem, getsKey, gotKey, lineKey, opsBetween, readShared, type SharedEntry, type SharedValue, sharedOut, signed, youGet } from "../src/shared";
 import { changeLine, type Line, put, type Shopping, typedNeeds } from "../src/shopping";
 
 const TODAY = "2026-12-24";
@@ -35,6 +35,14 @@ describe("reading it", () => {
     expect(hers.groups[0]?.items.map((i) => [i.name, i.ticked, i.got, i.for[0]])).toEqual([["Leeks", false, undefined, "2 leeks, added by you"], ["Onions", true, "Ben got it", "2 onions, added by you"]]);
     expect(mine.groups[0]?.items.map((i) => [i.got, i.for[0]])).toEqual([[undefined, "2 leeks, added by Asha"], ["You got it", "2 onions, added by Asha"]]);
     expect(hers.text).toBe("Vegetables and fruit\n- Leeks, 2");
+  });
+  it("says who gets a thing by who wrote so, until someone got it", () => {
+    const will = [entry(lineKey("a1"), line("Onions")), entry(lineKey("a2"), line("Leeks", { at: 2 })), entry(getsKey("a1"), { name: "Ben" }, "ben"), entry(getsKey("a2"), { name: "Ben" }, "ben"), entry(gotKey("a2"), { name: "Asha" })];
+    const said = (me: string): unknown => sharedOut(readShared(will), me, TODAY).groups[0]?.items.map((i) => [i.name, i.gets, i.mine, i.got]);
+    expect(said("ben")).toEqual([["Onions", "You get it", true, undefined], ["Leeks", undefined, undefined, "Asha got it"]]);
+    expect(said("asha")).toEqual([["Onions", "Ben gets it", false, undefined], ["Leeks", undefined, undefined, "You got it"]]);
+    expect(entryProblem(getsKey("a1"), { name: "Ben" })).toBeNull(); expect(entryProblem(getsKey("a1"), { name: 5 })).toBe("name");
+    expect([youGet(0, 3), youGet(2, 3), youGet(3, 3), youGet(1, 1)]).toEqual(["", "You get 2 of them", "You get all of them", "You get it"]);
   });
   it("leaves out a tick whose thing is gone, and a name that would turn the line about", () => {
     const read = readShared([entry(gotKey("a9"), { name: "Ben" }), entry(lineKey("a1"), line("Onions")), entry(gotKey("a1"), { name: "Ben\u202E\nX" }, "ben")]);
@@ -72,6 +80,6 @@ describe("what a change writes", () => {
     const s = list(L("a", "Paneer", { parts: [p] }));
     changeLine(s, s.lines.a as Line, { amount: "400 g" });
     for (const x of s.lines.a?.parts ?? []) if (!x.who) Object.assign(x, signed(x, ben));
-    expect(sharedOut({ shopping: s, got: {} }, "ben", TODAY).groups[0]?.items[0]).toMatchObject({ amount: "400 g", for: ["200 g paneer, for Palak paneer (today), added by Asha", "400 g paneer, added by you"] });
+    expect(sharedOut({ shopping: s, got: {}, gets: {} }, "ben", TODAY).groups[0]?.items[0]).toMatchObject({ amount: "400 g", for: ["200 g paneer, for Palak paneer (today), added by Asha", "400 g paneer, added by you"] });
   });
 });
