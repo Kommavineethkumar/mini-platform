@@ -12,6 +12,7 @@ import { REMINDERS_APP, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, remindersC
 import { useApps } from "../common/data";
 import { plural } from "../common/format";
 import { useLoad, useNow, useRowMotion } from "../common/hooks";
+import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import { EVERY, EXAMPLES, counting, groupOf, grouped, previewOf, readReminders, readTyped, setInput, type Reminder } from "./logic";
@@ -81,6 +82,7 @@ function RemindersList() {
 
   const groups = grouped(all, now);
   const rows = useRef<HTMLDivElement>(null);
+  useRowStops(() => rows.current, ".rem-row", all.length > STOPS_FROM);
   useRowMotion(rows, groups.flatMap((g) => g.rows.map((r) => r.id)));
 
   return (

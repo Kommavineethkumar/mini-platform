@@ -8,6 +8,7 @@ import { activeContext } from "../../state/store";
 import { updatingApps } from "../../state/updates";
 import { offerFromEntry } from "../../state/updatesModel";
 import { useRowMotion } from "../common/hooks";
+import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import { AppIcon } from "../common/ui";
 import { catalogKey, entryByline, type RichEntry } from "./logic";
 import { contextKey } from "./savedCatalog";
@@ -24,6 +25,7 @@ export function UpdatesList(props: {
   const note = updateAllNote(plan);
   const list = useRef<HTMLUListElement>(null);
   useRowMotion(list, props.entries.map(catalogKey));
+  useRowStops(() => list.current, "[data-update-row]", props.entries.length > STOPS_FROM);
   const all = !!updatingAll();
   const everything = async () => {
     // Drawn for a workspace the person has left, or before its catalogue was checked: nothing starts.
