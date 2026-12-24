@@ -757,7 +757,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/conversations/{id}/reactions", get(conversation_reactions))
         .route("/orgs/{org}/conversations/{id}/pins", get(conversation_pins))
         .route("/orgs/{org}/conversations/{id}/messages/{message}/pin", post(pin_message))
-        .route("/orgs/{org}/conversations/{id}/messages/{message}", axum::routing::patch(correct_message).delete(take_back_message))
+        .route("/orgs/{org}/conversations/{id}/messages/{message}", get(conversation_message).patch(correct_message).delete(take_back_message))
         .route("/orgs/{org}/conversations/{id}/messages/{message}/reactions", post(react_to_message))
         .route("/orgs/{org}/conversations/{id}/read", post(read_conversation))
         .route("/orgs/{org}/conversations/{id}/members", post(conversation_members_change))
@@ -3250,6 +3250,7 @@ tx_handlers! {
     read get_conversation(Path((org, id)): Path<(String, String)>) |tx, u| messages::get(tx, u, &org, &id);
     read conversation_reactions(Path((org, id)): Path<(String, String)>, Q(q): Q<message_marks::MarksQ>) |tx, u| message_marks::list(tx, u, &org, &id, q);
     read conversation_pins(Path((org, id)): Path<(String, String)>) |tx, u| message_pins::list(tx, u, &org, &id);
+    read conversation_message(Path((org, id, message)): Path<(String, String, String)>) |tx, u| messages::one(tx, u, &org, &id, &message);
     read conversation_messages(Path((org, id)): Path<(String, String)>, Q(q): Q<messages::HistoryQ>) |tx, u| messages::history(tx, u, &org, &id, q);
 }
 async fn conversation_message_receipt(
