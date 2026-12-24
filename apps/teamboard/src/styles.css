@@ -431,7 +431,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .ps-title { flex: 1; min-width: 0; }
 .ps-when { flex: none; color: var(--muted); font-size: var(--fs-sm); }
 .ps-plan p { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); }
-.tb-nomatch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) 0; color: var(--muted); font-size: var(--fs-sm); }
+.tb-nomatch { flex: none; }
 /* While the filters are open their button stays pressed in, so what opened the row below is plain. */
 .tb-bar > .btn[aria-expanded="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
 .tb-sync { display: inline-flex; align-items: center; padding: 0 var(--sp-1); min-height: var(--icon-hit); }

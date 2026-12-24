@@ -18,7 +18,7 @@ import { completionPending, type PendingCompletion } from "./completionPending";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
 import { CardFaces, OpenBy, useOpenTasksBy } from "./presence";
 import { boardDoneColumn, reviewMoveReason } from "./core";
-import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, ProgressMark, RiskPills, WorkPill } from "./parts";
+import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, NoMatches, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
 import { openTasks, shownTask, type OpenTasks, type RowKind } from "./openTasks";
@@ -1924,6 +1924,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const timelineMilestoneError = view === "timeline" && effMs !== "none" ? milestoneError : null;
   const empty = !!data && tasks.length === 0 && adding === null && !hasTimelineTargets;
   const nothingMatches = filtering && !searchPending && shown.length === 0 && tasks.length > 0;
+  const noMatches = <NoMatches words={query.trim() ? `No tasks match “${query.trim()}”${activeCount > (groupDef ? 1 : 0) ? " with these filters" : ""}.` : undefined} onShowAll={showAllTasks} />;
   const embedded = inShell();
   const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board<span class="tb-personal-where"> · On this device</span></Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
   // the empty state owns the primary "New task", so the header leaves it out while the board is empty
@@ -2177,26 +2178,21 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && !empty && <DueStrip due={due} part={filteringBy} quiet={todays.length > 0 || rounds.asking} />}
       {data && !empty && <div ref={viewArea} class="tb-view"><NewBy.Provider value={reads}><FollowBy.Provider value={follows.mine}><GoingBy.Provider value={going}>
       {view === "table" && (
-        <TableView doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
+        <TableView noMatches={noMatches} doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           view={shownBy} filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} since={sinceOnly} several={several} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
           addSlot={adding !== null ? <div class="tv-add"><QuickAdd already={already} line={line} draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v, d, said) => quickAdd(adding, t, v, d, said)} onClose={() => setAdding(null)} /></div> : undefined} />
       )}
 
       {view === "timeline" && (
-        <TimelineView doneColumn={doneColumn} tasks={shown} milestones={timelineMs} milestonesUnavailable={!!timelineMilestoneError} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length} alsoOn={surface.alsoOn}
+        <TimelineView noMatches={noMatches} doneColumn={doneColumn} tasks={shown} milestones={timelineMs} milestonesUnavailable={!!timelineMilestoneError} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length} alsoOn={surface.alsoOn}
           onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} onReschedule={can.write ? reschedule : undefined}
           onRescheduleSuperseded={() => {
             if (liveBoardApi.current === api) mini.ui.toast("The due date changed while you were dragging. Your move wasn’t applied.");
           }} />
       )}
 
-      {/* Nothing matches: say so once, above the columns, with the one step that brings the tasks back. */}
-      {view === "board" && nothingMatches && (
-        <div class="tb-nomatch">
-          <span>{query.trim() ? `No tasks match “${query.trim()}”${activeCount > (groupDef ? 1 : 0) ? " with these filters" : ""}.` : "No tasks match these filters."}</span>
-          <Button size="sm" kind="ghost" onClick={showAllTasks}>Show all tasks</Button>
-        </div>
-      )}
+      {/* Nothing matches: say so once, above the columns. */}
+      {view === "board" && nothingMatches && noMatches}
       {view === "board" && (
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           <OpenBy.Provider value={openBy}>
