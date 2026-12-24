@@ -377,7 +377,7 @@ function Composer({ t, item, still, put, onAsk }: { t: Thread; item: DiscussedIt
           onInput={(e) => { change({ ...draft, text: e.currentTarget.value }); look(e.currentTarget); }}
           onKeyDown={onKey} onClick={(e) => { if (at) look(e.currentTarget); }} onBlur={() => setAt(null)} />
       </div>
-      <StatusHint scope={item.scope} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
+      <StatusHint scope={item.scope} item={item} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
       <div class="idisc-send">
         <Button class="idisc-ask" size="sm" kind="ghost" disabled={sending} onClick={toQuestion}>Ask with answers</Button>
         <Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button>
@@ -424,7 +424,7 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
         {!people.length && <p class="idisc-quiet" role="status">{found.status === "failed" ? "Mini cannot look people up right now. Check the connection and type the name again." : found.status === "ready" ? "No one found." : "Looking for people"}</p>}
         {people.length > PEOPLE_SHOWN && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
-      <StatusHint scope={item.scope} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />
+      <StatusHint scope={item.scope} item={item} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />
       <textarea class="inp" rows={2} aria-label="Note" placeholder="Add a note (optional)" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
       {failed && <ErrorNote error={`Not handed over. ${failed}`} />}
       <p class="idisc-quiet">{who ? `${who.name} gets a notification, and everyone here sees it is with them.` : "They get a notification, and everyone here sees who it is with."}</p>

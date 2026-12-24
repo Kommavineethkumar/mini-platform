@@ -245,7 +245,7 @@ function entryFor(entries: ReadonlyMap<string, DiscussionEntry>, title: string):
 }
 
 /** The item a mention in a discussion is about, where the index of its workspace has it. */
-function discussedIn({ account, org, note }: InboxItem): { scope: CollabScope; entry: DiscussionEntry } | undefined {
+export function discussedIn({ account, org, note }: InboxItem): { scope: CollabScope; entry: DiscussionEntry } | undefined {
   if (typeof note.title !== "string" || !parseDiscussionTitle(note.title)) return undefined;
   for (const { scope: s, entries } of indexes.value.values()) {
     const here = s.kind === "project" ? bareId(note.projectId ?? "") === bareId(s.projectId) : !note.projectId;

@@ -13,7 +13,7 @@ import { follow, followedPerson, following, goToPerson, peopleHere, peopleOpen, 
 import { announce } from "../state/announce";
 import { followNote, placeOf, type Person } from "../state/peopleHereLogic";
 import { activeLabel, toast } from "../state/store";
-import { awayWithStatus, myStatus, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
+import { awayWithStatus, beforeGo, myStatus, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
 import { statusWords } from "../state/teamStatusLogic";
 import { openAsk } from "../state/whoToAskStore";
 import { canHand, openHand } from "../state/handWorkStore";
@@ -72,7 +72,7 @@ function PeoplePopover({ anchor }: { anchor: () => HTMLElement | null }) {
     const r = anchor()?.getBoundingClientRect();
     return { x: Math.max(8, Math.min(r ? r.right - WIDTH : Infinity, window.innerWidth - WIDTH - 8)), y: r ? r.bottom + 6 : 48 };
   });
-  const close = () => { peopleOpen.value = false; statusForm.value = false; queueMicrotask(() => returnFocus(opener ?? anchor())); };
+  const close = () => { peopleOpen.value = false; statusForm.value = false; beforeGo.value = null; queueMicrotask(() => returnFocus(opener ?? anchor())); };
   return <Popover x={at.x} y={at.y} width={WIDTH} role="dialog" label="Who is here" modal onClose={close}><PeopleList onClose={close} /></Popover>;
 }
 
@@ -124,7 +124,7 @@ function PeopleList({ onClose }: { onClose: () => void }) {
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the rows inside; the dialog around it is the Popover's
-    <div class="inbox people" onKeyDown={onKeyDown} ref={list}>
+    <div class="inbox people" data-going={(!picking && beforeGo.value?.up) || undefined} onKeyDown={onKeyDown} ref={list}>
       <header class="inbox-head">
         <h2 class="people-h">Here now</h2>
         <span class="muted inbox-org" title={where.project ?? where.workspace}>{where.project ?? where.workspace}</span>

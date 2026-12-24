@@ -17,7 +17,7 @@ import { peopleHere } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
 import { contexts, eventTaps } from "./store";
 import { reachable } from "./teamShelf";
-import { cleanStatus, isOver, parseStatus, statusEntryId, statusSays, statusValue, whoSees, type End, type TeamStatus } from "./teamStatusLogic";
+import { cleanStatus, isAway, isOver, parseStatus, statusEntryId, statusSays, statusValue, whoSees, type End, type TeamStatus } from "./teamStatusLogic";
 import { visibleInterval } from "./visibleInterval";
 
 const enc = encodeURIComponent;
@@ -25,6 +25,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 /** The form in "Here now" is open. */
 export const statusForm = signal(false);
+/** "Before you go" (frame/BeforeYouGo.tsx) is offered under the person's own row: for the place in front when they said that they are away. `up`: it has something to show. */
+export const beforeGo = signal<{ scope: CollabScope; up: boolean } | null>(null);
 
 // ---------------------------------------------------------------- where
 
@@ -62,6 +64,8 @@ const current = computed<ReadonlyMap<string, TeamStatus>>(() => new Map([...(roo
 /** What a teammate in the workspace in front says of themselves now. */
 export const statusOf = (userId: string): TeamStatus | undefined => current.value.get(userId);
 export const myStatus = computed<TeamStatus | undefined>(() => { const me = statusScope.value?.self?.id; return me ? current.value.get(me) : undefined; });
+/** The person says that they are away. Undefined while nobody can tell. */
+export const amAway = computed<boolean | undefined>(() => (room.value?.status !== "ready" ? undefined : !!myStatus.value && isAway(myStatus.value)));
 /** "Leo says: Back on Monday", for a choice about a person in `scope`; "" when they say nothing, or it is another workspace's. */
 export function statusHint(scope: CollabScope | undefined, person: { id: string; name: string }): string {
   const at = room.value?.scope, s = !scope || (scope.account === at?.account && bareId(scope.workspaceId) === bareId(at?.workspaceId)) ? statusOf(person.id) : undefined;
@@ -256,7 +260,7 @@ export function wireStatus(): void {
         untracked(() => {
           const r = room.peek();
           if (key !== was) {
-            was = key; tidied = 0; asked = new Set(); statusForm.value = false;
+            was = key; tidied = 0; asked = new Set(); statusForm.value = false; beforeGo.value = null;
             room.value = scope && { scope, head: 0, status: "loading", entries: new Map() };
             if (scope) void load(scope);
             if (now) void tellOthers();
@@ -288,5 +292,5 @@ export function wireStatus(): void {
 export function resetStatusForTests(): void {
   for (const stop of stops ?? []) stop();
   stops = null; asked = new Set(); freshAt = 0; reads.clear();
-  batch(() => { room.value = null; names.value = { key: "", of: new Map() }; statusForm.value = false; clock.value = Date.now(); });
+  batch(() => { room.value = null; names.value = { key: "", of: new Map() }; statusForm.value = false; beforeGo.value = null; clock.value = Date.now(); });
 }

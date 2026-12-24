@@ -44,7 +44,7 @@ the other suggestions.
   a mark, news goes back a week. The person's own messages, bots and team layout are never news to them.
 * **A teammate is live, not news.** Someone at a shared item is shown for as long as they are there, first, and in at most two of
   the four places while there is other news. The row goes there, so a teammate with nothing shared open has no row.
-* **What changed is one line, never a list.** It counts items, leaves out what the rows above it show ("4 other things"), and is not
+* **What changed is one line, never a list.** Back from being away, it first says what came of the items the person handed over: "While you were away, Sam finished Launch plan". It counts items, leaves out what the rows above it show ("4 other things"), and is not
   one of the four places. It has the mark of the "What changed" sheet: looking at the page does not clear it, looking at the sheet
   does. It comes in once the Portal has answered, at the end of the section. The person's own changes are never in it.
 * **The shelf is there from the start.** It is drawn from what this computer saw last, so the page does not move when the Portal

@@ -26,6 +26,9 @@ export interface TeamStatus extends End {
   seq: number;
 }
 
+/** It says they are away: it ends as a day begins. An hour in a meeting is not being away, and "until I clear it" may be anything. */
+export const isAway = (s: End): boolean => s.day !== undefined;
+
 /** A person's one entry. */
 export const statusEntryId = (userId: string): string => `status:${userId}`;
 
