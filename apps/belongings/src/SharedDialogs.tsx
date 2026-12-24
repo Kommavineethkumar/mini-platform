@@ -11,6 +11,7 @@ import type { Keeper } from "./keeper";
 import { PictureAdder } from "./Pictures";
 import { RECALL_DAYS } from "./recall";
 import { fold, NAME_MAX, PLACE_MAX } from "./thing";
+import { WANT_DAYS, WANT_MAX_DAYS } from "./wanted";
 import { bookableOf, bookAllProblem, choices, TOGETHER_MAX, together } from "./together";
 
 /** A small form that stays open, with what was typed, until its change is made. */
@@ -53,12 +54,12 @@ function PictureField({ team, own, url, onChange }: { team: string; own?: string
 }
 
 /** `own`: it comes from the person's own list, so say what stays behind. `cover`: its small picture there. */
-export function TellDialog({ team, item, picture, own, cover, start, onSave, onClose }: { team: string; item?: Item; picture?: string; own?: boolean; cover?: string; start?: { name: string; place?: string }; onSave: (told: Told) => Promise<void>; onClose: () => void }) {
+export function TellDialog({ team, item, picture, own, cover, start, wanted, onSave, onClose }: { team: string; item?: Item; picture?: string; own?: boolean; /** Who is told that there is one now. */ wanted?: string; cover?: string; start?: { name: string; place?: string }; onSave: (told: Told) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(item?.name ?? start?.name ?? ""), [place, setPlace] = useState(item?.place ?? start?.place ?? ""), [about, setAbout] = useState(item?.about ?? "");
   const [ask, setAsk] = useState(item ? !!item.ask : !!own), [shown, setShown] = useState(picture ?? "");
   const over = (what: string, v: string, max: number) => (v.trim().length > max ? `Shorten the ${what} to ${max} characters.` : "");
   return (
-    <Form title={item ? `Change what ${team} sees` : own ? `Share with ${team}` : "Add a shared thing"} sub={own ? `Everyone in ${team} sees only what is on this form. The price, serial number, notes and ${cover ? "other photos" : "photos"} stay with you.` : `Everyone in ${team} sees it, and who has it.`}
+    <Form title={item ? `Change what ${team} sees` : own ? `Share with ${team}` : "Add a shared thing"} sub={own ? `Everyone in ${team} sees only what is on this form. The price, serial number, notes and ${cover ? "other photos" : "photos"} stay with you.` : wanted ? `${wanted} is told that you have one. Everyone in ${team} sees it, and who has it.` : `Everyone in ${team} sees it, and who has it.`}
       yes={item ? "Save changes" : own ? "Share it" : "Add it"} typed={[name, place, about, ask, shown]} onSave={() => onSave({ name, place, about, ask, picture: shown })} onClose={onClose}
       check={() => (!name.trim() ? "Give it a name, like “Projector”." : over("name", name, NAME_MAX) || over("place", place, PLACE_MAX) || over("last field", about, ABOUT_MAX))}>
       {(save) => <>
@@ -70,6 +71,21 @@ export function TellDialog({ team, item, picture, own, cover, start, onSave, onC
           <Radio name="bl-ask" checked={!ask} onChange={() => setAsk(false)} label="Anyone takes it" />
           <Radio name="bl-ask" checked={ask} onChange={() => setAsk(true)} label={item ? "People ask first" : "People ask me first"} />
         </fieldset>
+      </>}
+    </Form>
+  );
+}
+
+/** `what`: what was searched for in vain. */
+export function WantDialog({ team, what, today, onSave, onClose }: { team: string; what: string; today: string; onSave: (what: string, by: string) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(what), [by, setBy] = useState(addDays(today, WANT_DAYS));
+  return (
+    <Form title="Ask who has a thing" sub={`Everyone in ${team} sees what you look for. Whoever has one can share it.`} yes="Ask everyone" typed={[name, by]} onSave={() => onSave(name, by)} onClose={onClose}
+      check={() => (!name.trim() ? "Say what you look for, like “Label printer”." : name.trim().length > NAME_MAX ? `Shorten the name to ${NAME_MAX} characters.` : !isDay(by) ? "Pick the last day you need it by." : by < today ? "Pick today or a later day."
+        : by > addDays(today, WANT_MAX_DAYS) ? `Pick a day in the next ${WANT_MAX_DAYS} days.` : "")}>
+      {(save) => <>
+        <Field label="What do you need" value={name} onInput={setName} placeholder="Label printer" onEnter={save} autoFocus />
+        <DateField label="Needed by" value={by} min={today} onInput={setBy} hint="After this day the question goes away by itself." />
       </>}
     </Form>
   );

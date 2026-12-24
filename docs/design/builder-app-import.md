@@ -45,7 +45,8 @@ adds what is missing or replaces everything; both can be undone. Every value in 
 
 `<app>.<table>.import.v1` (`local`) takes up to 500 `records` and answers `{ added, updated, skipped, problems: [{ row, message }] }`. With `match`,
 a field, a record that is here already is changed, not added again, so the same list can be sent every day. One that does not fit is
-left out and said by its place. While records are shared it is refused, as `add` is.
+left out and said by its place. With `once`, a name for the list, the same list sent again is not added twice, also after it broke
+off halfway: Builder brings in the rows of a spreadsheet that way (`builder-from-sheet.md`). While records are shared it is refused, as `add` is.
 
 ## Size and speed
 

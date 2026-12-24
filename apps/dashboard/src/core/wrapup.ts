@@ -73,6 +73,8 @@ export interface WrapInput {
 export interface WrapLine { id: string; icon: string; text: string; note?: string; open: OpenTarget }
 export interface Wrap {
   finished: FinishedLine[]; finishedEmpty: string;
+  /** Focus time that is not beside something finished. */
+  focused: FinishedLine[];
   /** The person's tasks that were for today: each stands with a choice. */
   settle: SettleItem[];
   /** Times set aside today that are over. */
@@ -161,7 +163,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
   const todos = input.notes.installed && !input.notes.hidden && !silent.has("notes") ? datedOf(input.dated, today) : [];
   if (todos.length) waits.push({ id: "todos", icon: "note", text: `${plural(todos.length, "to-do")} due in Notes`, note: todos.slice(0, 2).map((t) => t.text).join(", "), open: { app: NOTES, view: "main", ...(todos.every((t) => t.id === todos[0]?.id) ? { params: { noteId: todos[0]?.id, ...(todos.length === 1 && todos[0]?.open ? { todo: todos[0].open } : {}) } } : {}) } });
 
-  const finished = finishedLines({
+  const { finished, focused } = finishedLines({
     now, board, wasOpen: new Set([...picks, ...(input.seenOpen ?? []), ...(dayIn(carried, today)?.moved ?? []).map((m) => m.id)]), focus: focus ?? [], ticked: ticked ?? [],
     // The list holds only the latest runs: when all of them started today there may be more.
     runs: { count: (runs ?? []).filter((r) => r.status === "done" && r.endedAt && dayOf(r.endedAt) === today).length, least: !!runs && runs.length >= RUNS_ASKED && runs.every((r) => dayOf(r.startedAt) === today) },
@@ -188,7 +190,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
   if (scheduleCut) notes.push("Schedule holds more events than could be read, so one may be missing here.");
   if (hidden.length) notes.push(`Hidden while someone else may be looking: ${listWords(hidden)}.`);
   return {
-    finished, settle, passed, waits, board, notes,
+    finished, focused, settle, passed, waits, board, notes,
     finishedEmpty: unknown("board", "notes", "focus", "runs") ? "Nothing to list yet. Not every app could be read." : "Nothing is recorded as finished today. A lot of good work leaves no record here.",
     openEmpty: unknown("board", "runs") || (input.requests && !input.requests.ok && input.requests.reason === "error") ? "Nothing to list. Not every app could be read." : told ? "Nothing else is open for today. Enjoy the rest of your day." : "Nothing was left open for today.",
     // With no Schedule and nothing due there is nothing to say about tomorrow, so the part is left out.
@@ -206,10 +208,14 @@ export const NOTE_MAX = 200;
 /** One line is written a day; lines not ticked off stay, up to this many (the oldest goes first). */
 const NOTES_KEPT = 7;
 
-export interface WrapNote { /** The day it was written on. */ day: string; text: string }
+/** `from`: the day it is for and first shows on, the next one the person works; the day after it was written when left out. */
+export interface WrapNote { /** The day it was written on. */ day: string; text: string; from?: string }
 export interface WrapRecord { from: number; /** The day "Done for today" was pressed. */ doneOn: string; notes: WrapNote[] }
 export const emptyRecord = (): WrapRecord => ({ from: DEFAULT_HOUR, doneOn: "", notes: [] });
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const nextDay = (day: string): string => dayAfter(new Date(`${day}T12:00`).getTime());
+/** The day a line is for. */
+export const dayFor = (n: WrapNote): string => n.from ?? nextDay(n.day);
 
 export function parseRecord(v: unknown): WrapRecord {
   const r = emptyRecord();
@@ -218,19 +224,19 @@ export function parseRecord(v: unknown): WrapRecord {
   if (typeof v.doneOn === "string" && DAY_RE.test(v.doneOn)) r.doneOn = v.doneOn;
   for (const n of Array.isArray(v.notes) ? v.notes : []) {
     if (!isObj(n) || typeof n.day !== "string" || !DAY_RE.test(n.day)) continue;
-    r.notes = withNote(r.notes, n.day, typeof n.text === "string" ? n.text : "");
+    r.notes = withNote(r.notes, n.day, typeof n.text === "string" ? n.text : "", typeof n.from === "string" && DAY_RE.test(n.from) ? n.from : undefined);
   }
   return r;
 }
 
-/** The notes with the one written on `day` set to `words` (none when empty), oldest first. */
-export function withNote(notes: WrapNote[], day: string, words: string): WrapNote[] {
+/** The notes with the one written on `day` set to `words` (none when empty), oldest first. `from`: the day it is for, when that is not simply the next. */
+export function withNote(notes: WrapNote[], day: string, words: string, from?: string): WrapNote[] {
   const t = words.replace(/\s+/g, " ").trim().slice(0, NOTE_MAX);
   const rest = notes.filter((n) => n.day !== day);
-  return (t ? [...rest, { day, text: t }] : rest).sort((a, b) => a.day.localeCompare(b.day)).slice(-NOTES_KEPT);
+  return (t ? [...rest, { day, text: t, ...(from && from > nextDay(day) ? { from } : {}) }] : rest).sort((a, b) => a.day.localeCompare(b.day)).slice(-NOTES_KEPT);
 }
-/** Lines written on an earlier day: they show until ticked off. */
-export const notesDue = (r: WrapRecord, now: number): WrapNote[] => { const today = dayOf(now); return r.notes.filter((n) => n.day < today); };
+/** Lines written on an earlier day, from the day they are for: they show until ticked off. */
+export const notesDue = (r: WrapRecord, now: number): WrapNote[] => { const today = dayOf(now); return r.notes.filter((n) => dayFor(n) <= today); };
 
 /** Whether the card has its hour: from `from` until midnight, local time. */
 export type WrapPhase = "not-yet" | "open" | "folded";
