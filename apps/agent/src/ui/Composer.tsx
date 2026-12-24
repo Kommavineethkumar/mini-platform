@@ -111,7 +111,7 @@ export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
 /** The permission a message box starts with; the button names a permission only when it is another one. */
 const DEFAULT_PERMISSION: Mode = "ask";
 
-const RESEARCH_SUB = "Reads more sources, cites them and may take more steps";
+const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 
 /** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
 export const HERO_ACT_PLACEHOLDER = "What should Mini do?";
