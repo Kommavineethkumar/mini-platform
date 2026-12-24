@@ -5,27 +5,19 @@ import { formatShortcut, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { CHANGED, listNote, runWords } from "./model";
 import type { RunErrors } from "./useRunErrors";
 
-/** How long "Last run passed" stays. */
-export const PASSED_MS = 6000;
 /** Rows of the list before "Show more". */
 const ROWS = 8;
 
-export function LastRunStatus({ runs }: { runs: RunErrors }) {
-  const { run, errors } = runs;
+/** `onPick`: Run and fix is on too, and gives up its place in the bar meanwhile: its list of commands opens from here. */
+export function LastRunStatus({ runs, onPick }: { runs: RunErrors; onPick?: () => void }) {
+  const { run, errors, shown } = runs;
   const [list, setList] = useState<{ x: number; y: number } | null>(null);
-  const [over, setOver] = useState("");
   const passed = !!run && !run.running && run.exit === 0 && !run.errors;
-  useEffect(() => {
-    if (!run || !passed) return;
-    const t = setTimeout(() => setOver(run.id), PASSED_MS);
-    return () => clearTimeout(t);
-  }, [run?.id, passed]);
   useEffect(() => { if (passed || !run) setList(null); }, [passed, !run]);
   const { words, tone } = run ? runWords(run) : { words: "", tone: "quiet" as const };
-  const shown = runs.on && !!run && over !== run.id;
   const show = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).closest(".ed-lastrun")?.getBoundingClientRect(); if (r) setList({ x: r.left, y: r.top - 6 }); };
   return <>
-    {shown && (passed ? <span class="sb ed-lastrun" data-tone="ok"><Icon name="check" size={11} />{words}</span> : (
+    {shown && run && (passed ? <span class="sb ed-lastrun" data-tone="ok"><Icon name="check" size={11} />{words}</span> : (
       <span class="sb ed-lastrun" data-tone={tone}>
         <button type="button" class="ed-lastrun-next" title={errors.length ? `Go to the next one (${formatShortcut("F8")})` : "See what ran"} onClick={(e) => { if (!errors.length || !runs.step(1)) show(e); }}>
           <Icon name={run.running ? "clock" : tone === "danger" ? "danger" : "warn"} size={11} />{words}
@@ -34,13 +26,13 @@ export function LastRunStatus({ runs }: { runs: RunErrors }) {
       </span>
     ))}
     {/* Said once a run ends, not while the person types; the words at the place itself are drawn where a screen reader is not told of them. */}
-    <span class="ed-problem-said" role="status">{shown && !run.running ? words : ""}</span>
+    <span class="ed-problem-said" role="status">{shown && !run?.running ? words : ""}</span>
     {runs.said && <span class="ed-problem-said">{runs.said}</span>}
-    {list && shown && !passed && <RunList runs={runs} at={list} onClose={() => setList(null)} />}
+    {list && shown && !passed && <RunList runs={runs} at={list} onPick={onPick} onClose={() => setList(null)} />}
   </>;
 }
 
-function RunList({ runs, at, onClose }: { runs: RunErrors; at: { x: number; y: number }; onClose(): void }) {
+function RunList({ runs, at, onPick, onClose }: { runs: RunErrors; at: { x: number; y: number }; onPick?: () => void; onClose(): void }) {
   const { run, errors, gone } = runs;
   const [all, setAll] = useState(false);
   if (!run) return null;
@@ -58,6 +50,7 @@ function RunList({ runs, at, onClose }: { runs: RunErrors; at: { x: number; y: n
       <MenuSep />
       {run.watching ? <p class="ed-lastrun-note">It checks again by itself when a file is saved.</p>
         : runs.canRun && run.command !== null && <MenuItem icon="term" sub="Put at the prompt in Terminal, for you to start" onClick={act(() => void runs.again())}>Run it again</MenuItem>}
+      {onPick && <MenuItem icon="play" onClick={act(onPick)}>Run something else…</MenuItem>}
       <MenuItem icon="agent" agent sub="With the errors and the code around them" onClick={act(() => void runs.ask())}>Ask the Agent</MenuItem>
     </Popover>
   );

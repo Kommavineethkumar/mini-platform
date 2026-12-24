@@ -12,7 +12,15 @@ export class LastCommand {
   /** For each chunk handed to xterm and not parsed yet: is it a replay (or what was missed while disconnected)? */
   private chunks: boolean[] = [];
 
-  constructor(private readonly term: Terminal, private readonly cwd: () => string) {}
+  /** The newest command that took over the screen (an editor, a pager), by its number in the log. */
+  private screenOf = 0;
+
+  constructor(private readonly term: Terminal, private readonly cwd: () => string) {
+    term.buffer.onBufferChange?.((b) => { const e = this.entry; if (b.type === "alternate" && e?.running) this.screenOf = e.n; });
+  }
+
+  /** The running or last command used the whole screen. */
+  get usedScreen(): boolean { const e = this.entry; return !!e && e.n === this.screenOf; }
 
   /** The running or last command. */
   get entry(): CmdEntry | null { return this.log.last; }

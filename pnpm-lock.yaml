@@ -768,6 +768,9 @@ importers:
 
   apps/notes:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/deck':
         specifier: workspace:*
         version: link:../../ui/deck
@@ -973,6 +976,9 @@ importers:
 
   apps/schedule:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -1125,6 +1131,9 @@ importers:
       '@mini/briefs':
         specifier: workspace:*
         version: link:../../ui/briefs
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -1280,6 +1289,9 @@ importers:
 
   apps/vault:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -1390,6 +1402,22 @@ importers:
       '@mini/types':
         specifier: workspace:*
         version: link:../../sdk/types
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
+  ui/bring:
+    dependencies:
+      '@mini/kit':
+        specifier: workspace:*
+        version: link:../kit
       preact:
         specifier: 10.29.8
         version: 10.29.8
