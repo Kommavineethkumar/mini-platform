@@ -14,6 +14,7 @@ import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
+import { rewordIn, undoReword } from "./todos/move";
 import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
 import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
@@ -788,6 +789,17 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     // The note's own update keeps the version before, says who wrote it and refuses a note that changed since this read.
     const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
     return { note, undo: undoTick(input, text) };
+  },
+
+  /** Change the words of one open to-do, found by what it said: how the widget moves its date to another day, and moves it back. */
+  async "notes.todo.reword.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const cur = await kv.get(ctx, id, input.expectedWorkspace);
+    if (!cur) throw new Error("That note is no longer here.");
+    if (isTrashed(cur)) throw new Error(IN_TRASH);
+    const text = rewordIn(cur.text, input);
+    const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
+    return { note, undo: undoReword(input, text) };
   },
 
   /** One more to-do in the note kept for them; that note is made on the first one, and again if it was put in Trash. */

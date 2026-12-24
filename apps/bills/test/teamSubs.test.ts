@@ -1,6 +1,6 @@
 // What may be in the room, when a subscription renews and what is asked about it.
 import { describe, expect, it } from "vitest";
-import { ended, type Entry, entryProblem, isLong, leftOver, needsMe, planned, renewalFrom, rowsOf, runsOn, stateText, type Sub, tell, type Told, usersText, yearly } from "../src/teamSubs";
+import { changeText, ended, type Entry, entryProblem, isLong, leftOver, needsMe, newPrice, pastAfter, planned, renewalFrom, rowsOf, runsOn, stateText, type Sub, tell, type Told, usersText, yearly } from "../src/teamSubs";
 
 const TODAY = "2026-12-24", asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };
 const sub = (x: Partial<Sub> = {}): Sub => ({ kind: "sub", name: "Hosting", amount: 1800000, currency: "INR", every: 1, unit: "year", start: "2027-01-10", owner: asha, ...x });
@@ -79,6 +79,41 @@ describe("who uses it", () => {
   it("says it in a few words", () => {
     const u = (uses: boolean) => ({ id: "x", name: "X", uses });
     expect([usersText([]), usersText([u(true), u(false)]), usersText([u(true), u(true)]), usersText([u(false)])]).toEqual(["", "1 uses it", "2 use it", "1 does not need it"]);
+  });
+});
+
+describe("what it cost before", () => {
+  const told = (x: Partial<Told> = {}): Told => ({ name: "Hosting", amount: 1800000, currency: "INR", varies: false, every: 1, unit: "year", next: "2027-01-10", last: false, cancelDays: null, about: "", ...x });
+  const past = [{ amount: 1500000, currency: "INR", until: "2026-06-01" }], say = (n: number, c: string) => `${c} ${n / 100}`;
+  it("takes earlier prices, the newest first, and nothing else", () => {
+    expect(entryProblem("p:1", { kind: "prices", past })).toBeNull();
+    for (const bad of [[], [{ ...past[0], amount: 0 }], [{ ...past[0], who: "x" }], [{ ...past[0], until: "soon" }], [...past, { ...past[0], until: "2026-07-01" }], Array(11).fill(past[0])]) expect(entryProblem("p:1", { kind: "prices", past: bad })).not.toBeNull();
+    expect(entryProblem("p:1", sub())).not.toBeNull();
+    expect(entryProblem("s:1", { kind: "prices", past })).not.toBeNull();
+  });
+  it("keeps the old price, unless it was a mistake or another one each time", () => {
+    const r = row(), next = pastAfter(r, told({ amount: 2000000 }), TODAY);
+    expect(next).toEqual([{ amount: 1800000, currency: "INR", until: TODAY }]);
+    expect(pastAfter(r, told({ name: "Web" }), TODAY)).toBe(r.past);
+    expect(pastAfter(r, told({ amount: 2000000, mistake: true }), TODAY)).toBe(r.past);
+    expect(pastAfter(row({ varies: true }), told({ amount: 2000000 }), TODAY)).toEqual([]);
+    // Changed again the same day: the one in between never held, and back again is no change.
+    const now = { sub: sub({ amount: 2000000 }), past: next };
+    expect(pastAfter(now, told({ amount: 2200000 }), TODAY)).toBe(next);
+    expect(pastAfter(now, told(), TODAY)).toEqual([]);
+    expect(pastAfter({ sub: sub(), past: Array(10).fill(past[0]) }, told({ amount: 1 }), TODAY)).toHaveLength(10);
+  });
+  it("stands with its subscription, and goes with it", () => {
+    const entries = [entry("p:1", { kind: "prices", past }), entry("s:1", sub()), entry("p:9", { kind: "prices", past }), entry("p:8", { kind: "prices", past }, "u2")];
+    const rows = rowsOf(entries, TODAY);
+    expect(rows.map((r) => r.past)).toEqual([past]);
+    expect(leftOver(entries, "u1")).toEqual(["p:9"]);
+    expect(rows.map((r) => changeText(r, say))).toEqual(["up from INR 15000"]);
+    // News for two months, and for a year where it has to be decided about.
+    expect([newPrice({ past, where: "running" }, "2026-07-31"), newPrice({ past, where: "running" }, TODAY), newPrice({ past, where: "decide" }, TODAY), newPrice({ past, where: "decide" }, "2027-07-01"), newPrice({ past: [], where: "decide" }, TODAY)]).toEqual([true, false, true, false, false]);
+    expect(changeText({ sub: sub({ amount: 100 }), past }, say)).toBe("down from INR 15000");
+    expect(changeText({ sub: sub({ currency: "USD" }), past }, say)).toBe("changed from INR 15000");
+    expect(changeText(row(), say)).toBe("");
   });
 });
 

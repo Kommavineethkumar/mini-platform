@@ -6,7 +6,7 @@
 // What each card draws has been through the shared redaction function at the person's own level, as on the sidebar: while Presenting
 // it shows no private line and nothing to press. While Mini is locked it does not open (state/widgetGlance.ts).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Dialog, Empty, Icon, WidgetCard, WidgetSkeleton, WidgetStateLine, type WgActions, type WgData } from "@mini/kit";
+import { AppIcon, Button, Dialog, Empty, Icon, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, type WgActions, type WgData } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset, type WidgetData, type WidgetOpen } from "@mini/types";
 import { api } from "../api/client";
 import { appById, openCore } from "../state/store";
@@ -30,10 +30,11 @@ function GlanceCard({ w, first, tab, onFocus, onKeyDown }: { w: SidebarWidget; f
   const app = appById.value.get(w.app);
   const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
   const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
+  const live = useCountdown(st?.data);
   const { said, say, clear } = useSaid();
   if (!app || !def) return null;
   const name = app.manifest.name;
-  const f = st?.data ? audienceFilter(st.data, def.privacy, "sidebar") : null;
+  const f = live ? audienceFilter(live, def.privacy, "sidebar") : null;
   const full = f?.level === "full" ? f.data as unknown as WidgetData | undefined : undefined;
   const drawn = f?.level === "glance" ? f.glance : undefined;
   const state = widgetLine(w, st);
