@@ -107,7 +107,7 @@ export const choiceDoing = (intent: string, data: Record<string, unknown>): stri
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : `takes ${choiceNoun(intent, data)}`;
+  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -118,13 +118,23 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes", "open.places"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder, a folder for a terminal and the files that changed, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal, the files that changed and the places a text names, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
+/**
+ * An app that did not come with Mini (made in Builder, or added) asks before every website it opens, whatever its page says: an
+ * address can carry what the app knows to that site, and the page alone decides when it is sent. `firstParty` is the host's word; a
+ * host too old to send it has no other apps, and an app the shell does not know asks. File and mail links stay on this computer.
+ */
+export function asksForSite(app: { firstParty?: boolean } | undefined, intent: string, data: Record<string, unknown>): boolean {
+  if (intent !== "open.url" || (app && app.firstParty !== false)) return false;
+  const kind = linkKind(data.url);
+  return kind !== "mail" && kind !== "file";
+}
 /** The one handler a sender named (a Lasso shortcut's `handler`) opens a view: it is used at once, with no chooser of one. */
 export const pinnedView = (handlers: readonly IntentHandler[]) => handlers.length === 1 && handlers[0]?.kind === "view";
 /**
@@ -142,6 +152,22 @@ export const onlyView = (handlers: readonly IntentHandler[]) => pinnedView(handl
 export const pressedAction = (handlers: readonly IntentHandler[]): boolean => {
   const h = handlers.length === 1 ? handlers[0] : undefined;
   return h?.kind === "action" && (h.sideEffect === "local" || h.sideEffect === "none") && isMiniAppId(h.appId);
+};
+
+// ---------------------------------------------------------------- an answer to a hand-off
+// An app may send an intent back to the one that handed it something (`replyTo`, the host-stamped `from`): "it still fails", to the
+// chat that offered the command. Only a pair Mini itself delivered counts, so naming an app is no way to reach one, or to find out
+// that it is installed. In memory, for this window.
+const handed = new Set<string>();
+const pair = (to: string, from: string) => `${to}\n${from}`;
+/** Mini delivered an intent of `from` to `to`. */
+export const noteHanded = (to: string, from: string): void => { handed.add(pair(to, from)); };
+/** Whether `app` may answer `to`. */
+export const mayAnswer = (app: string, to: string): boolean => handed.has(pair(app, to));
+/** Params an app opens a view with itself (`openView`): an intent in them came from that app, whatever they say. Only the host names another. */
+export const stampSender = (params: unknown, appId: string): unknown => {
+  const p = params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : null;
+  return p && typeof p.intent === "string" && p.from !== undefined && p.from !== appId ? { ...p, from: appId } : params;
 };
 
 /** The app id of a handler id (`<appId>/<action>` or `<appId>/view:<view>`, the host's `handler_id`). */
@@ -175,6 +201,7 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "show.file": { verb: "Show in", noun: "files", one: "a file", doing: "showing files" },
   "open.terminal": { verb: "Open a terminal in", noun: "terminals", one: "a folder", doing: "opening terminals" },
   "show.changes": { verb: "Show changes in", noun: "what changed", one: "what changed", doing: "showing what changed" },
+  "open.places": { verb: "Open the places in", noun: "places in files", one: "places in files", doing: "opening places in files" },
   "open.pdf": { verb: "Open with", noun: "PDFs", one: "a PDF", doing: "opening PDFs" },
   "open.review": { verb: "Open with", noun: "document reviews", one: "a document review", doing: "opening document reviews" },
   "create.note": { verb: "New note", noun: "new notes", one: "a note", doing: "making a note" },
@@ -193,7 +220,7 @@ export const intentVerb = (intent: string) => wordsOf(intent).verb;
 /** The chooser's title. The person asked to pick an app (`choose`): "Send to…", unless the thing is opened, shown or asked rather than sent. */
 export const chooserTitle = (intent: string, choose: boolean) => (choose && /^(?:create|focus)\./.test(intent) ? SEND_TO : intentVerb(intent));
 /** The words on the chooser's button. */
-export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : "Send");
+export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : "Send");
 /** One hand-off, as Activity says it: "Sent {a task} to Board". */
 export const intentOne = (intent: string) => wordsOf(intent).one;
 

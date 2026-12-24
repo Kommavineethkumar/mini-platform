@@ -6,6 +6,7 @@ import { CURRENCIES } from "./currencies";
 import { fullDate, monthText } from "./days";
 import { columnDecimals, toKept } from "./money";
 import { isTime, type Morning } from "./reminder";
+import { enterSaves } from "./ThingForm";
 import type { ThingRow } from "./rows";
 import { sayMoney } from "./viewMoney";
 import type { Actions, Deleted } from "./worker";
@@ -24,7 +25,7 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
   return (
     <Dialog title={row.lent ? "Change the loan" : "Lend it"} sub={row.name} width={400} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row.lent ? "Save changes" : "Lend it"}</BusyButton></>}>
-      <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={enterSaves(() => void save())}>
         <Field label="Who has it" value={to} onInput={setTo} placeholder="Ana" onEnter={() => void save()} autoFocus />
         <div class="bl-pair">
           <DateField label="Since" value={since} max={today} onInput={setSince} />

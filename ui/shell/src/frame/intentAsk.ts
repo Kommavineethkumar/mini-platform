@@ -20,6 +20,8 @@ export interface Ask {
   choose: boolean;
   /** What "Always use this for …" names (`choiceDoing`). */
   doing: string;
+  /** Mini asks every time for this one, so there is no "Always use this" to turn on. */
+  everyTime?: boolean;
   done: (choice: Choice | null) => void;
 }
 

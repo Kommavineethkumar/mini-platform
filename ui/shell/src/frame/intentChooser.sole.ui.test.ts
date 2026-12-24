@@ -106,7 +106,7 @@ describe("still asks", () => {
     installed = [{ ...view, appId: "acme.calendar" }];
     await asks(send("create.event"));
     installed = [focus("local")];
-    await asks(sendIntent("dev.mini.capital", "focus.start", { title: "Review" }, false, focus().id, undefined, undefined, true));
+    await asks(sendIntent("dev.mini.capital", "focus.start", { title: "Review" }, false, focus().id, undefined, undefined, undefined, false, true));
   });
 });
 
