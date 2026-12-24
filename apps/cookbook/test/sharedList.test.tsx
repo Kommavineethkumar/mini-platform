@@ -265,6 +265,13 @@ describe("who gets what", () => {
     await press("Undo");
     expect(items()).toEqual(["Leeks, Asha gets it", "Limes", "Onions"]);
   });
+  it("stays with whoever said it since, when a word is taken back", async () => {
+    await put(lineKey("a1"), thing("Leeks"));
+    await open(); await more("Leeks"); await press("I’ll get it"); await put(getsKey("a1"), { name: "Asha" });
+    await press("Undo"); expect(items()).toEqual(["Leeks, Asha gets it"]);
+    await put(getsKey("a1"), { name: "Ben" }, "me1"); await press("Leave it to others"); await put(getsKey("a1"), { name: "Asha" });
+    await press("Undo"); expect(items()).toEqual(["Leeks, Asha gets it"]);
+  });
   it("can be taken over from someone, without a way to put their word back", async () => {
     await put(lineKey("a1"), thing("Leeks")); await put(getsKey("a1"), { name: "Asha" });
     await open(); await more("Leeks"); await press("I’ll get it instead");
@@ -283,6 +290,8 @@ describe("who gets what", () => {
   it("comes back with Undo when I take my thing off, unless someone else said it meanwhile", async () => {
     await put(lineKey("a1"), thing("Leeks")); await put(getsKey("a1"), { name: "Ben" }, "me1"); await put(lineKey("a2"), thing("Limes", { at: 2 })); await put(getsKey("a2"), { name: "Asha" });
     await open(); await more("Leeks"); await press("Remove"); expect(items()).toEqual(["Limes, Asha gets it"]);
+    // The focus goes to what is beside it, so the arrow keys go on working.
+    expect(document.activeElement?.closest("[data-item]")?.getAttribute("data-item")).toBe("a2");
     await press("Undo"); expect(items()).toEqual(["Leeks, You get it", "Limes, Asha gets it"]);
     // Whose word it was is theirs to say again.
     await more("Limes"); await press("Remove"); await press("Undo"); expect(items()).toEqual(["Leeks, You get it", "Limes"]);
