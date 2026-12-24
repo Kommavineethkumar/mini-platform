@@ -32,6 +32,7 @@
 .cmp-count { min-width: 3.5em; padding-right: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: right; }
 
 .cmp-body { flex: 0 1 auto; min-height: 0; overflow: auto; border-radius: var(--r-md); background: var(--ground); box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: hairline ring */ }
+@media (forced-colors: active) { .cmp-body { border: 1px solid CanvasText; } }
 .cmp-body:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .cmp-text { padding: var(--sp-15) 0; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh-loose); }
 .cmp-row { display: grid; grid-template-columns: 4.5ch 3ch minmax(0, 1fr) 4.5ch 3ch minmax(0, 1fr); }

@@ -1,4 +1,5 @@
 /* A row dragged onto a folder: where it would go, in words at the foot of the list and on the folder itself. */
 .drag-move { position: absolute; inset: auto 0 0; z-index: 3; /* style-ok: above the file list and preview, below kit dialogs and sheets */ display: flex; justify-content: center; padding: var(--sp-4); pointer-events: none; }
 .drag-move > span { max-width: 100%; overflow: hidden; padding: var(--sp-15) var(--sp-35); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+@media (forced-colors: active) { .drag-move > span { border: 1px solid CanvasText; } }
 .files nav[aria-label] button.drop-over { border-radius: var(--r-sm); background: var(--a-drop); color: var(--ink); }

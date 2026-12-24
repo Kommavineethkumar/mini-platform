@@ -49,8 +49,8 @@ export function listed(entries: string[], host: string, blockList: boolean): boo
   const h = bare(host);
   return entries.some((raw) => {
     const e = (raw.trim().toLowerCase().split("/")[0] ?? "");
-    if (e.startsWith("*.")) { const r = e.slice(2); return h.endsWith("." + r) || (blockList && h === r); }
-    return h === e || (blockList && h.endsWith("." + e));
+    if (e.startsWith("*.")) { const r = e.slice(2); return h.endsWith(`.${r}`) || (blockList && h === r); }
+    return h === e || (blockList && h.endsWith(`.${e}`));
   });
 }
 
