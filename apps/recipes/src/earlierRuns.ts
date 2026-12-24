@@ -14,7 +14,7 @@ const isRun = (r: unknown): r is RunRecord => {
 
 /** Is there anything to read in it: an answer, what a step returned, or why it stopped? A skipped run or one handed to the Agent has none. */
 export function saysSomething(r: RunRecord): boolean {
-  if (r.status === "skipped") return false;
+  if (r.status === "skipped" || r.status === "waiting") return false; // one that waits is shown with its question
   return !!r.text?.trim() || r.steps.some((s) => s.status === "ok" && s.output !== undefined && s.output !== null) || (r.status !== "handoff" && runFailure(r) !== null);
 }
 

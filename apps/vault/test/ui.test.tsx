@@ -737,3 +737,23 @@ it("checks an older passphrase here, forgets it when Vault is hidden, and stores
   await act(async () => { mock.handlers.visibility?.({ visible: false }); mock.handlers.visibility?.(false); });
   expect(input("Passphrase").value).toBe("");
 });
+
+it("opens the item that was open again when the person comes back, and not one the vault no longer shows", async () => {
+  mock.items = [{ id: "v1", kind: "login", name: "Mail", site: "https://mail.example", username: "ana", hasTotp: true }, { id: "v2", kind: "login", name: "Shop", site: "https://shop.example", username: "ana", hasTotp: false }];
+  await act(async () => render(<App />, host));
+  await flush();
+  await act(async () => found("Shop", [...host.querySelectorAll<HTMLButtonElement>(".item")][1]).click());
+  expect(button("Show or edit in Settings")).toBeDefined();
+  const away = async (shown: boolean) => { await act(async () => mock.handlers.visibility?.(shown)); await flush(); };
+  await away(false);
+  expect(host.querySelector(".detail")).toBeNull();
+  await away(true);
+  expect(host.querySelector(".detail h3")?.textContent).toBe("Shop");
+  await away(false);
+  mock.locked = true;
+  await away(true);
+  expect(host.querySelector(".detail")).toBeNull();
+  mock.locked = false;
+  await act(async () => press("Refresh")); await flush();
+  expect(host.querySelector(".detail")).toBeNull();
+});

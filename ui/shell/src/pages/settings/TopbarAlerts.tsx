@@ -3,7 +3,7 @@
 // it (crates/mini-host/src/proactive.rs); this page reads `GET /api/v1/proactive` and writes the core settings.
 import { useEffect } from "preact/hooks";
 import { api } from "../../api/client";
-import { Banner, Button, EmptyPanel, ErrorNote, Locked, Select, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, EmptyPanel, ErrorNote, Locked, Select, Toggle } from "@mini/kit";
 import { LongList } from "./LongList";
 import type { ListFilter } from "./longListModel";
 import { MoreOptions, Setting, SettingGroup } from "./SettingsUi";
@@ -89,7 +89,7 @@ export function TopbarAlerts({ toast }: Partial<Pick<PageProps, "toast">>) {
     <SettingGroup id="topbar-alerts" data-testid="topbar-alerts" title="Alerts in the top bar" sub="Short alerts from apps that asked when you added them. Each goes away by itself.">
       <DndSetting />
       {o && !o.policyAllowed && (
-        <div class="muted" style={{ padding: "var(--sp-15) 0 var(--sp-3)", fontSize: textPx(12.5) }}><Locked text="Your organisation has turned alerts from apps off" /></div>
+        <div class="muted" style={{ padding: "var(--sp-15) 0 var(--sp-3)", fontSize: "var(--fs-sm)" }}><Locked text="Your organisation has turned alerts from apps off" /></div>
       )}
       {o && o.apps.length === 0 && <EmptyPanel size="compact" icon={null} title="No app asks to show alerts yet." />}
       {o && o.apps.length > 0 && <MoreOptions name="topbar-alert-apps" summary={`More options · top-bar alerts from each app (${o.apps.length})`} open={changed}>
@@ -121,7 +121,7 @@ export function TopbarAlerts({ toast }: Partial<Pick<PageProps, "toast">>) {
                 control={a.urgent.builtIn ? <Locked text="Built in" /> : <Toggle label={`Urgent alerts from ${a.name}`} on={a.urgent.allowed} disabled={a.muted || !a.consent} onChange={(v) => void setAppAlerts(a.appId, { urgent: v })} />} />
             )}
             </div>
-            {held && <div class="muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-05) 0 0" }}>Held back since Mini started: {held}.</div>}
+            {held && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-05) 0 0" }}>Held back since Mini started: {held}.</div>}
           </div>
         );
       }}</LongList>

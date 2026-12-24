@@ -13,6 +13,7 @@ import { addFound, addToProject, currentProject, deleteProjectWithUndo, editProj
 import { appName, entries } from "../../state/sidebar";
 import { activeContext } from "../../state/store";
 import { colorOf, keyOf, timeOf, type SbEntry } from "../../state/sidebarModel";
+import { MakeNew, makesFor } from "./ProjectMake";
 import { ProjectTile } from "./Projects";
 import { EntryIcon } from "./rows";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
@@ -36,7 +37,7 @@ export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelA
       {onAbout && <MenuItem icon="gear" onClick={run(() => openEnvSheet(p.id))}>Environment…</MenuItem>}
       {onAsk && <MenuItem icon="agent" sub="You see it before it is sent" onClick={run(onAsk)}>Ask the Agent about it…</MenuItem>}
       {asks > 0 && <MenuItem icon="chat" onClick={run(() => { pairSheet.value = p.id; })}>{asks === 1 ? "Can ask 1 project…" : `Can ask ${asks} projects…`}</MenuItem>}
-      {pages && pages.closed > 0 && <MenuItem icon="popout" onClick={run(pages.bringBack)}>{pages.closed === 1 ? "Open its closed page" : `Open its ${pages.closed} closed pages`}</MenuItem>}
+      {pages && pages.closed > 0 && <MenuItem icon="history" onClick={run(pages.bringBack)}>{pages.closed === 1 ? "Open its closed page" : `Open its ${pages.closed} closed pages`}</MenuItem>}
       {pages && pages.open > 0 && <MenuItem icon="x" sub={pages.open === 1 ? "It stays in the project" : "They stay in the project"} onClick={run(pages.putAway)}>{pages.open === 1 ? "Close its page" : `Close its ${pages.open} pages`}</MenuItem>}
       <MenuSep />
       <fieldset class="pj-colors" aria-label="Colour">
@@ -116,10 +117,12 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
   const above = new Set(rows.map(pathOf).filter(Boolean));
   const closed = itemsOfHits(hits, p, Date.now()).filter((i) => !now.has(itemKey(i)) && !above.has(pathOf(i)) && !rows.some((e) => holds({ items: [i] }, e)));
   const apps = launcherApps.value.filter((a) => hit(a.manifest.name)).slice(0, words.length ? ADD_ROWS : ADD_APPS);
+  const makes = makesFor(p).filter((m) => hit(`${m.label} ${m.app.manifest.name}`));
   return (
     <Popover x={at.x} y={at.y} width={288} onClose={onClose} label={`Add to ${p.name}`} role="dialog">
       <div class="pj-find"><Icon name="search" size={13} /><input type="text" placeholder="Find a page, note, file or app" aria-label={`Find something to add to ${p.name}`} value={q} onInput={(e) => setQ(e.currentTarget.value)} /></div>
       <div class="pj-pickl">
+        {makes.length > 0 && <><div class="sb-mh">Make new</div><MakeNew p={p} makes={makes} onMake={onClose} /></>}
         {rows.length > 0 && <div class="sb-mh">Open and recent</div>}
         {rows.map((e) => {
           const on = holds(p, e);
@@ -147,7 +150,7 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
             </button>
           );
         })}
-        {!rows.length && !apps.length && !closed.length && <p class="pj-cant" role="status">{busy ? "Looking…" : "Nothing here has those words."}</p>}
+        {!rows.length && !apps.length && !closed.length && !makes.length && <p class="pj-cant" role="status">{busy ? "Looking…" : "Nothing here has those words."}</p>}
       </div>
     </Popover>
   );

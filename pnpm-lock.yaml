@@ -35,6 +35,9 @@ importers:
       '@mini/deck':
         specifier: workspace:*
         version: link:../../ui/deck
+      '@mini/draw':
+        specifier: workspace:*
+        version: link:../../ui/draw
       '@mini/filetext':
         specifier: workspace:*
         version: link:../../ui/filetext
@@ -227,6 +230,9 @@ importers:
       '@mini/boardkit':
         specifier: workspace:*
         version: link:../../ui/boardkit
+      '@mini/draw':
+        specifier: workspace:*
+        version: link:../../ui/draw
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -1463,6 +1469,15 @@ importers:
         version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
 
   ui/deck:
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
+  ui/draw:
     devDependencies:
       typescript:
         specifier: 5.9.3

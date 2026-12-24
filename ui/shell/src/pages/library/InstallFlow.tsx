@@ -2,7 +2,7 @@
 // permissions need consent, then an Installing step while the host works and the installed screen.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini/types";
-import { Badge, Banner, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, SETTLE_SM, settle, textPx } from "@mini/kit";
+import { Badge, Banner, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, SETTLE_SM, settle } from "@mini/kit";
 import { api, HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
@@ -23,6 +23,9 @@ import { UNDO_GLYPH, UNDO_TONE } from "../../state/trustModel";
 import { elsewhereHeading } from "./incomingWords";
 import { TurnOnBackground } from "./TurnOnBackground";
 import "../../frame/approvalCard.css";
+
+/** The id a catalogue entry installs as, so its icon is drawn as it will be once it is here. A local or shared build keeps the icon it was given. */
+const listedId = (t: InstallTarget): string | undefined => (t.source.kind === "catalog" && !t.local && !t.shared && typeof t.source.packageId === "string" ? t.source.packageId : undefined);
 
 export interface InstallTarget {
   source: Record<string, unknown>;
@@ -179,10 +182,10 @@ export function InstallFlow(props: {
           <Button kind="primary" onClick={() => start(false, true)} disabled={act.busy}>{act.busy ? "Checking…" : "Install"}</Button>
         </>}>
         <div data-testid="install-shared" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
-          <AppIcon icon={target.icon} name={target.name} category={target.category} size={44} />
-          <div style={{ flex: 1, minWidth: 0, fontSize: textPx(13.5) }}>{target.about || "It is added to your Mini, for you only."}</div>
+          <AppIcon icon={target.icon} packId={listedId(target)} name={target.name} category={target.category} size={44} />
+          <div style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-body)" }}>{target.about || "It is added to your Mini, for you only."}</div>
         </div>
-        <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>{target.asks ? "It asks for nothing outside itself." : "If it asks for anything, you choose what to allow first."}</p>
+        <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{target.asks ? "It asks for nothing outside itself." : "If it asks for anything, you choose what to allow first."}</p>
         <MissingNote line={target.missing} />
         <ErrorNote error={act.error} />
       </Dialog>
@@ -200,12 +203,12 @@ export function InstallFlow(props: {
           <Button kind="primary" onClick={() => start(false, final)} disabled={act.busy}>{act.busy ? "Checking…" : copy.button}</Button>
         </>}>
         <div ref={step} data-testid="install-confirm" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
-          <AppIcon icon={target.icon} name={target.name} category={target.category} size={44} />
-          <div style={{ flex: 1, minWidth: 0, fontSize: textPx(13.5) }}>{copy.line}</div>
+          <AppIcon icon={target.icon} packId={listedId(target)} name={target.name} category={target.category} size={44} />
+          <div style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-body)" }}>{copy.line}</div>
         </div>
-        {target.asks && target.asks.length > 0 && <p style={{ margin: 0, fontSize: textPx(12.5) }}>{capabilitySummary(target.asks)}</p>}
+        {target.asks && target.asks.length > 0 && <p style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{capabilitySummary(target.asks)}</p>}
         <MissingNote line={target.missing} />
-        <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>{copy.next}</p>
+        <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{copy.next}</p>
         <ErrorNote error={act.error} />
       </Dialog>
     );
@@ -235,7 +238,7 @@ export function InstallFlow(props: {
 
 /** What the app says it cannot work without and this computer does not offer (`requires`). It never blocks the install: the person may be setting Mini up for later. */
 function MissingNote({ line }: { line?: string }) {
-  return line ? <p role="note" data-testid="install-missing" style={{ margin: 0, fontSize: textPx(12.5), color: "var(--warn-ink)" }}>{line}</p> : null;
+  return line ? <p role="note" data-testid="install-missing" style={{ margin: 0, fontSize: "var(--fs-sm)", color: "var(--warn-ink)" }}>{line}</p> : null;
 }
 
 /**
@@ -255,7 +258,7 @@ export function NeedsNote({ names }: { names: string[] | undefined }) {
   if (!names?.length) return null;
   const missing = found ? names.filter((n) => !found[n]) : [];
   return (
-    <p role="status" data-testid="install-needs" style={{ margin: 0, fontSize: textPx(12.5), color: missing.length ? "var(--warn-ink)" : undefined }} class={missing.length ? undefined : "muted"}>
+    <p role="status" data-testid="install-needs" style={{ margin: 0, fontSize: "var(--fs-sm)", color: missing.length ? "var(--warn-ink)" : undefined }} class={missing.length ? undefined : "muted"}>
       {`Runs ${names.join(", ")} on this computer. `}
       {!found ? null : missing.length ? `Not found: ${missing.join(", ")}. Install ${missing.length === 1 ? "it" : "them"} first, or this app will not work.` : "Found on this computer."}
     </p>
@@ -266,7 +269,7 @@ export function NeedsNote({ names }: { names: string[] | undefined }) {
 function TakenNote({ existing, name }: { existing: ExistingApp; name: string }) {
   return (
     <>
-      <div style={{ fontSize: textPx(13.5) }}>
+      <div style={{ fontSize: "var(--fs-body)" }}>
         You already have <b>{existingText(existing)}</b>. {name} uses the same app id but comes from someone else, so Mini did not install it over the top.
       </div>
       <Banner tone="danger" toneLabel="Warning" title={`Replacing removes ${existing.name} and cannot be undone.`}>
@@ -281,7 +284,7 @@ function TakenNote({ existing, name }: { existing: ExistingApp; name: string }) 
 /** Permission rows, each led by the permission's plain title with its exact id after it in small mono, then a plain sentence;
  *  New marks a change (L2). Each checkbox is named for its permission ("Terminal: Allow") so the name stays put while its
  *  checked state says on or off. */
-export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onToggle?: (id: string, on: boolean) => void }) {
+export function PermissionLines({ lines, plain, onToggle }: { lines: ReviewLine[]; /** Without the exact ids. */ plain?: boolean; onToggle?: (id: string, on: boolean) => void }) {
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
       {lines.map((l) => {
@@ -292,11 +295,11 @@ export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onTo
           <div style={{ display: "flex", gap: "var(--sp-25)", padding: "var(--sp-25) 0", borderTop: "1px solid var(--hair)" }}>
             <span style={{ color: info.sensitive ? "var(--warn-ink)" : "var(--muted)", paddingTop: 1 }}><Icon name={info.sensitive ? "warn" : "shield"} size={14} /></span>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: textPx(12.5), display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: "var(--sp-15)" }}>
+              <div style={{ fontSize: "var(--fs-sm)", display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: "var(--sp-15)" }}>
                 <span class={titled ? undefined : "mono"} style={{ fontWeight: "var(--fw-semibold)" }}>{info.title}</span>
-                {titled && <span class="mono muted" style={{ fontSize: "var(--fs-meta)" }}>{l.id}</span>}
+                {titled && !plain && <span class="mono muted" style={{ fontSize: "var(--fs-meta)" }}>{l.id}</span>}
               </div>
-              <div style={{ fontSize: textPx(12.5) }}>{hereWords(info.sentence)}</div>
+              <div style={{ fontSize: "var(--fs-sm)" }}>{hereWords(info.sentence)}</div>
               {l.reason && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Why: {l.reason}</div>}
               {l.perUse && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Allowing this only lets the app ask. You decide each time.</div>}
             </div>
@@ -356,7 +359,7 @@ export function useReviewConfirmation(reviewId: string | undefined, updating: bo
 
 /** A section heading in the review sheet: a real h3 for assistive tech that keeps the `.cap` label's look, so it drops
  *  the heading margin and display face it would otherwise take from the kit. */
-const REVIEW_LIST = { margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 };
+const REVIEW_LIST = { margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: "var(--fs-sm)", display: "flex", flexDirection: "column", gap: 3 };
 const CAP_HEADING = { margin: 0, fontFamily: "inherit" };
 
 export function ReviewDialog(props: {
@@ -433,16 +436,16 @@ export function ReviewDialog(props: {
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         {/* A fresh install keeps the listing's own picture from the card to here; the icon set dresses it once it is installed.
             With no listing (a file, an app from Builder), it is the picture the package brings. */}
-        <AppIcon icon={target.icon ?? review.app.icon} appId={props.updating || !target.icon ? target.appId ?? review.app.id : undefined} name={review.app.name} category={target.category} size={44} />
+        <AppIcon icon={target.icon ?? review.app.icon} appId={props.updating || !target.icon ? target.appId ?? review.app.id : undefined} packId={listedId(target)} name={review.app.name} category={target.category} size={44} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: "var(--fs-lead)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{review.app.name} {review.app.version}</div>
-          <div class="muted" style={{ fontSize: textPx(12.5) }}>{review.app.publisher}{fromFile ? " (not verified)" : ""}{props.updating && from ? ` · updating from ${from}` : ""}</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{review.app.publisher}{fromFile ? " (not verified)" : ""}{props.updating && from ? ` · updating from ${from}` : ""}</div>
         </div>
       </div>
-      {review.source && <div class="muted" data-testid="install-source" style={{ fontSize: textPx(12) }}>Comes from {sourceText(review.source)}.</div>}
-      {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
+      {review.source && <div class="muted" data-testid="install-source" style={{ fontSize: "var(--fs-sm)" }}>Comes from {sourceText(review.source)}.</div>}
+      {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{diff.join(" ")}</p>}
       {lines.length > 0 && (
-        <p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>
+        <p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>
           {capabilitySummary(lines.map((l) => ({ ...(l.constraints as object), id: l.id, reason: l.reason ?? "" })))}
         </p>
       )}
@@ -451,7 +454,7 @@ export function ReviewDialog(props: {
       {lab ? <div class="lib-touch"><CapabilityMap lines={mapLines} appName={review.app.name} brief onToggle={stale ? undefined : toggle} busy={props.busy} /></div> : (
         <fieldset aria-labelledby={permsHead} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
           <h3 class="cap" style={CAP_HEADING} id={permsHead}>Permissions</h3>
-          {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
+          {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: "var(--fs-sm)" }}>It asks for no permissions.</div>}
         </fieldset>
       )}
       {lab && <FourCells cells={reviewCells({
@@ -491,7 +494,7 @@ export function FourCells({ cells, testid = "review-cells", label = "The request
   const row: [string, ReviewCells[keyof ReviewCells]][] = [["What", cells.what], ["Where", cells.where], ["Cost", cells.cost], ["Undo", cells.undo]];
   return (
     <dl class="ac-cells" data-testid={testid} aria-label={label}
-      style={{ paddingTop: "var(--sp-25)", borderTop: "1px solid var(--hair)", fontSize: textPx(12.5) }}>
+      style={{ paddingTop: "var(--sp-25)", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-sm)" }}>
       {row.map(([term, c]) => (
         <div class="ac-cell" key={term} data-cell={term.toLowerCase()}>
           <dt>{term}</dt>
@@ -534,7 +537,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
       </>}>
       <div data-testid="install-ready" style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
         <AppIcon appId={app?.id} name={name} category={app?.manifest?.category} size={44} />
-        <div style={{ flex: 1, minWidth: 0, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+        <div style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-sm)", display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
           {about && <span class="lib-ready-about">{about}</span>}
           <span class={about ? "muted" : undefined}>{reachSentence(props.reach)} You can change that in its settings, in the Library.</span>
         </div>
@@ -542,7 +545,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
       {app?.id && <TurnOnBackground appId={app.id} />}
       {added.length > 0 && (
         <details class="set-disc lib-tech" data-testid="install-added"><summary>What it added</summary>
-          <ul style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: textPx(12.5) }}>{added.map((t) => <li key={t}>{t}</li>)}</ul>
+          <ul style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>{added.map((t) => <li key={t}>{t}</li>)}</ul>
         </details>
       )}
     </Dialog>
@@ -564,7 +567,7 @@ export function LocalDoneDialog(props: { app: InstalledApp; name: string; onDone
         <Button kind={openable ? undefined : "primary"} onClick={props.onDone}>Done</Button>
         {openable && shell && <Button kind="primary" onClick={() => { openApp(shell); props.onDone(); }}>Open {name}</Button>}
       </>}>
-      <div data-testid="install-local" style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)", fontSize: textPx(12.5) }}>
+      <div data-testid="install-local" style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)", fontSize: "var(--fs-sm)" }}>
         <AppIcon appId={props.app?.id} name={name} category={props.app?.manifest?.category} size={44} />
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
           <span style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind="progress">Installed locally</Pill><Pill kind="warn">Not signed</Pill></span>
@@ -587,7 +590,7 @@ export function InstallingDialog(props: { name: string; version?: string; where:
     <Dialog title={`${verb} ${props.name}`} sub={`${props.version ? `${props.version} · ` : ""}${props.updating ? "Stays installed for" : "For"} ${forYou(props.where)}`} width={440} onClose={() => {}}>
       <div data-testid="install-progress" aria-live="polite" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <ProgressLine label={`${verb} ${props.name}`} color="var(--progress)" />
-        <span class="muted" style={{ fontSize: textPx(12.5) }}>{props.updating ? "Mini is fetching the new version, and asks you first if it wants more access." : "Mini is getting it ready."} This takes a moment.</span>
+        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{props.updating ? "Mini is fetching the new version, and asks you first if it wants more access." : "Mini is getting it ready."} This takes a moment.</span>
       </div>
     </Dialog>
   );

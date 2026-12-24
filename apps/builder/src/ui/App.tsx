@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, formatShortcut, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop, markActed } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, formatShortcut, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useProjectHere, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop, markActed } from "@mini/kit";
 import { DEFAULT_BLUEPRINT, blueprint } from "../core/blueprints";
 import { manifestJson, slugify } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -33,10 +33,12 @@ import { READY_SAY, makeReady, readyAsk, readyFrom, readyName } from "../core/re
 import { freshFollowUps } from "../core/examples";
 import { noCodeOn, withNoCode } from "../core/noCode";
 import { keptThings, screensOf } from "../core/appDetails";
-import { aboutScreen, screenLinks, type Views } from "../core/screens";
+import { screenLinks, screensSeen, type Views } from "../core/screens";
 import "./AppFirst.css";
 import { useScreenFocus } from "./keepFocus";
 import { ScreenMap, ScreenRail, useScreenPictures } from "./ScreenPictures";
+import { carryOn } from "../core/carried";
+import type { CarryParcel } from "../core/carry";
 import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/another";
 import { AnotherDialog, type TypedAnother } from "./AnotherDialog";
 import { MAX_NOTES, type Minded, type TypedNotes, cleanNotes, hasNote, notesLine, notesOn, standingNote } from "../core/appnotes";
@@ -56,8 +58,11 @@ import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { sendsOn } from "../core/app/sends";
+import { onSourcesPackaging, sourcesOn } from "../core/app/sourcesSwitch";
+import { showsOn } from "../core/app/shows";
 import { StorageNote } from "./StorageNote";
-import { StartScreen, appName, duplicateName, hasRecentWork } from "./StartScreen";
+import { duplicateName } from "../core/duplicateName";
+import { StartScreen, appName, hasRecentWork } from "./StartScreen";
 import { useScreens } from "./motion";
 import { useNaming } from "./useNaming";
 import { readStartPrefs, withPin } from "../core/startPrefs";
@@ -96,6 +101,8 @@ import { buildingIn } from "../core/sideRows";
 import {
   APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, suggestParam, handoffId, nameAppParam, nameProjectParam, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
 } from "../core/handoff";
+import { type ForProject, forProjectParam, projectBackground } from "../core/forProject";
+import { rowOf } from "../core/sideRows";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
@@ -298,11 +305,17 @@ export interface Host extends TeamHost {
   /** Open another view of Builder in Mini, so a build here goes on. Absent outside Mini. */
   another?: (params: Record<string, unknown>) => void;
   /** Send an app package (base64) to Mini's own install review, the shell's, never one Builder draws. Absent outside Mini. */
-  install?: (name: string, base64: string, how?: { appId?: string; naming?: true }) => void;
+  install?: (name: string, base64: string, how?: { appId?: string; naming?: true; /** The app's row in the sidebar, for the projects that hold it. */ row?: string }) => void;
+  /** Projects (Labs): an app made here goes in a project: the one named, or the one the person is in. Absent outside Mini. */
+  keepInProject?: (row: string, project?: string) => void;
   /** Mini's installed apps (`GET /api/v1/apps`), to see when the person added the app. Absent outside Mini. */
   installed?: () => Promise<InstalledApp[]>;
   /** Hands the app to Mini's Share window, which asks who gets it. Absent outside Mini. */
   share?: (pkg: SharePackage) => void;
+  /** Hands an app to Mini's window that copies it to another workspace (Labs), which asks where. Absent outside Mini. */
+  carry?: (parcel: CarryParcel) => void;
+  /** Whether the person has another workspace, now and later: yes or no, never which. */
+  onOtherWorkspace?: (f: (on: boolean) => void) => () => void;
   /** Mini says where a version went once the person pressed there: shared, or saved as a file. Returns a way to stop listening. */
   onSent?: (f: (appId: string, version: string, to: SentTo) => void) => () => void;
   /** Builder is open in an organisation project, whose apps are reviewed in the Workshop. */
@@ -377,6 +390,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Plan first: the one question Builder asked in place of making the app. The next thing sent answers it.
   const [newChat, setNewChat] = useState<{ id: string; project?: string } | null>(null);
   const [planAsk, setPlanAsk] = useState<{ ask: string; question: string; project?: string } | null>(null);
+  // Projects (Labs): the project the next app is for, from a press in it, else the one Mini says the person is in. The note by the box can
+  // be dismissed for one app. What the project is for waits by the new app's id until its first version is kept.
+  const [startedFor, setStartedFor] = useState<ForProject | null>(null);
+  const [notHere, setNotHere] = useState(false);
+  const projectHere = useProjectHere();
+  useEffect(() => { setNotHere(false); }, [projectHere?.name, projectHere?.color]);
+  const backgrounds = useRef(new Map<string, string>());
   const runCtl = useRef<AbortController | null>(null);
   const answer = useRef<((ok: boolean) => void) | null>(null);
   const [stageData, setStageData] = useState<StageData>("empty");
@@ -428,6 +448,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
   const [fsState, setFsState] = useState<FsState>("probing");
   const [loadedActions, setLoadedActions] = useState<InstalledAction[] | undefined>(host.actions);
+  // Choose what an app reads (Labs): asked when an app is packaged, so it is the switch as it is then.
+  onSourcesPackaging(() => ({ offer: sourcesOn(labs()), catalog: readCatalog(loadedActions) }));
   useEffect(() => {
     if (host.actions) { setLoadedActions(host.actions); return; }
     if (!host.actionsPromise) return;
@@ -466,6 +488,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Live cards for websites, a core setting: the shell says when it is on.
   const [liveCards, setLiveCards] = useState(false);
   useEffect(() => host.onLiveCards?.(setLiveCards), [host]);
+  // Labs: Copy an app to another workspace. Off unless the Builder setting `labsCarry` is on, and offered only to someone with another workspace.
+  const [carryLab, setCarryLab] = useState(() => { try { return carryOn(labs()); } catch { return false; } });
+  const [otherWorkspace, setOtherWorkspace] = useState(false);
+  useEffect(() => host.onOtherWorkspace?.(setOtherWorkspace), [host]);
+  const canCarry = carryLab && otherWorkspace && Boolean(host.carry);
   // Labs: Rapid. Off unless the Builder setting `labsRapid` is on.
   const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(labs()); } catch { return false; } });
   const [rapiding, setRapiding] = useState(() => rapidLab && Boolean(host.prefill));
@@ -613,6 +640,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const words = wordsOn(s); setWordsLab(words); if (!words) setEditingWords(false);
     setLookLab(lookOn(s));
     setTrailLab(trailOn(s));
+    setCarryLab(carryOn(s));
     const another = anotherOn(s); setAnotherLab(another); if (!another) setAnotherAt(null);
     setPicturesLab(picturesOn(s));
     setWaysLab(waysOn(s));
@@ -1005,6 +1033,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ask,
         // The person's own lines for this app (App notes, Labs) and their team's rules for all of its apps go below the ask.
         ...(minded(base) ? { appNotes: minded(base) } : {}),
+        ...(!base.app && base.projectId && backgrounds.current.has(base.projectId) ? { background: backgrounds.current.get(base.projectId) } : {}),
         model: model.complete,
         // Plan first: a new app is written from a full brief the model works out from the person's sentence.
         plan: true,
@@ -1064,6 +1093,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(catalog.length ? { actions: catalog } : {}),
         // Apps that add to your other apps (Labs): the models hear about `mini.send` only with the switch on.
         sends: sendsOn(labs()),
+        shows: showsOn(labs()),
         approveUses: (added) => new Promise<boolean>((resolve) => {
           const settle = (ok: boolean) => {
             answer.current = null;
@@ -1087,6 +1117,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         outcome.current = "unsent";
         asked = true;
       } else if (result.committed) {
+        if (base.projectId) backgrounds.current.delete(base.projectId);
         // What was pointed at is done with: the pins come off and the places glow once the new version shows.
         const lit = pointedPaths(ask);
         if (lit.length > 0) {
@@ -1152,7 +1183,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     }
   };
   // An ask from Start makes a new project, so whatever was open stays as it was, saved first.
-  const startApp = async (ask: string, ctl = new AbortController(), into?: string) => {
+  const startApp = async (ask: string, ctl = new AbortController(), into?: string, madeFor?: Partial<ForProject>) => {
     if (runCtl.current !== ctl) runCtl.current?.abort();
     runCtl.current = ctl;
     const chat = `new-${Date.now()}`;
@@ -1171,6 +1202,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       // A person's own words stay too, so a row with no app says what it was for (core/neverMade.ts).
       const fresh = { ...empty, wanted: ask, ...(into ? { asked: ask } : {}) };
       await host.store.save(fresh);
+      // Said as soon as the app is kept, not when it is built: by then the person may be in another project.
+      if (madeFor && fresh.projectId) {
+        host.keepInProject?.(rowOf(fresh.projectId), madeFor.id);
+        const background = madeFor.about && projectBackground({ name: madeFor.name ?? "", about: madeFor.about });
+        if (background) backgrounds.current.set(fresh.projectId, background);
+      }
       // Trail (Labs): the new app keeps the path its words came by. Kept on this device; the app is made either way.
       const trail = pendingTrail.current;
       pendingTrail.current = null;
@@ -1415,11 +1452,23 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     help: () => setKeysOpen(true),
   });
   // A More row leaves the working screen for the studio at that pane; "Back to chat" returns. Keyboard shortcuts stays here.
+  // Copy to another workspace (Labs): the app as it is now goes to Mini's own window, which asks where.
+  const carryApp = async (of: Draft | string) => {
+    try {
+      const d = typeof of === "string" ? await host.store.project(of) : of;
+      const { parcelOf } = await import("../core/carry");
+      const team = teamNow.current, key = team && d.projectId ? team.keyOf(d.projectId) : null;
+      const parcel = await parcelOf(d, Boolean(team && key && team.list().some((a) => a.key === key)));
+      if (!parcel) throw new Error("There is no app to copy yet.");
+      host.carry?.(parcel);
+    } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be copied."); }
+  };
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
     if (to === "about") { setAboutOpen(true); return; }
     if (to === "team") { setTeamDialog(currentDraft.current?.projectId ?? null); return; }
     if (to === "send") return;
+    if (to === "carry") { if (currentDraft.current) void carryApp(currentDraft.current); return; }
     // A build goes on where it is: a new app starts in another view of Builder.
     if (to === "start" && runCtl.current && host.another) { host.another({ start: true }); return; }
     setWorking(false);
@@ -1734,7 +1783,16 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const handedIn = useRef(new Set<string>());
   onParams.current = async (params: unknown) => {
     // The view another Builder that is building asked for (ui/useSideRows.ts): Start, with nothing made until the person asks.
-    if (startParam(params)) { if (host.model && !runCtl.current) toStart(); return; }
+    if (startParam(params)) {
+      if (!host.model) return;
+      const project = forProjectParam(params);
+      if (runCtl.current) { if (project) host.another?.({ start: true, forProject: project }); return; }
+      setStartedFor(project);
+      setNotHere(false);
+      if (project) setTeamKey(null);
+      toStart();
+      return;
+    }
     // An app's row in the sidebar: Name and icon, over what is on screen here. Start comes first from elsewhere in the studio.
     const named = nameProjectParam(params);
     if (named) {
@@ -2207,6 +2265,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   );
   if (atStart) {
     const view = host.openView;
+    // One note by the box at a time: words from another app win, and then no project goes with them.
+    const madeFor: Partial<ForProject> & { name: string; color: string } | null = arrival && !arrival.quiet ? null : startedFor ?? (notHere ? null : projectHere);
     return (
       <div ref={onScreen} class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
         <StartScreen key={startKey} initial={arrival?.prefill ?? host.prefill}
@@ -2219,6 +2279,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             // The words stay in the box; only the note goes. What is made from them then is a new app, as from any words typed here.
             onDismiss: () => setArrival((a) => a && { ...a, quiet: true, project: undefined, asked: undefined }),
           } : undefined}
+          {...(madeFor ? { forProject: {
+            name: madeFor.name, color: madeFor.color, ...(startedFor?.about ? { about: startedFor.about, onLeaveOut: () => setStartedFor((p) => { if (!p) return p; const { about: _about, ...rest } = p; return rest; }) } : {}),
+            onDismiss: () => { setStartedFor(null); setNotHere(true); },
+          } } : {})}
           {...(trailLab && arrival?.screen ? { sketch: <ArrivedSketch screen={arrival.screen} /> } : {})}
           problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
           onSend={async (ask) => {
@@ -2237,13 +2301,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ...(arrival.review ? { review: arrival.review } : {}),
             } : null;
             pendingAsked.current = arrival?.asked ?? null;
-            const into = arrival?.project; setArrival(null); void startApp(ask, undefined, into);
+            const into = arrival?.project; setArrival(null); setStartedFor(null); setNotHere(false);
+            void startApp(ask, undefined, into, madeFor ? { name: madeFor.name, ...(startedFor ? { id: startedFor.id, ...(startedFor.about ? { about: startedFor.about } : {}) } : {}) } : undefined);
           }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app || running)); }}
           onUseReady={useReady} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={suggesting && appsNotice === NOT_HERE ? undefined : appsNotice} {...(others && !others.open && appsNotice === NOT_HERE && team?.canWrite() ? { noticeAct: { label: "Suggest a change…", run: () => { setAppsNotice(undefined); setOthers({ ...others, open: true }); } } } : {})} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
-          onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}
+          onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}
           {...(!arrival?.asked && teamSameMod ? { same: (text: string) => sameLine(text, arrival ? {} : { onMake: (a) => {
             // The person's own words stay: they are for a teammate now, too.
             const id = `team-${a.id}`;
@@ -2293,11 +2358,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(live ? { live } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
-          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
+          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
           {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} /> } : {})}
           publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
-            install={host.install} installed={host.installed} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
+            install={host.install && ((name, base64, how) => host.install?.(name, base64, { ...how, ...(draft.projectId ? { row: rowOf(draft.projectId) } : {}) }))} installed={host.installed} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
             onOut={(version, to) => { void keepOut(draft.id, version, to); }} onName={() => { void naming.open(); }}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}
@@ -2316,7 +2381,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {whereIs.sheet}
         {/* One banner at a time. An ask that came to nothing is said in the chat, where its words are. */}
         {storageNote ? storageNote : access === "none" ? (
-          <Banner tone="info" role="status" title={draft.app ? "Connect a model to change this app in words." : "Builder needs a model to write apps."}
+          <Banner tone="info" role="status" title={draft.app ? "Changing this app in words needs a model." : "Builder needs a model to write apps."}
             action={connectModel && <Button size="sm" onClick={connectModel}>Connect a model</Button>} />
         ) : access === "denied" ? (
           <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
@@ -2418,7 +2483,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(noCode ? { slots: { mode: modeSlot, tools: toolsSlot, ...(narrow ? { narrow } : {}) } } : {})}
                     {...(noCode ? { views: { onViews: setViews, ...(openView ? { open: openView } : {}) } } : {})}
                     {...(noCode && views.names.length > 1 ? { map: { on: mapOn, onToggle: setMapOn, node: (
-                      <ScreenMap screens={views.names.map((name) => ({ name, about: aboutScreen(name, planned) }))} at={views.at} pictures={pictures0} links={links} keeps={keeps}
+                      <ScreenMap screens={screensSeen(planned, views.names)} at={views.at} pictures={pictures0} links={links} keeps={keeps}
                         onOpen={showScreen} onChange={(name) => askFor(`On the ${name} screen, `)} onAdd={() => askFor("Add a screen that shows ")} onKeep={(list) => askFor(`In ${list}, also keep `)} />
                     ) } } : {})}
                     {...(trailLab ? { pointAt: { words: running ? null : pointedPart } } : {})}
@@ -2438,8 +2503,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {appFirst && versions > 0 && (
             <div class="bd-under-start">
               <Button size="sm" icon="history" pressed={chatOpen} onClick={() => setChatOpen(!chatOpen)}
-                title={chatOpen ? "Give your app the whole window" : "The chat, with every version and what changed in it"}>
-                {chatOpen ? "Hide the chat" : versions === 1 ? "1 version" : `${versions} versions`}
+                title={chatOpen ? "Give your app the whole window" : versions === 1 ? "What you asked for, and the version it made" : `What you asked for, and the ${versions} versions it made`}>
+                {chatOpen ? "Hide the chat" : "Chat and versions"}
               </Button>
             </div>
           )}
@@ -2474,7 +2539,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
         {aboutOpen && draft.app && (
-          <AppDetails name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, onScreen: showScreen } : {})}
+          <AppDetails name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, names: views.names, onScreen: showScreen } : {})}
             onAsk={(ask) => { setSide("chat"); fillBox(ask); }}
             // A copy to give away is a version like one that is shared: its own number, and kept, so a later one is an update to it.
             onDownload={() => {

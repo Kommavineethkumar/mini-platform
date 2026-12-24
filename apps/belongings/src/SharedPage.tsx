@@ -95,7 +95,7 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
         {!holder && !lost && !row.look && <MenuItem icon="search" onClick={pick((r) => onLooked(r, false))}>I can't find it</MenuItem>}
         {me.manages && !row.offer && mayLookAfter(row, me) && <MenuItem icon="user" onClick={pick(onLookAfter)}>Look after it myself</MenuItem>}
         {mayOffer(row, me) && <MenuItem icon="users" onClick={pick(onOffer)}>Find someone to look after it</MenuItem>}
-        {keeper && <><MenuItem icon="edit" onClick={pick(onEdit)}>{`Change what ${team} sees…`}</MenuItem><MenuItem icon="x" danger onClick={pick(onStop)}>Stop sharing</MenuItem></>}
+        {keeper && <><MenuItem icon="edit" onClick={pick(onEdit)}>{`Change what ${team} sees…`}</MenuItem><MenuItem icon="lock" danger onClick={pick(onStop)}>Stop sharing</MenuItem></>}
       </Popover>}
     </div>
   );

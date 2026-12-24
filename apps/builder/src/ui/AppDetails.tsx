@@ -5,7 +5,7 @@ import type { SmokeResult } from "../core/app/smoke";
 import type { AppFace } from "../core/appIcon";
 import { inMini, keptThings, reachOf, screensOf, whatItDoes } from "../core/appDetails";
 import type { AppDraft } from "../core/types";
-import { aboutScreen } from "../core/screens";
+import { aboutScreen, screensSeen } from "../core/screens";
 import { FaceTile } from "./AppFace";
 import { AppHero } from "./AppHero";
 import { SHOT_HEIGHT, SHOT_WIDTH, ScreenPictureFrame, type ScreenPicture } from "./ScreenPictures";
@@ -38,6 +38,8 @@ export interface AppDetailsProps {
   app: AppDraft;
   /** Its screens in pictures, by the name on their tab (ScreenPictures.tsx). Empty: on their way. Absent: a list in words. */
   pictures?: readonly ScreenPicture[];
+  /** The names on the tabs of the app on show, in their order: its screens go by them. Absent or empty: by the plan's. */
+  names?: readonly string[];
   /** Opens a screen in the app on show. */
   onScreen?: (name: string) => void;
   /** Opens the app out of sight and reports what went wrong (the same check Publish runs). */
@@ -121,7 +123,7 @@ function Screens({ screens, pictures, onScreen, onChange, onAdd }: {
 }
 
 /** What the app is, what it keeps, what it does in Mini, what it can use, a check and a copy to keep. */
-export function AppDetails({ name, face, version, description, app, pictures, onScreen, check, onAsk, onDownload, downloading = false, downloaded, onName, onClose }: AppDetailsProps) {
+export function AppDetails({ name, face, version, description, app, pictures, names = [], onScreen, check, onAsk, onDownload, downloading = false, downloaded, onName, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
   const [all, setAll] = useState(false);
   const fold = useFolds();
@@ -129,7 +131,7 @@ export function AppDetails({ name, face, version, description, app, pictures, on
   useEffect(() => () => run.current?.abort(), []);
 
   const does = whatItDoes(app);
-  const screens = screensOf(app);
+  const screens = screensSeen(screensOf(app), names);
   const kept = keptThings(app);
   const { now, offers } = inMini(app);
   const reach = reachOf(app);
@@ -183,7 +185,7 @@ export function AppDetails({ name, face, version, description, app, pictures, on
               </dl>
             )
             : <p class="muted">As the app grows, give a part of it a screen of its own.</p>}
-          <Button size="sm" title={STARTS} onClick={() => ask("Add a screen that shows ")}><Icon name="plus" size={13} />Add a screen</Button>
+          <Button size="sm" title={STARTS} onClick={() => ask("Add a screen that shows ")}><Icon name="plus" size={14} />Add a screen</Button>
           </>}
         </Section>
         {kept.length > 0 && (
@@ -199,7 +201,7 @@ export function AppDetails({ name, face, version, description, app, pictures, on
             : <p class="muted">It opens like any other app. It can do more:</p>}
           {offers.length > 0 && (
             <div class="bd-about-offers">
-              {offers.map((o) => <Button key={o.key} size="sm" title="Writes this in the chat. You send it." onClick={() => ask(o.ask)}><Icon name="plus" size={13} />{o.label}</Button>)}
+              {offers.map((o) => <Button key={o.key} size="sm" title="Writes this in the chat. You send it." onClick={() => ask(o.ask)}><Icon name="plus" size={14} />{o.label}</Button>)}
             </div>
           )}
         </Section>
