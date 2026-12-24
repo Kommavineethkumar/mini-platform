@@ -27,13 +27,17 @@ const TITLE_MAX = 200;
 export const canSend = (item: Pick<SendItem, "kind" | "id">): boolean => ID[item.kind].test(bare(item.id));
 
 /** A title or a note never turns into a mention: the only one told is the person it is sent to. */
-const plain = (text: string) => text.replace(/@\{/g, "@ {");
+export const plain = (text: string) => text.replace(/@\{/g, "@ {");
 const oneLine = (text: string) => Array.from(plain(text).replace(/[\s\p{Cc}]+/gu, " ").trim()).slice(0, TITLE_MAX).join("");
 
-export function sendBody(item: SendItem, note = ""): string {
+/** The last line of a message that names something: where it is, and the reference `sentItemOf` reads back. */
+export function inSendTo(item: SendItem): string {
   if (!canSend(item)) throw new Error("This cannot be sent in a message.");
-  return [`Here is the ${WHAT[item.kind]} “${oneLine(item.title)}”.`, plain(note).trim(),
-    `It is in Portal, under ${PLACE[item.kind]}. Reference: mini-item:${item.kind}/${bare(item.id)}`].filter(Boolean).join("\n\n");
+  return `It is in Portal, under ${PLACE[item.kind]}. Reference: mini-item:${item.kind}/${bare(item.id)}`;
+}
+
+export function sendBody(item: SendItem, note = ""): string {
+  return [`Here is the ${WHAT[item.kind]} “${oneLine(item.title)}”.`, plain(note).trim(), inSendTo(item)].filter(Boolean).join("\n\n");
 }
 
 /** What a message names, when its last line is exactly a reference this Mini writes. One from another organisation or portal names nothing here. */
