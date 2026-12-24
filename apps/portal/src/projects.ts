@@ -301,7 +301,7 @@ export function filterRows(rows: ProjectRow[], f: { q?: string; workspace?: stri
     if (f.workspace && r.workspaceId !== bare(f.workspace)) return false;
     if (f.scope === "mine" && !r.member && r.mine === 0) return false;
     if (f.scope === "attention" && !needsAttention(r)) return false;
-    if (f.scope === "overdue" && (r.overdue === 0 || r.status === "archived")) return false;
+    if (f.scope === "overdue" && (r.overdue === 0 || isClosed(r))) return false;
     if (q && !`${r.name} ${r.workspaceName} ${r.leadName ?? ""} ${r.description ?? ""}`.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -315,12 +315,12 @@ export function scopeCounts(rows: ProjectRow[], f: { q?: string; workspace?: str
 }
 
 export interface PortfolioTotals { projects: number; open: number; done: number; overdue: number; mineOpen: number; attention: number }
-/** The figures over the list. Work left open in an archived project is counted nowhere: nobody is going to do it. */
+/** The figures over the list. Work left open in a completed or archived project is counted nowhere: nobody is going to do it. */
 export function totals(rows: ProjectRow[]): PortfolioTotals {
   const t: PortfolioTotals = { projects: 0, open: 0, done: 0, overdue: 0, mineOpen: 0, attention: 0 };
   for (const r of rows) {
     if (r.kind === "project") t.projects++;
-    if (r.status === "archived") continue;
+    if (isClosed(r)) continue;
     t.open += r.open; t.done += r.done; t.overdue += r.overdue; t.mineOpen += r.mineOpen;
     if (needsAttention(r)) t.attention++;
   }
