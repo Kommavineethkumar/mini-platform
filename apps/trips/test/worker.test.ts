@@ -402,7 +402,7 @@ describe("what is still to book", () => {
 describe("the next trip as text", () => {
   it("is quiet without a trip ahead", async () => {
     await add("Old", { from: "2026-05-01", to: "2026-05-02" });
-    expect(await run("trips.next.v1", {})).toEqual({ count: 0, text: "", plan: "", packing: "", toPack: 0 });
+    expect(await run("trips.next.v1", {})).toEqual({ count: 0, text: "", todo: "", plan: "", packing: "", toPack: 0 });
   });
   it("gives the plan from today on and what is still to pack, and nothing of a booking that only the person should see", async () => {
     await add("Lisbon", { from: "2027-08-01", to: "2027-08-03" });
