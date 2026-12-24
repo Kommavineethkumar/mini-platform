@@ -9,19 +9,24 @@ import type { StreamTools } from "./Stream";
 
 /** Under a reply: links to the earlier entries it points back at. `text` is the reply's summary and text as stored. */
 export function EchoLinks({ text, noteId, tools }: { text: string; noteId: string; tools: StreamTools }) {
-  const echoes = echoesIn(text, tools.reach, noteId).flatMap((echo) => {
-    const e = tools.reach.get(echo.noteId);
-    return e ? [{ ...echo, e }] : [];
+  const echoes = echoesIn(text, tools.reach, noteId).flatMap(({ noteId: id }) => {
+    const entry = tools.reach.get(id);
+    if (!entry) return [];
+    const when = writtenWhen(entry.createdAt, tools.now);
+    const words = excerpt(entry.body) || "Empty note";
+    return [{ id, when, words, name: `Go to what you wrote ${when}: ${words}` }];
   });
   if (!echoes.length) return null;
   return (
     <ul class="st-echoes" aria-label={echoes.length === 1 ? "Points back to 1 earlier entry" : `Points back to ${echoes.length} earlier entries`}>
-      {echoes.map(({ noteId: id, e }) => {
-        const when = writtenWhen(e.createdAt, tools.now);
-        const words = excerpt(e.body) || "Empty note";
+      {echoes.map((echo) => {
+        const { id, when, words, name } = echo;
+        // Disambiguate only equal, visible labels from reachable notes, without adding private words or IDs.
+        const matching = echoes.filter((other) => other.name === name);
+        const position = matching.length > 1 ? `, ${matching.indexOf(echo) + 1} of ${matching.length}` : "";
         return (
           <li key={id}>
-            <button type="button" class="st-echo" aria-label={`Go to what you wrote ${when}: ${words}`} onClick={() => tools.jump(id)}>
+            <button type="button" class="st-echo" aria-label={name + position} onClick={() => tools.jump(id)}>
               <Icon name="history" size={13} />
               <span class="st-echo-text">{words}</span>
               <span class="st-echo-when">{when}</span>

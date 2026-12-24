@@ -4,6 +4,8 @@
 // stored list, the times on offer, reading a companion's suggestion, and the words for a time. It is kept in the Agent's own
 // storage (`LATER_KEY`); nothing is sent anywhere and no notification is shown, so an entry comes back when Stream is open.
 
+import { scanLines } from "./tags";
+
 /** The Agent's own storage: entries sent forward, one per note. */
 export const LATER_KEY = "stream:later";
 /** The most entries kept waiting at once. */
@@ -160,14 +162,16 @@ export function parseWhen(phrase: string, from: number): number | undefined {
 const FOLLOW_UP = /^\s*(?:[-*+]\s+)?(?:\*\*|__|\*|_)?\s*follow[\s-]?up\s*(?:\*\*|__|\*|_)?\s*:\s*(?:\*\*|__|\*|_)?(.+?)(?:\*\*|__|\*|_)?\s*$/i;
 
 /**
- * A companion's suggestion to come back to the entry, read from the reply's text: the last `Follow up:` line, when its time is
- * understood (from `at`, when the reply was written). The line comes out of the text either way, so it is never shown raw.
+ * A companion's suggestion to come back to the entry: the last `Follow up:` line outside fenced code, when its time is
+ * understood (from `at`, when the reply was written). Only the directive comes out of the text; fenced examples stay put.
  */
 export function followUpFrom(text: string, at: number): { text: string; followUpAt?: number } {
   const lines = text.split("\n");
+  const scanned = scanLines(text);
   let found = -1;
   let phrase = "";
   for (let i = lines.length - 1; i >= 0; i--) {
+    if (scanned[i]?.code) continue;
     const m = (lines[i] ?? "").match(FOLLOW_UP);
     if (m) {
       found = i;
@@ -176,7 +180,11 @@ export function followUpFrom(text: string, at: number): { text: string; followUp
     }
   }
   if (found < 0) return { text };
-  const rest = [...lines.slice(0, found), ...lines.slice(found + 1)].join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const before = lines.slice(0, found);
+  const after = lines.slice(found + 1);
+  // Join the directive's own gap without reformatting blank lines elsewhere in the reply.
+  if (before.at(-1) === "" && after[0] === "") after.shift();
+  const rest = [...before, ...after].join("\n").trim();
   const t = phrase.length <= FOLLOW_UP_MAX ? parseWhen(phrase, at) : undefined;
   return t !== undefined ? { text: rest, followUpAt: t } : { text: rest };
 }
