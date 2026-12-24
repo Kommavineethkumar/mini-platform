@@ -98,3 +98,32 @@ it("reads only a fresh, well formed hand-over", () => {
   expect(loginFromParams(besideParams("a", 5), 10)).toBe("a");
   for (const bad of [null, {}, { openLogin: 4, at: 1 }, { openLogin: "a" }, { openLogin: "x".repeat(300), at: 1 }, besideParams("a", -70_000)]) expect(loginFromParams(bad, 1)).toBeNull();
 });
+
+it("shows and copies the password of a login being added, for as long as the generator would", async () => {
+  await start();
+  await press("New item");
+  const field = () => must(host.querySelector<HTMLInputElement>('.create-card input[autocomplete="new-password"]'), "password field");
+  expect(button("Copy password")).toBeUndefined(); // nothing to copy yet
+  await press("Suggest password");
+  const made = field().value;
+  expect(made.length).toBe(20);
+  expect(field().type).toBe("password");
+  await press("Copy password");
+  expect(writeText).toHaveBeenLastCalledWith(made);
+  expect(host.querySelector(".new-password")?.textContent).toContain("when another app takes Vault’s place");
+  await press("Show password");
+  expect(field().type).toBe("text");
+  // Hidden with the app, and by itself.
+  await act(async () => mock.handlers.visibility?.(false)); await act(async () => mock.handlers.visibility?.(true)); await flush();
+  expect(field().type).toBe("password");
+  vi.useFakeTimers();
+  try {
+    await act(async () => must(button("Show password")).click());
+    expect(field().type).toBe("text");
+    await act(async () => { vi.advanceTimersByTime(15_000); });
+    expect(field().type).toBe("password");
+  } finally { vi.useRealTimers(); }
+  expect(JSON.stringify({ ...localStorage })).not.toContain(made);
+  await act(async () => { field().value = ""; field().dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(button("Copy password")).toBeUndefined();
+});

@@ -17,6 +17,7 @@ import { createReuseTracker, type ReuseTracker } from "./reuse";
 import { ExportCard, ImportCard } from "./Transfer";
 import { focusFell } from "./focus";
 import { heldDelete } from "./heldDelete";
+import { NewPassword } from "./NewPassword";
 import { NoteFields } from "./NoteFields";
 import { missingField, noteForm, noteText, suggestedName, type NoteFormId, type NoteValues } from "./noteForms";
 import "./styles.css";
@@ -956,12 +957,9 @@ export function App() {
               <label class="field site-field">Site<input required aria-invalid={siteError} aria-describedby={siteError ? "vault-site-error" : undefined} inputMode="url" autoCapitalize="none" spellcheck={false} value={form.site} onInput={e => { setSiteError(false); setForm(current => ({ ...current, site: e.currentTarget.value })); }} placeholder="e.g. example.com" /></label>
               {siteError && <p id="vault-site-error" class="error" role="alert">Give the site as a web address, such as example.com.</p>}
               <label class="field">Username<input autoComplete="username" value={form.username} onInput={e => setForm(current => ({ ...current, username: e.currentTarget.value }))} /></label>
-              <label class="field">Password
-                <div class="input-action">
-                  <input required type="password" autoComplete="new-password" aria-describedby={easy ? "vault-easy" : undefined} value={form.password} onFocusOut={() => setPasswordTyped(!!currentForm.current.password)} onInput={e => setForm(current => ({ ...current, password: e.currentTarget.value }))} />
-                  <UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />
-                </div>
-              </label>
+              <NewPassword value={form.password} describedBy={easy ? "vault-easy" : undefined} hideSignal={hideSignal} fleeting={inMainArea()} onCopy={copyAndReport}
+                onLeave={() => setPasswordTyped(!!currentForm.current.password)} onInput={password => setForm(current => ({ ...current, password }))}
+                suggest={<UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />} />
               <p id="vault-easy" class="easy-note" role="status">{easy && `Easy to guess: ${easy}. Suggest password makes a strong one.`}</p>
               <Disclosure id="vault-more-details" title="More details" sub="2FA setup key, notes" open={detailsOpen} onToggle={setDetailsOpen}>
                 <label class="field">2FA setup key<input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Setup key (Base32) or otpauth:// link" /><small>The key or link from the site's 2FA setup page.</small></label>
@@ -990,7 +988,7 @@ export function App() {
               <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); if (changeStays()) return; setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
                 <span class="item-icon"><Icon name={kindIcon(item.kind)} size={15} /></span>
                 <span class="item-text">
-                  <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {kindLabel(item.kind)}, </span>}
+                  <strong>{item.name}</strong>{(item.site || item.username) && !ownedByMini(item) && <span class="sr-only">, {kindLabel(item.kind)}, </span>}
                   <small>{item.site && !ownedByMini(item) ? siteLabel(item.site) : item.username || kindLabel(item.kind)}</small>
                 </span>
                 {reused.has(item.id) && <Chip size="sm" tone="warn" icon="warn">Reused password</Chip>}
