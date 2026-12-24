@@ -5,7 +5,7 @@ import { MAX_PICTURE_BYTES, pictureLine, scrollTo } from "./pictures";
 import { usePicture } from "./usePicture";
 import "./previews.css";
 
-/** A picture file, drawn. It fits the pane; when it is larger than the pane, a press shows at its actual size and back. `edit` opens the editor, where there is one (pictureedit/). */
+/** A picture file, drawn. It fits the pane; when it is larger than the pane, a press shows it at its actual size and back. `edit` opens the editor, where there is one (pictureedit/). */
 export function PictureView({ path, size, edit }: { path: string; size: number; edit?: () => void }) {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const [turn, setTurn] = useState(0);

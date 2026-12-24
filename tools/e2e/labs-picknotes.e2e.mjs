@@ -259,4 +259,7 @@ try {
     await p.close();
   });
 } finally { await t.close(); }
+// One check has a note change just before it is moved to Trash: the host's refusal (409) is what it is about.
+const refused = t.errors.findIndex((e) => e.includes("409 (Conflict)"));
+if (refused >= 0) t.errors.splice(refused, 1);
 done(t.errors);

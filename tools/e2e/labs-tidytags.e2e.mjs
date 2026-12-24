@@ -141,7 +141,8 @@ try {
     await page.keyboard.press("Enter");
     await frame.waitForFunction(() => document.activeElement?.getAttribute("role") === "menuitem");
     await page.keyboard.press("Enter");
-    await dialog(frame).getByLabel("New name").waitFor();
+    // The field takes the keyboard in the frame after it shows, sooner than a person types and later than a script does.
+    await frame.waitForFunction(() => document.activeElement?.matches("[role=dialog] input"));
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("cooking");
     await page.keyboard.press("Enter");
