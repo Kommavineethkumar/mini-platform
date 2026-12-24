@@ -8,7 +8,8 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Badge, Button, Checkbox, Dialog, ErrorNote, IconButton, LinkButton, MenuItem, Popover, Skeleton } from "@mini/kit";
-import { backOne, backWords, lineOf, likelyGiven, pressLabel, pressWords, remembered, roundOf, roundWords, shutLine, takePass, type Back, type BackJob, type Came, type Given } from "./cameBack";
+import { readKept } from "./backStore";
+import { backOne, backWords, lineOf, likelyGiven, pressLabel, pressWords, roundOf, roundWords, takePass, type Back, type BackJob, type Came, type Remembered } from "./cameBack";
 import { dueInfo, explain } from "./core";
 import type { Ctx, MyTask } from "./core";
 import { readBack, type BackRead } from "./handReads";
@@ -36,7 +37,6 @@ export function BackToWork({ api, ctx, meId, today, onOpen, onChanged, onSeen, o
   onClose: () => void;
 }) {
   const [now] = useState(Date.now);
-  const known = useMemo(() => roundOf(remembered(ctx, meId, now).given), []);
   const [got, setGot] = useState<BackRead | null>(null);
   const [step, setStep] = useState<{ done: number; of: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,11 +49,14 @@ export function BackToWork({ api, ctx, meId, today, onOpen, onChanged, onSeen, o
     onChanged, onClose,
     onLate: (left) => mini.ui.toastError(left.length === 1 ? `You have the task again, but ${left[0]?.holder.name} was not told.` : `You have ${tasksWord(left.length)} again, but nobody was told.`),
   });
-  const { jobs, live } = run;
+  const { jobs, live } = run, box = useRef<HTMLDivElement>(null);
 
   const read = useCallback(async () => {
     setGot(null); setError(null); setStep(null);
+    // "Try again" and "Look at the tasks again" go with their press: the keyboard stays with what is read.
+    window.setTimeout(() => { if (live.current && document.activeElement === document.body) box.current?.focus({ preventScroll: true }); }, 0);
     try {
+      const known = roundOf((await readKept(ctx, meId)).given);
       const all = await readBack({ api, ctx, meId, known, now: Date.now(), live: () => live.current, onStep: (done, of) => { if (live.current) setStep({ done, of }); } });
       if (!live.current) return;
       setGot(all);
@@ -71,28 +74,28 @@ export function BackToWork({ api, ctx, meId, today, onOpen, onChanged, onSeen, o
   const leave = () => run.leave(false);
 
   const footer = stepFooter(run, { left: (n) => `${tasksWord(n)} not done yet.`, onClose, more: answered && run.count.unsent === 0 && <Button onClick={() => { run.reset(); setTicked(new Set()); void read(); }}>Look at the tasks again</Button> })
-    ?? (can.length ? <>
-      <p class="hm-told" role="status">{pressWords(list) || "Nothing changes unless you tick a task."}</p>
-      <Button onClick={leave}>Leave them where they are</Button>
-      <Button kind="primary" disabled={!list.length} onClick={() => run.start(list)}>{pressLabel(list)}</Button>
-    </> : <Button onClick={leave}>Close</Button>);
+    ?? <>
+      {can.length > 0 && <p class="hm-told" role="status">{pressWords(list) || "Nothing changes unless you tick a task."}</p>}
+      {/* One button from the first read on, so the keyboard stays on it when the tasks arrive. */}
+      <Button key="leave" onClick={leave}>{can.length ? "Leave them" : "Close"}</Button>
+      {can.length > 0 && <Button kind="primary" disabled={!list.length} onClick={() => run.start(list)}>{pressLabel(list)}</Button>}
+    </>;
 
   return (
     <Dialog title="Back to work" sub={jobs || !got?.round.length ? undefined : `${roundWords(got.round, now)}.`} width={620} onClose={leave} footer={footer} class="hm">
       {jobs ? <StepList run={run} doing="Task" end={backWords(run.count, at("take"), at("ask"))} title={(j) => j.title} words={wordsFor} />
-      : error ? <div class="hm-form"><ErrorNote error={error} /><div><Button size="sm" icon="refresh" onClick={() => void read()}>Try again</Button></div></div>
+      : <div ref={box} tabIndex={-1} class="bw-box">{error ? <div class="hm-form"><ErrorNote error={error} /><div><Button size="sm" icon="refresh" onClick={() => void read()}>Try again</Button></div></div>
       : !got ? <div class="hm-form" role="status" aria-busy="true" aria-label="Looking up what came of your tasks">
         {step && step.of > 0 && <p class="ho-note" aria-hidden="true">Reading {Math.min(step.done + 1, step.of)} of {tasksWord(step.of)}</p>}
         {[70, 85, 60].map((w) => <Skeleton key={w} width={`${w}%`} height={14} />)}
       </div>
       : <div class="hm-form">
-        {can.length > 1 && <div class="hm-head"><b>{chosen.length} of {can.length} ticked</b>
-          <LinkButton tone="muted" onClick={() => setTicked(new Set(chosen.length < can.length ? can.map((r) => r.task.id) : []))}>{chosen.length < can.length ? "Tick all" : "Untick all"}</LinkButton></div>}
         {GROUPS.map((g) => {
-          const mine = rows.filter((r) => r.came === g.came);
+          const mine = rows.filter((r) => r.came === g.came), may = mine.filter((r) => r.way), every = may.every((r) => ticked.has(r.task.id));
           return mine.length > 0 && <section key={g.came} class="bw-group" aria-label={g.title}>
-            <h3 class="bw-title">{g.title}<Badge>{mine.length}</Badge></h3>
-            {g.tick && mine.some((r) => r.way) && <p class="ho-note">{g.tick}</p>}
+            <div class="bw-title"><h3>{g.title}</h3><Badge>{mine.length}</Badge>
+              {may.length > 1 && <LinkButton tone="muted" label={`${every ? "Untick all" : "Tick all"}: ${g.title}`} onClick={() => setTicked((was) => { const next = new Set(was); for (const r of may) if (every) next.delete(r.task.id); else next.add(r.task.id); return next; })}>{every ? "Untick all" : "Tick all"}</LinkButton>}</div>
+            {g.tick && may.length > 0 && <p class="ho-note">{g.tick}</p>}
             <ul class="hm-rows">{mine.map((r) => <Row key={r.task.id} row={r} today={today} on={ticked.has(r.task.id)} onTick={(on) => tick(r.task.id, on)} onOpen={() => onOpen(r.task)} />)}</ul>
           </section>;
         })}
@@ -101,7 +104,7 @@ export function BackToWork({ api, ctx, meId, today, onOpen, onChanged, onSeen, o
           <ul class="bw-unread">{got.unread.map((t) => <li key={t.id}>{t.title}</li>)}</ul></div>}
         {rows.length > 0 && got.gone > 0 && <p class="ho-note">{tasksWord(got.gone)} left out: deleted, or on a board you can no longer see.</p>}
         {got.more > 0 && <p class="ho-note">{tasksWord(got.more)} more not shown here. Look on the board for {got.more === 1 ? "it" : "them"}.</p>}
-      </div>}
+      </div>}</div>}
     </Dialog>
   );
 }
@@ -120,34 +123,30 @@ function Row({ row: { task, words, said, way, look, came }, today, on, onTick, o
   return (
     <li class="hm-row bw-row" data-tick={way ? "" : undefined}>
       {way ? <Checkbox checked={on} onChange={onTick} label={task.title} sub={place} /> : <div><div class="hm-title">{task.title}</div><div class="ho-note">{place}</div></div>}
-      <div class="bw-came"><span class="bw-words">{words}</span>{said && <span class="hm-said">{said}</span>}
-        <LinkButton tone="muted" underline="always" label={`${open}: ${task.title}`} onClick={onOpen}>{open}</LinkButton></div>
+      <div class="bw-came">{words} <LinkButton size="inline" tone="muted" underline="always" label={`${open}: ${task.title}`} onClick={onOpen}>{open}</LinkButton>
+        {said && <span class="hm-said">{said}</span>}</div>
     </li>
   );
 }
 
 /** Whether there may be something to look back on: kept on this device, or in sight on the boards. */
-export const mayLookBack = (ctx: Ctx, meId: string, tasks: readonly MyTask[] | null): boolean =>
-  !!meId && (remembered(ctx, meId, Date.now()).given.length > 0 || likelyGiven(tasks ?? [], meId, Date.now()).length > 0);
+export const mayLookBack = (kept: Remembered | undefined, meId: string, tasks: readonly MyTask[] | null): boolean =>
+  !!meId && (!!kept?.given.length || likelyGiven(tasks ?? [], meId, Date.now()).length > 0);
 
-/** The one line in My tasks. `tasks`: everything this person can see in the organisation, undefined until it was read. */
-export function BackLine({ ctx, meId, tasks, asked, onShow }: { ctx: Ctx; meId: string; tasks: readonly MyTask[] | null; /** Changes when something may have been kept or put away. */ asked: unknown; onShow: () => void }) {
-  const [shut, setShut] = useState(0);
-  const now = Date.now(), round = useMemo<Given[] | null>(() => (tasks && meId ? lineOf(remembered(ctx, meId, now), tasks, meId, now) : null), [tasks, meId, asked, shut]);
-  const shown = useRef(false);
-  // The line goes with what was pressed on it: the keyboard goes to the menu that still has "Back to work".
-  useEffect(() => {
-    if (shown.current && !round) window.setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('.panel-head [aria-haspopup="menu"]')?.focus({ preventScroll: true }); }, 0);
-    shown.current = !!round;
-  }, [!round]);
+/** The one line in My tasks. `tasks`: everything this person can see in the organisation, null until it was read. */
+export function BackLine({ kept, meId, tasks, onShow, onDismiss }: { kept: Remembered | undefined; meId: string; tasks: readonly MyTask[] | null; onShow: () => void; onDismiss: () => void }) {
+  const now = Date.now(), round = useMemo(() => (kept && tasks && meId ? lineOf(kept, tasks, meId, now) : null), [kept, tasks, meId]);
   if (!round) return null;
   return (
     <div class="bw-line">
       <p>{roundWords(round, now)}. <LinkButton size="inline" underline="always" onClick={onShow}>See what happened</LinkButton></p>
-      <IconButton icon="x" size={24} label="Dismiss what happened to the tasks you handed over" onClick={() => { shutLine(ctx, meId, round[0]?.at ?? now, now); setShut((n) => n + 1); }} />
+      <IconButton icon="x" size={12} label="Dismiss what happened to the tasks you handed over" onClick={onDismiss} />
     </div>
   );
 }
+
+/** The line goes with what was pressed on it: the keyboard goes to the menu that still has "Back to work". */
+export const toHandMenu = () => { window.setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('.panel-head [aria-haspopup="menu"]')?.focus({ preventScroll: true }); }, 0); };
 
 /** "Hand over my work" and "Back to work", each while it applies. */
 export function HandMenu({ onHand, onBack }: { onHand?: (() => void) | undefined; onBack?: (() => void) | undefined }) {

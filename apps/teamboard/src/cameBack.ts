@@ -1,11 +1,11 @@
 // "Back to work" in My tasks: what came of the tasks a person handed over before time off, and which of them come back. Which
 // tasks those are is kept on this device by "Hand over my work"; on another device the notes on the tasks say it. Everything
-// else is read from each task and its comments. Pure, but for the few lines kept on this device: BackToWork.tsx draws it.
+// else is read from each task and its comments. Pure: BackToWork.tsx draws it.
 import { addressParts } from "@mini/types";
 import { askBackBody, finishedNote, finishedRound, handoverOf, progressNote, readyNote, saidDay, takeBackBody, takeBody } from "@mini/briefs/handover";
 import { lookAt } from "@mini/briefs/look-over";
-import { assignedUserId, bare, dayString, daysUntil, isBotTask } from "./core";
-import type { Comment, Ctx, MyTask, Task } from "./core";
+import { assignedUserId, dayString, daysUntil, isBotTask } from "./core";
+import type { Comment, MyTask, Task } from "./core";
 import { MOST, passOne, sayOne, tasksWord, type BoardFacts, type Count, type Pass, type PassApi, type Step } from "./handSeveral";
 import { standing } from "./handing";
 
@@ -31,28 +31,19 @@ export function roundOf(given: readonly Given[]): Given[] {
   return rounds.find((r) => r.length > 1) ?? rounds[0] ?? [];
 }
 
-// ---------------------------------------------------------------- kept on this device, for one person in one organisation
+// ---------------------------------------------------------------- what is kept on this device (backStore.ts)
 
 export interface Remembered { given: Given[]; /** The line about everything up to here was seen or put away. */ shut: number }
-type Who = Pick<Ctx, "account" | "org">;
-const keyOf = (who: Who, meId: string): string => `board.back.${JSON.stringify([who.account ?? "", bare(who.org), meId])}`;
-
-export function remembered(who: Who, meId: string, now: number): Remembered {
-  try {
-    const raw = JSON.parse(localStorage.getItem(keyOf(who, meId)) ?? "null") as { given?: unknown; shut?: unknown } | null;
-    const given = Object.entries(raw?.given && typeof raw.given === "object" ? raw.given : {})
-      .flatMap(([id, at]) => (typeof at === "number" && now - at < BACK_KEPT_DAYS * DAY ? [{ id, at }] : []));
-    return { given, shut: typeof raw?.shut === "number" ? raw.shut : 0 };
-  } catch { return { given: [], shut: 0 }; }
+export const NOTHING_KEPT: Remembered = { given: [], shut: 0 };
+/** What was stored, the newest first; whatever this file did not write counts as nothing. */
+export function parseKept(raw: unknown, now: number): Remembered {
+  const o = (raw && typeof raw === "object" ? raw : {}) as { given?: unknown; shut?: unknown };
+  const given = Object.entries(o.given && typeof o.given === "object" ? o.given : {})
+    .flatMap(([id, at]) => (typeof at === "number" && now - at < BACK_KEPT_DAYS * DAY ? [{ id, at }] : []));
+  return { given: given.sort((a, b) => b.at - a.at).slice(0, KEPT_MOST), shut: typeof o.shut === "number" ? o.shut : 0 };
 }
-/** Read again right before each write: two windows may keep something at the same time. */
-function keep(who: Who, meId: string, now: number, change: (was: Remembered) => Remembered): void {
-  const next = change(remembered(who, meId, now)), given = [...next.given].sort((a, b) => b.at - a.at).slice(0, KEPT_MOST);
-  try { localStorage.setItem(keyOf(who, meId), JSON.stringify({ given: Object.fromEntries(given.map((g) => [g.id, g.at])), shut: next.shut })); } catch { /* not kept on this device */ }
-}
-export const rememberGiven = (who: Who, meId: string, id: string, now: number): void =>
-  keep(who, meId, now, (was) => ({ ...was, given: [...was.given.filter((g) => g.id !== id), { id, at: now }] }));
-export const shutLine = (who: Who, meId: string, upTo: number, now: number): void => keep(who, meId, now, (was) => ({ ...was, shut: Math.max(was.shut, upTo) }));
+export const withGiven = (was: Remembered, id: string, at: number): Remembered => ({ ...was, given: [{ id, at }, ...was.given.filter((g) => g.id !== id)] });
+export const withShut = (was: Remembered, upTo: number): Remembered => ({ ...was, shut: Math.max(was.shut, upTo) });
 
 /**
  * The tasks the line speaks of, or null. Only a hand-over of several tasks is worth it, some days later, until it was looked at

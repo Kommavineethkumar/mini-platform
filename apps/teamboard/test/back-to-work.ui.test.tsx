@@ -5,8 +5,16 @@ import { render } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { askBackBody, finishedBody, giveBackBody, handoverBody, takeBackBody, takeBody } from "@mini/briefs/handover";
 
-const sdk = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), world: undefined as unknown }));
-vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: { on: () => () => {}, activeInterval: () => () => {}, ui: { setTitle() {}, openView: sdk.openView, toast: sdk.toast, toastError: sdk.toastError } } }));
+const sdk = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), world: undefined as unknown, kv: new Map<string, unknown>() }));
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: {
+  // As the host does it: a value goes in only over the one that was read.
+  kv: { get: async (k: string, ws: string) => structuredClone(sdk.kv.get(`${ws} ${k}`)) },
+  cap: async (_cap: string, _call: string, p: { key: string; expected: { value?: unknown }; replacement: { value: unknown }; expectedWorkspace: string }) => {
+    const at = `${p.expectedWorkspace} ${p.key}`, swapped = JSON.stringify(sdk.kv.get(at)) === JSON.stringify(p.expected.value);
+    if (swapped) sdk.kv.set(at, p.replacement.value);
+    return { swapped };
+  },
+  on: () => () => {}, activeInterval: () => () => {}, ui: { setTitle() {}, openView: sdk.openView, toast: sdk.toast, toastError: sdk.toastError } } }));
 vi.mock("../src/api", async () => {
   const w = () => sdk.world as ReturnType<typeof import("./hand-world").world>;
   const bare = (s?: string) => (s ?? "").split("/").at(-1);
@@ -15,7 +23,6 @@ vi.mock("../src/api", async () => {
 vi.mock("../src/sidebar", () => ({ publishSidebar: async () => {}, onSidebarActivate: () => () => {}, onOpenRow: () => () => {} }));
 import { MyTasks } from "../src/MyTasks";
 import type { MyTask } from "../src/core";
-import { rememberGiven } from "../src/cameBack";
 import { forgetReads } from "../src/handReads";
 import { asha, ben, cy, lost, refused, world } from "./hand-world";
 
@@ -31,7 +38,7 @@ const press = (want: string) => doing(() => must(find(want), `button ${want}`).c
 const tick = (title: string) => doing(() => must([...document.querySelectorAll("label.mini-check")].find((l) => l.textContent?.startsWith(title))?.querySelector("input"), `box ${title}`).click());
 const group = (title: string) => document.querySelector(`section[aria-label="${title}"]`)?.textContent ?? "";
 const show = async (w: ReturnType<typeof world>) => { sdk.world = w; await doing(() => { render(<MyTasks ctx={ctx} />, root); }); };
-beforeEach(() => { localStorage.clear(); forgetReads(); document.body.append(root); });
+beforeEach(() => { sdk.kv.clear(); forgetReads(); document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); sdk.toast.mockReset(); sdk.toastError.mockReset(); sdk.openView.mockReset(); });
 
 /** Asha handed these to Ben five days ago; `kept`: on this device. */
@@ -39,8 +46,8 @@ function away(ids: string[], more: { write?: boolean; kept?: boolean } = {}) {
   const w = world(asha, { "w1/": more }), at = Date.now() - 5 * DAY;
   for (const id of ids) {
     w.add(id, { holder: ben, by: asha }); w.say(id, asha, handoverBody("b", {}), { createdAt: at });
-    if (more.kept !== false) rememberGiven(ctx, "a", id, at);
   }
+  if (more.kept !== false) sdk.kv.set('acct/w1 teamboard.back.["o","a"]', { given: Object.fromEntries(ids.map((id) => [id, at])), shut: 0 });
   return w;
 }
 const move = (w: ReturnType<typeof world>, id: string, column: string) => w.tasks.set(id, { ...w.tasks.get(id), column, done: column === "done" } as MyTask);
@@ -61,12 +68,13 @@ describe("the line in My tasks", () => {
     // Nothing more is read for the line: only "to look over" reads the finished one.
     expect(w.calls.filter(([c]) => c === "comments" || c === "read").map(([, id]) => id)).toEqual(["Page"]);
     await press("See what happened");
+    expect(document.activeElement).toBe(find("Leave them"));
     expect(group("Finished")).toContain("Printed and sent");
     expect(group("Still being worked on")).toContain("Ben, today: Waiting for the photos");
     expect(group("Nobody answered")).toContain("Ben has not answered");
     expect(group("Given back or passed on")).toContain("Ben passed it on to Cy");
     expect(document.querySelectorAll('[role="dialog"] input[type="checkbox"]')).toHaveLength(2);
-    await press("Leave them where they are");
+    await press("Leave them");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(w.writes()).toEqual([]);
     expect(find("See what happened")).toBeUndefined();
@@ -122,19 +130,21 @@ describe("Back to work", () => {
   it("leaves a task that was answered, finished or passed on after the list was read, and shows the tasks again", async () => {
     const w = away(["Page", "Poster", "Plan"]);
     await open(w);
-    await press("Tick all");
+    await press("Tick all: Nobody answered");
     w.say("Page", ben, takeBody("a")); move(w, "Poster", "done"); w.give("Plan", cy, ben);
     await press("Take back 3 tasks");
     expect(w.writes()).toEqual([]);
     expect(text()).toContain("Nothing was changed.");
     expect(text()).toContain("Ben answered a moment ago, so it stays with them.");
+    must(find("Look at the tasks again")).focus();
     await press("Look at the tasks again");
+    expect(document.activeElement?.className).toBe("bw-box");
     await tick("Page"); await press("Ask for 1 task");
     expect(w.writes()).toEqual([["say", "Page", askBackBody("b")]]);
   });
   it("tries the rest again after the portal was out of reach, and repeats nothing", async () => {
     const w = away(["Page", "Poster", "Plan"]);
-    await open(w); await press("Tick all");
+    await open(w); await press("Tick all: Nobody answered");
     let down = false;
     w.trouble.on = (c) => { if (down) throw refused("network_error", 0); if (c === "say") down = true; return undefined; };
     await press("Take back 3 tasks");
@@ -160,7 +170,7 @@ describe("Back to work", () => {
   });
   it("asks before it stops half way, and finishes the task on its way when My tasks is closed", async () => {
     const w = away(["Page", "Poster"]);
-    await open(w); await press("Tick all");
+    await open(w); await press("Tick all: Nobody answered");
     let go = () => {};
     w.trouble.on = (c) => (c === "give" ? new Promise<undefined>((r) => { go = () => r(undefined); }) : undefined);
     await press("Take back 2 tasks");
@@ -198,7 +208,7 @@ describe("Back to work", () => {
     await open(w);
     expect(group("Nobody answered")).toContain("Page");
     expect(document.querySelector('[role="dialog"] input')).toBeNull();
-    expect(find("Leave them where they are")).toBeUndefined();
+    expect(find("Leave them")).toBeUndefined();
   });
   it("finds the tasks by their notes on another device, without a line, and opens one", async () => {
     const w = away(["Page", "Poster"], { kept: false });

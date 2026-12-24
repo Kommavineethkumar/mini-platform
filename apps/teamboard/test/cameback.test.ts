@@ -1,15 +1,13 @@
-// @vitest-environment happy-dom
 // What came of the tasks a person handed over, which of them count as one time off, and when the line about them shows.
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { askBackBody, finishedBody, giveBackBody, handoverBody, takeBackBody, takeBody, trackBody } from "@mini/briefs/handover";
-import { backOne, cameOf, likelyGiven, lineOf, pressLabel, pressWords, rememberGiven, remembered, roundOf, roundWords, shutLine, type BackJob } from "../src/cameBack";
+import { backOne, cameOf, likelyGiven, lineOf, pressLabel, pressWords, NOTHING_KEPT, parseKept, roundOf, roundWords, withGiven, withShut, type BackJob, type Remembered } from "../src/cameBack";
 import type { MyTask } from "../src/core";
 import { asha, ben, cy, lost, refused, world } from "./hand-world";
 
-const DAY = 86_400_000, NOW = new Date(2027, 0, 11, 9).getTime(), who = { account: "acct", org: "o" };
+const DAY = 86_400_000, NOW = new Date(2027, 0, 11, 9).getTime();
 const ago = (days: number, more = 0) => NOW - days * DAY + more;
 const ids = (r: readonly { id: string }[] | null) => r?.map((g) => g.id);
-beforeEach(() => localStorage.clear());
 
 describe("one time off", () => {
   it("is the newest group of tasks, and a single one after it does not take its place", () => {
@@ -27,33 +25,26 @@ describe("one time off", () => {
 describe("the line about it", () => {
   const w = world(asha);
   const tasks = [w.add("a", { holder: ben, by: asha }), w.add("b", { holder: ben, by: asha })];
-  const give = (at: number, ...which: string[]) => { for (const id of which) rememberGiven(who, "a", id, at); };
-  const line = (now = NOW, seen: MyTask[] = tasks) => ids(lineOf(remembered(who, "a", now), seen, "a", now));
-  it("shows once a whole day lies between, for several tasks only, and to the person who gave them only", () => {
-    give(NOW, "a"); expect(line(ago(-5))).toBeUndefined();
-    give(NOW, "b");
-    expect(line(ago(-1))).toBeUndefined();
-    expect(line(ago(-2))).toEqual(["a", "b"]);
-    expect(remembered(who, "b", NOW).given).toEqual([]);
-    expect(remembered({ ...who, org: "other" }, "a", NOW).given).toEqual([]);
+  const give = (at: number, was: Remembered = NOTHING_KEPT) => withGiven(withGiven(was, "a", at), "b", at);
+  const line = (kept: Remembered, now = NOW, seen: MyTask[] = tasks) => ids(lineOf(kept, seen, "a", now));
+  it("shows once a whole day lies between, and for several tasks only", () => {
+    expect(line(withGiven(NOTHING_KEPT, "a", ago(5)))).toBeUndefined();
+    expect(line(give(NOW), ago(-1))).toBeUndefined();
+    expect(line(give(NOW), ago(-2))).toEqual(["b", "a"]);
   });
   it("goes when it is put away or was looked at, and comes for the next time off", () => {
-    give(ago(9), "a", "b");
-    expect(line()).toEqual(["a", "b"]);
-    shutLine(who, "a", ago(9), NOW);
-    expect(line()).toBeUndefined();
-    give(ago(3), "a", "b");
-    expect(line()).toEqual(["a", "b"]);
+    const shut = withShut(give(ago(9)), ago(8));
+    expect(line(shut)).toBeUndefined();
+    expect(line(withShut(shut, ago(20)))).toBeUndefined();
+    expect(line(give(ago(3), shut))).toEqual(["b", "a"]);
   });
   it("says nothing when every task is back with me, or none can be seen any more", () => {
-    give(ago(9), "a", "b");
-    expect(line(NOW, tasks.map((t) => ({ ...t, assignee: "user:a" }) as MyTask))).toBeUndefined();
-    expect(line(NOW, [])).toBeUndefined();
+    expect(line(give(ago(9)), NOW, tasks.map((t) => ({ ...t, assignee: "user:a" }) as MyTask))).toBeUndefined();
+    expect(line(give(ago(9)), NOW, [])).toBeUndefined();
   });
-  it("reads what is not its own as nothing kept", () => {
-    give(ago(3), "a");
-    const key = localStorage.key(0) ?? "";
-    for (const bad of ["no", "[]", "null", '{"given":{"a":"x"},"shut":"y"}', '{"given":4}']) { localStorage.setItem(key, bad); expect(remembered(who, "a", NOW)).toEqual({ given: [], shut: 0 }); }
+  it("reads what is not its own as nothing kept, and forgets what is long ago", () => {
+    for (const bad of [undefined, null, "no", [], 4, { given: { a: "x" }, shut: "y" }, { given: 4 }]) expect(parseKept(bad, NOW)).toEqual(NOTHING_KEPT);
+    expect(parseKept({ given: { a: ago(200), b: ago(3) }, shut: 5 }, NOW)).toEqual({ given: [{ id: "b", at: ago(3) }], shut: 5 });
   });
 });
 

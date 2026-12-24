@@ -3,7 +3,7 @@
 //
 // The list is the one there was when the dialog opened. Each task is read again right before it goes, so nothing a teammate did
 // meanwhile is undone, and a task that could not go says why.
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, Dialog, LinkButton, Listbox, Skeleton, TextArea } from "@mini/kit";
 import { byName, namesById } from "./boardPeople";
@@ -12,7 +12,8 @@ import type { Ctx, MyTask } from "./core";
 import { endWords, firstChoices, giveAll, LINE, MOST, NO_CHOICE, noteAgain, noteFor, passOne, SOON_DAYS, takers, tasksWord, toldOf, toldWords, workOf } from "./handSeveral";
 import type { Choice, Choices, Pass, Work, WorkRow } from "./handSeveral";
 import { readBoards } from "./handReads";
-import { rememberGiven } from "./cameBack";
+import { keepBack } from "./backStore";
+import { withGiven } from "./cameBack";
 import type { BoardApi } from "./portal";
 import { StepList, stepFooter, useStepRun } from "./stepRun";
 import "./handOver.css";
@@ -34,7 +35,7 @@ export function HandMany({ api, ctx, meId, tasks, today, onChanged, onClose }: {
     one: async ({ pass }, again) => {
       const r = await passOne(api, pass, nameOf, again);
       // Kept on this device, so that "Back to work" knows them afterwards.
-      if (r.step.at === "done" || r.step.at === "unsent") rememberGiven(ctx, meId, pass.id, Date.now());
+      if (r.step.at === "done" || r.step.at === "unsent") void keepBack(ctx, meId, (was) => withGiven(was, pass.id, Date.now()));
       return r;
     },
     note: ({ pass }, was) => noteAgain(api, pass, was),
