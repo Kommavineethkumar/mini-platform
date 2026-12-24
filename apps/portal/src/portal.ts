@@ -2263,6 +2263,9 @@ export const renameChannel = async (targetAccount: string, o: string, conversati
   const now = (await req<any>("PATCH", `/orgs/${enc(o)}/conversations/${enc(conversation)}`, { title }, targetAccount))?.conversation?.title;
   return typeof now === "string" ? now : title;
 };
+/** One message as it reads now; what is wrong is thrown, the same for one that is gone and one this person may not read. */
+export const messageById = async (targetAccount: string, o: string, conversation: string, message: string): Promise<Message | null> =>
+  parseMessage((await req<any>("GET", messagePath(o, conversation, message), undefined, targetAccount))?.message);
 /** Gives one's own message other words; the message as everyone reads it then. */
 export const correctMessage = async (targetAccount: string, o: string, conversation: string, message: string, body: string): Promise<Message | null> =>
   parseMessage((await req<any>("PATCH", messagePath(o, conversation, message), { body }, targetAccount))?.message);
