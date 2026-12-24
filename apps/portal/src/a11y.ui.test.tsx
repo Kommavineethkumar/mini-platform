@@ -26,5 +26,5 @@ it("names every filter and choice menu", () => {
 
 it("gives every table a name and every column a heading", () => {
   expect(found(/\{ key: "\w+", title: "",/g, () => false)).toEqual([]);
-  expect(found(/<Table [^\n]*/g, (tag) => /\blabel=/.test(tag)).filter((t) => !t.startsWith("Server.tsx"))).toEqual([]);
+  expect(found(/<Table [^\n]*/g, (tag) => /\blabel=/.test(tag))).toEqual([]);
 });
