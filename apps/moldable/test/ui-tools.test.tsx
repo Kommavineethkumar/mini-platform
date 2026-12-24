@@ -24,10 +24,8 @@ const titles = (ui: NonNullable<typeof current>) => ui.qa(".sf-tool-title").map(
 describe("Tools", () => {
   it("explains views and offers templates when there are none", async () => {
     const t = await open();
-    expect(t.ui.host.textContent).toContain("A view is a custom tab for a kind of object.");
-    expect(t.ui.host.textContent).toContain("No views yet. Start from a template.");
-    await click(t.ui.byText("button", "New view"));
-    const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(t.ui.host.textContent).toContain("A view is a tab of your own in the inspector");
+    const rows = t.ui.qa('ul[aria-label="Templates"] button');
     expect(rows).toHaveLength(TOOL_TEMPLATES.length);
     for (const [i, row] of rows.entries()) expect(row.textContent?.startsWith(must(TOOL_TEMPLATES[i]).title)).toBe(true);
   });
@@ -35,6 +33,9 @@ describe("Tools", () => {
   it("creates a view from the chosen template with a unique id, and a second one does not collide", async () => {
     const t = await open();
     const fromFirstTemplate = async () => {
+      // The first comes from the templates on the empty screen, the next from New view's menu.
+      const card = t.ui.q('ul[aria-label="Templates"] button');
+      if (card) { await click(card); await settle(); return; }
       await click(t.ui.byText("button", "New view"));
       await click(document.querySelector<HTMLElement>('[role="menuitem"]'));
       await settle();
@@ -102,10 +103,7 @@ describe("Tools", () => {
     expect(t.services.session.listTools().map((x) => x.id)).toEqual(["a"]);
   });
 
-  it("has one primary: New view while there is no view, then Save", async () => {
-    const empty = await open();
-    expect(must(empty.ui.byText("button", "New view")).classList.contains("primary")).toBe(true);
-    empty.ui.unmount();
+  it("has one primary once there is a view: Save", async () => {
     const t = await open(async ({ services }) => { await services.session.saveTool({ id: "a", title: "A", source: VIEW("A"), enabled: true }); });
     expect(must(t.ui.byText("button", "New view")).classList.contains("primary")).toBe(false);
     expect(must(t.ui.byText("button", "Save")).classList.contains("primary")).toBe(true);
