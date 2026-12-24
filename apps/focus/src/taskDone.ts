@@ -9,6 +9,8 @@ export interface Standing { at: BoardColumn; done: BoardColumn; onBoard?: true }
 
 /** The task in what `teamboard.tasks.list.v1` answers, or null when it is not there or the board has no done column. */
 export function standingOf(answer: unknown, taskId: string): Standing | null {
+  // Somebody who may only look at the board is not asked to move its tasks.
+  if ((answer as { board?: { readOnly?: unknown } | null } | null)?.board?.readOnly === true) return null;
   const board = boardOf(answer);
   const t = board?.tasks.find((x) => str(x.id) === taskId);
   const at = t && board && columnAt(board.columns, t);
