@@ -349,7 +349,7 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 /** A short, single-line control name: control characters and runs of space folded, cut on a word with an ellipsis. */
 export function tidyName(s: string, max = ASK_NAME_MAX): string {
   // eslint-disable-next-line no-control-regex
-  const t = s.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, " ").replace(/\s+/g, " ").trim();
+  const t = s.replace(/[\p{Cc}​-‏‪-‮⁦-⁩]/gu, " ").replace(/\s+/g, " ").trim();
   if (t.length <= max) return t;
   const cut = t.slice(0, max - 1);
   const sp = cut.lastIndexOf(" ");

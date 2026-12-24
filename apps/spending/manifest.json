@@ -1113,6 +1113,82 @@
       }
     },
     {
+      "id": "spending.categories.set.v1",
+      "title": "Put entries in other categories",
+      "description": "Moves several entries at once, each to the category given. Use this when the person wants all entries of a shop in one category, after a bank statement for example. Find the ids with spending.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string",
+                  "description": "A category by its name, like Food."
+                }
+              },
+              "required": [
+                "id",
+                "category"
+              ]
+            }
+          }
+        },
+        "required": [
+          "entries"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "description": "How many went to another category. Those there already are not counted."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "changed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Moves those entries to another category; Undo puts them back"
+      }
+    },
+    {
       "id": "spending.delete.v1",
       "title": "Delete an entry",
       "description": "Deletes one entry. spending.restore.v1 brings it back for 7 days. Find the id with spending.search.v1.",

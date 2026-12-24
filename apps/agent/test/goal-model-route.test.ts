@@ -113,7 +113,7 @@ it("does not dispatch a goal if the reviewed provider disappears while waiting f
     releaseFirst();
     await c.session.idle();
     expect(c.state.conv?.goal?.status).toBe("paused");
-    for (let i = 0; i < c.state.slots.limit; i++) releaseSlots.push((await c["slots"].acquire(`fixture-${i}`))!);
+    for (let i = 0; i < c.state.slots.limit; i++) releaseSlots.push((await c.slots.acquire(`fixture-${i}`))!);
     await c.send("/goal resume");
     await vi.waitFor(() => expect(c.session.snapshot.waiting).toBe(true));
     catalogue = [other];

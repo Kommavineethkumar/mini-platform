@@ -84,6 +84,7 @@ export type Actions = {
   "spending.overview.v1": { input: { month?: string }; output: OverviewOut };
   "spending.search.v1": { input: { query: string; limit?: number }; output: { entries: EntryOut[]; count: number; total: number; currency: string; more: number } };
   "spending.update.v1": { input: { id: string } & EntryFields; output: Saved };
+  "spending.categories.set.v1": { input: { entries: { id: string; category: string }[] }; output: { changed: number; message: string; undo?: Undo } };
   "spending.delete.v1": { input: { id: string }; output: Saved };
   "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string } };
   "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
@@ -112,6 +113,8 @@ const SEARCH_LIMIT = 50;
 const MONTH_LIMIT = 50;
 const LIST_MAX = MONTH_MAX;
 const LEFT_ROWS = 100;
+/** Entries one step puts in another category, and the months it writes together. */
+const SET_MAX = 500, SET_MONTHS = 6;
 /** Entries one step of an import writes together: with what is there already, well under storage's 4 MB for a step. */
 const IMPORT_STEP = 6000;
 
@@ -304,6 +307,40 @@ export default defineWorker<Actions>({
       const back: EntryFields = { amount: before.amount, what: before.what, category: before.category, date: before.date, moneyBack: before.moneyBack, note: before.note ?? "" };
       return { entry, message: saying("Saved", entry, e.amount, d.book), undo: { action: "spending.update.v1", input: { id, ...back }, title: `Put ${nameOf(before)} back as it was` } };
     });
+  },
+
+  async "spending.categories.set.v1"(input, ctx) {
+    const list: unknown = input?.entries;
+    if (!Array.isArray(list) || !list.length) throw refuse("entries must be a list, each with the id of an entry and its new category.");
+    if (list.length > SET_MAX) throw refuse(`Up to ${SET_MAX} entries can change at once.`);
+    const { book } = await read(ctx);
+    const wanted = new Map((list as ({ id?: unknown; category?: unknown } | null)[]).map((e) => [needId(e?.id), categoryOf(e?.category, book, true)]));
+    const months: string[] = [];
+    await eachMonth(ctx, (month, entries) => { if (entries.some((e) => wanted.has(e.id))) months.push(month); });
+    const was: { id: string; category: string }[] = [], into = new Set<string>();
+    for (let i = 0; i < months.length; i += SET_MONTHS) {
+      const done = await change(ctx, months.slice(i, i + SET_MONTHS), (d) => {
+        const step: typeof was = [];
+        for (const entries of d.months.values()) for (const e of [...entries]) {
+          const cat = wanted.get(e.id);
+          if (!cat || cat === e.cat) continue;
+          step.push({ id: e.id, category: entryOut(e, d.book).category });
+          const next: Entry = { ...e, cat };
+          // As with one entry: what the person changed is theirs, and stays when its import is taken back.
+          if (e.from) { delete next.from; next.src = e.src ?? markOf(e, d.book.cash); }
+          d.take(e);
+          d.put(next);
+          into.add(entryOut(next, d.book).category);
+        }
+        return step;
+      });
+      was.push(...done);
+    }
+    const [only] = into;
+    return {
+      changed: was.length, message: was.length ? `Moved ${entriesWord(was.length)}${into.size === 1 ? ` to ${only}` : ""}.` : "Nothing had to change.",
+      ...(was.length ? { undo: { action: "spending.categories.set.v1", input: { entries: was }, title: `Put ${entriesWord(was.length)} back in ${was.length === 1 ? "its category" : "their categories"}` } } : {}),
+    };
   },
 
   async "spending.delete.v1"(input, ctx) {

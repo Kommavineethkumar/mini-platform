@@ -98,7 +98,7 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
     {(part === "all" || part === "agent") && askPage}
     {onTranslate && part === "rest" && <MenuItem icon="globe" onClick={() => { if (claim()) onTranslate(); }}>Translate page</MenuItem>}
     {has("save") && <MenuItem icon="note" onClick={() => run("notePage")}>Save page to Notes</MenuItem>}
-    {has("page") && follow && <MenuItem icon="plus" onClick={() => { if (claim()) void followSite(tabId, reviewed); }}>{FOLLOW_SITE_LABEL}</MenuItem>}
+    {(part === "rest" || part === "all") && follow && <MenuItem icon="plus" onClick={() => { if (claim()) void followSite(tabId, reviewed); }}>{FOLLOW_SITE_LABEL}</MenuItem>}
     {has("read") && !isPrivate && <MenuItem icon="speaker" onClick={() => { if (claim()) void readPageAloud(tabId, reviewed); }}>{READ_PAGE_LABEL}</MenuItem>}
     {has("recipe") && <MenuItem icon="wand" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>}
     {has("recipe") && makeApp && <MenuItem icon="puzzle" onClick={() => run("makeApp")}>{MAKE_APP_LABEL}</MenuItem>}

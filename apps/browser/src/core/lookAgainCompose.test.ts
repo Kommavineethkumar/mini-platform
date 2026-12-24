@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { COMPOSED_FORMAT, LOOK_FETCH_SCRIPT } from "./lookAgainCompose";
 import { READER_FETCH_SCRIPT, extractFromHtml } from "./reader";
 import { applyCapture, pendingChanges } from "./lookAgain";
+import { runScript } from "./testScript";
 
-const run = (script: string) => (0, eval)(script) as { url: string; html: string; shadow?: boolean };
+const run = (script: string) => runScript<{ url: string; html: string; shadow?: boolean }>(script);
 const words = (s: string) => s.replace(/\s+/g, " ").trim();
 
 afterEach(() => { document.body.innerHTML = ""; });
