@@ -545,7 +545,7 @@ describe("the morning reminder", () => {
   it("stays off, and says why, when Mini does not allow it", async () => {
     h.host.revoke("schedule");
     await open(); await ask(); await toggle(); await press("Save");
-    expect(dialog()?.textContent).toContain("has not been allowed to use schedule"); expect(h.settings).toEqual({});
+    expect(dialog()?.textContent).toContain("is not allowed to use reminders and schedules"); expect(h.settings).toEqual({});
   });
   it("does not speak of a team in a personal workspace, and follows a change made in Settings", async () => {
     team.say({ ...team.scope(), kind: "personal" }); h.settings = { remind: true, remindAt: "09:00" };
