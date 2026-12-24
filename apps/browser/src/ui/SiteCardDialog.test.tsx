@@ -134,3 +134,30 @@ it("has the agent's switch off to start, with what it sends beside it, and hides
   await act(async () => { offers.value = { v: 1, last: 0, noes: 0, skip: [] }; });
   expect(find(AGENT)).not.toBeNull();
 });
+
+it("keeps the keyboard beside a part that is removed, and on Save card when saving fails", async () => {
+  // As browsers do: a control has a box, and one that is turned off loses the keyboard (happy-dom does neither).
+  const boxes = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as never);
+  const watch = new MutationObserver(() => {
+    const at = document.activeElement as HTMLButtonElement;
+    if (!at.disabled) return;
+    Object.defineProperty(at, "disabled", { value: false, configurable: true });
+    at.blur();
+    Reflect.deleteProperty(at, "disabled");
+  });
+  watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["disabled"] });
+  try {
+    await press("Pick a part of the page");
+    let fail = () => {};
+    saveSiteCard.mockImplementationOnce(() => new Promise((_, no) => { fail = () => no(new Error("fixture")); }));
+    [...document.querySelectorAll("button")].find((b) => b.textContent === "Save card")?.focus();
+    await press("Save card");
+    await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
+    await act(async () => { fail(); });
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Save card"));
+    const remove = document.querySelector<HTMLElement>(".sc-part button");
+    await act(async () => { remove?.focus(); remove?.click(); });
+    expect(remove?.isConnected).toBe(false);
+    await vi.waitFor(() => expect(document.activeElement?.closest(".sc")).not.toBeNull());
+  } finally { watch.disconnect(); boxes.mockRestore(); }
+});

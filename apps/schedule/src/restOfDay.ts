@@ -5,7 +5,7 @@
 // What may move is the whole question here, so it is narrow:
 //  - only an event this person alone sees, that is on once, on this day, with nobody else on it and no call. A meeting, anything on
 //    a schedule others see, a series, an event from a calendar file and one this role cannot change are never offered at all;
-//  - of those, time set aside for a task or a to-do, and time held for focus, are taken along. Any other one ("Dentist") may be an
+//  - of those, time set aside for a task or a to-do, and time held for focus are taken along. Any other one ("Dentist") may be an
 //    appointment somebody else keeps, and nothing in it says so: it stays unless the person ticks it.
 //
 // Where it goes, in the order the rules bind:
@@ -18,8 +18,9 @@ import { thingsOf } from "./about";
 import { isHeld } from "./blocksList";
 import { nextOpen, overWhat } from "./fitTasks";
 import { overlaps, samePerson } from "./freeTime";
+import { FOCUS_TITLE } from "./holdFocus";
 import { workDay } from "./lengths";
-import { MINUTE, addDays, dayKey, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
+import { MINUTE, addDays, dayKey, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 
 /** By how much later, in minutes, or everything again from now. */
 export const LATER = [15, 30, 45, 60] as const;
@@ -42,6 +43,9 @@ export interface Mine extends Span { id: string; title: string; kind: MineKind; 
 /** Whether an event covers this whole day: it says something about the day, and is not at a time in it. */
 export const coversDay = (s: Span, day: number): boolean => s.start <= day && s.end >= addDays(day, 1);
 
+/** "Focus time" as "Block out my week" makes it for one week (weekBlocks.ts): Mini's own name and kind for it, and nothing written on it. */
+const isFocus = (e: ScheduleEvent): boolean => e.title === FOCUS_TITLE && e.kind === "build" && !e.notes && !e.about;
+
 /** What an event is here, or null for one that never moves. `allMine`: a schedule of this person's alone, where only the event itself says whether others are on it. */
 export function mineKind(s: Stored, allMine: boolean, me: Person): MineKind | null {
   const e = s.value;
@@ -50,7 +54,7 @@ export function mineKind(s: Stored, allMine: boolean, me: Person): MineKind | nu
   // From a calendar file (ics.ts): its own calendar says when it is, and importing that again would not find it here.
   if (s.id.startsWith("ics-")) return null;
   if (thingsOf(e).length > 0) return "task";
-  if (isHeld(e)) return "held";
+  if (isHeld(e) || isFocus(e)) return "held";
   return samePerson(e.host, me) ? "own" : null;
 }
 

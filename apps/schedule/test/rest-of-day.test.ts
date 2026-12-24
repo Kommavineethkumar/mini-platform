@@ -26,6 +26,9 @@ describe("what may move", () => {
     expect(kind({ about })).toBe("task");
     expect(kind({ about: { app: "dev.mini.notes", task: "n1", title: "Call the florist" } })).toBe("task");
     expect(kind({ title: FOCUS_TITLE, notes: FOCUS_NOTE })).toBe("held");
+    // From "Block out my week", for this week alone; its Lunch stays where it is.
+    expect(kind({ title: FOCUS_TITLE })).toBe("held");
+    expect(kind({ title: "Lunch", kind: "meeting" })).toBe("own");
     // Renamed, or for something else: it is an event of the person's own by now.
     expect(kind({ title: "Dentist", notes: FOCUS_NOTE })).toBe("own");
     expect(kind({ title: "Dentist" })).toBe("own");
