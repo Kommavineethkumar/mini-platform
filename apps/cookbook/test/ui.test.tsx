@@ -413,9 +413,9 @@ describe("a week that plans itself", () => {
     await run("cookbook.week.plan.v1", { text: "Eating out", date: "2026-12-25" });
     await open({ tab: "week" });
     await press("More"); await press("Foods to leave out");
-    expect(text()).toContain("Mini can miss some");
+    expect(text()).toContain("can miss some");
     await press("Nuts"); await press("Save");
-    expect(text()).toContain("Mini leaves out dishes that name nuts.");
+    expect(text()).toContain("Mini leaves out dishes with nuts.");
     await press("More"); await press("Fill the empty days");
     expect(planned()).toEqual(["Thursday 24 December: Dalfor 4", "Friday 25 December: Eating out", "Saturday 26 December: Soupfor 4"]);
     expect(text()).toContain("Planned 2 dinners. There was no other dish for 4 days.");
@@ -425,9 +425,9 @@ describe("a week that plans itself", () => {
   it("shows what a planned dinner names, says it before a dish is planned, and forgets it when it is taken off", async () => {
     await add("Satay", ["2 tbsp peanut butter"]); await run("cookbook.week.plan.v1", { dish: "Satay" }); await run("cookbook.avoid.change.v1", { add: ["peanuts"] });
     await open({ tab: "week" });
-    expect(planned()).toEqual(["Thursday 24 December: Satayfor 4Names peanuts"]);
+    expect(planned()).toEqual(["Thursday 24 December: Satayfor 4Has peanuts"]);
     await press("Plan something for tomorrow");
-    expect(find(/^Satay/).textContent).toContain("Names peanuts");
+    expect(find(/^Satay/).textContent).toContain("Has peanuts");
     await press("Cancel");
     await press("More"); await press("Foods to leave out"); await write("Leave out", ""); await press("Save");
     expect(planned()).toEqual(["Thursday 24 December: Satayfor 4"]);

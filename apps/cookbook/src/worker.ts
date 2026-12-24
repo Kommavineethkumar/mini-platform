@@ -381,7 +381,7 @@ export default defineWorker<Actions>({
       if (items.length > WORDS_MAX) throw refuse(`You can write down up to ${WORDS_MAX}. A group like meat or nuts counts as one.`);
       s.avoid = items;
       const planned = mealsBetween(s, day, DAYS_MAX).filter((m) => namedInMeal(add, m, m.dish ? s.dishes[m.dish] : undefined).length).map((m) => `${mealOut(m, s.rows, {}).name} (${dayInWords(m.date, day)})`);
-      return { items, planned, message: [items.length ? `Mini leaves out dishes that name ${listed(items)}.` : "No food is left out now.", planned.length ? `Already planned with it: ${listed(planned)}.` : ""].filter(Boolean).join(" ") };
+      return { items, planned, message: [items.length ? `Mini leaves out dishes with ${listed(items)}.` : "No food is left out now.", planned.length ? `Already planned with it: ${listed(planned)}.` : ""].filter(Boolean).join(" ") };
     });
     return { ...out, ...undoOf(undo, "Put the foods to leave out back as they were") };
   },
@@ -398,7 +398,7 @@ export default defineWorker<Actions>({
       return mealOut(m, s.rows, {});
     });
     const now = await read(ctx, { dishes: out.dish ? [out.dish] : [] }), names = namedIn(now.avoid, (out.dish && now.dishes[out.dish]) || { name: out.name });
-    const warn = names.length ? ` It names ${listed(names)}, which you leave out.` : "";
+    const warn = names.length ? ` It has ${listed(names)}, which you leave out.` : "";
     return { meal: out, message: `Planned ${out.name}${out.servings ? ` for ${out.servings}` : ""}, ${dayInWords(date, today())}.${warn}`, ...undoOf(undo, `Take ${out.name} off the plan`) };
   },
 

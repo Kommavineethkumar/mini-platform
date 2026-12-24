@@ -20,7 +20,7 @@ export interface MealOut {
   /** Whether what it needs was put on the shopping list, and for how many. */
   shoppedFor: number | null;
 }
-export interface DayOut { date: string; weekday: string; when: string; meals: (MealOut & { /** "Names peanuts", when it names a food to leave out. */ notFor?: string })[] }
+export interface DayOut { date: string; weekday: string; when: string; meals: (MealOut & { /** "Has peanuts", when it names a food to leave out. */ notFor?: string })[] }
 
 export function readMeals(v: unknown): Meal[] {
   const list = typeof v === "object" && v !== null && Array.isArray((v as { meals?: unknown }).meals) ? (v as { meals: unknown[] }).meals : [];

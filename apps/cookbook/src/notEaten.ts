@@ -149,8 +149,8 @@ export function clashText(all: readonly Clash[], me: string): string {
 
 /** The line for a dish someone is about to plan, or "". */
 export type NotFor = (food: Food) => string;
-/** For one's own week, with the foods to leave out there: "Names nuts". */
-export const namedText = (foods: readonly string[]): NotFor => ({ name, items }) => { const names = namedIn(foods, { name, ingredients: [...items] }); return names.length ? `Names ${listed(names)}` : ""; };
+/** For one's own week, with the foods to leave out there: "Has nuts". */
+export const namedText = (foods: readonly string[]): NotFor => ({ name, items }) => { const names = namedIn(foods, { name, ingredients: [...items] }); return names.length ? `Has ${listed(names)}` : ""; };
 /** The same for a dinner on the shared week. Whoever said they are not in for it is left out. */
 export function dinnerClashes(eaters: readonly Eater[], { name, dish, eats }: Pick<Dinner, "name" | "dish" | "eats">): Clash[] {
   return clashes(eaters.filter((e) => !eats.no.some((p) => p.id === e.id)), { name, items: foodsIn(dish?.ingredients ?? []) });

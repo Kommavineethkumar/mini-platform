@@ -1547,7 +1547,7 @@
                       },
                       "notFor": {
                         "type": "string",
-                        "description": "Set when it names a food to leave out, like Names peanuts."
+                        "description": "Set when it names a food to leave out, like Has peanuts."
                       }
                     },
                     "required": [

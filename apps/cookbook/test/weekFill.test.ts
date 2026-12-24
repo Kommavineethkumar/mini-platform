@@ -148,7 +148,7 @@ describe("foods to leave out", () => {
     expect(await week()).toEqual(["25 Satay"]);
     expect(await list()).toEqual([]);
     expect(r.shopping?.notAdded).toEqual(["Satay (tomorrow)"]);
-    expect(r.message).toContain("Look at Satay (tomorrow): it names peanuts.");
+    expect(r.message).toContain("Look at Satay (tomorrow): it has peanuts.");
   });
   it("asks which foods instead of guessing what a way of eating leaves out", async () => {
     await add("Dal", 40);
@@ -167,8 +167,8 @@ describe("foods to leave out", () => {
     await satay();
     await run("cookbook.week.plan.v1", { dish: "Satay", date: FRI });
     const r = await run("cookbook.avoid.change.v1", { add: ["peanuts", "Peanuts", "fish"] });
-    expect(r).toMatchObject({ items: ["peanuts", "fish"], planned: ["Satay (tomorrow)"], message: "Mini leaves out dishes that name peanuts and fish. Already planned with it: Satay (tomorrow)." });
-    expect((await run("cookbook.week.get.v1", {}))).toMatchObject({ avoid: ["peanuts", "fish"], days: [{}, { meals: [{ notFor: "Names peanuts" }] }, {}, {}, {}, {}, {}] });
+    expect(r).toMatchObject({ items: ["peanuts", "fish"], planned: ["Satay (tomorrow)"], message: "Mini leaves out dishes with peanuts and fish. Already planned with it: Satay (tomorrow)." });
+    expect((await run("cookbook.week.get.v1", {}))).toMatchObject({ avoid: ["peanuts", "fish"], days: [{}, { meals: [{ notFor: "Has peanuts" }] }, {}, {}, {}, {}, {}] });
     expect(await refusal({ remove: ["eggs"] }, "cookbook.avoid.change.v1")).toBe("“eggs” is not one of the foods to leave out. They are: peanuts and fish.");
     expect(await refusal({}, "cookbook.avoid.change.v1")).toBe("Say which foods to add or to remove.");
     const off = await run("cookbook.avoid.change.v1", { remove: ["Fish"] });
@@ -179,6 +179,6 @@ describe("foods to leave out", () => {
   it("still plans a dish they name themselves, and says so", async () => {
     await satay();
     await run("cookbook.avoid.change.v1", { add: ["peanuts"] });
-    expect((await run("cookbook.week.plan.v1", { dish: "Satay" })).message).toBe("Planned Satay for 4, today. It names peanuts, which you leave out.");
+    expect((await run("cookbook.week.plan.v1", { dish: "Satay" })).message).toBe("Planned Satay for 4, today. It has peanuts, which you leave out.");
   });
 });

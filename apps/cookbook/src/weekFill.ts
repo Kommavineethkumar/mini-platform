@@ -54,7 +54,7 @@ export function filledText(f: Filled, shopping: string): string {
   return [
     f.planned.length ? `Planned ${f.planned.map((m) => `${m.name} (${m.when})`).join(", ")}.` : "No dinner was planned.",
     f.kept.length ? `Kept what was there: ${some(f.kept.map((k) => `${k.name} (${k.when})`), 7)}.` : "",
-    ...warn.map((k) => `Look at ${k.name} (${k.when}): it names ${listed(k.names)}.`),
+    ...warn.map((k) => `Look at ${k.name} (${k.when}): it has ${listed(k.names)}.`),
     ...long.map((k) => `${k.name} takes ${minutesText(k.minutes ?? 0)}, and ${k.when} is a busy evening.`),
     ...f.empty.map((e) => `Nothing for ${e.when}: ${e.why.charAt(0).toLowerCase()}${e.why.slice(1)}`),
     f.leftOut.length ? `Not picked, because of ${listed([...new Set(f.leftOut.flatMap((d) => d.names))])}: ${some(f.leftOut.map((d) => d.name))}.` : "",
