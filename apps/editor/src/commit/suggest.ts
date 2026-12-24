@@ -13,9 +13,9 @@ export function suggestMessage(chosen: readonly Pick<Change, "path" | "from" | "
   if (!one) return "";
   const kinds = new Set(chosen.map((c) => c.kind)), verb = (kinds.size === 1 && VERB[one.kind]) || "Update";
   const names = chosen.map((c) => basename(c.path)), last = names.at(-1) ?? "";
-  if (chosen.length === 1 && one.kind === "renamed" && one.from && basename(one.from) !== last) return fit(`Rename ${basename(one.from)} to ${last}`, `Rename ${last}`);
-  if (names.length === 1) return fit(`${verb} ${last}`, "");
+  if (chosen.length === 1 && one.kind === "renamed" && one.from && basename(one.from) !== last) return within(`Rename ${basename(one.from)} to ${last}`, `Rename ${last}`);
+  if (names.length === 1) return within(`${verb} ${last}`, "");
   const many = `${verb} ${names.length.toLocaleString("en-US")} files`;
-  return names.length > 3 || new Set(names).size < names.length ? many : fit(`${verb} ${names.slice(0, -1).join(", ")} and ${last}`, many);
+  return names.length > 3 || new Set(names).size < names.length ? many : within(`${verb} ${names.slice(0, -1).join(", ")} and ${last}`, many);
 }
-const fit = (words: string, shorter: string): string => (words.length <= LONGEST ? words : shorter);
+const within = (words: string, shorter: string): string => (words.length <= LONGEST ? words : shorter);

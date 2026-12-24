@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App } from "../src/App";
-import { gitHost, refusal } from "./gitHost";
+import { gitHost } from "./gitHost";
 
 const mocks = vi.hoisted(() => ({
   host: null as unknown as ReturnType<typeof import("./gitHost").gitHost>,

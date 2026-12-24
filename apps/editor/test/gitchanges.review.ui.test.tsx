@@ -162,7 +162,8 @@ it("collects notes on lines, and puts them in the Agent's box only on the press"
 it("leads on to the commit once all is looked at, only where the Editor can commit", async () => {
   mocks.host.put("a.txt", `${TEXT}more\n`);
   await mount({ labsGitChanges: true, labsCommit: true }); await chord();
-  await review();
+  const list = (words: string) => [...root.querySelectorAll(".ed-commit button")].find((x) => x.textContent === words);
+  await soon(() => expect(list("Review")).toBeTruthy()); await press(list("Review"));
   await showing("a.txt", "more");
   await fine();
   await soon(() => expect(pane()?.textContent).toContain("All looked at"));
@@ -170,8 +171,8 @@ it("leads on to the commit once all is looked at, only where the Editor can comm
   expect(pane()).toBeNull();
   await soon(() => expect(root.querySelector(".ed-commit")).not.toBeNull());
   // The review takes its place again when it is asked for.
-  await soon(() => expect(named("Look again", root.querySelector(".ed-commit") as HTMLElement)).toBeTruthy());
-  await press(named("Look again", root.querySelector(".ed-commit") as HTMLElement));
+  await soon(() => expect(list("Look again")).toBeTruthy());
+  await press(list("Look again"));
   await showing("a.txt", "more");
   expect(root.querySelector(".ed-commit")).toBeNull();
 });
