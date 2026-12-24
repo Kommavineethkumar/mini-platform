@@ -31,7 +31,7 @@ export const RunsNote = ({ runs, what }: { runs: number; what: string }) => (run
   : <div class="rc-sub">{runs === 1 ? "A routine runs" : `${runs} routines run`} {what}, and {runs === 1 ? "uses" : "use"} the new version from the next run.</div>);
 
 /** One press at a time, with what went wrong. */
-function useTrying() {
+export function useTrying() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const working = useRef(false), left = useRef(false);
