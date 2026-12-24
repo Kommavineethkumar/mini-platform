@@ -1,7 +1,7 @@
 // What every reader of another tool's file fills (bringRead.ts, bringTable.ts): the tasks, cleaned the same way whatever the
 // tool, and what was left out on the way. Pure.
 import type { ReadDay } from "./bringDates";
-import { count, cutTo, lines, markOf, NOTES_MAX, oneLine, TITLE_MAX } from "./bringText";
+import { cutTo, lines, markOf, NOTES_MAX, oneLine, TITLE_MAX } from "./bringText";
 
 export type Tool = "mini" | "trello" | "asana" | "todoist" | "jira" | "linear" | "github" | "google" | "microsoft" | "table";
 export const TOOL_NAMES: Record<Tool, string> = {
@@ -107,10 +107,10 @@ export class Basket {
 
   add(p: Parts): void {
     const { out } = this, whole = oneLine(p.title);
-    if (!whole) return this.leave(p.body ?? "", "untitled");
+    if (!whole) { this.leave(p.body ?? "", "untitled"); return; }
     const list = cutTo(oneLine(p.list ?? ""), 100).trim();
     const key = this.keyOf(p.id, whole, list);
-    if (this.keys.has(key)) return this.leave(whole, "twice");
+    if (this.keys.has(key)) { this.leave(whole, "twice"); return; }
     this.keys.add(key);
     const lost: Lost = { ...p.lost };
     let title = whole, body = lines(p.body ?? "");

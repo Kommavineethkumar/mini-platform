@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BusyButton, Button, Checkbox, Dialog, Disclosure, ErrorNote, LinkButton, Segmented, Select } from "@mini/kit";
 import { BringFiles } from "@mini/bring/drop";
 import { refusalWords } from "@mini/bring/text";
-import { type Brought, type TableRole, type TableRoles } from "./bringBasket";
+import type { Brought, TableRole, TableRoles } from "./bringBasket";
 import { importInto, planOnBoard, takeBack } from "./bringBoard";
 import { type FileText, fileText } from "./bringFile";
 import { addWords, cardsOf, FINISHED, fromWords, type Group, groupsOf, type ImportRecord, knownWords, leftWords, type NewCard, otherWords, type Plan, type PlanChoices, reasonWords, sourceWords, takenBackWords, targetOf, topicLists } from "./bringPlan";
@@ -90,7 +90,7 @@ export function BringDialog(p: BringDialogProps) {
       if (live.current) setImports(list);
     }
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read once when the window opens, and again after each change made here.
+  // Read once when the window opens, and again after each change made here.
   useEffect(() => { look().catch((e) => { if (live.current) setError(explain(e)); }); }, []);
 
   const choose = async (f: File | undefined) => {

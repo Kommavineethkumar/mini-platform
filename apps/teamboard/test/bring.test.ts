@@ -223,7 +223,7 @@ describe("on the personal board", () => {
     expect(back).toMatchObject({ removed: 1, kept: 5 });
     expect(s.tasks).toHaveLength(5);
     expect(s.milestones).toHaveLength(1);
-    expect(back && takenBackWords(back, back.from)).toBe("Took back 1 task from “Trip to Lisbon” in Trello. 5 tasks you changed since stay.");
+    expect(back && takenBackWords(back, back.from)).toBe("Took back 1 task from “Trip to Lisbon” in Trello. 5 tasks were changed since, so they stay.");
     expect(takeBack(s, id)).toBeNull();
     const clean = empty(), again = add(clean, read(trelloBoard()), {}, "Trip");
     takeBack(clean, again.id);

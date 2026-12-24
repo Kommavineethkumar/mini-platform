@@ -147,5 +147,5 @@ export const fromWords = (b: Pick<Brought, "tool" | "name">): string => sourceWo
 export interface TakenBack { removed: number; /** Changed since, so they stay. */ kept: number }
 export function takenBackWords(r: TakenBack, from: string): string {
   const main = r.removed ? `Took back ${tasksWord(r.removed)} from ${from}.` : "Nothing was taken back.";
-  return r.kept ? `${main} ${r.kept === 1 ? "1 task you changed since stays." : `${r.kept} tasks you changed since stay.`}` : main;
+  return r.kept ? `${main} ${r.kept === 1 ? "1 task was changed since, so it stays." : `${r.kept} tasks were changed since, so they stay.`}` : main;
 }

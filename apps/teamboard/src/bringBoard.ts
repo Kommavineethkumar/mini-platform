@@ -32,7 +32,7 @@ export function knownOn(tasks: readonly { id: string; brought?: { key: string } 
   return (card) => keys.has(card.key);
 }
 
-const taskFor = (s: PersonalState, ws: string, card: NewCard, by: string, now: number, seq: number, order: number, milestoneId: string | undefined) => makeTask(ws, taskId(now, seq), now, {
+const taskFor = (ws: string, card: NewCard, by: string, now: number, seq: number, order: number, milestoneId: string | undefined) => makeTask(ws, taskId(now, seq), now, {
   title: card.title, column: card.column, order, notes: card.notes, due: card.due, labels: card.labels, fields: card.fields, writtenBy: [IMPORT_WRITER], brought: { by, key: card.key },
   ...(milestoneId ? { milestoneId } : {}),
 });
@@ -41,7 +41,7 @@ const taskFor = (s: PersonalState, ws: string, card: NewCard, by: string, now: n
 export function planOnBoard(s: PersonalState, ws: string, cards: readonly NewCard[], left: readonly Left[]): Plan {
   let bytes = bytesOf(JSON.stringify(s)) + 500, tasks = s.tasks.length;
   return planOf(cards, left, knownOn(s.tasks), (card) => {
-    bytes += bytesOf(JSON.stringify(taskFor(s, ws, card, "imp_00000000000", Date.now(), 9999, 9999, "ms_00000000000000"))) + 1;
+    bytes += bytesOf(JSON.stringify(taskFor(ws, card, "imp_00000000000", Date.now(), 9999, 9999, "ms_00000000000000"))) + 1;
     return ++tasks <= BOARD_TASKS && bytes <= BOARD_BYTES;
   });
 }
@@ -66,7 +66,7 @@ export function importInto(s: PersonalState, ws: string, now: number, input: Imp
   for (const card of plan.add) {
     const order = ends.get(card.column) ?? 0;
     ends.set(card.column, order + 1);
-    s.tasks.push(taskFor(s, ws, card, id, now, next(), order, milestoneId));
+    s.tasks.push(taskFor(ws, card, id, now, next(), order, milestoneId));
   }
   const record: PersonalImport = { id, from: input.from.slice(0, 120), at: now, count: plan.add.length, ...(made ? { milestoneId: made } : {}) };
   s.imports = [record, ...(s.imports ?? [])].slice(0, IMPORTS_KEPT);

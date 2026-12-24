@@ -86,7 +86,7 @@ it("does not add the same file twice, and takes it back later but for what was c
   await open();
   expect(dialog()?.textContent).toContain("Last import: 6 tasks from “Trip to Lisbon” in Trello");
   await press(button("Take them back", must(dialog())));
-  expect(h.toast).toHaveBeenLastCalledWith("Took back 5 tasks from “Trip to Lisbon” in Trello. 1 task you changed since stays.");
+  expect(h.toast).toHaveBeenLastCalledWith("Took back 5 tasks from “Trip to Lisbon” in Trello. 1 task was changed since, so it stays.");
   expect(stored().tasks).toHaveLength(4);
 });
 
