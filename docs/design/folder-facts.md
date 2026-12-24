@@ -7,14 +7,15 @@ every fact leads back to its file.
 
 | Part | Action | Where |
 | --- | --- | --- |
-| Read | `files.folder.read.v1`: the words of every PDF, Word, Excel, PowerPoint, CSV and text file in a folder | `apps/files/src/readfolder/` |
+| Read | `files.folder.read.v1`: the words of every PDF, Word, PowerPoint and text file in a folder | `apps/files/src/readfolder/` |
 | Note | `notes.create.v1` and `notes.append.v1`, as before | Notes |
 | How to put them together | A short text the agent gets with the tool that reads a folder, never before | `folderGuide` in `apps/agent/src/core/prompt.ts` |
 
 Files reads with the same code the Agent uses for attached files (`ui/filetext`). That needs a window, so Files' view answers, hidden
 when none is open.
 
-**A table is not part of it yet.** An agent that writes tables waits for the person's decision (`apps/tables/README.md`).
+**Tables are named, not read or written.** What is in a CSV or Excel file is told only by Tables, and only when the person asks it, so a folder
+reading leaves them out, whatever the file is called. An agent that writes a table waits for the person's word (both in `apps/tables/README.md`).
 
 ## Long folders
 

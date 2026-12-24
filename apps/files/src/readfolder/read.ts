@@ -1,4 +1,4 @@
-// Reading a folder for an agent (`files.folder.read.v1`). It only reads. PDF, Word, Excel and PowerPoint files are taken apart by the same
+// Reading a folder for an agent (`files.folder.read.v1`). It only reads. PDF, Word and PowerPoint files are taken apart by the same
 // readers the Agent's own attachments use, which need a window, so Files' view answers (useReadFolder.ts), in a hidden one when none
 // is open. A folder is read in parts: the list of its files and what went wrong with each is kept on this device between two parts.
 import { mini, type UiHandlerCtx } from "@mini/sdk";
@@ -46,9 +46,11 @@ async function wordsOf(file: Entry, most: number): Promise<Got> {
       const now = await mini.fs.stat(`${WORKSPACE}/${file.path}`);
       if (now.exists === false || now.kind !== "file") return { why: WHY.gone };
       // Of a long text the start is enough (the reader looks at 1 MB); a document has to be there whole.
-      const document = /\.(pdf|docx|xlsx|pptx)$/i.test(file.path), size = document ? now.size : Math.min(now.size, HEAD);
+      const document = /\.(pdf|docx|pptx)$/i.test(file.path), size = document ? now.size : Math.min(now.size, HEAD);
       if (size > MAX_BYTES) return { why: "too large to read here (over 24 MB)" };
       const words = await readFileWords(new File([await bytesOf(file.path, size)], file.path.slice(file.path.lastIndexOf("/") + 1)), most, openPdf), cut = words.cut || size < now.size;
+      // Told by its bytes, whatever it is called.
+      if (words.kind === "sheet") return { why: WHY.table };
       const missing = missingOf({ ...words, cut }, most);
       return { words, ...(missing ? { missing } : {}) };
     })()]);

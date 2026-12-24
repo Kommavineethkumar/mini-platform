@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Reading a folder for an agent: the real readers on real Word and Excel files, with only the disk and pdf.js's own parsing made up.
+// Reading a folder for an agent: the real readers on real Word files, with only the disk and pdf.js's own parsing made up.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cutAt, EACH, grouped, missingOf, PART, readPlace, sharesOf } from "../src/readfolder/plan";
 import { readFolder } from "../src/readfolder/read";
@@ -48,19 +48,21 @@ describe("a folder", () => {
     put({
       "Bills/march.pdf": pdf("Total 120", "Due 1 April"), "Bills/letter.docx": office(word("<w:p><w:r><w:t>Rent goes up</w:t></w:r></w:p>")),
       "Bills/sums.xlsx": office(book([{ name: "S", rows: '<row r="1"><c r="A1"><v>42</v></c></row>' }])), "Bills/more/note.md": "Paid by card",
-      "Bills/photo.jpg": "x", "Bills/old.doc": "x", "Bills/scan.pdf": pdf("", ""), "Bills/locked.pdf": pdf("LOCKED"), "Bills/half.pdf": pdf("One", "", "Three"),
+      "Bills/list.csv": "a,b", "Bills/hidden.txt": office(book([{ name: "S", rows: '<row r="1"><c r="A1"><v>7</v></c></row>' }])), "Bills/photo.jpg": "x", "Bills/old.doc": "x", "Bills/scan.pdf": pdf("", ""), "Bills/locked.pdf": pdf("LOCKED"), "Bills/half.pdf": pdf("One", "", "Three"),
       "Bills/.env": "KEY=1", "Bills/there.link": "x", "Bills/empty.txt": "", "Bills/node_modules/a.txt": "no", "Other/else.txt": "not this",
     });
     const was = [...disk.files].map(([p, b]) => [p, b.toString("hex")]);
     const got = await read({ path: "Bills" });
-    expect(got.files.map((f) => [f.path, f.kind])).toEqual([["Bills/half.pdf", "pdf"], ["Bills/letter.docx", "word"], ["Bills/march.pdf", "pdf"], ["Bills/more/note.md", "text"], ["Bills/sums.xlsx", "sheet"]]);
+    expect(got.files.map((f) => [f.path, f.kind])).toEqual([["Bills/half.pdf", "pdf"], ["Bills/letter.docx", "word"], ["Bills/march.pdf", "pdf"], ["Bills/more/note.md", "text"]]);
     expect(got.files[2]?.text).toBe("[Page 1]\nTotal 120\n\n[Page 2]\nDue 1 April");
     expect(got.files[1]?.text).toContain("Rent goes up");
-    expect(got.files[4]?.text).toContain("42");
     const { finished } = got;
     expect(finished?.readInPart).toEqual([{ why: "page 2 has no text, it is blank or a scan", files: ["Bills/half.pdf"] }]);
     const why = Object.fromEntries((finished?.notRead ?? []).flatMap((r) => r.files.map((f) => [f, r.why])));
+    const table = "a table; the person can ask about it by its name";
+    expect(JSON.stringify(got)).not.toMatch(/42|\b7\b/);
     expect(why).toEqual({
+      "Bills/sums.xlsx": table, "Bills/list.csv": table, "Bills/hidden.txt": table,
       "Bills/photo.jpg": "a picture, so there is no text to read", "Bills/old.doc": expect.stringContaining("saved as PDF"), "Bills/scan.pdf": expect.stringContaining("a scan"),
       "Bills/locked.pdf": "locked with a password", "Bills/.env": expect.stringContaining("keeps files with passwords"), "Bills/there.link": expect.stringContaining("not followed"), "Bills/empty.txt": "empty",
     });
@@ -164,8 +166,7 @@ describe("the plan", () => {
   it("groups files by reason, and says how many it left out", () => {
     expect(grouped([{ path: "a", why: "x" }, { path: "b", why: "y" }, { path: "c", why: "x" }], 1)).toEqual([{ why: "x (2 in all, 1 named)", files: ["a"] }, { why: "y (1 in all, 0 named)", files: [] }]);
   });
-  it("tells what a sheet left out", () => {
-    expect(missingOf({ kind: "sheet", text: "A\n12 more rows\n", cut: false }, 100)).toBe("only the first 200 rows of a sheet were read");
+  it("tells nothing missing of a whole file", () => {
     expect(missingOf({ kind: "text", text: "A", cut: false }, 100)).toBeUndefined();
   });
 });

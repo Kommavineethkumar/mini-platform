@@ -24,8 +24,10 @@ const MADE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml)$|\
 export const SKIPPED_FOLDERS: ReadonlySet<string> = new Set(["node_modules", "bower_components", "target", "dist", "__pycache__", "venv", "site-packages"]);
 
 export const WHY = {
+  // What is in a table is told only when the person asks it, by Tables itself (apps/tables/src/agentAnswers.ts): "Yes, when I ask".
+  table: "a table; the person can ask about it by its name",
   picture: "a picture, so there is no text to read",
-  old: "a kind of document Mini can't read here; a copy saved as PDF, .docx, .xlsx or .pptx works",
+  old: "a kind of document Mini can't read here; a copy saved as PDF, .docx or .pptx works",
   other: "not a document",
   closed: "Mini keeps files with passwords and keys closed",
   link: "a link, which is not followed",
@@ -35,10 +37,11 @@ export const WHY = {
   slow: "it takes too long to read",
 } as const;
 
+const TABLES = set("csv tsv xlsx");
 /** Why a file is not opened at all, going by its name; nothing for one that is read. */
 export function notOpened(path: string): string | undefined {
   const ending = endingOf(path);
-  return PICTURES.has(ending) ? WHY.picture : OLD.has(ending) ? WHY.old : OTHER.has(ending) || MADE.test(path) ? WHY.other : undefined;
+  return TABLES.has(ending) ? WHY.table : PICTURES.has(ending) ? WHY.picture : OLD.has(ending) ? WHY.old : OTHER.has(ending) || MADE.test(path) ? WHY.other : undefined;
 }
 
 const SAID: Record<string, string> = {
@@ -59,10 +62,6 @@ export function missingOf(words: FileWords, most: number): string | undefined {
   if (words.kind === "pdf") {
     const blank = [...words.text.matchAll(/^\[Page (\d+): no text here, it is blank or a scan\]$/gm)].map((m) => m[1]);
     if (blank.length) out.push(blank.length === 1 ? `page ${blank[0]} has no text, it is blank or a scan` : `${count(blank.length, "page")} have no text, they are blank or scans (${blank.slice(0, 12).join(", ")}${blank.length > 12 ? ", …" : ""})`);
-  }
-  if (words.kind === "sheet") {
-    if (/^\d+ more rows?$/m.test(words.text)) out.push("only the first 200 rows of a sheet were read");
-    if (/^\d+ more sheets?$/m.test(words.text)) out.push("only the first 20 sheets were read");
   }
   return out.length ? out.join("; ") : undefined;
 }
@@ -90,7 +89,7 @@ export function cutAt(text: string, from: number, length: number): number {
 }
 
 /** About how many characters a file gives. A document holds far more bytes than words. */
-export const guessOf = ({ path, size }: Entry): number => Math.min(EACH, endingOf(path) === "pdf" ? size / 15 : ["docx", "xlsx", "pptx"].includes(endingOf(path)) ? size / 6 : size);
+export const guessOf = ({ path, size }: Entry): number => Math.min(EACH, endingOf(path) === "pdf" ? size / 15 : ["docx", "pptx"].includes(endingOf(path)) ? size / 6 : size);
 
 /** Where reading goes on: which list, from which file to which, at which file and how far into it. */
 export interface Place { job: string; from: number; to: number; at: number; offset: number }
