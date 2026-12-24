@@ -27,7 +27,7 @@ export function teamFinds(pages: readonly TeamRow[], groups: readonly TeamGroupR
   const once = new Map<string, TeamFind>();
   const add = (f: TeamFind) => { if (!once.has(f.addr.key)) once.set(f.addr.key, f); };
   for (const p of pages) add(find(p.url, teamPageName(p), p.mine ? "You" : p.by.name || "A teammate", p.why ?? ""));
-  for (const g of groups) for (const p of g.pages) add(find(p.url, teamPageName(p), g.name, ""));
+  for (const g of groups) for (const p of g.pages) add(find(p.url, teamPageName(p), g.name, p.quote ?? ""));
   for (const l of links) {
     const f = find(l.url, teamPageName(l), linkWords(l.name), ""), has = once.get(f.addr.key);
     // Listed already: the row says what it said, and the name finds it too.
