@@ -3,7 +3,6 @@ import { readIcs } from "@mini/bring/icsRead";
 import { createTestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
-import { readOften } from "../src/files";
 import worker, { type Actions } from "../src/worker";
 import { misfit, type Schema } from "./schema";
 
@@ -116,12 +115,8 @@ describe("lists from elsewhere", () => {
     await bring("name,amount,frequency\nGym,99,monthly\n");
     expect(await look("name,amount,frequency\nGym,99,monthly\n")).toMatchObject({ adds: 0 });
   });
-  it("knows the words lists use for how often", () => {
-    for (const [cell, want] of [["Monthly", "1 month"], ["per month", "1 month"], ["/mo", "1 month"], ["Annually", "1 year"], ["Every 2 Weeks", "2 week"], ["bi-weekly", "2 week"], ["Quarterly", "3 month"], ["semi-annual", "6 month"], ["12 mo", "12 month"], ["a year", "1 year"], ["30 days", "30 day"]] as const) {
-      const r = readOften(cell);
-      expect(r && r !== "once" ? `${r.every} ${r.unit}` : r, cell).toBe(want);
-    }
-    expect([readOften("One time"), readOften("constructor"), readOften("")]).toEqual(["once", null, null]);
+  it("leaves out what comes round less often than it can hold", async () => {
+    expect(await look("name,amount,frequency\nA,1,every 40 years\nB,2,bi-weekly\n")).toMatchObject({ adds: 1, sample: [["B", "7 Jan", "every 2 weeks", "$2"]], leftRows: [{ text: "A", reason: "does not say how often in words Bills knows" }] });
   });
 });
 

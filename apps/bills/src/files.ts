@@ -7,6 +7,7 @@ import { chosenColumns, guessColumns } from "@mini/bring/columns";
 import { type CsvTable, readTable, toCsv, unguard } from "@mini/bring/csv";
 import { readDays } from "@mini/bring/days";
 import type { IcsEvent } from "@mini/bring/ics";
+import { readOften } from "@mini/bring/often";
 import {
   type Bill, BILLS_MAX, cancelBill, firstWhere, hasCardNumber, isCancelled, nameTaken, newBill, NOTE_MAX, parseRhythm, readBill, type Term,
 } from "./core";
@@ -125,18 +126,11 @@ export interface FileRead {
 const oneLine = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim();
 const low = (s: string): string => oneLine(s).toLowerCase();
 
-const OFTEN: Record<string, string> = {
-  "bi-weekly": "2 weeks", biweekly: "2 weeks", "every other week": "2 weeks", "every two weeks": "2 weeks", "bi-monthly": "2 months", bimonthly: "2 months", "every other month": "2 months", "every two months": "2 months",
-  "every three months": "3 months", "every six months": "6 months", "every quarter": "3 months", semiannual: "6 months", semiannually: "6 months", "semi-annual": "6 months", "semi-annually": "6 months", biannual: "6 months", biannually: "6 months", "twice a year": "6 months", "half-year": "6 months",
-  "every day": "1 day", mo: "1 month", mth: "1 month", mos: "1 month", m: "1 month", yr: "1 year", y: "1 year", wk: "1 week", w: "1 week", "every other year": "2 years",
-};
-const ONCE = new Set(["once", "one time", "one-time", "onetime", "one off", "one-off", "never", "none", "no", "does not repeat"]);
-
-/** "Monthly", "per month", "/mo", "every 3 months" as Bills counts it. */
-export function readOften(cell: string): { every: number; unit: Unit } | "once" | null {
-  const w = low(cell).slice(0, 40).replace(/^(?:(?:per|an?|each)\s+|\/\s*)(?=\p{L})/u, "").replace(/\.$/, "");
-  if (ONCE.has(w)) return "once";
-  try { return parseRhythm(Object.hasOwn(OFTEN, w) ? OFTEN[w] : w.replace(/^(\d+)\s*(?:mos?|mths?)$/, "$1 months").replace(/^(\d+)\s*yrs?$/, "$1 years").replace(/^(\d+)\s*wks?$/, "$1 weeks")); } catch { return null; }
+/** How often as Bills counts it: "every 40 years" is more than it holds. */
+function rhythmOf(cell: string): { every: number; unit: Unit } | "once" | null {
+  const r = readOften(cell);
+  if (r === null || r === "once") return r;
+  try { return parseRhythm(`${r.every} ${r.unit}`); } catch { return null; }
 }
 
 /** The number in "15", "15th", "the 15th of each month" or "last day of the month" (31). */
@@ -256,7 +250,7 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
     if (isCurrency(code) && code !== cash.code) { leave("currency"); continue; }
     const amount = readAmount(at(cells, used.amount), cash, extra.kept >= 0);
     if (typeof amount !== "number") { leave(amount); continue; }
-    const often = at(cells, used.often), rhythm = often ? readOften(often) : { every: 1, unit: "month" as const };
+    const often = at(cells, used.often), rhythm = often ? rhythmOf(often) : { every: 1, unit: "month" as const };
     if (rhythm === null) { leave("often"); continue; }
     if (rhythm === "once") { leave("once"); continue; }
     const stopped = at(cells, extra.cancelled), status = low(at(cells, extra.status));
