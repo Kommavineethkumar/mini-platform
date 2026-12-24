@@ -187,12 +187,11 @@ try {
     await arrange(frame);
     await page.keyboard.press("Alt+ArrowDown");
     await act("notes.update.v1", { id, text: `${NOTE}\nTheo added this line.\n` });
-    await page.waitForTimeout(500);
-    await btn(frame, "Update note").click();
-    await btn(frame, "Show the newer version").waitFor();
+    // The open note follows what was saved elsewhere, so the arrangement is of a text that is no more.
+    await frame.getByText("This note changed while you were arranging it").waitFor();
+    assert.ok(await btn(frame, "Update note").isDisabled());
     await snap(page, "wide-light-newer");
     assert.ok((await stored(id)).includes("Theo added this line."));
-    await btn(frame, "Show the newer version").click();
     await btn(frame, "Start again").click();
     await page.waitForTimeout(300);
     await page.keyboard.press("Alt+ArrowDown"); await btn(frame, "Update note").click();
