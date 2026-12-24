@@ -1,11 +1,11 @@
-// Mini's own team rooms: what the shell itself shares in a workspace or project (who has what open, the index of discussions),
-// kept under the shell's app id `core`. No app's token reaches them (the host takes an app's id from its token). A teammate's shell
-// can write them, so whoever reads an entry or a heartbeat checks it as someone else's word.
+// Mini's own team rooms: what the shell itself shares in a workspace or project (who has what open, the index of discussions, the
+// team shelf), kept under the shell's app id `core`. No app's token reaches them (the host takes an app's id from its token). A
+// teammate's shell can write them, so whoever reads an entry or a heartbeat checks it as someone else's word.
 import type { CollabScope } from "@mini/types";
 import { req } from "../api/client";
 import { CORE } from "./layout";
 
-export type CoreRoom = "people" | "items";
+export type CoreRoom = "people" | "items" | "shelf";
 
 /** An entry as the Portal answers it. Its value was written by a teammate: check it before use. */
 export interface CoreEntry { id: string; value: unknown; seq: number; by: string; at: number }
