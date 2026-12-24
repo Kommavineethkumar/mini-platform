@@ -15,7 +15,7 @@ export interface Column { field: string; title?: string; as?: FactAs }
 
 interface Shown { name: string; as?: FactAs; currency?: string }
 export interface FactRead { action: string; input: Record<string, unknown> }
-/** One value of an answer, as it stands there. */
+/** One value of an answer, as shown there. */
 export interface ValueFact extends Shown { kind: "value"; read: FactRead; value: string }
 /** Exact words of a text: a page, a file, a note. */
 export interface QuoteFact extends Shown { kind: "quote"; read: FactRead; quote: string }

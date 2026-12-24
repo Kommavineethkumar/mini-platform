@@ -136,7 +136,9 @@ function fromRows(f: RowsFact, output: unknown, tell: Tell): Worked | string {
     .find((name) => got.length > 0 && steps(name).length > 0 && got.every((r) => { const v = at(r, name); return v === undefined || (Array.isArray(v) && !v.length && !Object.hasOwn(rec(r) ? r : {}, steps(name).at(-1) ?? "")); }));
   if (unknown) return `no row of “${f.rows}” has “${unknown}”.${fieldsAt(output, f.rows)}`;
   let rows = got.filter((r) => f.where.every((w) => passes(r, w)));
-  const tests = f.where.map(said).join("; "), only = tests ? `, only where ${tests}` : "";
+  // One name to match says itself: "only Food". Anything else needs its field.
+  const one = f.where.length === 1 ? f.where[0]?.is : undefined, name = typeof one === "string" && /^\p{L}[^\d]*$/u.test(one) ? plain(one, 40) : "";
+  const tests = f.where.map(said).join("; "), only = name ? `, only ${name}` : tests ? `, only where ${tests}` : "";
   const base = { name: f.name, from: [f.read.action], ...(f.as ? { as: f.as } : {}) };
   const partial = cut(output);
   if (f.sort) { const by = f.sort.replace(/^-/, ""), way = f.sort.startsWith("-") ? -1 : 1; rows = [...rows].sort((a, b) => way * inOrder(at(a, by), at(b, by))); }
@@ -159,7 +161,7 @@ function fromRows(f: RowsFact, output: unknown, tell: Tell): Worked | string {
   const work = (ns: number[]): number => clean(f.calc === "min" ? Math.min(...ns) : f.calc === "max" ? Math.max(...ns) : ns.reduce((a, b) => a + b, 0) / (f.calc === "average" ? ns.length : 1));
   const sums = by.size ? new Map([...by].map(([code, ns]) => [code, work(ns)])) : new Map([[f.as === "money" ? currencyOf(f, output) ?? "" : "", 0]]);
   const used = rows.length - without;
-  const how = { sum: `${used} ${f.as === "money" ? "amount" : "number"}${used === 1 ? "" : "s"} added up`, average: `average of ${used}`, min: `lowest of ${used}`, max: `highest of ${used}` }[f.calc];
+  const how = { sum: `${used} ${f.as === "money" ? "amount" : "number"}${used === 1 ? "" : "s added up"}`, average: `average of ${used}`, min: `lowest of ${used}`, max: `highest of ${used}` }[f.calc];
   return { ...base, text: sumsText(sums, f.as, tell.tz), sums, how: `${how}${only}${without ? `, ${without} had none` : ""}` };
 }
 
@@ -211,7 +213,7 @@ function workOne(f: Fact, answers: Answers, done: ReadonlyMap<string, Worked>, t
   const currency = f.as === "money" ? currencyOf(f, output) : undefined, n = f.as && !["text", "date", "time"].includes(f.as) ? numberOf(v) ?? v : v;
   const text = shown(n, f.as, { currency, tz: tell.tz });
   if (text === undefined) return Array.isArray(v) || rec(v) ? `“${f.value}” holds more than one value. Use rows for a list, or a longer path.${fieldsAt(output, f.value)}` : `“${f.value}” is ${JSON.stringify(v)?.slice(0, 60)}, which is not ${f.as === "money" ? "an amount" : `a ${f.as}`}.`;
-  return { ...base, text, how: "as it stands there", ...(typeof n === "number" ? { sums: new Map([[currency ?? "", n]]) } : {}) };
+  return { ...base, text, how: "as shown there", ...(typeof n === "number" ? { sums: new Map([[currency ?? "", n]]) } : {}) };
 }
 
 /** Every fact, in order. */

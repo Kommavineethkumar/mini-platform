@@ -85,7 +85,7 @@ From Bills[^bills]
 From Trips[^days]
 
 [^spent]: [Spending](mini://open?app=dev.mini.spending), 3 amounts added up. Read 24 Dec 2026, 18:05.
-[^food]: [Spending](mini://open?app=dev.mini.spending), 1 amount added up, only where category is food. Read 24 Dec 2026, 18:05.
+[^food]: [Spending](mini://open?app=dev.mini.spending), 1 amount, only food. Read 24 Dec 2026, 18:05.
 [^left]: Worked out from [Bills](mini://open?app=dev.mini.bills) and [Spending](mini://open?app=dev.mini.spending): rent minus spent. Read 24 Dec 2026, 18:05.
 [^bills]: [Bills](mini://open?app=dev.mini.bills), 2 listed. Read 24 Dec 2026, 18:05.
 [^days]: [Trips](mini://open?app=dev.mini.trips), 3 listed. Read 24 Dec 2026, 18:05.`);

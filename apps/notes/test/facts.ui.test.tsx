@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-const REPORT = "# My month\n\nI spent €612[^spent]. My own words.\n\n[^spent]: [Spending](mini://open?app=dev.mini.spending), as it stands there. Read 24 Dec 2026, 18:05.";
+const REPORT = "# My month\n\nI spent €612[^spent]. My own words.\n\n[^spent]: [Spending](mini://open?app=dev.mini.spending), as shown there. Read 24 Dec 2026, 18:05.";
 const LATER = REPORT.replace("€612", "€712").replace("18:05", "19:05");
 const note = (id: string, text: string) => ({ id, text, title: text.split("\n")[0], pinned: false, createdAt: 1, updatedAt: 1 });
 const m = vi.hoisted(() => ({ kept: new Map<string, unknown>(), openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), invoke: vi.fn(), command: new Set<(c: { name: string; args?: unknown }) => void>(), update: vi.fn(), list: vi.fn() }));
@@ -58,7 +58,7 @@ it("draws each mark as a number that leads to its source and back, and opens the
   await preview();
   const md = host.querySelector(".preview .md");
   const mark = md?.querySelector<HTMLButtonElement>("sup button");
-  expect([md?.querySelector("p")?.textContent, mark?.getAttribute("aria-label")]).toEqual(["I spent €6121. My own words.", "Where this comes from: Spending, as it stands there. Read 24 Dec 2026, 18:05."]);
+  expect([md?.querySelector("p")?.textContent, mark?.getAttribute("aria-label")]).toEqual(["I spent €6121. My own words.", "Where this comes from: Spending, as shown there. Read 24 Dec 2026, 18:05."]);
   await press(mark);
   const source = md?.querySelector(".md-foot li");
   expect(document.activeElement).toBe(source);

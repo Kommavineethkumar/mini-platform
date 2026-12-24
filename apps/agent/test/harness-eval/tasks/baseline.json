@@ -1,8 +1,8 @@
 {
-  "passed": 35,
-  "modelCalls": 261,
-  "toolCalls": 208,
-  "usd": 2.2982,
+  "passed": 36,
+  "modelCalls": 271,
+  "toolCalls": 217,
+  "usd": 2.3722,
   "tasks": {
     "add to a list": {
       "passed": true,
@@ -33,6 +33,12 @@
       "modelCalls": 6,
       "toolCalls": 4,
       "usd": 0.0406
+    },
+    "a review from several apps": {
+      "passed": true,
+      "modelCalls": 10,
+      "toolCalls": 9,
+      "usd": 0.074
     },
     "add up spending": {
       "passed": true,
