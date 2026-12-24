@@ -1,6 +1,7 @@
 // An event on its way to another app: "Send to…" (the intent `share.text`). Pure. Who is on the event is left out: the person
 // chose to send what it is about, not the list of people.
 import { addDays, dayFromKey, dayKey, expandEvents, isJoinLink, rangeLabel, repeatSaid, type ScheduleEvent, type Span } from "./model";
+import { taskLink, type TaskLink } from "@mini/sdk/taskLink";
 import type { Back } from "./origin";
 import { daysOf, isWholeDays, lastDayOf } from "./wholeDays";
 
@@ -14,6 +15,9 @@ export function whenWords(v: Span, hour12: boolean): string {
 
 /** The view params that open this event again in Schedule, on that day (openAt.ts). */
 export const eventBack = (eventId: string, day: string): Back => ({ view: "main", params: { eventId, day } });
+
+/** "Add to a task…": the event's title and the way back to it on that day. Board keeps such a link for this person alone, so an Only me event is fine. */
+export const eventToTask = (title: string, eventId: string, day: string): TaskLink => taskLink(title, eventBack(eventId, day));
 
 /** The event as words: when it is, how it repeats, where to join, and its notes. Its title goes beside them. */
 export function eventText(v: ScheduleEvent, hour12: boolean): string {
