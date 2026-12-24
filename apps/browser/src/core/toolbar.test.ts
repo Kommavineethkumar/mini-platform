@@ -1,7 +1,6 @@
 // What the Browser hands the shell's top band (core/toolbar.ts) and what Return in the address field does (core/omnibox.ts).
 import { altName } from "./keyNames";
 import { describe, expect, it } from "vitest";
-import { isApplePlatform } from "@mini/kit";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";

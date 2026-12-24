@@ -4,7 +4,6 @@
 // it is now. Nothing shows, and nothing is read, with the switch off or in a private tab; Agent visits, pages already looked at and
 // never-store sites wear nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isApplePlatform } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";

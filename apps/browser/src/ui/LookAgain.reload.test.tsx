@@ -4,7 +4,6 @@
 // Option-click only reloads. With the switch off, on a page with nothing kept or in a private tab it is plain Reload, as always.
 import { altName } from "../core/keyNames";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isApplePlatform } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
