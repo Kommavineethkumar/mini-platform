@@ -842,6 +842,9 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .start-search, .start-shield, .start-scopes, .start-new-list, .qtile, .start-tile.qtile { box-shadow: 0 0 0 1px var(--hair3); }
   .br-chip[data-selected] { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 }
+/* The same where More contrast is chosen in Mini's own settings: the tiles are only a quiet fill there. */
+:root[data-contrast="more"] .start-tile.qtile { box-shadow: 0 0 0 1px var(--hair3); }
+:root[data-contrast="more"] .br-chip[data-selected] { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 @media (forced-colors: active) {
   :is(.qtile, .start-search, .start-shield, .start-scopes, .start-new-list, .start-late-btn, .omni-field, .site-badge, .br-chip[data-selected]) { border: 1px solid CanvasText; }
   :is(.start-scope[aria-checked="true"], .dl-chip[aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
