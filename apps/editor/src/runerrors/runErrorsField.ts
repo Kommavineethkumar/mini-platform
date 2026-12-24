@@ -26,13 +26,13 @@ class Dot extends GutterMarker { constructor(override readonly elementClass: str
 const DOT = new Dot("cm-lastrun-error"), QUIET = new Dot("cm-lastrun-error cm-lastrun-warning");
 const LINE = Decoration.mark({ class: "cm-lastrun-mark" }), SOFT = Decoration.mark({ class: "cm-lastrun-mark cm-lastrun-warning" });
 
-/** Under the word the column points at; under the whole line when there is no column, or it is past the end. */
+/** Under the word (or the text in quotes) the column points at; under the whole line when there is no column, or it is past the end. */
 function placeIn(doc: Text, m: RunMark): Placed | null {
   if (m.line > doc.lines) return null;
   const l = doc.line(m.line), lead = /^\s*/.exec(l.text)?.[0].length ?? 0, at = (m.column ?? 0) - 1;
   const { i, words, warning } = m;
   if (at < 0 || at >= l.length) return { i, words, warning, from: l.from + Math.min(lead, l.length), to: l.from + l.text.trimEnd().length };
-  return { i, words, warning, from: l.from + at, to: l.from + at + (/^(?:[\p{L}\p{N}_$]+|.)/u.exec(l.text.slice(at))?.[0].length ?? 1) };
+  return { i, words, warning, from: l.from + at, to: l.from + at + (/^(?:[\p{L}\p{N}_$]+|(["'`])(?:(?!\1).)*\1|.)/u.exec(l.text.slice(at))?.[0].length ?? 1) };
 }
 function drawn(doc: Text, run: string, list: readonly Placed[], open: Placed | null): Shown {
   const dots = new Map<number, Dot>();

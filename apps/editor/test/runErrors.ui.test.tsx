@@ -25,7 +25,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
 } }));
 
 const CART = Array.from({ length: 20 }, (_, i) => (i === 10 ? "  const n: number = name;" : i === 16 ? "  return totl;" : `// ${i + 1}`)).join("\n");
-const FILES: Record<string, string> = { "cart.ts": CART, "price.ts": "export {};\nfoo();\n", "same.ts": "a\nb\n", "package.json": '{ "scripts": { "typecheck": "tsc" } }' };
+const FILES: Record<string, string> = { "cart.ts": CART, "price.ts": "export {};\nfoo(\"a b\");\n", "same.ts": "a\nb\n", "package.json": '{ "scripts": { "typecheck": "tsc" } }' };
 const slow = { timeout: 5000 };
 let root: HTMLDivElement, mtime = 1000;
 const HOME = "/home/pat/shop";
@@ -97,6 +97,8 @@ it("marks the lines, and a press or F8 goes from one to the next, on into the ne
   await key("F8"); await front("cart.ts"); await settle();
   expect(caret()).toBe(11);
   await key("F8", { shiftKey: true }); await front("price.ts");
+  await tell(run("q", { errors: 1, files: [at("price.ts", 2, 5, "Not that text")] }));
+  expect(marks()).toEqual(['"a b"']); // all of a text in quotes
 }, 20_000);
 
 it("F8 works with no file open and outside the text, once per press", async () => {
