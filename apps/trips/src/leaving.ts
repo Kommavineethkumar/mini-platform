@@ -1,9 +1,10 @@
 // What somebody said that they do for a shared trip: bring for everyone, book, or do before it. Who does not go after all can leave that to the
 // others. It runs in the view alone, over the trip's room (teamRooms.ts).
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { noteChanged, problem, putBack, setAside, type Booking, type Bring, type Contents, type Teammate, type Todo } from "./core";
+import { isFor, noteChanged, problem, putBack, setAside, type Booking, type Bring, type Contents, type Teammate, type Todo } from "./core";
 import { localDay } from "./days";
 import { names } from "./people";
+import { driverOf, freeSeats, withMe } from "./seats";
 import { change, newId } from "./store";
 import type { TripOut } from "./worker";
 
@@ -53,4 +54,22 @@ export async function takeBack(ctx: WorkerCtx, trip: string, key: string): Promi
     return { contents: putBack({ ...c, removed: c.removed.map((x) => (x === r ? back : x)) }, key), out: all.filter(({ id }) => { const who = now.get(id); return who !== null && who?.id !== team?.self.id; }).map((x) => `“${x.what}”`) };
   });
   if (stay.length) return `${names(stay)} ${stay.length === 1 ? "was taken or changed since, so it was left as it is" : "were taken or changed since, so they were left as they are"}.`;
+}
+
+/** A free seat that the person took: the booking of the car, and its title. */
+export interface Seat { id: string; title: string }
+/** Gives up the free seats that the person took, and says which. Whose car it is stays in it, also when somebody else booked it: that is for them to say. */
+export const giveUpSeats = (ctx: WorkerCtx, trip: string): Promise<Seat[]> => change(ctx, trip, ({ team }, c) => {
+  const me = team?.self.id, out: Seat[] = [];
+  const bookings = c.bookings.map((b) => { if (!team || !b.seats || !b.for || !isFor(b, me) || driverOf(b)?.id === me || b.for[0]?.id === me) return b; out.push({ id: b.id, title: b.title }); return withMe(b, { team }, false); });
+  return { ...(out.length ? { contents: { ...c, bookings } } : {}), out };
+});
+/** Takes those seats again, as far as they are still free. Says which are not, if any. */
+export async function takeSeats(ctx: WorkerCtx, trip: string, seats: readonly Seat[]): Promise<string | undefined> {
+  const gone = await change(ctx, trip, ({ team }, c) => {
+    const had = new Set(seats.map((s) => s.id)), back = c.bookings.filter((b) => had.has(b.id) && freeSeats(b) && !isFor(b, team?.self.id)), ids = new Set(back.map((b) => b.id));
+    const mine = new Set(c.bookings.filter((b) => b.for && isFor(b, team?.self.id)).map((b) => b.id));
+    return { ...(team && back.length ? { contents: { ...c, bookings: c.bookings.map((b) => (ids.has(b.id) ? withMe(b, { team }, true) : b)) } } : {}), out: seats.filter((s) => !ids.has(s.id) && !mine.has(s.id)) };
+  });
+  if (gone.length) return `No seat is free any more in ${names(gone.map((s) => `“${s.title}”`))}.`;
 }

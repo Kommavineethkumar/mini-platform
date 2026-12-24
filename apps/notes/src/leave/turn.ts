@@ -60,7 +60,7 @@ const blank = (l: string | undefined): boolean => !inner(l ?? "").trim();
 
 /** A PDF or file named with its folders, as its own name alone. */
 const fileOnly = (part: string): string => {
-  const m = /^(.*[\\/])([^\\/]+\.[a-z0-9]{2,5})(, pages? [\d, ]+(?: and \d+)?)?$/i.exec(part.trim());
+  const m = /^(.*[\\/])([^\\/]+\.[a-z0-9]{1,8})(, pages? [\d, ]+(?: and \d+)?)?$/i.exec(part.trim());
   return m && !/^\[|https?:\/\//i.test(part) ? `${m[2]}${m[3] ?? ""}` : part;
 };
 
@@ -80,8 +80,8 @@ export function withoutPaths(text: string): string {
     lines[n] = (lines[n] ?? "").replace(/(Source:\s*)(\S.*?)(\s*)$/, (_, head: string, what: string, tail: string) => `${head}${words(what.split(" · ")).join(" · ")}${tail}`);
   };
   for (const c of cites) {
-    if (c.form !== "source" || c.place.kind !== "document") continue;
-    const { path, page, title } = c.place;
+    if (c.form !== "source" || !("path" in c.place)) continue;
+    const { path, title } = c.place, page = "page" in c.place ? c.place.page : undefined;
     say(c.line, (parts) => {
       const via = /^via /.test(parts[parts.length - 1] ?? "") ? parts.pop() : undefined;
       // The file is the last part. With a title before it, the page is all it adds.
@@ -177,8 +177,13 @@ export function turnSources(text: string, { as, style: asked, known = new Map(),
 
   // ---- each source line goes, and its mark stands where the words it is about end
   const marks = new Map<number, Cited[]>(), ended = new Map<number, string>();
+  /** What a cite is of: a work, or a file of the workspace (a letter, a table), which is no work and is named by its title. */
+  const citedOf = ({ place: p }: Cite): Cited => {
+    if (p.kind === "file") { const key = `file:${p.path}`; own.set(key, fileOnly(p.title || (p.path.split(/[\\/]/).pop() ?? ""))); return { key }; }
+    return { key: keyOf.get(sourceKey(p)) ?? "", ...(p.kind === "document" && p.page ? { page: p.page } : {}) };
+  };
   const all: { line: number; form: Cite["form"]; quotes: readonly Quote[]; cited: Cited }[] = [
-    ...cites.map((c) => ({ line: c.line, form: c.form, quotes: c.quotes, cited: { key: keyOf.get(sourceKey(c.place)) ?? "", ...(c.place.kind === "document" && c.place.page ? { page: c.place.page } : {}) } })),
+    ...cites.map((c) => ({ line: c.line, form: c.form, quotes: c.quotes, cited: citedOf(c) })),
     ...unread.map((u) => ({ line: u.line, form: "source" as const, quotes: u.quotes, cited: { key: handKey(u) } })),
   ].sort((a, b) => a.line - b.line);
   for (const c of all) {

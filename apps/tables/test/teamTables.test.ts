@@ -1,0 +1,67 @@
+import { expect, it } from "vitest";
+import { badRow, badTable, between, betweenMany, CAP, copyOf, inOrder, mayTakeOff, spread, toShare, withCell, type Ready } from "../src/teamTables";
+
+const by = { id: "asha", name: "Asha" };
+const made = (rows: string[][], columns = ["Dish", "Who"]) => toShare({ name: "Lunch", columns, rows }, by, 5);
+const ok = (r: ReturnType<typeof made>): Ready => { if ("no" in r) throw new Error(r.no); return r; };
+
+it("finds a place between any two rows, however often", () => {
+  expect(between("", "") > "").toBe(true);
+  for (const [a, b] of [["", "1"], ["1", "2"], ["i", "i1"], ["a", "az"], ["zz", ""], ["", "01"], ["1z", "2"], ["i", "ii"]] as const) {
+    let hi: string = b;
+    for (let i = 0; i < 25; i++) { const m = between(a, hi); expect(m > a, `${m} after ${a}`).toBe(true); if (hi) expect(m < hi, `${m} before ${hi}`).toBe(true); hi = m; }
+    let lo: string = a;
+    for (let i = 0; i < 25; i++) { const m = between(lo, b); expect(m > lo, `${m} after ${lo}`).toBe(true); if (b) expect(m < b, `${m} before ${b}`).toBe(true); lo = m; }
+  }
+});
+it("finds a place for many rows at once, and for one after another at the end, without long keys", () => {
+  for (const [a, b] of [["a", "b"], ["1z", "2"], ["5", "51"], ["", "01"], ["zzzz", ""], ["", ""]] as const) {
+    const keys = betweenMany(a, b, 700);
+    expect([...new Set(keys)].sort()).toEqual(keys);
+    expect((keys[0] ?? "") > a && (!b || (keys.at(-1) ?? "z") < b), `${a} ${b}`).toBe(true);
+  }
+  let last = spread(1_500).at(-1) ?? "";
+  for (let i = 0; i < 2_000; i++) { const next = betweenMany(last, "", 1)[0] ?? ""; expect(next > last && next.length <= 5).toBe(true); last = next; }
+});
+it("no place ends where nothing can stand before it", () => {
+  for (const o of [...spread(40), ...spread(1_500), ...betweenMany("a", "b", 200)]) expect(o.endsWith("0")).toBe(false);
+});
+it("spreads the rows of a new table out in their order", () => {
+  for (const n of [1, 35, 36, 1_500]) { const keys = spread(n); expect(new Set(keys).size).toBe(n); expect([...keys].sort()).toEqual(keys); }
+});
+it("puts rows of one place in the same order for everyone", () => {
+  const a = { id: "aaaa", row: { o: "5" } }, b = { id: "bbbb", row: { o: "5" } }, c = { id: "cccc", row: { o: "3" } };
+  expect([b, a, c].sort(inOrder)).toEqual([c, a, b]);
+});
+it("makes a table for the team out of one of the person's, and back", () => {
+  const r = ok(made([["Dal", "Asha"], ["", ""], ["Rice", ""]]));
+  expect(r.table).toEqual({ name: "Lunch", columns: [{ id: "c0", name: "Dish" }, { id: "c1", name: "Who" }], by, at: 5, rows: 2 });
+  expect(r.rows.map((x) => { const { o: _, ...cells } = x.row; return cells; })).toEqual([{ c0: "Dal", c1: "Asha" }, { c0: "Rice" }]);
+  expect(badTable(`t:${r.id}`, r.table)).toBeNull();
+  for (const x of r.rows) expect(badRow(`r:${x.id}`, x.row)).toBeNull();
+  expect(copyOf(r.table, r.rows)).toEqual({ name: "Lunch", columns: ["Dish", "Who"], rows: [["Dal", "Asha"], ["Rice", ""]] });
+});
+it("says no in words to a table that does not fit", () => {
+  expect(made([["", " "]])).toEqual({ no: "There is nothing in this table yet." });
+  expect(made(Array.from({ length: 1_501 }, () => ["a", "b"]))).toMatchObject({ no: expect.stringContaining("at most 1,500 rows, and this one has 1,501") });
+  expect(made([["a"]], Array.from({ length: 51 }, () => "x"))).toMatchObject({ no: expect.stringContaining("at most 50 columns") });
+  expect(made([["a", "b"], ["x".repeat(CAP.cell + 1), ""]])).toMatchObject({ no: expect.stringContaining("A cell in row 2 is too long") });
+  expect(made([Array.from({ length: 4 }, () => "x".repeat(7_900))], ["a", "b", "c", "d"])).toMatchObject({ no: "Row 1 holds too much for a team’s table." });
+  expect(made(Array.from({ length: 400 }, () => ["x".repeat(7_900), ""]))).toMatchObject({ no: expect.stringContaining("holds too much") });
+});
+it("reads nothing that is not a table or a row", () => {
+  const good = { name: "Lunch", columns: [{ id: "c0", name: "Dish" }], by, at: 1, rows: 0 };
+  expect(badTable("t:abcd", good)).toBeNull();
+  for (const bad of [null, [], { ...good, name: " " }, { ...good, columns: [] }, { ...good, columns: [{ id: "__proto__", name: "x" }] }, { ...good, columns: [good.columns[0], good.columns[0]] }, { ...good, by: { id: "" } }, { ...good, at: "now" }, { ...good, rows: -1 }]) expect(badTable("t:abcd", bad)).not.toBeNull();
+  expect(badTable("x:abcd", good)).not.toBeNull();
+  expect(badRow("r:abcd", { o: "5", c0: "Dal" })).toBeNull();
+  for (const bad of [null, {}, { o: "" }, { o: "A" }, { o: "5", c0: 4 }, { o: "5", name: "x" }, { o: "5", c0: "x".repeat(CAP.cell + 1) }]) expect(badRow("r:abcd", bad)).not.toBeNull();
+});
+it("keeps no field for an empty cell", () => {
+  expect(withCell({ o: "5", c0: "Dal" }, "c0", "")).toEqual({ o: "5" });
+  expect(withCell({ o: "5" }, "c1", "Ben")).toEqual({ o: "5", c1: "Ben" });
+});
+it("lets who shared it and who runs the place take it off", () => {
+  const t = ok(made([["a", "b"]])).table;
+  expect([mayTakeOff(t, "asha", "member"), mayTakeOff(t, "ben", "member"), mayTakeOff(t, "ben", "admin"), mayTakeOff(t, undefined, "viewer")]).toEqual([true, false, true, false]);
+});

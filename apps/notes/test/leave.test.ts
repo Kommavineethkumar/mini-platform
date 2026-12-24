@@ -55,6 +55,12 @@ describe("as footnotes", () => {
     // The app alone tells a reader nothing: the line stays.
     expect(md(`> a\n\n> — Source: Voice\n\n${web("b")}`)).toContain("> a\n\n> — Source: Voice\n\n> b[^1]");
   });
+  it("a file of the workspace is named by its title, or its own name", () => {
+    const text = "> rent\n\n> — Source: The lease · Home/Papers/Lease 2026.docx · via Files\n\n> sum\n\n> — Source: Home/costs.xlsx · via Files";
+    expect(md(text)).toBe("> rent[^1]\n\n> sum[^2]\n\n[^1]: The lease\n[^2]: costs.xlsx");
+    expect(md(text, "inText")).toContain("> rent (The lease)");
+    expect(md(text, "asIs")).toBe("> rent\n\n> — Source: The lease · via Files\n\n> sum\n\n> — Source: costs.xlsx · via Files");
+  });
   it("a number after a table, a picture or code stands on a line of its own", () => {
     expect(md(`> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n>\n> — Source: ${RING}`).split("\n\n[^1]:")[0]).toBe("> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n>\n> [^1]");
     expect(md(`> \`\`\`\n> x\n> \`\`\`\n>\n> — Source: ${RING}`)).toContain("> ```\n>\n> [^1]");

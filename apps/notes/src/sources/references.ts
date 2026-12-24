@@ -22,6 +22,8 @@ export function workOf(s: ListedSource, known: ReadonlyMap<string, CiteDetails>)
 export function worksByKey(sources: readonly ListedSource[], known: ReadonlyMap<string, CiteDetails> = new Map()): Map<string, CiteDetails> {
   const by = new Map<string, CiteDetails>();
   for (const s of sources) {
+    // An invoice or a letter in the workspace is no work to cite.
+    if (s.open.kind === "file") continue;
     const { d, key } = workOf(s, known), was = by.get(key);
     // What a reference is made of comes first from the one that names its authors.
     by.set(key, was ? (was.authors || !d.authors ? { ...d, ...was } : { ...was, ...d }) : d);

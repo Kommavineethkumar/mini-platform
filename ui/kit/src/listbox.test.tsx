@@ -63,6 +63,19 @@ describe("Listbox", () => {
     expect(rows().map((r) => r.getAttribute("aria-selected"))).toEqual(["false", "true", "false", "false"]);
   });
 
+  it("in a panel, opens over it: a choice closes the list and the panel stays", () => {
+    const closed = vi.fn();
+    act(() => { render(<Popover role="dialog" x={10} y={10} label="Panel" onClose={closed}><Host /></Popover>, root); });
+    const b = document.querySelector<HTMLButtonElement>('[role="dialog"] button.mini-listbox');
+    click(b);
+    expect(rows()).toHaveLength(4);
+    click(rows()[2]);
+    expect(list()).toBeNull();
+    expect(closed).not.toHaveBeenCalled();
+    expect(picked).toHaveBeenLastCalledWith("b2");
+    expect(document.activeElement).toBe(b);
+  });
+
   it("puts focus on the chosen row when it opens", () => {
     mount();
     click(field());

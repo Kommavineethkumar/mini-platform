@@ -55,7 +55,12 @@ export interface Change {
   task?: true;
 }
 /** What the watcher remembers of a watch from look to look (../watch/core/types.ts). */
-export type Run = Pick<Watch, "met" | "confirm" | "via" | "streak" | "quietUntil" | "problem"> & { fails?: number };
+export type Run = Pick<Watch, "met" | "confirm" | "via" | "problem"> & {
+  fails?: number;
+  /** Changes in a row: a page that rewrites itself all day. From RESTLESS on, at most one a day is told of and made a task. */
+  streak?: number; quietUntil?: number;
+};
+const RESTLESS = 3;
 export interface TeamWatchState {
   v: 1;
   /** What was looked for (`aimOf`): after the address or the words are changed, this says nothing any more. */
@@ -195,18 +200,20 @@ export function afterLook(r: TeamWatchRow, me: Person, s: Settled, now: number):
   const { busy: _busy, ...was } = fresh(r, me, now), w = s.watch;
   // Not where an address leads now: what it carries can be about whoever asked.
   const { to: _to, ...problem } = w.problem ?? { code: undefined };
+  const any = w.rule.kind === "change", match = s.events.find((e) => e.kind === "match"), result = s.check.result, held = was.run;
+  const streak = result === "failed" || result === "again" ? held?.streak : any && match ? (held?.streak ?? 0) + 1 : undefined;
+  const loud = !!match && ((streak ?? 0) < RESTLESS || now >= (held?.quietUntil ?? 0)), quietUntil = loud && (streak ?? 0) >= RESTLESS ? now + DAY : held?.quietUntil;
   const run: Run = {
-    ...(w.met === undefined ? {} : { met: w.met }), ...(w.via ? { via: w.via } : {}), ...(w.confirm ? { confirm: w.confirm } : {}), ...(w.streak ? { streak: w.streak } : {}),
-    ...(w.quietUntil ? { quietUntil: w.quietUntil } : {}), ...(problem.code ? { problem: problem as Problem } : {}), ...(w.fails ? { fails: w.fails } : {}),
+    ...(w.met === undefined ? {} : { met: w.met }), ...(w.via ? { via: w.via } : {}), ...(w.confirm ? { confirm: w.confirm } : {}), ...(streak ? { streak } : {}),
+    ...(quietUntil ? { quietUntil } : {}), ...(problem.code ? { problem: problem as Problem } : {}), ...(w.fails ? { fails: w.fails } : {}),
   };
   const next: TeamWatchState = { ...was, by: me, next: w.nextAt ?? now + r.every * MIN, run, ...(s.check.result === "failed" ? {} : { at: now }), ...(s.memory ? { mark: markOf(s.memory.lines), seenBy: me } : {}) };
-  const match = s.events.find((e) => e.kind === "match");
   if (!match) return next;
   // Words are there or not, on any computer. "Any change" can be a page that looks different in another place: that is said, and is no task.
-  const any = w.rule.kind === "change", unsure = any && was.seenBy !== undefined && was.seenBy.id !== me.id, before = any ? match.gone?.[0] : undefined;
+  const unsure = any && was.seenBy !== undefined && was.seenBy.id !== me.id, before = any ? match.gone?.[0] : undefined;
   const change: Change = {
     n: was.n + 1, at: now, ...(before ? { was: saidOf(before) } : {}), now: saidOf(match.quote ?? match.added?.[0] ?? ""),
-    ...(unsure ? { unsure: true } : {}), ...(s.notice ? {} : { quiet: true }), ...(r.board && s.notice && !unsure ? { task: true } : {}),
+    ...(unsure ? { unsure: true } : {}), ...(loud ? {} : { quiet: true }), ...(r.board && loud && !unsure ? { task: true } : {}),
   };
   return { ...next, n: change.n, changes: [change, ...(was.changes ?? [])].slice(0, CHANGES_KEPT) };
 }
