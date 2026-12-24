@@ -1,9 +1,7 @@
-// What is new from the team, on the new tab page: one quiet line while there is something, and the way there. No line when everything
-// was read or seen, outside a team, or in a private or an agent's tab (ui/Pages.tsx leaves it out there).
-import { Icon } from "@mini/kit";
+// What is new from the team, for the new tab page (ui/StartUpdates.tsx): one line while there is something, null when everything was
+// read or seen, or outside a team.
 import { teamPageName } from "../core/teamPages";
 import { newTeamGroups } from "../teamGroups";
-import { laterSide } from "../teamPages";
 import { teamNews } from "../teamPassages";
 
 const cut = (s: string) => (s.length > 40 ? `${s.slice(0, 39)}…` : s);
@@ -18,16 +16,7 @@ function words({ pages, passages }: typeof teamNews.value, groups: readonly { na
   return list ? `${shared}, and ${list} to read` : shared;
 }
 
-export function StartTeam({ onAll }: { onAll(): void }) {
+export function teamNewsLine(): string | null {
   const news = teamNews.value, groups = newTeamGroups.value;
-  if (!news.pages.length && !news.passages.length && !groups.length) return null;
-  return (
-    <div class="start-picks" data-flip-key="team-pages">
-      <div class="start-picks-head">
-        <button type="button" class="start-link lead" onClick={() => { laterSide.value = "team"; onAll(); }}>
-          <Icon name="users" size={14} /><span dir="auto">{words(news, groups)}</span><Icon name="right" size={12} />
-        </button>
-      </div>
-    </div>
-  );
+  return news.pages.length || news.passages.length || groups.length ? words(news, groups) : null;
 }
