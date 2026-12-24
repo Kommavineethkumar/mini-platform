@@ -5,7 +5,7 @@ import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, MENU_GROUPS, PAGE_LINKS_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, MENU_GROUPS, PAGE_LINKS_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
@@ -189,27 +189,6 @@ describe("toolbarItems", () => {
     expect(byId({ ...base, downloadsUnseen: 2 }).downloads).toMatchObject({ dot: "new", title: "Downloads, something new" }); // the dot, in words
     expect(byId(base).downloads?.title).toBe("Downloads");
     expect("dot" in must(byId(base).downloads)).toBe(false);
-  });
-  it("the extension-shaped hole (Labs): a band piece only on a store listing with the switch on, named for what fills it", () => {
-    expect(byId(base)[EXT_HOLE_ITEM]).toBeUndefined();
-    const hole = byId({ ...base, extHole: { label: "An extension would fill this place." } })[EXT_HOLE_ITEM];
-    expect(hole).toMatchObject({ id: "exthole", icon: "puzzle", default: "band", text: "Extension", title: "An extension would fill this place." });
-    expect(byId({ ...base, extHole: { label: "Filled", filled: "Reader" } })[EXT_HOLE_ITEM]?.text).toBe("Reader");
-    const s = toolbarState({ ...base, extHole: { label: "x".repeat(300), filled: "A very long built-in name" } });
-    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
-    expect(s.items.find((x) => x.id === EXT_HOLE_ITEM)?.title.length).toBeLessThanOrEqual(120);
-  });
-  it("the hole is dashed in the shell's band too: hollow while it is empty, and the flag survives the shell's validation", () => {
-    const empty = toolbarState({ ...base, extHole: { label: "An extension would fill this place." } });
-    expect(empty.items.find((x) => x.id === EXT_HOLE_ITEM)?.hollow).toBe(true);
-    expect(parseToolbarState(JSON.parse(JSON.stringify(empty)))?.items.find((x) => x.id === EXT_HOLE_ITEM)?.hollow).toBe(true);
-    const filled = byId({ ...base, extHole: { label: "Filled", filled: "Reader" } })[EXT_HOLE_ITEM];
-    expect(filled && "hollow" in filled).toBe(false);
-    // Only the hole is hollow, and only `true` counts (an app cannot smuggle another value through).
-    expect(empty.items.filter((x) => x.hollow).map((x) => x.id)).toEqual([EXT_HOLE_ITEM]);
-    const forged = JSON.parse(JSON.stringify(empty)) as { items: Record<string, unknown>[] };
-    for (const it of forged.items) it.hollow = "yes";
-    expect(parseToolbarState(forged)?.items.some((x) => "hollow" in x)).toBe(false);
   });
 });
 

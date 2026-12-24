@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs) in the address bar: a suggestion for a page whose kept reading holds changes not looked at yet wears
+// Look again in the address bar: a suggestion for a page whose kept reading holds changes not looked at yet wears
 // "2 changes since Tue", and Enter or a click on it opens the page at the change (the diff and the marks). Nothing shows with the
 // switch off, in a private tab, for a page with nothing unseen, or for a page on the never-store list; ⌥↵ still opens beside, plain.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -587,8 +587,9 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
           {days.map((d, i) => (
             <div key={d} class="allday-cell" style={{ gridColumn: i + 1, gridRow: `1 / ${barRows + 2}`, paddingTop: barRows ? `calc(${barRows} * var(--whole-row) + 3px)` : undefined /* style-ok: under the whole days, with the cell's own 3px */ }} {...(sharedByDay[i]?.length || allDay[i]?.length ? { role: "group", "aria-label": dayLabel(d) } : {})}>
               {(sharedByDay[i] ?? []).map(item =>
-                <span key={item.shareId} class="ov-chip portfolio-milestone" data-shared-day={item.day}>
-                  Shared milestone · {item.projectLabel}: {item.title}
+                <span key={item.shareId} class="ov-chip portfolio-milestone" data-shared-day={item.day} title={`Shared milestone · ${item.projectLabel}: ${item.title}`}>
+                  <Icon name="flag" size={12} />
+                  <span class="ms-words"><span class="t ms-from"><span class="sr-only">Shared milestone · </span>{item.projectLabel}<span class="sr-only">: </span></span><span class="t">{item.title}</span></span>
                 </span>
               )}
               {(allDay[i] ?? []).map((it) => (

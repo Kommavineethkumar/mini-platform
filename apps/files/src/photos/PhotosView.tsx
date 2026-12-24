@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini } from "@mini/sdk";
 import { Button, Chip, EmptyPanel, Icon, IconButton, Kbd, ProgressLine, RollingTally, useDelayed, useFocusScope } from "@mini/kit";
 import { MoreMenu } from "../MoreMenu";
+import { useSwapped } from "../motion";
 import { bringBack, choiceOf, countUp, keep, nextToDo, NOTHING, say, since, startAgain, takeApart, takeBack, unitChoice, type Choice, type Choosing } from "./choose";
 import { Finish } from "./Finish";
 import { Gallery, leadOf, ROW_SIZES, type Place } from "./Gallery";
@@ -122,6 +123,10 @@ export function PhotosView({ folder, photos, there, store, busy, onFinish, onClo
     return () => { live = false; clearTimeout(timer); };
   }, [at, list]);
 
+  // The rows, one photo large, and the end: each takes the place of the other. From photo to photo nothing moves, so a held key keeps up.
+  const live = useRef<HTMLSpanElement>(null);
+  useSwapped(live, large ? "large" : finishing ? "finish" : `rows ${shownFilter}`, ":not(.ph-top, .ph-bar, .ph-filters, .sr-only)");
+
   const back = () => { if (view.close && large) setView({ ...view, close: false }); else if (large) toRows(); else if (finishing) setFinishing(false); else onClose(); };
   const now = useRef(back);
   now.current = back;
@@ -215,7 +220,7 @@ export function PhotosView({ folder, photos, there, store, busy, onFinish, onClo
   }
   // The keys belong to the whole view, wherever in it the focus is.
   return <section ref={root} class="photos" role="dialog" aria-modal="true" aria-label={`Photos in ${name}`} tabIndex={-1} data-mini-region="photos" data-mini-region-label="Photos" onKeyDown={onKey}>
-    <span class="sr-only" role="status">{said && large ? `${said}. ${left} to go.` : ""}</span>
+    <span ref={live} class="sr-only" role="status">{said && large ? `${said}. ${left} to go.` : ""}</span>
     {body}
   </section>;
 }

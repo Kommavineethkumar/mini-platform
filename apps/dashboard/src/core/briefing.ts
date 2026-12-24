@@ -90,7 +90,7 @@ function requestsLine(r: RequestsResult | null): BriefSection {
   const high = r.requests.filter((q) => q.risk === "high").length;
   // A request is only ever opened here, never decided: the decision is made in Requests (or Needs you, when the policy allows).
   const items = [...r.requests].sort((a, b) => rank(b.risk) - rank(a.risk) || b.createdAt - a.createdAt).slice(0, MAX_ITEMS)
-    .map((q): BriefItem => ({ id: q.id, title: q.summary, ...(q.risk !== "low" ? { badge: `${q.risk} risk`, tint: q.risk === "high" ? "danger" : "warn" } : {}), open: { app: "core", view: "requests", params: { request: q.id } } }));
+    .map((q): BriefItem => ({ id: q.id, title: q.summary, ...(q.risk !== "low" ? { badge: `${q.risk.charAt(0).toUpperCase()}${q.risk.slice(1)} risk`, tint: q.risk === "high" ? "danger" : "warn" } : {}), open: { app: "core", view: "requests", params: { request: q.id } } }));
   return line(base, "attention", `${plural(n, "request")} waiting for your decision${high ? ` · ${high} high risk` : ""}`, `${n} waiting`, n, items);
 }
 const rank = (risk: string) => (risk === "high" ? 2 : risk === "medium" ? 1 : 0);

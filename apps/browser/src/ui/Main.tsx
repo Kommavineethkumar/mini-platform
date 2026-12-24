@@ -234,8 +234,6 @@ import { offersPageWords, wordsOfPage } from "../pagewords/door";
 import { canCollect, collectBegun, collectFrom, collectOn } from "../collect/door";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
-import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
-import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PipItem } from "./PipItem";
 import { noticeMark, noticesOn } from "../noticesLab";
 import { hiddenHere, hiddenTitle, hiddenWords, hideAsked, hidePartsOn, mayHideParts, watchHideParts } from "../hidePartsLab";
@@ -261,7 +259,7 @@ import { LookAgainPage } from "./LookAgainPage";
 import { dismissLookAgain, openAtChange, openNewTabAtChange, reloadOrLookAgain } from "../lookAgainReload";
 import { bandRowChanges, showTabChanges } from "../lookAgainBar";
 import { barChipText, barChipTitle, opensAtChange } from "../core/lookAgainBar";
-import { changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, lookingAgainFor, noteFor, openChanges, placeReturnFor } from "../lookAgain";
+import { changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, lookAgainOn, lookingAgainFor, noteFor, openChanges, placeReturnFor } from "../lookAgain";
 import { changeLabel } from "../core/lookAgain";
 import { returnLabel, returnQuietText } from "../core/lookAgainPlace";
 import { PeekBar, dismissPeek, startPeek } from "./Peek";
@@ -290,7 +288,7 @@ import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../cor
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import { DATES_ITEM, DATES_LABEL } from "../core/toolbar";
 import { PAGE_LINKS_ITEM } from "../core/toolbar";
-import { TAKE_NOTES_ITEM, VIDEO_NOTES_ITEM, VIDEO_NOTES_LABEL, VIDEO_NOTES_ROW, HIDDEN_ITEM, TYPED_ITEM, TYPED_LIST_ROW, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, READ_ALOUD_ITEM, ANSWER_ITEM, ANSWER_LABEL, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PART_CODE_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, downloadsLabel, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { downloadsLabel, TAKE_NOTES_ITEM, VIDEO_NOTES_ITEM, VIDEO_NOTES_LABEL, VIDEO_NOTES_ROW, HIDDEN_ITEM, TYPED_ITEM, TYPED_LIST_ROW, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, READ_ALOUD_ITEM, ANSWER_ITEM, ANSWER_LABEL, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PART_CODE_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { COLLECT_ITEM, COLLECTIONS_ITEM, COLLECT_LABEL } from "../core/toolbar";
 import { WATCHED_ITEM, WATCH_PAGE_ITEM } from "../core/toolbar";
 import { postShell } from "../shell";
@@ -367,7 +365,7 @@ const shellSidebar = signal<boolean | null>(null);
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
 type ReaderMenuSource = { tabId: string; visit: ReaderState & { state: "ready" }; retired: boolean };
-type Menu = null | { kind: "more" | "site" | "cuts" | "hidden" | "reader" | "downloads" | "engine" | "identity" | "exthole" | "login" | "loginSave" | "pageLinks"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
+type Menu = null | { kind: "more" | "site" | "cuts" | "hidden" | "reader" | "downloads" | "engine" | "identity" | "login" | "loginSave" | "pageLinks"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
 
 const currentReaderMenu = (source: ReaderMenuSource) =>
   !source.retired && activeTab.value?.id === source.tabId && readerFor(source.tabId) === source.visit;
@@ -626,9 +624,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
   // Labs, What Mini does instead of this extension: the dashed piece on a store listing (browse.html#extensions). Its panel closes
   // when the switch goes off or the tab leaves the listing.
-  const holeAt = holeLink(tab);
-  const hole = holeAt ? holeFor(tab) : undefined;
-  useEffect(() => { if (!holeAt) setMenu((m) => (m?.kind === "exthole" ? null : m)); }, [!holeAt]);
   const offscreenTab = info?.adapter === "offscreen";
   const preview = opaquePreviewSource();
   const previewAction = preview && (
@@ -668,7 +663,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     stops.push(piecesLabOn.subscribe((on) => { if (on) void import("../pieces/pieces").then((m) => { stopPieces ??= m.startPieces(); }, () => {}); }));
     stops.push(startPendingSwitches());
     stops.push(startSitesWait());
-    stops.push(startExtHole());
     stops.push(onSidebar((visible) => { shellSidebar.value = visible; }));
     markMounted(); // hand-offs (subscribed in main.tsx, before the handshake) apply from here on
     stops.push(startSidebarPublisher());
@@ -1145,7 +1139,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   }
   commandRef.current = runCommand;
   shortcutRef.current = shortcut;
-  const toastErr = (e: unknown) => setNote((e as Error).message);
+  /** A page that did not open says so in its own place (FailedNote), so the same words are not put below it as well. */
+  const toastErr = (e: unknown) => { const { message } = e as Error; if (!message || pages.value[activeTab.value?.id ?? ""]?.failed !== message) setNote(message); };
   /** History's "Reopen" on a closed group: says what came back, or why nothing did. */
   const reopenGroupFromHistory = async (id: string) => {
     try {
@@ -1603,7 +1598,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     hosted: hosted.on, hostedTabs: hosted.tabs, tabStrip: stripMode,
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
-    extHole: holeAt ? { label: holeLabel(hole), filled: hole?.filled } : undefined,
     saidNo: noticeMark(tab?.id),
     hideParts: canHideParts,
     hiddenParts: hidden ? { title: hiddenTitle(hidden), text: hiddenWords(hidden) } : undefined,
@@ -1711,7 +1705,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case "zoom:in": changePageZoom("in"); break;
         case "downloads": pop("downloads", 340); break;
         case "engine": pop("engine", 320); break;
-        case EXT_HOLE_ITEM: if (holeAt) pop("exthole", 320); break;
         case NOTICE_ITEM: pop("site", 300); break;
         case HIDDEN_ITEM: pop("hidden", 320); break;
         case "menu:hideParts": if (tab && canHideParts) void hideParts(tab.id); break;
@@ -1945,7 +1938,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onJob={canJob ? (q) => void startJob(q) : undefined} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onHidden={(el) => open("hidden", el, 320)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} onCopyLink={() => { if (tab) void copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }} sitesNow={() => allSitesFor(tab)} />
         {!tab?.snoozeBack && <LookAgainChip tab={tab} />}
         <LookAgainLinksChip tab={tab} />
-        {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
         {offer && <LoginOfferChip offer={offer} active={menu?.kind === "login"} onOpen={(el) => open("login", el, 300)} />}
         {detailsHere && <LazyDetailsChip onOpen={(el) => { const p = anchorBelow(el, 360); openDetails(tab, p.x, p.y); }} />}
         {typedBack && tab && <LazyTypedChip onOpen={(el) => { typedPanel.value = { tabId: tab.id, ...anchorBelow(el, 380) }; }} />}
@@ -1992,7 +1984,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       )}
 
       {/* Look again (Labs): the diff panel the change chip opens. Nothing with the switch off. */}
-      <LookAgainPanel tab={tab} />
+      <LookAgainPanel tab={tab} watch={canWatch(tab) ? { label: watchLabel(tab.url), open: () => watchTab(tab) } : undefined} />
       {/* Look again (Labs): the linked pages that changed, from the chip beside it. Nothing with the switch off. */}
       {tab && <LookAgainLinksPanel tab={tab} onOpen={(u, how) => {
         if (how === "plain") void navigate(tab.id, u);
@@ -2239,7 +2231,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             <MenuItem icon="book" onClick={() => { setMenu(null); void openInternal("readlater"); }}>Read later</MenuItem>
             <MenuItem icon="layers" onClick={() => { setMenu(null); void openInternal("collections"); }}>Collections</MenuItem>
             {jobs.value.length > 0 && <MenuItem icon="agent" onClick={() => { setMenu(null); void openInternal("answers"); }}>Answers</MenuItem>}
-            {watched.value.length > 0 && <MenuItem icon="eye" onClick={() => { setMenu(null); void openWatched().catch(toastErr); }}>{WATCHED_LABEL}</MenuItem>}
+            {(watched.value.length > 0 || lookAgainOn.value) && <MenuItem icon="eye" onClick={() => { setMenu(null); void openWatched().catch(toastErr); }}>{WATCHED_LABEL}</MenuItem>}
             {watchesPages.value && <MenuItem icon="eye" onClick={() => { setMenu(null); void openInternal("updates"); }}>Page updates</MenuItem>}
             {!standalone && canWatch(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); watchTab(tab); }}>{watchLabel(tab.url)}</MenuItem>}
             {/* Its place at rest went to Send to…; the address field's and a tab's own menu have it at once. */}
@@ -2368,12 +2360,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         <Popup label="How Mini browses" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
           {badge?.title && <div class="sec-title">{badge.title}</div>}
           <EngineItems tab={tab} onDone={() => setMenu(null)} />
-        </Popup>
-      )}
-      {menu?.kind === "exthole" && tab && holeAt && (
-        <Popup label="What Mini does instead of this extension" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
-          <HolePanel tab={tab} run={(script) => evalIn(tab.id, script)} onDone={() => setMenu(null)}
-            onMenu={(kind) => setMenu({ kind, x: menu.x, y: menu.y })} onReadLater={() => void openInternal("readlater").catch(toastErr)} />
         </Popup>
       )}
       {menu?.kind === "identity" && <LazyIdentityPanel tab={tab ?? undefined} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onAdd={() => setProfileDialog({ kind: "add" })} onClear={(key) => setProfileDialog({ kind: "clear", key })} />}

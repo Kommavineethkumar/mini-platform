@@ -12,7 +12,7 @@ import { api } from "../api/client";
 import { itemLinkParts } from "@mini/types/itemLink";
 import { announce } from "../state/announce";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, yoursIn, type DiscussionSheet } from "../state/itemDiscussions";
-import { doneWords, listRows, unreadIn, withWords, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, resolvedWords } from "../state/itemDiscussionsLogic";
+import { doneWords, listRows, unreadIn, withWords, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, type TaskFrom, resolvedWords } from "../state/itemDiscussionsLogic";
 import { parseQuestion } from "../state/itemQuestionLogic";
 import { askDraft, followPicks, keepAsk, questionsIn } from "../state/itemQuestions";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, reach, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
@@ -23,7 +23,7 @@ import { appById, connection, toast } from "../state/store";
 import { agoWords } from "../state/teamActivityLogic";
 import "./teamSheet.css";
 import { ItemLinkChip } from "./ItemLinkChip";
-import { CommentMenu, DecidedList, Decisions, TaskForm, TaskMade } from "./ItemOutcomes";
+import { CommentMenu, DecidedList, Decisions, TaskForm, TasksMade, commentName } from "./ItemOutcomes";
 import { AskMenu, LookForm, LookLine, type LookAsk } from "./ItemLook";
 import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
 import { useFirstNew } from "../pages/common/firstNew";
@@ -168,7 +168,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
       {t?.status === "ready" && <WaitingQuestion t={t} nameOf={(a) => nameOf(t, a)} onGo={(m) => void goTo(m)} />}
       {t?.status === "ready" && <LookLine t={t} nameOf={(a) => nameOf(t, a)} onGo={(a) => void goTo(a.m)} onAgain={(ask) => { setTask(null); setHand(false); setAsking(ask); }} onRemind={(people) => write(people, "Can you take a look?")} />}
       {t && entry?.decided && <Decisions t={t} decided={entry.decided} nameOf={(a) => nameOf(t, a)} onGo={(d) => void goTo(d)} />}
-      <Body t={t} item={item} decided={entry?.decided} lit={lit} onLeft={() => setLit(null)} onTask={(m) => { setHand(false); setAsking(null); setTask(m); }} onWrite={write} />
+      <Body t={t} item={item} decided={entry?.decided} tasks={entry?.tasks} lit={lit} onLeft={() => setLit(null)} onTask={(m) => { setHand(false); setAsking(null); setTask(m); }} onWrite={write} />
       <div ref={foot} class="idisc-end">{t?.status === "ready" && (t.canWrite
         ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand t={t} item={item} onDone={closeHand} />
           : asking === "question" ? <AskForm key={ref} t={t} title={titleOf(item) || item.title} onDone={asked} />
@@ -180,7 +180,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
 }
 
 /** What the log is told of what comes of its comments. */
-interface Outcomes { decided?: readonly Decision[]; lit: { id: string } | null; onLeft: () => void; onTask: (m: Message) => void; /** Write a comment that mentions these people. */ onWrite: (people: readonly Person[]) => void }
+interface Outcomes { decided?: readonly Decision[]; tasks?: readonly TaskFrom[]; lit: { id: string } | null; onLeft: () => void; onTask: (m: Message) => void; /** Write a comment that mentions these people. */ onWrite: (people: readonly Person[]) => void }
 
 function Body({ t, item, ...out }: { t: Thread | null; item: DiscussedItem } & Outcomes) {
   const again = () => void openThread(item);
@@ -198,7 +198,7 @@ function Body({ t, item, ...out }: { t: Thread | null; item: DiscussedItem } & O
 /** Close enough to the foot to count as being there. */
 const NEAR = 48;
 
-function Log({ t, again, decided, lit, onLeft, onTask, onWrite }: { t: Thread; again: () => void } & Outcomes) {
+function Log({ t, again, decided, tasks, lit, onLeft, onTask, onWrite }: { t: Thread; again: () => void } & Outcomes) {
   const box = useRef<HTMLDivElement>(null);
   const atFoot = useRef(true);
   const [older, setOlder] = useState<"" | "busy" | "failed">("");
@@ -283,7 +283,7 @@ function Log({ t, again, decided, lit, onLeft, onTask, onWrite }: { t: Thread; a
           <Button size="sm" kind="ghost" busy={older === "busy"} disabled={older === "busy"} onClick={() => void more()}>{older === "failed" ? "Try again" : "Show older comments"}</Button>
         </div>}
         <ol ref={msgs} class="idisc-msgs" onKeyDown={onKey}>
-          {t.messages.map((m, i) => <Comment key={m.id} m={m} run={continuesRun(t.messages[i - 1], m)} t={t} now={now} decided={decided}
+          {t.messages.map((m, i) => <Comment key={m.id} m={m} run={continuesRun(t.messages[i - 1], m)} t={t} now={now} decided={decided} tasks={tasks}
             lit={lit?.id === m.id} stop={stopAt === m.id} onStop={setStop} onLeft={onLeft} onTask={onTask} onWrite={onWrite} />)}
         </ol>
       </div>
@@ -295,11 +295,11 @@ function Log({ t, again, decided, lit, onLeft, onTask, onWrite }: { t: Thread; a
 /** Whoever cannot be named here has left, or is still being looked up. */
 const nameOf = (t: Thread, address: string): string => (address === `user:${t.item.scope.self?.id}` ? t.item.scope.self?.name : undefined) || nameFor(t.names, address) || "Someone";
 
-function Comment({ m, run, t, now, decided, lit, stop, onStop, onLeft, onTask, onWrite }: {
-  m: Message; run: boolean; t: Thread; now: number; decided: Outcomes["decided"]; lit: boolean; stop: boolean; onStop: (id: string) => void; onLeft: () => void; onTask: (m: Message) => void; onWrite: Outcomes["onWrite"];
+function Comment({ m, run, t, now, decided, tasks, lit, stop, onStop, onLeft, onTask, onWrite }: {
+  m: Message; run: boolean; t: Thread; now: number; decided: Outcomes["decided"]; tasks: Outcomes["tasks"]; lit: boolean; stop: boolean; onStop: (id: string) => void; onLeft: () => void; onTask: (m: Message) => void; onWrite: Outcomes["onWrite"];
 }) {
   const who = nameOf(t, m.from), via = viaWords(m.via), q = parseQuestion(m);
-  const own = decided?.find((d) => d.id === m.id);
+  const own = decided?.find((d) => d.id === m.id), made = tasks?.filter((x) => x.id === m.id);
   return (
     <li class="idisc-msg" data-id={m.id} data-run={run ? "" : undefined} data-lit={lit ? "" : undefined} tabIndex={lit ? -1 : undefined}
       onBlur={lit ? (e) => { if (e.target === e.currentTarget) onLeft(); } : undefined} onFocusCapture={(e) => { if ((e.target as HTMLElement).classList.contains("idisc-more")) onStop(m.id); }}>
@@ -309,7 +309,7 @@ function Comment({ m, run, t, now, decided, lit, stop, onStop, onLeft, onTask, o
         {q ? <QuestionCard m={m} q={q} t={t} decided={!!own} nameOf={(a) => nameOf(t, a)} onWrite={onWrite}><Words body={q.text} t={t} /></QuestionCard> : <p class="idisc-text"><Words body={m.body} t={t} /></p>}
         {own ? <div class="idisc-made"><Icon name="check" size={13} /><span>Decided</span></div>
           : decided?.some((d) => d.was?.id === m.id) && <div class="idisc-made"><span>Replaced by a newer decision</span></div>}
-        <TaskMade m={m} t={t} />
+        {made?.length ? <TasksMade tasks={made} t={t} from={commentName(m, who, (a) => nameOf(t, a))} /> : null}
       </div>
       {t.canWrite && <CommentMenu m={m} t={t} decided={own} others={decided?.filter((d) => d.id !== m.id) ?? []} who={who} stop={stop} nameOf={(a) => nameOf(t, a)} onTask={onTask} />}
     </li>

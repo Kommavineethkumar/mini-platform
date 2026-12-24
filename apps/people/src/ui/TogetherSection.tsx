@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { canBeFound, hiddenWords, missingWords, namedAt, nothingWords, partsOf, whenWords, type Gathered, type MetRow } from "../core/together";
 import { forgetTogether, loadTogether } from "../together-client";
 import type { Contact } from "../types";
-import { moveRows, useRowStops } from "./rowStops";
+import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { useWhileShown } from "./useWhileShown";
 import "./together.css";
 

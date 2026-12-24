@@ -1,7 +1,8 @@
 // Comments on the text (labs), what is drawn: the panel beside the note, and the count in the status bar. Words from teammates
 // are only ever drawn as text. It holds nothing itself but what is being asked and typed; useTextComments.ts has the rest.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Dialog, EmptyPanel, IconButton, Segmented, Spinner, ago, formatShortcut } from "@mini/kit";
+import { Banner, Button, Dialog, EmptyPanel, IconButton, RollingFigures, Segmented, Spinner, ago, formatShortcut, useListMotion, useMakesRoom, useUnfold } from "@mini/kit";
+import { useOpened } from "../ui/motion";
 import type { Ref } from "../ui/types";
 import { Change } from "./Change";
 import { SuggestBox } from "./SuggestBox";
@@ -16,7 +17,7 @@ function Said({ c, note, why, open, onDelete }: { c: TextComments; note: Note; /
   // The keyboard goes back to where it came from.
   useEffect(() => { if (was.current && !draft) row.current?.querySelector<HTMLElement>(".nc-own button")?.focus({ preventScroll: true }); was.current = !!draft; }, [!!draft]);
   return (
-    <li ref={row} class="nc-said">
+    <li ref={row} data-flip-key={note.key} class="nc-said">
       <div class="nc-by">
         <b>{note.mine ? "You" : nameOf(note.by)}</b>
         <time dateTime={new Date(note.at).toISOString()} title={new Date(note.at).toLocaleString()}>{ago(note.at)}</time>
@@ -59,16 +60,18 @@ function ThreadCard({ c, here: { thread: t, at, fit }, onDelete }: { c: TextComm
     <Button size="sm" disabled={c.busy} label={typed ? "Reply and decline" : undefined} title={typed ? "Reply and decline" : undefined} onClick={() => decide(false)}>Decline</Button>
     {c.canChange && fit?.can && <Button size="sm" kind="primary" disabled={c.busy} label={typed ? "Reply and accept" : undefined} title={typed ? "Reply and accept" : inWords(t.about.quote, t.suggest ?? "", 90)} onClick={() => decide(true)}>Accept</Button>}
   </>;
+  const card = useRef<HTMLLIElement>(null), said = useRef<HTMLOListElement>(null), before = useUnfold(card, on);
+  useListMotion(said, notesOf(t).map((n) => n.key));
   return (
-    <li class="nc-thread" data-on={on ? "" : undefined} data-thread={t.id}>
-      <button type="button" class="nc-head" aria-expanded={on} aria-controls={on ? id : undefined} onClick={() => c.show(on ? null : t.id)}>
+    <li ref={card} data-flip-key={t.id} class="nc-thread" data-on={on ? "" : undefined} data-thread={t.id}>
+      <button type="button" class="nc-head" aria-expanded={on} aria-controls={on ? id : undefined} onClick={() => { before(); c.show(on ? null : t.id); }}>
         {t.suggest !== undefined ? <><span class="nc-kind">Suggested change</span><Change was={t.about.quote} now={t.suggest} whole={on} /></> : <span class="nc-quote">{shortQuote(t.about.quote, on ? 240 : 90)}</span>}
         {!on && <span class="nc-peek"><b>{t.first?.mine ? "You" : nameOf(t.by)}</b> {t.first ? wordsOf(t.first, c.me) : "deleted the first comment"}</span>}
         {!on && (t.replies.length > 0 || mine || ended) && <span class="nc-more">{ended && <span>{ended}</span>}{t.replies.length > 0 && <span>{count(t.replies.length, "reply", "replies")}</span>}{mine && <span class="nc-tag">For you</span>}</span>}
       </button>
       {on && <div id={id} class="nc-open">
         {at?.changed && !asks && <p class="nc-note">These words were edited after the comment.</p>}
-        <ol class="nc-notes">
+        <ol ref={said} class="nc-notes">
           {!t.first && <li class="nc-said"><p class="nc-note">{nameOf(t.by)} deleted the first comment.</p></li>}
           {notesOf(t).map((n) => <Said key={n.key} c={c} note={n} why={asks && n === t.first} open={!t.resolved} onDelete={() => onDelete(n)} />)}
         </ol>
@@ -81,6 +84,13 @@ function ThreadCard({ c, here: { thread: t, at, fit }, onDelete }: { c: TextComm
       </div>}
     </li>
   );
+}
+
+/** `view`: which comments these are, so that Open and Resolved, and another note, are other rows. */
+function Threads({ c, list, view, label, onDelete }: { c: TextComments; list: Here[]; view: string; label: string; onDelete: (thread: Thread, note: Note) => void }) {
+  const box = useRef<HTMLUListElement>(null);
+  useListMotion(box, list.map((h) => h.thread.id), { view, selector: ":scope > [data-flip-key]" });
+  return <ul ref={box} class="nc-list" aria-label={label}>{list.map((h) => <ThreadCard key={h.thread.id} c={c} here={h} onDelete={(note) => onDelete(h.thread, note)} />)}</ul>;
 }
 
 function NotSent({ c, after }: { c: TextComments; /** One was dealt with, and its buttons may be gone. */ after: () => void }) {
@@ -100,7 +110,9 @@ function NotSent({ c, after }: { c: TextComments; /** One was dealt with, and it
 }
 
 export function CommentsPanel({ comments: c, taRef, previewRef }: { comments: TextComments; taRef: Ref<HTMLTextAreaElement | null>; previewRef: Ref<HTMLElement | null> }) {
-  const root = useRef<HTMLElement>(null), title = useRef<HTMLHeadingElement>(null);
+  const root = useRef<HTMLElement>(null), title = useRef<HTMLHeadingElement>(null), page = useRef<HTMLDivElement>(null);
+  useOpened(root);
+  useMakesRoom(page, c.compose && c.canWrite ? "new" : "", ":scope > .nc-new");
   const [done, setDone] = useState(false), [ask, setAsk] = useState<{ thread: Thread; note: Note } | "clear" | null>(null);
   const open = c.here.filter((h) => !h.thread.resolved), resolved = c.here.filter((h) => h.thread.resolved);
   // A thread that is asked for is on the list it is on.
@@ -129,7 +141,7 @@ export function CommentsPanel({ comments: c, taRef, previewRef }: { comments: Te
   const back = () => (taRef.current ?? previewRef.current)?.focus({ preventScroll: true });
   const close = () => { c.close(); back(); };
   const stay = () => requestAnimationFrame(() => { const at = document.activeElement; if (!at || at === document.body || at.matches(":disabled")) title.current?.focus({ preventScroll: true }); });
-  const list = (hs: Here[], label: string) => <ul class="nc-list" aria-label={label}>{hs.map((h) => <ThreadCard key={h.thread.id} c={c} here={h} onDelete={(note) => setAsk({ thread: h.thread, note })} />)}</ul>;
+  const list = (hs: Here[], label: string) => <Threads c={c} list={hs} view={`${hs[0]?.thread.note} ${shown === resolved ? "resolved" : "open"}`} label={label} onDelete={(thread, note) => setAsk({ thread, note })} />;
   const how = `Choose words in the note and press ${formatShortcut(COMMENT_KEY)} to comment on them or suggest a change.`;
   return (
     <aside ref={root} class="note-comments" aria-label="Comments on the text" data-mini-region="editor/comments" data-mini-region-label="Comments on the text"
@@ -143,7 +155,7 @@ export function CommentsPanel({ comments: c, taRef, previewRef }: { comments: Te
         {c.canWrite && !c.compose && <IconButton icon="plus" size={14} label="Comment on the chosen words" shortcut={COMMENT_KEY} onClick={c.start} />}
         <IconButton icon="x" size={14} label="Close comments" onClick={close} />
       </div>
-      <div class="nc-body">
+      <div ref={page} class="nc-body">
         {c.state === "failed" ? <EmptyPanel size="inline" kind="error" title="Comments could not be opened" body="Check your connection, then try again." action={{ label: "Try again", icon: "refresh", onClick: c.retry }} />
           : c.state === "shut" ? <EmptyPanel size="inline" icon="lock" title="You can no longer read these comments" body={`Ask someone who looks after ${c.team} if you still need them.`} />
           : c.state === "loading" ? <p class="nc-note" role="status"><Spinner color="var(--muted)" /> Loading comments…</p>
@@ -182,5 +194,5 @@ export function CommentsPanel({ comments: c, taRef, previewRef }: { comments: Te
 /** "3 comments, 1 for you" in the status bar, which opens the panel. */
 export function CommentCount({ comments: c }: { comments: TextComments }) {
   if (!c.open) return null;
-  return <button type="button" class="nc-count" aria-expanded={c.shown} title={c.shown ? "Close comments on the text" : "Show comments on the text"} onClick={c.toggle}>{countWords(c.open, c.mine, c.suggested)}</button>;
+  return <button type="button" class="nc-count" aria-expanded={c.shown} title={c.shown ? "Close comments on the text" : "Show comments on the text"} onClick={c.toggle}><RollingFigures text={countWords(c.open, c.mine, c.suggested)} /></button>;
 }

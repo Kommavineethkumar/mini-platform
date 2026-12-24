@@ -1,4 +1,4 @@
-// Look again (Labs), the links on a page (browse.html#look-again: "every visited link, in the address bar and on any page, wears
+// Look again, the links on a page (browse.html#look-again: "every visited link, in the address bar and on any page, wears
 // '2 changes since Tue'"): the pure part. After a page has been read, the Browser reads the addresses and words of its links
 // (LINKS_SCRIPT, read only), and the pages among them that Look again kept and that hold changes the person has not looked at
 // are listed by the address bar: "3 linked pages changed". The runtime is src/lookAgainLinks.ts, the chip and list

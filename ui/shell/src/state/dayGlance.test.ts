@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
+import { readByTime } from "./byTime";
 import { dayKey, gapsOn, lookAt, readDates, readEvents, readGlance, readRoutines, readTasks, readTodos, together, type Glance } from "./dayGlance";
 import { askGlance, glanceSources } from "./dayGlanceAsk";
 import { parseQuickAdd } from "./quickAdd";
@@ -23,6 +24,17 @@ describe("reading the question", () => {
       "week 2026-12-24 2026-12-27", "week 2026-12-28 2027-01-03", "day 2026-12-24 2026-12-24", "day 2026-12-24 2026-12-24", "day 2026-12-24 2026-12-24",
       "day 2026-12-25 2026-12-25", "day 2026-12-28 2026-12-28", "week 2026-12-28 2027-01-03", "day 2026-12-25 2026-12-25",
     ]);
+  });
+  it("ends this week and starts the next where the person's week starts, as finding by time does", () => {
+    const at = (q: string, weekStart: number) => said(readGlance(q, { ...R, weekStart }));
+    expect([at("this week", 0), at("next week", 0), at("free next week", 0)]).toEqual(["week 2026-12-24 2026-12-26", "week 2026-12-27 2027-01-02", "free 2026-12-27 2027-01-02"]);
+    expect([at("this week", 6), at("next week", 6)]).toEqual(["week 2026-12-24 2026-12-25", "week 2026-12-26 2027-01-01"]);
+    // Asked on a Sunday, and on the last day of a week that starts on one.
+    expect([[27, 0], [27, 1], [26, 0]].map(([d, weekStart]) => said(readGlance("this week", { now: day(12, d as number, 9), order: "dmy", weekStart: weekStart as number })))).toEqual(["week 2026-12-27 2027-01-02", "week 2026-12-27 2026-12-27", "week 2026-12-26 2026-12-26"]);
+    for (const weekStart of [0, 1, 6]) {
+      const g = readGlance("next week", { ...R, weekStart }), t = readByTime("events next week", { ...R, weekStart });
+      expect(g && "from" in g ? [g.from, g.to] : null).toEqual(t?.span ? [t.span.from, new Date(2027, 0, new Date(t.span.to).getDate() - 1).getTime()] : "no span");
+    }
   });
   it("takes what's next, due, overdue and free", () => {
     expect(["what's next", "whats next?", "up next", "next meeting"].map((q) => said(read(q)))).toEqual(["next", "next", "next", "next"]);
