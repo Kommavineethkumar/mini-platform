@@ -435,6 +435,12 @@ export function virtualApprovalPrompt(name: string, input: unknown): string {
   return `Allow the agent to use ${name.replace(/_/g, " ")}?`;
 }
 
+/** What the island says while an action waits for a yes, in the request's own words: "Agent wants to open a page". */
+export function askLine(title: string): string {
+  const words = /^[A-Z][a-z]/.test(title) ? `${title[0]!.toLowerCase()}${title.slice(1)}` : title;
+  return title.includes(" ") || /^[A-Z]/.test(title) ? `Agent wants to ${words}` : `Agent wants to use ${title}`;
+}
+
 export function effectiveMaxSteps(o: RunOptions): number {
   const base = Math.max(1, Math.min(200, Math.floor(o.maxSteps || 25)));
   return o.research && !o.parent && o.origin !== "worker" && !o.roleSpec?.id.startsWith("bot:") ? Math.max(base * 2, RESEARCH_MIN_STEPS) : base;
@@ -3252,7 +3258,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         step.requestExpiresAt = res.expiresAt;
         run.status = "waiting";
         await saveRun();
-        island("needs", `Allow ${action.title || action.id}?`);
+        island("needs", askLine(action.title || action.id));
         await eventHook("Notification", { kind: "approval", action: action.id, request: res.request });
         const w = await p.waitRequest(res.request, signal);
         approval = w.status === "allowed" && !w.result ? (w.execution === "not_run" ? "not_run" : "unknown") : undefined;

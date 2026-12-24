@@ -93,7 +93,8 @@
 .ag-aside-err { color: var(--danger-ink); font-size: var(--fs-meta); }
 .ag-aside-held { font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .ag-aside-form { display: flex; gap: var(--sp-15); align-items: flex-end; }
-.ag-aside-form textarea { flex: 1; min-width: 0; resize: vertical; }
+/* Two lines tall (the kit's field is one), so the words sit inside it; it has no grip, which covered them. */
+.ag-aside-form textarea { flex: 1; min-width: 0; height: 52px; padding-block: var(--sp-15); line-height: 1.4; resize: none; }
 
 /* ---- inspector Files tab: the workspace as folders and files (FilesTree.tsx) */
 .ag-tree-tools { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-1) var(--sp-2) 0; font-size: var(--fs-meta); }

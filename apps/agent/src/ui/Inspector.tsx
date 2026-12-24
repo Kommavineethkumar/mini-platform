@@ -108,7 +108,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
       {run.error && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{run.error}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         <Button size="sm" onClick={() => { if (!downloadText(`${run.id}.jsonl`, runTrace(run), "application/x-ndjson")) setNote("Could not export trace."); }}>Export trace</Button>
-        <Button size="sm" icon="popout" onClick={() => openRun(c, run.id)}>Open trace</Button>
+        <Button size="sm" icon="popout" onClick={() => openRun(c, run.id)}>See steps</Button>
         {s.session.running && s.session.runId === run.id && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop run</Button>}
       </div>
       {run.consumedContext && (

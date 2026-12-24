@@ -237,7 +237,7 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
         {going && <RunMenu c={c} r={r} name={name} pausing={pausing} onOpenChat={onOpenChat} />}
         {going && <Button size="sm" icon="stop" label={`Stop ${name}`} onClick={() => void c.requestStop(r.id)}>Stop</Button>}
         {!going && <Button size="sm" kind="ghost" disabled={chatStatus === "opening"} onClick={open}>{chatStatus === "opening" ? "Opening chat…" : "Open chat"}</Button>}
-        <Button size="sm" kind="ghost" title="Open this run in a pane" onClick={() => openRunInPane(c, r.id, name)}>Trace</Button>
+        <Button size="sm" kind="ghost" title="Open this run in a pane" onClick={() => openRunInPane(c, r.id, name)}>See steps</Button>
       </div>
     </div>
   );

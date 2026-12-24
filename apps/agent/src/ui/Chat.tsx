@@ -250,6 +250,8 @@ function useCompactBar(el: { current: HTMLElement | null }): boolean {
 export interface BarItem { icon: string; label: string; onPick: () => void; on?: boolean; disabled?: boolean; sep?: boolean; extra?: boolean }
 
 const MORE_WIDTH = 260;
+/** What the top band calls each page, in the words of the row of More that opens it. */
+const PAGE_TITLE = { tasks: "Tasks", mail: "Bot mail", playbooks: "Playbooks", bots: "Bots", work: "Bot work" } as const;
 /**
  * The header's More button, at every width: the daily pages and tools as a menu (the kit's Popover), each under its own
  * name, and the rarer ones behind a "More…" row that shows them in place. `attention`: a quiet dot on the button, and its
@@ -524,19 +526,26 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
 const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["needs", "Needs you"], ["unread", "Unread"]];
 
 /** Is a chat stopped on the person: an approval or a question it cannot go on without? */
-const needsYou = (x: ConversationSummary) => x.lastStatus === "waiting" && !x.archived;
+type LiveView = Pick<UiState, "conv"> & Partial<Pick<UiState, "sessions" | "runs">>;
+/** The list's own record of a chat lags its live run, so a run going in this window is asked first, as the chat's row does. */
+const needsYou = (s: LiveView, x: ConversationSummary) => {
+  if (x.archived) return false;
+  const sess = s.sessions?.[x.id];
+  const live = sess?.running && !sess.waiting ? s.runs?.[sess.runId ?? ""] : undefined;
+  return (live ? shownRunStatus(s as Pick<UiState, "sessions" | "runs">, live) : x.lastStatus) === "waiting";
+};
 
 /**
  * How many chats want the person: those waiting on them, and those that finished unseen (the open chat is never unseen).
  * The chat list's "Needs you" chip counts every chat it lists, the open one too; with `openChat: false` the open chat is
  * left out of the waiting count as well, for a count shown beside the chat itself, whose own approval card already asks.
  */
-export function attention(s: Pick<UiState, "convs" | "conv">, { openChat = true }: { openChat?: boolean } = {}): { needs: number; unread: number } {
+export function attention(s: Pick<UiState, "convs"> & LiveView, { openChat = true }: { openChat?: boolean } = {}): { needs: number; unread: number } {
   let needs = 0;
   let unread = 0;
   for (const x of s.convs) {
     if (x.archived) continue;
-    if (needsYou(x)) {
+    if (needsYou(s, x)) {
       if (openChat || s.conv?.id !== x.id) needs++;
     } else if (x.unread && s.conv?.id !== x.id) unread++;
   }
@@ -544,10 +553,10 @@ export function attention(s: Pick<UiState, "convs" | "conv">, { openChat = true 
 }
 
 /** Does a chat pass the navigator's filter? */
-export function matchesFilter(s: Pick<UiState, "sessions" | "conv">, x: ConversationSummary, f: ChatFilter): boolean {
+export function matchesFilter(s: Pick<UiState, "sessions" | "conv"> & LiveView, x: ConversationSummary, f: ChatFilter): boolean {
   if (f === "bots") return !!x.bot;
   // A chat stopped on the person is still mid-run, so it is under Running too; "Needs you" is only those.
-  if (f === "needs") return needsYou(x);
+  if (f === "needs") return needsYou(s, x);
   if (f === "running") return !!s.sessions[x.id]?.running || x.lastStatus === "running" || x.lastStatus === "waiting";
   if (f === "unread") return !!x.unread && s.conv?.id !== x.id;
   return true;
@@ -565,6 +574,10 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const filter: ChatFilter = s.chatFilter ?? "all";
   const canFilter = typeof c.setChatFilter === "function";
   const want = attention(s);
+  // A filter that would show nothing is left out, unless it is the one chosen (docs/dev/SIMPLE_FIRST.md, rule 3).
+  const filled = new Set(CHAT_FILTERS.map(([f]) => f).filter((f) => s.convs.some((x) => !x.archived && matchesFilter(s, x, f))));
+  // Which chats those are: the list below is made again when one starts or stops waiting, not on every token.
+  const needing = filter === "needs" ? s.convs.filter((x) => matchesFilter(s, x, "needs")).map((x) => x.id).join() : "";
   // One pass over the chats, redone only when the list, the sessions, the open chat or a filter changes: not on every
   // streamed token, which re-renders this list with the same inputs.
   const openId = s.conv?.id;
@@ -574,7 +587,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     const eligible: string[] = [];
     const groups = new Map<string, ConversationSummary[]>();
     const byId = new Map<string, ConversationSummary>();
-    const scope = { sessions: s.sessions, conv: openId === undefined ? undefined : { id: openId } } as Pick<UiState, "sessions" | "conv">;
+    const scope = { sessions: s.sessions, runs: s.runs, conv: openId === undefined ? undefined : { id: openId } } as Pick<UiState, "sessions" | "conv" | "runs">;
     for (const x of s.convs) {
       byId.set(x.id, x);
       const key = projectKey(x);
@@ -598,7 +611,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       projects: [...projects.entries()], active, bots, pinned, archived, eligible, eligibleKey, byId,
       groups: [...groups.entries()].map(([key, list]) => ({ key, list })),
     };
-  }, [s.convs, s.sessions, openId, project, filter, s.showArchived]);
+  }, [s.convs, s.sessions, openId, project, filter, needing, s.showArchived]);
   const { projects, active, bots, pinned, archived, eligible, eligibleKey, groups, byId } = list;
   const running = Object.values(s.sessions).filter((x) => x.running).length;
   const listRead = s.convs.length === 0 ? s.chatListRead : undefined;
@@ -655,9 +668,9 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             {missingProject && <option value={unlistedOption} disabled>Selected project not in list</option>}
           </select>
         )}
-        {canFilter && (
+        {canFilter && (filled.size > 1 || filter !== "all") && (
           <div class="ag-filter-bar" role="group" aria-label="Filter chats" style={{ marginTop: "var(--sp-15)" }}>
-            {CHAT_FILTERS.map(([f, label]) => {
+            {CHAT_FILTERS.filter(([f]) => f === "all" || f === filter || filled.has(f)).map(([f, label]) => {
               const n = f === "needs" ? want.needs : f === "unread" ? want.unread : 0;
               return <button key={f} type="button" aria-pressed={filter === f} data-attention={f === "needs" && n > 0 ? "" : undefined} onClick={() => c.setChatFilter(f)}>{label}{n > 0 && <span class="ag-filter-n"> {n}</span>}</button>;
             })}
@@ -927,7 +940,7 @@ export function Chat({ c }: { c: Controller }) {
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
   const heroPage = usePageStarters(c, hero);
-  const title = page === "tasks" ? "Tasks" : page === "mail" ? "Mail" : conv?.title || "New chat";
+  const title = page === "chat" ? conv?.title || "New chat" : PAGE_TITLE[page];
   useEffect(() => {
     // The shell's top band shows this next to the app's name, for every view and not only a chat that was just opened.
     if (!s.ready) return;
@@ -999,7 +1012,7 @@ export function Chat({ c }: { c: Controller }) {
     { icon: "kanban", label: "Bot work", on: page === "work", extra: true, onPick: () => togglePage("work") },
     ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: "Checkpoints", on: !!s.checkpointsOpen, extra: true, onPick: () => c.toggleCheckpoints() }] : []),
     ...(currentRun ? [{ icon: "history", label: "Open run inspector", extra: true, onPick: () => openRun(c, currentRun.id) }] : []),
-    ...(typeof c.toggleFollowRemote === "function" ? [{ icon: "sync", label: "Switch to chats started from another device", on: s.followRemote !== false, extra: true, onPick: () => c.toggleFollowRemote() }] : []),
+    ...(typeof c.toggleFollowRemote === "function" ? [{ icon: "sync", label: "Chats from other devices", on: s.followRemote !== false, extra: true, onPick: () => c.toggleFollowRemote() }] : []),
     { icon: "gear", label: "Appearance", on: lookOpen, extra: true, onPick: () => setLookOpen((v) => !v) },
   ];
 
