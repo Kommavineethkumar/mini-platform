@@ -103,6 +103,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-ins-sub { grid-column: 1; font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- the team's things */
+.bl-main > .mini-seg { align-self: start; }
 .bl-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .bl-note:empty { display: none; }
 .bl-note { margin-top: calc(-1 * var(--sp-2)); }

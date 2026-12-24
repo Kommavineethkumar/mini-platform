@@ -83,7 +83,7 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       <p class="hint">{`Everyone in ${team} sees this page.`}</p>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${item.name}`} onClose={() => setMenu(null)}>
         {keeper && holder && !iHave && <><MenuItem icon="check" onClick={pick(onBack)}>{`${holder.name} brought it back`}</MenuItem><MenuSep /></>}
-        {onOwn && <MenuItem icon="box" onClick={() => { setMenu(null); onOwn(); }}>Open it in My things</MenuItem>}
+        {onOwn && <MenuItem icon="box" onClick={() => { setMenu(null); onOwn(); }}>Open it under Yours</MenuItem>}
         {item.fault ? !fixes && <MenuItem icon="check" onClick={pick(onWorks)}>It works again</MenuItem> : <MenuItem icon="warn" onClick={pick(onBroken)}>Say it does not work…</MenuItem>}
         {!holder && !lost && !row.look && <MenuItem icon="search" onClick={pick((r) => onLooked(r, false))}>I can't find it</MenuItem>}
         {keeper && <><MenuItem icon="edit" onClick={pick(onEdit)}>{`Change what ${team} sees…`}</MenuItem><MenuItem icon="x" danger onClick={pick(onStop)}>Stop sharing</MenuItem></>}
