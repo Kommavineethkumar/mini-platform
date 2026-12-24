@@ -19,6 +19,7 @@ import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
 import type { LauncherAnswer } from "@mini/types/launcher";
 import { searchTeam, type TeamFound } from "./teamSearch";
+import { invite, teamTimes, type Invited, type TimesFound } from "./teamTimes";
 import { noteForAway, type Noted } from "./teamCover";
 import { clearStatus, setStatus, type StatusSet } from "./teamStatus";
 import { decide, finish, handOver, keepOnShelf, reply, takeOffShelf, undecide, type ItemInput } from "./teamWrite";
@@ -103,6 +104,8 @@ export type Actions = {
   "platform.team.words.explain.v1": { input: { title: string; text: string }; output: Explained };
   "platform.team.status.set.v1": { input: { text: string; until: string; cover?: string; note?: string }; output: StatusSet };
   "platform.team.cover.note.v1": { input: { to: string; text: string }; output: Noted };
+  "platform.team.times.v1": { input: { people: string[]; minutes?: number; from?: string }; output: TimesFound };
+  "platform.team.meeting.invite.v1": { input: { to: string[]; title: string; start: string; minutes: number; note?: string; anyway?: boolean }; output: Invited };
   "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; coverEnded?: string; workspaces: string[]; notReached?: string[] } };
 };
 
@@ -400,5 +403,7 @@ export default defineWorker<Actions>({
   "platform.team.shelf.remove.v1": (input, ctx) => takeOffShelf(ctx, input),
   "platform.team.status.set.v1": (input, ctx) => setStatus(ctx, input),
   "platform.team.cover.note.v1": (input, ctx) => noteForAway(ctx, input),
+  "platform.team.times.v1": (input, ctx) => teamTimes(ctx, input),
+  "platform.team.meeting.invite.v1": (input, ctx) => invite(ctx, input),
   "platform.team.status.clear.v1": (_input, ctx) => clearStatus(ctx),
 });

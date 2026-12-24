@@ -22,8 +22,9 @@ export type TeamKind = "handed" | "join" | "said";
 /** The most answers a question has, and the longest one (sdk/types/itemQuestion.ts). */
 export const TEAM_ANSWERS_MAX = 5;
 const ANSWER_MAX = 60;
-/** `open`: bring it up on the computer. `reply`: "On it" in the item's discussion. `later`: put it away, or mark it read. For `said`: `take` is "I have this", `look` asks who would read a reply, `answer` sends one, `pick` picks from the answers of a question. */
-export type TeamPress = "open" | "reply" | "later" | "take" | "look" | "answer" | "pick";
+/** `open`: bring it up on the computer. `reply`: "On it" in the item's discussion. `later`: put it away, or mark it read. For `said`: `take` is "I have this", `look` asks who would read a reply, `answer` sends one, `pick` picks from the answers of a question, `good` is "Looks good", `nod` leaves a thumbs up, `back` gives a task back. */
+export type TeamPress = "open" | "reply" | "later" | "take" | "look" | "answer" | "pick" | "good" | "nod" | "back";
+export type TeamNod = "Thanks" | "Got it";
 export interface TeamEntry {
   /** Made up on the computer, so a press can only name what is on the phone now. */
   id: string;
@@ -40,6 +41,12 @@ export interface TeamEntry {
   words?: string;
   /** "I have this" can be said. */
   take?: true;
+  /** They asked for a look: "Looks good" can be said. */
+  good?: true;
+  /** A thumbs up can be left on what they wrote, in this word. */
+  nod?: TeamNod;
+  /** They want the task back: it can be given to them. */
+  back?: true;
   /** It can be marked read here. What is given to the person can not. */
   read?: true;
   /** The answers of their question, to pick from: one, or several at once. `sees` is the team that sees who picked what. */
@@ -65,7 +72,7 @@ export interface TeamWire { team: 1; item: string; press: TeamPress; /** The rep
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const id = (v: unknown): v is string => typeof v === "string" && ID.test(v);
-const PRESSES: readonly unknown[] = ["open", "reply", "later", "take", "look", "answer", "pick"];
+const PRESSES: readonly unknown[] = ["open", "reply", "later", "take", "look", "answer", "pick", "good", "nod", "back"];
 const KINDS: readonly unknown[] = ["handed", "join", "said"];
 
 export const teamCommand = (params: TeamWire) => ({ op: "focus_app" as const, appId: "core", viewId: TEAM_VIEW, openIfClosed: false, target: "host" as const, params });
@@ -99,6 +106,7 @@ function parseEntry(raw: unknown): TeamEntry | null {
   return {
     id: raw.id, kind: raw.kind as TeamKind, who, title, app: plain(raw.app, 80), at: typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : 0,
     ...(raw.reply === true ? { reply: true as const } : {}), ...(raw.take === true ? { take: true as const } : {}), ...(raw.read === true ? { read: true as const } : {}),
+    ...(raw.good === true ? { good: true as const } : {}), ...(raw.back === true ? { back: true as const } : {}), ...(raw.nod === "Thanks" || raw.nod === "Got it" ? { nod: raw.nod } : {}),
     ...Object.fromEntries(Object.entries(said).filter(([, v]) => v)),
   };
 }

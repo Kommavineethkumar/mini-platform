@@ -89,6 +89,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.pause.v1` | `{id, paused?}` | `{watch}`. `paused: false` goes on |
 | `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
 | `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
+| `browser.watch.choices.v1` | `{}` | `{watches}`: id, title, url, setBy, looksFor, once and changedAt of those that are on or paused, to choose one in Recipes. Only for the person and Recipes' own screen |
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks}`, newest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |
@@ -179,7 +180,7 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.trouble` (
 | What is said about failures | `trouble`, `checkedSays` and `note` on every watch; the `trouble` and `recovered` events; `core/trouble.ts` for the words. A feature that finds a new way to fail adds a code there and in `core/types.ts` |
 | A daily summary | `tell: "quiet"`, or the events of the day from `events` |
 | A log in Tables or Notes | [A log](#a-log): `log/`, and `<WatchLog watch={watch} />` (`ui/WatchLog.tsx`) as a row of a screen that shows one watch |
-| A recipe | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
+| A recipe | Done: `startRecipes` in `recipes.ts` ([recipes-page-change.md](recipes-page-change.md)). A watch's own screen can open Recipes with the page chosen |
 | A snoozed tab that comes back when its page changes | [snooze-until-change.md](snooze-until-change.md): a watch with `tell: "off"`, which only the Browser itself can make. It tells nobody, keeps no events and is in no list unless it is asked for by `id` or `ref` |
 | Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
 | The agent | The actions as they are. Creating and checking ask first (`external`) |

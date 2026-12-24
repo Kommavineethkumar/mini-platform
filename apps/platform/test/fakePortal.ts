@@ -51,7 +51,7 @@ export function fakePortal(init: { /** As the Portal does: a conversation names 
       const next = all.filter((e) => e.seq > from), events = next.slice(0, Number(f[2]));
       return ok({ events, cursor: events.at(-1)?.seq ?? head, epoch: init.epoch ?? 0, resync: false, hasMore: next.length > events.length });
     }
-    const r = /^orgs\/o1\/collab\/(?:project\/p1|workspace\/(w\d))\/core\/(\w+)(\/ops)?$/.exec(path);
+    const r = /^orgs\/o1\/collab\/(?:project\/p1|workspace\/(w\d))\/(?:core|dev\.mini\.schedule)\/([\w-]+)(\/ops)?$/.exec(path);
     if (r) {
       // The rooms of another workspace go by its id: "status/w2". So does this one's `starters`, which its project has too.
       const name = r[1] && (r[1] !== "w1" || r[2] === "starters") ? `${r[2]}/${r[1]}` : r[2];

@@ -42,8 +42,9 @@ A page that also repeats goes on repeating once it is back and closed.
 | --- | --- | --- |
 | It needs a sign-in, or its site lets nobody look | Back, and the line says why | Stays away until its day; a notice says why |
 | It is different at every look | Back, and the line says why | The same |
-| There is no page at the address any more | Back: that is a change | Back |
+| There is no page at the address any more, or it leads to another page | Back: that is a change | Back |
 | The site does not answer | Mini goes on trying; back after three days | Mini goes on trying until the day |
+| The computer is offline | Mini goes on trying | The same |
 
 A page Mini could never read is said at once, while the person is still there.
 
