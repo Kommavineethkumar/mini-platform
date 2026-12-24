@@ -130,7 +130,7 @@ import { useFloating } from "./palette/useFloating";
 import { isWayBack } from "../state/backstage";
 import { heldLine } from "../state/clipKeep";
 import { loadClipKeep, setKeepClipboard } from "../state/clipKeepStore";
-import { shellAppActions } from "../state/nativeAppMenu";
+import { mayRun, runnable, usableAppActions } from "../state/teamWrites";
 import { isDesktop } from "../state/popWindows";
 import { changeLauncherSettings, forgetLauncherRow, launcherSettings, loadLauncherSettings, wireLauncherSettings } from "../state/launcherSettings";
 import { foundWords, reloadFoundWords } from "../state/foundWords";
@@ -208,6 +208,7 @@ import { GO_TO_WORDS } from "./openAppsCommands";
 import { placeSettings, settingOf } from "./palette/settingWords";
 import { SettingDetail } from "./palette/SettingDetail";
 import { WidgetBeside } from "./palette/WidgetBeside";
+import { WidgetFound } from "./palette/WidgetFound";
 import { widgetOfCommand } from "./widgetGlanceCommands";
 import { settingMenu, uncovered, useSettingRows } from "./palette/settingUse";
 import { ASK_ID } from "./palette/mention";
@@ -597,8 +598,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // The host's full list (descriptions and input schemas, which the palette's search and forms need; slim app rows carry
   // neither) replaces the slim rows once it arrives, so app actions show on the first render with no request in the way.
   const [fetched, setFetched] = useState<ActionInfo[] | null>(null);
-  const slimActions = shellAppActions.value;
-  const actions = fetched ?? slimActions;
+  const slimActions = usableAppActions.value;
+  // Without what the person may not do here (state/teamWrites.ts): every row that makes, changes or sends something looks in this list for its action.
+  const actions = useMemo(() => (fetched ? runnable(fetched) : slimActions), [fetched, slimActions]);
   // Refetch when the catalog changes or the set of app actions does (install, uninstall, enable): an app that carries no
   // actions (or a count change that leaves the actions alone) changes nothing the host's list would add.
   const actionKey = useMemo(() => slimActions.map((a) => `${a.appId}/${a.id}`).join("\n"), [slimActions]);
@@ -959,7 +961,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Recipes' lab "Recipes for the app you're in" (palette/recipesHere.ts): one row for the app the launcher is open over; null with it off.
   const front = standalone || focused.value?.appId === CORE ? null : focused.value;
   const recipesHere = useRecipesHere({ on: !standalone, appId: front?.appId, name: paneApp, actions, before: () => { follow.current ??= searchSelection.current; } });
-  const built = useMemo(() => [...buildItems(actions), ...(recipesHere ? [recipesHere] : [])], [recipesHere, custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
+  const built = useMemo(() => [...buildItems(actions).filter((it) => { const d = launchOf(it); return d?.from !== "app" || !d.command.action || mayRun({ id: d.command.action }); }), ...(recipesHere ? [recipesHere] : [])], [recipesHere, custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
   // Settings that change right here, each with its present value (palette/settingRows.ts).
   const settingRows = useSettingRows({ query: q, standalone, locked, seq: session.seq });
   const every = useMemo(() => [...uncovered(built, settingRows.items, [...custom.pins, ...Object.keys(custom.aliases), ...palettePins.value, paletteRow.value]), ...settingRows.items], [built, settingRows.items, custom, palettePins.value, paletteRow.value]);
@@ -2633,6 +2635,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {settingCur && <SettingDetail data={settingCur} verb={mainLabel()} onRun={() => run(cur)} onOpen={() => settings.open(cur)} />}
       {(() => { const r = textRowOf(cur); return r ? <TextToolDetail key={cur.id} row={r} way={tools.way(cur, whereTextGoes())} verb={mainLabel()} onRun={() => run(cur)} onCopy={() => runTextTool(cur, tools, textRun, true)} onAnother={tools.another} /> : null; })()}
       {(() => { const w = standalone ? undefined : widgetOfCommand(rowCommand(cur) ?? undefined); return w ? <WidgetBeside key={cur.id} w={w} onClose={close} /> : null; })()}
+      {cur === flat[0] && !asking && everything && !standalone && !sheet && !pasted && !lines.says && !widgetOfCommand(rowCommand(cur) ?? undefined) && <WidgetFound q={q} onClose={close} />}
       <ThingDetail it={cur} />
       {(() => { const s = sortOf(cur); return s ? <SortDetail item={s} find={(id) => actions.find((a) => a.id === id)} /> : null; })()}
       <InProjectDetail it={cur} />

@@ -11,7 +11,6 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "App commands first in the command bar": "lab-bar",
   "Errors in plain words": "lab-premended",
   "Errors with a fix you can press": "lab-kind",
-  "What changed on a page": "lab-lookagain",
   "Find an earlier layout": "lab-recall",
   "Remember what moved between panes": "lab-seams",
   "Sort tabs by how much you use them": "lab-gravity",

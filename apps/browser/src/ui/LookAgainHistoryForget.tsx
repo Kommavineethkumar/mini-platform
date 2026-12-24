@@ -1,4 +1,4 @@
-// Look again (Labs), forget one page from History (browse.html#look-again, "To forget: this page's Forget button"): a History row
+// Look again, forget one page from History (browse.html#look-again, "To forget: this page's Forget button"): a History row
 // whose page Mini keeps text of gets a button that forgets that text, in the profile the page was visited in, without opening the
 // page (opening it would ask the site for it again). The first press asks under the row, since it can't be undone and unseen
 // changes go with it; Forget then forgets, Cancel or Escape leaves it. The visit stays in History. Shown only with the switch on,

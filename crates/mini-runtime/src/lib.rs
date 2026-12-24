@@ -27,7 +27,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{mpsc, oneshot, Notify};
@@ -2143,6 +2143,10 @@ async fn execute(
     let action = action.to_string();
     let heap_mb = limits.heap_bytes / (1024 * 1024);
     let max_value_bytes = limits.heap_bytes;
+    // Compiling the worker happens once for a version, on whichever call comes first after an install, an update or a start.
+    // It is Mini's work and not the action's, so it is measured apart and taken off what the call is said to have used.
+    let compiling = Arc::new(AtomicU64::new(0));
+    let compiled = compiling.clone();
 
     let fut = ctx.async_with(async move |ctx| -> MiniResult<Value> {
         let r: Result<Value, ConvertError> = async {
@@ -2151,9 +2155,11 @@ async fn execute(
                 // in this process (never read from disk or the network).
                 Code::Bytecode(bc) => unsafe { Module::load(ctx.clone(), &bc)? },
                 Code::Source(src, sink) => {
+                    let t = Instant::now();
                     let m = Module::declare(ctx.clone(), name.as_str(), src)?;
                     // Cached now, before the module runs: a worker whose evaluation or action throws still compiles once.
                     sink.store(m.write(cached_form())?);
+                    compiling.fetch_add(t.elapsed().as_micros() as u64, Ordering::Relaxed);
                     m
                 }
             };
@@ -2193,7 +2199,13 @@ async fn execute(
     *lock(&slot) = None;
     // Measured before the reply on purpose: the host judges this call's heap against the app's budget from it.
     let heap_used = rt.memory_usage().await.memory_used_size.max(0) as u64;
-    lock(&stats).heap_bytes = heap_used;
+    {
+        let mut s = lock(&stats);
+        s.heap_bytes = heap_used;
+        s.cpu_micros = s
+            .cpu_micros
+            .saturating_sub(compiled.load(Ordering::Relaxed));
+    }
 
     let was_timed_out =
         timed_out.load(Ordering::Relaxed) || (ended.is_none() && !cancel.is_cancelled());

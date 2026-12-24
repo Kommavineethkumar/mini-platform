@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill, Select } from "@mini/kit";
+import { Failed } from "../kitx";
 import { mini, toPortalError } from "../host";
 import { getAccount } from "../portal";
 import { fmtTime } from "../util";
@@ -263,10 +264,10 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
   return <section aria-label="Verification checkpoints">
     <h4>Verification checkpoints</h4>
     <Button size="sm" disabled={working} onClick={() => { if (!running.current) { active.current = false; onClose(); } }}>Back to the timeline</Button>
-    {invalid || !current() ? <p role="alert">The Portal workspace changed. Reopen the work order.</p> : <>
+    {invalid || !current() ? <Failed error="The Portal workspace changed. Reopen the work order." /> : <>
       {working && <p role="status">{cleanup ? "Clearing this device’s check…" : "Checking with Portal…"}</p>}
-      {error && <p role="alert">{error}</p>}
-      {storageWarning && <p role="alert">{storageWarning}</p>}
+      <Failed error={error} />
+      <Failed error={storageWarning} />
       {notice && <p role="status">{notice}</p>}
       {cleanup && <Button size="sm" disabled={working} onClick={() => void retryCleanup(cleanup)}>Retry local cleanup</Button>}
       {pending && !cleanup && <>

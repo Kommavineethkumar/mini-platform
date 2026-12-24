@@ -14,7 +14,7 @@ import {
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { addDays, compareDays, dayOfMonth, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
 import { KINDS } from "./kinds";
-import { type Cash, readMoney, toDecimal } from "./money";
+import { type Cash, readMoney, toDecimal } from "@mini/sdk/money";
 import { billOut } from "./outlook";
 
 export const CSV_CHARS_MAX = 1_000_000;

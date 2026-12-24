@@ -6,7 +6,7 @@ import { type Bill, byHand, type Payment, paymentsIn, problem } from "./core";
 import { currencyOf } from "@mini/types/currencies";
 import { dateText, isDay } from "./days";
 import { swap, TRIES, values } from "./kv";
-import { type Cash, toDecimal } from "./money";
+import { type Cash, toDecimal } from "@mini/sdk/money";
 
 export const SPENT = "spent:";
 /** Payments remembered for one bill: over five years of a daily one. */
