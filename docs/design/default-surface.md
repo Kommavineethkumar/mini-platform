@@ -46,6 +46,8 @@ of the ten places: its entry goes from `state/labs.ts`, and its switch stays in 
 by default, so a person who had turned it off stays off.
 
 * Practice run (`labsPractice`) is **Preview** in Recipes: a second button beside Run, only for a recipe that changes something.
+* Even gaps (`labsGaps`) is **Distances while moving** in Canvas: the space to the nearest shapes, only while a shape is moved.
+  It was on from the start and never one of the ten, so Settings › Labs listed it as if the person had turned it on.
 
 ## Adding to the list
 
