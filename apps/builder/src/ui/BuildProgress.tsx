@@ -1,4 +1,5 @@
-import { Empty, Icon, Skeleton, Spinner, StatePanel } from "@mini/kit";
+import { Button, Empty, Icon, Skeleton, Spinner } from "@mini/kit";
+import { planForPeople } from "../core/app/planread";
 import { BUILD_STEPS, type BuildStep, changeWords, type StepsRead } from "../core/planSteps";
 import { PressPill, PressStage } from "./Press";
 
@@ -36,7 +37,7 @@ export function BuildSteps({ step, detail }: { step?: BuildStep; detail?: string
               {s.label}
               <span class="sr">{state === "done" ? ", done" : state === "now" ? ", in progress" : ", not started"}</span>
             </span>
-            {state === "now" && detail && (step === "fixing" || step === "writing") && <span class="bd-step-detail muted small">{detail}</span>}
+            {state === "now" && detail && step === "fixing" && <span class="bd-step-detail muted small">{detail}</span>}
           </li>
         );
       })}
@@ -44,11 +45,21 @@ export function BuildSteps({ step, detail }: { step?: BuildStep; detail?: string
   );
 }
 
+/** How many of the plan's own lines the stage shows while the app is made: enough to see it was understood. */
+const PLAN_LINES = 5;
+
+/** What the plan says a person will be able to do, for the stage while the app is made. Empty until the plan is known. */
+export function planLines(plan: string | undefined): string[] {
+  return (planForPeople(plan).find((p) => p.label === "What you can do")?.lines ?? []).slice(0, PLAN_LINES);
+}
+
 /**
- * The stage while the first version is being made: the honest checklist over a calm outline of an app. With `press` (Labs,
- * Steps made for each build) the checklist is the press: the model's own steps printing out one by one (Press.tsx).
+ * The stage while the first version is being made: the honest checklist and, once Builder has worked it out, what the app will
+ * do, so a wrong turn is seen before the wait is over. With `press` (Labs, Steps made for each build) the checklist is the
+ * press: the model's own steps printing out one by one (Press.tsx).
  */
-export function BuildStage({ step, detail, press }: { step?: BuildStep; detail?: string; press?: StepsRead }) {
+export function BuildStage({ step, detail, plan, press }: { step?: BuildStep; detail?: string; plan?: string; press?: StepsRead }) {
+  const lines = planLines(plan);
   return (
     <section class="bd-build" aria-label="Your app" aria-busy="true">
       {press
@@ -59,33 +70,60 @@ export function BuildStage({ step, detail, press }: { step?: BuildStep; detail?:
             <BuildSteps step={step} detail={detail} />
           </div>
         )}
-      <div class="bd-build-ghost" aria-hidden="true">
-        <Skeleton width="40%" height={18} />
-        <Skeleton width="70%" height={10} />
-        <div class="bd-build-rows">
-          <Skeleton height={36} />
-          <Skeleton height={36} />
-          <Skeleton height={36} />
+      {lines.length > 0 ? (
+        <div class="bd-build-plan">
+          <p class="bd-build-plan-h">What it will do</p>
+          <ul>{lines.map((l) => <li key={l}>{l}</li>)}</ul>
+        </div>
+      ) : (
+        <div class="bd-build-ghost" aria-hidden="true">
+          <Skeleton width="40%" height={18} />
+          <Skeleton width="70%" height={10} />
+          <div class="bd-build-rows">
+            <Skeleton height={36} />
+            <Skeleton height={36} />
+            <Skeleton height={36} />
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The stage with nothing to show yet and nothing running. `asked`: Builder is waiting for an answer in the chat first. */
+export function EmptyStage({ asked }: { asked?: boolean }) {
+  return (
+    <section class="bd-build" aria-label="Your app">
+      <Empty icon="window" title="Your app will show here" sub={asked ? "Builder has one question first. Answer it in the chat, or let Builder choose." : "Describe it in the chat. The first version appears in this space, ready to try."} />
+    </section>
+  );
+}
+
+/**
+ * What went wrong with a request, in words a person can act on. The engine's own reasons for a reply it could not read name
+ * documents and edits; the person can only ask again or say it another way. Anything else (a limit, a model that did not
+ * answer) already comes as a sentence and is passed on.
+ */
+export function plainFailure(message: string): string {
+  if (/html document|SEARCH\/REPLACE|did not match the app|matched more than one place|does not exist yet/i.test(message)) {
+    return "The AI's answer could not be used. Trying again often works. Saying it another way helps too.";
+  }
+  return message;
+}
+
+/** The first version could not be made. `retry` sends the same ask again; `edit` puts its words back in the box. */
+export function FailedStage({ message, retry, edit }: { message: string; retry: () => void; edit?: () => void }) {
+  return (
+    <section class="bd-build" aria-label="Your app">
+      <div class="bd-build-card bd-failed" role="alert">
+        <span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={20} /></span>
+        <p class="bd-build-h">Builder couldn't make your app</p>
+        <p class="muted">{plainFailure(message)}</p>
+        <div class="bd-turn-foot">
+          <Button kind="primary" onClick={retry}>Try again</Button>
+          {edit && <Button onClick={edit}>Change what I asked</Button>}
         </div>
       </div>
-    </section>
-  );
-}
-
-/** The stage with nothing to show yet and nothing running. */
-export function EmptyStage() {
-  return (
-    <section class="bd-build" aria-label="Your app">
-      <Empty icon="window" title="Your app will show here" sub="Describe it in the chat. The first version appears in this space, ready to try." />
-    </section>
-  );
-}
-
-/** The first version could not be made. `retry` sends the same ask again. */
-export function FailedStage({ message, retry }: { message: string; retry: () => void }) {
-  return (
-    <section class="bd-build" aria-label="Your app">
-      <StatePanel kind="error" title="Builder couldn't make your app" message={message} action={{ label: "Try again", onClick: retry }} />
     </section>
   );
 }

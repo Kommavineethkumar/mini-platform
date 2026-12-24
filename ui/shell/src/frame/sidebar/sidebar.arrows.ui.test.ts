@@ -61,15 +61,25 @@ it("Up, Down, Home and End walk the visible rows of the Arc list", () => {
 
 it("Left folds a section and Right opens it again; folded rows leave the walk", () => {
   act(() => render(h(Sidebar, { sheet: false }), root));
-  const tabs = head("Tabs");
+  const tabs = head("Open apps");
   act(() => tabs.focus());
   press(tabs, "ArrowLeft");
-  expect(head("Tabs").getAttribute("aria-expanded")).toBe("false");
+  expect(head("Open apps").getAttribute("aria-expanded")).toBe("false");
   expect(row("Spec")).toBeUndefined();
-  press(head("Tabs"), "ArrowLeft"); // already folded: nothing to do
-  expect(head("Tabs").getAttribute("aria-expanded")).toBe("false");
-  press(head("Tabs"), "ArrowRight");
-  expect(head("Tabs").getAttribute("aria-expanded")).toBe("true");
+  press(head("Open apps"), "ArrowLeft"); // already folded: nothing to do
+  expect(head("Open apps").getAttribute("aria-expanded")).toBe("false");
+  press(head("Open apps"), "ArrowRight");
+  expect(head("Open apps").getAttribute("aria-expanded")).toBe("true");
+  expect(row("Spec")).toBeDefined();
+});
+
+it("Left folds an open app's rows and Right opens them again", () => {
+  act(() => render(h(Sidebar, { sheet: false }), root));
+  const app = must(row("Browser"), "Browser row");
+  act(() => app.focus());
+  press(app, "ArrowLeft");
+  expect(row("Spec")).toBeUndefined();
+  press(must(row("Browser"), "Browser row"), "ArrowRight");
   expect(row("Spec")).toBeDefined();
 });
 

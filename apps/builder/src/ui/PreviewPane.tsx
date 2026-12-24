@@ -410,7 +410,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
         <span class="grow" />
         {/* The size label and the switch it describes stay on one row; on a narrow pane the label steps aside (styles.css). */}
         <span class="bd-stage-device">
-          <span class="bd-stage-size muted small num" aria-live="polite">{showAll ? "Three sizes" : STAGE_SIZE[width]}</span>
+          <span class="bd-stage-size muted small num" aria-live="polite">{showAll ? "Three sizes" : width === "wide" ? "" : STAGE_SIZE[width]}</span>
           <Segmented<StageWidth | "all"> label="Device size" value={showAll ? "all" : width}
             onChange={(v) => {
               if (v === "all") { setStyling(null); setAllSizes(true); return; }

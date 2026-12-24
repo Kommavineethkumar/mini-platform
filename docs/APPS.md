@@ -43,7 +43,7 @@ export default {
 
 ## Menu bar and notch island
 
-While Mini runs in the background its menu bar popover (and, on a MacBook with the setting on, the notch island) shows what your app is doing. You contribute data; the shell draws it, so there is no frame and nothing to style.
+While Mini runs in the background its menu bar popover (and, on a MacBook with the setting on, the notch island) shows what your app is doing. You contribute data; the shell draws it, so there is no frame and nothing to style. The window opens on one box (Chat, Build, Note), what waits for the person, what is at work and what to go back to; its control panel holds switches and the actions the person pinned.
 
 - **A widget**: add `"menubar"` to its `placements`. The person can then place it with "Add to menu bar" in the Widget Gallery. It is drawn as one line: the title and the text of the widget's `glance`.
 
@@ -52,7 +52,8 @@ While Mini runs in the background its menu bar popover (and, on a MacBook with t
   ```
 
 - **Quick actions**: nothing new. The actions you declare under `topbar.actions` can be pinned to the menu bar by the person and run the same way.
-- **Live activities and status items** (`mini.notify.activity`, `mini.notify.status`): they appear on their own, with their buttons. The person can hide them per app in Customize….
+- **Live activities and status items** (`mini.notify.activity`, `mini.notify.status`): they appear on their own, with their buttons. The person can hide them per app in Settings › Menu bar.
+- **Runs, chats and sessions**: nothing new. A sidebar entry of kind `run` that is going and offers a `stop` action is listed under Working now with Stop; entries of kind `chat` or `session` with a time are offered under Pick up where you left off. A private entry's title is never shown there.
 
 Everything shown is redacted while Mini is locked or Presenting, and quiet under Do Not Disturb. Contract: `docs/CONTRACT.md` § 3.7.
 

@@ -10,7 +10,7 @@ import { RUN_KEYS, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import { launcher } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { recordingChord, shortcutOs, shortcutPrefs } from "../state/shortcuts";
-import { EMPTY_PREFS, WORKSPACE_JUMPS, assign, workspaceGoCommand } from "../state/shortcutsModel";
+import { LAST_APP, EMPTY_PREFS, WORKSPACE_JUMPS, assign, workspaceGoCommand } from "../state/shortcutsModel";
 import { visibleFrames } from "../state/frames";
 import { paletteOpen } from "../state/store";
 import { markReady, registerFrame } from "./bridge";
@@ -27,6 +27,10 @@ const mac = shortcutOs === "mac";
 const jump = (n: number): RunKey => (mac ? `Ctrl+${n}` : `Alt+${n}`) as RunKey;
 const STACK: RunKey = mac ? "Ctrl+Mod+N" : "Mod+Shift+S";
 const makeStackCmd = "makeStack";
+/** Back to the last app has no name of its own in the run keys: it always travels as a chord. */
+const LAST: RunChord = { key: mac ? "Ctrl+`" : "Mod+`", code: "Backquote", ctrl: true, alt: false, shift: false, meta: false };
+/** The chords beside that one. */
+const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => c.key !== LAST.key);
 const regs: { unregister(): void }[] = [];
 type Desktop = Window & { __MINI__?: { desktop?: boolean; platform?: string } };
 
@@ -116,18 +120,18 @@ describe("which run keys a frame forwards", () => {
 
   it("the chord it moved to is forwarded as what its press looks like, and follows a change made while the frame is open", () => {
     const notes = recorder(NOTES);
-    expect(runChordsFor(NOTES)).toEqual([]);
-    expect(notes.chords().at(-1)).toEqual([]);
+    expect(moved(runChordsFor(NOTES))).toEqual([]);
+    expect(moved(notes.chords().at(-1))).toEqual([]);
     const o = { os: shortcutOs, hyper: false };
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, workspaceGoCommand(3), "key", "Mod+Shift+Y", o) };
     const y: RunChord = { key: "Mod+Shift+Y", code: "KeyY", ctrl: !mac, alt: false, shift: true, meta: mac };
-    expect(runChordsFor(NOTES)).toEqual([y]);
-    expect(notes.chords().at(-1)).toEqual([y]);
+    expect(moved(runChordsFor(NOTES))).toEqual([y]);
+    expect(moved(notes.chords().at(-1))).toEqual([y]);
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign(shortcutPrefs.value.overrides, makeStackCmd, "key", "Mod+Alt+J", o) };
-    expect(notes.chords().at(-1)?.map((c) => c.key)).toEqual(["Mod+Alt+J", "Mod+Shift+Y"]);
+    expect(moved(notes.chords().at(-1))?.map((c) => c.key)).toEqual(["Mod+Alt+J", "Mod+Shift+Y"]);
     expect(notes.lists().at(-1)).not.toContain(STACK);
     shortcutPrefs.value = EMPTY_PREFS; // back to the defaults: the names again, and no chords
-    expect(notes.chords().at(-1)).toEqual([]);
+    expect(moved(notes.chords().at(-1))).toEqual([]);
     expect(notes.lists().at(-1)).toContain(jump(3));
     expect(notes.lists().at(-1)).toContain(STACK);
   });
@@ -136,17 +140,27 @@ describe("which run keys a frame forwards", () => {
     const notes = recorder(NOTES);
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, makeStackCmd, "key", null, { os: shortcutOs, hyper: false }) };
     expect(runKeysFor(NOTES)).not.toContain(STACK);
-    expect(runChordsFor(NOTES)).toEqual([]);
-    expect(notes.chords().at(-1)).toEqual([]);
+    expect(moved(runChordsFor(NOTES))).toEqual([]);
+    expect(moved(notes.chords().at(-1))).toEqual([]);
   });
 
   it("a chord no frame may take (a bare key, Hyper) is never forwarded, and the Terminal is told none", () => {
     const o = { os: shortcutOs, hyper: false };
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign(assign({}, workspaceGoCommand(1), "key", "G", o), workspaceGoCommand(2), "key", "Hyper+K", o) };
-    expect(runChordsFor(NOTES)).toEqual([]);
+    expect(moved(runChordsFor(NOTES))).toEqual([]);
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, workspaceGoCommand(1), "key", "Mod+Shift+Y", o) };
-    expect(runChordsFor(NOTES)).toHaveLength(1);
-    expect(runChordsFor(TERMINAL)).toEqual([]);
+    expect(moved(runChordsFor(NOTES))).toHaveLength(1);
+    expect(moved(runChordsFor(TERMINAL))).toEqual([]);
+  });
+
+  it("Back to the last app goes to every app on its own key, the Terminal too, and follows a move", () => {
+    const o = { os: shortcutOs, hyper: false };
+    for (const id of [NOTES, TERMINAL, CAPITAL]) expect(runChordsFor(id)).toEqual([LAST]);
+    shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", "Mod+Shift+Y", o) };
+    expect(runChordsFor(NOTES).map((c) => c.key)).toEqual(["Mod+Shift+Y"]);
+    expect(runChordsFor(TERMINAL)).toEqual([]); // any other key is the program's
+    shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", null, o) };
+    expect(runChordsFor(NOTES)).toEqual([]);
   });
 
   it("Capital still keeps Alt+digit, whether it is a default or a chord the person moved a jump to", () => {
@@ -165,6 +179,12 @@ describe("which run keys a frame forwards", () => {
 });
 
 describe("a forwarded run key", () => {
+  it("goes back to the last app from inside the Terminal", () => {
+    const f = recorder(TERMINAL);
+    f.press(LAST.key);
+    expect(run.mock.calls.map((c) => c[0])).toEqual([LAST_APP]);
+  });
+
   it("runs the command, as the shell's own key does", () => {
     const f = recorder(NOTES);
     f.press(jump(3));

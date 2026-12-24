@@ -46,11 +46,16 @@ const APP_HOW: Readonly<Record<UseId, string>> = {
     'Declare {"id":"activity.read","reason":"…"}. Call: await mini.activity.list({limit}) gives [{at, kind, action, summary, result}], newest first. Only for an app that is about what happened in Mini.',
 };
 
+/** The rules for an app that lists hosts itself, one per line. */
+export const HOST_RULES: readonly string[] = [
+  `Ask for the least that works: one host (never more than ${MAX_HOSTS}), one purpose.`,
+  'List exact host names. Never "*", never a wildcard, never localhost or a private address.',
+];
+
 /** The rules that go with the html app guide, one per line. */
 export const APP_CAPABILITY_RULES: readonly string[] = [
   'Most apps need none of these: then leave "uses" out. Use one only when the request cannot be met without it.',
-  `Ask for the least that works: one host (never more than ${MAX_HOSTS}), one purpose. Give each a plain "reason", one short sentence the person reads before installing.`,
-  'List exact host names. Never "*", never a wildcard, never localhost or a private address.',
+  'Give each a plain "reason", one short sentence the person reads before installing.',
   `Never ask for ${NEVER_USES.join(", ")}. Anything not listed here does not exist for this app: say so in the @@SAY line and build the nearest thing that works.`,
   "Declare what the script calls and call what you declare. A call that is not declared is refused; a declaration that is not called is dropped.",
   "Put every one of these calls in try/catch, show a loading state while it runs, and on failure show the error's message on the page where the result would be. In Builder's preview these calls always fail with a message saying they work once the app is added to Mini, so the app must look right in that state.",
@@ -62,11 +67,12 @@ export const APP_CAPABILITY_RULES: readonly string[] = [
  * what the capability does in the shared table's words and how a page declares and calls it, then the rules.
  */
 export function appCapabilityBrief(ids: readonly string[] = APP_USES): string[] {
+  const hosts = ids.includes("net.fetch") ? HOST_RULES : [];
   const guide = APP_USES.filter((id) => ids.includes(id)).flatMap((id) => {
     const g = capabilityGuide(id);
     return g ? [`- ${g.id}: ${g.does} ${APP_HOW[id]}`] : [];
   });
-  return [...guide, "Rules:", ...APP_CAPABILITY_RULES.map((r) => `- ${r}`)];
+  return [...guide, "Rules:", ...[...APP_CAPABILITY_RULES, ...hosts].map((r) => `- ${r}`)];
 }
 
 /** The html app guide as one block for the generation prompt. */
