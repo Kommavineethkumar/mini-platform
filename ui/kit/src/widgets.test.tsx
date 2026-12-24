@@ -95,15 +95,15 @@ describe("a large card", () => {
 
   it("gives few rows two lines and many rows one, up to seven", () => {
     at({ kind: "list", items: items(3) });
-    expect([titles().length, form()]).toEqual([3, "roomy"]);
+    expect([titles().length, form()]).toEqual([3, "two"]);
     at({ kind: "list", items: items(7) });
     expect([titles().length, form()]).toEqual([7, "line"]);
     at({ kind: "list", items: items(9) });
     expect([titles().length, root.querySelector(".wv-more")?.textContent]).toEqual([6, "+3 more"]);
     at({ kind: "list", items: items(4) });
     expect(form()).toBe("two");
-    at({ kind: "list", items: [{ title: "A long title that needs the whole of a second line to be read", subtitle: "Due today" }] });
-    expect(form()).toBe("roomy");
+    at({ kind: "list", items: [{ title: "A long title that needs the whole of a second line to be read", subtitle: "Due today" }, ...items(1)] });
+    expect([...root.querySelectorAll(".wg-solid .wv-li")].map((li) => li.hasAttribute("data-wrap"))).toEqual([true, false]);
   });
 
   it("counts what is left out at the end of the footer line, and does not take a measure for a count", () => {

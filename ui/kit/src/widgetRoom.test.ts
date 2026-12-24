@@ -11,7 +11,7 @@ describe("the room of a card's rows", () => {
     expect(planRows(ask({ sub: "Due today" })).max).toBe(3);
     expect(planRows(ask({ sub: "Due today", scale: 1.3 })).max).toBe(2);
     expect(planRows(ask({ sub: "Due today", scale: 0.9 })).max).toBe(3);
-    expect(planRows(ask({ size: "l", n: 4, sub: "Due today", scale: 1 })).form).not.toContain("line");
+    expect(planRows(ask({ size: "l", n: 4, sub: "Due today", scale: 1 })).form).toBe("two");
     expect(planRows(ask({ size: "l", n: 4, sub: "Due today", scale: 1.3 })).max * 28).toBeLessThanOrEqual(208);
   });
 
@@ -31,13 +31,16 @@ describe("the room of a card's rows", () => {
   it("lets long titles take two lines on rows of one line when there is room for all of them", () => {
     const long = { text: "Reply to the landlord about the broken boiler", sub: "Due today" }, short = { text: "Read", sub: "Due today" };
     const five = ask({ size: "l", n: 5, sub: "Due today", titles: [long, long, short, short, short] });
-    expect(planRows(five)).toMatchObject({ max: 5, form: "line roomy" });
-    expect(planRows({ ...five, box: true })).toMatchObject({ form: "line" });
+    expect(planRows(five)).toMatchObject({ max: 5, form: "line", wraps: [0, 1] });
+    // With less room the first of them does.
+    expect(planRows({ ...five, box: true })).toMatchObject({ form: "line", wraps: [0] });
   });
 
   it("shows a row or two fewer before it cuts the titles", () => {
     const all = ask({ size: "l", n: 6, title: "An article about something useful, part 19", sub: "site19.example.com", beside: "16 min ago" });
     expect(planRows(all)).toMatchObject({ max: 4, under: true });
     expect(planRows(ask({ size: "l", n: 7, sub: "Due today" }))).toMatchObject({ max: 7, form: "line" });
+    // Never fewer than half: two rows and "+6 more" would say less than five cut titles.
+    expect(planRows(ask({ size: "l", n: 8, title: "Reply to the landlord about the heating", sub: "Due today", box: true, scale: 1.3 })).max).toBeGreaterThan(3);
   });
 });

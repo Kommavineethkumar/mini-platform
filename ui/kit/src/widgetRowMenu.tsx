@@ -4,14 +4,15 @@ import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Icon, MenuItem, Popover } from "./components";
 import { ICONS } from "./icons";
+import { textScaleNow } from "./widgetFit";
 import type { WgAction } from "./widgets";
 
 /** Most entries drawn, as the contract has it (`ROW_MORE_MAX`). */
 export const ROW_MORE_MAX = 4;
 /** Narrower than the narrowest sidebar, so the menu stands beside its own row. */
 const NARROW = 200, GAP = 4;
-/** With a day beside a label, wide enough to read both. */
-const WIDE = 240;
+/** With a day beside a label, wide enough to read both at the usual text size. */
+const WIDE = 256;
 
 export interface RowMenu {
   /** For the row's element: marks it as one with a menu, and opens the menu by a right click or the context-menu key. */
@@ -27,7 +28,7 @@ export function useRowMenu(more: readonly WgAction[] | undefined, title: string,
   const btn = useRef<HTMLButtonElement>(null);
   const list = (more ?? []).slice(0, ROW_MORE_MAX);
   if (!run || !list.length) return { row: {}, menu: null };
-  const width = list.some((a) => a.hint) ? WIDE : NARROW;
+  const width = list.some((a) => a.hint) ? Math.round(WIDE * Math.max(1, textScaleNow())) : NARROW;
   const under = () => {
     const el = btn.current;
     if (!el) return;

@@ -19,7 +19,7 @@ import { useKeepFocus } from "./focusPlace";
 import { ICONS } from "./icons";
 import { localKeys } from "./platform";
 import { useCountdown } from "./widgetCountdown";
-import { useFit } from "./widgetFit";
+import { textWidth, useFit } from "./widgetFit";
 import { crowds, planRows, SIDE_WIDTH, type RowForm, type RowPlan, type RowWords } from "./widgetRoom";
 import { useRowMenu } from "./widgetRowMenu";
 
@@ -363,11 +363,11 @@ function Row({ it, act, now, timeline, isNow, under }: { it: WgItem; act?: WgAct
 }
 
 /** One line of a list: the tick box, the row, its button, and the menu with whatever else can be done with it. */
-function ListRow({ it, act, now, timeline, hot, under }: { it: WgItem; act?: WgActions; now: number; timeline: boolean; hot: boolean; under?: boolean }) {
+function ListRow({ it, act, now, timeline, hot, under, wrap }: { it: WgItem; act?: WgActions; now: number; timeline: boolean; hot: boolean; under?: boolean; wrap?: boolean }) {
   const { row, menu } = useRowMenu(it.more, it.title, act?.run);
   const button = it.action && !isTick(it.action) ? it.action : undefined;
   return (
-    <li class="wv-li" data-now={hot ? "1" : undefined} data-btn={under && button ? "" : undefined} {...row}>
+    <li class="wv-li" data-now={hot ? "1" : undefined} data-btn={under && button ? "" : undefined} data-wrap={wrap ? "" : undefined} {...row}>
       {isTick(it.action) && <TickBtn a={it.action} title={it.title} act={act} />}
       <Row it={it} act={act} now={now} timeline={timeline} isNow={hot} under={under} />
       {button && <ActionBtn a={button} act={act} />}
@@ -396,7 +396,7 @@ const wholeCount = (d: WgData): number => Math.max(d.items?.length ?? 0, (d.kind
 function More({ n }: { n: number }) { return n > 0 ? <div class="wv-more num">+{wgNumber(n)} more</div> : null; }
 
 /** `form` is how the rows share a card's room (widgetRoom.ts); `count` false leaves "+3 more" to the card's footer or its headline. */
-function ListView({ d, act, max, now, form, under, count = true }: { d: WgData; act?: WgActions; max: number; now: number; form?: RowForm; under?: boolean; count?: boolean }) {
+function ListView({ d, act, max, now, form, under, wraps, count = true }: { d: WgData; act?: WgActions; max: number; now: number; form?: RowForm; under?: boolean; wraps?: readonly number[]; count?: boolean }) {
   const all = d.items ?? [];
   // A timeline with no room for all starts late enough to show what is on now or next.
   const from = d.kind === "timeline" ? Math.max(0, Math.min(nowIndex(all, now) - max + 1, all.length - max)) : 0;
@@ -408,7 +408,7 @@ function ListView({ d, act, max, now, form, under, count = true }: { d: WgData; 
   const Tag = timeline ? "ol" : "ul";
   return (
     <Tag class={timeline ? "wv-list wv-agenda" : "wv-list"} role="list" data-rows={form} data-under={under ? "" : undefined}>
-      {items.map((it, i) => <ListRow key={it.id ?? `${i}-${it.title}`} it={it} act={act} now={now} timeline={timeline} hot={i === hot} under={under} />)}
+      {items.map((it, i) => <ListRow key={it.id ?? `${i}-${it.title}`} it={it} act={act} now={now} timeline={timeline} hot={i === hot} under={under} wrap={wraps?.includes(i + from)} />)}
       {more > 0 && <li class="wv-li wv-more-li"><More n={more} /></li>}
     </Tag>
   );
@@ -562,7 +562,7 @@ export function WidgetBody(p: WidgetBodyProps) {
   const fit = useFit(box);
   if (p.size === "s") return <SmallBody {...p} data={d} now={now} />;
   const max = p.rows ?? (p.size ? SIZE_ROWS[p.size] : 100);
-  const under = crowds(rowWords(d, now).slice(0, max), fit.width || SIDE_WIDTH, fit.scale);
+  const under = crowds(rowWords(d, now).slice(0, max), fit.width || SIDE_WIDTH, fit.scale, textWidth(fit));
   let body: ComponentChildren;
   switch (d.kind) {
     case "metric": body = <MetricView d={d} big={p.size === "l" || p.size === "xl"} />; break;
@@ -723,10 +723,10 @@ export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
     timeline: d.kind === "timeline",
     titles: rowWords(d, now),
     buttons: (d.actions ?? []).slice(0, 3), box: !!(d.add && p.act?.run), footer: !!d.footer,
-    scale: fit.scale, width: fit.width, height: fit.height,
+    scale: fit.scale, width: fit.width, height: fit.height, measure: textWidth(fit),
   });
   const max = p.rows ?? plan.max;
-  const list = <ListView d={d} act={p.act} max={max} now={now} form={p.rows === undefined ? plan.form : undefined} under={plan.under} count={!plan.footer && (plan.more || p.rows !== undefined || !headlineCounts(d))} />;
+  const list = <ListView d={d} act={p.act} max={max} now={now} form={p.rows === undefined ? plan.form : undefined} under={plan.under} wraps={p.rows === undefined ? plan.wraps : undefined} count={!plan.footer && (plan.more || p.rows !== undefined || !headlineCounts(d))} />;
   let body: ComponentChildren;
   switch (d.kind) {
     case "list": case "timeline": body = list; break;

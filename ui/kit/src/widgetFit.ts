@@ -4,9 +4,25 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 
-export interface Fit { width: number; height: number; /** `--text-scale`: 1 at the usual text size. */ scale: number }
+export interface Fit {
+  width: number; height: number;
+  /** `--text-scale`: 1 at the usual text size. */
+  scale: number;
+  /** The font the rows are drawn in, for `textWidth`. */
+  font?: string;
+}
 
 const NONE: Fit = { width: 0, height: 0, scale: 1 };
+
+let pen: CanvasRenderingContext2D | null | undefined;
+/** How wide a line of medium-weight text is at `px`, in the font of `fit`; undefined where it cannot be measured. */
+export function textWidth(fit: Fit): ((text: string, px: number) => number) | undefined {
+  if (!fit.font) return undefined;
+  if (pen === undefined) pen = document.createElement("canvas").getContext("2d");
+  const at = pen, font = fit.font;
+  if (!at) return undefined;
+  return (text, px) => { at.font = `500 ${px}px ${font}`; return at.measureText(text).width; };
+}
 
 /** The text size in use on this page: set by Settings, by the host of an app's frame, or by the system. */
 export function textScaleNow(): number {
@@ -33,8 +49,8 @@ export function useFit(box: RefObject<HTMLElement>): Fit {
     const el = box.current;
     if (!el) return;
     const look = () => {
-      const next: Fit = { width: el.clientWidth, height: el.clientHeight, scale: textScaleNow() };
-      setFit((was) => (was.width === next.width && was.height === next.height && was.scale === next.scale ? was : next));
+      const next: Fit = { width: el.clientWidth, height: el.clientHeight, scale: textScaleNow(), font: getComputedStyle(el).fontFamily || undefined };
+      setFit((was) => (was.width === next.width && was.height === next.height && was.scale === next.scale && was.font === next.font ? was : next));
     };
     look();
     const off = onRoot(look);
