@@ -182,7 +182,7 @@ export function App() {
     <RoundPlans team={team} when="today" tell={tell} onStart={(id) => { const d = team.deckOf(id); return d && (() => startRound(d).catch((e) => tell(words(e)))); }} />
     <OwnRounds team={team} tell={tell} onOpen={(r) => toOwn(r.id, r.name)} />
   </>;
-  const shared = team && <SharedDecks team={team} focus={toRow} onFocused={() => setToRow("")} onAdd={async (d) => {
+  const shared = team && <SharedDecks team={team} tell={tell} focus={toRow} onFocused={() => setToRow("")} onAdd={async (d) => {
     const { id, name } = await team.add(d);
     await refresh();
     go({ at: "deck", id });

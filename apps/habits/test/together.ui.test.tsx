@@ -223,19 +223,20 @@ describe("a new habit kept together from the start", () => {
   const box = () => [...document.querySelectorAll<HTMLElement>("[role=dialog] input[type=checkbox], [role=dialog] [role=checkbox]")].find((e) => (e.closest("label") ?? e.parentElement)?.textContent?.includes("Keep it together"));
   const named = async (v: string) => { const f = document.querySelector("[role=dialog] input") as HTMLInputElement; await act(async () => { f.value = v; f.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
   const tick = async () => { await act(async () => box()?.click()); await settle(); };
-  const fresh = async (name: string) => { await run("habits.add.v1", { name: "Private one" }); await open(); await press("Add a habit"); await named(name); };
+  const save = async () => { const b = [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((x) => nameOf(x) === "Add habit"); await act(async () => b?.click()); await settle(); };
+  const fresh = async (name: string) => { await run("habits.add.v1", { name: "Private one" }); await open(); await press("Add habit"); await named(name); };
 
   it("is shared only when that is chosen, after what others will see, and Undo takes all of it back", async () => {
-    await fresh("Walk"); expect(dialog()).toContain("Keep it together with people in Studio"); expect(dialog()).not.toContain("They see"); await press("Add habit"); expect(team.entries()).toEqual([]);
-    await press("Add a habit"); await named("Stretch"); await tick(); expect(dialog()).toContain("They see its name, how often it is, that you keep it, and the days you do it from today on."); expect(team.entries()).toEqual([]);
-    await press("Add habit"); expect(dialog()).toBe(""); expect(ids()).toEqual(["m:*:*:me1", "h:*"]); expect(document.body.textContent).toContain("Stretch is kept together in Studio."); expect(JSON.stringify(team.entries())).not.toMatch(/Walk|Private/); expect(fake.did.map((d) => d.words)).toEqual(["shared it"]);
+    await fresh("Walk"); expect(dialog()).toContain("Keep it together with people in Studio"); expect(dialog()).not.toContain("They see"); await save(); expect(team.entries()).toEqual([]);
+    await press("Add habit"); await named("Stretch"); await tick(); expect(dialog()).toContain("They see its name, how often it is, that you keep it, and the days you do it from today on."); expect(team.entries()).toEqual([]);
+    await save(); expect(dialog()).toBe(""); expect(ids()).toEqual(["m:*:*:me1", "h:*"]); expect(document.body.textContent).toContain("Stretch is kept together in Studio."); expect(JSON.stringify(team.entries())).not.toMatch(/Walk|Private/); expect(fake.did.map((d) => d.words)).toEqual(["shared it"]);
     await press("Undo"); expect(team.entries()).toEqual([]); expect((await run("habits.list.v1", {})).habits.map((h: { name: string }) => h.name)).toEqual(["Private one", "Walk"]);
   });
   it("joins what others keep by that name, and is not offered to someone who may only look, or for a change", async () => {
-    asha([TODAY]); await fresh("read"); await tick(); expect(dialog()).toContain("Asha keeps one of that name already. You join in"); await press("Add habit");
+    asha([TODAY]); await fresh("read"); await tick(); expect(dialog()).toContain("Asha keeps one of that name already. You join in"); await save();
     expect(team.entries().filter((e) => e.id.startsWith("h:"))).toHaveLength(1); expect(document.body.textContent).toContain("You keep read too."); await press("More for read"); expect(names()).toContain("Stop keeping it together");
     await press("Edit"); expect(box()).toBeUndefined(); await press("Cancel");
-    await act(async () => team.say(team.team({ role: "viewer" }))); await settle(); await press("Add a habit"); expect(box()).toBeUndefined();
+    await act(async () => team.say(team.team({ role: "viewer" }))); await settle(); await press("Add habit"); expect(box()).toBeUndefined();
   });
 });
 
