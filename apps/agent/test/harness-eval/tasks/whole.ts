@@ -50,8 +50,8 @@ export class WholeMini extends World {
   readonly shown: { app: string; op: string; args: unknown }[] = [];
   /** Takes the answer of a call that did run: throw to lose it, as when an app is too slow to say so. */
   after: ((action: string, input: Obj, n: number) => void) | undefined;
-  /** The ways back that apps gave with their answers. */
-  readonly undos: { of: string; action: string; input: Obj }[] = [];
+  /** The ways back that apps gave with their answers. `used`: that change was taken back by a call that names no way back itself. */
+  readonly undos: { of: string; action: string; input: Obj; used?: true }[] = [];
   private hosts = new Map<string, TestHost>();
   private answered = new Map<string, number>();
 
@@ -98,6 +98,9 @@ export class WholeMini extends World {
     return (await this.run({ kind: "user" }, action, input)) as T;
   }
 
+  /** An action as the agent, outside a run and a minute later than the last. */
+  asAgent(action: string, input: Obj = {}): Promise<unknown> { this.clock += 60_000; return this.app(action, input); }
+
   /** The apps, besides the Agent, that the run called. */
   get apps(): string[] {
     return [...new Set(this.invocations.map((r) => this.actions.find((a) => a.id === r.action)?.appName ?? "").filter((name) => name && name !== "Agent"))];
@@ -109,6 +112,7 @@ export class WholeMini extends World {
     this.answered.set(action, n);
     const undo = (out as { undo?: { action?: unknown; input?: unknown } } | null)?.undo;
     if (typeof undo?.action === "string") this.undos.push({ of: action, action: undo.action, input: (undo.input ?? {}) as Obj });
+    else for (const u of this.undos) if (u.action === action && JSON.stringify(u.input) === JSON.stringify(input)) u.used = true;
     try { this.after?.(action, input, n); } catch (e) { this.ran.push({ action, input }); throw e; }
     return out;
   }

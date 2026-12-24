@@ -6,7 +6,7 @@ import type { Actor, WorkerCtx } from "@mini/sdk/worker";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
-import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, resolveMilestone, riskOf, serverAssignee, slimTask, visibleFields } from "./core";
+import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, resolveMilestone, riskOf, serverAssignee, slimTask, standsAt, visibleFields } from "./core";
 import type { BoardData, Comment, Ctx, FieldDef, Person, Risk, SlimTask, Task } from "./core";
 import { WORK_ROOM } from "./linkedWork";
 import { APP_ID, NoBoardError, boardApi, workspaceProjects } from "./portal";
@@ -61,8 +61,8 @@ export type Actions = {
   "teamboard.project.people.v1": { input: { project?: string }; output: { people: { id: string; name: string; email?: string }[] } };
   "teamboard.task.update.v1": {
     input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown>; milestone?: string | null; risk?: Risk; project?: string;
-      /** Not in the manifest, for a widget's buttons (widgets.ts): what the task was when the card was drawn, and its place in the column. */ base?: { column?: string; due?: string | null }; index?: number };
-    output: { task: SlimTask; /** Only when nothing changed: there is nothing to take back. */ undo?: null };
+      /** For a widget's buttons (widgets.ts) and an undo: what the task was when it was read, and its place in the column. */ base?: Base; index?: number };
+    output: { task: SlimTask; /** On a personal board: what puts the task back. Null when nothing changed. */ undo?: { action: string; input: Record<string, unknown>; title: string } | null };
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string; project?: string }; output: { comment: Comment } };
   "teamboard.task.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean } };
@@ -318,6 +318,28 @@ function requireId(v: unknown): string {
 function mayLower(before: Task | undefined): void {
   if (!before) throw Object.assign(new Error("That task is not on this board, so its risk was left as it is. Name its project."), { code: "not_found" });
   if (before.risk === "high") throw Object.assign(new Error("This task is marked high risk, so an approver looks at it first. Only a person can lower that, on the task in Board."), { code: "forbidden" });
+}
+
+const BASE = ["title", "notes", "column", "due"] as const;
+/** `updatedAt` and `was`: an undo's own, the task's as the change left it and before it (core.ts, `standsAt`). */
+type Base = Partial<Pick<Task, (typeof BASE)[number] | "updatedAt">> & { was?: number };
+
+/**
+ * What puts a personal board's task back as it was, while nobody changed those things since. Null when nothing changed. Undefined when
+ * it can't: a risk cannot be taken off again, and a task handed back to a bot would start its work anew.
+ */
+function putBack(was: Task, now: Task, place: number): { action: string; input: Record<string, unknown>; title: string } | null | undefined {
+  const input: Record<string, unknown> = {}, base: Base = {};
+  for (const k of BASE) if ((was[k] ?? null) !== (now[k] ?? null)) { input[k] = was[k] ?? null; Object.assign(base, { [k]: now[k] ?? null }); }
+  if (input.column !== undefined) input.index = Math.max(0, place);
+  if (was.assignee !== now.assignee) { if (was.assignee && !assigneeUserId(was.assignee)) return undefined; input.assignee = was.assignee ?? null; }
+  if (was.risk !== now.risk) { if (!was.risk) return undefined; input.risk = was.risk; }
+  if ((was.milestoneId ?? null) !== (now.milestoneId ?? null)) input.milestone = was.milestoneId ?? null;
+  if (JSON.stringify(was.labels) !== JSON.stringify(now.labels)) input.labels = was.labels;
+  const a = was.fields ?? {}, b = now.fields ?? {}, fields = Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => [k, a[k] ?? null]));
+  if (Object.keys(fields).length) input.fields = fields;
+  if (!Object.keys(input).length) return null;
+  return { action: "teamboard.task.update.v1", input: { id: was.id, ...input, base: { ...base, updatedAt: now.updatedAt, was: was.updatedAt } }, title: "Put the task back as it was" };
 }
 
 function labelsOf(v: unknown): string[] | undefined {
@@ -648,12 +670,13 @@ export default defineWorker<Actions>({
     const via = viaOf(ctx.actor);
     if (via && risk && risk !== "high" && !isPersonal(ctx)) mayLower(before);
     const viaApp = viaAppOf(ctx.actor);
-    const { base, index } = input, seen = base && typeof base === "object" ? { ...("column" in base ? { column: base.column } : {}), ...("due" in base ? { due: base.due } : {}) } : undefined;
+    const { base, index } = input, seen = base && typeof base === "object" ? Object.fromEntries([...BASE, "updatedAt" as const, "was" as const].flatMap((k) => (k in base ? [[k, base[k]]] : []))) as Base : undefined;
     const task = await api.updateTask(id, { ...patch, ...(seen ? { base: seen } : {}), ...(column && Number.isSafeInteger(index) && (index as number) >= 0 ? { index } : {}), ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) }).catch((e) => { throw seen ? sinceDrawn(e, column !== undefined) : e; });
     ctx.log("updated task", id);
     if (was) await tell(ctx, eventsOf(was, task, data.board));
     const same = was && seen && (column === undefined || was.column === task.column) && (patch.due === undefined || (was.due ?? null) === (task.due ?? null));
-    return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people), ...(same ? { undo: null } : {}) };
+    const undo = was && isPersonal(ctx) ? putBack(was, task, data.tasks.filter((t) => t.column === was.column).sort((a, b) => a.order - b.order).findIndex((t) => t.id === id)) : same ? null : undefined;
+    return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people), ...(undo === undefined ? {} : { undo }) };
   },
 
   async "teamboard.task.comment.v1"(input, ctx) {
@@ -691,7 +714,7 @@ export default defineWorker<Actions>({
     // shared boards keep their deletes in the Team board view, where the portal records them in the audit log
     if (!isPersonal(ctx)) throw Object.assign(new Error("Only tasks on your personal board can be deleted this way. Delete team board tasks from the Board view."), { code: "forbidden" });
     // An undo's guard: a task that was worked on since stays.
-    if (input.expectedUpdatedAt !== undefined && (await need(ctx).board()).tasks.find((t) => t.id === id)?.updatedAt !== input.expectedUpdatedAt) throw Object.assign(new Error("That task changed since, so it was left as it is."), { code: "conflict" });
+    if (input.expectedUpdatedAt !== undefined && !(await need(ctx).board()).tasks.some((t) => t.id === id && standsAt(t, input.expectedUpdatedAt))) throw Object.assign(new Error("That task changed since, so it was left as it is."), { code: "conflict" });
     await need(ctx).deleteTask(id);
     // What only this person had linked to it goes too. Left behind it is never shown, and tidied up later.
     await changePrivate(workerStore(ctx), privateKey(ctx.context as Ctx), (links) => (links.some((l) => l.task === id) ? links.filter((l) => l.task !== id) : links)).catch(() => {});

@@ -30,7 +30,7 @@ export function EntryForm({ desk, entry, onClose }: { desk: Desk; entry: EntryOu
     try {
       const r = await spending.call("spending.update.v1", { id: entry.id, amount: toDecimal(read.minor, money.cash), what, category, date, moneyBack: back, note });
       onClose();
-      desk.tell("Entry saved.", r.undo);
+      desk.tell("Entry saved.", r.undo ?? undefined);
       await desk.refresh();
     } catch (e) {
       setProblem({ other: messageOf(e) });

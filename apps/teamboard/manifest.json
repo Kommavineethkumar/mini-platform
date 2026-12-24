@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.48.0",
+  "version": "1.49.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -705,7 +705,9 @@
           "project": {
             "type": "string",
             "description": "Project id (from teamboard.projects.list.v1) of the board the task is on, when it is not the current one. Organisation boards only."
-          }
+          },
+          "base": {"type": "object", "description": "Only change it while these are still as you read them", "properties": {"title": {"type": "string"}, "notes": {"type": "string"}, "column": {"type": "string", "description": "The column's id"}, "due": {"type": ["string", "null"]}, "updatedAt": {"type": "number"}, "was": {"type": "number"}}},
+          "index": {"type": "integer", "minimum": 0, "description": "With column: its place there, 0 at the top"}
         },
         "required": [
           "id"
@@ -785,7 +787,8 @@
               "createdBy",
               "updatedAt"
             ]
-          }
+          },
+          "undo": {"type": ["object", "null"], "properties": {"action": {"type": "string"}, "input": {"type": "object"}, "title": {"type": "string"}}, "required": ["action", "input", "title"], "description": "On a personal board: how to put the task back. Null when nothing changed."}
         },
         "required": [
           "task"

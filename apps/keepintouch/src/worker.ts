@@ -221,9 +221,9 @@ export default defineWorker<Actions>({
   async "keepintouch.undo.v1"(input, ctx) {
     const { person } = await changePerson(ctx, input?.id, (p, changes) => {
       const c = changes.find((x) => x.id === input.change);
-      if (!c) throw problem("That change is too long ago to take back.", "not_found");
+      if (!c) throw problem("That change was taken back already, or is too long ago to take back.", "not_found");
       return takeBack(p, c.steps);
-    });
+    }, input?.change);
     return { person: rowOf(cardOf(person), today()) };
   },
 

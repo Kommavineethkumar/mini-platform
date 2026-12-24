@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bestRun, dayView, dayWords, dueToday, type Habit, habitView, historyView, howOften, last30, Marks, pressed, readHabit, readPage, runNow, runText, sinceStart, stateOn, storeHabit, tally, todayWords, withMark, type YearPage } from "../src/core";
 import { dateText, dayOf, localDay, longDate, mondayOf, parseDate, weekdayOf, yearOf } from "../src/days";
-import { edited, newHabit, paused, pausedFrom, pausedUntil, skipped, stopped, ticked } from "../src/edits";
+import { type Change, changed, changedBack, edited, newHabit, paused, pausedFrom, pausedUntil, skipped, stopped, ticked } from "../src/edits";
 
 const D = (date: string): number => { const n = parseDate(date); if (n === null) throw new Error(date); return n; };
 /** Thursday 24 December 2026. */
@@ -292,4 +292,34 @@ describe("ticks", () => {
     expect(dayView(sundays, m, D("2026-12-21"), TODAY).state).toBe("done");
     expect(last30(sundays, m, TODAY)).toEqual({ done: 2, of: 5 });
   });
+});
+
+it("whatever is changed, the way back that is offered puts the habit back, and there nearly always is one", () => {
+  let seed = 7;
+  const any = (n: number) => { seed = (seed * 1103515245 + 12345) % 2 ** 31; return Math.floor((seed / 2 ** 31) * n); };
+  const pick = <T>(l: readonly T[]) => l[any(l.length)] as T;
+  let changes = 0, none = 0;
+  for (let k = 0; k < 400; k++) {
+    let today = TODAY, h = newHabit({ name: "A", ...pick([{}, { days: ["mon"] }, { times: 3 }, { amount: 8, unit: "pages" }]) }, "h", today, 1);
+    for (let i = 0; i < 5; i++) {
+      today += any(8);
+      const first = today + 1 + any(9), change = pick<Change>([
+        { paused: true }, { paused: false }, { pausedUntil: dateText(first) }, { pausedFrom: dateText(first) }, { pausedFrom: null }, { pausedFrom: dateText(first), pausedUntil: dateText(first + 1 + any(5)) },
+        { stopped: true }, { stopped: false }, { name: pick(["A", "B"]) }, { times: 1 + any(5) }, { days: ["tue"] }, { every: "day" }, { from: dateText(today - any(20)) }, { ticksWith: { app: pick(["none", "focus"] as const) } },
+      ]);
+      let next: Habit;
+      try { next = changed(h, change, today); } catch { continue; }
+      const undo = changedBack(h, next, today);
+      changes++;
+      if (undo === undefined) none++;
+      if (undo) {
+        const { id: _, ...asked } = undo.input, back = changed(next, asked, today), see = (x: Habit) => ({ ...habitView(x, marks(), today), note: "" });
+        // Stopped again, it is stopped from today; a pause taken up again says so in its note.
+        if (asked.stopped !== true) expect(see(back), JSON.stringify([change, asked])).toEqual(see(h));
+      }
+      h = next;
+    }
+  }
+  expect(changes).toBeGreaterThan(1500);
+  expect(none / changes).toBeLessThan(0.005);
 });

@@ -233,6 +233,31 @@ describe("worker actions in a local workspace", () => {
     expect((await list({ query: "van" }, ctx)).tasks).toHaveLength(0);
   });
 
+  it("a change says how to put the task back, its place in the column too, and not over what was changed since", async () => {
+    const { ctx } = localCtx(), all = async () => (await list({}, ctx)).tasks.map(({ updatedAt: _, ...t }) => t);
+    const { task } = await create({ title: "Pack", notes: "Tent", labels: ["Trip"], due: "2026-12-30" }, ctx);
+    await create({ title: "Under it" }, ctx);
+    const before = await all(), id = task.id;
+    for (const change of [{ column: "Done" }, { title: "Pack it all", notes: "Tent, lamp" }, { due: null, labels: [], assignee: "me" }, { fields: { Priority: "high" } }, { column: "Doing", title: "x", due: "2027-01-02" }]) {
+      const { undo } = await update({ id, ...change }, ctx);
+      expect(undo, JSON.stringify(change)).toMatchObject({ action: "teamboard.task.update.v1", input: { id } });
+      await update(undo!.input as Parameters<typeof update>[0], ctx);
+      expect(await all(), JSON.stringify(change)).toEqual(before);
+    }
+    expect((await update({ id, title: "Pack" }, ctx)).undo).toBeNull();
+    const { undo } = await update({ id, title: "Pack more" }, ctx);
+    await update({ id, title: "Mine" }, ctx);
+    await expect(update(undo!.input as Parameters<typeof update>[0], ctx)).rejects.toMatchObject({ code: "conflict" });
+    // All taken back, a new task can still be taken away again.
+    const later = async <T>(x: T) => { await new Promise((r) => { setTimeout(r, 3); }); return x; };
+    const made = await later(await create({ title: "Van" }, ctx)), first = await later(await update({ id: made.task.id, title: "The van" }, ctx)), second = await later(await update({ id: made.task.id, column: "Done" }, ctx));
+    const away = () => worker["teamboard.task.delete.v1"](made.undo!.input, ctx);
+    for (const back of [second, first]) { await expect(away()).rejects.toThrow("That task changed since"); await later(await update(back.undo!.input as Parameters<typeof update>[0], ctx)); }
+    expect(await away()).toEqual({ deleted: true });
+    // A risk can't be taken off again, and a bot's task handed back would start anew.
+    expect(await update({ id, risk: "low" }, ctx)).not.toHaveProperty("undo");
+  });
+
   it("list, create, update, comment and delete work against storage.kv and never the portal", async () => {
     const { ctx, calls } = localCtx();
     const seeded = await list({}, ctx);

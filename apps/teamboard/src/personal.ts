@@ -3,7 +3,7 @@
 // the same `BoardApi` as the portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
 // No DOM and no host calls here: the view and the worker each pass their own `KvStore`.
 import { addressParts, parseAddress, userAddress, workMoveAllowed, type BotAddress, type TaskAssignee } from "@mini/types";
-import { assigneeKind, bare, groupByColumn, isAssignedTo, isBotTask, moveLocal } from "./core";
+import { assigneeKind, bare, groupByColumn, isAssignedTo, isBotTask, moveLocal, standsAt } from "./core";
 import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
 import { boardIsFull, type Kept, layOut, partKey, readKept } from "./boardParts";
@@ -604,6 +604,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
         ...(p.labels !== undefined ? { labels: p.labels } : {}),
         fields: personalFields(cur.fields ?? {}, p.fields),
         updatedAt: now,
+        ...(typeof p.base?.was === "number" && standsAt(cur, p.base.updatedAt) ? { asOf: { at: now, was: p.base.was } } : {}),
       };
       if (next.title !== cur.title || next.notes !== cur.notes) next.writtenBy = addWriter(cur.writtenBy, writer);
       if (milestoneId !== undefined) { if (milestoneId) next.milestoneId = milestoneId; else delete next.milestoneId; }

@@ -1,7 +1,7 @@
 // What a person or the Agent may ask for, checked, and what it does to a habit. Every refusal is a plain sentence that says what
 // to do. Pure: the worker reads and writes.
-import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Plan, planOn, pausedOn, pauseOn, plannedPause, type Ticker, TICKERS, type TicksWith, UNIT_MAX } from "./core";
-import { DAY_IDS, longDate, parseDate, wordList } from "./days";
+import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Pause, type Plan, planOn, pausedOn, pauseOn, plannedPause, type Ticker, TICKERS, type TicksWith, UNIT_MAX } from "./core";
+import { DAY_IDS, dateText, longDate, parseDate, wordList } from "./days";
 
 const problem = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 export const invalid = (message: string): Error => problem("invalid_input", message);
@@ -213,4 +213,62 @@ export function backTo(h: Habit, date: string, was: Mark, now: Mark, counted: bo
   const on = { id: h.id, date }, title = `Put “${h.name}” back as it was`;
   if (was.skip !== now.skip && (was.skip || was.n === now.n)) return { action: "habits.skip.v1", input: { ...on, skip: was.skip }, title };
   return { action: "habits.tick.v1", input: { ...on, ...(counted ? { add: was.n - now.n } : { amount: was.n }) }, title };
+}
+
+/** What a change of a habit may say, besides which one: its details, and whether it is paused or tracked. */
+export interface Change extends Details { paused?: boolean; pausedUntil?: string; pausedFrom?: string | null; stopped?: boolean }
+
+export function changed(h: Habit, input: Change, today: number): Habit {
+  const { paused: pause, pausedUntil: until, pausedFrom: first, stopped: stop, ...details } = input;
+  let next = Object.keys(details).length ? edited(h, details, today) : h;
+  if (typeof stop === "boolean") next = stopped(next, stop, today);
+  if (typeof pause === "boolean") next = paused(next, pause, today);
+  if (first === null) next = { ...next, pauses: next.pauses.filter((p) => p.from <= today) };
+  if (first != null) next = pausedFrom(next, first, until, today);
+  else if (until !== undefined) next = pausedUntil(next, until, today);
+  return next;
+}
+
+/** What a person would see of a habit: a rule or a pause kept in two pieces is one, and since when an app ticks it is not shown. */
+function seen(h: Habit): string {
+  const plans = h.plans.filter((p, i) => !i || !samePlan(p, h.plans[i - 1] as Plan)).map((p, i) => ({ ...p, from: i ? p.from : h.from }));
+  const pauses: Pause[] = [];
+  for (const p of [...h.pauses].sort((a, b) => a.from - b.from)) {
+    const last = pauses[pauses.length - 1];
+    if (last?.to !== undefined && last.to >= p.from) pauses[pauses.length - 1] = { from: last.from, ...(p.to === undefined ? {} : { to: p.to }) };
+    else pauses.push({ ...p });
+  }
+  return JSON.stringify([h.name, h.from, plans.map((p) => [p.from, p.every, p.days, p.times, p.amount, p.unit]), pauses.map((p) => [p.from, p.to]), h.stopped, h.ticksWith?.app, h.ticksWith?.name]);
+}
+
+/** The pause of `h` as a change gives it, from today or from the day it begins. */
+const pauseAsked = (p: Pause, today: number, now: Habit): Change => {
+  const until = p.to === undefined ? {} : { pausedUntil: dateText(p.to) };
+  if (p.from > today) return { pausedFrom: dateText(p.from), ...until };
+  return p.to === undefined ? (pausedOn(now, today) ? { paused: false, pausedFrom: dateText(today) } : { paused: true }) : until;
+};
+
+/**
+ * The way back from a change of a habit. It is tried first, so it is only offered when it does put the habit back: undefined when one
+ * more change cannot. Null when it was so already.
+ */
+export function changedBack(was: Habit, now: Habit, today: number): Undo | null | undefined {
+  if (seen(was) === seen(now)) return null;
+  const input: Change = {}, plan = was.plans[was.plans.length - 1] as Plan, nowPlan = now.plans[now.plans.length - 1] as Plan;
+  if (was.name !== now.name) input.name = was.name;
+  if (was.from !== now.from) input.from = dateText(was.from);
+  if (!samePlan(plan, nowPlan)) Object.assign(input, { every: plan.every, ...(plan.every === "days" ? { days: plan.days.map((d) => DAY_IDS[d]) } : plan.every === "week" ? { times: plan.times } : {}), amount: plan.amount, unit: plan.unit });
+  if (was.ticksWith?.app !== now.ticksWith?.app || was.ticksWith?.name !== now.ticksWith?.name) input.ticksWith = was.ticksWith ? { app: was.ticksWith.app, ...(was.ticksWith.name ? { name: was.ticksWith.name } : {}) } : { app: "none" };
+  if ((was.stopped === undefined) !== (now.stopped === undefined)) input.stopped = was.stopped !== undefined;
+  const pause = pauseOn(was, today), later = plannedPause(was, today);
+  const pauses: Change[] = [{}, ...(pause ? [pauseAsked(pause, today, now)] : []), ...(later ? [pauseAsked(later, today, now), { paused: false, ...pauseAsked(later, today, now) }] : []), { paused: false }, { pausedFrom: null }, ...(pause ? [{ ...pauseAsked(pause, today, now), pausedFrom: null }] : [])];
+  for (const p of pauses) {
+    const asked = { ...input, ...p };
+    try {
+      const back = changed(now, asked, today);
+      // Stopped again, it is stopped from today: the days between were days off either way.
+      if (seen(back) === seen(was) || (input.stopped === true && back.name === was.name)) return { action: "habits.update.v1", input: { id: was.id, ...asked }, title: `Put “${was.name}” back as it was` };
+    } catch { /* not one that is taken */ }
+  }
+  return undefined;
 }

@@ -12,14 +12,16 @@ import { APPS } from "./world";
 export type Kv = Map<string, unknown>;
 type View = (kv: Kv, input: unknown, actor: Actor, disk: MemoryDisk) => Promise<unknown>;
 
+/** The last number a room gave, which it never gives again. */
+const lastSeq = new WeakMap<Kv, number>();
 /** A collaboration room as Schedule's screen holds it, kept where Schedule's worker reads it. */
 function room(kv: Kv, prefix: string) {
   type Entry = { value: unknown; by: string; seq: number; at: number };
-  let seq = kv.size;
+  const next = () => { const seq = (lastSeq.get(kv) ?? kv.size) + 1; lastSeq.set(kv, seq); return seq; };
   return {
     entries: () => [...kv].filter(([k]) => k.startsWith(`${prefix}/e/`)).map(([k, v]) => ({ id: k.slice(prefix.length + 3), pending: false, ...(v as Entry) })),
-    update: async (id: string, value: unknown) => { kv.set(`${prefix}/e/${id}`, JSON.parse(JSON.stringify({ value, by: "me", seq: ++seq, at: Date.now() }))); return { seq, pending: false }; },
-    remove: async (id: string, _when?: unknown) => { kv.delete(`${prefix}/e/${id}`); return { seq: ++seq, pending: false }; },
+    update: async (id: string, value: unknown) => { const seq = next(); kv.set(`${prefix}/e/${id}`, JSON.parse(JSON.stringify({ value, by: "me", seq, at: Date.now() }))); return { seq, pending: false }; },
+    remove: async (id: string, _when?: unknown) => { kv.delete(`${prefix}/e/${id}`); return { seq: next(), pending: false }; },
   };
 }
 
@@ -30,10 +32,12 @@ export const VIEWS: Record<string, View> = {
     const [asked, { ONLY_ME_ROOM }] = await Promise.all([schedule("askedEvent.ts"), schedule("widgets.ts")]);
     const message = asked.aboutRefused(input, actor) ?? asked.fromRefused(input, actor);
     if (message) return { created: false, message };
-    return asked.createAsked(input, {
+    const made = await asked.createAsked(input, {
       me: { id: "me", name: "You" }, now: Date.now(), remindersOn: true, newId: () => crypto.randomUUID(), inScope: () => true, roomFor: () => room(kv, ONLY_ME_ROOM),
       plan: { hasPrivate: true, privateReadOnly: false, scopeKind: "workspace", roomReadOnly: false },
     });
+    // As main.tsx has it: an app takes back what it added by its id, and anyone else is told how.
+    return actor.kind === "app" ? made : (await schedule("askedChange.ts")).addedWayBack(made, before(kv));
   },
   "schedule.event.change.v1": async (kv, input, actor) => (await schedule("askedChange.ts")).changeAsked(input, { app: asking(actor), reads: actor.kind === "user" }, room(kv, await onlyMe()), before(kv), Date.now()),
   "schedule.event.remove.v1": async (kv, input, actor) => (await schedule("askedChange.ts")).removeAsked(input, asking(actor), room(kv, await onlyMe()), before(kv)),

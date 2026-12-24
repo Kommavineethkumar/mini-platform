@@ -64,7 +64,7 @@ export type Actions = {
   "spending.month.v1": { input: { month?: string; limit?: number }; output: MonthOut };
   "spending.overview.v1": { input: { month?: string }; output: OverviewOut };
   "spending.search.v1": { input: { query: string; limit?: number }; output: { entries: EntryOut[]; count: number; total: number; currency: string; more: number } };
-  "spending.update.v1": { input: { id: string } & EntryFields; output: Saved };
+  "spending.update.v1": { input: { id: string } & EntryFields; output: Omit<Saved, "undo"> & { /** Null when nothing changed. */ undo: Undo | null } };
   "spending.delete.v1": { input: { id: string }; output: Saved };
   "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string } };
   "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
@@ -253,8 +253,10 @@ export default defineWorker<Actions>({
       d.take(was);
       d.put(e);
       const before = entryOut(was, d.book), entry = entryOut(e, d.book);
-      const back: EntryFields = { amount: before.amount, what: before.what, category: before.category, date: before.date, moneyBack: before.moneyBack, note: before.note ?? "" };
-      return { entry, message: saying("Saved", entry, e.amount, d.book), undo: { action: "spending.update.v1", input: { id, ...back }, title: `Put ${nameOf(before)} back as it was` } };
+      const all: EntryFields = { amount: before.amount, what: before.what, category: before.category, date: before.date, moneyBack: before.moneyBack, note: before.note ?? "" };
+      // Only what this changed, so what else is changed later stays.
+      const now: EntryFields = { ...entry, note: entry.note ?? "" }, back = Object.fromEntries(Object.entries(all).filter(([k, v]) => now[k as keyof EntryFields] !== v));
+      return { entry, message: saying("Saved", entry, e.amount, d.book), undo: !Object.keys(back).length ? null : { action: "spending.update.v1", input: { id, ...back }, title: `Put ${nameOf(before)} back as it was` } };
     });
   },
 

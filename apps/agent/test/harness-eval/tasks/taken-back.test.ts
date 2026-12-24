@@ -1,0 +1,69 @@
+/**
+ * Several changes to one thing in one app, then all of them taken back, the last one first: after each step the app is as it was
+ * before that change. An app that keeps one way back only, or whose undo counts as a new change, fails here (Bills, Keep in touch,
+ * Schedule and Board did). Jobs across apps have the same check at their end (run.ts).
+ */
+import { describe, expect, it } from "vitest";
+import { differences, lookOver, takeAllBack } from "./taken-back";
+import { WholeMini } from "./whole";
+
+type Step = [action: string, input: Record<string, unknown>];
+/** The first step makes it; `ID` in the others is its id. */
+const ID = "the id";
+const CHAINS: Record<string, Step[]> = {
+  Belongings: [["belongings.add.v1", { name: "Lamp", price: 30 }], ["belongings.update.v1", { id: ID, price: 35 }], ["belongings.update.v1", { id: ID, place: "Hall" }], ["belongings.lend.v1", { id: ID, to: "Sam" }], ["belongings.returned.v1", { id: ID }], ["belongings.delete.v1", { id: ID }]],
+  Bills: [["bills.add.v1", { name: "Net", amount: 20, howOften: "monthly", next: "2026-03-20", payMyself: true }], ["bills.update.v1", { id: ID, amount: 25 }], ["bills.update.v1", { id: ID, name: "Internet", note: "Ask Sam" }], ["bills.paid.v1", { id: ID }], ["bills.cancel.v1", { id: ID }], ["bills.delete.v1", { id: ID }]],
+  Board: [["teamboard.task.create.v1", { title: "Van" }], ["teamboard.task.update.v1", { id: ID, title: "The van" }], ["teamboard.task.update.v1", { id: ID, column: "Done", due: "2026-04-01" }], ["teamboard.task.update.v1", { id: ID, title: "Our van", labels: ["Trip"] }]],
+  Chores: [["chores.add.v1", { name: "Sweep", rhythm: "every week" }], ["chores.update.v1", { id: ID, name: "Sweep it" }], ["chores.update.v1", { id: ID, notes: "Under the bed", place: "Hall" }], ["chores.done.v1", { id: ID }], ["chores.delete.v1", { id: ID }]],
+  Cookbook: [["cookbook.dish.add.v1", { name: "Stew", serves: 2, ingredients: ["2 carrots"] }], ["cookbook.dish.update.v1", { id: ID, serves: 4 }], ["cookbook.dish.update.v1", { id: ID, notes: "Slow" }], ["cookbook.week.plan.v1", { dish: ID, date: "2026-03-14" }], ["cookbook.shopping.add.v1", { text: "Salt" }], ["cookbook.shopping.add.v1", { text: "Pepper" }], ["cookbook.dish.delete.v1", { id: ID }]],
+  Files: [["files.write.v1", { path: "a.md", content: "1" }], ["files.write.v1", { path: "a.md", content: "2" }], ["files.rename.v1", { path: "a.md", name: "b.md" }], ["files.write.v1", { path: "b.md", content: "3" }], ["files.trash.v1", { path: "b.md" }]],
+  Flashcards: [["flashcards.cards.add.v1", { deck: "Verbs", cards: [{ front: "a", back: "b" }] }], ["flashcards.cards.add.v1", { deck: "Verbs", cards: [{ front: "c", back: "d" }] }]],
+  Habits: [["habits.add.v1", { name: "Swim" }], ["habits.update.v1", { id: ID, times: 3 }], ["habits.tick.v1", { id: ID }], ["habits.update.v1", { id: ID, paused: true }], ["habits.update.v1", { id: ID, name: "Swim more" }], ["habits.delete.v1", { id: ID }]],
+  "Keep in touch": [
+    ["keepintouch.person.add.v1", { name: "Mia" }], ["keepintouch.person.update.v1", { id: ID, phone: "1" }], ["keepintouch.note.add.v1", { id: ID, text: "Likes tea" }], ["keepintouch.gift.add.v1", { id: ID, idea: "Book" }],
+    ["keepintouch.promise.add.v1", { id: ID, text: "Send the photo" }], ["keepintouch.talked.v1", { id: ID }], ["keepintouch.person.update.v1", { id: ID, email: "mia@example.com" }], ["keepintouch.person.delete.v1", { id: ID }],
+  ],
+  Notes: [["notes.create.v1", { text: "One" }], ["notes.append.v1", { id: ID, text: "Two" }], ["notes.line.add.v1", { id: ID, text: "Three" }], ["notes.todo.add.v1", { text: "Post" }], ["notes.todo.add.v1", { text: "Bank" }], ["notes.delete.v1", { id: ID }]],
+  Reminders: [["platform.reminder.set.v1", { id: "tea", text: "Tea", at: "2026-04-01T09:00Z" }], ["platform.reminder.set.v1", { id: "tea", text: "Tea and cake", at: "2026-04-01T09:00Z" }], ["platform.reminder.set.v1", { id: "tea", text: "Tea", daily: "09:00" }], ["platform.reminder.remove.v1", { id: "tea" }]],
+  Schedule: [["schedule.event.create.v1", { title: "Yoga", date: "2026-03-20", time: "09:00" }], ["schedule.event.change.v1", { id: ID, time: "10:00" }], ["schedule.event.change.v1", { id: ID, title: "Yoga with Sam" }], ["schedule.event.remove.v1", { id: ID }]],
+  "Shared costs": [
+    ["sharedcosts.group.add.v1", { name: "Flat", people: ["Asha"] }], ["sharedcosts.group.update.v1", { group: ID, name: "The flat" }], ["sharedcosts.cost.add.v1", { group: ID, what: "Milk", amount: 4 }], ["sharedcosts.payment.add.v1", { group: ID, to: "Asha", amount: 2 }],
+    ["sharedcosts.person.save.v1", { group: ID, name: "Ben" }], ["sharedcosts.group.update.v1", { group: ID, budget: 100 }], ["sharedcosts.group.delete.v1", { group: ID }],
+  ],
+  Spending: [["spending.add.v1", { amount: 12, what: "Tea" }], ["spending.update.v1", { id: ID, amount: 14 }], ["spending.update.v1", { id: ID, what: "Tea and cake" }], ["spending.delete.v1", { id: ID }], ["spending.limit.set.v1", { limit: 100 }], ["spending.limit.set.v1", { limit: 200 }]],
+  Trips: [
+    ["trips.add.v1", { name: "Oslo", from: "2026-05-01", to: "2026-05-04" }], ["trips.update.v1", { trip: ID, name: "Oslo in May" }], ["trips.update.v1", { trip: ID, from: "2026-05-02", to: "2026-05-05" }], ["trips.todo.add.v1", { trip: ID, text: "Visa" }],
+    ["trips.packing.add.v1", { trip: ID, items: ["Coat"] }], ["trips.plan.add.v1", { trip: ID, text: "Museum", day: "2026-05-02" }], ["trips.booking.add.v1", { trip: ID, title: "Hotel", type: "stay", from: "2026-05-02", to: "2026-05-05" }], ["trips.delete.v1", { trip: ID }],
+  ],
+};
+
+/** The id in an answer, wherever the app has it, but for the one in its way back. */
+function idIn(v: unknown): string | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const { undo: _, ...o } = v as Record<string, unknown>;
+  return typeof o.id === "string" ? o.id : Object.values(o).map(idIn).find(Boolean);
+}
+
+describe("several changes to one thing are taken back one after the other", () => {
+  it.each(Object.entries(CHAINS))("in %s", async (_app, steps) => {
+    const w = new WholeMini({}), close = await w.open();
+    try {
+      const was = [await lookOver(w)];
+      let id = "";
+      for (const [action, input] of steps) {
+        const r = await w.asAgent(action, JSON.parse(JSON.stringify(input).replaceAll(`"${ID}"`, JSON.stringify(id))));
+        id ||= idIn(r) ?? "";
+        expect(r, `${action} says how to take it back`).toMatchObject({ undo: { action: expect.any(String) } });
+        was.push(await lookOver(w));
+      }
+      expect(steps.filter((_, i) => !differences(was[i] ?? new Map(), was[i + 1] ?? new Map()).length).map(([action, input]) => `${action} ${JSON.stringify(input)}`), "every step changes something that is looked at").toEqual([]);
+      was.pop();
+      const undos = w.undos.splice(0);
+      for (const u of undos.reverse()) {
+        w.undos.push(u);
+        expect([...await takeAllBack(w), ...differences(was.pop() ?? new Map(), await lookOver(w))], `after ${u.of} was taken back`).toEqual([]);
+        w.undos.length = 0;
+      }
+    } finally { close(); }
+  });
+});
