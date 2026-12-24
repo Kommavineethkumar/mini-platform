@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.checkin",
   "name": "Check-ins",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, turn a blocker into a task, go round them together, and sign off a release.",
+  "description": "Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, turn a blocker into a task, go round them together, and sign off a release.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -344,7 +344,7 @@
     {
       "id": "latest",
       "title": "Check-ins",
-      "description": "What waits for you, the newest check-ins and how far the next release is. Your own check-in takes one line",
+      "description": "What waits for you, such as a blocker a teammate asks you about, the newest check-ins and how far the next release is. Your own check-in takes one line",
       "action": "checkin.widget.latest.v1",
       "sizes": [
         "s",

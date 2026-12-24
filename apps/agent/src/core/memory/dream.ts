@@ -167,7 +167,7 @@ export function vetDream(plan: DreamPlan, items: MemoryItem[], cfg: MemoryConfig
     return i;
   };
   const mine = (i: MemoryItem): string | undefined =>
-    i.digest ? "a digest is rebuilt from its tasks, not reworded" : !REWRITABLE.includes(i.author) ? "the person wrote or confirmed that note" : taken.has(i.id) ? "the note is already changed in this pass" : undefined;
+    i.digest ? "a digest is rebuilt from its tasks, not reworded" : !REWRITABLE.includes(i.author) || i.checkedAt ? "the person wrote or confirmed that note" : taken.has(i.id) ? "the note is already changed in this pass" : undefined;
   const clean = (text: string): string | { why: string } => {
     let t: string;
     try {

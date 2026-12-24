@@ -1,11 +1,12 @@
 // The messages of an item's discussion, as pure functions: runs, times, web addresses, mentions and the hand-over's words. Only the
 // open sheet needs them (frame/ItemDiscussion.tsx), so they are apart from the rules the pane header uses (itemDiscussionsLogic.ts).
-import { encodeMentions, previewText, segments, type Names, type Person } from "@mini/sdk/conversations";
+import { encodeMentions, noteLine, segments, NO_WORDS, type Names, type Person } from "@mini/sdk/conversations";
 import type { Address, ChatMessage, Message } from "@mini/types";
 import type { Decision } from "@mini/types/discussionIndex";
 import { SHARED_TITLE_MAX, parseSharedItem } from "@mini/types/sharedItem";
+import { answerIn, decidedLine, parseQuestion } from "./itemQuestionLogic";
 
-export { HANDOVER_SUBJECT, handoverBody, viaWords } from "@mini/sdk/conversations";
+export { HANDOVER_SUBJECT, NO_WORDS, handoverBody, viaWords } from "@mini/sdk/conversations";
 
 /** The agent that wrote it for the person. One on its way out was typed here, so by nobody else. */
 const viaOf = (m: ChatMessage): string | undefined => ("via" in m ? m.via : undefined);
@@ -29,15 +30,11 @@ export const dayAt = (at: number, now: number): string =>
 
 // ---------------------------------------------------------------- what comes of a message
 
-/** For a message with nothing in it that can be seen. */
-export const NO_WORDS = "A comment";
 type Said = Pick<Message, "body" | "mentions">;
 /** A message as one short line: names for mentions, an item's link in words, cut at a length. Empty when nothing in it can be seen. */
 export function lineOf(m: Said, nameOf: (address: string) => string): string {
   const names: Names = Object.fromEntries(m.mentions.map((a) => [a, nameOf(a)]));
-  const all = [...previewText(m.body, names, 4 * SHARED_TITLE_MAX)];
-  const cut = all.length > SHARED_TITLE_MAX ? `${all.slice(0, SHARED_TITLE_MAX - 1).join("").trimEnd()}…` : all.join("");
-  return parseSharedItem({ key: "n", title: cut })?.title ?? "";
+  return noteLine(m.body, names);
 }
 
 /** The most of a message that goes into a task's description. The Portal takes 10 000 characters in all. */
@@ -47,6 +44,12 @@ export function taskNotes(m: Said, nameOf: (address: string) => string, o: { tit
   const words = segments(m.body).map((s) => ("mention" in s ? `@${nameOf(s.mention)}` : s.text)).join("").trim();
   const all = [...words];
   return [o.where, words === o.title ? "" : all.length > NOTES_MAX ? `${all.slice(0, NOTES_MAX).join("")}…` : words, o.link ?? ""].filter(Boolean).join("\n\n");
+}
+
+/** A decision's line: the message's own words. Of a question, which of its answers it was comes from whoever marked it. */
+function decidedWords(d: Decision, m: Message, nameOf: (address: string) => string): string {
+  const q = parseQuestion(m), answer = q && answerIn(q, d.text);
+  return q && answer !== null ? decidedLine(m, q, answer, nameOf) : lineOf(m, nameOf) || NO_WORDS;
 }
 
 /**
@@ -62,7 +65,7 @@ export function shownDecisions(decided: readonly Decision[], messages: readonly 
     const m = messages.find((x) => x.id === d.id) ?? looked[d.id];
     if (m === undefined) look.push(d);
     else if (m === "unread") shown.push({ d, line: d.text, from: "noted" });
-    else if (m) shown.push({ d, line: lineOf(m, nameOf) || NO_WORDS, from: "message" });
+    else if (m) shown.push({ d, line: decidedWords(d, m, nameOf), from: "message" });
   }
   return { shown, look };
 }

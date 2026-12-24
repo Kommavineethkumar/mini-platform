@@ -70,7 +70,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-top > .bl-picked, .bl-show > .bl-picked { flex: none; width: 76px; }
 .bl-photo:hover img { opacity: .88; }
 .bl-photo:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.bl-picked > .ib { position: absolute; top: var(--sp-05); right: var(--sp-05); background: var(--raised); color: var(--ink); }
+.bl-picked > .ib { position: absolute; top: var(--sp-05); right: var(--sp-05); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); }
 .bl-view { display: flex; align-items: center; gap: var(--sp-1); }
 .bl-large { position: relative; flex: 1; min-width: 0; height: calc(50 * var(--dvh)); border-radius: var(--r-md); background: var(--fill2); overflow: hidden; }
 .bl-large-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
