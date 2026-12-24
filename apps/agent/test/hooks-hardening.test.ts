@@ -329,7 +329,7 @@ describe("hook review fixes", () => {
       code: "forbidden", detail: { detail: { reason: "no_workspace_folder", unboundWorkspace } },
     }));
     const actions = await p.listTools();
-    actions[0]!.appId = "dev.mini.files";
+    actions[0].appId = "dev.mini.files";
     const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { workspace } }) });
     expect(r.run.steps.find(s => s.action === "files.write.v1")?.error).toMatch(/Could not read \.mini\/hooks\.json/);
   });

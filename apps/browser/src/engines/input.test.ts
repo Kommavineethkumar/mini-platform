@@ -76,7 +76,7 @@ describe("input queue", () => {
     q.push(mv(1)); q.push(mv(2)); q.push(mv(3)); q.push(dn); q.push(wl(10)); q.push(wl(20)); q.push(mv(9));
     await q.flush();
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.map((e) => (e.type === "mouse" ? `${e.action}${e.x}` : `wheel${(e as any).deltaY}`))).toEqual(["move3", "down1", "wheel30", "move9"]);
+    expect(sent[0].map((e) => (e.type === "mouse" ? `${e.action}${e.x}` : `wheel${(e as any).deltaY}`))).toEqual(["move3", "down1", "wheel30", "move9"]);
   });
   it("sends on a timer when nobody flushes", async () => {
     const send = vi.fn(async () => {});

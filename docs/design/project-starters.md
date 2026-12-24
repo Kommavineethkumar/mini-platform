@@ -201,13 +201,15 @@ last row of "Here now" › More, name eleven everyday jobs in three groups, each
 `state/canDoStore.ts`).
 
 * **A job, not a feature.** "Find out who to ask", and never the name of a dialog. One short line under it says what is there.
-* **Only what works now.** Somebody who may only look is not offered "Say you are going away", and with something shared in front the first
-  row is about that: "Talk about “Launch plan”". The list goes away when another place comes to the front.
+* **Only what works now.** Somebody who may only look is not offered "Say you are going away", and reads "See what everyone was asked" where
+  a teammate who may write reads "Ask everyone a question". With something shared in front the first row is about that: "Talk about “Launch plan”". The list goes away when another place comes to the front.
 * **Never pushed.** It does not open by itself, has no badge and does not count what was tried. Somebody alone is not offered it. The
   welcome mentions it once, only when it has nothing better to offer.
 * **"Try new things for teams…"** opens Settings › Labs at the Team set. It turns nothing on.
 * **Nine is the most.** A new feature takes the place of a line, is named in the line under the job it belongs to, or waits in the command
   bar. Decisions and open questions are in the list of discussions, and the recap of the week opens from the goals.
+* **After an update** the "What's new" note names up to four of these jobs under "New for your team", when they came after the version the
+  person had (`state/newForTeam.ts`). Each opens in one press, and the note leads to the whole list. Nobody working alone sees that part.
 
 ## First steps
 

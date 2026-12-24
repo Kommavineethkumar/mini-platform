@@ -159,8 +159,8 @@ describe("reminders from the phone", () => {
     const noon = new Date(2026, 2, 1, 12).getTime(), late = new Date(2026, 2, 1, 17, 30).getTime();
     expect(moments(noon).map((m) => m.label)).toEqual(["This evening", "Tomorrow morning"]);
     expect(moments(late).map((m) => m.label)).toEqual(["Tomorrow morning"]);
-    expect(momentLabel(moments(noon)[0]!.at, noon)).toMatch(/^Today, /);
-    expect(momentLabel(moments(noon)[1]!.at, noon)).toMatch(/^Tomorrow, /);
+    expect(momentLabel(moments(noon)[0].at, noon)).toMatch(/^Today, /);
+    expect(momentLabel(moments(noon)[1].at, noon)).toMatch(/^Tomorrow, /);
     expect(new Date(fieldTime(late)).getTime()).toBe(late);
   });
 
@@ -172,8 +172,8 @@ describe("reminders from the phone", () => {
 
   it("says the days one comes on, and keeps them when it is put back", () => {
     const [r] = readReminders({ reminders: [{ id: "bins", text: "Bins", when: "Mon, Thu at 13:30", nextAt: T0 + 22 * 3_600_000, daily: "13:30", days: [1, 4] }] });
-    expect(reminderWhen(r!)).toMatch(/^Every Monday and Thursday at /);
-    expect(putBackInput(r!)).toMatchObject({ daily: "13:30", days: [1, 4], tzOffsetMinutes: 330 });
+    expect(reminderWhen(r)).toMatch(/^Every Monday and Thursday at /);
+    expect(putBackInput(r)).toMatchObject({ daily: "13:30", days: [1, 4], tzOffsetMinutes: 330 });
   });
 
   it("sets one that repeats, with the time as the phone has it", () => {
@@ -184,8 +184,8 @@ describe("reminders from the phone", () => {
     expect(reminderInput("Pills", at, "day").input).not.toHaveProperty("days");
     expect(reminderInput("Call", at, "once").input).toEqual({ text: "Call", at: new Date(at).toISOString() });
     const [r] = readReminders({ reminders: [{ id: "rent", text: "Rent", when: "Every month", nextAt: at, repeats: "month", day: 31, timeZone: "Asia/Kolkata" }] });
-    expect(reminderWhen(r!)).toMatch(/^Every month on the last day at/);
-    expect(putBackInput(r!)).toEqual({ id: "rent", text: "Rent", at: new Date(at).toISOString(), repeats: "month", day: 31, timeZone: "Asia/Kolkata" });
+    expect(reminderWhen(r)).toMatch(/^Every month on the last day at/);
+    expect(putBackInput(r)).toEqual({ id: "rent", text: "Rent", at: new Date(at).toISOString(), repeats: "month", day: 31, timeZone: "Asia/Kolkata" });
   });
 
   it("puts a daily one back in the zone it was set in", () => {

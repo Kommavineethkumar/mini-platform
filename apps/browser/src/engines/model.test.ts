@@ -170,7 +170,7 @@ describe("host list object", () => {
   it("reads {engines, current, platform} with selected or the top-level current", () => {
     const rows = parseEngines({ engines: [{ id: "system", family: "webkit", builtIn: true, selected: false }, { id: "dev.mini.engine.chromium", family: "chromium" }], current: "dev.mini.engine.chromium", platform: "linux-x64" });
     expect(rows.map((r) => [r.id, r.current])).toEqual([["system", undefined], ["dev.mini.engine.chromium", true]]);
-    expect(parseEngines({ engines: [{ id: "system", selected: true }] })[0]!.current).toBe(true);
+    expect(parseEngines({ engines: [{ id: "system", selected: true }] })[0].current).toBe(true);
   });
 });
 
@@ -181,9 +181,9 @@ describe("features.automation", () => {
       { id: "dev.mini.engine.chromium", features: { devtools: true } },
       { id: "dev.mini.engine.webkit" },
     ]);
-    expect(a!.features!.automation).toEqual({ snapshot: true, inspect: false, network: "timing" });
-    expect(b!.features!.automation).toBeUndefined();
-    expect(c!.features).toBeUndefined();
+    expect(a.features!.automation).toEqual({ snapshot: true, inspect: false, network: "timing" });
+    expect(b.features!.automation).toBeUndefined();
+    expect(c.features).toBeUndefined();
   });
 });
 

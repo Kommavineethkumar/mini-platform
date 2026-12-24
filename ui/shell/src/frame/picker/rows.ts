@@ -84,7 +84,7 @@ export function takesText(it: PaletteItem): boolean {
 export function aliasMatch(items: readonly PaletteItem[], aliases: Readonly<Record<string, string>>, query: string): { item: PaletteItem; rest: string } | null {
   const m = /^\s*(\S+)(?:\s+([\s\S]*))?$/.exec(query);
   if (!m) return null;
-  const word = m[1]!.toLowerCase(), rest = (m[2] ?? "").trim();
+  const word = m[1].toLowerCase(), rest = (m[2] ?? "").trim();
   const row = Object.keys(aliases).find((r) => aliases[r] === word);
   const item = row ? items.find((i) => i.id === row) : undefined;
   return item && (!rest || takesText(item)) ? { item, rest } : null;

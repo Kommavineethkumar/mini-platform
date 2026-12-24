@@ -679,7 +679,7 @@ describe("presenter", () => {
       { expectedEpoch: 42, expectedHead: 3, started: 12, url: "https://example.test/guide?ok=yes", title: "Guide",
         highlight: "Exact selection", operationId: expect.any(String) },
     ]]);
-    const operationId = writes()[0]![2].operationId;
+    const operationId = writes()[0][2].operationId;
     expect(JSON.stringify([...savedWalkthroughs.values()])).not.toMatch(/https?:|Guide|Exact selection|opaque/);
     expect(button("Confirm share current page")).toBeUndefined();
     expect(button("Check recorded share")).toBeDefined();
