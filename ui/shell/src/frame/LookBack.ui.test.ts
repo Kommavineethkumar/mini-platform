@@ -329,6 +329,20 @@ describe("reading", () => {
     await click(dialog()?.querySelector<HTMLElement>(".look-rows button, .look-rows [role=button]"));
     expect(notes("well")).toEqual(["Good plan", "Mine"]);
   });
+  it("tells whoever started it who has not written yet, and nobody else", async () => {
+    looks("a", "u_me"); looks("b"); wrote("b", "u_leo", "1", "Theirs");
+    await enter(); await open({ at: "a" });
+    const waits = () => dialog()?.querySelector("[data-look-waits]")?.textContent;
+    expect(waits()).toBeUndefined(); // "Nobody has written yet" says it
+    await heard(wrote("a", "u_leo", "1", "Good plan"));
+    expect(waits()).toBe("Asha has not written yet.");
+    await heard(wrote("a", "u_asha", "1", "Clear goals"));
+    expect(waits()).toBe("Everyone else has written.");
+    await click(button("Close the look back"));
+    expect(waits()).toBeUndefined();
+    await open({ at: "b" });
+    expect(waits()).toBeUndefined();
+  });
   it("lets somebody who may only look read and copy all of it, and offers them nothing else", async () => {
     looks("a"); wrote("a", "u_leo", "1", "Good plan");
     await enter("viewer");
