@@ -1,3 +1,4 @@
+import type { Mark, Marked } from "./marks";
 import type { rehearsalReviewProjection } from "./strategyRehearsal";
 import { handoffResult, type HandoffInbox, type RunHandoff, type RunHandoffAction } from "./runHandoffs";
 import { packetHistoryOf, packetLineageOf } from "./packetHistory";
@@ -2213,6 +2214,16 @@ function normAccess(r: any): { access: OrgAccess; canEdit: boolean } {
   const a = r?.access ?? {};
   return { canEdit: !!r?.canEdit, access: { joinMode: ["domain_auto_join", "domain_request"].includes(a.joinMode) ? a.joinMode : "invite_only", allowedDomains: Array.isArray(a.allowedDomains) ? a.allowedDomains : [], ssoProvider: a.ssoProvider ?? null, updatedAt: a.updatedAt ?? null, updatedBy: a.updatedBy ?? null } };
 }
+
+const marksOf = (raw: unknown): Mark[] => (Array.isArray(raw) ? raw : []).flatMap((m) => (typeof m?.emoji === "string" && Array.isArray(m.by) && m.by.length ? [{ emoji: m.emoji, by: m.by.map(String) }] : []));
+/** The marks on up to `limit` messages after `since`, asked now and never from the cache; `null` on a portal without them. */
+export const messageMarks = async (targetAccount: string, o: string, conversation: string, since: number, limit: number): Promise<{ canReact: boolean; reactions: Marked[] } | null> => {
+  const r: any = await orMissing(readForExplicitCheck(targetAccount, `/orgs/${enc(o)}/conversations/${enc(conversation)}/reactions${qs({ since, limit })}`));
+  return r ? { canReact: r.canReact === true, reactions: asList(r, "reactions").map((x: any) => ({ message: String(x.message), seq: Number(x.seq), marks: marksOf(x.marks) })) } : null;
+};
+/** Puts one's own mark on a message or takes it off; the message's marks as they are then. */
+export const markMessage = async (targetAccount: string, o: string, conversation: string, message: string, emoji: string, on: boolean): Promise<Mark[]> =>
+  marksOf((await req<any>("POST", `/orgs/${enc(o)}/conversations/${enc(conversation)}/messages/${enc(message)}/reactions`, { emoji, on }, targetAccount))?.marks);
 
 /** Whom the org exchanges mail with (docs/PORTAL_API.md § Federation); `null` on a portal without federation routes. */
 export const orgFederation = async (o: string) => {

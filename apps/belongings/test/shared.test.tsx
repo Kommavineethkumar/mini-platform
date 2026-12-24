@@ -11,7 +11,7 @@ import { createTeam } from "./teamRoom";
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve({}), collab: undefined as unknown, listeners: new Map<string, Set<Listener>>(),
-  shown: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
+  shown: [] as unknown[], did: [] as string[], open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
@@ -19,7 +19,7 @@ vi.mock("@mini/sdk", () => {
     app: { id: "dev.mini.belongings" }, context: { workspace: "local:ws_1" }, view: { params: {} }, ui: { setTitle: () => {} }, typed: () => ({ call }), call, cap: (capability: string, op: string, args: unknown) => shell.cap(capability, op, args),
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
-    shared: { show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    shared: { did: (words: string, item: { key: string; title: string }) => { shell.did.push(`${item.title}: ${words}`); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -47,7 +47,7 @@ async function type(label: string, value: string) {
   await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
 }
 const text = () => (document.body.textContent ?? "").replace(/\u00a0/g, " ");
-const rows = (heading: string) => [...([...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === heading)?.querySelectorAll("li") ?? [])].map((li) => (li.querySelector("button")?.textContent ?? "").replace(/\u00a0/g, " "));
+const rows = (heading: string) => [...([...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === heading)?.querySelectorAll("li") ?? [])].map((li) => (li.querySelector("button")?.textContent ?? "").replace(/\u00a0/g, " ").replaceAll(" · , ", " · "));
 async function mount(scope = team.scope()) { team.state.scope = scope; await act(async () => { render(<App />, root); }); await settle(); }
 
 const asha = { id: "u1", name: "Asha" }, me = { id: "me", name: "Ben" }, cleo = { id: "u3", name: "Cleo" };
@@ -58,7 +58,7 @@ beforeEach(() => {
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   shell.cap = async (capability, op, args) => (op === "getMany" ? host.ctx.cap(capability, op, args) : {});
-  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0;
+  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0; shell.did.length = 0;
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   Element.prototype.scrollIntoView = () => {};
   root = document.body.appendChild(document.createElement("div"));
@@ -97,6 +97,7 @@ describe("sharing a thing of one's own", () => {
     expect(shell.shown.at(-1)).toBeNull();
     await press("Undo");
     expect(Object.keys(team.values())).toEqual([key]);
+    expect(shell.did).toEqual(["Projector: shared it", "Projector: stopped sharing it", "Projector: undid that"]);
   });
   it("shows the team its picture only when the person says so", async () => {
     const { thing } = await host.run(worker, "belongings.add.v1", { name: "Projector" }) as { thing: { id: string } };
@@ -130,12 +131,34 @@ describe("sharing a thing of one's own", () => {
   });
 });
 
+/** Adding to one's own list, and a change that was refused, are nobody's news. */
+describe("what the team is told of", () => {
+  it("each change once it is saved, from the row or the page, without names or notes", async () => {
+    team.put("u1", "i:1", drill); team.put("u1", "i:2", { ...drill, name: "Ladder" });
+    await host.run(worker, "belongings.add.v1", { name: "My lamp" });
+    await mount();
+    await press("Studio");
+    await press("Drill");
+    await press("Take it"); await press("Undo");
+    await press("Take it"); await press("Close"); await press("Drill is back");
+    expect(shell.did).toEqual(["Drill: took it", "Drill: undid that", "Drill: took it", "Drill: brought it back"]);
+    shell.did.length = 0;
+    await press("Ladder");
+    team.state.refuse = "collab_conflict";
+    await press("Take it");
+    expect(shell.did).toEqual([]);
+  });
+});
+
 describe("borrowing", () => {
   it("takes a free thing, says when it is back, and returns it", async () => {
     team.put("u1", "i:1", drill);
     await mount();
     await press("Studio");
     expect(rows("Everything shared")).toEqual([expect.stringContaining("Free · Shelf")]);
+    // To a screen reader it is a list, and the dot is not read.
+    expect([...root.querySelectorAll("ul")].map((l) => l.getAttribute("role"))).toEqual(["list"]);
+    expect([...root.querySelectorAll("ul [aria-hidden]")].some((e) => e.textContent?.includes("·"))).toBe(true);
     await press("Drill");
     await press("Take it");
     expect(text()).toContain("You have it: Drill");

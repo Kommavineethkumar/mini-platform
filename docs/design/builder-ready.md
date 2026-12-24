@@ -41,7 +41,8 @@ the person's own. It is changed afterwards like any other: by hand in Edit, or b
 Examples show until the person adds something of their own, and a line says so. A record that needs another (a loan needs an item, a
 task a project) asks for that one first and goes on to the other. A person is told what is missing beside the field. Remove takes what
 belongs to a record with it, and Undo brings all of it back. Escape does not throw away what was typed. Search and filters show only
-when there is enough to look through. The widget and the reminders (nine in the morning of the day) are worked out from the person's own
+when there is enough to look through. A list draws 100 rows and a button for more. A record found in Mini's search, or pressed in the widget,
+opens as a press on it does. The widget and the reminders (nine in the morning of the day) are worked out from the person's own
 records, with dates written out, so they stay right while the app is closed.
 
 ## Adding one

@@ -51,7 +51,8 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
       {!mine && where === "decide" && <p class="hint">{`${sub.owner.name} decides. Say below whether you use it.`}</p>}
       {(!over || row.users.length > 0) && <section>
         <h3 class="bi-group">Who uses it</h3>
-        {row.users.length > 0 ? <ul class="bi-users">{row.users.map((u) => <li key={u.id} data-flip-key={u.id}><span>{u.id === me.id ? "You" : u.name}</span><span class="muted">{u.uses ? (u.id === me.id ? "use it" : "uses it") : u.id === me.id ? "don't need it" : "doesn't need it"}</span></li>)}</ul>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        {row.users.length > 0 ? <ul class="bi-users" role="list">{row.users.map((u) => <li key={u.id} data-flip-key={u.id}><span>{u.id === me.id ? "You" : u.name}</span><span class="muted">{u.uses ? (u.id === me.id ? "use it" : "uses it") : u.id === me.id ? "don't need it" : "doesn't need it"}</span></li>)}</ul>
           : <p class="muted">Nobody has said yet.</p>}
         {can && !over && <fieldset class="bi-use"><legend class="sr-only">Do you use it</legend>
           <Button size="sm" pressed={uses === true} onClick={() => onUse(row, uses === true ? undefined : true)}>I use it</Button>
