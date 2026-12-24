@@ -159,6 +159,21 @@ describe("filling in a step", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it("reads what is wrong with a list of choices together with the field", async () => {
+    const PICK: ActionInfo = { ...TEST, id: "fixture.pick.v1", title: "Pick it", input: { type: "object", required: ["title", "size"], properties: { title: { type: "string" }, size: { type: "string", enum: ["small", "large"] } } } };
+    await open(recipe([{ action: PICK.id, input: { title: "a" } }]), undefined, [PICK]);
+    await type(field(1, "Title (required)"), "b");
+    await press("Save");
+    const size = field<HTMLSelectElement>(1, "Size (required)");
+    expect(size.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(size.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/\S/);
+    expect(document.getElementById(size.getAttribute("aria-describedby") ?? "")?.querySelector(".rc-err")).not.toBeNull();
+    await pick(size, "Large");
+    expect(size.getAttribute("aria-invalid")).toBeNull();
+    expect(document.querySelector("[data-step] .rc-err")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("goes to a step just added, and asks for what it needs", async () => {
     await open(recipe([{ action: "fixture.do.v1", input: { title: "a", count: 1 } }]));
     await press("Another step…");

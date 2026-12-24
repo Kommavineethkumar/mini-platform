@@ -123,6 +123,9 @@ const MOMENTS: readonly { value: string; label: string }[] = [
   { value: "{{weekAgoMs}}", label: "A week ago" }, { value: "{{monthAgoMs}}", label: "A month ago" }, { value: "{{dayStartMs}}", label: "The start of today" },
   { value: "{{nowMs}}", label: "Now" }, { value: "{{dayEndMs}}", label: "The end of today" }, { value: "{{weekEndMs}}", label: "The end of this week" },
 ];
+/** What a list says under it: its hint and what is wrong with it, together, so a screen reader reads both with the field. */
+const under = (hint: string | undefined, error: string | undefined): ComponentChildren => (error ? <>{hint}<div class={hint ? "hint rc-err" : "rc-err"}>{error}</div></> : hint);
+
 /** A moment, chosen by its name; "Another moment…" is the number itself, or another step's. */
 function MomentField({ value, offers, onChange, label, hint, error, required, place, name }: { name: string; label: string; place: Place; required: boolean; hint?: string | undefined; error?: string | undefined; value: number | string | undefined; offers: () => Offers; onChange: (v: unknown) => void }) {
   const [own, setOwn] = useState(false);
@@ -130,11 +133,10 @@ function MomentField({ value, offers, onChange, label, hint, error, required, pl
   const other = own || (value !== undefined && !known);
   return (
     <>
-      <Select label={required ? `${label} (required)` : label} value={other ? KEPT : known?.value ?? NONE} hint={hint} invalid={!!error && !other}
+      <Select label={required ? `${label} (required)` : label} value={other ? KEPT : known?.value ?? NONE} hint={under(hint, other ? undefined : error)} invalid={!!error && !other}
         options={[...(value === undefined || !required ? [{ value: NONE, label: required ? "Choose…" : "Leave it to the app" }] : []), ...MOMENTS, { value: KEPT, label: "Another moment…" }]}
         onChange={(v) => { setOwn(v === KEPT); if (v !== KEPT) onChange(v === NONE ? undefined : v); }} />
       {other && <TokenField name={`${name}, another moment`} label="Which moment" place={place} offers={offers} numeric value={String(value ?? "")} hint="A time in milliseconds since 1970, or one an earlier step gives." error={error} onInput={(t) => onChange(numberOf(t))} />}
-      {error && !other && <div class="hint rc-err">{error}</div>}
     </>
   );
 }
@@ -145,10 +147,9 @@ function FoundField({ value, onChange, label, hint, error, required, place }: { 
   if (!lists.length && value === undefined) return <div><div class="lbl">{label}{required && <span class="rc-need"> (required)</span>}</div><div class={error ? "hint rc-err" : "hint"}>First add a step before this one that finds things, like “Find my open to-dos”.</div></div>;
   return (
     <>
-      <Select label={required ? `${label} (required)` : label} value={value ?? NONE} hint={hint} invalid={!!error}
+      <Select label={required ? `${label} (required)` : label} value={value ?? NONE} hint={under(hint, error)} invalid={!!error}
         options={[...(value === undefined ? [{ value: NONE, label: "Choose…" }] : []), ...lists.map((l) => ({ value: l.value, label: `The ${thingsOf(l.key)} step ${l.step + 1} finds` })), ...(value !== undefined && !known ? [{ value, label: `Use “${pathWords(wholePath(value) ?? "", place.words)}”` }] : [])]}
         onChange={(v) => { if (v !== NONE) onChange(v); }} />
-      {error && <div class="hint rc-err">{error}</div>}
     </>
   );
 }
@@ -171,9 +172,8 @@ function ChoiceField({ f, value, place, offers, hint, error, onChange }: { f: St
   ];
   return (
     <>
-      <Select label={f.required ? `${f.label} (required)` : f.label} value={at >= 0 ? String(at) : value === undefined ? NONE : KEPT} options={options} hint={hint} invalid={!!error}
+      <Select label={f.required ? `${f.label} (required)` : f.label} value={at >= 0 ? String(at) : value === undefined ? NONE : KEPT} options={options} hint={under(hint, error)} invalid={!!error}
         onChange={(v) => { if (v !== KEPT) onChange(v === NONE ? undefined : v.startsWith("{{") ? v : set[Number(v)]?.value); }} />
-      {error && <div class="hint rc-err">{error}</div>}
     </>
   );
 }

@@ -121,6 +121,10 @@ describe("the Library page", () => {
     return read;
   };
 
+  it("the list that decides how the app updates says what it is for", async () => {
+    await mount([]);
+    expect(root.querySelector('[data-app-section="updates"] select')?.getAttribute("aria-label")).toBe("How this app updates");
+  });
 
   it("names the Host's restored version in history without claiming it is still installed after a later update", async () => {
     // updates.rs records the attempted version in from and the restored version in to, even for a Portal rollback.

@@ -426,6 +426,8 @@ describe("PageView", () => {
     await flush();
     const retry = el().querySelector<HTMLButtonElement>(".page-error button");
     if (!retry) throw new Error("missing PDF retry button");
+    // Said aloud too: a screen reader hears that the page did not come.
+    expect(el().querySelector(".page-error [role=status]")?.textContent).toBe("This page could not be shown");
     retry.focus();
     expect(document.activeElement).toBe(retry);
 

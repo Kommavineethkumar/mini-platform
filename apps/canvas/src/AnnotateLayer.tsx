@@ -250,6 +250,18 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [composeFor, trayOpen, answerFor]);
+  // A card that closes with the keyboard in it gives it back: to the mark or button that opened it, or else to the board.
+  const wasOpen = useRef({ composeFor, trayOpen, answerFor });
+  useLayoutEffect(() => {
+    const was = wasOpen.current, doc = document;
+    wasOpen.current = { composeFor, trayOpen, answerFor };
+    if (composeFor !== null || trayOpen || answerFor !== null) return;
+    if (was.composeFor === null && !was.trayOpen && was.answerFor === null) return;
+    if (!doc.hasFocus() || (doc.activeElement && doc.activeElement !== doc.body)) return;
+    const mark = [...(pinsRef.current?.querySelectorAll<HTMLElement>(".annot-sent") ?? [])].find((el) => el.dataset.shape === was.answerFor);
+    const pill = was.trayOpen ? dock.current?.querySelector<HTMLElement>(".annot-pill[aria-haspopup]") : null;
+    (mark ?? pill ?? pinsRef.current?.parentElement?.querySelector<HTMLElement>("canvas"))?.focus({ preventScroll: true });
+  }, [composeFor, trayOpen, answerFor]);
   const openAnswers = (shape: ShapeId) => {
     if (composeFor !== null) {
       // Do not repaint an active IME editor just to announce a blocked action.
