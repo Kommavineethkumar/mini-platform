@@ -1,5 +1,8 @@
-import { boardCandidates, runCandidates, focusCandidates, noteCandidates, type Candidate, type SourceId, bare, draft, markdown, personal, scopeKey, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { runCandidates, focusCandidates, noteCandidates, type Candidate, type SourceId, bare, markdown, personal, scopeKey, type Context, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { readPeople, type Member } from "./whosin";
+import { readTasks, type BoardTasks, type Column } from "./boardTasks";
+import { lastOwn } from "./leftOff";
+import { boardCandidates, draftSince, readPicks, sinceOf, sinceWords, type Since, type SinceDraft } from "./sinceLast";
 export interface Client {
   get<T>(key: string): Promise<T | null>;
   set(key: string, value: unknown): Promise<void>;
@@ -47,24 +50,56 @@ export function guardedInvoke(
 }
 export const key = (c: Context, name: string) => `checkin:${scopeKey(c)}:${name}`;
 const base = (c: Context) => c.project ? `projects/${enc(bare(c.project))}` : `workspaces/${enc(bare(c.workspace))}`;
-export async function board(client: Client, c: Context, mine = false): Promise<{ tasks: Task[]; doneColumn: string }> {
+type BoardAnswer = { board: { columns: Column[]; doneColumn?: unknown; reviewWorkflow?: { doneColumn?: unknown } | null }; tasks: Task[] };
+/** The column that means finished: the one the board says, else its last. */
+function doneOf({ columns, doneColumn, reviewWorkflow }: BoardAnswer["board"]): string {
+  const said = [doneColumn, reviewWorkflow?.doneColumn].find((id): id is string => columns.some(c => c.id === id));
+  return said ?? columns.at(-1)?.id ?? "done";
+}
+/** The board in front, or only my tasks on it. A person's own board has nobody else on it, and its tasks mostly do not say whose they are, so there only a bot's are left out. */
+export async function board(client: Client, c: Context, mine = false): Promise<BoardTasks> {
   if (personal(c)) {
-    const r = await client.invoke<{ board: { columns: { id: string }[] }; tasks: Task[] }>("teamboard.tasks.list.v1", mine ? { assignee: "me" } : {});
-    return { tasks: r.tasks, doneColumn: r.board.columns.at(-1)?.id ?? "done" };
+    const r = await client.invoke<BoardAnswer>("teamboard.tasks.list.v1", { limit: 500 });
+    return { tasks: mine ? r.tasks.filter(t => !/^(?:bot|agent):/.test(String(t?.assignee ?? ""))) : r.tasks, columns: r.board.columns, doneColumn: doneOf(r.board) };
   }
-  const r = await client.request<{ board: { columns: { id: string }[] }; tasks: Task[] }>("GET", `${base(c)}/board${mine ? "?assignee=me" : ""}`);
+  const r = await client.request<BoardAnswer>("GET", `${base(c)}/board${mine ? "?assignee=me" : ""}`);
   if (!Array.isArray(r?.board?.columns) || !r.board.columns.every(column => typeof column?.id === "string")
       || !Array.isArray(r.tasks) || !r.tasks.every(task => task && typeof task.id === "string"
         && typeof task.title === "string" && typeof (task.columnId ?? task.column) === "string")) {
     throw new Error("Portal returned an incomplete task board.");
   }
-  return { tasks: r.tasks, doneColumn: r.board.columns.at(-1)?.id ?? "done" };
+  return { tasks: r.tasks, columns: r.board.columns, doneColumn: doneOf(r.board) };
+}
+/** The same board with every task checked, for the parts that go by dates and names. */
+export async function readBoard(client: Client, c: Context, mine = false): Promise<BoardTasks> {
+  const read = await board(client, c, mine), tasks = readTasks(read.tasks);
+  if (!tasks) throw new Error("The Board answered without its tasks.");
+  return { ...read, tasks };
 }
 /** Who can add to a shared project: the people the portal sends with its board, asked for with the fewest tasks. */
 export async function projectPeople(client: Client, c: Context): Promise<Member[] | null> {
   return personal(c) || !c.project ? null : readPeople(await client.request("GET", `${base(c)}/board?assignee=me`));
 }
-export async function makeDraft(client: Client, c: Context): Promise<Draft> { const b = await board(client, c, true); return draft(b.tasks, b.doneColumn); }
+/** The signed-in person's id in a shared project, where only an id says whose a check-in is. */
+export async function signedIn(client: Client): Promise<string | null> {
+  const id = (await client.request<{ user?: { id?: unknown } }>("GET", "me"))?.user?.id;
+  return typeof id === "string" ? bare(id) || null : null;
+}
+/** What counts as new: since the person's own last check-in, or the last 7 days when there is none or it cannot be read. */
+async function readSince(client: Client, c: Context, now: number): Promise<Since> {
+  try {
+    const feed = await updates(client, c);
+    return sinceOf(feed.length ? lastOwn(feed, !personal(c) && c.project ? await signedIn(client) : "only-me") : null, now);
+  } catch { return sinceOf(null, now, true); }
+}
+/** What the person picked for today, when the Board here offers it. */
+const picks = (client: Client) => client.invoke<unknown>("teamboard.today.list.v1", {}).then(readPicks, () => []);
+export async function makeDraft(client: Client, c: Context, now = Date.now()): Promise<SinceDraft> {
+  // The board first: without it there is no draft, and nothing else is asked.
+  const mine = await readBoard(client, c, true);
+  const [picked, since] = await Promise.all([picks(client), readSince(client, c, now)]);
+  return draftSince(mine, picked, since, now);
+}
 const healthValues: Health[] = ["on_track", "at_risk", "off_track"];
 function checkedHistory(value: unknown, message = "The saved check-in history is invalid. Nothing was changed."): Update[] {
   if (!Array.isArray(value) || !value.every(item => item && typeof item.id === "string" && typeof item.body === "string"
@@ -148,17 +183,20 @@ export async function snapshot(client: Client, c: Context, kind: "note" | "repor
 }
 
 export type SourceState = "ok" | "unavailable";
-export interface Gathered { items: Candidate[]; state: Record<SourceId, SourceState> }
-/** Fetch each source independently; a failing source is reported as unavailable, never thrown. */
-export async function gather(client: Client, c: Context): Promise<Gathered> {
+/** `since` says in words from when the items are. */
+export interface Gathered { items: Candidate[]; state: Record<SourceId, SourceState>; since: string }
+const DAY = 86_400_000;
+/** What is new since the person's last check-in, each source fetched independently; a failing source is reported as unavailable, never thrown. */
+export async function gather(client: Client, c: Context, now = Date.now()): Promise<Gathered> {
   const attempt = async (fn: () => Promise<Candidate[] | null>): Promise<Candidate[] | null> => { try { return await fn(); } catch { return null; } };
+  const since = await readSince(client, c, now), sinceDays = Math.min(90, Math.max(1, Math.ceil((now - since.at) / DAY)));
   const [b, a, f, n] = await Promise.all([
-    attempt(async () => { const r = await board(client, c, true); return boardCandidates(r.tasks, r.doneColumn); }),
-    attempt(async () => runCandidates(await client.invoke("agent.runs.list.v1", { limit: 30 }))),
-    attempt(async () => focusCandidates(await client.invoke("focus.digest.list.v1", { sinceDays: 3, limit: 10 }))),
-    attempt(async () => noteCandidates(await client.invoke("notes.list.v1", { limit: 8 }))),
+    attempt(async () => { const mine = await readBoard(client, c, true); return boardCandidates(mine, await picks(client), since, now); }),
+    attempt(async () => runCandidates(await client.invoke("agent.runs.list.v1", { limit: 100 }), since.at)),
+    attempt(async () => focusCandidates(await client.invoke("focus.digest.list.v1", { sinceDays, limit: 50 }), since.at)),
+    attempt(async () => noteCandidates(await client.invoke("notes.list.v1", { limit: 50 }), since.at)),
   ]);
   const parts = { board: b, agent: a, focus: f, notes: n } as const;
   const state = Object.fromEntries((Object.keys(parts) as SourceId[]).map(k => [k, parts[k] ? "ok" : "unavailable"])) as Record<SourceId, SourceState>;
-  return { items: [b, a, f, n].flatMap(x => x ?? []), state };
+  return { items: [b, a, f, n].flatMap(x => x ?? []), state, since: sinceWords(since, now) };
 }

@@ -6,6 +6,24 @@ export function localDay(at: number): number {
   return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000);
 }
 
+/** The day a moment falls on where the person is, as `YYYY-MM-DD`: the way the Board writes a due date. */
+export function dayString(at: number): string {
+  const d = new Date(at), two = (n: number) => String(n).padStart(2, "0");
+  return `${String(d.getFullYear()).padStart(4, "0")}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+/** A `YYYY-MM-DD` day some days later (or earlier), by the calendar. */
+export function plusDays(day: string, n: number): string {
+  const [y = 0, m = 1, d = 1] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/** When a `YYYY-MM-DD` day starts where the person is. */
+export function dayStart(day: string): number {
+  const [y = 0, m = 1, d = 1] = day.split("-").map(Number);
+  return new Date(y, m - 1, d).getTime();
+}
+
 /** A date like "3 Nov", with the year when it is not this year (or always, for text that is kept). */
 export function dateWords(at: number, now: number, year = new Date(at).getFullYear() !== new Date(now).getFullYear()): string {
   return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });

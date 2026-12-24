@@ -17,11 +17,19 @@ export const saysNothing = (line: string): boolean => NOTHING.has(sameWords(line
 /** A line without its bullet, number or checkbox. */
 export const bareLine = (line: string): string => line.replace(BULLET, "").trim();
 
-/** The words of a line, for telling whether two lines say the same thing: no bullet, case or punctuation. */
+/** What this app adds after a task's name when it writes the line: a date that has passed, or what the task waits on. */
+const NOTE = /\s*\((?:was due|waiting on) [^()]*(?:\([^()]*\)[^()]*)*\)\s*$/i;
+/** A line's own words, without that note. */
+export const withoutNote = (line: string): string => line.replace(NOTE, "").trimEnd() || line;
+
+/** The words of a line, for telling whether two lines say the same thing: no bullet, case, punctuation or added note. */
 export function sameWords(line: string): string {
-  const text = bareLine(line).normalize("NFKC").toLowerCase();
+  const text = withoutNote(bareLine(line)).normalize("NFKC").toLowerCase();
   return text.replace(/\p{P}+/gu, " ").replace(/\s+/g, " ").trim() || text;
 }
+
+/** Whether a text already has a line with these words. */
+export const hasLine = (text: string, line: string): boolean => { const words = sameWords(line); return text.split("\n").some(l => l.trim() && sameWords(l) === words); };
 
 function entries(part: string[]): Entry[] {
   const out: Entry[] = [], seen = new Set<string>();

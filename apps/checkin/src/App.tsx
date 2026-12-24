@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
-import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
 import { useKeepFocus } from "./keepFocus";
 import { blank, useKeptDraft } from "./keptDraft";
 import { healthCounts, matches, streak, timeAgo } from "./recent";
 import { useLabs } from "./labs";
-import { signedBy } from "./checkinBody";
+import { hasLine, signedBy } from "./checkinBody";
 import { LeftOffCard, useLeftOff } from "./LeftOffCard";
+import { useLastOwn } from "./useLastOwn";
+import { SaidDoneCard, useSaidDone } from "./SaidDoneCard";
+import { NextToTasks } from "./NextToTasks";
+import { SinceLine } from "./SinceLine";
+import { addDraft, takeOut, type AddedLine, type SinceDraft } from "./sinceLast";
+import { dayString } from "./days";
 import { BlockersStay, useMarkedEntry } from "./BlockersStay";
 import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
@@ -60,7 +66,9 @@ export function App() {
   const showConfirmedCheckin = (confirmed: Update, author?: string) => {
     const u = signedBy(confirmed, author);
     feedWrites.current++;
-    leftOff.posted(u.id);
+    lastOwn.posted(u.id);
+    drafted.current = [];
+    setPosted(labs.nextToTasks ? u : null);
     weeks.pick(null); setOnlyHealth(null);
     setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
   };
@@ -92,6 +100,12 @@ export function App() {
   const sourceChoices = useRef(new Map<string, { title: string; picked: boolean; bucket?: Bucket }>());
   const currentMoved = useRef(moved);
   const healthTouched = useRef(false);
+  /** The lines "Draft from my tasks" wrote, and what it said it went by. */
+  const drafted = useRef<AddedLine[]>([]);
+  const [since, setSince] = useState<SinceDraft | null>(null);
+  const [restAdded, setRestAdded] = useState<AddedLine[]>([]), [allTasks, setAllTasks] = useState(false);
+  /** The check-in just posted, while its Up next lines can still go on the board (Labs). */
+  const [posted, setPosted] = useState<Update | null>(null);
   const setMoved = (next: Record<string, Bucket>) => { currentMoved.current = next; paintMoved(next); };
   const currentPicked = useRef(picked);
   const setPicked = (next: Set<string> | ((current: Set<string>) => Set<string>)) => {
@@ -228,7 +242,7 @@ export function App() {
       setCheckingGates(false);
       setError(null);
       setNotice("");
-      setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setMilestonesLoaded(false); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); healthTouched.current = false;
+      setHeldCheckin(null); setSince(null); setPosted(null); drafted.current = []; setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setMilestonesLoaded(false); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); healthTouched.current = false;
       setCtx(next);
     });
     const b = mini.on("visibility", v => { visible.current = v; if (v) void reload(); });
@@ -388,16 +402,25 @@ export function App() {
   const chosen = list.find(m => m.id === selected);
   const milestoneTasks = personal(ctx) ? tasks : tasks.filter(t => t.milestoneId === selected);
   // One "today" for the counts and for the list of what is behind them.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = dayString(Date.now());
   const ready = readiness(milestoneTasks, checklist, doneColumn, today);
   const gatesKnown = gatesLoaded && signsLoaded && !loadingSigns && loadedSigns.current?.key === key(ctx, `signoffs:${selected}`);
   const reviewedGatesRead = confirmedGatesRead.current;
-  const leftOff = useLeftOff({ on: labs.leftOff, ctx, client, feed, form, edit: change => {
+  const edit = (change: (draft: Draft) => Draft) => {
     if (activeContext.current !== ctx || composingDraft.current.size > 0) return false;
     draftRevision.current++;
     setForm(change);
     return true;
-  } });
+  };
+  const lastOwn = useLastOwn(labs.leftOff || labs.saidAndDone, ctx, client, feed);
+  const leftOff = useLeftOff({ on: labs.leftOff, last: lastOwn, form, edit });
+  const said = useSaidDone({ on: labs.saidAndDone, ctx, client, last: lastOwn, feed, form, edit });
+  // Both start from the last check-in, so one shows. What happened comes first once the Board knows any of its lines; a list
+  // someone has already pressed in stays.
+  const saidFirst = said.first && !leftOff.view?.held.size;
+  // An emptied form (posted, or cleared by hand) says nothing about tasks any more.
+  const emptied = blank(form);
+  useEffect(() => { if (emptied) { drafted.current = []; setSince(null); setRestAdded([]); } }, [emptied]);
   const kept = useKeptDraft({ ctx, owner: personal(ctx) ? "" : draftOwner?.ctx === ctx ? draftOwner.author : null, kv: mini.kv, form, health, restore: draft => {
     if (activeContext.current !== ctx || composingDraft.current.size > 0 || !blank(currentForm.current)) return false;
     draftRevision.current++;
@@ -424,8 +447,11 @@ export function App() {
       });
       if (!draft || scope !== contextRevision.current) return;
       if (revision !== draftRevision.current) { setNotice("Your draft has changed. The task draft was not applied."); return; }
-      setForm(leftOff.keep(draft));
-      setHealth(draft.suggestedHealth);
+      const put = addDraft(currentForm.current, draft, drafted.current);
+      drafted.current = [...drafted.current, ...put.added];
+      setForm(put.form);
+      setSince(draft);
+      if (!healthTouched.current) setHealth(draft.suggestedHealth);
     });
   };
   const pullSources = () => {
@@ -446,6 +472,13 @@ export function App() {
       setMoved(buckets);
     });
   };
+  const restOpen = (since?.more ?? []).filter(line => ![form.done, form.next, form.blockers].some(text => hasLine(text, line)));
+  const startOver = <LinkButton onClick={() => {
+    if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
+    draftRevision.current++; healthTouched.current = false;
+    setForm(empty); setHealth("on_track");
+    (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
+  }}>Start over</LinkButton>;
   const shell = inShell();
   const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : mode === "check" ? "Weekly check" : APP_NAME;
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
@@ -483,7 +516,8 @@ export function App() {
     {mode !== "check" && <><ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p></>}
     <div ref={view} class="mode-view">
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section class="stack">
-      {leftOff.view && <LeftOffCard key={leftOff.view.key} view={leftOff.view} />}
+      {leftOff.view && !saidFirst ? <LeftOffCard key={leftOff.view.key} view={leftOff.view} />
+        : said.view && <SaidDoneCard key={said.view.key} view={said.view} onProblem={setNotice} />}
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form" onKeyDown={e => {
         // Ctrl/Cmd+Enter in a box posts, the same as pressing Post check-in.
         if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing || !(e.target instanceof HTMLTextAreaElement)) return;
@@ -504,22 +538,21 @@ export function App() {
       }}>Ask Agent to refine</MenuItem>}
       </Popover>}
       {gathered ? <section class="stack" aria-label="Draft sources">
-        <div class="entry-head"><p class="muted">Nothing is shared unless you pick it.</p><IconButton icon="x" label="Close" onClick={() => setGathered(null)} /></div>
+        <div class="entry-head"><p class="muted">{gathered.since}. Nothing is shared unless you pick it.</p><IconButton icon="x" label="Close" onClick={() => setGathered(null)} /></div>
         {(Object.keys(sourceLabel) as SourceId[]).map(id => { const items = gathered.items.filter((i: Candidate) => i.source === id), n = items.filter(i => picked.has(i.key)).length; if (!items.length && gathered.state[id] !== "unavailable") return null; return <div role="group" aria-label={`${sourceLabel[id]}, ${items.length} ${items.length === 1 ? "item" : "items"}, ${n} selected`} class="stack" key={id}>
           <h3>{sourceLabel[id]} <span class="muted">({items.length})</span></h3>
-          {gathered.state[id] === "unavailable" ? <p role="status" class="muted">{sourceLabel[id]} is unavailable right now.</p> : items.map((i: Candidate) => <div class="entry-head" key={i.key}>
+          {gathered.state[id] === "unavailable" ? <p role="status" class="muted">{sourceLabel[id]} is unavailable right now.</p> : items.filter(i => allTasks || !i.rest || sourceChoices.current.has(i.key)).map((i: Candidate) => <div class="entry-head" key={i.key}>
             <Checkbox checked={picked.has(i.key)} label={i.title} sub={i.detail} onChange={v => chooseSource(i, v)} />
             {picked.has(i.key) ? <Select<Bucket> ariaLabel={`Move ${i.title} to`} value={moved[i.key] ?? i.bucket} onChange={v => moveSource(i, v)} options={[{ value: "done", label: "Done" }, { value: "today", label: "Today" }, { value: "blockers", label: "Blockers" }]} /> : null}
           </div>)}
+          {items.some(i => i.rest) && <Button size="sm" kind="ghost" class="lab-fold" expanded={allTasks} onClick={() => setAllTasks(v => !v)}>{allTasks ? "Show fewer" : `Show ${items.filter(i => i.rest).length} more open tasks`}</Button>}
         </div>; })}
-        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: currentMoved.current[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched.current) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Add to draft</Button></div>
+        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: currentMoved.current[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => addDraft(f, d).form); if (!healthTouched.current) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Add to draft</Button></div>
       </section> : null}
-      {kept.from !== null && <p class="muted kept-draft" role="status">Your unposted check-in{timeAgo(kept.from) && ` from ${timeAgo(kept.from).toLowerCase()}`} is back. <LinkButton onClick={() => {
-        if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
-        draftRevision.current++; healthTouched.current = false;
-        setForm(empty); setHealth("on_track");
-        (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
-      }}>Start over</LinkButton></p>}
+      {since ? <SinceLine summary={since.summary} open={restOpen.length} added={restAdded.length}
+          onAdd={() => edit(d => { const put = addDraft(d, { ...empty, next: restOpen.join("\n") }); setRestAdded(all => [...all, ...put.added]); return put.form; })}
+          onTakeOut={() => { if (edit(d => takeOut(d, restAdded))) setRestAdded([]); }}>{kept.from !== null && <> {startOver}</>}</SinceLine>
+        : kept.from !== null && <p class="muted kept-draft" role="status">Your unposted check-in{timeAgo(kept.from) && ` from ${timeAgo(kept.from).toLowerCase()}`} is back. {startOver}</p>}
       {/* Each box says what goes in it, so an empty check-in is easy to start. */}
       {([["done", "Completed", "What you finished since your last check-in"], ["next", "Up next", "What you will work on next"], ["blockers", "Blockers", "Anything in your way, or leave it empty"]] as const).map(([field, label, hint]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
@@ -528,7 +561,7 @@ export function App() {
             patch(field, event.target.value);
             composingDraft.current.delete(field);
           }}>
-          <TextArea label={label} value={form[field]} onInput={value => patch(field, value)} rows={3} placeholder={hint} />
+          <TextArea label={label} value={form[field]} onInput={value => patch(field, value)} rows={Math.min(8, Math.max(3, form[field].split("\n").length))} placeholder={hint} />
         </div>
       ))}
       {heldCheckin && <div class="stack">
@@ -621,6 +654,10 @@ export function App() {
         });
       }}>Post check-in</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
       </div>
+      {posted && labs.nextToTasks && <NextToTasks key={posted.id} posted={posted} ctx={ctx} client={client} onClose={() => {
+        setPosted(null);
+        (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
+      }} />}
       {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks} onNotice={setNotice} onOpen={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); marked.open(id); }} />}
       <div class="feed-head"><h2>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}</div>
       {labs.whosIn && sharedFeed && !!feed?.length && <WhoLine key={milestoneScope} feed={feed} ctx={ctx} client={client} />}

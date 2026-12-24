@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 const listeners = vi.hoisted(() => new Map<string, (event: unknown) => void>());
-const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), afterMilestoneSet: vi.fn<() => void>(), beforeSet: vi.fn<() => Promise<void>>(), beforeGet: vi.fn<(key: string) => Promise<void>>(), portalRequest: vi.fn<(account: string, method: string, path: string, body?: unknown) => Promise<unknown>>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done" }] })) }));
+const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), afterMilestoneSet: vi.fn<() => void>(), beforeSet: vi.fn<() => Promise<void>>(), beforeGet: vi.fn<(key: string) => Promise<void>>(), portalRequest: vi.fn<(account: string, method: string, path: string, body?: unknown) => Promise<unknown>>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done", updatedAt: Date.now() }] })) }));
 vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (name: string, listener: (event: unknown) => void) => { listeners.set(name, listener); return () => { listeners.delete(name); }; }, ui: { setTitle: mocks.setTitle, openView: mocks.openView }, cap: async (capability: string, op: string, a: { key: string; keys: string[]; expectedWorkspace?: string; value?: unknown; expected?: { present: boolean; value?: unknown }; replacement?: { value?: unknown } }) => {
   if (capability === "actions.invoke" && op === "list") return { actions: [{ id: "teamboard.tasks.list.v1" }] };
   if (capability !== "storage.kv") throw new Error(`Unexpected capability: ${capability}`);
@@ -44,7 +44,7 @@ it("drafts and hands the live text to the Agent", async () => {
   await act(async () => { await Promise.resolve(); });
   const button = (s: string) => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s), "element");
   await act(async () => { button("Draft from my tasks").click(); });
-  for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
+  for (let i = 0; i < 15; i++) await act(async () => { await Promise.resolve(); });
   expect(host.querySelector("textarea")?.value).toContain("Done work");
   await act(() => openMore());
   await act(async () => { menuItem("Ask Agent to refine").click(); });
@@ -83,7 +83,7 @@ it.each(["not listed", "unreadable", "refused using identical raw words"])("expl
     expect(draft.disabled).toBe(false);
     expect(calls.mock.calls).toEqual([["actions.invoke", "list", {}]]);
     if (outcome === "not listed") expect(mocks.call).not.toHaveBeenCalled();
-    else expect(mocks.call).toHaveBeenCalledExactlyOnceWith("teamboard.tasks.list.v1", { assignee: "me" });
+    else expect(mocks.call).toHaveBeenCalledExactlyOnceWith("teamboard.tasks.list.v1", { limit: 500 });
     expect(mocks.beforeSet).not.toHaveBeenCalled();
     expect(mocks.portalRequest).not.toHaveBeenCalled();
     expect(mocks.openView).not.toHaveBeenCalled();
@@ -1212,7 +1212,7 @@ it("sign-off remove is an icon button with the old name, and only non-zero count
 
   const original = mocks.call.getMockImplementation()!;
   const stuck = { id: "2", title: "Stuck work", columnId: "todo", column: "todo", blocked: true };
-  mocks.call.mockImplementation(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [stuck] }));
+  mocks.call.mockImplementation(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ ...stuck, updatedAt: 1 }] }));
   try {
     await act(async () => { render(<App />, host); });
     const again = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;

@@ -4,8 +4,8 @@ import type { Context } from "../src/core";
 const context: Context = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/p_1" };
 describe("portal requests", () => {
   it("drafts from the active board using the signed-in user's tasks", async () => {
-    const request = vi.fn(async () => ({ board: { columns: [{ id: "open" }, { id: "shipped" }] }, tasks: [{ id: "1", title: "Shipped", column: "shipped" }] }));
-    const client = { request } as unknown as Client;
+    const request = vi.fn(async () => ({ board: { columns: [{ id: "open" }, { id: "shipped" }] }, tasks: [{ id: "1", title: "Shipped", column: "shipped", updatedAt: Date.now() }, { id: "2", title: "Shipped long ago", column: "shipped", updatedAt: 1 }] }));
+    const client = { request, invoke: async () => { throw new Error("not installed"); } } as unknown as Client;
     expect(await makeDraft(client, context)).toMatchObject({ done: "- Shipped", suggestedHealth: "on_track" });
     expect(request).toHaveBeenCalledWith("GET", "projects/p_1/board?assignee=me");
   });
@@ -30,7 +30,7 @@ import { gather } from "../src/service";
 describe("gather", () => {
   it("isolates a throwing source and a malformed one", async () => {
     const invoke = vi.fn(async (action: string) => {
-      if (action === "teamboard.tasks.list.v1") return { board: { columns: [{ id: "done" }] }, tasks: [{ id: "1", title: "T", column: "done" }] };
+      if (action === "teamboard.tasks.list.v1") return { board: { columns: [{ id: "done" }] }, tasks: [{ id: "1", title: "T", column: "done", updatedAt: Date.now() }] };
       if (action === "agent.runs.list.v1") throw new Error("not installed");
       if (action === "focus.digest.list.v1") return { digests: "oops" };
       return { notes: [{ id: "n", text: "Note" }] };

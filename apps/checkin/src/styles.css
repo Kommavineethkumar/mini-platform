@@ -183,3 +183,16 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .glance-part li[data-level="2"] { margin-inline-start: calc(2 * var(--sp-4)); }
 .glance-part li[data-level="3"] { margin-inline-start: calc(3 * var(--sp-4)); }
 .glance-none { margin: var(--sp-2) 0 0; }
+/* What the draft went by: one quiet line over the boxes. */
+.since-line, .kept-draft { margin: 0; }
+/* What you said, what happened: one folded line; open, each planned line has its state at the end, or under it in a narrow pane. */
+.said-card p { margin: 0; }
+.said-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-05) var(--sp-3); font-size: var(--fs-body); }
+.said-card .lab-list { margin-bottom: var(--sp-2); }
+/* Up next into tasks: a quiet line under the form, and its short list. */
+.next-offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.next-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-15) var(--sp-3); padding: var(--sp-2) 0; }
+.next-row > .mini-check { flex: 1 1 220px; min-width: 0; }
+.next-card .lab-head, .next-card .actions { align-items: center; }
+.next-problem { flex-basis: 100%; }
+.next-added .lab-sub { margin-bottom: var(--sp-1); }
