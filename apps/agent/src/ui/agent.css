@@ -999,7 +999,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .run-failed { display: flex; flex-direction: column; gap: var(--sp-2); }
 .run-failed-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .run-error-words { flex: 1; min-width: 0; }
-.run-error-exact > summary { width: fit-content; margin-top: var(--sp-05); color: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.run-error-exact > summary { width: fit-content; white-space: nowrap; margin-top: var(--sp-05); color: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .run-error-exact > div { margin-top: var(--sp-05); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .run-failed > p { margin: 0; font-size: var(--fs-sm); }
 /* Another model that could go on (run/ModelDown.tsx): the button, then where the chat goes with it. */

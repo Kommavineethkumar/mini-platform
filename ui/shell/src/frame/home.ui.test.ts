@@ -219,7 +219,7 @@ it("a request the page is showing has no toast on top of it; it gets one when th
 });
 
 it("a request of the chat on screen has no toast on top of its card; it gets one when another view takes its place", () => {
-  const pane = (appId: string): ShellLayout => ({ ...emptyLayout(), columns: ["p1"], items: [{ id: "p1", appId, viewId: "main", slot: "pane", params: {} }] }) as never;
+  const pane = (appId: string, viewId = "main"): ShellLayout => ({ ...emptyLayout(), items: [{ id: "p1", appId, viewId, slot: "pane", params: {} }] }) as never;
   const chat: SbEntry = { appId: AGENT, id: "conv_1", kind: "chat", title: "Set up Lisbon", state: { active: true }, lastActiveAt: NOW };
   pendingRequests.value = [request as never];
   sb.entries.value = [chat, { ...run("x", true), parentId: "conv_1" }];
@@ -230,6 +230,9 @@ it("a request of the chat on screen has no toast on top of its card; it gets one
   expect(requestToasts(false, NOW)).toHaveLength(1);
   sb.entries.value = [chat, { ...run("x", true), parentId: "conv_1" }];
   layout.value = pane(NOTES);
+  expect(requestToasts(false, NOW)).toHaveLength(1);
+  // The page of a run has no card to answer.
+  layout.value = pane(AGENT, "run");
   expect(requestToasts(false, NOW)).toHaveLength(1);
 });
 

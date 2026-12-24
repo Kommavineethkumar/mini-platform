@@ -28,6 +28,7 @@ import { entries } from "../state/sidebar";
 import { requestRowKeys } from "../state/attention";
 import { keyOf } from "../state/sidebarModel";
 import { onScreenKeys } from "../state/threadModel";
+import { columnSlots } from "../state/layout";
 import { useToastLift } from "./toastLift";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
@@ -130,7 +131,11 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   const inChat = (r: ApprovalRequest) => {
     const [key] = requestRowKeys([r], side, now);
     const run = key ? side.find((e) => keyOf(e) === key) : undefined;
-    return !!run && (here.has(keyOf(run)) || (!!run.parentId && here.has(keyOf({ appId: run.appId, id: run.parentId }))));
+    if (!run) return false;
+    // The app's own main view: a run's page or its side panel shows no such card.
+    const main = appById.value.get(run.appId)?.manifest.views[0]?.id;
+    if (!columnSlots(layout.value, layout.value.mode).some((v) => v?.appId === run.appId && v.viewId === main)) return false;
+    return here.has(keyOf(run)) || (!!run.parentId && here.has(keyOf({ appId: run.appId, id: run.parentId })));
   };
   const snoozes = tide ? snoozedRequests.value : null;
   const stainLab = stainLabOn.value;
