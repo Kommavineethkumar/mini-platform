@@ -19147,7 +19147,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
+      "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -27115,7 +27115,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a local workspace it stays on this device.",
+      "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a personal workspace it stays on this device.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
