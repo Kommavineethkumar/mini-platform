@@ -106,7 +106,8 @@ export function IntentDialog({ ask }: { ask: Ask }) {
     // An input method is choosing text with this press.
     if (e.isComposing || e.keyCode === 229) return;
     const k = pickIndex(e);
-    if (k !== null) { e.preventDefault(); const by = shown[k]; if (by) press(by); return; }
+    // Not the shell's own key for one, two or three panes as well.
+    if (k !== null) { e.preventDefault(); e.stopPropagation(); const by = shown[k]; if (by) press(by); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); move(at + 1); return; }
     if (e.key === "ArrowUp") { e.preventDefault(); move(at - 1); return; }
     if (e.target !== find.current) return;

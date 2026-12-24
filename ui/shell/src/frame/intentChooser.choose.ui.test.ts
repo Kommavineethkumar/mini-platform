@@ -83,6 +83,15 @@ describe("the list", () => {
     await vi.waitFor(() => expect(delivered.at(-1)?.handler).toBe(FEW[1]?.id));
   });
 
+  it("keeps a number for itself: the shell's own ⌘1 to ⌘3 set the panes", async () => {
+    const shell = vi.fn(); window.addEventListener("keydown", shell);
+    await start();
+    await press("9", { ctrlKey: true }); await press("2", { ctrlKey: true });
+    window.removeEventListener("keydown", shell);
+    expect(shell).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(delivered).toHaveLength(1));
+  });
+
   it("shows the field from the start with more than five apps", async () => {
     installed = MANY;
     await start();

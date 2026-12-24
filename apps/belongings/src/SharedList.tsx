@@ -3,7 +3,7 @@
 import { Button, EmptyPanel, Field, IconButton, ListRow, Skeleton, useAutoChunk, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { has, needsMe, type AskRow, type Row, rowText, search, stateText, sumText, wants } from "./equipment";
+import { faultText, has, needsMe, type AskRow, type Row, rowText, search, stateText, sumText, wants } from "./equipment";
 import { useOpensRest } from "./motion";
 import { moveRows } from "./ThingList";
 import type { Equipment } from "./useEquipment";
@@ -13,7 +13,7 @@ const SHOWN = 4;
 
 export interface SharedActions {
   onOpen: (row: Row, keyboard: boolean) => void; onAdd: () => void;
-  onTake: (row: Row) => void; onBack: (row: Row) => void; onHand: (row: Row, to: AskRow) => void; onRemind: () => void;
+  onTake: (row: Row) => void; onBack: (row: Row) => void; onHand: (row: Row, to: AskRow) => void; onWorks: (row: Row) => void; onRemind: () => void;
 }
 const keyboard = (e: Event) => (e as MouseEvent).detail === 0;
 
@@ -28,7 +28,7 @@ export function TeamNote({ shared }: { shared: Equipment }) {
   return <p class="hint bl-note" role="status">{words}</p>;
 }
 
-export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBack, onHand, onRemind }: SharedActions & { shared: Equipment; today: string; openKey: string | null }) {
+export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBack, onHand, onWorks, onRemind }: SharedActions & { shared: Equipment; today: string; openKey: string | null }) {
   const { rows, me, can, state, team } = shared;
   const [query, setQuery] = useState(""), [allWaiting, setAllWaiting] = useState(false);
   const groups = useRef<HTMLDivElement>(null);
@@ -55,6 +55,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
     const why = section === "waiting" ? needsMe(row, me, today) : null;
     if (why === "asks") { const [a, ...more] = row.asks.filter((x) => x.id !== me.id); return `${a?.name} asks for it${a?.note ? `: ${a.note}` : ""}${more.length ? ` · ${more.length} more` : ""}`; }
     if (why === "next") { const b = wants(row.item, today); return b ? `${b.name} has booked it from ${b.from <= today ? "today" : "tomorrow"}` : ""; }
+    if (why === "fault") return `Does not work. ${faultText(row.item, me, today)}`;
     if (why === "free") return "Free now. You asked for it.";
     return section === "all" ? rowText(row, me, today) : stateText(row.item, me, today);
   };
@@ -64,6 +65,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
     return <span data-col="act">{why === "asks" && first
       // Handing over what someone else has would say it changed hands when it did not.
       ? (!row.item.holder || has(row.item, me)) && <Button size="sm" label={`Hand ${row.item.name} to ${first.name}`} onClick={() => onHand(row, first)}>Hand it over</Button>
+      : why === "fault" ? <Button size="sm" label={`${row.item.name} works again`} onClick={() => onWorks(row)}>It works again</Button>
       : why === "free" || why === "booked" ? <Button size="sm" label={`Take ${row.item.name}`} onClick={() => onTake(row)}>Take it</Button>
       : <Button size="sm" label={`${row.item.name} is back`} onClick={() => onBack(row)}>It's back</Button>}</span>;
   };

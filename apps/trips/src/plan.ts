@@ -1,5 +1,5 @@
 // The plan of a trip, day by day: its own items and, on their days, the bookings. Pure.
-import { capital, type Booking, type BookingType, type Contents, type Trip, type TripRow } from "./core";
+import { capital, type Booking, type BookingType, type Contents, type PlanItem, type Trip, type TripRow } from "./core";
 import { addDays, dayTitle, isTime } from "./days";
 
 export const TYPE_NAMES: Record<BookingType, string> = { flight: "Flight", train: "Train", bus: "Bus", car: "Car", stay: "Stay", ticket: "Ticket", other: "Other" };
@@ -22,6 +22,8 @@ export interface Entry {
   open?: true;
   /** On a shared trip, the teammate who put it on the plan. */
   addedBy?: string;
+  /** On a shared trip, for an idea: whether the person wants to do it, and the names of the others who do. */
+  iWant?: true; wants?: string[];
 }
 export interface Day { day: string; title: string; number: number; today: boolean; past: boolean; entries: Entry[] }
 export interface Layout { days: Day[]; /** With a day that is not one of the trip's. */ outside: Entry[]; ideas: Entry[] }
@@ -40,8 +42,17 @@ function bookingEntries(b: Booking): Entry[] {
 const byTime = (a: Entry, b: Entry): number => { const x = a.time ?? "99", y = b.time ?? "99"; return x < y ? -1 : x > y ? 1 : 0; };
 const byDay = (a: Entry, b: Entry): number => { const x = a.day ?? "", y = b.day ?? ""; return x < y ? -1 : x > y ? 1 : byTime(a, b); };
 
-export function layOut(trip: Pick<Trip, "from" | "to">, c: Pick<Contents, "plan" | "bookings">, today: string): Layout {
-  const all: Entry[] = [...c.bookings.flatMap(bookingEntries), ...c.plan.map(({ by, ...p }): Entry => ({ kind: "item", ...p, ...(by ? { addedBy: by.name } : {}) }))];
+/** Who wants an idea, as `self` reads it. Once it is on a day, that is settled. */
+function wantedBy({ day, wants = [] }: PlanItem, self: string | undefined): Pick<Entry, "iWant" | "wants"> {
+  if (day || !self) return {};
+  const others = wants.filter((w) => w.id !== self).map((w) => w.name);
+  return { ...(others.length < wants.length ? { iWant: true as const } : {}), ...(others.length ? { wants: others } : {}) };
+}
+export const wanting = (e: Pick<Entry, "iWant" | "wants">): number => (e.wants?.length ?? 0) + (e.iWant ? 1 : 0);
+
+/** `self`: who the person is on a shared trip. The ideas that most of them want come first. */
+export function layOut(trip: Pick<Trip, "from" | "to">, c: Pick<Contents, "plan" | "bookings">, today: string, self?: string): Layout {
+  const all: Entry[] = [...c.bookings.flatMap(bookingEntries), ...c.plan.map((item): Entry => { const { by, wants: _wants, ...p } = item; return { kind: "item", ...p, ...(by ? { addedBy: by.name } : {}), ...wantedBy(item, self) }; })];
   const on = new Map<string, Entry[]>();
   const outside: Entry[] = [], ideas: Entry[] = [];
   const { from, to } = trip;
@@ -54,7 +65,7 @@ export function layOut(trip: Pick<Trip, "from" | "to">, c: Pick<Contents, "plan"
   for (let day = from, number = 1; day && to && day <= to; day = addDays(day, 1), number++) {
     days.push({ day, title: dayTitle(day), number, today: day === today, past: day < today, entries: (on.get(day) ?? []).sort(byTime) });
   }
-  return { days, outside: outside.sort(byDay), ideas };
+  return { days, outside: outside.sort(byDay), ideas: ideas.sort((a, b) => wanting(b) - wanting(a)) };
 }
 
 /** What comes next from `today`, `now` on: the next time of today, else something of today without one, else the first of a later day. */
