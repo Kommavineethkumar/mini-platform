@@ -100,10 +100,13 @@ interface CodeClient {
 - **Beside Run and fix** (`src/run`). F8 is one walk through both, in the order of the text (`stopsNow`). A mistake the last run and
   the program both name (`sameMistake`: its words, or the compiler's number) is Code help's: one line under it, one card with the
   repairs, one stop; the run keeps its number in the margin and its row in the results. One card is open at a time.
+- **Beside Errors from your last run** (`src/runerrors`), which tells of a command typed in Terminal. The same rule: a mistake that Code help
+  or a run started here also names is theirs (`twinOf`), and the line keeps the last run's mark in the margin. F8 goes through all of it
+  (`run/stops.ts`), then to the next file the run named; a press on "Last run: 2 errors" goes through that run's alone.
 - **Beside Go to where a name is defined** (`src/names`). F12, F2 and ⌘T are that lab's, and it counts as on while Code help is. While the program is ready its hover is
   the only card the pointer gets, also with ⌘ held; the cards of the two labs asked for from the keyboard take each other's place.
 - **The status bar.** The state is the last thing in it, so it stays where it is: the sign for code with a full dot (ready), a ring
-  (at work) or a "!" (stopped), and in words where there is room. In a narrow pane indentation, language and line count go first; then the count of changes, and last the caret's place while a run has something to say.
+  (at work) or a "!" (stopped), and in words where there is room. In a narrow pane indentation, language and line count go first; then the count of changes, and last the caret's place while a run has something to say. With the last run of Terminal in it these go in a pane of the usual width already, and "Saved" in a narrow one.
 - **One card for one place.** Messages of the same source about the same range are one problem. Places that belong to it (`related`) stand
   in its card, each a press to go there; rust-analyzer's copies of them as hints are dropped. The preferred repair leads, one more stands
   beside it, and "all of them" is only offered when it changes more than this one (`arrange` in `problems/list.ts`).
@@ -123,6 +126,7 @@ interface CodeClient {
   - A JavaScript or TypeScript file that no project includes (a test, a script) is not read by the program. Those that import the
     name from where it is defined are followed by `src/names` and listed under a heading of their own; in a rename they are ticked.
   - `{ total }` is a key and a value: TypeScript would rename both, so the half that keeps its name is written out (`{ total: sum }`).
+  - Every jump, also from the uses and the rename sheet, is one of the Editor's own trail (`src/trail`): one Back for all.
   - Rename shows every place in the list of Replace in every file (`src/replace/Sheet.tsx`) and is done by the same guarded job, with an
     Undo of its own, also under More. A name of one file alone, with nothing to look over, changes at once. Comments, texts and the
     same word in other files are listed under it and not ticked. A file that would have to move (a Rust module) is named, not moved.
