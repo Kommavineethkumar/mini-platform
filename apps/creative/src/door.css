@@ -45,7 +45,7 @@
   position: relative; width: 168px; height: 240px; box-sizing: border-box;
   border-radius: var(--r-round) var(--r-round) var(--r-lg) var(--r-lg);
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 22%, var(--raised)), var(--raised2));
-  border: 1px solid var(--line-2); box-shadow: var(--card-lift);
+  border: 1px solid transparent; box-shadow: var(--card-lift);
   transform-origin: left center; transform-style: preserve-3d;
   animation: door-arrive var(--dur-settle) var(--ease-settle) both;
 }

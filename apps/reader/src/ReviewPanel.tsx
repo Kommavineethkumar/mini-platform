@@ -485,7 +485,7 @@ function ReviewPane(p: ReviewPanelProps) {
       }
     }
   };
-  const finishConfirmedReply = async (pending: PendingReply, receipt: ReplyReceipt | undefined, client: ReviewClient) => {
+  const finishConfirmedReply = async (pending: PendingReply, receipt: ReplyReceipt | undefined, client: ReviewClient, checked = false) => {
     if (!receipt || !matchesReply(pending, receipt)) throw new Error("Your organisation didn't confirm this exact reply. Nothing was sent again.");
     if (!scopeCurrent()) return;
     const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
@@ -493,7 +493,7 @@ function ReviewPane(p: ReviewPanelProps) {
     live?.written();
     editReply(pending.commentId, "");
     if (current()) {
-      setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Your organisation confirmed this reply. Nothing was sent again." });
+      setReplyStatus({ key:replyStatusKey(pending.commentId), message: checked ? "Your organisation confirmed this reply. Nothing was sent again." : "Reply added." });
       didReview("replied to a comment");
     }
     await clearConfirmedReply(pending);
@@ -546,7 +546,7 @@ function ReviewPane(p: ReviewPanelProps) {
       throw error;
     }
     if (!scopeCurrent() || visibleKey.current !== key) return;
-    await finishConfirmedReply(pending, receipt, client);
+    await finishConfirmedReply(pending, receipt, client, true);
   });
 
   const availableStored = ready ? stored : [];
@@ -608,13 +608,13 @@ function ReviewPane(p: ReviewPanelProps) {
       }
     }
   };
-  const finishConfirmedComment = async (id: string, client: ReviewClient, originalReview: string) => {
+  const finishConfirmedComment = async (id: string, client: ReviewClient, originalReview: string, checked = false) => {
     if (!scopeCurrent()) return;
     const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
     confirmedCommentChecks.current.add(id);
     live?.written();
     if (current()) {
-      setReceiptNote({ key, message:"Your organisation confirmed this comment. Nothing was sent again." });
+      setReceiptNote({ key, message: checked ? "Your organisation confirmed this comment. Nothing was sent again." : "Comment added." });
       didReview("commented on it");
     }
     await clearConfirmedComment(id);
@@ -706,7 +706,7 @@ function ReviewPane(p: ReviewPanelProps) {
           || result.revision !== ref.revision || result.contentHash !== saved.hash || result.page !== ref.page) {
         throw new Error("Your organisation didn't confirm this exact comment. Nothing was sent again.");
       }
-      await finishConfirmedComment(saved.id, p.client, ref.reviewId);
+      await finishConfirmedComment(saved.id, p.client, ref.reviewId, true);
     } catch (error) {
       if (error instanceof MiniApiError && error.code === "not_found" && error.status === 404
           && error.message === "Review comment request not found." && scopeCurrent() && visibleKey.current === key) {
@@ -1002,7 +1002,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
       {(p.active.inexact || !p.active.textLayer) && <Fallback page={p.page} text={pageText} reason={p.active.inexact?.reason ?? "no_text"} />}
       <form class="note-form" onSubmit={(e) => { e.preventDefault(); if (!p.compositionIn(e.currentTarget)) void add(); }}>
         <label for="note-body">Comment on {passage ? "the selected passage" : `page ${draft?.ref.page ?? p.page}`}</label>
-        {draft && <p class="note-status" role="status">Draft is on revision {draft.ref.revision}, page {draft.ref.page}.{away ? " Return there before sending." : ""}</p>}
+        {draft && away && <p class="note-status" role="status">Draft is on revision {draft.ref.revision}, page {draft.ref.page}. Return there before sending.</p>}
         {away && <LinkButton size="inline" disabled={p.busy} onClick={e => {
           const button = e.currentTarget;
           const accepted = p.onDraftPage(draft.ref, p.meta.sha256) === true;

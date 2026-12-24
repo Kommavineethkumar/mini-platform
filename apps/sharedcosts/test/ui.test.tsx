@@ -24,6 +24,8 @@ vi.mock("@mini/sdk", async (orig) => {
   };
 });
 import { App } from "../src/App";
+import { DayDialog } from "../src/GroupDialogs";
+import type { Desk, GroupFull } from "../src/shared";
 import { spendingBeside } from "./neighbour";
 
 let host: TestHost, spending: ReturnType<typeof spendingBeside>, restore: () => void, root: HTMLElement;
@@ -381,6 +383,24 @@ describe("settling up", () => {
     expect(state()).not.toContain("Settle up");
     expect(all("button").map(nameOf).filter((n) => n.includes("settle up by"))).toEqual([]);
   });
+  it("shows the day someone else set meanwhile before it is replaced", async () => {
+    const group = { id: "g", name: "Goa", settleBy: "2026-12-27", payments: [] } as unknown as GroupFull, kept: string[] = [];
+    const show = async (settleBy: string | undefined): Promise<void> => { await act(async () => { render(<DayDialog desk={{ today: "2026-12-20" } as Desk} group={{ ...group, settleBy }} onSave={async (d) => { kept.push(d); }} onClose={() => {}} />, root); }); };
+    await show("2026-12-27");
+    await type("Day", "2026-12-29");
+    await show("2026-12-31");
+    await press("Set the day");
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Someone else just set another day: 31 December. Press again to go ahead with yours.");
+    expect(kept).toEqual([]);
+    await press("Set the day");
+    expect(kept).toEqual(["2026-12-29"]);
+  });
+  it("refuses a day that is over before the first cost", async () => {
+    const id = await goa();
+    await run("cost.add", { group: id, what: "Hotel", amount: 100, paidBy: "Ana", date: "2026-12-31" });
+    await expect(run("group.update", { group: id, settleBy: "2026-12-25" })).rejects.toThrow("What is owed now is for costs after that day. Pick a later day.");
+    await run("group.update", { group: id, settleBy: "2026-12-31" });
+  });
   it("explains a balance, line by line", async () => {
     await goa();
     await run("cost.add", { what: "Dinner", amount: 100, paidBy: "Ana", date: "2026-12-18" });
@@ -619,6 +639,20 @@ describe("text from another app", () => {
     await type("Currency it was paid in", "EUR");
     await type("Group", id);
     expect(field("Currency it was paid in")).toBe("EUR");
+  });
+
+  it("keeps what is on a bill when another group is picked, and asks again who had it", async () => {
+    const id = await goa(), flat = ((await run("group.add", { name: "Flat", people: ["Dan"], currency: "INR" })) as { group: { id: string } }).group.id;
+    await open({ group: id });
+    await hand({ text: "Dinner 40" });
+    await press("Items");
+    await type("Item 1, what it was", "Pizza");
+    await type("Item 1, price (₹)", "40");
+    await press("Everyone");
+    await type("Group", flat);
+    expect([field("Item 1, what it was"), field("Item 1, price (₹)")]).toEqual(["Pizza", "40"]);
+    await press("Add cost");
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("Choose who had Pizza.");
   });
 
   it("waits until what is open is closed, one text after the other, and leaves that as it is", async () => {
