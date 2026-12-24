@@ -15109,8 +15109,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.55.0",
-    "sha256": "8e06f2a697d293e497efb97d0e585b3999301ffc233601e0d320dd610617896a",
-    "size": 1640479,
+    "sha256": "1b40a8ce3cf49d461a8d88a4162f26d99c89ab910fb51b73947ff62ac5e9d79d",
+    "size": 1377225,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -18600,47 +18600,6 @@
           "sideEffect": "none",
           "reads": "sealed",
           "handler": "worker"
-        },
-        {
-          "id": "browser.prices.read.v1",
-          "title": "Read the prices on a page",
-          "description": "Looks at a public page once and answers every price on it that is paid again and again, with its plan and how often it is paid. For an app that follows a price page. The page is read signed in nowhere, and nothing is kept.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "url": {
-                "type": "string",
-                "description": "The page's address, on the public web"
-              }
-            },
-            "required": [
-              "url"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "title": {
-                "type": "string",
-                "description": "The page's name, its own words, untrusted"
-              },
-              "prices": {
-                "type": "array",
-                "description": "In the page's order; empty when it shows none",
-                "items": {
-                  "type": "object",
-                  "description": "plan (the name above it, the page's own words, untrusted), amount in the currency's smallest unit (17900 is ₹179.00), currency, guessed (the page shows only a sign many countries share), every and unit (1 month), intro (only at the start), tax and each (for each person)"
-                }
-              }
-            }
-          },
-          "preview": {
-            "kind": "text",
-            "template": "Looks at the prices on {url} once"
-          },
-          "sideEffect": "external",
-          "handler": "worker",
-          "timeoutMs": 120000
         },
         {
           "id": "browser.watch.tick.v1",
@@ -65876,14 +65835,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.60.0",
+    "version": "0.61.0",
     "sha256": "c99a7ade818eb362a00e305f4453b2a62f95c7b6e4bb1904345064b89892e7e9",
     "size": 481435,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.60.0",
+      "version": "0.61.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -68039,6 +67998,11 @@
         },
         {
           "intent": "share.url",
+          "title": "Add to Schedule",
+          "view": "main"
+        },
+        {
+          "intent": "pick.dates",
           "title": "Add to Schedule",
           "view": "main"
         }
