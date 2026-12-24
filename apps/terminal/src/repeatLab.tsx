@@ -28,6 +28,8 @@ export interface RepeatDeps {
   sessions: readonly SessionView[];
   live(id: string): LiveSession | undefined;
   last: LastActions;
+  /** A narrow view: the pill says only how it went. */
+  short: boolean;
   /** Terminal is on screen, and the person has not taken its shells back. */
   looking(): boolean;
   taken(): boolean;
@@ -126,7 +128,7 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
     all.start(id, e.command, e.cwd);
     followed.get(id)?.();
     followed.set(id, folderSaves(place, () => all.touched(id)));
-    mini.ui.toast("It runs again when you save in the Editor, or when a file changes in this folder");
+    mini.ui.toast("It runs again when you save, until you press Stop");
     return null;
   };
   const press = (id: string) => {
@@ -161,21 +163,21 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
       const id = d.activeId;
       if (!on || !id) return null;
       const r = all.get(id), s = d.live(id);
-      if (r) return <MenuItem icon="stop" sub={words(r, s)} onClick={() => { close(); press(id); }}>Stop running this when files are saved</MenuItem>;
+      if (r) return <MenuItem icon="stop" sub={`${words(r, s)} repeats now`} onClick={() => { close(); press(id); }}>Stop running this when files are saved</MenuItem>;
       const e = s?.last.entry;
       if (!e || refusal(id)) return null;
       const command = shortCommand(e);
-      return <MenuItem icon="refresh" sub={s?.covering ? maskedText(command) : command} onClick={() => { close(); press(id); }}>Run this again when files are saved</MenuItem>;
+      return <MenuItem icon="refresh" sub={`${s?.covering ? maskedText(command) : command}, until you stop it`} onClick={() => { close(); press(id); }}>Run this again when files are saved</MenuItem>;
     },
     pill: (run, show) => {
       const id = d.activeId, r = all.get(id);
       if (!id || !r) return null;
       const command = words(r, d.live(id)), said = r.running ? run?.text ?? "Running" : r.outcome?.words;
-      const tip = `${command} runs again when you save${said ? `. Latest: ${said}` : ""}`;
+      const tip = `${command} runs again when you save in the Editor or a file changes in its folder${said ? `. Latest: ${said}` : ""}`;
       return (
         <span class="repeatpill" role="group" aria-label="Repeats on save">
           <button type="button" class="cmdpill" title={`${tip}. Show where it started.`} aria-label={`${tip}. Show where it started`} onClick={show}>
-            <Pill kind={r.running ? "progress" : r.outcome?.kind ?? "neutral"} icon="refresh">Repeats on save{said && <span class="rsaid"> · {said}</span>}</Pill>
+            <Pill kind={r.running ? "progress" : r.outcome?.kind ?? "neutral"} icon="refresh">{said && d.short ? said : `Repeats on save${said ? ` · ${said}` : ""}`}</Pill>
           </button>
           <Button size="sm" kind="ghost" label={`Stop running ${command} when files are saved`} onClick={() => press(id)}>Stop</Button>
         </span>
