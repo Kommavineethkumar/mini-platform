@@ -91,7 +91,7 @@ export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose
     if (!b) return undefined;
     if (b.label.trim() !== r.label.trim()) return `Was ${b.label}. What people put in stays.`;
     const word = r.options?.map((o) => [b.options?.find((x) => x.id === o.id)?.word, o.word.trim()] as const).find(([a, c]) => a && c && a !== c);
-    return word ? `What says ${word[0]} now becomes ${word[1]}.` : undefined;
+    return word ? `${word[0]} becomes ${word[1]}, also in what people put in.` : undefined;
   };
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: it takes the keyboard as it opens, so a screen reader starts at its name
