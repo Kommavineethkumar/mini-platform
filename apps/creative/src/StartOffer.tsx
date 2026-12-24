@@ -13,7 +13,7 @@ import type { SeedCard } from "./talkOver";
 export const OFFER_TITLE = "Start a session about this";
 export const ADD_TITLE = "Add to this session";
 /** The icon each app is shown with wherever Canvas, Creative and Builder hand work to each other. */
-export const APP_ICON = { canvas: "note", creative: "users", builder: "puzzle" } as const;
+export const APP_ICON = { canvas: "lay1", creative: "users", builder: "puzzle" } as const;
 
 /** What another app asks to start a session about: a hand-off from Canvas or Builder (`from`), or anything sent from any app (`sent`, sentIn.ts). */
 export type Offered = Omit<SessionArrival, "from"> & { from?: AppKey; sent?: SentSource; left?: number };
