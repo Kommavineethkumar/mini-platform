@@ -2,6 +2,7 @@
 // and each time the person comes back to this view, which is also how a task just picked there shows up; never on a timer. Until
 // it answers, and when it does not (not installed, off, older, may not say), nothing shows and no room is kept for it.
 // Notes has its own copy (apps/notes/src/ui/OnTasks.tsx).
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, MenuItem, Popover } from "@mini/kit";
 import { mini } from "@mini/sdk";
@@ -61,29 +62,35 @@ export function useOnTasks(back: SessionBack | null, scope: string): OnBoard | n
 const where = (t: OnTask): string => [t.column, t.assignee].filter(Boolean).join(" · ");
 const open = (params: Record<string, unknown>) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params }); } catch { mini.ui.toastError("Board could not be opened. Try again."); } };
 
-/** `up`: its list opens above it, for the recap's foot. */
-export function OnTasksChip({ on: { tasks, total }, up = false }: { on: OnBoard; up?: boolean }) {
+/** A quiet line that opens a short list, which opens above it when `up`. `rows` gets what closes the list before a row acts. */
+export function ListChip({ class: name = "", icon, title, words, label = title, up, rows }: {
+  class?: string; icon: string; title: string; words: string; label?: string; up: boolean; rows: (pick: (run: () => void) => () => void) => ComponentChildren;
+}) {
   const box = useRef<HTMLSpanElement>(null);
   const [list, setList] = useState<{ x: number; y: number } | null>(null);
+  const toggle = () => {
+    const r = box.current?.getBoundingClientRect();
+    setList(list || !r ? null : { x: Math.max(8, Math.min(r.left, window.innerWidth - LIST_WIDTH - 8)), y: up ? r.top - 4 : r.bottom + 4 });
+  };
+  return (
+    <span ref={box} class={`on-tasks ${name}`.trim()}>
+      <Button kind="ghost" size="sm" icon={icon} title={title} haspopup="menu" expanded={!!list} onClick={toggle}><span>{words}</span></Button>
+      {list && <Popover up={up} x={list.x} y={list.y} width={LIST_WIDTH} label={label} onClose={() => setList(null)}>{rows((run) => () => { setList(null); run(); })}</Popover>}
+    </span>
+  );
+}
+
+/** `up`: its list opens above it, for the recap's foot. */
+export function OnTasksChip({ on: { tasks, total }, up = false }: { on: OnBoard; up?: boolean }) {
   const one = total === 1 ? tasks[0] : undefined;
   if (one) {
     const words = `On the Board: ${[one.title, where(one)].filter(Boolean).join(" · ")}`;
     return <Button class="on-tasks" kind="ghost" size="sm" icon={TASK_ICON} title={words} onClick={() => open({ task: one.id })}><span class="on-tasks-words">{words}</span></Button>;
   }
-  const toggle = () => {
-    const r = box.current?.getBoundingClientRect();
-    setList(list || !r ? null : { x: Math.max(8, Math.min(r.left, window.innerWidth - LIST_WIDTH - 8)), y: up ? r.top - 4 : r.bottom + 4 });
-  };
-  const pick = (params: Record<string, unknown>) => { setList(null); open(params); };
   return (
-    <span ref={box} class="on-tasks">
-      <Button kind="ghost" size="sm" icon={TASK_ICON} title="Tasks on the Board that this session is on" haspopup="menu" expanded={!!list} onClick={toggle}><span>On {total} tasks</span></Button>
-      {list && (
-        <Popover up={up} x={list.x} y={list.y} width={LIST_WIDTH} label="Tasks this session is on" onClose={() => setList(null)}>
-          {tasks.map((t) => <MenuItem key={t.id} icon={t.done ? "check" : TASK_ICON} sub={where(t)} onClick={() => pick({ task: t.id })}>{t.title}</MenuItem>)}
-          {total > tasks.length && <MenuItem icon="right" onClick={() => pick({})}>{`${total - tasks.length} more on the Board`}</MenuItem>}
-        </Popover>
-      )}
-    </span>
+    <ListChip icon={TASK_ICON} title="Tasks on the Board that this session is on" label="Tasks this session is on" words={`On ${total} tasks`} up={up} rows={(pick) => <>
+      {tasks.map((t) => <MenuItem key={t.id} icon={t.done ? "check" : TASK_ICON} sub={where(t)} onClick={pick(() => open({ task: t.id }))}>{t.title}</MenuItem>)}
+      {total > tasks.length && <MenuItem icon="right" onClick={pick(() => open({}))}>{`${total - tasks.length} more on the Board`}</MenuItem>}
+    </>} />
   );
 }

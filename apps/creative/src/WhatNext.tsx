@@ -7,6 +7,9 @@ import { Button, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { ADD_TO_TASK, TASK_ICON } from "./addToTask";
 import { MAKE_A_NOTE } from "./recapNote";
 
+export const PLAN_FOLLOW_UP = "Plan a follow-up";
+export const OPEN_FOLLOW_UP = "Open the follow-up";
+
 export interface NextJobs {
   /** The session after this one, once it has ended: started from here, or opened when it is there already (nextSession.ts). */
   nextOne?: { label: string; run: () => void };
@@ -14,7 +17,8 @@ export interface NextJobs {
   send?: () => void;
   /** Make tasks…: opens the sheet; absent when no card could be one. */
   tasks?: () => void;
-  followUp?: () => void;
+  /** Plan a follow-up; once there is one on the Schedule (plans.ts), opening it. */
+  followUp?: { label: string; run: () => void };
   /** Make a note: Notes' own sheet with the recap in it (recapNote.ts). */
   note?: () => void;
   board?: () => void;
@@ -41,7 +45,7 @@ export function WhatNext({ jobs, foot = false }: { jobs: NextJobs; foot?: boolea
         <Popover x={at.x} y={at.y} width={MENU_W} up={foot} label="What next" onClose={() => setAt(null)}>
           {jobs.nextOne && row("play", jobs.nextOne.label, jobs.nextOne.run)}
           {row("check", "Make tasks…", jobs.tasks)}
-          {row("cal", "Plan a follow-up", jobs.followUp)}
+          {jobs.followUp && row("cal", jobs.followUp.label, jobs.followUp.run)}
           {(jobs.tasks || jobs.followUp || jobs.nextOne) && (jobs.note || jobs.board || jobs.app || jobs.link) && <MenuSep />}
           {row("doc", MAKE_A_NOTE, jobs.note)}
           {row("note", "Put on a board", jobs.board)}

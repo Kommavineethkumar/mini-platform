@@ -209,9 +209,12 @@ const isHere = (p: Context): boolean => {
   try { const c = mini.context as Partial<Context> | undefined; return !!c && c.account === p.account && c.org === p.org && c.workspace === p.workspace && c.project === p.project; } catch { return false; /* not hosted yet */ }
 };
 
+/** The place, for a view that opens: named only when it is not where the person is. */
+export const openedIn = (p: TaskPlace): { context?: Context } => (p.context && !isHere(p.context) ? { context: { ...p.context } } : {});
+
 /** Opens the task on its Board. Says why when it could not, else null. */
 export function openTask(place: TaskPlace, task: string): string | null {
-  try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task }, ...(place.context && !isHere(place.context) ? { context: { ...place.context } } : {}) }); return null; }
+  try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task }, ...openedIn(place) }); return null; }
   catch (e) { return `The Board could not be opened. ${sentence(e)}`; }
 }
 
@@ -222,7 +225,7 @@ export async function boardNow(place: TaskPlace, asked: Iterable<string> = []): 
 }
 
 /** The actions installed apps offer, or null when that cannot be told. */
-async function offered(): Promise<ReadonlySet<string> | null> {
+export async function offered(): Promise<ReadonlySet<string> | null> {
   try {
     const list = rec(await mini.cap<unknown>("actions.invoke", "list", {}))?.actions;
     return Array.isArray(list) ? new Set(list.map((a) => str(rec(a)?.id))) : null;
