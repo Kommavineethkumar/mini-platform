@@ -12,7 +12,8 @@ import { peakOf, type Peak } from "../core/peak";
 import { loadStatus } from "../core/status";
 import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/processes";
 import type { Live } from "../live";
-import type { MiniPage } from "../core/advice";
+import { type MiniPage, partAdvice } from "../core/advice";
+import { folderAdvice } from "../core/folderAdvice";
 import { Bars, type BarRow } from "./Bars";
 import { BusyBanner, useBusyNote } from "./BusyBanner";
 import { Legend, LineChart } from "./LineChart";
@@ -112,7 +113,7 @@ function ChartCard({ title, sub, peak, times, series, format, floor, label, tabl
 /** Only Clear cache… sits on the caches row, and only when there is something to clear; Open cache folder is under More. */
 function diskRows(cats: MetricsDiskCategory[], busy: boolean, scanning: boolean, taken: boolean, clear: () => void): BarRow[] {
   return cats.filter((c) => c.bytes > 0 || c.clearable).sort((x, y) => y.bytes - x.bytes).map((c) => ({
-    id: c.id, label: c.label, value: c.bytes, display: bytes(c.bytes), tone: c.id === "caches" ? undefined : "faint",
+    id: c.id, label: c.label, value: c.bytes, about: folderAdvice(c.id), display: bytes(c.bytes), tone: c.id === "caches" ? undefined : "faint",
     note: c.clearable ? (c.clearableBytes > 0 ? `${bytes(c.clearableBytes)} Mini can clear` : "Nothing Mini can clear right now") : plural(c.files, "file"),
     actions: c.clearable && !taken && c.clearableBytes > 0
       ? <button type="button" class="btn sm" disabled={busy || scanning} onClick={clear}>Clear cache…</button>
@@ -166,7 +167,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const copyButton = useRef<HTMLButtonElement>(null);
   const reportText = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => { if (confirm) diskCard.current?.querySelector<HTMLElement>(".confirm button")?.focus(); }, [confirm]);
-  const keepCaches = () => { setConfirm(false); diskCard.current?.querySelector<HTMLElement>(".bar-actions button")?.focus(); };
+  const keepCaches = () => { setConfirm(false); diskCard.current?.querySelector<HTMLElement>(".bar-actions button:not(.bar-ask)")?.focus(); };
   const [busy, setBusy] = useState(false);
   // Results are quiet lines, not banners: `said` under the header for Copy, `diskSaid` in the Disk card for the cache actions.
   const [said, setSaid] = useState<Said | null>(null);
@@ -223,7 +224,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       if (p.rss > rssPeak) rssPeak = p.rss;
     }
     const memRows: BarRow[] = [...snap.groups].sort((a, b) => b.rssBytes - a.rssBytes).map((g) => ({
-      id: g.id, label: nameOf(g), value: g.rssBytes, display: bytes(g.rssBytes), note: `${plural(g.processes, "process", "processes")} · ${pct(g.cpu)} processor`,
+      id: g.id, label: nameOf(g), about: partAdvice(g.kind, g.appId ? { id: g.appId, name: appName(g.appId) } : null), value: g.rssBytes, display: bytes(g.rssBytes), note: `${plural(g.processes, "process", "processes")} · ${pct(g.cpu)} processor`,
     }));
     return {
       times,
@@ -286,7 +287,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
           <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : live.paused ? " (paused)" : ""}.</p>
         </div>
         <div class="row-gap">
-          {!taken && (() => { const st = loadStatus(snap); return <span class="sm-status" title={st.why} data-busy={st.busy ? "" : undefined}><Pill kind={st.busy ? "warn" : "ok"} dot>{st.label}</Pill><span class="sr-only">. {st.why}</span></span>; })()}
+          {/* "Running smoothly" beside a note that says otherwise would be two answers: the note speaks then. */}
+          {!taken && (!busyNote.note || busyNote.note.over) && (() => { const st = loadStatus(snap); return <span class="sm-status" title={st.why} data-busy={st.busy ? "" : undefined}><Pill kind={st.busy ? "warn" : "ok"} dot>{st.label}</Pill><span class="sr-only">. {st.why}</span></span>; })()}
           {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Pond" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
           <button ref={copyButton} type="button" class="btn primary" onClick={() => void copy()}>Copy diagnostics</button>
           <PageMore rows={moreRows} />
@@ -328,14 +330,14 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
 
       <section class="card" aria-label="Memory right now">
         <header class="card-h"><div><h2>Memory right now</h2><p class="muted">Parts can add up to more than the total, because some memory is shared.</p></div></header>
-        <Bars rows={memRows} label="Memory by part of Mini" />
+        <Bars rows={memRows} label="Memory by part of Mini" openPage={actions.openPage} />
       </section>
 
       <section ref={diskCard} tabIndex={-1} class="card" aria-label="Disk">
         <header class="card-h">
           <div><h2>Disk</h2><p class="muted">{disk.scannedAt ? `Counted ${ago(disk.scannedAt, snap.t)}${disk.partial ? ". Partly: there are very many files." : "."}` : "Adding up Mini's folders…"}{disk.scanning && disk.scannedAt ? " Counting again…" : ""}</p></div>
         </header>
-        {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, taken, () => setConfirm(true))} label="Disk use by folder" /> : <EmptyPanel size="compact" icon={null} title="This takes a moment the first time." />}
+        {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, taken, () => setConfirm(true))} label="Disk use by folder" openPage={actions.openPage} /> : <EmptyPanel size="compact" icon={null} title="This takes a moment the first time." />}
         {confirm && caches && !taken && (
           <div class="confirm" role="alertdialog" aria-labelledby="clr-t" aria-describedby="clr-d" onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.preventDefault(); e.stopPropagation(); keepCaches(); } }}>
             <b id="clr-t">Clear {bytes(caches.clearableBytes)} of caches?</b>

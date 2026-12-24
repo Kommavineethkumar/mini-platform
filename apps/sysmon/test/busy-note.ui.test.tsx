@@ -60,3 +60,10 @@ it("leaves its place to an error, and to the pond's own sentence", async () => {
   await mount([at(1000, "webview", 2 * GB)], true);
   expect(note()).toBeNull();
 });
+
+it("does not say Running smoothly beside a note that says a part is busy", async () => {
+  const { look } = await mount([at(1000, "webview", 2 * GB), at(3000, "webview", 0.2 * GB)]);
+  expect(root.textContent).not.toContain("Running smoothly");
+  await look();
+  expect(root.textContent).toContain("Running smoothly");
+});

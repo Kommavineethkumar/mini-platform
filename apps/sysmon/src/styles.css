@@ -92,7 +92,13 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .bar-fill { height: 100%; background: var(--s1); border-radius: 3px; transition: width var(--dur-layout) var(--ease); }
 .bar-fill.faint { background: var(--series-rest); }
 .bar-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-25); margin-top: 5px; font-size: var(--fs-sm); flex-wrap: wrap; }
-.bar-actions { display: inline-flex; gap: var(--sp-15); }
+.bar-actions { display: inline-flex; gap: var(--sp-15); margin-inline-start: auto; }
+/* Quiet, since every row has one, with its last letter under the row's number. */
+.sm .bar-ask { color: var(--muted); margin-inline-end: calc(-1 * var(--sp-2)); }
+.sm .bar-ask:hover, .sm .bar-ask[aria-expanded="true"] { color: var(--ink); }
+/* "What is this?" under a row: a quiet box, its button only as wide as its words. */
+.bar-about { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-15); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); text-wrap: pretty; }
+.bar-about-help { color: var(--ink2); }
 :root[data-motion="reduced"] .bar-fill { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bar-fill { transition: none; } }
 
