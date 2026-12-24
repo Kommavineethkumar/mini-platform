@@ -32,7 +32,7 @@ export interface MonthGridProps {
   leads?: ((o: Occurrence) => boolean) | undefined;
   hour12: boolean;
   onOpen(o: Occurrence): void;
-  onOpenItem(it: OverlayItem): void;
+  onOpenItem(it: OverlayItem, at: HTMLElement): void;
   onOpenDay(day: number): void;
   /** The whole month, for the settle when another view takes its place. */
   rootRef?: Ref<HTMLElement>;
@@ -111,7 +111,7 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
                         const it = row.it;
                         return (
                           <li key={it.id} data-flip-key={flipKey(it.id)}>
-                            <button type="button" class={`month-ev ov ${it.source}`} data-event={it.id} tabIndex={tabIndex} title={`${it.title} · Open in ${overlayApp(it)}`} onClick={() => onOpenItem(it)}>
+                            <button type="button" class={`month-ev ov ${it.source}`} data-event={it.id} tabIndex={tabIndex} title={`${it.title} · Open in ${overlayApp(it)}`} onClick={(e) => onOpenItem(it, e.currentTarget)}>
                               <Icon name={overlayIcon(it)} size={11} /><span class="t">{it.title}</span>
                             </button>
                           </li>

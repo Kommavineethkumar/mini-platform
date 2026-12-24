@@ -1,0 +1,23 @@
+/* Wrapping up a project: the dialog (frame/WrapUpDialog.tsx) and what Home says of a finished one (frame/FinishedCard.tsx). A finished
+   project is a fact, so its edge is whole and the suggestions wait while it is up. */
+.wrap-part { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+.wrap-part legend { padding: 0; }
+.wrap-all { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit); color: var(--muted); font-size: var(--fs-sm); }
+.wrap-count { margin: 0; line-height: 1.4; }
+.wrap-open { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); list-style: none; line-height: 1.4; }
+.wrap-open small { margin-inline-start: var(--sp-2); }
+.wrap-open :is(small, .wrap-more) { color: var(--muted); font-size: var(--fs-sm); }
+
+.finished-place { display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; box-sizing: border-box; padding: var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); color: var(--ink); text-align: start; }
+.finished-top { display: flex; align-items: center; gap: var(--sp-3); }
+.finished-mark { flex: none; display: grid; place-items: center; inline-size: var(--sp-8); block-size: var(--sp-8); border-radius: var(--r-round); background: var(--ok-wash); color: var(--ok-ink); }
+.finished-head { min-width: 0; overflow-wrap: anywhere; }
+.finished-head h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; }
+.finished-head p, .finished-said small { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.finished-said { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); overflow-wrap: anywhere; }
+.finished-said p { margin: 0; font-size: var(--fs-body); line-height: 1.4; white-space: pre-line; }
+.finished-said p[data-cut] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; line-clamp: 5; }
+.finished-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.finished-place ~ :is(.first-day, .season-card, .mise, .next-thing, .starter-offer) { display: none; }
+:is(.new-here, .handed, .first-day, .work-left) ~ .wrap-ready, .wrap-ready ~ :is(.season-card, .mise, .next-thing, .starter-offer) { display: none; }
+@media (forced-colors: active) { .finished-place, .finished-said, .wrap-open { border: var(--bw) solid CanvasText; } }

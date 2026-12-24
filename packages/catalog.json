@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.41.0",
+    "version": "1.42.0",
     "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
     "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.41.0",
+      "version": "1.42.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5488,7 +5488,7 @@
           "key": "memoryLearnQuietly",
           "type": "boolean",
           "title": "Learn while it works",
-          "description": "The agent saves lasting facts and preferences on its own (you can see, edit and forget them). Off: it only suggests them and you confirm.",
+          "description": "The agent saves lasting facts and preferences you mention on its own (you can see, edit and forget them). What it only read on a web page waits for you in Memory. Off: it only suggests them and you confirm.",
           "default": true
         },
         {
@@ -7626,8 +7626,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.9.0",
-    "sha256": "d9741b2cf09e089f7729e8d0480cdd22645a0323ef01c965c7ab871ea1f960aa",
-    "size": 272928,
+    "sha256": "84aed90df15c77ad0a7397bf4e7e75877bc2b9608de9118f95d8f1bc10418da4",
+    "size": 273904,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -14173,8 +14173,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.38.1",
-    "sha256": "6db1ca05d8376945e542131c54662c83dc2ba4651b18b935102d31b9e31e36d2",
-    "size": 1153698,
+    "sha256": "beebb4d54caac3129b76da20b54651786b2b93ef8c73f4f894e6a27dba5e5fdc",
+    "size": 1154013,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -25168,14 +25168,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.11.0",
-    "sha256": "e89dbf09967581d5d5d762aadc351cfd1bd81264f0987d92f153d0fc88876a77",
-    "size": 298991,
+    "version": "0.12.0",
+    "sha256": "2d6bd4bd21888aa6bea3dfb2d38e657fd5fb21870e5a9a93591bd7424017a90f",
+    "size": 302306,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25218,6 +25218,30 @@
         {
           "id": "shell.views",
           "reason": "Open that note in Notes when you press it, and open Recipes to put your shopping list in a note every week when you press for it"
+        },
+        {
+          "id": "schedule",
+          "reason": "Tell you in the morning what is for dinner tonight"
+        },
+        {
+          "id": "notify",
+          "reason": "Show the morning reminder"
+        }
+      ],
+      "settings": [
+        {
+          "key": "remind",
+          "type": "boolean",
+          "title": "Remind me in the morning",
+          "description": "Says what you planned for tonight, when you cook a shared dinner, and when nobody cooks it yet. Nothing on other days. Only while Mini is open.",
+          "default": false
+        },
+        {
+          "key": "remindAt",
+          "type": "string",
+          "title": "Time of the reminder",
+          "description": "On a 24-hour clock, like 09:00.",
+          "default": "09:00"
         }
       ],
       "provides": [
@@ -28164,6 +28188,32 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "cookbook.remind.v1",
+          "title": "Send the morning reminder",
+          "description": "Scheduled once a day while the person has the morning reminder on: tells them what is for dinner tonight, when they cook a shared dinner, and when nobody cooks it yet, at most once a day. Only Cookbook itself can run it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Tells you what is for dinner tonight"
+          }
         },
         {
           "id": "cookbook.widget.tonight.v1",
@@ -32898,14 +32948,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.11.0",
-    "sha256": "9dc08a7a3076610d06f937240f69553eccc0f91b70bbf44e9508d6309f3a5a80",
-    "size": 256978,
+    "version": "0.12.0",
+    "sha256": "609a0dab7f8ee580976698fe2afc6082696a4993fe8fe637d0764f343b9ca0bd",
+    "size": 259948,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52215,8 +52265,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.19.0",
-    "sha256": "7cf51fcd19b5153278749d9252a0e48b87f62a2ff3ec2ad7a7f7ca917bcefdd1",
-    "size": 451342,
+    "sha256": "cc632036cc20915e3461925d916c8bafef437c582cb5c86d4ed388a54ea3546b",
+    "size": 451466,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -54485,14 +54535,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "sha256": "74b42234f5c4f8a4521b1c87c80344f168587cfd92b815279ce2ebdf4a31aa5e",
     "size": 348341,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54816,14 +54866,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.27.0",
-    "sha256": "f4e9541442f35e27c11fa8f2fb1b3f63692f23a45d5a1869d1111c24f2ea9fcd",
-    "size": 399993,
+    "version": "0.28.0",
+    "sha256": "9d8a91606772306b11f51886a610d35a0c5d52efbad9ce70c72e0d33f0268fd4",
+    "size": 400790,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.27.0",
+      "version": "0.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -56238,7 +56288,7 @@
           "key": "labsBring",
           "type": "boolean",
           "title": "Labs: Have things ready for a meeting",
-          "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. Other apps are only asked while you search. Off by default; also in Settings › Labs.",
+          "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. Other apps are only asked while you search. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
