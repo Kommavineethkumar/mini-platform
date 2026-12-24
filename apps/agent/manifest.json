@@ -4629,8 +4629,8 @@
     {
       "key": "costBudgetUsd",
       "type": "string",
-      "title": "Cost budget per run (USD)",
-      "description": "Empty means unlimited; 0 prevents model calls. Estimated cost uses the model price table.",
+      "title": "Spending limit per run (USD)",
+      "description": "A run pauses and asks you before it goes over this, and stops if you are not there. Empty: no limit. 0 allows no model calls.",
       "default": ""
     },
     {
