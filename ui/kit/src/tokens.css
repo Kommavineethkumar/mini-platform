@@ -1205,10 +1205,12 @@ button.collab-pill:active, .presence-more:active { background: color-mix(in srgb
 .collab-pill[data-copy] { border-style: double; border-width: 3px; }
 .collab-pill[data-compact] { justify-content: center; padding: 0 6px; }
 /* An icon among a toolbar's icons: at rest, with nothing to say, it is as quiet as they are. Read-only, a copy or offline keep the ring. */
-.collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
-button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { background: var(--hover); }
+.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
+button.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting]):hover { background: var(--hover); }
 .collab-pill[data-compact] .collab-pill-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .collab-pill-label { overflow: hidden; text-overflow: ellipsis; }
+/* The count stays where the words step back (compact), and keeps its width as it falls. */
+.collab-pill-waiting { flex: none; font-variant-numeric: tabular-nums; }
 .collab-pill-icon { position: relative; display: inline-flex; flex: none; }
 /* The lock hangs 5 px over the icon's edge, so the words start after it, not against it. */
 .collab-pill:not([data-compact]) .collab-pill-icon:has(> .collab-pill-badge) { margin-inline-end: var(--sp-1); }
