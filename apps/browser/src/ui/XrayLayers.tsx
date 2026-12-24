@@ -75,9 +75,9 @@ function PageLayers({ wvId, top, since, cutting, onRead }: XrayLayersProps) {
     <div class="xray-layers" style={{ paddingTop: "var(--sp-15)" }}>
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Scripts by layer</div>
       {l === "failed" ? <>
-        <div role="alert" class="muted">Couldn’t read the scripts for this page.</div>
+        <div role="alert" class="muted" style={{ fontSize: "var(--fs-sm)" }}>Couldn’t read the scripts for this page.</div>
         <Button size="sm" kind="ghost" onClick={retry}>Retry scripts</Button>
-      </> : <div role="status" class="muted">Checking scripts…</div>}
+      </> : <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>Checking scripts…</div>}
     </div>
   );
   return (
