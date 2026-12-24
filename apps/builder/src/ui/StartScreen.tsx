@@ -18,6 +18,8 @@ import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
 import { useFolds } from "./motion";
 import { useReplace } from "./useReplace";
+import type { SeedOffer } from "../core/seed";
+import { SeedOffers } from "./SeedCard";
 import { StarterPicture } from "./StarterPictures";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
 
@@ -63,8 +65,8 @@ export function editedOn(at: number): string {
 const IDEAS: ReadonlySet<string> = new Set([...[...WORK_STARTERS, ...HOME_STARTERS].map((x) => x.text), ...SURPRISES]);
 
 /** The line under the describe box: how to send; for a word or two, a nudge to say more; for an idea as it came, that it can be changed. */
-export function startHint(text: string): string {
-  if (IDEAS.has(text.trim())) return "Change any of it first, or make it as it is";
+export function startHint(text: string, offers: readonly SeedOffer[] = []): string {
+  if (IDEAS.has(text.trim()) || offers.some((o) => o.words === text.trim())) return "Change any of it first, or make it as it is";
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   return words > 0 && words < 4
     ? "A few more words help: what it keeps track of, or who it's for"
@@ -124,6 +126,8 @@ export interface StartScreenProps {
   origin?: { text: string; icon: string; back?: string; onBack?: () => void; onDismiss: () => void; trail?: ComponentChildren };
   /** Make an app from a sketch (Trail, Labs; ui/ArrivedSketch.tsx): the screen drawn on the board, under the note. */
   sketch?: ComponentChildren;
+  /** Make an app from this (Labs; ui/SeedCard.tsx): what another app handed over, above the box, and the apps that suit it, under it. */
+  seed?: { card: ComponentChildren; offers: readonly SeedOffer[] };
   /** Why a send from another app was not filled in, in plain words. */
   problem?: string;
   onDismissProblem?: () => void;
@@ -160,7 +164,7 @@ export function StartScreen(p: StartScreenProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
   // An idea, Clear and "Make “…”" take the place of what is in the box; the person's own words can be put back.
-  const { replace: fill, undo: putBack } = useReplace(text, setText, boxRef, (was) => !IDEAS.has(was.trim()));
+  const { replace: fill, undo: putBack } = useReplace(text, setText, boxRef, (was) => !IDEAS.has(was.trim()) && !p.seed?.offers.some((o) => o.words === was.trim()));
 
   // Your apps: a renamed app keeps the keyboard; a deleted one hands it to the app that took its place, or to the box above.
   // Watched from here, since the list itself goes with the last app.
@@ -173,8 +177,8 @@ export function StartScreen(p: StartScreenProps) {
     <main ref={start} class="bd-start" aria-labelledby="bd-start-h">
       <div class="bd-start-col">
         <div class="bd-start-intro">
-          <h1 id="bd-start-h" class="bd-start-h">What do you want to make?</h1>
-          <p class="bd-start-sub muted">Say it in a sentence. You get an app you can try straight away.</p>
+          <h1 id="bd-start-h" class="bd-start-h">{p.seed ? "What should it become?" : "What do you want to make?"}</h1>
+          <p class="bd-start-sub muted">{p.seed ? "Pick one below, or say it in your own words." : "Say it in a sentence. You get an app you can try straight away."}</p>
         </div>
         {p.problem && (
           <Banner tone="warn" role="status" title={p.problem}
@@ -206,17 +210,18 @@ export function StartScreen(p: StartScreenProps) {
           </div>
         )}
         {p.origin && p.sketch}
+        {p.seed?.card}
         <div class="bd-start-box" ref={boxRef}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">
-            <span class="muted small bd-start-hint" aria-live="polite">{model?.access === "none" && text.trim() ? "Choose a model first. Your words stay here." : startHint(text)}</span>
+            <span class="muted small bd-start-hint" aria-live="polite">{model?.access === "none" && text.trim() ? "Choose a model first. Your words stay here." : startHint(text, p.seed?.offers)}</span>
             {putBack ? <Button kind="ghost" size="sm" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
               : text && <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>}
             <Button kind="primary" size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
           </div>
         </div>
-        <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h">
+        {p.seed ? <SeedOffers offers={p.seed.offers} words={text} onPick={fill} /> : <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h">
           <div class="bd-start-ideas-head">
             <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">Or start from an idea</h2>
             <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>
@@ -241,7 +246,7 @@ export function StartScreen(p: StartScreenProps) {
               ))}
             </ChipGroup>
           )}
-        </section>
+        </section>}
         {resume && <Button class="bd-start-continue" onClick={onContinue}>Continue {recent}</Button>}
         {p.apps !== undefined && <YourApps {...p} onMakeFrom={(words) => {
           fill(words);

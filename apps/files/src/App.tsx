@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
-import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, keepLineEndings, platformKind, listStep, useScrollEdges, personActed, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
+import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, keepLineEndings, platformKind, listStep, useScrollEdges, personActed, useListMotion, useMakeApp, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, relativeTime, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
@@ -30,6 +30,7 @@ import { lineInView } from "./handoff/lineInView";
 import { askRow, contactsRow, editorRow, terminalRow } from "./handoff/rows";
 import { useRowMenu } from "./handoff/useRowMenu";
 import { runOnRows } from "./runOn";
+import { makeAppRows, type OpenFile } from "./makeAppRow";
 import { focusFell } from "./focus";
 import { tablesRow } from "./openInTables";
 import { useDraftKeep } from "./draftKeep";
@@ -267,6 +268,8 @@ export function App() {
   const [saveFail, setSaveFail] = useState<{ path: string; text: string; card: FilesSaveFailureCard } | null>(null);
   const premended = usePremended();
   const tablesLab = useTablesLab(); // Sort and add up a table (Labs: tables/)
+  const [tableRead, setTableRead] = useState<OpenFile["table"]>(); // the table it has on screen
+  const makeApp = useMakeApp();
   const [diskReview, setDiskReview] = useState<{ pending: true } | { text: string; retry?: number; draftMatched?: boolean } | null>(null);
   const diskReviewRequest = useRef(0);
   const closeDiskReview = useCallback(() => {
@@ -1975,7 +1978,7 @@ export function App() {
       return <EmptyPanel fill icon="file" title={basename(selection)} body={preview.summary} attrs={{ role: "group", "aria-label": "PDF document" }}
         action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
     }
-    if (tablesLab && isTableFile(selection, preview)) return <TableView key={previewRequest.current} path={selection} preview={preview} copy={copyText} />;
+    if (tablesLab && isTableFile(selection, preview)) return <TableView key={previewRequest.current} path={selection} preview={preview} copy={copyText} onTable={setTableRead} />;
     if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary} action={tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0]}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
     if (preview.kind === "csv") return <section class="csv-wrap" aria-label="Table" tabIndex={0}><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></section>;
@@ -2083,7 +2086,8 @@ export function App() {
     ]];
     // All of it while it fits; else the rarer ones wait behind "More…".
     const all = groups([copyName], [duplicate]);
-    const run = [...(foreign ? [] : contactsRow(file, unsaved)), ...runOnRows("file", file, runOnHost)];
+    const run = [...(foreign ? [] : contactsRow(file, unsaved)), ...runOnRows("file", file, runOnHost),
+      ...(makeApp && !foreign && preview ? makeAppRows({ path: file, preview, draft: edit ? currentDraft.current : undefined, table: tableRead }, runOnHost) : [])];
     if (roomFor(past.length, all, run.length > 0)) return { groups: [...all.slice(0, 1), past, ...all.slice(1)], extra: run };
     return { groups: groups([], []), extra: [...past, copyName, duplicate, ...run] };
   };

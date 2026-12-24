@@ -1,6 +1,6 @@
 import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, Icon } from "@mini/kit";
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Preview } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import { copyForms, filterRows, haystack, nextSort, rowsLine, showNumber, sortRows, sumUp, type Column, type Sort, type Sum, type Table, widths, windowOf } from "./table";
@@ -106,11 +106,14 @@ function Sheet({ name, table, note, copy, retry }: { name: string; table: Table;
   </div>;
 }
 
-/** A CSV or TSV file that can be put in order, filtered and added up. Only the view changes: nothing is ever written to the file. */
-export function TableView({ path, preview, copy }: { path: string; preview: Preview; copy: (text: string) => Promise<boolean> }) {
+/** A CSV or TSV file that can be put in order, filtered and added up. Only the view changes: nothing is ever written to the file.
+ *  `onTable` hears the table once it is read, and nothing (undefined) when it leaves the screen. */
+export function TableView({ path, preview, copy, onTable }: { path: string; preview: Preview; copy: (text: string) => Promise<boolean>; onTable?: (table: Table | undefined) => void }) {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const [turn, setTurn] = useState(0);
   const read = useTable(path, preview, turn);
+  const table = read.kind === "ready" ? read.table : undefined;
+  useEffect(() => { onTable?.(table); return () => onTable?.(undefined); }, [table, onTable]);
   const again = () => setTurn((n) => n + 1);
   if (read.kind === "reading") return <EmptyPanel fill kind="loading" title={`Reading ${name}`} />;
   if (read.kind === "failed") return <EmptyPanel fill kind="error" title={`Could not read ${name}`} body={read.message} action={{ label: "Try again", icon: "refresh", onClick: again }} />;

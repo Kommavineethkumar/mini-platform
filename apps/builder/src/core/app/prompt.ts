@@ -253,15 +253,18 @@ export function briefSystemPrompt(): string {
  * from the request when there is one (see `briefMessages`), and the page structure for the app's style (`pageText`). The
  * page is counted first and the brief trimmed to what is left, so the whole prompt holds its token budget. The brief's
  * STYLE line never reaches the builder: code writes the style, and the builder only sees the structure it resolves to.
+ * `material` is what the person started the app from (core/seed.ts `materialOf`), when another app handed something over.
  */
-export function createMessages(request: string, notes?: readonly string[], brief?: string, style: Style = DEFAULT_STYLE): PromptMessage[] {
-  const asked = fitAsk(request) + notesText(notes);
+export function createMessages(request: string, notes?: readonly string[], brief?: string, style: Style = DEFAULT_STYLE, material?: string): PromptMessage[] {
+  const asked = fitAsk(request) + notesText(notes) + materialText(material);
   const page = `\n\n${pageText(style)}`;
   const used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(page) + estimateTokens(`\n\n${BRIEF_INTRO}\n`);
   const fitted = brief ? fitBrief(withoutStyle(brief), used) : "";
   const content = fitted ? `${asked}\n\n${BRIEF_INTRO}\n${fitted}` : asked;
   return [system(), { role: "user", content: content + page }];
 }
+
+const materialText = (material?: string): string => (material ? `\n\n${material}` : "");
 
 /** How the page structure is introduced to the builder model, at the end of the build prompt. */
 export const PAGE_INTRO = "PAGE (the structure and controls Mini supplies for this app; the base styles for these classes are already loaded)";
@@ -285,7 +288,7 @@ export interface BriefAsk {
 }
 
 /** The planning turn before a new app is written: the meta-prompt, then the person's request and notes. */
-export function briefMessages(request: string, notes?: readonly string[], ask: BriefAsk = {}, catalog?: string): PromptMessage[] {
+export function briefMessages(request: string, notes?: readonly string[], ask: BriefAsk = {}, catalog?: string, material?: string): PromptMessage[] {
   // The other apps' actions this Mini has (`catalogText`, core/app/crossApp.ts), shown when there are any.
   const others = catalog ? `\n\n${catalog}` : "";
   const rule = ask.answered
@@ -295,7 +298,7 @@ export function briefMessages(request: string, notes?: readonly string[], ask: B
       : "You may not ask a question: decide yourself.\n\n";
   return [
     { role: "system", content: BRIEF_SYSTEM_PROMPT },
-    { role: "user", content: `The person's request:\n${fitAsk(request)}${notesText(notes)}${others}\n\n${rule}Write the build brief.` },
+    { role: "user", content: `The person's request:\n${fitAsk(request)}${notesText(notes)}${materialText(material)}${others}\n\n${rule}Write the build brief.` },
   ];
 }
 

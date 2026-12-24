@@ -1,9 +1,9 @@
 // The editor's quieter menus. `EditorMore`: the one "More" button at the end of the note toolbar, holding what used to be a
 // row of buttons (change kind, copy with its formatting or as Markdown, Also on…, share as a brief, a task on Board, its to-dos on Board, delete), the note as a file: export as
-// Markdown, as a web page or as slides, import Markdown files (NoteFiles.tsx), run a recipe on it (runs/recipeThis.ts), and what agents may do with it. `StartFromMenu`: the empty editor's
+// Markdown, as a web page or as slides, import Markdown files (NoteFiles.tsx), run a recipe on it (runs/recipeThis.ts), make an app from it (makeAppThis.ts), and what agents may do with it. `StartFromMenu`: the empty editor's
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
 import { deckWorthy } from "@mini/deck/markdown";
-import { mini } from "@mini/sdk";
+import { MAKE_APP_LABEL, mini } from "@mini/sdk";
 import { Button, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ADD_WORK_ICON, ADD_WORK_LABEL } from "../addWork";
@@ -35,7 +35,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, onRunRecipe, onSources, onTemplate, onConnections, onAddToTask }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, onRunRecipe, onMakeApp, onSources, onTemplate, onConnections, onAddToTask }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -55,6 +55,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onSources?: () => void;
   /** Open Recipes with this note to run one on (runs/recipeThis.ts). Absent: not offered. */
   onRunRecipe?: () => void;
+  /** Hand the note to Builder to make an app from (makeAppThis.ts). Absent: not offered. */
+  onMakeApp?: () => void;
   /** Make a template of the note (labs): absent while the switch is off. */
   onTemplate?: () => void;
   /** The notes this one links with, both ways (labs). Absent: not offered. */
@@ -81,8 +83,11 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
 
   const slides = open && deckWorthy(draft);
   // A menu stays within ten rows: past that, the ones used least wait behind "More…" and open in place.
-  const rows = [canKind, find, onConnections, true, true, true, true, slides, files.pick, onSources, onFollowUp, onTemplate, onRunRecipe, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
+  const rows = [canKind, find, onConnections, true, true, true, true, slides, files.pick, onSources, onFollowUp, onTemplate, onRunRecipe, onMakeApp, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
   const long = rows > MENU_MOST;
+  // With many labs on, the rows that stay in front can fill the menu by themselves: this one then waits behind "More…" too.
+  const front = [canKind, find, onConnections, true, true, true, onSources, onFollowUp, onTemplate, onRunRecipe, onMakeApp, onPublish && current, setAgentAccess && current, true, canDelete].filter(Boolean).length;
+  const makeAppWaits = long && front > MENU_MOST;
   // The keyboard goes to the first row "More…" brought in.
   useLayoutEffect(() => { if (all) revealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }, [all]);
 
@@ -101,6 +106,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     {slides && <MenuItem icon="present" onClick={() => { close(); files.exportSlides(); }}>Export as slides</MenuItem>}
     {files.pick && <MenuItem icon="upload" onClick={() => { close(); files.pick?.(); }}>Import Markdown files…</MenuItem>}
   </>;
+  const makeAppRow = onMakeApp && <MenuItem icon="puzzle" disabled={!draft.trim()} onClick={() => { close(); onMakeApp(); }}>{MAKE_APP_LABEL}</MenuItem>;
   const placeRows = <>
     {canAlso && <MenuItem icon="link" disabled={!current} onClick={() => { close(); if (!at) return; setFollow("also"); setAlsoMenu({ x: at.x, y: at.y }); }}>Also on…</MenuItem>}
     {canShare && <MenuItem icon="note" disabled={!draft.trim()} onClick={() => { close(); onShareBrief(); }}>Share as project brief…</MenuItem>}
@@ -125,13 +131,14 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {onFollowUp && <MenuItem icon="mail" disabled={!draft.trim()} onClick={() => { close(); onFollowUp(); }}>Write a follow-up…</MenuItem>}
           {onTemplate && <MenuItem icon="doc" disabled={!draft.trim()} onClick={() => { close(); onTemplate(); }}>Make a template…</MenuItem>}
           {onRunRecipe && <MenuItem icon="play" disabled={!draft.trim()} onClick={() => { close(); onRunRecipe(); }}>Run a recipe on this…</MenuItem>}
+          {!makeAppWaits && makeAppRow}
           {!long && placeRows}
           {onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>}
           {!long && taskRow}
           {!long && boardRow}
           {setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
             onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>}
-          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{fileRows}{placeRows}{taskRow}{boardRow}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
+          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{makeAppWaits && makeAppRow}{fileRows}{placeRows}{taskRow}{boardRow}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
           {canDelete && <MenuSep />}
           {canDelete && <MenuItem icon="trash" danger disabled={!current || deleting !== null} onClick={() => { close(); onDelete(); }}>Delete note</MenuItem>}
         </Popover>

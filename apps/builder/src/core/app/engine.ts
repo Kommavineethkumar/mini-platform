@@ -104,6 +104,8 @@ export interface TurnRequest {
   contextWindow?: number;
   /** App notes (Labs): the person's notes for this app, sent below the change. Absent or empty: nothing is added. */
   appNotes?: readonly string[];
+  /** What the person started a new app from, when another app handed it over (core/seed.ts `materialOf`): data, sent below the ask. Only for a new app. */
+  material?: string;
   /**
    * Plan first: before a new app is written, one extra model turn works the request out into a full build brief (the
    * use case, the data, each feature, what Mini offers for it), and the app is written from that. Only for a new app
@@ -252,6 +254,8 @@ function polishFindings(ps: readonly RepairProblem[]): RepairProblem[] {
     .filter((p) => !seen.has(p.message) && seen.add(p.message))
     .slice(0, MAX_POLISH_FINDINGS);
 }
+/** Most of what an app is made from that a small-memory model is sent, in characters. */
+const SMALL_MATERIAL = 3000;
 /** The smallest reply limit the context-window clamp leaves. */
 const MIN_REPLY_TOKENS = 1024;
 /** Room kept free in the context window beyond the prompt and the reply. */
@@ -363,7 +367,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
           ...(changePlan ? { change: changePlan } : {}),
           ...(newPage && style ? { page: pageText(style) } : {}),
         })
-      : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE);
+      : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE, materialFor(request));
     // Steps made for each build: the writing reply plans its own steps. Its lines are stripped from every reply of this turn.
     const strip = Boolean(request.steps);
     if (request.steps && !small) sent = withAsk(sent, app ? STEPS_ASK_CHANGE : STEPS_ASK_NEW);
@@ -563,6 +567,12 @@ async function withDrawings(request: TurnRequest, candidate: Candidate, asked: r
   return { ...candidate, html: applyArt(candidate.html, [...art, ...kept]), header: icon ? { ...candidate.header, drawn: icon } : candidate.header };
 }
 
+/** What the app is made from, cut to a third for a model with a small memory, which needs the room for the app itself. */
+function materialFor(request: TurnRequest): string | undefined {
+  const m = request.material;
+  return m && isSmallMemory(request.contextWindow) && m.length > SMALL_MATERIAL ? `${m.slice(0, SMALL_MATERIAL)}\n[The rest was too long to send.]` : m;
+}
+
 /**
  * The planning turn (plan first): the request worked out into a build brief, or, when the request allows it, the one
  * question the planner needs answered first. A stop or a refusal from the host ends the turn as it would on any request;
@@ -573,7 +583,7 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
   // One question at most, ever: an ask that already carries an answer may not be met with another.
   const mayAsk = Boolean(request.clarify) && !request.answered;
   try {
-    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, catalogText(request.actions, request.ask));
+    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, catalogText(request.actions, request.ask), materialFor(request));
     const reply = await stream(request, messages, "", false, BRIEF_MAX_TOKENS, PLANNING_THINKING);
     const question = mayAsk ? planQuestion(reply) : null;
     if (question) return { question };

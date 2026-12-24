@@ -46,6 +46,8 @@ export interface AppDetailsProps {
   downloaded?: DownloadSaid | null;
   /** Opens Name and icon. */
   onName?: () => void;
+  /** What the app was made from, with the way back (ui/origins.tsx). Absent: it was made from words alone. */
+  origin?: ComponentChildren;
   onClose: () => void;
 }
 
@@ -115,7 +117,7 @@ function Screens({ screens, pictures, onScreen, onChange, onAdd }: {
 }
 
 /** What the app is, what it keeps, what it does in Mini, what it can use, a check and a copy to keep. */
-export function AppDetails({ name, face, version, description, app, pictures, onScreen, check, onAsk, onDownload, downloading = false, downloaded, onName, onClose }: AppDetailsProps) {
+export function AppDetails({ name, face, version, description, app, pictures, onScreen, check, onAsk, onDownload, downloading = false, downloaded, onName, origin, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
   const [all, setAll] = useState(false);
   const fold = useFolds();
@@ -159,6 +161,7 @@ export function AppDetails({ name, face, version, description, app, pictures, on
             </div>
           </AppHero>
         ) : description.trim() && <p class="bd-about-say">{description}</p>}
+        {origin}
         {does.length > 0 && (
           <Section title="What you can do">
             <ul class="bd-about-list">{(all ? does : does.slice(0, SHOWN_LINES)).map((l) => <li key={l}>{l}</li>)}</ul>

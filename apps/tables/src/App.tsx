@@ -1,14 +1,15 @@
 // Tables: open a CSV or Excel file, find, sort, type, save. The desk (desk.ts) holds the files; this file draws it, listens to Mini
 // and to the keys, and shows one line at a time about what needs saying.
-import { Banner, Button, Dialog, Field, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus } from "@mini/kit";
-import { mini } from "@mini/sdk";
+import { Banner, Button, Dialog, Field, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus, useMakeApp } from "@mini/kit";
+import { makeAppRequest, mini } from "@mini/sdk";
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { libraryPage, takenWords } from "./access";
 import { Ask, litRows, RowsLine } from "./Ask";
 import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow } from "./api";
-import { Bar, SheetTabs } from "./Bar";
+import { Bar, sheetName, SheetTabs } from "./Bar";
 import type { OpenFile } from "./desk";
 import { MAX_BYTES, Stopped, TooBig } from "./disk";
+import { tableSeed } from "./makeAppFrom";
 import { ColumnMenu, Grid } from "./parts";
 import { copyName, folderOf, suggestCopy } from "./policy";
 import { useRows } from "./rows";
@@ -90,6 +91,11 @@ export function App() {
     requestAnimationFrame(() => { grid.current?.reveal(row, narrow ? 0 : col); grid.current?.focus(); });
   };
   const startFind = () => { setFinding(true); requestAnimationFrame(() => { findInput.current?.focus(); findInput.current?.select(); }); };
+  const offered = useMakeApp(), sheets = file?.table?.sheets ?? [];
+  const makeApp = offered && ready && file && view && view.shown.columns.length > 0 ? () => {
+    const seed = tableSeed({ name: file.name, path: file.path, sheets: sheets.map((_, i) => sheetName(sheets, i)), sheet: file.sheet, shown: view.shown, rows: view.rows });
+    void mini.intents.send(makeAppRequest(seed)).catch(() => mini.ui.toastError("Tables could not hand this over. Try again."));
+  } : undefined;
   const saveNow = () => { void desk.save(); };
   const startAsk = () => { askInput.current?.focus(); askInput.current?.select(); };
   /** The answer goes, and the table is as it was. The field keeps the keyboard, for the next question. */
@@ -216,7 +222,7 @@ export function App() {
       <input ref={fileInput} type="file" multiple accept=".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(e) => { const i = e.currentTarget, files = [...(i.files ?? [])]; i.value = ""; void openFiles(files); }} />
       {file && <Bar desk={desk} file={file} unsaved={unsaved} canSave={!gate.closed} words={view?.words ?? ""} onWords={(w) => desk.setWords(w)} finding={finding} onFinding={(on) => { if (on) startFind(); else { setFinding(false); desk.setWords(""); } }} findRef={findInput}
-        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} />}
+        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} onMakeApp={makeApp} />}
       {ready && file && <SheetTabs file={file} onSheet={(i) => void desk.setSheet(i)} />}
       <div class="line">{line()}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}

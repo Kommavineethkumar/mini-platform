@@ -88,8 +88,8 @@ describe("an app that cannot take it yet", () => {
     const phone = h("dev.mini.remote/view:main", "Remote", "Send to my phone");
     expect(needsFacts(ALL)).toBe(false);
     expect(needsFacts([...ALL, phone])).toBe(true);
-    expect(usable([...ALL, phone], { phonePaired: false })).toEqual(ALL);
-    expect(usable([...ALL, phone], { phonePaired: true })).toEqual([...ALL, phone]);
-    expect(usable([{ ...phone, intent: "open.url" }], { phonePaired: false })).toHaveLength(1);
+    expect(usable([...ALL, phone], { phonePaired: false, makeApp: false })).toEqual(ALL);
+    expect(usable([...ALL, phone], { phonePaired: true, makeApp: false })).toEqual([...ALL, phone]);
+    expect(usable([{ ...phone, intent: "open.url" }], { phonePaired: false, makeApp: false })).toHaveLength(1);
   });
 });

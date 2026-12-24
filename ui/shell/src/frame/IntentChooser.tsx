@@ -10,7 +10,7 @@
 // (POST /api/v1/intents/deliver): an action runs as the sending app, so the receiver's rules apply; a view is
 // opened with `params: {intent, data}`. After an action the notice offers Open when the handler's manifest says which of its views
 // shows what it made (`result`). The sender only learns the chosen handler's id, never `open`. An app that cannot take anything
-// yet (Remote with no phone paired) is not offered (`usable`).
+// yet (Remote with no phone paired, Builder while Make an app from this is off) is not offered (`usable`).
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Dialog, Icon, Kbd, Toggle } from "@mini/kit";
@@ -19,6 +19,7 @@ import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { appById, openView, readSetting, failToast, toast } from "../state/store";
 import { DEFAULTS_KEY, choiceNoun, copyable, defaultKey, fileFacts, filterHandlers, fitting, intentPress, intentVerb, lastFirst, linkAddress, linkKind, noAppWords, opensDirectly, pickIndex, pinnedView, rememberedChoice, needsFacts, sentPreview, summarize, usable, withDefault } from "../state/intents";
+import { labMakeApp } from "../state/labSignals";
 import { lastHandler, noteHandler } from "../state/intentLast";
 import { recordIntentSeam } from "../state/seamsSession";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
@@ -80,8 +81,10 @@ const FACTS_WAIT_MS = 1200;
 /** `handlers` without those that would only say "not yet". The host is asked only when one of them depends on it. */
 async function ready(handlers: IntentHandler[]): Promise<IntentHandler[]> {
   if (!needsFacts(handlers)) return handlers;
+  const makeApp = labMakeApp.peek();
+  if (!needsFacts(handlers, "phonePaired")) return usable(handlers, { phonePaired: false, makeApp });
   const asked = hostFetch<{ devices?: unknown[] }>("GET", "/api/v1/remote/pairing").then((r) => !!r.devices?.length, () => false);
-  return usable(handlers, { phonePaired: await Promise.race([asked, new Promise<boolean>((done) => setTimeout(() => done(false), FACTS_WAIT_MS))]) });
+  return usable(handlers, { makeApp, phonePaired: await Promise.race([asked, new Promise<boolean>((done) => setTimeout(() => done(false), FACTS_WAIT_MS))]) });
 }
 
 /** What the host answers the shell alone: `open` is what opens the thing the action made (CONTRACT § 3.8, `result`). */

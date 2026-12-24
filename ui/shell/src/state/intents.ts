@@ -103,7 +103,7 @@ export const choiceNoun = (intent: string, data: Record<string, unknown>): strin
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : `takes ${choiceNoun(intent, data)}`;
+  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "make.app" ? "makes apps" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -114,10 +114,11 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes", "make.app"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder, a folder for a terminal and the files that changed, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal, the files that changed and a thing to make an app from, when that one app
+ * opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -158,6 +159,8 @@ const LABELS: Record<string, { verb: string; noun: string }> = {
   "ask.agent": { verb: "Ask", noun: "questions" },
   // Files' "Run a recipe on this…" (its own intent; docs/design/cross-app-flow.md)
   "recipe.run": { verb: "Run a recipe on this", noun: "recipes" },
+  // "Make an app from this…" in any app (sdk/js/src/makeApp.ts)
+  "make.app": { verb: "Make an app from this", noun: "making apps" },
 };
 export const intentVerb = (intent: string) => LABELS[intent]?.verb ?? "Send to";
 /** The words on the chooser's button. */
@@ -297,13 +300,14 @@ export function pickIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boolean
 
 // ---------------------------------------------------------------- handlers that cannot take it yet
 /** What the shell knows about this computer that a handler can depend on. */
-export interface ReadyFacts { /** A phone is paired in Remote. */ phonePaired: boolean }
+export interface ReadyFacts { /** A phone is paired in Remote. */ phonePaired: boolean; /** Make an app from this (labs.makeapp) is on. */ makeApp: boolean }
 /** Handlers that would only say "not yet": offered once what they need is there. One line each. */
 const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts }[] = [
   { appId: "dev.mini.remote", intents: ["share.url", "share.text"], fact: "phonePaired" },
+  { appId: "dev.mini.builder", intents: ["make.app"], fact: "makeApp" },
 ];
 const needOf = (h: IntentHandler) => NEEDS.find((n) => n.appId === h.appId && n.intents.includes(h.intent))?.fact;
-/** Whether any of `handlers` depends on a fact, so the shell only asks when it matters. */
-export const needsFacts = (handlers: readonly IntentHandler[]) => handlers.some((h) => needOf(h) !== undefined);
+/** Whether any of `handlers` depends on `fact` (on any, without one), so the shell only asks the host when it matters. */
+export const needsFacts = (handlers: readonly IntentHandler[], fact?: keyof ReadyFacts) => handlers.some((h) => { const f = needOf(h); return f !== undefined && (!fact || f === fact); });
 /** `handlers` without those that cannot do anything with it now. */
 export const usable = (handlers: readonly IntentHandler[], facts: ReadyFacts) => handlers.filter((h) => { const f = needOf(h); return f === undefined || facts[f]; });
