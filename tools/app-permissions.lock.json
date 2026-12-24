@@ -176,7 +176,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.17.0",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -527,7 +527,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.17.0",
+    "version": "1.16.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

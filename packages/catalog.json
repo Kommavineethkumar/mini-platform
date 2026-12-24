@@ -59227,14 +59227,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.17.0",
+    "version": "1.16.0",
     "sha256": "3b3fcae1c4b2510f2df9a0290d4fd2d49ab312c958b418050aae5a9713d84bf8",
     "size": 611963,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.17.0",
+      "version": "1.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
