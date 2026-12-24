@@ -325,6 +325,7 @@ export class StepsRun {
     this.saving = true; this.changed();
     try {
       const p = note.p, text = runEntry(note.steps.map((s, i) => note.asked.get(i) ?? s.command), p, Date.now());
+      await mini.call("notes.get.v1", { id: note.id }); // a note in Trash could be written to, and nobody would see it
       const out = await mini.call<{ undo?: { action?: unknown; input?: unknown } }>("notes.append.v1", { id: note.id, text, heading: RUNS_HEADING, at: "top" });
       note.saved = note.p === p;
       return typeof out.undo?.action === "string" ? { action: out.undo.action, input: out.undo.input } : null;
