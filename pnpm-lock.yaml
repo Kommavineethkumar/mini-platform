@@ -552,6 +552,9 @@ importers:
 
   apps/portal:
     dependencies:
+      '@mini/briefs':
+        specifier: workspace:*
+        version: link:../../ui/briefs
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -732,6 +735,9 @@ importers:
 
   apps/teamboard:
     dependencies:
+      '@mini/briefs':
+        specifier: workspace:*
+        version: link:../../ui/briefs
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -919,6 +925,28 @@ importers:
   sdk/types: {}
 
   ui/boardkit:
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
+  ui/briefs:
+    dependencies:
+      '@mini/kit':
+        specifier: workspace:*
+        version: link:../kit
+      '@mini/sdk':
+        specifier: workspace:*
+        version: link:../../sdk/js
+      '@mini/types':
+        specifier: workspace:*
+        version: link:../../sdk/types
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8
     devDependencies:
       typescript:
         specifier: 5.9.3

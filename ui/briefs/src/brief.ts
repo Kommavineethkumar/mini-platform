@@ -1,4 +1,4 @@
-// Conversations as briefs (Labs, Board's own `labsInboxBrief` setting, off by default): what a conversation still asks for,
+// Conversations as briefs (Labs, off by default): what a conversation still asks for,
 // which days it names, what was agreed, and whose turn it is. Pure, and worked out on this device from the messages already
 // loaded: no model reads them and nothing is sent.
 //
@@ -6,7 +6,7 @@
 // screen can take the reader there. What it is not sure of ("5/3", "last Friday", "if we go with B") it leaves out.
 import type { Address, ChatMessage, Conversation, Message } from "@mini/types";
 import { previewText, type Names } from "@mini/sdk/conversations";
-import { parseDay } from "./listTasks";
+import { parseDay } from "./day";
 
 // ---------------------------------------------------------------- the lines of a message
 

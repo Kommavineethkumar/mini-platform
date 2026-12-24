@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { lazyComponent } from "./frame/lazy";
-import { boot, firstRun, init, isAuxiliaryWindow, isIslandWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, desktopAppearance, resolvedTheme } from "./state/store";
+import { boot, firstRun, init, isAuxiliaryWindow, isIslandWindow, isLiveCardWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, desktopAppearance, resolvedTheme } from "./state/store";
 import { useLockScreen } from "./frame/LockScreen";
 import { onLinuxDesktop, postDesktop } from "./state/popWindows";
 import { themePackPref } from "./state/themePack";
@@ -21,9 +21,11 @@ import { bootWords, keepBootSwitch, readBootSwitch } from "./frame/hostLostModel
 const loadPalette = () => import("./frame/Palette").then((m) => m.Palette);
 const loadMenuBarPopover = () => import("./pages/menubar/MenuBarPopover").then((m) => m.MenuBarPopover);
 const loadNotchIsland = () => import("./pages/island/NotchIsland").then((m) => m.NotchIsland);
+const loadLiveCard = () => import("./pages/livecard/LiveCardWindow").then((m) => m.LiveCardWindow);
 const Palette = lazyComponent(loadPalette);
 const MenuBarPopover = lazyComponent(loadMenuBarPopover);
 const NotchIsland = lazyComponent(loadNotchIsland);
+const LiveCardWindow = lazyComponent(loadLiveCard);
 
 /** Start fetching this window's own chunk. main.tsx calls it before the first render, so it overlaps the host bootstrap. */
 export function preloadWindow() {
@@ -31,6 +33,7 @@ export function preloadWindow() {
   if (isPaletteWindow) quiet(loadPalette());
   else if (isMenubarWindow) quiet(loadMenuBarPopover());
   else if (isIslandWindow) quiet(loadNotchIsland());
+  else if (isLiveCardWindow) quiet(loadLiveCard());
   else quiet(loadWindowModule());
 }
 
@@ -112,6 +115,7 @@ export function App() {
   useLockScreen(b.state === "ready" && !firstRun.value, !isRuntimeWindow && !isAuxiliaryWindow); // the lock screen and auto-lock (data-protection.md DP9)
   if (isMenubarWindow) return <MenuBarPopover />;
   if (isIslandWindow) return <NotchIsland />;
+  if (isLiveCardWindow) return <LiveCardWindow />;
   if (b.state === "error") return <Failed detail={b.error} />;
   if (isPaletteWindow) return b.state === "loading" ? <Connecting /> : <Palette standalone />;
   // A main or runtime window: its code arrives alongside the host's answer, and the frame needs both.

@@ -30,13 +30,13 @@ function build(b: CopyBox, styles: Copy["styles"]): HTMLElement | SVGElement {
   return el;
 }
 
-/** How much a part is scaled to fit `width`: never up, and never below a third, where nothing could be read. */
-export const copyScale = (w: number, width: number): number => Math.max(1 / 3, Math.min(1, width / w));
+/** How much a part is scaled to fit `width`: up to `most` (by default never up), and never below a third, where nothing could be read. */
+export const copyScale = (w: number, width: number, most = 1): number => Math.max(1 / 3, Math.min(most, width / w));
 
 /** A copy, no wider than `width` and no taller than `height` (what is past that is cut off). */
-export function PageCopyView({ copy, width, height, label }: { copy: Copy; width: number; height: number; label?: string }) {
+export function PageCopyView({ copy, width, height, most, label }: { copy: Copy; width: number; height: number; /** How far it may be scaled up. */ most?: number; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const scale = copyScale(copy.w, width);
+  const scale = copyScale(copy.w, width, most);
   useLayoutEffect(() => {
     const host = ref.current;
     if (!host) return;

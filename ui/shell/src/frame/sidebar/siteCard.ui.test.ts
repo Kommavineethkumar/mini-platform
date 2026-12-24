@@ -76,7 +76,8 @@ describe("resting on a web tab", () => {
     draw(tab()); await rest();
     expect(card()?.querySelector("img[src=x]")).toBeNull();
     expect(card()?.textContent).toContain("<img src=x onerror=alert(1)>");
-    expect(card()?.querySelector("button,a")).toBeNull();
+    // Its one button is Mini's own Expand.
+    expect(card()?.querySelector("button:not(.sb-live-out),a")).toBeNull();
   });
   it("shows the tab's picture only with Preview cards for tabs on, and not beside live facts", async () => {
     vi.mocked(sidebarQuery).mockResolvedValue({ ok: true, card: null });

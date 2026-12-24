@@ -1,6 +1,8 @@
 # Conversations as briefs
 
-Labs, off by default: Board `labsInboxBrief`, for the Inbox view of Board (`apps/teamboard/src/InboxBrief.tsx`, with what it works out in `brief.ts`).
+Labs, off by default, one switch in each app: Board `labsInboxBrief` for its Inbox, and Portal `labsMessagesBrief` for its Messages. Both draw the
+shared parts in `ui/briefs` (`@mini/briefs`): what it works out is in `brief.ts` and `aside.ts`, the list's tabs, undo and keys in `useTriage.tsx`,
+the conversation in `Briefs.tsx`. Each app keeps its own rows, head, writing box and focus.
 It builds on the Inbox described in [messaging-mail-workstream.md](messaging-mail-workstream.md): the same conversations, queue, read marks and composer.
 
 ## The idea
@@ -44,4 +46,5 @@ conversation is read as a brief that its own messages wrote.
 
 ## Not yet
 
-The Portal's Messages screen is a second copy of the Inbox and does not have this. Mini has no outside mail (Gmail, Outlook, IMAP).
+What is put aside is kept by each app, so Board's Inbox and Portal's Messages do not know of each other's. Sharing it, and other devices, needs a
+place on the server. Mini has no outside mail (Gmail, Outlook, IMAP).
