@@ -24,6 +24,7 @@ import { AppWidgets } from "../widgets/Gallery";
 import { helpsWith } from "./findApps";
 import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
+import { addedLabel } from "./installSteps";
 import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, kindOf, sourceFrom, sourceText, worksWith, type EnginePackView, type RichEntry } from "./logic";
 import { EngineFacts } from "./EngineFacts";
 import { AddOnWarningNote } from "./AddOnLoad";
@@ -183,7 +184,7 @@ export function AppDetail(props: {
         <div data-testid="whats-new">
           <Cap>What is new in {e.version}</Cap>
           {e.whatsNew && <div style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
-          {asksMore && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {(e.permissionsAdded ?? []).map((p) => `${p.label || p.id}${p.change === "wider" ? " (wider)" : ""}`).join(", ")}. You review it before it installs.</div>}
+          {asksMore && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {(e.permissionsAdded ?? []).map((p) => `${addedLabel(e, p)}${p.change === "wider" ? " (wider)" : ""}`).join(", ")}. You review it before it installs.</div>}
         </div>
       )}
       {/* LIB-16: a theme pack's preview, light and dark, in the pack's own colours. */}
@@ -219,7 +220,7 @@ export function AppDetail(props: {
             : <>
               <p data-testid="capability-summary" style={{ margin: "var(--sp-1) 0 0", fontSize: textPx(12.5) }}>{capabilitySummary(caps)}</p>
               <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-                {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: "var(--fw-semibold)" }}>{c.id}</span><span class="muted"> · {hereWords(i.sentence)}</span></li>; })}
+                {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span style={{ fontWeight: "var(--fw-semibold)" }}>{i.title}</span><span class="muted"> · {hereWords(i.sentence)}</span></li>; })}
               </ul>
             </>}
         </div>

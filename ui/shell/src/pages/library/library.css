@@ -253,6 +253,8 @@
 .lib-block-sheet[data-kind="yanked"] { background: var(--warn-wash); }
 
 /* The Updates list (LIB-07): the app's name opens its details, drawn as text, not as a button. */
+/* What an update adds can be a sentence: it wraps inside its row. */
+.lib-upd-adds > span { max-width: 100%; white-space: normal !important; overflow-wrap: anywhere; flex: 0 1 auto !important; line-height: 1.35 !important; border-radius: var(--r-md) !important; }
 .lib-upd-name {
   padding: 0;
   border: 0;
@@ -435,7 +437,8 @@
 /* App settings, Granted: the permission's name, and its exact id under it. */
 .lib-cap { display: inline-flex; flex-direction: column; line-height: 1.35; padding: var(--sp-15) 0; }
 .lib-cap b { font-weight: var(--fw-semibold); }
-.lib-cap .mono { font-size: var(--fs-meta); }
+.lib-access .tbl td:first-child { white-space: normal; max-width: none; height: auto; }
+.lib-access .tbl td:not(:first-child) { width: 1%; }
 
 /* Technical details, folded: at the foot of an app's details and of an install review. */
 .lib-tech { font-size: var(--fs-sm); }
@@ -462,6 +465,9 @@
 .lib-touch .cmap-tile[data-state="dim"]:not([data-revoked]) { background: transparent; box-shadow: none; }
 .lib-touch .cmap-top { align-items: flex-start; }
 .lib-touch .cmap-name { white-space: normal; overflow-wrap: anywhere; }
+/* A tile its update added: "Added" goes under a name it has no room beside, rather than break the name. */
+.lib-touch .cmap-tile[data-since] .cmap-top { flex-wrap: wrap; }
+.lib-touch .cmap-tile[data-since] .cmap-name { overflow-wrap: normal; min-width: min-content; }
 
 /* Install from file: Settings has a `.pkg-drop` of its own (settings/packageDrop.css). Once Settings had been open, its dashed
    frame and centring landed on this dialog too: a box in a box, with the drop area squeezed to its words. */

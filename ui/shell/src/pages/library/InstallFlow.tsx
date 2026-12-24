@@ -281,7 +281,7 @@ function TakenNote({ existing, name }: { existing: ExistingApp; name: string }) 
 /** Permission rows, each led by the permission's plain title with its exact id after it in small mono, then a plain sentence;
  *  New marks a change (L2). Each checkbox is named for its permission ("Terminal: Allow") so the name stays put while its
  *  checked state says on or off. */
-export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onToggle?: (id: string, on: boolean) => void }) {
+export function PermissionLines({ lines, plain, onToggle }: { lines: ReviewLine[]; /** Without the exact ids. */ plain?: boolean; onToggle?: (id: string, on: boolean) => void }) {
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
       {lines.map((l) => {
@@ -294,7 +294,7 @@ export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onTo
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: textPx(12.5), display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: "var(--sp-15)" }}>
                 <span class={titled ? undefined : "mono"} style={{ fontWeight: "var(--fw-semibold)" }}>{info.title}</span>
-                {titled && <span class="mono muted" style={{ fontSize: "var(--fs-meta)" }}>{l.id}</span>}
+                {titled && !plain && <span class="mono muted" style={{ fontSize: "var(--fs-meta)" }}>{l.id}</span>}
               </div>
               <div style={{ fontSize: textPx(12.5) }}>{hereWords(info.sentence)}</div>
               {l.reason && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Why: {l.reason}</div>}

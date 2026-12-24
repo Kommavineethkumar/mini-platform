@@ -175,7 +175,7 @@ describe("the map over the pane", () => {
     expect(host.never).not.toHaveBeenCalled();
   });
 
-  it("says there is no undo for access allowed when the app was installed", async () => {
+  it("says where to allow again what was allowed when the app was installed", async () => {
     const host = fakeHost([grant("g2", "host.pty", "user")]);
     const notify = vi.fn();
     act(() => render(h(PaneTouchSheet, { appId: APP, onClose: () => {}, api: host as unknown as PaneTouchApi, notify }), root));
@@ -183,7 +183,7 @@ describe("the map over the pane", () => {
     await act(async () => { tile("host.pty").click(); });
     await flush();
     expect(host.calls).toEqual(["delete g2"]);
-    expect(notify.mock.calls[0][0]).toContain("Allowed when it was installed, so there is no undo here");
+    expect(notify.mock.calls[0][0]).toBe("Notes can no longer reach Terminal. You can allow it again on its page in the Library.");
     expect(putBacksFor(APP, host.grants)).toEqual([]);
   });
 

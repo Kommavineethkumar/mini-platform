@@ -293,6 +293,8 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 
 Grants (JSON is camelCase): `{ id, appId, capability, constraints, scope, decision: "allow"|"deny", grantedBy, createdAt, expiresAt? }`.
 
+A call to an access the person declined or revoked is `capability_not_granted`, with `detail.capability` (the id) and a sentence for people: "Habits is not allowed to use reminders and schedules. You can allow it on Habits' page in the Library." (`mini_contract::capability_use` has the words; programs read the code and the detail, never the sentence.) The person can allow it there at any time (`POST /apps/{id}/grants`, HOST_API), for what the installed version declares and with its limits only. Neither an app, an agent nor an automation can. Revoking `schedule` also stops what the app had scheduled: a run that comes due is not started (said once in Activity), counts as no failure, and the schedule runs again once the person allows it.
+
 ### 3.0 `model/transcribe` (speech to text)
 
 `model/transcribe {audio, mime, language?, provider?, model?}` → `{text}`. Side effect `external` (the person's voice leaves the device for the chosen provider), so agents are asked before using it.
@@ -1769,7 +1771,7 @@ A pane lent view only into another Room or window on this device takes no input:
 
 ### Told when its access changes (What it can touch, labs)
 
-With What it can touch on (`labs.touch`), a revoke the person makes from the map (an app's Library page, its pane's sheet, Settings' What your apps can touch, Don't allow any of it) or a put-back (Undo, pressing a revoked tile again) is told to that app's open views in the same window, so it need not wait for its next call to fail. Types and checks: `sdk/types/accessChange.ts`, shared by the SDK and the shell.
+With What it can touch on (`labs.touch`), a revoke the person makes from the map (an app's Library page, its pane's sheet, Settings' What your apps can touch, Don't allow any of it) a put-back (Undo, pressing a revoked tile again) or an Allow on the app's page is told to that app's open views in the same window, so it need not wait for its next call to fail. Types and checks: `sdk/types/accessChange.ts`, shared by the SDK and the shell.
 
 * **`access.changed`** (shell → app `command`; no manifest declares it, so the host never routes it). `args: {lost, back}`: capability ids the app can no longer reach and can reach again, each at most 64 and once; an id on both sides is dropped from both. Only an area no other grant of the app still reaches is named, so an install grant that stays keeps its area out of `lost`. No grant ids, limits, reasons or other apps. Answer `{told}`.
 * **The SDK answers it by itself** with `{told: true}` and fires `mini.on("access", ({lost, back}) => ...)`; malformed args answer `{told: false}` and fire nothing. An app may register its own `access.changed` with `mini.handle`; that one answers instead.
