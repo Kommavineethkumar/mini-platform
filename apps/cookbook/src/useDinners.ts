@@ -6,7 +6,7 @@ import { type DishOut, dishOut } from "./answers";
 import { call, type Done, type WeekPlan } from "./api";
 import { dayInWords } from "./days";
 import {
-  BRING_MAX, bringKey, cookKey, type CookValue, dayFull, dinnerOf, type Dinner, dinnerKey, haveKey, LEFT_MAX, leftKey, leftOvers, type LeftValue, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
+  BRING_MAX, bringKey, cookKey, type CookValue, dayFull, dinnerOf, type Dinner, dinnerKey, haveKey, LEFT_MAX, leftKey, leftOvers, type LeftValue, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type EatValue, GUESTS_MAX, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
   readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
 import { oneLine } from "./dish";
@@ -181,6 +181,15 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         await send([yes === null ? { op: "del", id: key } : { op: "set", id: key, value: { name: me.name, date: d.date, in: yes } }, ...(!yes && valueAt(brings) ? [{ op: "del" as const, id: brings }] : [])]);
         const what = `for ${d.name}, ${dayInWords(d.date, today)}`;
         return { message: yes ? `You are in ${what}.` : yes === false ? `You are not in ${what}.` : `Took back your word ${what}.`, undo: () => send(back) };
+      },
+      async guests(m, n) {
+        const d = now(m.id), key = eatKey(m.id, meId), back = backTo([key]), cooks = mine(d, meId);
+        if (!Number.isInteger(n) || n < 0 || n > GUESTS_MAX) throw problem(`Choose a whole number from 1 to ${GUESTS_MAX}.`);
+        // Whoever cooks is in without a word, so theirs is only about the guests.
+        const value: EatValue = { name: me.name, date: d.date, in: true, ...(n ? { guests: n } : {}) };
+        await send([!n && cooks ? { op: "del", id: key } : { op: "set", id: key, value }]);
+        told({ dinners: n ? "brings guests to a dinner" : "brings no guests to a dinner after all" });
+        return { message: `You bring ${n ? counted(n, "guest") : "no guests"} to ${d.name}, ${dayInWords(d.date, today)}.`, undo: () => send(back) };
       },
       async bring(m, text) {
         const what = oneLine(text), d = now(m.id), key = bringKey(m.id, meId), had = d.brings.some((b) => b.id === meId);

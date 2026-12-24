@@ -2,7 +2,7 @@
 // and, opened, the earlier dates with what was decided and what was to happen next. One press talks about something again.
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon } from "@mini/kit";
-import { dueSaid, type NextStep } from "./cameOfIt";
+import { stepDone, stepSaid } from "./cameOfIt";
 import { EARLIER_SHOWN, againText, earlierSaid, isHere, type Earlier } from "./earlier";
 import type { Person } from "./model";
 import { cut, type TalkPoint } from "./talk";
@@ -47,7 +47,6 @@ export function EarlierTimes({ times, me, points, onAgain, openTask }: EarlierTi
   const againButton = (key: string, words: string, text: string, what: { text: string } | { point: TalkPoint; start: number }) =>
     !onAgain ? null : isHere(text, points) ? <span class="ear-here"><Icon name="check" size={11} /> On the list for this time</span>
       : <Button type="button" size="sm" kind="ghost" busy={busy === key} label={`Talk about “${cut(words, 60)}” again`} onClick={() => void again(key, words, what)}>Talk about it again</Button>;
-  const stepWho = (s: NextStep) => `${s.who.id === me.id ? "You" : s.who.name}${s.done ? ", done" : s.due ? `, by ${dueSaid(s.due)}` : ""}`;
   return (
     <section ref={root} class="who earlier" aria-labelledby={id}>
       <button type="button" class="ear-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -66,7 +65,7 @@ export function EarlierTimes({ times, me, points, onAgain, openTask }: EarlierTi
               {e.steps.length > 0 && <ul class="ear-lines" aria-label="Next steps">
                 {e.steps.map((s) => {
                   const task = s.task?.state === "made" ? s.task.id : null;
-                  return <li key={s.id} class="ear-line"><span class="ear-mark"><Icon name={s.done ? "check" : "right"} size={12} /></span><span class="ear-words"><bdi>{s.text}</bdi><span class="ear-of"><bdi>{stepWho(s)}</bdi></span></span>
+                  return <li key={s.id} class="ear-line"><span class="ear-mark"><Icon name={stepDone(s) ? "check" : "right"} size={12} /></span><span class="ear-words"><bdi>{s.text}</bdi><span class="ear-of"><bdi>{stepSaid(s, me.id)}</bdi></span></span>
                     {task !== null ? <Button type="button" size="sm" kind="ghost" label={`Open the task “${cut(s.text, 60)}”`} onClick={() => openTask(task)}>Open task</Button> : !s.done && againButton(s.id, s.text, againText(s), { text: againText(s) })}</li>;
                 })}
               </ul>}
