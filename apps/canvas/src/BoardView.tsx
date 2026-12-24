@@ -773,6 +773,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       <Button size="sm" kind="ghost" onClick={() => setIncomplete(null)}>Dismiss</Button>
       <details class="set-disc">
         <summary>Unconfirmed shapes ({incomplete.missing.length})</summary>
+        {/* biome-ignore lint/a11y/useSemanticElements: words to read, not a set of form fields */}
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
         <div role="group" aria-label="Unconfirmed shapes" tabIndex={0} style={{ maxHeight: "6rem", overflow: "auto" }}>
           {incomplete.missing.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<span title={id}>{shapeName(store.current.doc.get(id))}</span></Fragment>)}
