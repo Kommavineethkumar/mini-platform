@@ -22,9 +22,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A pill-shaped search with the "/" key that jumps to it shown at its end while it is empty. */
 .schedule-app .bar-search .inp { border-radius: var(--r-pill); padding-right: var(--sp-35); }
 .schedule-app .bar-search .kbd { pointer-events: none; }
+/* With Today in the bar there is no room for a wide search as well, and New event would fall to a line of its own. */
+@container sched-app (max-width: 1060px) { .schedule-app .bar-search { width: 112px; } }
 @container sched-app (max-width: 900px) {
   .schedule-app .bar { column-gap: var(--sp-15); }
-  .schedule-app .bar-search { width: 112px; }
   .schedule-app .bar .new-ev { position: relative; padding: 0; width: var(--hit-sm); }
   .schedule-app .bar .new-ev-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
@@ -556,3 +557,26 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The word stays in sight at the left edge while the columns scroll under it. */
 .schedule-app .together-word { position: sticky; left: var(--gutter); display: inline-block; padding: var(--sp-05) var(--sp-15); color: var(--ok-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) { .schedule-app .together-open li { outline: 1px dashed CanvasText; outline-offset: -1px; } }
+
+/* ---------------------------------------------------------------- room for titles */
+/* A title takes the lines its event has room for (WeekGrid sets how many). In a narrow column it has them all: where the
+   event stands says when it is, and its label says the rest. */
+.schedule-app .ev:not(.ov) { container: sched-ev / inline-size; }
+.schedule-app .ev:is(.sm, .md) .ev-title { align-items: flex-start; }
+.schedule-app .ev:is(.sm, .md) .ev-title svg { flex: none; margin-top: var(--sp-05); }
+.schedule-app .ev:is(.sm, .md) .ev-body .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 1); line-clamp: var(--lines, 1); white-space: normal; overflow-wrap: anywhere; line-height: var(--lh-tight); }
+@container sched-ev (max-width: 96px) {
+  .schedule-app .ev:is(.sm, .md) .ev-body { padding-inline: var(--sp-1); }
+  .schedule-app .ev:is(.sm, .md) .ev-body .t { -webkit-line-clamp: var(--lines-narrow, 1); line-clamp: var(--lines-narrow, 1); hyphens: auto; }
+  .schedule-app .ev .ev-title > svg, .schedule-app .ev .ev-title .marks > svg, .schedule-app .ev:is(.sm, .md) :is(.ev-time, .ev-meta) { display: none; }
+}
+.schedule-app .month-ev .again { flex: none; display: inline-flex; }
+/* The title goes before the repeat mark; the event itself says how it repeats. */
+@container sched-app (max-width: 1060px) { .schedule-app .month-ev .again { display: none; } }
+@media (max-width: 560px) {
+  /* The title keeps its line: what is special about the event goes under it, and the times already say how long it is. */
+  .schedule-app .row-title { flex-wrap: wrap; }
+  .schedule-app .row-title .t { flex: 1; }
+  .schedule-app .row-title .marks-text { flex-basis: 100%; margin-left: 0; }
+  .schedule-app .row-len { display: none; }
+}
