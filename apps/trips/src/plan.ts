@@ -18,6 +18,10 @@ export interface Entry {
   /** What happens with a booking then: "Check in", "Leaves, arrives 12:40". */
   what?: string;
   code?: string; place?: string;
+  /** On a shared trip: a booking that nobody made yet. */
+  open?: true;
+  /** On a shared trip, the teammate who put it on the plan. */
+  addedBy?: string;
 }
 export interface Day { day: string; title: string; number: number; today: boolean; past: boolean; entries: Entry[] }
 export interface Layout { days: Day[]; /** With a day that is not one of the trip's. */ outside: Entry[]; ideas: Entry[] }
@@ -25,7 +29,7 @@ export interface Layout { days: Day[]; /** With a day that is not one of the tri
 function bookingEntries(b: Booking): Entry[] {
   if (!b.from) return [];
   const [starts, ends] = MOMENTS[b.type];
-  const base = { kind: "booking" as const, id: b.id, text: b.title, type: b.type, ...(b.code ? { code: b.code } : {}), ...(b.place ? { place: b.place } : {}) };
+  const base = { kind: "booking" as const, id: b.id, text: b.title, type: b.type, ...(b.code ? { code: b.code } : {}), ...(b.place ? { place: b.place } : {}), ...(b.open ? { open: true as const } : {}) };
   // A ticket for one day needs no "starts": its time says so.
   const happens = [b.to || !["ticket", "other"].includes(b.type) ? starts : "", !b.to && b.toTime ? `${ends} ${b.toTime}` : ""].filter(Boolean).join(", ");
   const first: Entry = { ...base, day: b.from, ...(b.fromTime ? { time: b.fromTime } : {}), ...(happens ? { what: capital(happens) } : {}) };
@@ -37,7 +41,7 @@ const byTime = (a: Entry, b: Entry): number => { const x = a.time ?? "99", y = b
 const byDay = (a: Entry, b: Entry): number => { const x = a.day ?? "", y = b.day ?? ""; return x < y ? -1 : x > y ? 1 : byTime(a, b); };
 
 export function layOut(trip: Pick<Trip, "from" | "to">, c: Pick<Contents, "plan" | "bookings">, today: string): Layout {
-  const all: Entry[] = [...c.bookings.flatMap(bookingEntries), ...c.plan.map((p): Entry => ({ kind: "item", ...p }))];
+  const all: Entry[] = [...c.bookings.flatMap(bookingEntries), ...c.plan.map(({ by, ...p }): Entry => ({ kind: "item", ...p, ...(by ? { addedBy: by.name } : {}) }))];
   const on = new Map<string, Entry[]>();
   const outside: Entry[] = [], ideas: Entry[] = [];
   const { from, to } = trip;
@@ -93,7 +97,7 @@ function eventOf(title: string, day?: string, time?: string, end?: string): Trip
 }
 export const itemEvent = (e: Pick<Entry, "text" | "day" | "time">): TripEvent | null => { const until = /, until ([\d:]{5})$/.exec(e.text); return eventOf(until ? e.text.slice(0, until.index) : e.text, e.day, e.time, until?.[1]); };
 /** Where a booking has two ends, its event is about the first one: "Hotel Giotto: check in". */
-export const bookingEvent = (b: Booking): TripEvent | null => eventOf(b.type === "stay" || b.type === "car" ? `${b.title}: ${MOMENTS[b.type][0]}` : b.title, b.from, b.fromTime, b.to || b.type === "car" ? undefined : b.toTime);
+export const bookingEvent = (b: Omit<Booking, "who">): TripEvent | null => eventOf(b.type === "stay" || b.type === "car" ? `${b.title}: ${MOMENTS[b.type][0]}` : b.title, b.from, b.fromTime, b.to || b.type === "car" ? undefined : b.toTime);
 
 /** The plan as plain text to send to someone. A booking says what, when and where; its code only when asked, its phone and note never. */
 export function planText(row: Pick<TripRow, "name" | "dates" | "when" | "status" | "places">, l: Layout, codes: boolean): string {

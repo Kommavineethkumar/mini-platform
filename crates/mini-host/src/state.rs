@@ -505,6 +505,8 @@ pub struct HostState {
     /// Sessions apps publish with `notify/sessions` (chats, runs, anything with a view to reopen): app id → rows. In memory only: a
     /// session is a thing that is happening now, and an app republishes when it starts.
     pub app_sessions: Mutex<HashMap<String, Vec<Value>>>,
+    /// `net.fetch` questions waiting for the person, so requests sent at once share one card (net_ask.rs).
+    pub net_asks: crate::net_ask::Queues,
     /// Task id → owner (`app:<id>` or `external:<agentId>`), first agentic user wins (CR: endTask).
     pub task_owners: Mutex<HashMap<String, String>>,
     /// MCP sessions of external agents (guests, TRUST-HOST.md Part 5): session id (the invocation `task`) → when the host first
@@ -522,6 +524,8 @@ pub struct HostState {
     pub org_cache: Mutex<crate::orgdata::OrgCache>,
     /// `portal.api` GET answers kept for the callers that asked with `maxAgeMs` (portal_reads.rs).
     pub portal_reads: Mutex<crate::portal_reads::PortalReads>,
+    /// Who a team's people are heard from right now (people_here.rs).
+    pub(crate) people_here: Mutex<crate::people_here::PeopleHere>,
     /// When the current activity-row window of each app's reads of another app's action started (dispatch.rs, CR KI3).
     pub cross_reads: Mutex<std::collections::HashMap<String, i64>>,
     /// MCP servers the host uses as a client (mcp_client.rs).

@@ -61,6 +61,9 @@ describe("dishes", () => {
     const r = await run("cookbook.dish.add.v1", { text: "Toast\nServes 1\nIngredients\n2 slices bread\nMethod\nToast it.", name: "Plain toast" });
     expect(r.dish).toMatchObject({ name: "Plain toast", serves: 1, steps: ["Toast it."] });
   });
+  it("counts what is needed, not the headings between", async () => {
+    expect((await run("cookbook.dish.add.v1", { name: "Dal", ingredients: ["For the pan:", "1 onion"] })).message).toBe("Added Dal with 1 ingredient.");
+  });
   it("changes only the fields given, and undoes it unless it was changed again", async () => {
     const id = await add("Dal", ["1 cup dal"], { minutes: 30, notes: "x" });
     const a = await run("cookbook.dish.update.v1", { id, name: "Dal fry", minutes: null });
@@ -336,6 +339,23 @@ it("reads junk in storage as nothing", async () => {
   expect(await week()).toEqual([]);
   await add("Dal");
   expect(await names()).toEqual(["Dal"]);
+});
+
+it("adds up what to buy for some days with what is left on the list, and changes nothing", async () => {
+  expect(await run("cookbook.shopping.needed.v1", {})).toMatchObject({ from: TODAY, to: "2026-12-30", dinners: [], count: 0, text: "" });
+  await plan(await add("Dal", ["2 onions", "200 g lentils", "salt"], { serves: 2 }), "2026-12-25", 4);
+  await plan(await add("Soup", ["1 onion"], { serves: 2 }), "2027-01-20", 2);
+  await run("cookbook.shopping.add.v1", { text: "milk\n1 onion\nbread" });
+  await run("cookbook.shopping.tick.v1", { name: "bread" });
+  const before = JSON.stringify([...host.kv]);
+  const r = await run("cookbook.shopping.needed.v1", { days: 3 });
+  expect(JSON.stringify([...host.kv])).toBe(before);
+  expect(r).toMatchObject({ to: "2026-12-26", dinners: ["Dal (tomorrow)"], count: 3, leftOut: ["salt"] });
+  expect(r.text.split("\n").filter((l) => l.startsWith("- "))).toEqual(["- [ ] Onion, 5", "- [ ] Milk", "- [ ] Lentils, 400 g"]);
+  // On the list already: added up once.
+  await run("cookbook.shopping.add.v1", { days: 3 });
+  expect((await run("cookbook.shopping.needed.v1", { days: 3 })).text).toBe(r.text);
+  expect(await refusal("cookbook.shopping.needed.v1", { days: 0 })).toContain("from 1 to 31");
 });
 
 describe("on Notes' shelf", () => {

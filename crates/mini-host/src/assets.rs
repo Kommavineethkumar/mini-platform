@@ -319,7 +319,8 @@ fn build_app_csp(app: &mini_contract::InstalledApp, port: u16) -> String {
     if let Some(net) = app.manifest.declares("net.fetch") {
         if let Some(hosts) = net.constraints.get("hosts").and_then(|h| h.as_array()) {
             for h in hosts.iter().filter_map(|h| h.as_str()) {
-                if h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '*' | ':')) && h != "*" {
+                // A policy has no form for an IPv6 address: a browser drops the entry and logs an error.
+                if h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '*' | ':')) && h != "*" && !h.contains("::") {
                     connect.push_str(&format!(" https://{h} wss://{h}"));
                 }
             }
