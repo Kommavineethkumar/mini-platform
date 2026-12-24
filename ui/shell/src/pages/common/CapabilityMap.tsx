@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
+import { OWN_FOCUS, focusIsLost } from "./keepPlace";
 import {
   TOUCH_UNDO_MS, USE_WINDOW_DAYS, andList, putBackText, lastUsedText, opsText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas,
   holdersText, useStateOf, useSummary, useText,
@@ -128,7 +129,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
         <div class="cmap-mapcol"
           onFocusIn={(e) => setFocused((e.target as Element | null)?.closest?.("[data-cap]")?.getAttribute("data-cap") ?? undefined)}
           onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (!to || !e.currentTarget.contains(to)) setFocused(undefined); }}>
-          <div class="cmap-areas" {...grid.props}>
+          <div class="cmap-areas" {...grid.props} {...OWN_FOCUS}>
             {areas.map((a) => (
               // biome-ignore lint/a11y/useSemanticElements: an area of the map, not a form; a fieldset brings a form's box and disabled semantics
               <div class="cmap-area" role="group" aria-labelledby={`${uid}-${a.id}`}>
@@ -188,8 +189,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
   // inline Undo takes it, so the keyboard stays where the person was.
   useEffect(() => {
     if (!hasUndo) return;
-    const a = document.activeElement;
-    if (!a || a === document.body) undoRef.current?.focus();
+    if (focusIsLost()) undoRef.current?.focus();
   }, [hasUndo]);
   const after = recent && (
     <span class="cmap-undo" data-testid="cmap-undo">

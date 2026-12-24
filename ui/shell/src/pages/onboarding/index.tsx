@@ -35,6 +35,7 @@ import { switchWatcher } from "../settings/engineLive";
 import { PROVIDER_KINDS, detectedChip, detectedSub, providerBody, validateProvider, kindLabel, type ProviderForm } from "../settings/modelsLogic";
 import { PermissionLines } from "../library/InstallFlow";
 import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../library/logic";
+import { ChoiceGroup } from "../settings/SettingsUi";
 import { EngineChoice } from "./EngineStep";
 import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { needsRecovery } from "./recoveryModel";
@@ -209,7 +210,7 @@ export function OnboardingPage(props: PageProps) {
 
   const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
   return (
-    <Page>
+    <Page ownFocus>
       {labBackdrop.value ? <OnboardingBackdrop /> : <div class="onb-aurora" aria-hidden="true"><i /><i /><i /><b class="onb-glow" /></div>}
       {step === "done" && cheer && <Confetti />}
       <div ref={stage} class={`onb-wrap onb-stage${labBackdrop.value ? " has-backdrop" : ""}${step === "welcome" && firstWelcome ? " intro" : ""}`} data-step={step}>
@@ -664,12 +665,12 @@ export function BrowserEngine(c: Ctx) {
         : list.loading && !list.data ? <Loading rows={3} />
         : cards.length === 0 ? <Empty icon="globe" title="Built-in only" sub="This version of Mini offers one engine, the one built into your system." />
         : (
-          <div class="onb-choices" role="radiogroup" aria-label="Browser engine">
+          <ChoiceGroup class="onb-choices" label="Browser engine">
             {cards.map((card) => <EngineChoice key={card.engine.id} card={card} selected={chosen?.engine.id === card.engine.id} onPick={() => {
               if (running.current || reviewNow.current || leaving.current) return;
               pickedNow.current = card.engine.id; setPicked(card.engine.id);
             }} />)}
-          </div>
+          </ChoiceGroup>
         )}
       <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}><span style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="info" size={13} /></span>One profile is shared by every engine. Your tabs, history, bookmarks and passwords stay with Mini.</div>
       <ErrorNote error={act.error} />
