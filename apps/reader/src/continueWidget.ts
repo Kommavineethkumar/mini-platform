@@ -33,7 +33,7 @@ export function continueWidget(docs: readonly DocRecord[], limit = 4, now = Date
     // The figure is about the first row, the one to go on with.
     ...(first ? { value: left, subtitle: left === 1 ? "page left" : "pages left" } : { value: shown.length, subtitle: "finished" }),
     items: shown.map((d) => ({
-      id: d.path, title: d.title, icon: "reader", private: true as const,
+      id: d.path.slice(-300), title: d.title, icon: "reader", private: true as const,
       // When it was read is left out of a finished row: its button needs the room.
       ...(isFinished(d) ? {} : { time: d.updatedAt }),
       subtitle: isFinished(d) ? `Finished · ${d.pages} ${d.pages === 1 ? "page" : "pages"}` : `Page ${d.page} of ${d.pages} · ${percent(d)}%`,

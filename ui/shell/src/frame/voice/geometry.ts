@@ -130,7 +130,9 @@ export function dockRect(slot: { left: number; width: number; height?: number } 
   const hi = room && Number.isFinite(fit) ? Math.max(lo, Math.min(room.right, winWidth - 8) - w) : winWidth - 8 - w;
   const x = Math.max(lo, Math.min(centre - w / 2, hi));
   // The pill is centred in the band whatever its height (30 px with a mouse, 44 under a finger: --isl-h); the slot has that height.
-  const pill = slot?.height && slot.height > 0 && slot.height < g.bar.h ? slot.height : 30;
+  // An app that draws its pill lower than the slot (30 px in the finger's 44) is centred by its own height, not hung from the slot's top.
+  const place = slot?.height && slot.height > 0 && slot.height < g.bar.h ? slot.height : 30;
+  const pill = want.h > 0 ? Math.min(want.h, place) : place;
   return { x: Math.round(x), y: Math.max(0, Math.round((g.bar.h - pill) / 2)), w, h: want.h };
 }
 
