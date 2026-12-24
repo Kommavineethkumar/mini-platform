@@ -29,12 +29,18 @@ export function onceMissedWords(r: OnceRoutine, now: number): string {
 /** What the row says of a one-time routine that is done; undefined for any other. */
 export function onceLine(r: Pick<Routine, "schedule" | "enabled" | "ranOnce">, tz: number, now: number): string | undefined {
   if (!isOnce(r) || r.enabled || r.ranOnce === undefined) return undefined;
-  return `Ran once, ${formatWhen(r.ranOnce, tz, now, r.schedule.timeZone)}. It is off now.`;
+  return `Ran ${formatWhen(r.ranOnce, tz, now, r.schedule.timeZone)}. It is off now.`;
 }
 
 /** Why a routine cannot be put on this schedule now; null when it can. Only a date can be over. */
 export function overProblem(f: ScheduleForm, tz: number, now: number): string | null {
   return onceOver({ schedule: f, tzOffsetMinutes: tz }, now) ? "That time has passed. Choose a later one." : null;
+}
+
+/** The same for a sheet: a routine that is off may keep its old date, so its name can still be changed. */
+export function sheetProblem(r: Routine | undefined, f: ScheduleForm, tz: number, now: number): string | null {
+  const kept = !!r && !r.enabled && isOnce(r) && r.schedule.date === f.date && r.schedule.at === f.at;
+  return validateSchedule(f) ?? (kept ? null : overProblem(f, tz, now));
 }
 
 /** Saved with a new date, a one-time routine that was over is on again: a new date is only chosen for it to run. */

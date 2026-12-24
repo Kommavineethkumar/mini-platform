@@ -104,7 +104,7 @@ function NextDates({ form, tz, routine }: { form: ScheduleForm; tz: number; rout
   const dates = next.map((t) => { const p = zone ? zonedParts(t, zone) : localParts(t, tz); return dayWords(p); });
   return (
     <div class="rc-next" role="status">
-      <div class="lbl">{next.length === 1 ? "Runs" : "Next dates"}</div>
+      <div class="lbl">{next.length === 1 ? "It will run on" : "Next dates"}</div>
       <ol>{dates.map((d) => <li key={d}>{d} at {form.at}</li>)}</ol>
       {again && <div class="rc-sub">It is off now. Saving turns it on again.</div>}
     </div>

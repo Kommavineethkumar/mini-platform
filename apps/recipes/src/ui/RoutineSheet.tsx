@@ -2,9 +2,9 @@
 import { Button, Checkbox, Field, IconButton, LinkButton, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, runsFrom, setAllowedAction, validateSchedule } from "../core";
+import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, runsFrom, setAllowedAction } from "../core";
 import { isCalendarKind } from "../calendar";
-import { onAfterSave, overProblem } from "../once";
+import { onAfterSave, sheetProblem } from "../once";
 import { UNDO } from "../recentlyDeleted";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
@@ -52,8 +52,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   useHeld(busy !== null || words !== asSaved, onHeld);
   const [runNote, setRunNote] = useState<string>();
 
-  // A date that is over is only a problem when it is meant to run: a routine that is off keeps its old one.
-  const formError = validateSchedule(form) ?? (routine && !routine.enabled && JSON.stringify(form) === JSON.stringify(routine.schedule) ? null : overProblem(form, tz, Date.now()));
+  const formError = sheetProblem(routine, form, tz, Date.now());
   const preview = useMemo(() => nextRuns(form, tz, runsFrom({ skipUntil: routine?.skipUntil }, Date.now()), 3), [JSON.stringify(form), tz]);
   // "More options" opens by itself when something inside it already differs from its default.
   const [moreOpen, setMoreOpen] = useState(() => {

@@ -172,10 +172,10 @@ export function calendarNote(f: ScheduleForm): string | null {
   if (f.kind === "monthly") {
     const on = readMonthOn(f.on);
     if (on?.by === "date" && on.day > 28) return `In shorter months it runs on the last day${on.day === 29 ? ". That is only February, and not in a leap year." : "."}`;
-    if (on?.by === "workday") return "Counts Monday to Friday. Public holidays are not left out.";
+    if (on?.by === "workday") return "Counts Monday to Friday, public holidays included.";
     return null;
   }
-  if (f.kind === "once") return "It turns itself off after it ran.";
+  if (f.kind === "once") return "It runs one time, then turns itself off.";
   const day = readDay(f.date);
   return f.kind === "weeks" && day ? `On ${dayName(weekdayOf(day))}s, counted from this day.` : null;
 }

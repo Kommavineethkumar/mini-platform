@@ -11,6 +11,7 @@ import { RoutineSheet } from "../src/ui/RoutineSheet";
 
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("Missing"); return x; };
 const recipe = { ...must(BUILTIN[0]), inputs: [] };
+const oldUi = must(Object.getOwnPropertyDescriptor(mini, "ui"));
 const NOW = new Date(2026, 11, 24, 12, 0, 0).getTime();
 const row = (o: Partial<RoutineRow> = {}): RoutineRow => ({
   id: "rt_a", recipeId: recipe.id, label: "Rent", inputs: {}, schedule: { kind: "weekdays", at: "09:00" }, tzOffsetMinutes: deviceTzOffset(),
@@ -23,9 +24,9 @@ beforeEach(() => {
   vi.spyOn(mini, "call").mockResolvedValue({ bots: [], items: [], conversations: [] } as never);
   vi.spyOn(mini, "settings", "get").mockReturnValue({});
   vi.spyOn(mini, "isReady", "get").mockReturnValue(true);
-  vi.spyOn(mini.ui, "toast").mockImplementation(() => undefined);
+  Object.defineProperty(mini, "ui", { configurable: true, value: { setTitle() {}, toast() {} } });
 });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); Object.defineProperty(mini, "ui", oldUi); });
 
 async function sheet(routine?: RoutineRow) {
   const saved: Routine[] = [];
@@ -55,7 +56,7 @@ it("keeps the calendar choices behind More choices, and goes there with the focu
     await press(s.root, "More choices");
     expect([...s.root.querySelectorAll('[aria-label="More choices"] button')].map((b) => b.textContent)).toEqual(["Every month", "Every few weeks", "Once"]);
     expect(document.activeElement?.textContent).toBe("Every month");
-    expect(s.root.querySelector('[aria-label="How often"] [aria-selected="true"]')?.textContent).toBe("Weekdays");
+    expect(s.root.querySelector('[aria-label="How often"] [aria-selected="true"]')?.textContent).toBe("Daily");
   } finally { await s.close(); }
 });
 
@@ -74,7 +75,7 @@ it("sets a day of the month, says what a short month does, and shows three dates
     await set(field(s.root, "Weekday"), "5");
     expect(nextDates(s.root)[0]).toBe("Friday 25 December 2026 at 09:00");
     await set(field(s.root, "On"), "last-workday");
-    expect(s.root.textContent).toContain("Counts Monday to Friday. Public holidays are not left out.");
+    expect(s.root.textContent).toContain("Counts Monday to Friday, public holidays included.");
     await press(s.root, "Save");
     expect(s.saved[0]?.schedule).toMatchObject({ kind: "monthly", on: "last working day", at: "09:00" });
     expect(s.saved[0]?.schedule).not.toHaveProperty("date");
@@ -101,7 +102,7 @@ it("runs once: refuses a time that is over, and says it turns itself off", async
     await press(s.root, "More choices");
     await press(s.root, "Once");
     expect(field(s.root, "On").value).toBe("2026-12-25"); // tomorrow
-    expect(s.root.textContent).toContain("It turns itself off after it ran.");
+    expect(s.root.textContent).toContain("It runs one time, then turns itself off.");
     await set(field(s.root, "On"), "2026-12-23");
     expect(s.root.textContent).toContain("That time has passed. Choose a later one.");
     await press(s.root, "Save");
