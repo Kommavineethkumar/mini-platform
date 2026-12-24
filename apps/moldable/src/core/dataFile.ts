@@ -82,11 +82,17 @@ export function pastedTable(text: string, before = ""): Record<string, unknown>[
   return records(named ? rows : [[], ...rows]);
 }
 
+const WORKBOOK = new Set(["xlsx", "xlsm", "xlsb", "xls", "ods", "numbers"]);
+/** A ZIP (which many kinds of document are), a PDF, and what holds the byte that no text has. */
+const isText = (body: string): boolean => !body.startsWith("PK\u0003\u0004") && !body.startsWith("%PDF-") && !body.includes("\u0000");
+
 /** What the file holds. Throws in plain words when it can't be read as what its name says it is. */
 export function readData(name: string, text: string): unknown {
   const kind = /\.([a-z]+)$/i.exec(name)?.[1]?.toLowerCase();
   const body = text.replace(/^\uFEFF/, "");
   if (!body.trim()) throw new Error("The file is empty.");
+  if (WORKBOOK.has(kind ?? "")) throw new Error("It is a spreadsheet, and Play reads text. Save it as CSV and open that, or copy its cells and paste them here.");
+  if (!isText(body)) throw new Error("It is not a text file. Play opens CSV, JSON and text files.");
   if (kind === "json") { try { return JSON.parse(body); } catch { throw new Error("The file is not valid JSON."); } }
   if (kind === "jsonl" || kind === "ndjson") {
     return body.split(/\r?\n/).flatMap((line, i) => {
