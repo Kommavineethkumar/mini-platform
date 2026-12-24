@@ -1,10 +1,11 @@
 // The smaller dialogs: lending, the list for the insurance, the currency, and what was deleted.
-import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, Skeleton, TimeField, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { belongings, copyText, explain, saveFile } from "./api";
 import { CURRENCIES } from "./currencies";
 import { fullDate, monthText } from "./days";
 import { columnDecimals, toKept } from "./money";
+import { isTime, type Morning } from "./reminder";
 import type { ThingRow } from "./rows";
 import { sayMoney } from "./viewMoney";
 import type { Actions, Deleted } from "./worker";
@@ -85,6 +86,29 @@ export function CurrencyDialog({ currency, onSave, onClose }: { currency: string
           options={[...CURRENCIES].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.code, label: label(c) }))} />
         <ErrorNote error={error} />
       </div>
+    </Dialog>
+  );
+}
+
+export function MorningDialog({ morning, onSave, onClose }: { morning: Morning; onSave: (m: Morning) => Promise<void>; onClose: () => void }) {
+  const [on, setOn] = useState(morning.on);
+  const [at, setAt] = useState(morning.at);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    if (busy) return;
+    if (on && !isTime(at)) { setError("Give the time, like 09:00."); return; }
+    setBusy(true); setError("");
+    try { await onSave({ on, at: isTime(at) ? at : morning.at }); } catch (e) { setError(explain(e)); setBusy(false); }
+  }
+  return (
+    <Dialog title="Remind me in the morning" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
+      <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <Checkbox checked={on} onChange={(v) => { setOn(v); setError(""); }} label="Remind me" sub="One notice, on a morning when something can soon no longer be returned, a warranty is about to end, or something you lent is due back. It never says which thing." />
+        <TimeField label="At" value={at} disabled={!on} onInput={setAt} hint="Only while Mini is open." />
+        <ErrorNote error={error} />
+        <button type="submit" hidden>Save</button>
+      </form>
     </Dialog>
   );
 }

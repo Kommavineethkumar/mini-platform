@@ -584,10 +584,22 @@ export function handlePoints(r: Rect, m: Mat = IDENTITY): [Handle, number, numbe
   return at.map(([h, x, y]) => { const p = apply(m, { x, y }); return [h, p.x, p.y]; });
 }
 
-/** The handle under a canvas point: each is a square `slop` either way, turned with the shape (`m`, as for `handlePoints`). */
-export function handleAt(r: Rect, px: number, py: number, slop: number, m: Mat = IDENTITY): Handle | null {
+/** A side shorter than this on screen, in pixels, has no handle of its own: the two at its corners fill it. */
+export const HANDLE_ROOM = 24;
+/** Whether a box has room for this handle at `zoom`. One too small both ways keeps only its bottom right corner, so the rest of it can be taken hold of. */
+export function handleShown(r: Pick<Rect, "w" | "h">, h: Handle, zoom: number): boolean {
+  const across = r.w * zoom >= HANDLE_ROOM, down = r.h * zoom >= HANDLE_ROOM;
+  if (!across && !down) return h === "se";
+  return h === "n" || h === "s" ? across : h === "e" || h === "w" ? down : true;
+}
+
+/**
+ * The handle under a canvas point: each is a square `slop` either way, turned with the shape (`m`, as for `handlePoints`). With
+ * `zoom`, only the handles there is room for count.
+ */
+export function handleAt(r: Rect, px: number, py: number, slop: number, m: Mat = IDENTITY, zoom?: number): Handle | null {
   const p = isTranslation(m) ? { x: px - m[4], y: py - m[5] } : apply(invert(m), { x: px, y: py });
-  for (const [h, x, y] of handlePoints(r)) if (Math.abs(p.x - x) <= slop && Math.abs(p.y - y) <= slop) return h;
+  for (const [h, x, y] of handlePoints(r)) if ((zoom === undefined || handleShown(r, h, zoom)) && Math.abs(p.x - x) <= slop && Math.abs(p.y - y) <= slop) return h;
   return null;
 }
 

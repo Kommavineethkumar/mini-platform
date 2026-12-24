@@ -1,0 +1,190 @@
+// The Recipes tab, by the chore: which group a recipe stands in, what a search finds, and the few recipes worth offering first.
+// Pure: no DOM, no storage. The view is ui/Gallery.tsx.
+import { type Category, type Recipe, type Routine, AGENT_APP, CATEGORIES, OWN_ACTIONS, appInfo } from "./core";
+
+// ---------------------------------------------------------------- groups
+
+/** In the order they are shown. One's own come first: a person looks for what they made. */
+export const GROUPS = [
+  { id: "yours", label: "Yours" },
+  { id: "tidy", label: "Keep things tidy" },
+  { id: "back", label: "Look back" },
+  { id: "plan", label: "Plan and share" },
+  { id: "web", label: "Reading and web" },
+  { id: "code", label: "Code" },
+] as const;
+export type GroupId = (typeof GROUPS)[number]["id"];
+/** The groups Mini's own recipes stand in. */
+type Chore = Exclude<GroupId, "yours">;
+
+const CHORE_OF: ReadonlyMap<string, Chore> = new Map<string, Chore>([
+  ["tidy-folder", "tidy"], ["big-old-files", "tidy"], ["backup-notes", "tidy"], ["old-notes", "tidy"],
+  ["copy-folder-today", "tidy"], ["copy-file-today", "tidy"], ["folder-list", "tidy"], ["save-note-as-file", "tidy"],
+  ["daily-standup", "back"], ["daily-log", "back"], ["weekly-wrap-up", "back"],
+  ["day-sheet", "plan"], ["open-todos", "plan"], ["forgotten-todos", "plan"], ["checklist-again", "plan"], ["carry-open-todos", "plan"], ["focus-and-log", "plan"], ["board-update", "plan"], ["team-board-standup", "plan"],
+  ["watch-page", "web"], ["summarise-page", "web"], ["read-later-digest", "web"], ["weekly-reading-digest", "web"],
+  ["tabs-to-note", "web"], ["week-of-bookmarks", "web"], ["pages-i-read", "web"], ["open-my-pages", "web"],
+  ["explain-terminal-error", "code"], ["review-file", "code"], ["what-i-committed", "code"],
+]);
+/** A ready-made recipe this map does not know yet. Every category has an answer, or this does not compile. */
+const BY_CATEGORY: Record<Category, Chore> = { notes: "back", browser: "web", developer: "code", team: "plan", other: "tidy" };
+
+export const groupOf = (r: Pick<Recipe, "id" | "category" | "builtin">): GroupId => (r.builtin ? CHORE_OF.get(r.id) ?? BY_CATEGORY[r.category] ?? "tidy" : "yours");
+const groupLabel = (id: GroupId): string => GROUPS.find((g) => g.id === id)?.label ?? "";
+
+// ---------------------------------------------------------------- what a recipe needs
+
+export const usesAgent = (r: Pick<Recipe, "prompt">): boolean => r.prompt.trim() !== "";
+const appName = (id: string): string => { const { name } = appInfo(id); return name.charAt(0).toUpperCase() + name.slice(1); };
+
+/** What a recipe does, in its first sentence: the rest of the description is in its sheet. */
+export const promiseOf = (r: Pick<Recipe, "description">): string => /^.*?[.!?](?=\s+\S)/s.exec(r.description.trim())?.[0] ?? r.description.trim();
+
+/** The apps a recipe needs that are not here, by name. None while it is not known what is installed. */
+export function missingApps(r: Pick<Recipe, "apps" | "prompt">, installed: ReadonlySet<string>): string[] {
+  if (!installed.size) return [];
+  return [...new Set(usesAgent(r) ? [...r.apps, AGENT_APP] : r.apps)].filter((a) => !installed.has(a)).map((a) => (a === AGENT_APP ? "the Agent" : appName(a)));
+}
+
+export interface RecipeGroup { id: GroupId; label: string; recipes: Recipe[] }
+
+/** Every recipe once, in its group. One that needs an app that is not here is last in it. Groups with nothing are left out. */
+export function groupRecipes(recipes: readonly Recipe[], installed: ReadonlySet<string>): RecipeGroup[] {
+  return GROUPS.map(({ id, label }) => {
+    const own = recipes.filter((r) => groupOf(r) === id);
+    const needs = new Set(own.filter((r) => missingApps(r, installed).length));
+    return { id, label, recipes: [...own.filter((r) => !needs.has(r)), ...needs] };
+  }).filter((g) => g.recipes.length > 0);
+}
+
+// ---------------------------------------------------------------- search
+
+/** Words people use for the same thing: any word of a row finds what holds another one of it. */
+const SAME: readonly (readonly string[])[] = [
+  ["tidy", "clean up", "cleanup", "clean", "organise", "organize", "sort", "declutter"],
+  ["backup", "back up", "export", "archive", "safe copy"],
+  ["todo", "to-do", "to do", "task", "checklist"],
+  ["standup", "stand-up", "status", "progress"],
+  ["bookmark", "favourite", "favorite", "read later"],
+  ["summarise", "summarize", "summary", "digest", "recap", "wrap up", "wrap-up"],
+  ["browser", "web", "website", "internet", "online"],
+  ["code", "developer", "programming", "git", "commit"],
+  ["daily", "every day", "day"],
+  ["weekly", "every week", "week"],
+  ["log", "journal", "diary"],
+  ["download", "folder", "file"],
+  ["terminal", "command line", "shell", "console"],
+  ["agent", "ai", "assistant"],
+  ["team", "board", "colleague"],
+];
+const SMALL = new Set(["a", "an", "and", "for", "in", "into", "my", "of", "on", "the", "this", "to", "with"]);
+
+const plain = (s: string): string => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+const hasWord = (hay: string, word: string): boolean => {
+  for (let i = hay.indexOf(word); i >= 0; i = hay.indexOf(word, i + 1)) if (i === 0 || !/[\p{L}\p{N}]/u.test(hay.charAt(i - 1))) return true;
+  return false;
+};
+
+/** One thing asked for: the letters typed, found anywhere (one or two letters only where a word starts), and other words for it, found where a word starts. */
+interface Term { typed: string; same: readonly string[] }
+
+function termsOf(q: string): Term[] {
+  let left = ` ${plain(q)} `;
+  const terms: Term[] = [];
+  // Words that belong together first ("clean up"), so "up" is not looked for by itself.
+  for (const row of SAME) for (const w of row) if (w.includes(" ") && left.includes(` ${w} `)) { terms.push({ typed: w, same: row }); left = left.replace(` ${w} `, " "); }
+  const words = left.trim().split(" ").filter(Boolean);
+  const said = words.filter((w) => !SMALL.has(w));
+  // Another word for it is tried once three letters say which one is meant: "clea" is on its way to "clean".
+  for (const w of said.length || terms.length ? said : words) terms.push({ typed: w, same: SAME.filter((row) => row.some((s) => s === w || `${s}s` === w || (w.length > 2 && s.startsWith(w)))).flat() });
+  return terms;
+}
+
+const wordsOf = (r: Recipe): string => plain([
+  r.title, r.description, groupLabel(groupOf(r)), CATEGORIES.find((c) => c.value === r.category)?.label ?? "Other",
+  ...r.apps.map(appName), usesAgent(r) ? "Agent" : "",
+].join(" \n "));
+
+/** The recipes that hold every word of `q`, those named so first. An empty search finds everything, in its own order. */
+export function searchRecipes(recipes: readonly Recipe[], q: string): Recipe[] {
+  const terms = termsOf(q);
+  if (!terms.length) return [...recipes];
+  const says = (hay: string, t: Term) => (t.typed.length < 3 ? hasWord(hay, t.typed) : hay.includes(t.typed));
+  const holds = (hay: string, t: Term) => says(hay, t) || t.same.some((s) => hasWord(hay, s));
+  const rank = (r: Recipe): number => {
+    const title = plain(r.title);
+    if (terms.every((t) => says(title, t))) return 0;
+    if (terms.every((t) => holds(title, t))) return 1;
+    const all = wordsOf(r);
+    return terms.every((t) => says(all, t)) ? 2 : terms.every((t) => holds(all, t)) ? 3 : 4;
+  };
+  return recipes.map((r, i) => ({ r, i, n: rank(r) })).filter((x) => x.n < 4).sort((a, b) => a.n - b.n || a.i - b.i).map((x) => x.r);
+}
+
+// ---------------------------------------------------------------- what to offer first
+
+/** After this many different recipes have been run, the person knows their way: nothing is offered any more. */
+export const ENOUGH_RUN = 3;
+export const OFFER_MAX = 3;
+
+export interface Here {
+  recipes: readonly Recipe[];
+  /** What the installed apps can do. Empty: not known, and nothing is offered. */
+  actions: readonly { id: string; appId: string }[];
+  routines: readonly Pick<Routine, "recipeId">[];
+}
+
+/** Could it run here now: its apps are installed and every action it names is there? */
+function works(r: Recipe, here: Here): boolean {
+  const known = new Set([...OWN_ACTIONS, ...here.actions].map((a) => a.id));
+  return !missingApps(r, new Set(here.actions.map((a) => a.appId))).length
+    && [...r.steps.map((s) => s.action), ...r.actions.filter((a) => !a.endsWith(".*"))].every((a) => known.has(a));
+}
+/** How easy a start it is, 0 the easiest: no AI model, nothing to fill in, nothing beyond what Mini asks about, not a tool for one trade. */
+const effort = (r: Recipe): number => (usesAgent(r) ? 4 : 0) + (r.mode === "full" ? 2 : 0) + (r.inputs.some((i) => i.required && !i.default) ? 1 : 0) + (groupOf(r) === "code" || r.category === "team" ? 1 : 0);
+
+/** Easiest first; among equals, one from a group that has none yet. */
+function pick(from: readonly Recipe[], max: number): Recipe[] {
+  const out: Recipe[] = [];
+  for (const n of [...new Set(from.map(effort))].sort((a, b) => a - b)) {
+    const left = from.filter((r) => effort(r) === n);
+    while (left.length && out.length < max) {
+      const i = Math.max(0, left.findIndex((r) => !out.some((o) => groupOf(o) === groupOf(r))));
+      out.push(...left.splice(i, 1));
+    }
+  }
+  return out;
+}
+
+const DAY = 86_400_000;
+/** The number of the week `now` is in. It changes on Mondays. */
+export const weekOf = (now: number): number => Math.floor((now / DAY + 3) / 7);
+
+/**
+ * At most three ready-made recipes to start with: they work here, were never run and run in no routine. The same ones all week,
+ * whatever is drawn again; another week begins the list elsewhere. With no routine yet, one of them can run by itself.
+ */
+export function startWith(here: Here, ran: ReadonlySet<string>, now: number): Recipe[] {
+  if (!here.actions.length || ran.size >= ENOUGH_RUN) return [];
+  const own = here.recipes.filter((r) => r.builtin && works(r, here));
+  const at = own.length ? weekOf(now) % own.length : 0;
+  const left = [...own.slice(at), ...own.slice(0, at)].filter((r) => !ran.has(r.id) && !here.routines.some((x) => x.recipeId === r.id));
+  const out = pick(left, OFFER_MAX);
+  if (!here.routines.length && out.length === OFFER_MAX && !out.some((r) => r.suggested)) {
+    const other = pick(left.filter((r) => r.suggested), 1)[0];
+    if (other && !usesAgent(other)) out[OFFER_MAX - 1] = other;
+  }
+  return out;
+}
+
+/** At most three recipes that suit a schedule, for a person with no routine yet. */
+export const scheduleThese = (here: Here): Recipe[] =>
+  (here.actions.length ? pick(here.recipes.filter((r) => r.builtin && r.suggested && works(r, here)), OFFER_MAX) : []);
+
+/** The recipes that were really run, from the kept runs (`KEY.recent`, as stored) and the routines' histories. A run skipped on purpose is none. */
+export function recipesRun(recent: unknown, routines: readonly { recipeId: string; history: readonly { status: string }[] }[]): Set<string> {
+  const ran = new Set<string>();
+  if (Array.isArray(recent)) for (const r of recent as ({ recipeId?: unknown; status?: unknown } | null)[]) if (typeof r?.recipeId === "string" && r.status !== "skipped") ran.add(r.recipeId);
+  for (const r of routines) if (r.recipeId && r.history.some((h) => h.status !== "skipped")) ran.add(r.recipeId);
+  return ran;
+}

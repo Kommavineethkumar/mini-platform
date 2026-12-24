@@ -79,8 +79,8 @@ export class Draft {
     return entries;
   }
 
-  find(id: string): Entry | undefined {
-    for (const entries of this.months.values()) { const e = entries.find((x) => x.id === id); if (e) return e; }
+  find(fits: (e: Entry) => boolean): Entry | undefined {
+    for (const entries of this.months.values()) { const e = entries.find(fits); if (e) return e; }
     return undefined;
   }
 
@@ -160,9 +160,9 @@ export async function eachMonth(ctx: WorkerCtx, see: (month: string, entries: En
   }
 }
 
-/** The month an entry is in, by its id. */
-export async function whereIs(ctx: WorkerCtx, id: string): Promise<string | null> {
-  let found: string | null = null;
-  await eachMonth(ctx, (m, entries) => { if (entries.some((e) => e.id === id)) found = m; return found !== null; });
+/** The entry that fits, wherever it is. */
+export async function lookFor(ctx: WorkerCtx, fits: (e: Entry) => boolean): Promise<Entry | undefined> {
+  let found: Entry | undefined;
+  await eachMonth(ctx, (_m, entries) => { found = entries.find(fits); return !!found; });
   return found;
 }

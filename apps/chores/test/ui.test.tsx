@@ -7,24 +7,28 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
+import { fakeSchedule } from "./schedule";
 
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(),
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.chores" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
     typed: () => ({ call }), call,
+    get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
+    updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
 });
 import { App } from "../src/App";
 
-let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement, wide = false;
+let host: ReturnType<typeof createTestHost>, plan: ReturnType<typeof fakeSchedule>, restore: () => void, root: HTMLElement, wide = false;
 const settle = async (ms = 0) => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
 const send = (name: string, v: unknown) => { for (const fn of shell.listeners.get(name) ?? []) fn(v); };
 const run = (action: string, input: unknown) => host.run<{ chore: { id: string } }>(worker, action, input);
@@ -50,7 +54,9 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 async function mount() { await act(async () => { render(<App />, root); }); await settle(); }
 
 beforeEach(() => {
-  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
+  plan = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), caps: plan.caps });
+  shell.settings = {}; shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {};
@@ -268,5 +274,41 @@ describe("the list", () => {
     await press("Mark Change the water filter done");
     expect(text()).toContain("Try again in a moment.");
     expect(has("Mark Change the water filter done")).toBe(true);
+  });
+});
+
+describe("the morning reminder", () => {
+  const toggle = () => act(async () => { dialog()?.querySelector<HTMLElement>('[role="switch"]')?.click(); });
+  beforeEach(async () => { await run("chores.add.v1", { name: "Wash the car", rhythm: "1 month" }); });
+  it("is off until it is turned on, with a time, and says so in the menu", async () => {
+    await mount();
+    expect(plan.entries.size).toBe(0);
+    await press("More"); await press("Remind me in the morning");
+    expect(dialog()?.textContent).toContain("Only while Mini is open.");
+    await toggle();
+    await key(await type("Time", "07:30"), "Enter");
+    expect(dialog()).toBeNull();
+    expect(plan.entries.get("morning")?.spec.at).toBe("07:30");
+    expect(shell.settings).toEqual({ remind: true, remindAt: "07:30" });
+    expect(text()).toMatch(/Reminder on, at 0?7:30/);
+    await press("More");
+    expect(button("Remind me in the morning").getAttribute("aria-current")).toBe("true");
+    await press("Remind me in the morning"); await toggle(); await press("Save");
+    expect(plan.entries.size).toBe(0);
+    expect(text()).toContain("Reminder off");
+  });
+  it("stays off, and says why, when Mini does not allow it", async () => {
+    host.revoke("schedule");
+    await mount();
+    await press("More"); await press("Remind me in the morning"); await toggle(); await press("Save");
+    expect(dialog()?.textContent).toContain("has not been allowed to use schedule");
+    expect(shell.settings).toEqual({});
+  });
+  it("follows a change made in Settings, and is put back in the schedule when the view opens", async () => {
+    shell.settings = { remind: true, remindAt: "09:00" };
+    await mount();
+    expect(plan.entries.get("morning")?.spec.at).toBe("09:00");
+    await act(async () => { send("settings", { remind: false, remindAt: "09:00" }); }); await settle();
+    expect(plan.entries.size).toBe(0);
   });
 });
