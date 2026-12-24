@@ -46,14 +46,25 @@
     }
   },
   "dev.mini.belongings": {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "permissions": {
+      "notify": {},
+      "schedule": {},
       "storage.kv": {}
     }
   },
   "dev.mini.bills": {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "spending.add.v1",
+          "spending.linked.v1",
+          "spending.linked.update.v1"
+        ]
+      },
+      "notify": {},
+      "schedule": {},
       "storage.kv": {}
     }
   },
@@ -98,7 +109,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.9.1",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -133,17 +144,25 @@
   "dev.mini.chores": {
     "version": "0.2.0",
     "permissions": {
+      "notify": {},
+      "schedule": {},
       "storage.kv": {}
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.1.1",
+    "version": "0.2.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "notes.create.v1"
+        ]
+      },
+      "shell.views": {},
       "storage.kv": {}
     }
   },
   "dev.mini.creative": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -210,7 +229,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "permissions": {
       "storage.kv": {}
     }
@@ -228,6 +247,8 @@
   "dev.mini.habits": {
     "version": "0.2.0",
     "permissions": {
+      "notify": {},
+      "schedule": {},
       "storage.kv": {}
     }
   },
@@ -236,8 +257,15 @@
     "permissions": {}
   },
   "dev.mini.keepintouch": {
-    "version": "0.1.1",
+    "version": "0.2.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "schedule.event.create.v1"
+        ]
+      },
+      "notify": {},
+      "schedule": {},
       "storage.kv": {}
     }
   },
@@ -339,7 +367,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -403,13 +431,20 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "spending.add.v1",
+          "spending.linked.v1",
+          "spending.linked.update.v1"
+        ]
+      },
       "storage.kv": {}
     }
   },
   "dev.mini.spending": {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "permissions": {
       "storage.kv": {}
     }
@@ -454,8 +489,15 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "schedule.event.create.v1"
+        ]
+      },
+      "notify": {},
+      "schedule": {},
       "storage.kv": {}
     }
   },

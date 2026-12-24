@@ -7,6 +7,7 @@ import { call, copyText, type Desk, words } from "./api";
 import { type GroupId, GROUPS } from "./food";
 import { focusSoon, More, Words } from "./parts";
 import { capital, type ItemOut, THING_MAX } from "./shopping";
+import { listNote } from "./note";
 import { counted } from "./sentences";
 import type { ListOut } from "./worker";
 
@@ -73,7 +74,7 @@ export function ShoppingPage({ list, desk, onList, hasPlan, onPlan }: { list: Li
           {list.ticked > 0 && <p class="muted">{`${list.ticked} ticked`}<LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton></p>}
         </div>
         {list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
-        <More label="More" items={[{ label: "Always at home", icon: "book", onSelect: () => setDialog("basics") }, ...(items.length ? [{ label: "Empty the list", icon: "trash" as const, danger: true, onSelect: () => clear({ everything: true }) }] : [])]} />
+        <More label="More" items={[{ label: "Always at home", icon: "book", onSelect: () => setDialog("basics") }, ...(desk.toNote && list.left > 0 ? [{ label: "Put the list in a note", icon: "note" as const, onSelect: () => desk.toNote?.(listNote(list, desk.today), "The list is in a note now.") }] : []), ...(items.length ? [{ label: "Empty the list", icon: "trash" as const, danger: true, onSelect: () => clear({ everything: true }) }] : [])]} />
       </header>
       <form class="add-line" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <input ref={entry} class="inp" type="text" autocomplete="off" enterkeyhint="done" maxLength={400} aria-label="Add something to buy" placeholder="Add something, like 2 onions" value={text} onInput={(e) => setText(e.currentTarget.value)} />
