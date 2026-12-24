@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { frameHidden, onFrameHidden } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { heardFrom, isNews, withHeard } from "../core/listenNew";
-import type { HandoffContent, TeamHandoff } from "../core/teamHandoff";
+import { withBoard, type HandoffContent, type TeamHandoff } from "../core/teamHandoff";
 import type { HandoffTeam } from "../session/handoffTeam";
 import { teamOf } from "../session/teamOf";
 import { joined } from "./SpeakBox";
 import type { TeamStatus } from "../session/teamRoom";
+import type { Board } from "../session/handoffBoard";
+import { useBoard } from "./useBoard";
 
 export interface HandoffsView {
   /** none: a person's own workspace, where none of this is shown. */
@@ -17,6 +19,8 @@ export interface HandoffsView {
   list: TeamHandoff[];
   status: TeamStatus;
   canWrite: boolean;
+  /** The team's Board, or null while none is known to be here; `noBoard` once it is known that there is none. */
+  board: Board | null; noBoard: boolean;
   /** A teammate's handoff arrived since the last look. */
   fresh: boolean;
   /** A teammate's, of the last days, that was neither heard nor opened on this device. */
@@ -91,7 +95,9 @@ export function useHandoffs(): HandoffsView {
     return () => { live = false; for (const off of offs) off(); open?.close(); setTeam(null); setSeen(null); setKnown(null); };
   }, [where, again]);
 
-  const list = useMemo(() => team?.list() ?? [], [team, turn]);
+  const kept = useMemo(() => team?.list() ?? [], [team, turn]), onBoard = useBoard(team, kept);
+  // Read again with each reading of the Board: how long a task has been on its way there goes by the clock.
+  const list = useMemo(() => withBoard(team?.list() ?? [], onBoard.says), [kept, onBoard.turn, onBoard.says]);
   const newest = list.reduce((m, h) => (h.mine || h.waiting ? m : Math.max(m, h.at)), 0);
   const fresh = seen !== null && newest > seen;
   const now = useRef({ team, list, known, newest, fresh });
@@ -110,7 +116,7 @@ export function useHandoffs(): HandoffsView {
     setSeen(n.newest);
     void mini.kv.set(seenKey(n.team.key), n.newest).catch(() => { /* the mark comes back next time */ });
   }, []);
-  return { phase: !where ? "none" : team ? "open" : failed ? "failed" : "opening", team, list, status: team?.status() ?? "loading", canWrite: !!team?.canWrite(), fresh, isNew: (h) => !!known && h.at > known.from && isNews(h, heardSet, Date.now()), heard, look, retry, answers,
+  return { phase: !where ? "none" : team ? "open" : failed ? "failed" : "opening", team, list, status: team?.status() ?? "loading", canWrite: !!team?.canWrite(), board: onBoard.board, noBoard: onBoard.missing, fresh, isNew: (h) => !!known && h.at > known.from && isNews(h, heardSet, Date.now()), heard, look, retry, answers,
     addLateAnswer: (place, was) => (words) => { answers.set(place, { text: joined(answers.get(place)?.text ?? was, words) }); setTurn((n) => n + 1); },
     returned: (team && returned.get(team.key)) ?? [] };
 }
