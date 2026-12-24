@@ -73,6 +73,10 @@
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
     },
+    "./page-links": {
+      "types": "./src/pageLinks.ts",
+      "default": "./src/pageLinks.ts"
+    },
     "./seam": {
       "types": "./src/seam.ts",
       "default": "./src/seam.ts"
