@@ -72,6 +72,28 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.widget.calendars.v1",
+      "title": "Calendars a widget can show",
+      "description": "Whose events there are to choose from for the Up next widget: only in a team's workspace.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.widget.days.v1",
       "title": "Days until widget",
       "description": "The next whole days on your schedule with the days left until each, as a widget. To read events, use schedule.events.list.v1.",
@@ -86,6 +108,28 @@
             "type": "string"
           }
         }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "schedule.widget.days.events.v1",
+      "title": "Days a widget can count down to",
+      "description": "The whole days ahead, to choose one from for the Days until widget. To read events, use schedule.events.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -1046,6 +1090,26 @@
       "needs": [
         "storage.kv"
       ],
+      "options": [
+        {
+          "id": "calendar",
+          "label": "Calendar",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Every event"
+            }
+          ],
+          "from": "schedule.widget.calendars.v1"
+        },
+        {
+          "id": "wholeDays",
+          "label": "Whole days, like a trip",
+          "kind": "switch",
+          "default": true
+        }
+      ],
       "preview": {
         "kind": "timeline",
         "title": "Up next",
@@ -1119,6 +1183,20 @@
       "privacy": "private",
       "needs": [
         "storage.kv"
+      ],
+      "options": [
+        {
+          "id": "event",
+          "label": "Event",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Whatever comes next"
+            }
+          ],
+          "from": "schedule.widget.days.events.v1"
+        }
       ],
       "preview": {
         "kind": "list",
