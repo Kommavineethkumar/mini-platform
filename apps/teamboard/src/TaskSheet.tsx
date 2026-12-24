@@ -1164,8 +1164,10 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
               <>
                 <span class="k">Bot work</span>
                 <span class="v kv-work" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
-                  {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
-                  {onDeclineWork && task.work.state === "waiting_owner" && task.work.wait !== "result" ? <> <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button></> : null}
+                  {task.work.state === "waiting_owner" && task.work.wait !== "result" && (onStartWork || onDeclineWork) && <span class="work-acts">
+                    {onStartWork && task.work.wait === "start" && <Button size="sm" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button>}
+                    {onDeclineWork && <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button>}
+                  </span>}
                 </span>
                 {heldReadError && task.work.state === "waiting_owner" && task.work.wait === "result" && <>
                   <span class="k">Report</span>
@@ -1182,11 +1184,13 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
                         onCompositionStart={() => { composingHeld.current = true; }}
                         onCompositionEnd={e => { composingHeld.current = false; setHeldText(e.currentTarget.value); }} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
-                      {onPostReport && <Button size="sm" disabled={!heldText.trim() || !!discard} onClick={() => {
-                        const text = heldInput.current?.value;
-                        if (sheet.open && !currentDiscard.current && heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
-                      }}>Post report</Button>}
-                      {onDeclineWork && heldReview && <Button size="sm" disabled={!!discard} onClick={() => { if (sheet.open && !currentDiscard.current) onDeclineWork(task, heldReview); }}>Turn down</Button>}
+                      <div class="work-acts">
+                        {onPostReport && <Button size="sm" disabled={!heldText.trim() || !!discard} onClick={() => {
+                          const text = heldInput.current?.value;
+                          if (sheet.open && !currentDiscard.current && heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
+                        }}>Post report</Button>}
+                        {onDeclineWork && heldReview && <Button size="sm" disabled={!!discard} onClick={() => { if (sheet.open && !currentDiscard.current) onDeclineWork(task, heldReview); }}>Turn down</Button>}
+                      </div>
                     </div>
                   </>
                 )}

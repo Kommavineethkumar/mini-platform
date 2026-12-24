@@ -162,6 +162,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv > label, .kv > .k { color: var(--muted); }
 /* A name beside more than one line stands level with the field, not between the field and what is under it. */
 .kv > .k:has(+ :is(.stack, .due-row, .kv-work)) { align-self: start; min-height: var(--field-h); display: flex; align-items: center; }
+.work-acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); } /* the two answers to a bot stay side by side */
 .kv .v { min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .kv .stack { display: flex; flex-direction: column; gap: var(--sp-15); }
 .kv .due-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }

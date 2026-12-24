@@ -1243,7 +1243,7 @@ describe("the timeline view", () => {
     await type(search, "no match in these fixture tasks");
     expect(host.querySelector(".tl-pill")).toBeNull();
     expect(host.querySelector("[data-unscheduled]")).toBeNull();
-    expect(host.querySelector(".tl")?.textContent).toContain("No tasks match these filters.");
+    expect(host.querySelector(".tl")?.textContent).toContain("No tasks match \u201cno match in these fixture tasks\u201d.");
     expect(host.querySelector(".tl")?.textContent).not.toContain("No tasks yet.");
     await click(host.querySelector('.tl-marker[aria-label^="Milestone Release 1.4,"]'));
     expect(document.querySelector<HTMLInputElement>("#ms-title")?.value).toBe("Release 1.4");
@@ -1251,7 +1251,7 @@ describe("the timeline view", () => {
     await click(button("Close", must(sheet())));
     await type(search, "");
     expect(host.querySelector('.tl-pill[data-task="a1"]')).not.toBeNull();
-    expect(host.querySelector(".tl")?.textContent).not.toContain("No tasks match these filters.");
+    expect(host.querySelector(".tl")?.textContent).not.toContain("No tasks match");
     expect(seen().filter(call => ["POST", "PATCH", "DELETE"].includes(call.method))).toEqual([]);
   });
 
