@@ -339,6 +339,8 @@ export function App() {
   const newFileJob = useRef<symbol | null>(null);
   const [creatingFile, setCreatingFile] = useState(false);
   const [newFileError, setNewFileError] = useState<string | null>(null);
+  /** The file that is here already under the name typed for a new one. */
+  const [newFileThere, setNewFileThere] = useState<string | null>(null);
   type SaveAsDraft = { token: symbol; path: string; name: string; closeAfter: boolean; copy?: boolean };
   const [saveAs, paintSaveAs] = useState<SaveAsDraft | null>(null);
   const activeSaveAs = useRef<SaveAsDraft | null>(null);
@@ -628,6 +630,7 @@ export function App() {
     onQuickOpen: () => { void openQuick(); },
     onFormat: () => { formatDocument(); },
     marks: () => isMarkdownPath(activeRef.current ?? ""),
+    onFindAll: (text: string) => act.current.openFind(text),
     onNoComment: () => { const t = tabsRef.current.find((x) => x.path === activeRef.current); mini.ui.toast(`${t ? kindLabel(t.name, t.lang) : "This kind of file"} has no comments`); },
     onTurned: (_v: EditorView, to: Indent) => { if (activeRef.current) indents.now()?.choose(activeRef.current, to); },
     onFilled: (v: EditorView) => { const t = tabsRef.current.find((x) => x.path === activeRef.current); if (t) indents.now()?.again(t.path, v.state.doc.toString(), t.lang); },
@@ -1470,7 +1473,7 @@ export function App() {
 
   const openNewFile = (dir = fileList.into, name = "") => {
     if (newFileJob.current) return;
-    setNewFileError(null);
+    setNewFileError(null); setNewFileThere(null);
     setNewFile({ name, dir });
   };
   const closeNewFile = () => { if (!newFileJob.current) setNewFile(null); };
@@ -1482,9 +1485,10 @@ export function App() {
     const ticket = Symbol();
     newFileJob.current = ticket;
     setCreatingFile(true);
-    setNewFileError(null);
+    setNewFileError(null); setNewFileThere(null);
+    let rel = "";
     try {
-      const rel = relPath(join(dir, name.trim()));
+      rel = relPath(join(dir, name.trim()));
       if (!rel) throw new Error("Give the file a name.");
       const refused = nameRefused(rel);
       if (refused) { setNewFileError(refused); return; }
@@ -1495,7 +1499,13 @@ export function App() {
       // The new file is on disk, but a newer choice of tab stays in front.
       if (picks.current === pick) void openFile(rel).catch(() => {});
     } catch (e) {
-      if (live(seq)) setNewFileError(`Could not create the file: ${explain(e)}`);
+      if (!live(seq)) return;
+      const there = (e as { code?: string } | null)?.code === "conflict" ? await fsx.stat(rel).catch(() => null) : null;
+      if (!live(seq)) return;
+      if (there && there.exists !== false) {
+        setNewFileError(`${basename(rel)} is already here${there.kind === "dir" ? ", as a folder" : ""}. Nothing was changed.`);
+        if (there.kind !== "dir") setNewFileThere(rel);
+      } else setNewFileError(`Could not create the file: ${explain(e)}`);
     } finally {
       if (newFileJob.current === ticket) {
         newFileJob.current = null;
@@ -1579,7 +1589,10 @@ export function App() {
       if (!live(seq)) return null;
       if (out?.from !== from || out.path !== to) return "The rename could not be confirmed. Refresh the files before you try again.";
     } catch (e) {
-      return live(seq) ? `Could not rename ${basename(from)}: ${explain(e)}` : null;
+      if (!live(seq)) return null;
+      // Files does the renaming (its bookmarks and history follow the name), and somebody can take it out of Mini.
+      if (/^No installed app provides files\./.test((e as { message?: string } | null)?.message ?? "")) return "Renaming needs the Files app, and it isn't in Mini here. You can add it from the Library.";
+      return `Could not rename ${basename(from)}: ${explain(e)}`;
     } finally {
       renameBusy.current = false;
       if (live(seq) && autosaveOn()) for (const t of within) if (isEdited(t.path)) autosaver.touch(t.path);
@@ -3477,8 +3490,9 @@ export function App() {
       {newFile !== null && (
         <Dialog title="New file" sub={newFileIn(newFile.dir, fileList.gone !== null && newFile.dir === fileList.home.root)} width={400} onClose={closeNewFile}
           footer={<><Button disabled={creatingFile} onClick={closeNewFile}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={creatingFile || !newFile.name.trim()}>{creatingFile ? "Creating…" : "Create"}</Button></>}>
-          <Field label="File name" disabled={creatingFile} value={newFile.name} onInput={(name) => setNewFile({ ...newFile, name })} placeholder="notes.md or plans/launch.md" onEnter={() => void createFile()} />
+          <Field label="File name" disabled={creatingFile} value={newFile.name} onInput={(name) => { setNewFile({ ...newFile, name }); if (newFileThere) { setNewFileThere(null); setNewFileError(null); } }} placeholder="notes.md or plans/launch.md" onEnter={() => void createFile()} />
           {newFileError && <ErrorNote error={newFileError} />}
+          {newFileThere && <div class="there"><Button icon="file" disabled={creatingFile} onClick={() => { closeNewFile(); void openFile(newFileThere).catch(() => {}); }}>Open {basename(newFileThere)}</Button></div>}
         </Dialog>
       )}
       {diskReview && (
