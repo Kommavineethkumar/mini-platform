@@ -160,7 +160,7 @@ function crossings(g: Grid): number[] | null {
   if (!at.length) return null;
   const parts = [-1, ...at].map((x, i) => g.s.slice(x + 1, at[i] ?? g.s.length));
   const first = parts[0] ?? "", last = parts[parts.length - 1] ?? "";
-  const inner = parts.filter((p, i) => !((i === 0 && !first.trim()) || (i === parts.length - 1 && !last.trim())));
+  const inner = parts.filter((_, i) => !((i === 0 && !first.trim()) || (i === parts.length - 1 && !last.trim())));
   return inner.length >= 2 && inner.every((p) => LINE_CHARS.test(p)) ? at : null;
 }
 

@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { WORKSPACE } from "@mini/kit/src/workspacePath";
 
 const f = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
@@ -66,7 +67,7 @@ const buttons = () => [...card()?.querySelectorAll<HTMLElement>("button") ?? []]
 const names = () => buttons().map((b) => b.getAttribute("aria-label") ?? b.textContent);
 const button = (name: string) => buttons().find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
 const shown = async () => { await press(pill()); await vi.waitFor(() => expect(card()).not.toBeNull(), 8000); await pause(20); };
-const escape = async () => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await pause(40); };
+const pressEscape = async () => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await pause(40); };
 const boot = async (settings: Record<string, unknown> = { labsRunCard: true }) => {
   f.settings = settings;
   document.body.append(root);
@@ -90,7 +91,7 @@ it("off, the pill goes to where the command started and More has no row; on, it 
   await press([...root.querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label") === "More"));
   expect(document.body.textContent).not.toContain("About the last command");
   expect(f.listed).toBe(before);
-  await escape();
+  await pressEscape();
   f.settings = { labsRunCard: true };
   await act(async () => { f.on.get("settings")?.(); });
   await shown();
@@ -109,7 +110,7 @@ it("a table: its first rows, and one press to a new file in Tables", async () =>
   expect(card()?.querySelectorAll("tbody tr")).toHaveLength(3);
   expect(card()?.textContent).toContain("4 rows, 5 columns");
   expect(card()?.textContent).toContain("Saves a file in your workspace folder");
-  expect(names()).toEqual(["Copy as a table", "Open in Tables", "Save to Notes", "Run again", "Show where it started"]);
+  expect(names()).toEqual(["Show where it started", "Copy as a table", "Open in Tables", "Save to Notes", "Run again"]);
   expect(document.activeElement).toBe(button("Open in Tables"));
   expect(f.call).not.toHaveBeenCalled();
 
@@ -122,8 +123,7 @@ it("a table: its first rows, and one press to a new file in Tables", async () =>
   expect(first?.[1].path).not.toMatch(/[:/\\]/);
   expect(second?.[1].path).toBe(first?.[1].path.replace(".csv", " 2.csv"));
   expect(second?.[1].content).toBe("\ufeffNAME,READY,STATUS,AGE,IP\r\nweb,1/1,Running,3d,10.0.0.1\r\ndb,1/1,Running,3d,10.0.0.2\r\nmail,0/1,Pending,5m,10.0.0.3\r\njobs,1/1,Running,2h,10.0.0.4\r\n");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: the host's literal placeholder
-  expect(f.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.tables", view: "main", slot: "pane", params: { path: "${workspace}/" + second?.[1].path } });
+  expect(f.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.tables", view: "main", slot: "pane", params: { path: `${WORKSPACE}/${second?.[1].path}` } });
   expect(card()).toBeNull();
 });
 
@@ -142,7 +142,7 @@ it("without Files or Tables only the copy is offered, tabs a program printed cou
   await boot();
   await feed(ran("cat list.tsv", `name\ttoken\tplace\na very long name indeed\t${KEY}\tBern\nTom\t${KEY}\tOslo\n`));
   await shown();
-  expect(names()).toEqual(["Copy as a table", "Run again", "Show where it started"]);
+  expect(names()).toEqual(["Show where it started", "Copy as a table", "Run again"]);
   expect(card()?.textContent).not.toContain("ghp_");
   await press(button("Copy as a table"));
   expect(f.copied).toHaveBeenCalledExactlyOnceWith("name\ttoken\tplace\na very long name indeed\t<covered>\tBern\nTom\t<covered>\tOslo");
@@ -156,7 +156,7 @@ it("a failed run asks the Agent first; Save to Notes opens Notes' own sheet with
   await shown();
   expect(card()?.textContent).toContain("Failed");
   expect(card()?.textContent).toContain("Exit code 3");
-  expect(names()).toEqual(["Ask the Agent", "Save to Notes", "Run again", "Show where it started"]);
+  expect(names()).toEqual(["Show where it started", "Ask the Agent", "Save to Notes", "Run again"]);
   expect(card()?.textContent).not.toMatch(/table/i);
   await press(button("Save to Notes"));
   const [o] = f.openView.mock.calls[0] as [{ app: string; view: string; params: { capture: { title: string; text: string; app: string; prefer: string } } }];
@@ -188,7 +188,7 @@ it("a command that is not told says why, and is not offered again", async () => 
   await shown();
   expect(card()?.textContent).toContain("Command not kept");
   expect(card()?.textContent).toContain("It started with a space, was left out of the shell's history, or looks like it holds a secret.");
-  expect(names()).toEqual(["Save to Notes", "Show where it started"]);
+  expect(names()).toEqual(["Show where it started", "Save to Notes"]);
 });
 
 it("opens from More, runs the command again, and Escape gives the keyboard back to the terminal", async () => {
@@ -198,8 +198,8 @@ it("opens from More, runs the command again, and Escape gives the keyboard back 
   await press([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.includes("About the last command")));
   await vi.waitFor(() => expect(card()).not.toBeNull());
   await pause(20);
-  expect(names()[0]).toBe("Run again");
-  await escape();
+  expect(names()[1]).toBe("Run again");
+  await pressEscape();
   expect(card()).toBeNull();
   expect(document.activeElement?.className).toContain("xterm-helper-textarea");
   await shown();

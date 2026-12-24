@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { Button } from "@mini/kit";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
-import { useMemo } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { Part, Run, RunPart, Tools } from "./parts";
 import { readTable, type RunTable } from "./runTable";
 import { FILE_BYTES, another, coverTable, coveredWords, csvOf, tableFileName, tsvOf } from "./tableFile";
@@ -48,13 +48,16 @@ async function openInTables(run: Run, table: RunTable, tools: Tools): Promise<vo
 function TableLook({ table, cut, tools }: { table: RunTable; cut: boolean; tools: Tools }) {
   const look = useMemo(() => coverTable({ ...table, rows: table.rows.slice(0, ROWS) }).table, [table]);
   const cells = (row: readonly string[]) => row.slice(0, COLS), more = table.headers.length > COLS, below = table.rows.length > ROWS;
+  const box = useRef<HTMLDivElement>(null);
+  // It fades at the right where there is more of it: columns that are left out, or ones too wide for the card.
+  useLayoutEffect(() => { const el = box.current; el?.toggleAttribute("data-more", more || el.scrollWidth > el.clientWidth); });
   const copy = async () => {
     const { table: safe, covered } = coverTable(table), also = coveredWords(covered);
     await tools.copy(tsvOf(safe), `Copied ${count(table.rows.length, "row")}${also ? `. ${also}` : ""}`);
   };
   return (
     <div class="rc-table">
-      <div class="rc-look" data-more={more ? "" : undefined} data-below={below ? "" : undefined}>
+      <div class="rc-look" ref={box} data-below={below ? "" : undefined}>
         <table>
           <caption class="sr-only">The start of the table in the output</caption>
           <thead><tr>{cells(look.headers).map((h, i) => <th key={i} scope="col" title={h}>{h}</th>)}</tr></thead>

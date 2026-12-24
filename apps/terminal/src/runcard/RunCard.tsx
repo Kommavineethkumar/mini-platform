@@ -73,16 +73,20 @@ export function RunCard(p: RunCardProps) {
     <Popover x={p.x} y={p.y} width={Math.min(WIDTH, window.innerWidth - 16)} role="dialog" modal label="About the last command" onClose={tools.close}>
       <div class="runcard" ref={box}>
         <div class="rc-top">
-          <Pill kind={state.kind} dot={e.running}>{state.word}</Pill>
+          <div class="rc-head">
+            <Pill kind={state.kind} dot={e.running}>{state.word}</Pill>
+            {!e.running && <IconButton icon="up" size={14} label="Show where it started" onClick={p.onShowStart} />}
+          </div>
           <p class={`rc-cmd${e.command === null ? " untold" : ""}`} title={e.command === null ? untoldReason(e) : command}>{command}</p>
           {e.command === null && <p class="rc-why">{untoldReason(e)}</p>}
           <Facts e={e} now={p.now} />
         </div>
         {parts.map((x) => <div key={x.id} class="rc-part">{x.body}</div>)}
         {error && <ErrorNote error={error} />}
+        {/* Only the main one has a picture, so three of them stand in one line of a narrow dock. */}
         <div class="rc-acts">
-          {acts.map((act, i) => <Button key={act.label} size="sm" kind={i === 0 ? "primary" : undefined} icon={act.icon} busy={busy === act.label} onClick={() => void press(act)}>{act.label}</Button>)}
-          {e.running ? <Button size="sm" icon="up" onClick={p.onShowStart}>Show where it started</Button> : <IconButton icon="up" size={14} label="Show where it started" onClick={p.onShowStart} />}
+          {acts.map((act, i) => <Button key={act.label} size="sm" kind={i === 0 ? "primary" : undefined} icon={i === 0 ? act.icon : undefined} busy={busy === act.label} onClick={() => void press(act)}>{act.label}</Button>)}
+          {e.running && <Button size="sm" icon="up" onClick={p.onShowStart}>Show where it started</Button>}
         </div>
         {lead?.hint && <p class="rc-hint">{lead.hint}</p>}
       </div>
