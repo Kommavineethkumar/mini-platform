@@ -758,6 +758,8 @@ button.reader-at:hover { background: var(--hover); }
 .team-spot::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; }
 .team-spot:hover, .team-spot[data-focused] { box-shadow: 0 0 0 2px var(--page-bg), 0 0 0 3.5px var(--peer); /* style-ok: a ring around the mark whose card is open, not a shadow */ }
 .team-spot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Room for that ring: the text clips at its edge. */
+.reflow .note-side:has(.team-spot) { margin-inline-end: 4px; }
 .team-who .note-new { margin-left: auto; }
 .team-bar { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
 .team-bar:empty { display: none; }
