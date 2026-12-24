@@ -34,7 +34,7 @@ import type { MiniApiError, UiHandlerCtx } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
 import { READER_JUMP_MS, readerJump } from "../highlights";
 import { readerLeave } from "../readerLeave";
-import { acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, onShellRect, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible, owners } from "../pages";
+import { pageContainerRect, acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, onShellRect, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible, owners } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, currentEngine, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -281,6 +281,7 @@ import { changeLabel } from "../core/lookAgain";
 import { returnLabel, returnQuietText } from "../core/lookAgainPlace";
 import { PeekBar, dismissPeek, startPeek } from "./Peek";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
+import { onPageMenuAsked } from "../pageMenuAsked";
 import { ReaderSelectionMenu } from "./ReaderSelectionMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
@@ -1863,6 +1864,16 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   }, (mini as unknown as { bar?: FillBarLike }).bar);
 
   const handlePageContextMenu = useCallback((m: PageMenu) => { setMenu(null); setPageMenu(m); }, []);
+  // The same menu on a page the built-in engine draws. A newer right-click takes the place of one that is not ready yet.
+  const menuAsked = useRef(0);
+  useEffect(() => onPageMenuAsked((tabId, e) => {
+    const n = ++menuAsked.current;
+    void import("../nativePageMenu").then((m) => m.nativePageMenu(tabId, e, pageContainerRect())).then((m) => {
+      if (!m || n !== menuAsked.current) return;
+      postShell({ type: "toolbar.page", op: "leave" });
+      handlePageContextMenu(m);
+    }).catch(() => {});
+  }), []);
   const recoveringPages = useRef(new Set<{ source: PageActionSource; failure: string; engine?: string }>());
   const failedSource = info?.failed && tab ? capturePageActionSource(tab.id) : undefined;
   useLayoutEffect(() => {

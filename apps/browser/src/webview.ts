@@ -13,7 +13,7 @@ import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "peekLink" | "peekDismiss" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "sharing" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed"
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "peekLink" | "peekDismiss" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "sharing" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed" | "contextMenu"
     /** The host's memory governor closed a hidden page to free RAM (CEF): the tab now sleeps and reloads when shown. */
     | "hibernated";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
@@ -49,6 +49,11 @@ export interface WebviewEvent {
   seq?: number; level?: string;
   /** `loadError` when the engine went away (reason `helper_restarted`): `crashed`, and how many of the page's dialogs and requests it dropped. */
   crashed?: boolean; promptsDropped?: number;
+  /**
+   * `contextMenu`, on a page created with `pageMenu`: where the pointer was, in page CSS pixels of a page `vw` × `vh` large. Without
+   * `x` and `y` a key asked for the menu (`byKey`). `selected`: words are selected there.
+   */
+  x?: number; y?: number; vw?: number; vh?: number; byKey?: boolean; selected?: boolean; linkUrl?: string; srcUrl?: string; mediaType?: string;
 }
 
 /**
@@ -132,6 +137,8 @@ export const wv = {
       // Every download of a Browser page waits for its answer where the engine can (pages.ts answers at once, by the
       // organization's rule); an engine that cannot ignores it and the download runs as before.
       holdDownloads: true,
+      // The Browser draws the right-click menu of the person's own pages (nativePageMenu.ts).
+      pageMenu: !a.agent,
       ...(a.project ? { project: a.project } : {}),
       ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}), ...(a.startGround ? { startGround: a.startGround } : {}), ...(a.startHold ? { startHold: a.startHold } : {}),
     });

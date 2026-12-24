@@ -47,6 +47,7 @@ import { setPageInFront } from "./pageNotice";
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { onMarkPressed } from "./highlightsLive";
+import { askPageMenu } from "./pageMenuAsked";
 import { forgetTabRead, noteLoaded, readOnGoing, startLookAgain } from "./lookAgain";
 import { startKeptMarks } from "./lookAgainMarks";
 import { pageLeftBy, startPageSignIns } from "./lookAgainPageSignIn";
@@ -3051,6 +3052,7 @@ function onEvent(e: WebviewEvent) {
     case "cursor": setCursor(e.id, e.cursor); break;
     case "overlayGrab": void onEngineGrab(e.id, tab); break;
     case "marksPressed": void onMarkPressed(e.id, tabId); break;
+    case "contextMenu": askPageMenu(tabId, e); break;
     case "audible": handleAudible(e.id, tabId, e, tab.muted); break;
     case "sharing": handleSharing(e.id, tabId, e); break;
     case "muteState": handleMuteState(e.id, e); break;
