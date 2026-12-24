@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.13.0",
+    "version": "1.12.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -217,7 +217,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.1.0",
+    "version": "1.2.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -259,6 +259,7 @@
       },
       "notify": {},
       "schedule": {},
+      "shell.launcher": {},
       "storage.kv": {}
     }
   },

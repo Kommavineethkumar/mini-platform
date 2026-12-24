@@ -208,6 +208,13 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     tools: ["agent.skill.read.v1"],
     build: '{"id":"skills.write","reason":"…"}; ctx.cap("skills.write","save",{…}).',
   },
+  "shell.launcher": {
+    id: "shell.launcher", title: "Launcher", does: "Reads and changes the person's launcher (Mod+K): aliases, pins, hidden rows and commands of their own; shows it at a row.",
+    when: "The person asks to add a command to their launcher, pin or hide something there, give it an alias, or see it.",
+    tools: ["platform.launcher.get.v1", "platform.launcher.update.v1", "platform.launcher.open.v1"],
+    build: '{"id":"shell.launcher","reason":"…"}; ctx.cap("shell.launcher","update",{changes:[…]}). For commands of your own app use the manifest\'s launcher block.',
+    agentNote: "A command you add is asked about the first time the person uses it.",
+  },
 };
 
 /** The app that offers the raw platform tools, and the action that returns this guide. */

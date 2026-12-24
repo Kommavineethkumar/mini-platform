@@ -40,7 +40,7 @@
 }
 .intent-start small {
   display: block;
-  opacity: 0.65;
+  color: var(--muted);
   margin-top: var(--sp-1);
 }
 .studio-panes {
@@ -81,7 +81,7 @@
   font-size: var(--fs-sm);
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  opacity: 0.65;
+  color: var(--muted);
   margin: var(--sp-4) 0 var(--sp-25);
 }
 .studio-panes h4 {
@@ -191,7 +191,7 @@
 }
 .canvas-block small {
   display: block;
-  opacity: 0.6;
+  color: var(--muted);
   font-size: var(--fs-meta);
 }
 .selection-tools {
@@ -213,7 +213,7 @@
   line-height: 1;
   border: 0;
   border-radius: var(--c-btn-r, var(--r-xs));
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   cursor: pointer;
 }
@@ -353,16 +353,18 @@
 .flk-pane-name { min-width: 0; }
 .flk-empty { padding: var(--sp-3) var(--sp-2); }
 .flk-card { position: relative; margin: var(--sp-25) 0 0 var(--sp-2); max-width: 300px; box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg);
-  background: var(--accent); color: var(--on-accent); box-shadow: var(--pop-shadow); font-size: var(--fs-body); }
-.flk-arrow { position: absolute; top: -5px; left: var(--sp-4); width: 10px; height: 10px; background: var(--accent); transform: rotate(45deg); }
+  background: var(--accent-fill); color: var(--on-accent); box-shadow: var(--pop-shadow); font-size: var(--fs-body); }
+.flk-arrow { position: absolute; top: -5px; left: var(--sp-4); width: 10px; height: 10px; background: var(--accent-fill); transform: rotate(45deg); }
 .flk-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .flk-title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-.flk-badge { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--on-accent) 22%, transparent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.6; }
-.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; opacity: .92; }
+.flk-badge { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-pill); border: 1px solid currentColor; font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.6; }
+.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 .flk-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-25); }
-.flk-count { font-size: var(--fs-sm); opacity: .85; }
-.flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
+.flk-count { font-size: var(--fs-sm); }
+.flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent-fill); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
 .flk-btn:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 2px; }
+/* Forced colours drop the wash that says which way in and which layer is chosen. */
+@media (forced-colors: active) { .intent-start button[aria-pressed="true"], .layer-tree button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 @media (forced-colors: active) { .flk-card { border: 1px solid CanvasText; } .flk-arrow { display: none; } }
 .ws-intro { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .ws-intro-notes { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); overflow-wrap: anywhere; }

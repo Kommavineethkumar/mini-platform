@@ -86,6 +86,16 @@ function placeNow(p: Place): HTMLElement | null {
   return null;
 }
 
+/** Put focus in the view in front, waiting for one that is still being opened or for a dialog on its way out; with no view, on the shell's own controls. */
+export function focusFront(until = Date.now() + FRONT_VIEW_WAIT_MS): void {
+  const waiting = Date.now() < until;
+  if (waiting && document.querySelector('[aria-modal="true"]')) { requestAnimationFrame(() => focusFront(until)); return; }
+  const to = frontView(!waiting || !focused.peek());
+  if (to) giveFocus(to);
+  else if (waiting && focused.peek()) requestAnimationFrame(() => focusFront(until));
+  else giveFocus(firstStop(document.querySelector(".topband")) ?? firstStop(document.querySelector(".sidebar")));
+}
+
 /** Watch `root` (the shell). Returns the function that stops. */
 export function installFocusKeeper(root: HTMLElement = document.body): () => void {
   let last: HTMLElement | null = null;
