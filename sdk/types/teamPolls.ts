@@ -8,12 +8,16 @@
 import type { CoreEntry, CoreOp } from "./coreRoom";
 import { ID, time, viaName } from "./discussionIndex";
 import { goalLine } from "./teamGoals";
-import { ANSWERS_MAX, OPEN_MS, parsePickSlot, pickId, questionText, readyQuestion, tallyOf, type AskedBy, type Question, type Slot, type Tally } from "./itemQuestion";
+import { ANSWERS_MAX, OPEN_MS, QUESTION_MAX, parsePickSlot, pickId, readyQuestion, tallyOf, type AskedBy, type Question, type Slot, type Tally } from "./itemQuestion";
 
 /** Open polls in one place. More than this and nobody answers any. */
 export const POLLS_MAX = 5;
 /** A closed poll can be read for this long, and is taken out when somebody asks the next one. */
 export const KEEP_MS = 30 * 86_400_000;
+/** Closed ones that can be read at one time: the room has a most it can hold, and every person here writes in every poll. */
+export const POLLS_KEPT = 30;
+/** One that was asked too long ago closes in the moment it is opened. */
+export const canReopen = (p: Pick<Poll, "asked">, now: number): boolean => now - p.asked < OPEN_MS;
 
 export interface Poll {
   /** The entry it is kept in. */
@@ -44,7 +48,7 @@ export const pollValue = (p: PollWords): Record<string, unknown> => ({
 export function parsePoll(e: CoreEntry): Poll | null {
   const v = e.value, [kind, id, user, more] = e.id.split(":");
   if (kind !== "poll" || more !== undefined || !id || !ID.test(id) || user !== e.by || !ID.test(e.by) || !isObj(v) || v.v !== 1 || typeof v.text !== "string" || !Array.isArray(v.answers) || v.answers.length > ANSWERS_MAX || v.answers.some((a) => typeof a !== "string")) return null;
-  const ready = readyQuestion(questionText(v.text, 1000), v.answers as string[], v.several === true), at = time(e.at) ?? 0;
+  const ready = readyQuestion(goalLine(v.text, QUESTION_MAX), v.answers as string[], v.several === true), at = time(e.at) ?? 0;
   if (!("question" in ready) || ready.question.answers.length !== v.answers.length) return null;
   const via = viaName(v.via);
   return {
@@ -97,7 +101,7 @@ export function pollsOf(entries: Iterable<CoreEntry>, now: number): Polls {
   if (made.length) for (const c of polls) { const of = made.filter((m) => m.poll === c.poll.id).slice(0, MADE_MAX); if (of.length) c.made = of; }
   return {
     open: polls.filter((c) => c.tally.open).sort((a, b) => b.poll.asked - a.poll.asked || (a.poll.key < b.poll.key ? -1 : 1)),
-    over: polls.filter((c) => c.ended !== undefined && now - c.ended < KEEP_MS).sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)),
+    over: polls.filter((c) => c.ended !== undefined && now - c.ended < KEEP_MS).sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).slice(0, POLLS_KEPT),
   };
 }
 

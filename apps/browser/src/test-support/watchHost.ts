@@ -15,6 +15,7 @@ export function watchHost() {
     model: null as null | ((body: { waiting_for: string; lines: { n: number; text: string }[] }) => unknown),
     outside: true as boolean | null, fail: new Set<string>(),
   };
+  const hooks = { beforeSave: undefined as undefined | (() => Promise<void>) };
   const same = (k: string, c: { present: boolean; value?: unknown }) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
   const emit = (name: string, e: unknown) => { for (const fn of listeners.get(name) ?? []) fn(e as never); };
   // biome-ignore lint/suspicious/noExplicitAny: a stand-in for the host's untyped wire
@@ -24,6 +25,8 @@ export function watchHost() {
       case "storage.kv/set": kv.set(args.key, structuredClone(args.value)); return {};
       case "storage.kv/delete": kv.delete(args.key); return {};
       case "storage.kv/compareExchangeMany": {
+        // Something else happens just before this write.
+        const first = hooks.beforeSave; if (first) { hooks.beforeSave = undefined; await first(); }
         if (!Object.entries(args.checks).every(([k, c]) => same(k, c as never))) return { swapped: false };
         for (const [k, v] of Object.entries(args.entries)) kv.set(k, structuredClone(v));
         for (const k of args.deleteKeys ?? []) kv.delete(k);
@@ -55,5 +58,5 @@ export function watchHost() {
   };
   const errors: string[] = [], opened: unknown[] = [];
   const did = (action: string) => calls.filter((c) => c.action === `browser.watch.${action}.v1`).map((c) => c.input);
-  return { mini, state, calls, did, kv, errors, opened, tick: () => watchActions["browser.watch.tick.v1"]({}, ctx) };
+  return { mini, state, hooks, calls, did, kv, errors, opened, tick: () => watchActions["browser.watch.tick.v1"]({}, ctx) };
 }

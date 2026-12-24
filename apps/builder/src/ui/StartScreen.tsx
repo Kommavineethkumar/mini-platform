@@ -392,7 +392,7 @@ export function highlightParts(name: string, query: string): { text: string; hit
   for (let i = 0; i < name.length; i++) {
     const last = parts[parts.length - 1];
     if (last && last.hit === hit[i]) last.text += name[i];
-    else parts.push({ text: name[i]!, hit: hit[i]! });
+    else parts.push({ text: name[i], hit: hit[i] });
   }
   return parts.length ? parts : [{ text: name, hit: false }];
 }

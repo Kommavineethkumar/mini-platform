@@ -5,7 +5,8 @@ import { hintMemory } from "../state/firstHints";
 import { HINT_IDS, HINTS, hintLine, type HintId } from "../state/firstHintsModel";
 import { labQuiet } from "../state/labSignals";
 import { launcherApps, launcher, pinInSight, pinnedNow } from "../state/launcher";
-import { momentKnown, momentMemory, tickWidget } from "../state/moments";
+import { momentKnown, momentMemory, nextNow, tickWidget } from "../state/moments";
+import { NEXT, NEXT_IDS, NEXT_NEEDS, isNext, nextWords, type NextId } from "../state/nextStepsModel";
 import { momentWords, unusedApps, type Moment, type MomentId } from "../state/momentsModel";
 import { closeOpenApps, goToLastApp, openRows, showApp } from "../state/openApps";
 import { dnd, dndEnds, setDnd } from "../state/proactive";
@@ -20,6 +21,7 @@ import { columnSlots } from "../state/layout";
 import { addAllToSidebar, removeAllFromSidebar } from "../state/widgets";
 import { runCommandSoon } from "./commandsLoader";
 import { setLayoutsOpen } from "./sidebar/PinnedLayouts";
+import { nextNeedsThing, runNext } from "./nextSteps";
 
 const HOUR = 60;
 const nameOf = (id: string): string => appById.peek().get(id)?.manifest.name ?? "";
@@ -56,6 +58,7 @@ function addTickWidget(app: string, w: Moment["widget"]): void {
 export function runMoment(m: Moment): void {
   const [a = "", b = ""] = m.apps;
   if (m.id !== "closeUnused") momentKnown(m.id);
+  if (isNext(m.id)) { void runNext(m.next ?? { id: m.id, done: { what: NEXT[m.id].what } }); return; }
   switch (m.id) {
     case "quiet": void quietForAnHour(); return;
     case "beside": putBeside(a, b); return;
@@ -96,11 +99,19 @@ const HINT_ACTIONS: Record<HintId, () => { label: string; run: () => void }> = {
   palette: () => ({ label: "Open search", run: () => runCommandSoon("openPalette") }),
 };
 
+/** One that showed can be done later too, while the thing it was about is known, or when it needs none. */
+function nextRow(id: NextId): Omit<TipRow, "id" | "seen"> {
+  const now = nextNow(), n = now?.id === id ? now : undefined, w = nextWords(id, n), here = appById.value.get(NEXT[id].from)?.enabled;
+  const row = { text: w.text, keys: [], spokenKeys: "" };
+  return here && (n || !nextNeedsThing(id)) ? { ...row, action: { label: w.action, run: () => void runNext(n ?? { id, done: { what: NEXT[id].what } }) } } : { ...row, needs: NEXT_NEEDS[id] };
+}
+
 function momentRow(id: MomentId): Omit<TipRow, "id" | "seen"> {
   const act = (m: Moment, over: { text?: string; label?: string } = {}) => {
     const w = momentWords(m, nameOf);
     return { text: over.text ?? w.text, keys: [], spokenKeys: "", action: { label: over.label ?? w.action, run: () => runMoment(m) } };
   };
+  if (isNext(id)) return nextRow(id);
   const bare = (text: string, needs: string) => ({ text, keys: [], spokenKeys: "", needs });
   switch (id) {
     case "quiet": return dnd.value ? bare("Quiet all but urgent alerts for an hour.", `On ${dndEndText(dndEnds.value, Date.now())}`) : act({ id, apps: [] }, { text: "Quiet all but urgent alerts for an hour." });
@@ -129,7 +140,7 @@ function momentRow(id: MomentId): Omit<TipRow, "id" | "seen"> {
   }
 }
 
-const LISTED: readonly MomentId[] = ["beside", "lastApp", "pin", "widget", "arrangement", "quiet", "closeUnused"];
+const LISTED: readonly MomentId[] = [...NEXT_IDS, "beside", "lastApp", "pin", "widget", "arrangement", "quiet", "closeUnused"];
 /** A list is easy to take in up to about this many rows (docs/dev/SIMPLE_FIRST.md). */
 const ROWS = 6;
 /**
@@ -148,5 +159,5 @@ export function tipRows(): { seen: TipRow[]; now: TipRow[] } {
   const rows = [...moments, ...hints];
   const seen = rows.filter((r) => r.seen);
   const known = (r: TipRow) => m.done.includes(r.id as MomentId) || (r.id === "arrangement" && savedLayouts.value.length > 0);
-  return { seen, now: rows.filter((r) => !r.seen && r.action && !known(r)).slice(0, Math.max(2, ROWS - seen.length)) };
+  return { seen, now: rows.filter((r) => !r.seen && !isNext(r.id) && r.action && !known(r)).slice(0, Math.max(2, ROWS - seen.length)) };
 }

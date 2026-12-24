@@ -20,7 +20,7 @@ const roomOf = (es: SbEntry[], id = "rm_aaaa1111", name = "Research"): Room => r
 describe("published from, in the model's shape", () => {
   it("defaults the other side to the entry's own app and dates the link when the entry opened", () => {
     expect(kinLinksOf(tab("t2", { from: [{ rel: "opened", id: "t1" }] }))).toEqual([{ rel: "opened", from: { appId: B, id: "t1" }, at: 1000 }]);
-    expect(kinLinksOf(tab("t2", { from: [{ rel: "found", id: "run1", appId: "dev.mini.agent" }] }))[0]!.from).toEqual({ appId: "dev.mini.agent", id: "run1" });
+    expect(kinLinksOf(tab("t2", { from: [{ rel: "found", id: "run1", appId: "dev.mini.agent" }] }))[0].from).toEqual({ appId: "dev.mini.agent", id: "run1" });
   });
   it("a private or redacted entry has none, whatever it published", () => {
     expect(kinLinksOf(tab("p", { private: true, from: [{ rel: "opened", id: "t1" }] }))).toEqual([]);
@@ -77,12 +77,12 @@ describe("relatives (kinOf)", () => {
     expect(list.map((r) => [r.key, r.dir, kinLabel(r.rel, r.dir)])).toEqual([[K("t1"), "from", "opened it"], [K("t4"), "to", "opened from it"]]);
     const of1 = kinOf(es, [], K("t1"));
     expect(of1.map((r) => r.key)).toEqual([K("t3"), K("t2"), K("n1", "notes")]);
-    expect(kinLabel(of1[2]!.rel, of1[2]!.dir)).toBe("cites it");
+    expect(kinLabel(of1[2].rel, of1[2].dir)).toBe("cites it");
   });
   it("names the room each relative sits in", () => {
     const room = roomOf(es.slice(0, 2).map((e) => ({ ...e, ownerInstance: "b" })));
     const list = kinGraph(es, [room]).of(K("t3"));
-    expect(list[0]!.room?.name).toBe("Research");
+    expect(list[0].room?.name).toBe("Research");
   });
   it("a closed relative stays, named by the title a room remembered or as closed", () => {
     const room = roomOf([tab("t1", { title: "Ring buffers", ownerInstance: "b", state: { active: true } }), tab("t2", { ownerInstance: "b", from: [{ rel: "opened", id: "t1" }] })]);
@@ -91,7 +91,7 @@ describe("relatives (kinOf)", () => {
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ key: K("t1"), entry: null, title: "Ring buffers" });
     expect(kinMarkLabel(list)).toBe("Opened from Ring buffers");
-    expect(kinMarkLabel([{ ...list[0]!, title: null }])).toBe("Opened from a closed tab");
+    expect(kinMarkLabel([{ ...list[0], title: null }])).toBe("Opened from a closed tab");
   });
   it("a private relative shows as a private tab, and a private row shows no kin", () => {
     const list = kinOf([tab("p", { private: true }), tab("t2", { from: [{ rel: "opened", id: "p" }] })], [], K("t2"));
@@ -104,7 +104,7 @@ describe("relatives (kinOf)", () => {
     const kids = Array.from({ length: 20 }, (_, i) => tab(`k${i}`, { from: [{ rel: "opened", id: "root" }], openedAt: i }));
     const list = kinOf([tab("root"), ...kids], [], K("root"));
     expect(list).toHaveLength(12);
-    expect(list[0]!.key).toBe(K("k19"));
+    expect(list[0].key).toBe(K("k19"));
   });
   it("says what is shown in one sentence", () => {
     expect(kinAnnouncement(kinOf(es, [], K("t1")))).toBe("Showing 3 related: 2 opened from it, 1 cites it");
@@ -120,7 +120,7 @@ describe("the copy a room keeps", () => {
     const later = syncRoom(room, split, [tab("t2", { ownerInstance: "b", state: { active: true } })], { maxCols: 3, now: T0 + 1 }, "b");
     expect(later.tabs.c0?.active?.from?.[0]?.from.id).toBe("t1");
     const back = parseRooms(serializeRooms(addRoom(emptyRooms(), later)));
-    expect(back.rooms[0]!.tabs.c0?.active?.from?.[0]).toMatchObject({ rel: "opened", from: { appId: B, id: "t1" } });
+    expect(back.rooms[0].tabs.c0?.active?.from?.[0]).toMatchObject({ rel: "opened", from: { appId: B, id: "t1" } });
   });
   it("a new link leads, the remembered ones follow, at most three", () => {
     const room = roomOf([tab("t2", { ownerInstance: "b", state: { active: true }, from: [{ rel: "opened", id: "a" }, { rel: "cites", id: "b" }, { rel: "cites", id: "c" }] })]);
@@ -181,7 +181,7 @@ describe("the thread (pulling it)", () => {
     const chain = Array.from({ length: 20 }, (_, i) => tab(`c${i}`, i ? { from: [{ rel: "opened", id: `c${i - 1}` }] } : {}));
     const back = kinGraph(chain, []).thread(K("c19"));
     expect(back).toHaveLength(KIN_THREAD_DEPTH);
-    expect(back[0]!.key).toBe(K(`c${19 - KIN_THREAD_DEPTH}`));
+    expect(back[0].key).toBe(K(`c${19 - KIN_THREAD_DEPTH}`));
     const fan = [tab("r"), ...Array.from({ length: 12 }, (_, i) => tab(`k${i}`, { from: [{ rel: "opened", id: "r" }] })), ...Array.from({ length: 30 }, (_, i) => tab(`g${i}`, { from: [{ rel: "opened", id: `k${i % 12}` }] }))];
     expect(kinGraph(fan, []).thread(K("r"))).toHaveLength(KIN_THREAD_MAX);
     // What the caps leave out is counted. The chain: c19 came from 19 tabs (c0 to c18); 8 are listed, so 11 more.

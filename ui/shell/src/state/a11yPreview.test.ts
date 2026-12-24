@@ -90,7 +90,7 @@ describe("colour-vision matrices", () => {
   it("are 3×3, keep white white (rows sum to 1) and become 4×5 feColorMatrix values", () => {
     for (const m of Object.values(CVD_MATRICES)) {
       expect(m).toHaveLength(9);
-      for (let r = 0; r < 3; r++) expect(m[r * 3]! + m[r * 3 + 1]! + m[r * 3 + 2]!).toBeCloseTo(1, 2);
+      for (let r = 0; r < 3; r++) expect(m[r * 3] + m[r * 3 + 1] + m[r * 3 + 2]).toBeCloseTo(1, 2);
       expect(feMatrix(m).split(" ")).toHaveLength(20);
     }
     expect(feMatrix([1, 0, 0, 0, 1, 0, 0, 0, 1])).toBe("1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0");

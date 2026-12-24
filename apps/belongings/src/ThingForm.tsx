@@ -52,7 +52,7 @@ export const enterSaves = (save: () => void) => (e: KeyboardEvent): void => {
 };
 
 /** What a new thing's form begins with. */
-export interface Start { name?: string; place?: string; bought?: string; warrantyMonths?: number }
+export interface Start { /** Only a name to begin with, so the rest stays folded. */ brief?: true; name?: string; place?: string; bought?: string; warrantyMonths?: number }
 
 export function ThingForm({ row, start, places, today, currency, onSave, onClose }: {
   row?: ThingRow; start?: Start; places: readonly string[]; today: string; currency: string; onSave: (fields: ThingFields, pictures: Picture[]) => Promise<void>; onClose: () => void;
@@ -63,7 +63,7 @@ export function ThingForm({ row, start, places, today, currency, onSave, onClose
   const [warranty, setWarranty] = useState(untilOf(row?.warrantyUntil, undefined, row?.warrantyMonths ?? start?.warrantyMonths));
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [reading, setReading] = useState(false);
-  const [more, setMore] = useState(!!row || !!start);
+  const [more, setMore] = useState(!!row || (!!start && !start.brief));
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const [leaving, setLeaving] = useState(false);

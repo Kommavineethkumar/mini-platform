@@ -185,7 +185,7 @@ export function validateDraft(d: Draft): Issue[] {
     if (a.handler === "ui" && !d.files.view.includes(a.id)) add("view.handler-missing", "warn", `${a.id} runs in the view, but the view never calls mini.handle("${a.id}", …).`, "files.view");
   }
   if (hasView && !d.files.view.trim()) add("view.empty", "error", "The view is empty.", "files.view");
-  const calls = [...d.files.view.matchAll(/\bmini\.call\(\s*["']([^"']+)["']/g)].map((m) => m[1]!);
+  const calls = [...d.files.view.matchAll(/\bmini\.call\(\s*["']([^"']+)["']/g)].map((m) => m[1]);
   for (const c of new Set(calls)) if (!(manifest.actions ?? []).some((a: any) => a.id === c)) add("view.unknown-action", "warn", `The view calls ${c}, which the manifest does not declare.`, "files.view");
   if (d.surfaces.includes("skill")) {
     const md = d.files.skill;

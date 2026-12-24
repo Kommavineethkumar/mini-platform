@@ -116,7 +116,7 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
           <div class="al-days" role="group" aria-label="Days">
             {DAY_ORDER.map((d) => (
               <button key={d} type="button" class={`al-day${days.includes(d) ? " on" : ""}`} aria-pressed={days.includes(d)} aria-label={DAY_NAMES[d]} title={DAY_NAMES[d]} onClick={() => toggleDay(d)}>
-                {DAY_SHORT[d]!.slice(0, 2)}
+                {DAY_SHORT[d].slice(0, 2)}
               </button>
             ))}
           </div>

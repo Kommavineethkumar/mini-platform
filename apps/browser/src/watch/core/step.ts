@@ -22,7 +22,7 @@ export interface Settled {
   events: EventDraft[];
 }
 
-export const about = (w: Watch): WatchEvent["watch"] => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, ...(w.ref ? { ref: w.ref } : {}), ...(w.part?.name ? { part: w.part.name } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}) });
+export const about = (w: Watch): WatchEvent["watch"] => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, ...(w.ref ? { ref: w.ref } : {}), ...(w.part?.name || w.table?.name ? { part: w.part?.name || w.table?.name } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}) });
 export const due = (w: Watch, at: number): number | null => (w.status === "on" ? at : null);
 
 /** The page could not be read, or not be judged. Nothing it said is remembered, so nothing that happened meanwhile is lost. */

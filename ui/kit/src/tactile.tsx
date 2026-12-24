@@ -130,7 +130,7 @@ export function ModelEffortSelector(p: ModelEffortSelectorProps) {
       : e.key === "Home" ? 0 : e.key === "End" ? last : -1;
     if (n < 0) return;
     e.preventDefault();
-    if (n !== idx) p.onEffortChange(EFFORTS[n]!);
+    if (n !== idx) p.onEffortChange(EFFORTS[n]);
   };
 
   const groups = groupOptions(p.models);
@@ -150,7 +150,7 @@ export function ModelEffortSelector(p: ModelEffortSelectorProps) {
       : e.key === "Home" ? 0 : e.key === "End" ? len - 1 : -1;
     if (n < 0) return;
     e.preventDefault();
-    const next = selectable[n]!;
+    const next = selectable[n];
     p.onModelChange(next.id);
     const at = ordered.indexOf(next);
     requestAnimationFrame(() => chips.current?.querySelectorAll<HTMLElement>('[role="radio"]')[at]?.focus());
