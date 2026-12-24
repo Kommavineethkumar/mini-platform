@@ -25,6 +25,7 @@
 /* The words a comment is about, with the wash they have in the note. */
 .notes .nc-quote { align-self: flex-start; margin: 0; padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--info-wash); color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .notes .nc-new .nc-quote { width: fit-content; }
+.notes .nc-new > * + .nc-quote { margin-top: var(--sp-2); }
 /* A suggested change: what goes is struck through, what comes is underlined, so neither is told by colour alone. */
 .notes .nc-kind { color: var(--muted); font-size: var(--fs-meta); }
 .notes .nc-change { line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
