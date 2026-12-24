@@ -68,14 +68,14 @@ describe("copy as a table", () => {
     click(menuItem("Copy as a Markdown table"));
     await settle();
     expect(services.copy).toHaveBeenCalledWith("| name | n |\n| --- | ---: |\n| Ana | 1 |\n| Bo | 2 |\n");
-    expect(t.q(".mo-pane-said")!.textContent).toBe("Copied 2 rows as Markdown.");
+    expect(t.q(".mo-pane-said")?.textContent).toBe("Copied 2 rows as Markdown.");
     t.unmount();
     const many = showPane(services, Array.from({ length: 1200 }, (_, n) => ({ n, even: n % 2 === 0 })));
     await settle();
     click(must(many.q('button[aria-label="More"]')));
     click(menuItem("Copy as a Markdown table"));
     await settle();
-    expect(many.q(".mo-pane-said")!.textContent).toBe("Copied the first 200 of 1,200 rows.");
+    expect(many.q(".mo-pane-said")?.textContent).toBe("Copied the first 200 of 1,200 rows.");
   });
   it("is not offered for a view that is not a table", async () => {
     const { services } = fakeServices();
