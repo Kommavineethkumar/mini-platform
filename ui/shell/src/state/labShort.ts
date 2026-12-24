@@ -319,6 +319,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
+  codehelp: "Marks mistakes in code as you type, says what each name is, and offers repairs.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   // Schedule

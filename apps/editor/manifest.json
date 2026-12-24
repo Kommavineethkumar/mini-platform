@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -575,6 +575,11 @@
       "reason": "Remember which files you had open and your recent files in each workspace, and where you were in them, so a widget can show them, and for 10 minutes the text of a file you wrote over, so Undo can put it back"
     },
     {
+      "id": "host.service",
+      "commands": ["typescript-language-server", "vtsls", "rust-analyzer", "pyright-langserver", "basedpyright-langserver", "gopls"],
+      "reason": "Run the language program you already have installed to find mistakes in your code, only after you turn on code help for a folder"
+    },
+    {
       "id": "shell.sidebar",
       "reason": "Show the files you have open and the ones you pin in Mini's sidebar",
       "privacy": "private"
@@ -642,6 +647,13 @@
       "type": "boolean",
       "title": "Labs: Say what is wrong in this file",
       "description": "When a JSON file, a table (.csv or .tsv) or the details at the top of a Markdown or YAML file can't be read by other programs, the status bar says 1 problem. Press it, or F8, to go to the place and read what is wrong in plain words. A repair is offered only when it is certain, as one Undo step. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCode",
+      "type": "boolean",
+      "title": "Labs: Code help",
+      "description": "TypeScript, JavaScript, Rust, Python and Go files show mistakes as you type, in plain words with repairs. Rest on a name, or press F1, to see what it is, and get suggestions that bring their import along. The Editor asks before it starts a language program in a folder, and uses only one that is already on this computer. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
