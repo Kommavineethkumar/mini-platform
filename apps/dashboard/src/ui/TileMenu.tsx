@@ -21,7 +21,8 @@ export function openTileMenu(id: string, at: { x: number; y: number }): void { m
 export function sendable(store: Store, inst: Instance): TileSend | null {
   void audience.value; // subscribe: what may be read follows the audience
   if (!store.host.sendIntent) return null;
-  if (isPin(inst.ref)) return pinShown() ? tileSend(inst, undefined, store.titleOf(inst)) : null;
+  // A pinned thing is sent as the tile shows it now: a live note with the words it has, not the ones it was pinned with.
+  if (isPin(inst.ref)) { const p = pinShown() ? store.pins.current(inst) : null; return p && tileSend(p.kind === "note" ? { ...inst, input: { ...inst.input, text: p.text } } : inst, undefined, store.titleOf(inst)); }
   if (inst.ref.t === "builtin") return tileSend(inst, undefined, store.titleOf(inst));
   const st = store.state(inst.id).value, privacy = store.decl(inst)?.privacy;
   if (privacy === "secret" || st.data === undefined || st.data === null) return null;

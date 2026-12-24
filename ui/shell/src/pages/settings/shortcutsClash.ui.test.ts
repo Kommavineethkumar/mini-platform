@@ -82,7 +82,7 @@ describe("one key back to its default", () => {
   it("names the key it goes back to", () => {
     expect(putBackText("closeView", shortcutOs, { key: null })).toBe(`Put back ${said(key("closeView", {}))}`);
     expect(putBackText("openInbox", shortcutOs, { key: "Mod+W" })).toBe("Put back to no key");
-    expect(putBackText("closeView", shortcutOs, { hyper: null })).toBe("Put back the Hyper chord");
+    expect(putBackText("closeView", shortcutOs, { hyper: null })).toBe("Put back the Hyper shortcut");
   });
   it("goes back from its row, and the others stay changed", async () => {
     await act(async () => { shortcutPrefs.value = { ...EMPTY_PREFS, overrides: { closeView: { key: "Mod+Shift+J" }, openInbox: { key: "Mod+Shift+K" } } }; });
