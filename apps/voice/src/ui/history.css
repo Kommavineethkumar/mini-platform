@@ -35,6 +35,12 @@
 .voice .fix-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .voice .fix-offer > p { margin: 0; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
 .voice .fix-offer > .fix-problem { flex-basis: 100%; color: var(--warn-ink); }
+/* The dialog is drawn outside of .voice. */
+.fix-share { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); margin: 0; }
+.fix-share dt { color: var(--muted); }
+.fix-share dd { margin: 0; overflow-wrap: anywhere; }
+.fix-share b { font-weight: var(--fw-semibold); }
+.fix-share-note { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .voice .word-fixes { padding: var(--sp-3) 0; border-top: 1px solid var(--hair); }
 .voice .word-fixes > h4 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .voice .word-fixes h5 { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
@@ -42,6 +48,7 @@
 .voice .word-fixes .fix-said:not(:empty) { margin-top: var(--sp-15); }
 .voice .word-fixes ul { list-style: none; margin: var(--sp-2) 0 0; padding: 0; }
 .voice .word-fixes li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); font-size: var(--fs-body); }
+.voice .fix-words svg { flex: none; color: var(--muted); }
 .voice .word-fixes li > svg { flex: none; color: var(--muted); }
 .voice .word-fixes li .ell { min-width: 0; }
 .voice .word-fixes li b { font-weight: var(--fw-medium); }
@@ -51,14 +58,7 @@
 .voice .fix-team li { padding: var(--sp-15) 0; }
 .voice .fix-words { flex: 1; min-width: 0; }
 .voice .fix-words > div { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.voice .fix-words svg { flex: none; color: var(--muted); }
 .voice .fix-words > p { overflow-wrap: anywhere; }
 .voice .fix-wait { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }
-/* The dialog is drawn outside of .voice. */
-.fix-share { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); margin: 0; }
-.fix-share dt { color: var(--muted); }
-.fix-share dd { margin: 0; overflow-wrap: anywhere; }
-.fix-share b { font-weight: var(--fw-semibold); }
-.fix-share-note { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .voice .word-fixes > form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .voice .word-fixes > form > input { flex: 1 1 0; min-width: 0; }
