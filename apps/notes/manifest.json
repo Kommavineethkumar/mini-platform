@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.28.0",
+  "version": "1.29.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -550,7 +550,7 @@
     {
       "id": "notes.meeting.find.v1",
       "title": "Find a meeting's notes",
-      "description": "Says whether an event on a calendar has its own note, and which note the last time of a repeating event has, with how many to-dos are still open in each. Answers ids, a day and counts, never a note's words. Notes in Trash are left out.",
+      "description": "Says whether an event on a calendar has its own note, and which note the last time of a repeating event has, with how many to-dos are still open in each and how many decisions this meeting's note holds. Answers ids, a day and counts, never a note's words. Notes in Trash are left out.",
       "input": {
         "type": "object",
         "properties": {
@@ -579,7 +579,8 @@
             "description": "This meeting's own note. Left out when there is none",
             "properties": {
               "noteId": {"type": "string"},
-              "openTodos": {"type": "number"}
+              "openTodos": {"type": "number"},
+              "decisions": {"type": "number"}
             }
           },
           "last": {
@@ -591,6 +592,10 @@
               "openTodos": {"type": "number"},
               "stays": {"type": "boolean", "description": "true when its to-dos can't be moved, because the person marked the note read only"}
             }
+          },
+          "bring": {
+            "type": "number",
+            "description": "How many things are to be brought up, in the note or waiting for it. Left out when there are none"
           }
         }
       },
@@ -672,6 +677,10 @@
           "moved": {
             "type": "number",
             "description": "How many open to-dos came along from last time"
+          },
+          "brought": {
+            "type": "number",
+            "description": "How many things that waited to be brought up are in the note now. Left out when there were none"
           }
         },
         "required": [
@@ -686,6 +695,124 @@
         "kind": "text",
         "template": "Makes a note for “{title}”, or finds the one it has"
       }
+    },
+    {
+      "id": "notes.meeting.add.v1",
+      "title": "Add something to bring up in a meeting",
+      "description": "Puts one line on an event's To bring up list. It goes under that heading in the event's own note, or waits until Take notes makes the note: no note is made early. The same line for the same event is added once. The list is this person's own, on this device, and lines still waiting are dropped a month after the event.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The event's id, with @YYYY-MM-DD after it for one time of a repeating event"
+          },
+          "series": {
+            "type": "string",
+            "description": "The repeating event's id. Leave it out for an event that happens once"
+          },
+          "title": {
+            "type": "string",
+            "description": "The event's title"
+          },
+          "start": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "end": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "text": {
+            "type": "string",
+            "description": "What to bring up, on one line"
+          },
+          "from": {
+            "type": "object",
+            "description": "Optional. Where it comes from",
+            "properties": {
+              "app": {"type": "string", "description": "The app's id"},
+              "params": {"type": "object", "description": "What opens it again in that app, like { task }"},
+              "label": {"type": "string", "description": "The app's name, written after the line"}
+            }
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "start",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "For undo"
+          },
+          "added": {
+            "type": "boolean",
+            "description": "false when it was on the list already"
+          },
+          "waiting": {
+            "type": "boolean",
+            "description": "true while the event has no note"
+          },
+          "noteId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "added",
+          "waiting"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.meeting.undo.v1",
+      "title": "Take something off a meeting's list",
+      "description": "Takes back one line that was added to an event's To bring up list, while it still reads as it was added. Only for the app that added it, or the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id the line was added with"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string",
+            "description": "Why it stays, when it does"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     },
     {
       "id": "notes.todos.open.v1",

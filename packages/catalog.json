@@ -20476,14 +20476,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "sha256": "c32ee63abb1e4a43e6632757e2beac713e60a2e159d375dde220bf2b50f4e8dc",
     "size": 220689,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26900,14 +26900,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.17.0",
+    "version": "1.18.0",
     "sha256": "5989901aa460bc7203145c03c1a8cf5cda4a94c7bb123112a6f48dd10093a34d",
     "size": 778263,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32550,14 +32550,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "sha256": "2a71c8f2fb9f1ab8dcb39c4bf45bbcdd98a0c531034510e835345510ba7c4438",
     "size": 243876,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39958,14 +39958,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.28.0",
-    "sha256": "5ea2b19c622d868258cc994cf008d308e6808906c908493f391246a7a3f387ad",
-    "size": 617962,
+    "version": "1.29.0",
+    "sha256": "b48ab2d0356445afcfcea76f3da400ac4cae679aa6a6cfbd793775c183e06b42",
+    "size": 623797,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.28.0",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -40564,7 +40564,7 @@
         {
           "id": "notes.meeting.find.v1",
           "title": "Find a meeting's notes",
-          "description": "Says whether an event on a calendar has its own note, and which note the last time of a repeating event has, with how many to-dos are still open in each. Answers ids, a day and counts, never a note's words. Notes in Trash are left out.",
+          "description": "Says whether an event on a calendar has its own note, and which note the last time of a repeating event has, with how many to-dos are still open in each and how many decisions this meeting's note holds. Answers ids, a day and counts, never a note's words. Notes in Trash are left out.",
           "input": {
             "type": "object",
             "properties": {
@@ -40597,6 +40597,9 @@
                   },
                   "openTodos": {
                     "type": "number"
+                  },
+                  "decisions": {
+                    "type": "number"
                   }
                 }
               },
@@ -40619,6 +40622,10 @@
                     "description": "true when its to-dos can't be moved, because the person marked the note read only"
                   }
                 }
+              },
+              "bring": {
+                "type": "number",
+                "description": "How many things are to be brought up, in the note or waiting for it. Left out when there are none"
               }
             }
           },
@@ -40700,6 +40707,10 @@
               "moved": {
                 "type": "number",
                 "description": "How many open to-dos came along from last time"
+              },
+              "brought": {
+                "type": "number",
+                "description": "How many things that waited to be brought up are in the note now. Left out when there were none"
               }
             },
             "required": [
@@ -40714,6 +40725,133 @@
             "kind": "text",
             "template": "Makes a note for “{title}”, or finds the one it has"
           }
+        },
+        {
+          "id": "notes.meeting.add.v1",
+          "title": "Add something to bring up in a meeting",
+          "description": "Puts one line on an event's To bring up list. It goes under that heading in the event's own note, or waits until Take notes makes the note: no note is made early. The same line for the same event is added once. The list is this person's own, on this device, and lines still waiting are dropped a month after the event.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "The event's id, with @YYYY-MM-DD after it for one time of a repeating event"
+              },
+              "series": {
+                "type": "string",
+                "description": "The repeating event's id. Leave it out for an event that happens once"
+              },
+              "title": {
+                "type": "string",
+                "description": "The event's title"
+              },
+              "start": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "end": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "text": {
+                "type": "string",
+                "description": "What to bring up, on one line"
+              },
+              "from": {
+                "type": "object",
+                "description": "Optional. Where it comes from",
+                "properties": {
+                  "app": {
+                    "type": "string",
+                    "description": "The app's id"
+                  },
+                  "params": {
+                    "type": "object",
+                    "description": "What opens it again in that app, like { task }"
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The app's name, written after the line"
+                  }
+                }
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "key",
+              "title",
+              "start",
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "For undo"
+              },
+              "added": {
+                "type": "boolean",
+                "description": "false when it was on the list already"
+              },
+              "waiting": {
+                "type": "boolean",
+                "description": "true while the event has no note"
+              },
+              "noteId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "added",
+              "waiting"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.meeting.undo.v1",
+          "title": "Take something off a meeting's list",
+          "description": "Takes back one line that was added to an event's To bring up list, while it still reads as it was added. Only for the app that added it, or the person.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The id the line was added with"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "boolean"
+              },
+              "message": {
+                "type": "string",
+                "description": "Why it stays, when it does"
+              }
+            },
+            "required": [
+              "removed"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
         },
         {
           "id": "notes.todos.open.v1",
@@ -44855,8 +44993,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.11.0",
-    "sha256": "b84a0c8a839d9c35b2db4f42812f47661b12df523c12c60ba97e3daaed6a728c",
-    "size": 765164,
+    "sha256": "345885443183ea0b05a7d4112d4b66a1f5b8f972f17c79c118dbc701299b1ff0",
+    "size": 765136,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -48664,14 +48802,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.18.0",
+    "version": "0.19.0",
     "sha256": "300e7a96bb19f73e5e55786478c9c5d32e551e69355c783f0dbf02c245e655cd",
     "size": 342439,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
