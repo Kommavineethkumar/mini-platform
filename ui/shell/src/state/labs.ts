@@ -1397,7 +1397,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pdfreviewmarks",
     name: "Review notes on the page",
-    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place. You can also ask teammates to look at a review, see who says it looks good or needs changes, and make a task of a comment.",
+    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open its comment. You can also ask teammates to look, see who says it looks good or needs changes, make a task of a comment, resolve it, and go through those still open.",
     where: "Reader, with a review open: a marker in the margin, or a comment in the panel, and \"Ask teammates to look…\" at its top; what waits for you is on Reader's start screen in a project",
     switch: { kind: "app", app: READER_APP, key: "labsReviewMarks" },
   },
