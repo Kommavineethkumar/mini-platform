@@ -32,13 +32,6 @@
     {
       "id": "storage.kv",
       "reason": "Keep your decks, your cards and when each one comes back"
-    },
-    {
-      "id": "actions.invoke",
-      "reason": "See whether the Agent is installed, to offer its help with making cards. It runs nothing of another app",
-      "actions": [
-        "flashcards.decks.list.v1"
-      ]
     }
   ],
   "provides": [

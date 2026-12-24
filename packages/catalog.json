@@ -5636,14 +5636,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.1.0",
-    "sha256": "51d0a538be9914ec547cd91d4673980e12b45cd66d304957423b588f3d63581c",
-    "size": 196069,
+    "version": "0.2.0",
+    "sha256": "6949ee14bd110a1230d1c1d913fb46d3415ccffed306b36f85eeba8e87e3e502",
+    "size": 219881,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -7987,6 +7987,150 @@
           }
         },
         {
+          "id": "belongings.kept.list.v1",
+          "title": "List belongings for Notes",
+          "description": "For Notes' shelf: the person's things as rows that open in Belongings. Answers only Notes acting for the person, and never a serial number or a price. To find a thing, use “Search belongings” instead.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "cursor": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "icon": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "private": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label"
+                  ]
+                }
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "snippet": {
+                      "type": "string"
+                    },
+                    "badge": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "number"
+                    },
+                    "open": {
+                      "type": "object",
+                      "properties": {
+                        "view": {
+                          "type": "string"
+                        },
+                        "params": {
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "view"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "source",
+                    "title",
+                    "open"
+                  ]
+                }
+              },
+              "total": {
+                "type": "integer"
+              },
+              "nextCursor": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sources",
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "belongings.remind.v1",
+          "title": "Morning reminder",
+          "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends or something due back. Nobody else can call it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string",
+                "description": "What was said."
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Tells you what is due today, if anything is"
+          }
+        },
+        {
           "id": "belongings.widget.coming.v1",
           "title": "Coming up widget",
           "description": "What the “Coming up” widget shows.",
@@ -8139,6 +8283,39 @@
         {
           "id": "storage.kv",
           "reason": "Keep what you write down about your things, and their photos, on this device"
+        },
+        {
+          "id": "schedule",
+          "reason": "Tell you in the morning when something is due"
+        },
+        {
+          "id": "notify",
+          "reason": "Show that reminder"
+        }
+      ],
+      "provides": [
+        {
+          "id": "kept.items",
+          "version": "1.0.0",
+          "features": [
+            "list"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "remind",
+          "type": "boolean",
+          "title": "Remind me in the morning",
+          "description": "One short notice on a morning when something can soon no longer be returned, a warranty is about to end, or something you lent is due back. Only while Mini is open. After a change here, open Belongings once.",
+          "default": false
+        },
+        {
+          "key": "remindAt",
+          "type": "string",
+          "title": "Time of the reminder",
+          "description": "Hours and minutes, like 09:00.",
+          "default": "09:00"
         }
       ],
       "roles": [
@@ -8150,14 +8327,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.1.0",
-    "sha256": "3f1e64159c2c87d4996b1ded86a1a27874046ca3c83e63872edb498148e497dc",
-    "size": 200212,
+    "version": "0.2.0",
+    "sha256": "d20b1968743337409e075cc57b77b2d4a2a66456bd07cfc2865177ba7f51552a",
+    "size": 225457,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -8189,6 +8366,39 @@
         {
           "id": "storage.kv",
           "reason": "Keep your bills, on this computer"
+        },
+        {
+          "id": "schedule",
+          "reason": "Tell you in the morning when something is due"
+        },
+        {
+          "id": "notify",
+          "reason": "Show the morning reminder"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Write a payment into Spending when you ask for it",
+          "actions": [
+            "spending.add.v1",
+            "spending.linked.v1",
+            "spending.linked.update.v1"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "remind",
+          "type": "boolean",
+          "title": "Remind me in the morning",
+          "description": "Says how many bills are to pay, and when a free trial or a last day to cancel is near. Nothing on other days. Only while Mini is open.",
+          "default": false
+        },
+        {
+          "key": "remindAt",
+          "type": "string",
+          "title": "Time of the reminder",
+          "description": "On a 24-hour clock, like 09:00.",
+          "default": "09:00"
         }
       ],
       "actions": [
@@ -8591,6 +8801,10 @@
                     },
                     "cancelledOn": {
                       "type": "string"
+                    },
+                    "intoSpending": {
+                      "type": "string",
+                      "description": "Each payment is written into Spending by itself, since this day"
                     }
                   },
                   "required": [
@@ -8829,6 +9043,10 @@
                   },
                   "cancelledOn": {
                     "type": "string"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "Each payment is written into Spending by itself, since this day"
                   }
                 },
                 "required": [
@@ -8873,6 +9091,10 @@
                     },
                     "paidOn": {
                       "type": "string"
+                    },
+                    "inSpending": {
+                      "type": "boolean",
+                      "description": "True when it was written into Spending"
                     }
                   },
                   "required": [
@@ -9112,6 +9334,10 @@
               "note": {
                 "type": "string",
                 "maxLength": 1000
+              },
+              "intoSpending": {
+                "type": "boolean",
+                "description": "For a bill that pays itself: write each payment into the Spending app from today on. False turns it off."
               }
             },
             "required": [
@@ -9273,6 +9499,10 @@
                   },
                   "cancelledOn": {
                     "type": "string"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "Each payment is written into Spending by itself, since this day"
                   }
                 },
                 "required": [
@@ -9319,6 +9549,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the entries written into Spending, when the change touched any."
               }
             },
             "required": [
@@ -9425,6 +9659,10 @@
               "correction": {
                 "type": "boolean",
                 "description": "The old amount was a mistake, not a price that changed"
+              },
+              "intoSpending": {
+                "type": "boolean",
+                "description": "For a bill that pays itself: write each payment into the Spending app from today on. False turns it off."
               }
             },
             "required": [
@@ -9584,6 +9822,10 @@
                   },
                   "cancelledOn": {
                     "type": "string"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "Each payment is written into Spending by itself, since this day"
                   }
                 },
                 "required": [
@@ -9630,6 +9872,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the entries written into Spending, when the change touched any."
               }
             },
             "required": [
@@ -9830,6 +10076,10 @@
                   },
                   "cancelledOn": {
                     "type": "string"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "Each payment is written into Spending by itself, since this day"
                   }
                 },
                 "required": [
@@ -9883,6 +10133,10 @@
                   "type": "string"
                 },
                 "description": "The payments that were marked"
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the entries written into Spending, when the change touched any."
               }
             },
             "required": [
@@ -10069,6 +10323,10 @@
                   },
                   "cancelledOn": {
                     "type": "string"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "Each payment is written into Spending by itself, since this day"
                   }
                 },
                 "required": [
@@ -10115,6 +10373,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the entries written into Spending, when the change touched any."
               }
             },
             "required": [
@@ -10300,6 +10562,10 @@
                   },
                   "cancelledOn": {
                     "type": "string"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "Each payment is written into Spending by itself, since this day"
                   }
                 },
                 "required": [
@@ -10346,6 +10612,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the entries written into Spending, when the change touched any."
               }
             },
             "required": [
@@ -10531,6 +10801,10 @@
                   },
                   "cancelledOn": {
                     "type": "string"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "Each payment is written into Spending by itself, since this day"
                   }
                 },
                 "required": [
@@ -10577,6 +10851,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the entries written into Spending, when the change touched any."
               }
             },
             "required": [
@@ -10687,6 +10965,10 @@
               },
               "message": {
                 "type": "string"
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the entries written into Spending, when the change touched any."
               }
             },
             "required": [
@@ -10761,6 +11043,189 @@
           "preview": {
             "kind": "text",
             "template": "Shows all amounts in {currency}; the numbers stay, nothing is converted"
+          }
+        },
+        {
+          "id": "bills.spending.state.v1",
+          "title": "See what is in Spending",
+          "description": "Whether payments can be written into the Spending app, and why not. With a bill's id, also which of its payments are there.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The bill's id"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ready": {
+                "type": "boolean"
+              },
+              "why": {
+                "type": "string",
+                "description": "Why not"
+              },
+              "differs": {
+                "type": "boolean",
+                "description": "True when Spending keeps another currency"
+              },
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The days of the bill's payments that are in Spending"
+              }
+            },
+            "required": [
+              "ready",
+              "dates"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "bills.spending.set.v1",
+          "title": "Put a payment into Spending",
+          "description": "Writes payments of a bill that are paid into the Spending app, each once, or takes them out again. Use this when the person wants a bill they paid counted as spending. An entry they changed there stays.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The bill's id, when you have it from another answer"
+              },
+              "name": {
+                "type": "string",
+                "description": "The bill's name, or enough words of it to fit only one"
+              },
+              "dates": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string"
+                },
+                "description": "The days of the payments, YYYY-MM-DD. Left out: the last one that is paid."
+              },
+              "there": {
+                "type": "boolean",
+                "description": "False takes them out of Spending"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "message": {
+                "type": "string"
+              },
+              "undo": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ],
+                "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+              }
+            },
+            "required": [
+              "id",
+              "dates",
+              "message"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Writes a payment of {name} into Spending, or takes it out"
+          }
+        },
+        {
+          "id": "bills.spending.write.v1",
+          "title": "Write due payments into Spending",
+          "description": "For the bills that are set to it, writes the payments since then into the Spending app, each once. Bills does this by itself when it is opened.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "written": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "string",
+                "description": "Empty when there was nothing to write"
+              },
+              "more": {
+                "type": "boolean",
+                "description": "There is more to write: call it again"
+              }
+            },
+            "required": [
+              "written",
+              "message",
+              "more"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Writes payments into Spending for the bills set to it"
+          }
+        },
+        {
+          "id": "bills.remind.v1",
+          "title": "Send the morning reminder",
+          "description": "Scheduled once a day while the person has the morning reminder on: tells them how many bills are to pay, and that a free trial or a last day to cancel is near, at most once a day. Only Bills itself can run it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Tells you what is to pay and what to decide soon"
           }
         },
         {
@@ -18860,14 +19325,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.1.0",
-    "sha256": "eaf5168dd2f4744ad1db966652b213c4a3b61a9d5c59f92028d6b2451a261371",
-    "size": 177402,
+    "version": "0.2.0",
+    "sha256": "d81495686da789526cd578ec4665bfae10033353a82bb233d833a9627209d5a3",
+    "size": 199558,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20589,6 +21054,32 @@
           "handler": "worker"
         },
         {
+          "id": "chores.remind.v1",
+          "title": "Send the morning reminder",
+          "description": "Scheduled once a day while the person has the morning reminder on: tells them how many chores are due, at most once a day. Only Chores itself can run it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Tells you how many chores are due"
+          }
+        },
+        {
           "id": "chores.widget.due.v1",
           "title": "Chores widget",
           "description": "What the Due chores widget shows. To read the chores, use chores.list.v1.",
@@ -20784,6 +21275,30 @@
         {
           "id": "storage.kv",
           "reason": "Keep your chores and when they were done on this device"
+        },
+        {
+          "id": "schedule",
+          "reason": "Tell you in the morning when something is due"
+        },
+        {
+          "id": "notify",
+          "reason": "Show the morning reminder"
+        }
+      ],
+      "settings": [
+        {
+          "key": "remind",
+          "type": "boolean",
+          "title": "Remind me in the morning",
+          "description": "Says how many chores are due, and nothing on a day when none is. Only while Mini is open.",
+          "default": false
+        },
+        {
+          "key": "remindAt",
+          "type": "string",
+          "title": "Time of the reminder",
+          "description": "On a 24-hour clock, like 09:00.",
+          "default": "09:00"
         }
       ],
       "roles": [
@@ -20795,14 +21310,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.1.1",
-    "sha256": "34482fb7b47a21e695a121d07439b70215f91184685955c93cfc91b2560a3f5f",
-    "size": 214615,
+    "version": "0.2.0",
+    "sha256": "e6bc2ef968424a5f10d70b3f4de86ac1bf851bba6b278299383d5f3d1ecec73e",
+    "size": 239967,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20834,6 +21349,39 @@
         {
           "id": "storage.kv",
           "reason": "Keep your dishes, your plan and your shopping list, on this computer"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Put your week or your shopping list in a note, when you press for it",
+          "actions": [
+            "notes.create.v1"
+          ]
+        },
+        {
+          "id": "shell.views",
+          "reason": "Open that note in Notes when you press it"
+        }
+      ],
+      "provides": [
+        {
+          "id": "kept.items",
+          "version": "1.0.0",
+          "features": [
+            "list",
+            "about"
+          ]
+        }
+      ],
+      "intents": [
+        {
+          "intent": "share.url",
+          "title": "Save as a dish",
+          "view": "main"
+        },
+        {
+          "intent": "share.text",
+          "title": "Save as a dish",
+          "view": "main"
         }
       ],
       "actions": [
@@ -22825,6 +23373,240 @@
             "kind": "text",
             "template": "Takes back the last change"
           }
+        },
+        {
+          "id": "cookbook.kept.list.v1",
+          "title": "List dishes for Notes",
+          "description": "For Notes' shelf: the person's dishes as rows that open in Cookbook, newest first. To find or read a dish, use “Find dishes” instead.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "cursor": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "icon": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "private": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label"
+                  ]
+                }
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "snippet": {
+                      "type": "string"
+                    },
+                    "badge": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "number"
+                    },
+                    "open": {
+                      "type": "object",
+                      "properties": {
+                        "view": {
+                          "type": "string"
+                        },
+                        "params": {
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "view"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "source",
+                    "title",
+                    "open"
+                  ]
+                }
+              },
+              "total": {
+                "type": "integer"
+              },
+              "nextCursor": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sources",
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "cookbook.kept.about.v1",
+          "title": "Dishes saved from a page",
+          "description": "For Notes' “Kept about this”: the dishes that were saved from a web page. Use it to see whether a recipe on a page is in the cookbook already. Anything but a page has none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "chatId": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              }
+            },
+            "required": [
+              "subject"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sections": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "snippet": {
+                            "type": "string"
+                          },
+                          "badge": {
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "number"
+                          },
+                          "open": {
+                            "type": "object",
+                            "properties": {
+                              "view": {
+                                "type": "string"
+                              },
+                              "params": {
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "view"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "source",
+                          "title",
+                          "open"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "total",
+                    "items"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "sections"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         },
         {
           "id": "cookbook.launcher.dishes.v1",
@@ -25955,14 +26737,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.1.0",
-    "sha256": "55a5f4c59956951615d07362918f9c992548cfac7feb0528e0ae2efdc0d93024",
-    "size": 179816,
+    "version": "0.2.0",
+    "sha256": "d472eadb192affff226dde7ab0c2a8c691e455680a1dc9861a308f276d3c658d",
+    "size": 205364,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25992,6 +26774,22 @@
         {
           "id": "storage.kv",
           "reason": "Keep your decks, your cards and when each one comes back"
+        }
+      ],
+      "provides": [
+        {
+          "id": "kept.items",
+          "version": "1.0.0",
+          "features": [
+            "list"
+          ]
+        }
+      ],
+      "intents": [
+        {
+          "intent": "share.text",
+          "title": "Make a flashcard",
+          "view": "main"
         }
       ],
       "settings": [
@@ -26062,6 +26860,13 @@
                   ]
                 }
               },
+              "latest": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The id of the deck used last."
+              },
               "ready": {
                 "type": "integer",
                 "minimum": 0
@@ -26078,6 +26883,7 @@
             },
             "required": [
               "decks",
+              "latest",
               "ready",
               "next",
               "changesAt"
@@ -26230,7 +27036,7 @@
         {
           "id": "flashcards.cards.add.v1",
           "title": "Add flashcards",
-          "description": "Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. Use this when the person wants to learn or remember something, also to turn their notes, a word list or a page into cards: put one fact on each card, a short question or term on the front and a short answer on the back. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card.",
+          "description": "Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. Use this when the person wants to learn or remember something, also to turn their notes, a word list or a page into cards: read it first, use only what it says, and put one fact on each card, a short question or term on the front and a short answer on the back. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card.",
           "input": {
             "type": "object",
             "properties": {
@@ -27570,6 +28376,120 @@
           "handler": "worker"
         },
         {
+          "id": "flashcards.kept.list.v1",
+          "title": "List decks for Notes",
+          "description": "For Notes' shelf: the person's decks as rows that open in Flashcards, the one used last first. Never a card. To work with cards, use “Find flashcards” instead.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "cursor": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "icon": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "private": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label"
+                  ]
+                }
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "snippet": {
+                      "type": "string"
+                    },
+                    "badge": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "number"
+                    },
+                    "open": {
+                      "type": "object",
+                      "properties": {
+                        "view": {
+                          "type": "string"
+                        },
+                        "params": {
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "view"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "source",
+                    "title",
+                    "open"
+                  ]
+                }
+              },
+              "total": {
+                "type": "integer"
+              },
+              "nextCursor": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sources",
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "flashcards.widget.due.v1",
           "title": "Flashcards widget",
           "description": "The decks with cards to review now, for the Flashcards widget. To read them, use See which flashcards are due.",
@@ -28358,14 +29278,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.1.0",
-    "sha256": "f628cf3fcb4453682be8311fe4c06fb19844f9fa7016e27dda9e3eb429771aa2",
-    "size": 175107,
+    "version": "0.2.0",
+    "sha256": "a5221c14fc629048e428b0e41957e350ae1737b8f4d8d7877e542e03f1f07702",
+    "size": 200441,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28396,6 +29316,14 @@
         {
           "id": "storage.kv",
           "reason": "Keep your habits and what you ticked on this device"
+        },
+        {
+          "id": "schedule",
+          "reason": "Tell you in the evening when a habit is still left"
+        },
+        {
+          "id": "notify",
+          "reason": "Show the evening reminder"
         }
       ],
       "actions": [
@@ -30932,6 +31860,32 @@
           "handler": "worker"
         },
         {
+          "id": "habits.remind.v1",
+          "title": "Send the evening reminder",
+          "description": "Scheduled once a day while the person has the evening reminder on: tells them how many habits are left today, at most once a day. Only Habits itself can run it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Tells you how many habits are left today"
+          }
+        },
+        {
           "id": "habits.widget.today.v1",
           "title": "Habits today, for the widget",
           "description": "The today widget's data. To read today's habits, use habits.today.v1.",
@@ -31072,6 +32026,22 @@
           }
         }
       ],
+      "settings": [
+        {
+          "key": "remind",
+          "type": "boolean",
+          "title": "Remind me in the evening",
+          "description": "Says how many habits are left today, and nothing when all are done or skipped. Only while Mini is open.",
+          "default": false
+        },
+        {
+          "key": "remindAt",
+          "type": "string",
+          "title": "Time of the reminder",
+          "description": "On a 24-hour clock, like 20:00.",
+          "default": "20:00"
+        }
+      ],
       "roles": [
         "desktop",
         "server"
@@ -31173,14 +32143,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.1.1",
-    "sha256": "a5f443a418d5e9df08761bc99ef074b325efca1ef044ad31b1d918bffccf8ba7",
-    "size": 194478,
+    "version": "0.2.0",
+    "sha256": "e598c1700b832a78128801a2daa916e0ce4ac6e8fa81014973bfb774e8f8c211",
+    "size": 216299,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33943,6 +34913,32 @@
           "handler": "worker"
         },
         {
+          "id": "keepintouch.remind.v1",
+          "title": "Send the morning reminder",
+          "description": "Scheduled once a day while the person has the morning reminder on: tells them, without names, that a birthday or another date is today or tomorrow and, on Mondays if they want it, how many people to say hello to. Only Keep in touch itself can run it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Tells you that a birthday or another date is near"
+          }
+        },
+        {
           "id": "keepintouch.widget.coming.v1",
           "title": "Keep in touch widget",
           "description": "What the Coming up widget shows. To read the dates, use keepintouch.coming.v1.",
@@ -34082,6 +35078,44 @@
         {
           "id": "storage.kv",
           "reason": "Keep the people you add, and what you note about them, on this device"
+        },
+        {
+          "id": "schedule",
+          "reason": "Tell you in the morning when there is a birthday or another date"
+        },
+        {
+          "id": "notify",
+          "reason": "Show the morning reminder"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Add a time to talk to your Schedule when you ask for it",
+          "actions": [
+            "schedule.event.create.v1"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "remind",
+          "type": "boolean",
+          "title": "Remind me in the morning",
+          "description": "Says when there is a birthday or another date today or tomorrow, without the name. Only while Mini is open.",
+          "default": false
+        },
+        {
+          "key": "remindAt",
+          "type": "string",
+          "title": "Time of the reminder",
+          "description": "On a 24-hour clock, like 09:00.",
+          "default": "09:00"
+        },
+        {
+          "key": "remindHello",
+          "type": "boolean",
+          "title": "Also tell me on Mondays who I have not talked to in a while",
+          "description": "With the morning reminder on: says how many people are under Say hello.",
+          "default": false
         }
       ],
       "roles": [
@@ -42385,14 +43419,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.1.0",
-    "sha256": "3902ac10f4c59d3ec877db9359169ada59b4153186985bb9bae77acb00319907",
-    "size": 201439,
+    "version": "0.2.0",
+    "sha256": "ccfe80798e9cd0cb00f53f9e4d882f9faf400aa07229e912df29d57eefc39973",
+    "size": 225735,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -42423,6 +43457,15 @@
         {
           "id": "storage.kv",
           "reason": "Keep your groups and their costs, on this computer"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Write your share of a cost into Spending when you ask for it",
+          "actions": [
+            "spending.add.v1",
+            "spending.linked.v1",
+            "spending.linked.update.v1"
+          ]
         }
       ],
       "launcher": {
@@ -42587,6 +43630,10 @@
                     "mine": {
                       "type": "string",
                       "description": "The same in words"
+                    },
+                    "intoSpending": {
+                      "type": "string",
+                      "description": "The person's shares are written into the Spending app, for costs from this day on"
                     }
                   },
                   "required": [
@@ -42732,6 +43779,10 @@
                   ]
                 },
                 "description": "The fewest payments that make everyone even"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "The person's shares are written into the Spending app, for costs from this day on"
               }
             },
             "required": [
@@ -42954,6 +44005,10 @@
                     },
                     "note": {
                       "type": "string"
+                    },
+                    "inSpending": {
+                      "type": "boolean",
+                      "description": "True when the person's share was written into the Spending app"
                     }
                   },
                   "required": [
@@ -42977,6 +44032,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "The person's shares are written into the Spending app, for costs from this day on"
               }
             },
             "required": [
@@ -43374,6 +44433,10 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "inSpending": {
+                    "type": "boolean",
+                    "description": "True when the person's share was written into the Spending app"
                   }
                 },
                 "required": [
@@ -43431,6 +44494,10 @@
                   "mine": {
                     "type": "string",
                     "description": "The same in words"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
                   }
                 },
                 "required": [
@@ -43470,6 +44537,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
               }
             },
             "required": [
@@ -43701,6 +44772,10 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "inSpending": {
+                    "type": "boolean",
+                    "description": "True when the person's share was written into the Spending app"
                   }
                 },
                 "required": [
@@ -43758,6 +44833,10 @@
                   "mine": {
                     "type": "string",
                     "description": "The same in words"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
                   }
                 },
                 "required": [
@@ -43797,6 +44876,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
               }
             },
             "required": [
@@ -43950,6 +45033,10 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "inSpending": {
+                    "type": "boolean",
+                    "description": "True when the person's share was written into the Spending app"
                   }
                 },
                 "required": [
@@ -44007,6 +45094,10 @@
                   "mine": {
                     "type": "string",
                     "description": "The same in words"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
                   }
                 },
                 "required": [
@@ -44046,6 +45137,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
               }
             },
             "required": [
@@ -44198,6 +45293,10 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "inSpending": {
+                    "type": "boolean",
+                    "description": "True when the person's share was written into the Spending app"
                   }
                 },
                 "required": [
@@ -44255,6 +45354,10 @@
                   "mine": {
                     "type": "string",
                     "description": "The same in words"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
                   }
                 },
                 "required": [
@@ -44294,6 +45397,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
               }
             },
             "required": [
@@ -44423,6 +45530,10 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "inSpending": {
+                    "type": "boolean",
+                    "description": "True when the person's share was written into the Spending app"
                   }
                 },
                 "required": [
@@ -44480,6 +45591,10 @@
                   "mine": {
                     "type": "string",
                     "description": "The same in words"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
                   }
                 },
                 "required": [
@@ -44519,6 +45634,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
               }
             },
             "required": [
@@ -44648,6 +45767,10 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "inSpending": {
+                    "type": "boolean",
+                    "description": "True when the person's share was written into the Spending app"
                   }
                 },
                 "required": [
@@ -44705,6 +45828,10 @@
                   "mine": {
                     "type": "string",
                     "description": "The same in words"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
                   }
                 },
                 "required": [
@@ -44744,6 +45871,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
               }
             },
             "required": [
@@ -44836,6 +45967,10 @@
                   "mine": {
                     "type": "string",
                     "description": "The same in words"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
                   }
                 },
                 "required": [
@@ -44874,6 +46009,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
               }
             },
             "required": [
@@ -44909,6 +46048,10 @@
               },
               "archived": {
                 "type": "boolean"
+              },
+              "intoSpending": {
+                "type": "boolean",
+                "description": "True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it."
               }
             },
             "required": [
@@ -44962,6 +46105,10 @@
                   "mine": {
                     "type": "string",
                     "description": "The same in words"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
                   }
                 },
                 "required": [
@@ -45000,6 +46147,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
               }
             },
             "required": [
@@ -45078,6 +46229,10 @@
                   "mine": {
                     "type": "string",
                     "description": "The same in words"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
                   }
                 },
                 "required": [
@@ -45116,6 +46271,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
               }
             },
             "required": [
@@ -45194,6 +46353,10 @@
                   "mine": {
                     "type": "string",
                     "description": "The same in words"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
                   }
                 },
                 "required": [
@@ -45232,6 +46395,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
               }
             },
             "required": [
@@ -45320,6 +46487,10 @@
                   "mine": {
                     "type": "string",
                     "description": "The same in words"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
                   }
                 },
                 "required": [
@@ -45358,6 +46529,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
               }
             },
             "required": [
@@ -45441,6 +46616,10 @@
                   "mine": {
                     "type": "string",
                     "description": "The same in words"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
                   }
                 },
                 "required": [
@@ -45479,6 +46658,10 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
               }
             },
             "required": [
@@ -45529,6 +46712,152 @@
           }
         },
         {
+          "id": "sharedcosts.spending.state.v1",
+          "title": "See which shares are in Spending",
+          "description": "Whether the person's shares of a group can be written into the Spending app, why not, and which costs' shares are there.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "group": {
+                "type": "string",
+                "description": "The group's name or id. Without it: the only group in use."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ready": {
+                "type": "boolean"
+              },
+              "why": {
+                "type": "string",
+                "description": "Why not"
+              },
+              "differs": {
+                "type": "boolean",
+                "description": "True when Spending keeps another currency"
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The ids of the costs"
+              }
+            },
+            "required": [
+              "ready",
+              "ids"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "sharedcosts.spending.set.v1",
+          "title": "Put my share into Spending",
+          "description": "Writes the person's own share of a cost into the Spending app, once, or takes it out again. Use this when they want their part counted as spending. One they changed there stays.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The cost's id, from sharedcosts.costs.list.v1"
+              },
+              "there": {
+                "type": "boolean",
+                "description": "False takes it out of Spending"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "undo": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ],
+                "description": "How to take this change back: one of this app's own actions and its input."
+              }
+            },
+            "required": [
+              "id",
+              "message"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Writes your share of a cost into Spending, or takes it out"
+          }
+        },
+        {
+          "id": "sharedcosts.spending.write.v1",
+          "title": "Write waiting shares into Spending",
+          "description": "For a group that is set to it, writes the person's shares that are not in the Spending app yet, each once. Shared costs does this by itself when the group is opened.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "group": {
+                "type": "string",
+                "description": "The group's name or id. Without it: the only group in use."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "written": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "string",
+                "description": "Empty when there was nothing to write"
+              },
+              "more": {
+                "type": "boolean",
+                "description": "There is more to write: call it again"
+              }
+            },
+            "required": [
+              "written",
+              "message",
+              "more"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Writes your shares into Spending for a group set to it"
+          }
+        },
+        {
           "id": "sharedcosts.launcher.balances.v1",
           "title": "Who owes whom, for the launcher",
           "description": "The groups in use as a launcher screen.",
@@ -45568,14 +46897,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.1.0",
-    "sha256": "2fd80e34f5d3f61f812887444509a9b943cfd521e73c5682a503f33335660f84",
-    "size": 202812,
+    "version": "0.2.0",
+    "sha256": "6203f546b17b23fa5c39bb1e86b2d7404c8bb20954f2574a8836b909a93ab89a",
+    "size": 224988,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -45648,6 +46977,18 @@
               "note": {
                 "type": "string",
                 "maxLength": 500
+              },
+              "currency": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 3,
+                "description": "ISO 4217 code of the amount, when the caller cannot be sure: refused when Spending keeps another currency."
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "Only for another app that writes entries by itself: its own name for this entry. The same key from the same app is written once; later calls give back the entry that is there. The category is then a suggestion: one the person chose for the same words comes first."
               }
             }
           },
@@ -45683,6 +47024,10 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "The app that wrote it for the person, like Bills."
                   }
                 },
                 "required": [
@@ -45717,12 +47062,15 @@
                   "title"
                 ],
                 "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+              },
+              "already": {
+                "type": "boolean",
+                "description": "True when an entry with this key was here, so nothing was added."
               }
             },
             "required": [
               "entry",
-              "message",
-              "undo"
+              "message"
             ]
           },
           "sideEffect": "local",
@@ -45879,6 +47227,10 @@
                     },
                     "note": {
                       "type": "string"
+                    },
+                    "addedBy": {
+                      "type": "string",
+                      "description": "The app that wrote it for the person, like Bills."
                     }
                   },
                   "required": [
@@ -45971,6 +47323,10 @@
                     },
                     "note": {
                       "type": "string"
+                    },
+                    "addedBy": {
+                      "type": "string",
+                      "description": "The app that wrote it for the person, like Bills."
                     }
                   },
                   "required": [
@@ -46081,6 +47437,10 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "The app that wrote it for the person, like Bills."
                   }
                 },
                 "required": [
@@ -46177,6 +47537,10 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "The app that wrote it for the person, like Bills."
                   }
                 },
                 "required": [
@@ -46273,6 +47637,10 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "The app that wrote it for the person, like Bills."
                   }
                 },
                 "required": [
@@ -46299,6 +47667,135 @@
           "preview": {
             "kind": "text",
             "template": "Brings back the entry that was deleted"
+          }
+        },
+        {
+          "id": "spending.linked.v1",
+          "title": "See what an app wrote here",
+          "description": "For an app that writes entries with a key: the currency amounts are in and, with prefix, the entries it wrote itself. It never sees any other entry.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "prefix": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "The entries whose key starts with this; an empty text for all of them. Left out, only the currency is read."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code."
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "what": {
+                      "type": "string"
+                    },
+                    "changed": {
+                      "type": "boolean",
+                      "description": "The person changed its day, amount or words since: the app leaves it alone."
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "id",
+                    "date",
+                    "amount",
+                    "what",
+                    "changed"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "currency",
+              "entries"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "spending.linked.update.v1",
+          "title": "Change what an app wrote here",
+          "description": "For an app that writes entries with a key: changes or removes the entry it wrote with that key. An entry the person changed since stays as they left it. A removed one can be brought back for 7 days.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "currency": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 3,
+                "description": "ISO 4217 code of the amount."
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "what": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "date": {
+                "type": "string",
+                "description": "Like 2026-12-03."
+              },
+              "remove": {
+                "type": "boolean",
+                "description": "True: takes the entry out."
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "type": "string",
+                "enum": [
+                  "changed",
+                  "removed",
+                  "kept",
+                  "gone"
+                ],
+                "description": "kept: the person changed the entry, so it stays as it is; gone: there is no such entry any more"
+              }
+            },
+            "required": [
+              "result"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Changes an entry this app wrote, unless you changed it since"
           }
         },
         {
@@ -46738,6 +48235,10 @@
                     },
                     "note": {
                       "type": "string"
+                    },
+                    "addedBy": {
+                      "type": "string",
+                      "description": "The app that wrote it for the person, like Bills."
                     }
                   },
                   "required": [
@@ -50133,14 +51634,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.1.0",
-    "sha256": "ce8972dcdbd5011ca5b531baf25357802e301e579195db662bcdad2c0881d72b",
-    "size": 194850,
+    "version": "0.2.0",
+    "sha256": "439f4aa79291bec6dd2b06715cd29375ae07ac73e87e59d7bd75da8002374882",
+    "size": 219600,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52704,6 +54205,82 @@
           }
         },
         {
+          "id": "trips.kept.list.v1",
+          "title": "List trips for Notes",
+          "description": "Lists the trips by name and dates, as rows for Notes (kept.items v1). Never a booking, its code or the plan. To answer a question about trips, use trips.list.v1 instead.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "cursor": {
+                "type": "string",
+                "maxLength": 16
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sources": {
+                "type": "array"
+              },
+              "items": {
+                "type": "array"
+              },
+              "total": {
+                "type": "integer"
+              },
+              "nextCursor": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sources",
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "trips.remind.v1",
+          "title": "Send the morning reminder",
+          "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed yet, and on the days of a trip how much is planned. Only Trips itself can run it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Tells you that a trip is near and what is left to do"
+          }
+        },
+        {
           "id": "trips.widget.next.v1",
           "title": "Next trip widget",
           "description": "What the Next trip widget shows.",
@@ -52740,6 +54317,53 @@
         {
           "id": "storage.kv",
           "reason": "Keep your trips, bookings and packing lists on this device"
+        },
+        {
+          "id": "schedule",
+          "reason": "Tell you in the morning when a trip starts tomorrow, and what is planned on its days"
+        },
+        {
+          "id": "notify",
+          "reason": "Show the morning reminder"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Add something from a trip to your Schedule when you ask for it",
+          "actions": [
+            "schedule.event.create.v1"
+          ]
+        }
+      ],
+      "provides": [
+        {
+          "id": "kept.items",
+          "version": "1.0.0",
+          "features": [
+            "list"
+          ]
+        }
+      ],
+      "intents": [
+        {
+          "intent": "share.text",
+          "title": "Add to a trip",
+          "view": "main"
+        }
+      ],
+      "settings": [
+        {
+          "key": "remind",
+          "type": "boolean",
+          "title": "Remind me in the morning",
+          "description": "Says when a trip starts tomorrow and how much is left to pack, and on its days how much is planned. Only while Mini is open.",
+          "default": false
+        },
+        {
+          "key": "remindAt",
+          "type": "string",
+          "title": "Time of the reminder",
+          "description": "On a 24-hour clock, like 09:00.",
+          "default": "09:00"
         }
       ],
       "roles": [

@@ -11,7 +11,7 @@ const VIEW = { actor: { kind: "app" as const, appId: "dev.mini.flashcards" } };
 const h = vi.hoisted(() => ({
   host: null as unknown as TestHost, titles: [] as string[], settings: {} as Record<string, unknown>, params: {} as Record<string, unknown>,
   listeners: new Map<string, Set<(e: unknown) => void>>(), refuse: null as string | null, copied: "",
-  apps: [] as unknown, sent: [] as unknown[], handoff: undefined as unknown, reply: { ok: true, status: "opened" } as unknown,
+  sent: [] as unknown[], handoff: undefined as unknown, reply: { ok: true, status: "opened" } as unknown,
 }));
 vi.mock("@mini/sdk", () => {
   const call = async (action: string, input: unknown) => {
@@ -22,7 +22,7 @@ vi.mock("@mini/sdk", () => {
   return { mini: {
     call, typed: () => ({ call }), on, get settings() { return h.settings; },
     onViewParams: (fn: (p: unknown, handoff?: unknown) => void) => { fn(h.params, h.handoff); return on("params", fn); },
-    request: async () => h.apps, intents: { send: async (o: unknown) => { h.sent.push(o); return h.reply; } },
+    intents: { send: async (o: unknown) => { h.sent.push(o); return h.reply; } },
     updateSettings: async (patch: object) => { h.settings = { ...h.settings, ...patch }; return h.settings; },
     ui: { setTitle: (_name: string, state: string) => h.titles.push(state) },
   } };
@@ -40,7 +40,7 @@ const add = (deck: string, words: string[], extra = {}) => h.host.run(worker, "f
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: START }); restore = h.host.clock.install();
-  Object.assign(h, { titles: [], settings: {}, params: {}, refuse: null, copied: "", apps: [], sent: [], handoff: undefined, reply: { ok: true, status: "opened" } }); h.listeners.clear();
+  Object.assign(h, { titles: [], settings: {}, params: {}, refuse: null, copied: "", sent: [], handoff: undefined, reply: { ok: true, status: "opened" } }); h.listeners.clear();
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { h.copied = t; } } });
 });
 afterEach(async () => { await act(async () => { render(null, root); }); restore(); });
@@ -360,20 +360,18 @@ describe("handed over by another app", () => {
 
 describe("asking the Agent", () => {
   const ASK = "Ask the Agent to make cards from your notes";
-  it("is offered where there are no cards, only while the Agent is there and on", async () => {
-    await open(); expect(has(ASK)).toBe(false);
-    await act(async () => { render(null, root); }); h.apps = [{ id: "dev.mini.agent", enabled: false }];
-    await open(); expect(has(ASK)).toBe(false);
+  it("says so when the Agent is not installed", async () => {
+    h.reply = { ok: false, status: "none" };
+    await open(); await press(ASK);
+    expect(text()).toContain("The Agent is not installed. You can add it from the Library.");
   });
   it("opens the Agent with the question filled in, and says when it could not", async () => {
-    h.apps = [{ id: "dev.mini.agent", enabled: true }];
     await open(); await press(ASK);
     expect(h.sent).toEqual([{ intent: "ask.agent", data: { prompt: expect.stringContaining("Read my notes about …") } }]);
     h.reply = { ok: false, status: "denied", error: { message: "Mini did not allow it." } }; await press(ASK);
     expect(text()).toContain("Mini did not allow it.");
   });
   it("names the deck when it is one without cards", async () => {
-    h.apps = [{ id: "dev.mini.agent", enabled: true }];
     await add("Spanish", ["uno"]);
     const { decks } = await h.host.run<{ decks: { id: string }[] }>(worker, "flashcards.decks.list.v1", {});
     const { cards } = await h.host.run<{ cards: { id: string }[] }>(worker, "flashcards.deck.get.v1", { deck: "Spanish" });
